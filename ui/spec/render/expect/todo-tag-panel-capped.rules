@@ -1,0 +1,25 @@
+# `TODO_TAG_MAX_ROWS` reached, and said out loud.
+#
+# The ADD section offers every context in the note that is not on this
+# line -- twelve of them -- and two rows of a 158px column do not hold
+# twelve chips. What it must not do is stop at the eighth and look like
+# a complete list, which is #182's complaint about the row above it
+# arriving one layer down: a control that shows some of a set and reads
+# like all of it.
+#
+# So `ChipRow::Placement#dropped` comes back to the caller rather than
+# being spent inside the layout, and this header is what the caller does
+# with it. #180's filter chips take the same number from the same widget
+# and truncate silently, because Tab reaches every tag there; the widget
+# cannot know which of the two it is serving, which is the whole reason
+# it reports instead of deciding.
+#
+# `REMOVE @phone` is the other half of the frame: the line's own tag is
+# never in the offered list, so the twelve are twelve and not thirteen.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_context @phone
+todo_tag_panel REMOVE @phone | ADD @c01 @c02 @c03 @c04 @c05 @c06 @c07 @c08 (4 more)
+body_text Buy milk @c01 @c02 @c03 @c04 @c05 @c06 @c07 @c08 @c09 @c10 @c11 @c12 +burl\n(A) Call Mom @phone +family

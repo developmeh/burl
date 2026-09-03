@@ -128,16 +128,49 @@ describe Burl::UI::Spell do
         checker.ok?("burl").should be_true
         checker.ok?("burl's").should be_false
 
-        # What a personal dictionary (#116) will actually get: the bare
-        # word, and hunspell's own capitalisation rule on top of it --
-        # but no plural and no possessive, because `Hunspell_add` copies
-        # no affix flags. `Hunspell_add_with_affix` is the one that
-        # would, and is not bound yet.
+        # What a personal dictionary (#116) actually gets: the word, and
+        # hunspell's own capitalisation rule on top of it -- but no
+        # plural and no possessive, because `Hunspell_add` copies no
+        # affix flags. `Hunspell_add_with_affix` is the one that would,
+        # is still not bound, and is #251.
         checker.ok?("zzzqqq").should be_false
         checker.learn("zzzqqq")
         checker.ok?("zzzqqq").should be_true
         checker.ok?("Zzzqqq").should be_true
         checker.ok?("zzzqqq's").should be_false
+      ensure
+        checker.close
+      end
+    end
+
+    it "learns a capitalised word in both cases, which hunspell alone does not" do
+      checker = Spell::Checker.open
+      next unless checker
+
+      begin
+        # The measurement #116's case decision rests on, kept as an
+        # example so it stays a measurement. hunspell's capitalisation
+        # rule runs one way only: a lowercase entry covers the
+        # capitalised form, and a capitalised entry does **not** cover
+        # the lowercase one. A person who adds a proper noun at the
+        # start of a sentence would meet it again mid-sentence, still
+        # underlined, and add it a second time.
+        #
+        # So `#learn` adds the lowercasing beside the word, and this is
+        # the assertion that says so. Take that line out and the last
+        # expectation here is the one that fails.
+        checker.ok?("Yyywww").should be_false
+        checker.learn("Yyywww")
+        checker.ok?("Yyywww").should be_true
+        checker.ok?("YYYWWW").should be_true
+        checker.ok?("yyywww").should be_true
+
+        # And `#learn_all`, which is the same verb over the whole table
+        # at open. Two words, one call, both known afterwards -- the
+        # loop `App#reopen_speller!` does not have to write itself.
+        checker.learn_all(["Qqqxxx", "wwwvvv"])
+        checker.ok?("qqqxxx").should be_true
+        checker.ok?("Wwwvvv").should be_true
       ensure
         checker.close
       end

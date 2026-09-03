@@ -67,6 +67,16 @@
           ../backend/db/schema.sql
         ];
       };
+      # todotxt (#280), reached transitively: `ui/shard.yml` does not
+      # name it, `backend/shard.yml` does, and shards flattens it into
+      # ui/'s own lib/ like every other transitive dependency here.
+      todotxtSrc = lib.fileset.toSource {
+        root = ../todotxt;
+        fileset = lib.fileset.unions [
+          ../todotxt/src
+          ../todotxt/shard.yml
+        ];
+      };
       widgetsSrc = lib.fileset.toSource {
         root = ../raylib-widgets;
         fileset = lib.fileset.unions [
@@ -242,9 +252,57 @@
             xdpyinfo >/dev/null 2>&1 && break
             sleep 0.2
           done
-          if ! xdpyinfo -queryExtensions | grep -q '^    GLX'; then
+          # To a file, then grep the file -- not `xdpyinfo | grep -q`, which
+          # is this repo's own "read the status off a file, never off a
+          # pipe" rule being broken by the one script nobody thought of as
+          # a pipeline (#233).
+          #
+          # The mechanism, and it runs exactly backwards from what the
+          # message below says. `grep -q` exits the instant it matches, and
+          # `GLX` sits about 900 bytes into 27KB of `xdpyinfo` output, so a
+          # *successful* match closes the pipe with 26KB still unwritten and
+          # `xdpyinfo` dies of SIGPIPE. Both halves of this stack set
+          # `pipefail` -- `writeShellApplication` writes it into the two
+          # apps, and nixpkgs' `setup.sh` has it on inside `runCommand`, so
+          # `checks.burl-ui-render` inherits it too -- and pipefail hands the
+          # `if !` a 141 instead of grep's 0. The branch that fires is the
+          # one that announces there is no GLX, **and it can only fire when
+          # GLX is there**: a genuinely missing extension makes grep read to
+          # EOF and exit 1, no signal, correct verdict. One message, two
+          # opposite causes.
+          #
+          # Whether the 26KB tail is still in flight when grep leaves is a
+          # scheduling coin-flip, which is why this reads as a haunting
+          # rather than as a bug. Measured twice, independently, against a
+          # live Xvfb with GLX present in every single trial:
+          #
+          #   idle      57/1000  and  20/800   (~3-6%)
+          #   14 cores  579/1000 and 237/400   (~58-59%)
+          #   redirect       --  and    0/400
+          #
+          # Every failure exits **141** -- SIGPIPE, not grep's 1. The two
+          # runs were by different people on different days and agree on
+          # the load figure to within a point, which is what makes this a
+          # measurement rather than a sighting.
+          #
+          # So a parallel worktree running its own `nix flake check` is not
+          # background noise this check tolerates. It is the condition that
+          # turns the check into a coin toss -- and this repo runs several
+          # worktrees at once by design.
+          #
+          # Nothing here needs the stream: the whole output is 27KB and the
+          # answer is one line in it. Redirecting also keeps the text around
+          # to print, which the pipe never allowed -- so a real GLX-less
+          # server can now say what it *did* have, rather than only what it
+          # did not. The extension list, not all 27KB: the rest is visuals
+          # and depths, and this failure has never once been about those.
+          xdpyinfo_out="$(mktemp)"
+          xdpyinfo -queryExtensions >"$xdpyinfo_out" 2>&1
+          if ! grep -q '^    GLX' "$xdpyinfo_out"; then
             echo "Xvfb came up without the GLX extension; server log:" >&2
             cat "$xvfb_log" >&2
+            echo "xdpyinfo -queryExtensions listed:" >&2
+            sed -n '/number of extensions/,/^default screen/p' "$xdpyinfo_out" >&2
             exit 1
           fi
         fi
@@ -272,6 +330,8 @@
         RENDER_RULES=${config.packages.burl-render-rules}/bin/render-rules \
         SCENARIOS=${./spec/render/scenarios.tsv} \
         EXPECT_DIR=${./spec/render/expect} \
+        IMAGE_FIXTURE=${./spec/render/fixtures/test-card.png} \
+        WIDE_FIXTURE=${./spec/render/fixtures/wide-card.png} \
         ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
         OUT_DIR=${outDir} \
         bash ${./spec/render/harness.sh}
@@ -408,16 +468,33 @@
       # reasoned about. The directory stays `clay-cr` regardless: matching
       # what `shards install` really writes is the property that keeps
       # `just spec ui` and `nix flake check` building the same tree.
-      vendorShards = ''
-        mkdir -p lib/raylib-cr lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
-        cp -r ${raylib-cr-src}/. lib/raylib-cr/
+      # Split in two at #280, and the split is the fix rather than the
+      # tidying. Three derivations here vendored siblings: this one, and
+      # `burl-ui-spec`/`burl-body-frame-bench`, which hand-copied the
+      # same list minus raylib-cr because neither links any raylib. Two
+      # of the three were therefore a *copy* of this list rather than a
+      # use of it, so adding `lib/todotxt` here reached one of them and
+      # the other two failed at `require "todotxt"` -- pointing at
+      # `lib/burl-backend/src/burl.cr`, a file that had not changed, for
+      # a shard sitting in the checkout.
+      #
+      # So the shared part is named and the raylib-cr part wraps it. The
+      # next sibling shard is then one line in one place, which is what
+      # the old shape only looked like.
+      vendorShardsHeadless = ''
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/todotxt lib/db lib/sqlite3 lib/cmark lib/clay-cr
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
+        cp -r ${todotxtSrc}/. lib/todotxt/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/
         cp -r ${clay-cr-src}/. lib/clay-cr/
       '' + vendorCmarkArchives + buildClayArchive;
+      vendorShards = ''
+        mkdir -p lib/raylib-cr
+        cp -r ${raylib-cr-src}/. lib/raylib-cr/
+      '' + vendorShardsHeadless;
       # raygui is a single-header library -- nixpkgs' own `raygui` package
       # (confirmed by inspecting its derivation) ships only `raygui.h` and
       # a pkg-config file, never a compiled `.so`/`.a`, matching upstream
@@ -861,13 +938,24 @@
         '';
       };
 
+      # #239's first open question, decided: this used to take
+      # `src = ./spec/render`, the whole directory, to compile one file
+      # out of it. `rules.cr` requires only `"json"` (stdlib, checked by
+      # grep -- no local `require`), so nothing else in the directory is
+      # ever read here either. `dontUnpack` plus a single `${./spec/render/
+      # rules.cr}` interpolation is the same shape `harnessInvocation` and
+      # `burl-render-census` already use for `harness.sh`/`census.sh`/
+      # `scenarios.tsv`: the dependency runs one way, on one file, and
+      # that is now visible in the expression instead of implied by what
+      # `buildPhase` happens to open.
       packages.burl-render-rules = pkgs.stdenv.mkDerivation {
         pname = "burl-render-rules";
         version = burlVersion;
-        src = ./spec/render;
+        dontUnpack = true;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = ''
           export HOME=$TMPDIR
+          cp ${./spec/render/rules.cr} rules.cr
           crystal build rules.cr -o render-rules --release --no-debug
         '';
         installPhase = ''
@@ -895,15 +983,7 @@
         nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.gnumake ];
         buildPhase = ''
           export HOME=$TMPDIR
-          mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
-          cp -r ${backendSrc}/. lib/burl-backend/
-          cp -r ${widgetsSrc}/. lib/raylib-widgets/
-          cp -r ${crystal-db-src}/. lib/db/
-          cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
-          cp -r ${cmark-gfm-src}/. lib/cmark/
-          cp -r ${clay-cr-src}/. lib/clay-cr/
-          ${vendorCmarkArchives}
-          ${buildClayArchive}
+          ${vendorShardsHeadless}
           crystal build bench/body_frame_bench.cr -o body-frame-bench --release
         '';
         installPhase = ''
@@ -1070,6 +1150,28 @@
           touch $out
         '';
 
+        # `--help`'s advertised keys still name chords `app.cr` answers
+        # (#242): `docs/adr/status-check.sh` (#234) and
+        # `docs/diagrams/manifest.sh` (#228) reads for the same shape,
+        # one directory over each time -- a hand-kept view of something
+        # else, with nothing that failed when `--help` kept saying
+        # "<accel>-K find" after #150 moved the binding to <accel>-F.
+        # `help-keys-check.sh` carries the reasoning for why this is a
+        # check rather than a generated line: the dispatch it reads is
+        # an `elsif` chain, not a table.
+        #
+        # Only the two files it reads, not the whole of `uiCode` --
+        # coreutils against two source files, so this costs nothing next
+        # to the Crystal build below.
+        burl-help-keys = pkgs.runCommand "burl-help-keys" { } ''
+          mkdir -p src/burl_ui
+          cp ${./src/ui.cr} src/ui.cr
+          cp ${./src/burl_ui/app.cr} src/burl_ui/app.cr
+          cp ${./help-keys-check.sh} help-keys-check.sh
+          bash help-keys-check.sh
+          touch $out
+        '';
+
         # The scenario census (#205): every scenario in scenarios.tsv has
         # an `expect/*.rules` beside it with at least one rule in it, and
         # no `.rules` or golden is left over from a scenario that no
@@ -1106,6 +1208,35 @@
           touch $out
         '';
 
+        # The crash artifact, driven through the real binary (#312).
+        #
+        # `ui/spec/crash_report_spec.cr` asserts what the report says;
+        # this asserts that there *is* one -- that `ui.cr`'s `at_exit`
+        # fires on an unhandled exception, that the context comes off a
+        # live `App`, that the file lands on disk under the directory it
+        # was pointed at, and that stderr names it before the runtime
+        # prints its own dump. A crash handler nothing exercises is a
+        # crash handler that is broken when it is finally needed, which
+        # is the ticket's own sentence and this repo's #205 shape.
+        #
+        # **No Xvfb**, deliberately: `BURL_UI_CRASH_TEST=startup` raises
+        # after the database is open and `App` exists but before
+        # `Raylib.init_window`, so this is coreutils and one process
+        # rather than another display-dependent check. Not in the
+        # `isLinux` group below for the same reason -- there is nothing
+        # here a Mac cannot run, and `$out/bin/burl-ui` exists on both
+        # (darwin's is a symlink into the bundle).
+        #
+        # It builds `packages.burl-ui`, which is the expensive part and
+        # is already built by `checks.burl-ui-render` and by anyone who
+        # has run `just ui`, so in practice this costs a cache hit and a
+        # second.
+        burl-crash-artifact = pkgs.runCommand "burl-crash-artifact" { } ''
+          export HOME=$TMPDIR
+          bash ${./crash-artifact-check.sh} ${config.packages.burl-ui}/bin/burl-ui
+          touch $out
+        '';
+
         # burl's own editing/undo/autosave logic (EditController, Autosaver)
         # — the actual widget algorithms (tree flattening, text cursor/
         # selection/wrap) moved to raylib-widgets/ and are checked by
@@ -1128,67 +1259,50 @@
         # rather than only as pixels.
         burl-ui-spec = pkgs.stdenv.mkDerivation {
           name = "burl-ui-spec";
-          # `spec/` minus the parts the *pixel* harness owns, not
-          # `crystal spec`. Those files open neither: `spec/render/golden/`
-          # is 6.6 MB of PNGs and `spec/render/expect/` is the 180
-          # `.rules` files, and both are read only by
-          # `spec/render/harness.sh`, which runs in `checks.burl-ui-render`
-          # and reaches them through its own `${./spec/render/...}` paths
-          # rather than through this `src` (see `harnessInvocation`).
-          # Verified by grep before it was relied on, not assumed. Keeping
-          # them out means re-recording a golden stops re-running this
-          # suite too (ticket #168).
+          # `spec/` minus all of `spec/render/`, not `crystal spec` minus
+          # a few of it. Nothing under `spec/render/` is opened by
+          # `crystal spec`: `golden/` is 6.6 MB of PNGs, `expect/` is the
+          # 180 `.rules` files, `harness.sh` and `census.sh` are shell
+          # (ticket #168, then #236), and `rules.cr`, `scenarios.tsv` and
+          # `README.md` are the same story checked again for ticket #239
+          # -- grepped for a `require`, a `File.read`, anything under
+          # `ui/spec/*_spec.cr` that names them, and found nothing but a
+          # comment in `theme_spec.cr` pointing at `rules.cr` in prose.
+          # All five files plus both directories are read only by
+          # `spec/render/harness.sh` and `spec/render/census.sh`, which run
+          # in `checks.burl-ui-render` and `checks.burl-render-census` and
+          # reach them through their own `${./spec/render/...}` single-file
+          # paths rather than through this `src` (see `harnessInvocation`
+          # and `burl-render-census`).
           #
-          # `harness.sh` and `census.sh` themselves were missed by that
-          # pass and are excluded here on the same grounds (ticket #236):
-          # neither is a `.cr` file, so `crystal spec` cannot open either
-          # one, yet both used to sit inside this `src` and re-hash it on
-          # every edit -- 594 examples recompiled and relinked against
-          # raylib to run a shell script that has nothing to do with any
-          # of them.
-          #
-          # Excluded by extension (`fileFilter ... hasExt "sh"`) rather
-          # than by the two names, and rather than moved into a directory
-          # of their own the way golden/expect are. A by-name list is
-          # precise today and silently stops covering the next script
-          # somebody drops beside these two -- the exact shape #205 and
-          # #234 were both filed for, just at the src level instead of the
-          # scenario level. Filtering by extension keeps that guarantee
-          # without the alternative's cost: `census.sh` and `harness.sh`
-          # are named from a dozen-plus places across this repo --
-          # `justfile`, `ui/flake-module.nix` itself, `ui/src/ui.cr`,
-          # `app_actions.cr`, `app_empty_state.cr`, `note_ref_spec.cr`,
-          # three `.rules` files, `scenarios.tsv`, `docs/adr/0013`,
+          # #236 excluded `golden/`, `expect/` and `*.sh` as three
+          # separate names/predicates; #239 folds that into the one rule
+          # below rather than adding three more names to the pile, since
+          # by the time every file in the directory is confirmed unread
+          # the precise list *is* the directory. A by-name or by-extension
+          # list stops covering silently the day a new file lands in
+          # `spec/render/` -- the shape #205 and #234 were filed for one
+          # layer down -- and excluding the directory itself is the one
+          # predicate a new file cannot slip past. `rules.cr` and
+          # `scenarios.tsv` are still named from a dozen-plus places
+          # across this repo (`justfile`, `ui/flake-module.nix` itself,
+          # `ui/src/ui.cr`, `app_actions.cr`, `app_empty_state.cr`,
+          # `note_ref_spec.cr`, three `.rules` files, `docs/adr/0013`,
           # `docs/how-to/regenerate-screenshots.sh`, `CLAUDE.md` and
-          # `HANDOFF.md` (checked with `grep -rl`, not assumed) -- and
-          # moving them would mean either updating every one of those
-          # comments and paths or leaving them stale. `spec/render/`
-          # has no other reason to hold a `.sh` file, so the predicate
-          # costs nothing today and the directory stays exactly where
-          # every existing reference already points.
+          # `HANDOFF.md`, checked with `grep -rl`), so moving them out of
+          # `spec/render/` would mean updating every one of those for no
+          # gain this exclusion doesn't already give.
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.difference
               (lib.fileset.unions (uiCode ++ [ ./spec ]))
-              (lib.fileset.unions [
-                ./spec/render/golden
-                ./spec/render/expect
-                (lib.fileset.fileFilter (file: file.hasExt "sh") ./spec/render)
-              ]);
+              ./spec/render;
           };
           nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake ]
             ++ hunspellInputs;
           buildPhase = ''
             export HOME=$TMPDIR
-            mkdir -p lib/burl-backend lib/raylib-widgets lib/db lib/sqlite3 lib/cmark lib/clay-cr
-            cp -r ${backendSrc}/. lib/burl-backend/
-            cp -r ${widgetsSrc}/. lib/raylib-widgets/
-            cp -r ${crystal-db-src}/. lib/db/
-            cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
-            cp -r ${cmark-gfm-src}/. lib/cmark/
-            cp -r ${clay-cr-src}/. lib/clay-cr/
-            ${vendorCmarkArchives}
-            ${buildClayArchive}
+            ${vendorShardsHeadless}
             # spell_spec.cr's Checker examples need a real dictionary;
             # without one they skip themselves and the interesting half
             # (`Spell.words`) still runs. Setting it means the suite

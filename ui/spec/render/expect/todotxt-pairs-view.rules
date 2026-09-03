@@ -1,0 +1,69 @@
+# Ticket #284: `key:value` pairs coloured in the reading view, and a
+# line todo.sh completed drawing its priority once.
+#
+# Three pasted tasks (see scenarios.tsv for the choice of each), read
+# back in `Mode::Tree` after `escape`, which is the only mode the
+# structural view is drawn in. The pixels carry the claims here and the
+# rules pin the frame they are made in:
+#
+#   - Line 1 draws `due:2026-09-01` and `rec:1m` in `Palette.code`
+#     (DARKGREEN under `Theme::BURL`), beside `@phone` in `qualifier`
+#     and `+family` in `link` -- three coloured token kinds, three
+#     colours, none of them `text`'s grey.
+#   - Line 2 draws `t:2026-09-05` in that same green and
+#     `https://example.com` in `link`'s blue beside it. The URL was
+#     green until #302, when the shard stopped reporting a value
+#     beginning `//` -- a URI authority -- as a pair. **Nothing in the
+#     view changed to make it stop being green**: `#todo_pair_token?`
+#     asks `todo.pairs` by membership and never by shape, so a token
+#     the index stopped holding stops being coloured `code` for free,
+#     and the real pair beside it on the same line is what says the
+#     colouring still works at all. What *did* change here, on #301: a
+#     bare `http`/`https` token now draws as a link rather than falling
+#     back to plain prose, the same treatment a markdown reading view
+#     already gives a bare URL (`App#append_link`) -- see `body_links`
+#     below, which is the same manifest field that view populates.
+#   - Line 3 is `[x] pri:A Email the list ...`, muted whole, with **no
+#     `(A)` in front of it**. Before this ticket it read
+#     `[x] (A) pri:A Email the list`.
+#
+# `todo_labels none` and the bare `todo_pairs` are the negative half:
+# the panel is not drawn outside `EditBody`, and `todo-pairs-row` is the
+# frame that has it.
+#
+# ## The one creation date in `body_text` (#289)
+#
+# This scenario builds its fixture by selecting all and pasting, then
+# `escape` -- and leaving the editor is where ADR-0031's rule 2 stamps
+# the tasks that are new. Exactly one of the three qualifies, and the
+# other two are refused for two different reasons, which is why this
+# frame is worth reading as a statement of the rule rather than as
+# fallout:
+#
+#   - **Line 1 keeps no date** because it kept its block id. A
+#     select-all delete truncates the first row rather than removing it,
+#     so `TextEditor#line_id(0)` survives the paste and burl has seen
+#     that line before -- rule 2 is about lines it has not.
+#   - **Line 2 is stamped**, being a row the paste created.
+#   - **Line 3 is refused** even though it is equally new: it is
+#     completed on 2026-08-22, and a creation date of 2026-08-23 would
+#     have it created the day after it was finished.
+#     `Burl::TaskDates.stamp` will not write that, and a completed task
+#     from before this rule keeping no creation date is the honest
+#     outcome rather than a gap.
+#
+# The asymmetry between lines 1 and 2 is a property of the *harness*
+# reaching for paste as its only way to author a body, not of anything a
+# person does; it is written down because a frame nobody can explain is
+# a frame nobody will dare re-record.
+rows 6
+selected 5
+mode Tree
+format todotxt
+row 5 title Second root note
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\n2026-08-23 Read https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05
+todo_labels none
+todo_project
+todo_context
+todo_pairs
+body_links https://example.com

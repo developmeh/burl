@@ -1,0 +1,33 @@
+# #261: the same picture as `body-image-inline`, drawn at half size.
+#
+# The pair of lines that carries this ticket is `setting
+# image_scale_percent 50` and `body_image_size test-card.png 44 88`, and
+# neither is worth much without the other. The first says the number was
+# clamped, committed and persisted; the second says it was multiplied
+# into the bounds `#append_image` fits against. A build that did the
+# first and not the second stores a preference that does nothing, which
+# is the failure mode this whole row family is prone to and the one a
+# golden is least able to see -- a thumbnail at the wrong size is still
+# a thumbnail.
+#
+# 44x88 is arithmetic rather than a reading of the recorded frame. At
+# 50% both bounds halve: the eight-row height cap goes from 176 to 88
+# and the width bound from 210 (this fixture's body pane, at indent 0)
+# to 105. A 200x400 image fitted into 105x88 is decided by the height,
+# as it was at full size -- so the cap is still what binds and still
+# cannot be raised, and the setting only moved where it binds.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![Test card](test-card.png) after the picture
+setting image_scale_percent 50
+# Four, where `body-image-inline` reports eight. The reservation follows
+# the drawn height rather than a constant, which is the half of this
+# that a scale setting could plausibly have got wrong: an image drawn at
+# 88 pixels and still reserving 176 would leave four empty rows of pane
+# under it and pass every other line here.
+body_lines 4
+body_images test-card.png:drawn
+body_image_size test-card.png 44 88
+attachments test-card.png (3.1 KB)

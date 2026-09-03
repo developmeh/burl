@@ -10,6 +10,20 @@ icon UI, which finally writes `notes.icon`), **#124** (a `.burl` must
 not run its shaders just because it has them) and **#125** (the bench
 before any of it becomes a default).
 
+**Amended — 2026-09-02: every schema number below is wrong, and the
+mechanism that made them wrong is the reason it does not matter.** This
+document says "schema v7" in four places. The step is `#to_v13` and
+`CURRENT_VERSION` is 13 as of the merge that brought this branch level
+with master's v1.27.0. It was 7 when written, 12 after the August merge
+(master had taken 7 through 11 while the branch sat), and 13 after this
+one (master shipped ADR-0022's `dictionary` at 12 in between). The
+prose is left as written because the number was never the decision --
+ADR-0025 and ticket #162 removed `user_version` from every migration
+guard, so `#to_v13` runs off `table?(conn, "shaders")` and would run
+correctly if the constant read 7, 12, 13 or 40. Read "schema v7" below
+as "the schema version that adds `shaders`", which is what it always
+meant.
+
 The prototype this leans on (`shader-frame-effects`, `fe5b3af`) is a
 whole-frame post-process and answers none of the per-icon questions; it
 is prior art for *how raylib compiles a shader*, not for this feature.

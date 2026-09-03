@@ -208,8 +208,29 @@ check:
         printf '  %-22s  no build log in this store -- substituted, or collected\n' "$name"
         continue
       fi
+      # burl-coverage (#305) re-runs four suites this loop has already
+      # counted -- todotxt, backend, raylib-widgets, pglite-embed --
+      # under kcov, so its log carries their example lines a second
+      # time. Falling through to the generic branch below picked up
+      # whichever suite ran last and added its 68 examples to the
+      # total, quietly moving the tree's headline number from 2297 to
+      # 2365. Its verdict is the thing to report here; its examples are
+      # already in the sum, once.
+      if [ "$name" = "burl-coverage" ]; then
+        verdict="$(printf '%s\n' "$body" | grep -oE 'burl-coverage: (all four suites at or above their floors|below floor)' | tail -1)"
+        printf '  %-22s  %s\n' "$name" "${verdict#burl-coverage: }"
+        continue
+      fi
       examples="$(printf '%s\n' "$body" | grep -oE '[0-9]+ examples?, [0-9]+ failures?[^)]*' | tail -1)"
       scenarios="$(printf '%s\n' "$body" | grep -oE '[0-9]+ (of [0-9]+ )?render scenario\(s\) [a-z]+' | tail -1)"
+      # ameba (#304) counts files and findings, not examples, so it gets
+      # its own pattern rather than being folded into the total above --
+      # "0 failures" out of 127 inspected is a different fact from a spec
+      # run's, and adding 127 to an example count would be a lie that
+      # looks like progress. Without this it would fall through to "its
+      # log reports no counts", which is the one thing a gate whose whole
+      # point is a zero must not say.
+      linted="$(printf '%s\n' "$body" | grep -oE '[0-9]+ inspected, [0-9]+ failures?' | tail -1)"
       if [ -n "$examples" ]; then
         printf '  %-22s  %s\n' "$name" "$examples"
         n="${examples%% *}"
@@ -218,6 +239,8 @@ check:
         total_failures=$(( total_failures + ${f:-0} ))
       elif [ -n "$scenarios" ]; then
         printf '  %-22s  %s\n' "$name" "$scenarios"
+      elif [ -n "$linted" ]; then
+        printf '  %-22s  %s\n' "$name" "$linted"
       else
         printf '  %-22s  built here; its log reports no counts\n' "$name"
       fi
@@ -229,8 +252,7 @@ check:
     echo "Those are the numbers to put in a commit message.  Nothing else is."
 
 # ---------------------------------------------------------------------
-
-# The local Crystal loop: `just spec [raylib-widgets|backend|ui] [args]`.
+# The local Crystal loop: `just spec [todotxt|raylib-widgets|backend|ui] [args]`.
 #
 # Not a substitute for `just check` -- it runs against this checkout's
 # `lib/`, which is a hand-vendored symlink farm rather than the pinned
@@ -238,36 +260,41 @@ check:
 # loop you use between edits, which is worth having because
 # `nix flake check` is minutes and this is seconds-to-two-minutes.
 #
-# `raylib-widgets` has no dependencies at all and runs its 517 examples
-# in twenty milliseconds (five seconds of that is the compile), so it
-# runs on whatever `crystal` is on PATH and falls back to the dev shell
-# only if there is none. `backend` and `ui` cannot: both reach
+# `todotxt` and `raylib-widgets` have no dependencies at all -- 88 and
+# 517 examples, milliseconds each once compiled -- so they run on
+# whatever `crystal` is on PATH and fall back to the dev shell only if
+# there is none. `backend` and `ui` cannot: both reach
 # `require "cmark"`, whose shard `postinstall` git-clones and
 # cmake-builds cmark-gfm, `cmake` is not on this host, and a bare
 # checkout therefore fails to *compile* rather than to pass. Those two
 # go through `nix develop`, and through the guard below that refuses
 # early with the vendoring instructions rather than letting Crystal
 # report a missing archive.
+#
+# The split is not "which shards are small" but **which shards link a C
+# library**, which is why the test below is `!= backend && != ui`
+# rather than a list of the fast ones: a new zero-dependency shard
+# should get the fast path by default rather than by being remembered.
 
-# The local Crystal loop -- one shard or all three, seconds instead of minutes.
+# The local Crystal loop -- one shard or all four, seconds instead of minutes.
 spec *ARGS:
     #!/usr/bin/env bash
     set -uo pipefail
     cd "{{ justfile_directory() }}"
     set -- {{ ARGS }}
 
-    shards=(raylib-widgets backend ui)
+    shards=(todotxt raylib-widgets backend ui)
     case "${1:-}" in
-      raylib-widgets|backend|ui) shards=("$1"); shift ;;
+      todotxt|raylib-widgets|backend|ui) shards=("$1"); shift ;;
       "") ;;
       -*) ;;
-      *) echo "unknown shard ${1:?}; expected raylib-widgets, backend or ui" >&2; exit 2 ;;
+      *) echo "unknown shard ${1:?}; expected todotxt, raylib-widgets, backend or ui" >&2; exit 2 ;;
     esac
 
     rc=0
     for shard in "${shards[@]}"; do
       echo "=== $shard"
-      if [ "$shard" = raylib-widgets ] && command -v crystal >/dev/null; then
+      if [ "$shard" != backend ] && [ "$shard" != ui ] && command -v crystal >/dev/null; then
         ( cd "$shard" && crystal spec --no-color "$@" ) || rc=1
         continue
       fi
@@ -276,23 +303,25 @@ spec *ARGS:
     done
     exit "$rc"
 
-# Three separate things have to be true before a shard can compile in a
+# Four separate things have to be true before a shard can compile in a
 # checkout, and none of them announces itself well.
 # The shard needs a `lib/`, which here is a symlink into the one checkout
 # `shards install` has ever populated (see the long note in
 # `.gitignore` -- an *absolute* one of these reached master once, which
-# is why this only ever writes a relative link). And `lib/cmark/ext/`
-# needs the two static archives that the shard's postinstall would have
-# built if this machine had cmake, which is the hand-vendoring step
-# CLAUDE.md describes and which nothing automates. And, since #207,
+# is why this only ever writes a relative link). And `lib/todotxt` has
+# to be in that farm, which no `shards install` ever puts there because
+# it is a `path:` dependency (#280). And `lib/cmark/ext/` needs the two
+# static archives that the shard's postinstall would have built if this
+# machine had cmake, which is the hand-vendoring step CLAUDE.md
+# describes and which nothing automates. And, since #207,
 # `lib/clay-cr/ext/` needs `libclay.a` -- same class of problem arriving
 # by a much easier road, because Clay needs no cmake and no network, only
 # `make`.
 #
-# The link is repaired silently because it is derived, gitignored, and
-# has exactly one correct value. The archives are not, because copying
-# binaries out of nixpkgs into a source tree on somebody's behalf is a
-# different kind of act.
+# The two links are repaired silently because they are derived,
+# gitignored, and have exactly one correct value each. The archives are
+# not, because copying binaries out of nixpkgs into a source tree on
+# somebody's behalf is a different kind of act.
 
 # Assert that SHARD can compile in this checkout; say how to fix it if not.
 _vendored shard:
@@ -307,6 +336,27 @@ _vendored shard:
       [ -L "{{ shard }}/lib" ] && rm -f "{{ shard }}/lib"
       ln -s ../lib "{{ shard }}/lib"
       echo "  (linked {{ shard }}/lib -> ../lib)"
+    fi
+
+    # `todotxt` (#280) is a `path:` dependency, so nothing fetches it and
+    # `shards install` has never put it in the symlink farm. Without this
+    # `just spec backend` fails at `require "todotxt"` -- a missing-file
+    # error naming a shard that is sitting right there in the checkout,
+    # which is precisely the class of failure this recipe exists to
+    # convert into a sentence.
+    #
+    # Linked rather than refused, on the `lib` link's reasoning above and
+    # not the cmark archives': it is derived, gitignored, has exactly one
+    # correct value, and copies no binary into anybody's source tree.
+    #
+    # `ln -sr`, not a hand-written `../../todotxt`: the farm is reached
+    # through the root `lib` symlink, so the relative path depends on
+    # where that link points, and coreutils computes it from the link's
+    # real parent rather than from the spelling.
+    if [ ! -e lib/todotxt ]; then
+      [ -L lib/todotxt ] && rm -f lib/todotxt
+      ln -sr todotxt lib/todotxt
+      echo "  (linked lib/todotxt -> {{ justfile_directory() }}/todotxt)"
     fi
 
     if [ ! -f lib/cmark/ext/libcmark-gfm.a ] || [ ! -f lib/cmark/ext/libcmark-gfm-extensions.a ]; then
@@ -352,6 +402,110 @@ _vendored shard:
         nix shell nixpkgs#gnumake -c make -C lib/clay-cr/ext >/dev/null || exit 1
       fi
     fi
+
+# ---------------------------------------------------------------------
+# `crystal tool format` is not idempotent (#310), so this runs it to a
+# fixed point instead of once.
+#
+# `checks.burl-format` is a single `crystal tool format --check` over the
+# committed tree and stays one: a check that reformats in order to decide
+# whether reformatting is needed can never fail. That leaves a gap on the
+# writing side, and it is a nasty one, because the obvious recovery from
+# a red `burl-format` is "run the formatter" and that is exactly what
+# does not clear it. The next four guesses are all wrong -- a stale
+# `result`, the wrong paths, a version mismatch between the formatter on
+# PATH and the one the check uses, the check reading a different tree --
+# and nobody's fifth guess is "run the identical command a second time".
+#
+# WHAT WAS ACTUALLY MEASURED (crystal 1.19.1, the version the flake pins;
+# a different formatter would give a different answer, so the version is
+# part of the finding)
+#
+# The tree #303 reformatted is the honest sample: 51 files across
+# backend/, todotxt/, raylib-widgets/, ui/, play.cr and
+# seed_playground.cr that one pass rewrote. Formatting all of them twice
+# and diffing the passes, **exactly one file did not converge in one
+# pass** -- `backend/src/burl/cli.cr` -- and it converged in two. So this
+# is an edge and not broad non-convergence, which is what makes "one more
+# pass, then refuse" the right shape rather than an unbounded loop.
+#
+# Minimising it: the trigger is a `rescue` at *def* level with a
+# **multi-paragraph** comment (one carrying a bare `#` line) as the last
+# thing before it, and at least two statements in the body above. Drop
+# any one of the three and the formatter converges in a single pass --
+# which is why the obvious hand-written repro of "a comment above a
+# rescue" does not reproduce it at all.
+#
+# The mechanism, and the reason two passes is enough: the layout that
+# shape settles on has **two** blank lines between the comment and the
+# `rescue`, and a pass only ever adds **one**. Counted, from the same
+# source with different numbers of blank lines already present:
+#
+#     0 blank lines -> 2 changing passes  (this is cli.cr)
+#     1 blank line  -> 1 changing pass
+#     2 blank lines -> 0; already the fixed point
+#     3 blank lines -> 1 changing pass    (collapses back to 2)
+#
+# So a third pass would not be this edge. It would be a formatter bug or
+# a genuine oscillation, and either is worth stopping on rather than
+# looping over -- hence the refusal below rather than `while`.
+
+# Format the Crystal tree to a fixed point; refuse if a third pass is needed.
+format:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    # The same six paths `checks.burl-format` covers, in the same order.
+    # Two lists that must agree, and the check is the one that decides;
+    # if a seventh path is ever added there, it belongs here too.
+    paths=(backend todotxt raylib-widgets ui play.cr seed_playground.cr)
+
+    # `just spec`'s rule: use the `crystal` on PATH if there is one, and
+    # fall back to the dev shell only if there is not. The formatter
+    # links nothing and reads no shard, so unlike a spec run this needs
+    # no vendored `lib/` either way.
+    crystal_cmd=(crystal)
+    command -v crystal >/dev/null || crystal_cmd=(nix develop -c crystal)
+
+    # Printed, not asserted. The measurement above is a property of
+    # crystal 1.19.1 and a different formatter could converge in one pass
+    # or in three, so the version belongs in the output of the thing that
+    # acts on it -- but refusing to format on a version bump would be a
+    # gate on the wrong question.
+    echo "  $("${crystal_cmd[@]}" --version | head -1)  (the finding in #310 is 1.19.1's)"
+
+    # Pass 1, then ask. `--check` exits non-zero the moment any file
+    # would change, and its exit code is read off the command rather than
+    # off a pipe -- the trap this file opens with, and the one that made
+    # `grep -q` report 141 for succeeding.
+    "${crystal_cmd[@]}" tool format "${paths[@]}" || exit 1
+    if "${crystal_cmd[@]}" tool format --check "${paths[@]}"; then
+      echo "  clean after one pass"
+      exit 0
+    fi
+
+    # Pass 2: the documented edge. Say so *before* running it, because a
+    # second format appearing in the output with no explanation is the
+    # same confusion one layer along.
+    echo "  not a fixed point after one pass -- this is #310's edge; formatting again"
+    "${crystal_cmd[@]}" tool format "${paths[@]}" || exit 1
+    if "${crystal_cmd[@]}" tool format --check "${paths[@]}"; then
+      echo "  clean after two passes"
+      exit 0
+    fi
+
+    # A third pass would mean the formatter is oscillating or has a bug,
+    # and looping would turn that into a hang or a silent churn of
+    # somebody's tree. Stop, and say what would have to be true.
+    echo >&2
+    echo "burl: crystal tool format did not reach a fixed point in two passes." >&2
+    echo "  Two is what #310 measured as the worst case (crystal 1.19.1) and this" >&2
+    echo "  is past it, so it is not that edge: either the formatter is oscillating" >&2
+    echo "  or a construct here converges more slowly than anything the tree held." >&2
+    echo "  The files still failing --check are listed above; diff a third pass by" >&2
+    echo "  hand rather than looping, and note the crystal version in the ticket." >&2
+    exit 1
 
 # ---------------------------------------------------------------------
 

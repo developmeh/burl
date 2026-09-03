@@ -174,6 +174,39 @@ describe Burl::UI::Footer do
     end
   end
 
+  # #313. The two callers are `App#save_now!` (Ctrl+S) and
+  # `App#resolve_current!` (an answer to a merge conflict), which is why
+  # the verb is a parameter: one cause, one sentence, two gestures.
+  describe ".write_refused" do
+    it "names the gesture that did not happen and why" do
+      Burl::UI::Footer.write_refused("save")
+        .should eq("could not save - another program is writing")
+      Burl::UI::Footer.write_refused("resolve")
+        .should eq("could not resolve - another program is writing")
+    end
+
+    # The same distinction `.copied_note_ref` draws just above, arrived
+    # at from the other side: the cause is a second *field* of the
+    # message rather than a qualifier on a state, so it takes
+    # `SEPARATOR`.
+    it "separates the cause as a field rather than as a qualifier" do
+      Burl::UI::Footer.write_refused("save")
+        .should contain(Burl::UI::Footer::SEPARATOR)
+      Burl::UI::Footer.write_refused("save")
+        .should_not contain(Burl::UI::Footer::DASH)
+    end
+
+    # The font atlas is raylib's 95-glyph ASCII set and anything outside
+    # it draws as a tofu box -- the rule this whole module is written to,
+    # and half the reason SQLite's own `database is locked` was not
+    # simply passed through to the user.
+    it "stays inside the font atlas" do
+      Burl::UI::Footer.write_refused("resolve").each_char do |c|
+        c.ord.should be < 128
+      end
+    end
+  end
+
   describe ".chips" do
     it "lights the tree chip and shows src beside it" do
       Burl::UI::Footer.chips(Burl::UI::Footer::NAV)

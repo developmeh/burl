@@ -27,3 +27,22 @@ attachments outline.md (1.2 KB), talk.pdf (link)
 # empty one here -- asserted so that a column which had accidentally
 # drawn one list twice could not pass.
 backlinks none
+
+# The TASKS counts for the same note (#293) -- asserted here as well as
+# in `todotxt-view` for the reason the attachments line above is: this
+# is the `EditBody` half of the same claim, and a section that had
+# quietly stopped counting would otherwise fail only the Tree-mode one.
+task_counts 3 open - 1 done
+
+# ...and #296's filter button, drawn here in `EditBody` as well (#293's
+# counts above it are, and this sits under them).
+#
+# Unlike REFLOW / EXTENSION / TODO, which exist only while the body is
+# being edited, this one exists in both modes -- and the reason is
+# `PressRoute` rather than symmetry. A press in this column while the
+# body is being edited is a `LeaveAndClick`: it leaves `EditBody` first
+# and routes the click afterwards, and leaving takes the TODO section
+# away and moves this section up by five rows. A button that existed in
+# only one of the two modes would be hit-tested at a geometry it was
+# never drawn at. This line is that decision where it can fail.
+completed_tasks shown

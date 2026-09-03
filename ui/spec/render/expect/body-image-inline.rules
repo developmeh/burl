@@ -1,0 +1,28 @@
+# #87's whole point: an attached PNG drawn in the body, not its alt text
+# in blue.
+#
+# What the golden shows and no rule could: that it is the right picture,
+# the right way up, at the right aspect. What the rules below say and the
+# golden cannot:
+#
+#   - `body_images test-card.png:drawn` -- the reference resolved against
+#     this note's own attachments, decoded, uploaded and painted. The
+#     built-in invariant then holds that rectangle to having ink in it,
+#     which is what separates "drew a thumbnail" from "recorded one".
+#   - `body_lines 8` -- the image reserved the rows under itself. 200x400
+#     fits to 88x176 against the height cap, 176 is eight `ROW_HEIGHT`
+#     rows, and a build that drew the picture without reserving them
+#     would report 1 and paint the paragraph after it straight through
+#     the photograph.
+#   - `attachments` -- the CONTEXT column still lists the file. An inline
+#     image is a second *view* of an attachment, not a move: the ticket
+#     is explicit that the ATTACHMENTS list stays the way you see what is
+#     attached.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![Test card](test-card.png) after the picture
+body_lines 8
+body_images test-card.png:drawn
+attachments test-card.png (3.1 KB)

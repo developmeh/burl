@@ -102,7 +102,7 @@ end
 # file it called 34.7% of a core headless, and the single 60 KB markdown
 # note it called 89.2%.
 SIZES = {
-  "demo-sized note (~1 KB)" =>  1_000,
+  "demo-sized note (~1 KB)" => 1_000,
   "large note (~60 KB)"     => 60_000,
 }
 

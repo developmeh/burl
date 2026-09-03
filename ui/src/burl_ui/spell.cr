@@ -13,7 +13,7 @@ module Burl
     #     `ui/spec/spell_spec.cr` leans on.
     #
     # No raylib, no `App`, no colours and no pixels, on exactly the terms
-    # `markdown.cr` next door and `Burl::Todotxt` already set: the half that
+    # `markdown.cr` next door and `Todotxt` already set: the half that
     # decides what the text *means* is plain functions with a spec, and
     # only the half that knows what a pixel is lives in the renderer.
     # Where the squiggle is drawn is `app_body.cr`'s business (#114).
@@ -316,21 +316,61 @@ module Burl
           end
         end
 
-        # Add a word for this session. The *persistence* of the personal
-        # dictionary is #116's (a table in the `.burl`); this is only the
-        # half that makes hunspell stop flagging it.
+        # Teach this handle a word. Persisting it is `Burl::Dictionary`'s
+        # (#116); this is the half that makes hunspell stop flagging it,
+        # and it is called both by "Add to dictionary" and by
+        # `#learn_all` when a database is opened.
         #
-        # **The bare word, and nothing derived from it.** Measured, not
-        # assumed: after `learn("zzzqqq")`, `zzzqqq` and `Zzzqqq` pass
-        # (hunspell applies its own capitalisation rule) but `zzzqqqs`
-        # and `zzzqqq's` do not. `Hunspell_add_with_affix` takes a second
-        # word to copy the affix flags from and is how that would change
-        # — deliberately not bound yet, because picking the example word
-        # is a decision #116 should make with the table in front of it.
+        # **The word and its lowercasing, and nothing else derived from
+        # it.** The case half is #116's decision, and it is measured
+        # rather than reasoned: hunspell applies its own capitalisation
+        # rule *upward* only. With `zzzqqq` learned, `zzzqqq`, `Zzzqqq`
+        # and `ZZZQQQ` all pass; with `Zzzqqq` learned, `zzzqqq` is still
+        # a misspelling. So a proper noun added at the start of a
+        # sentence would go on squiggling in the middle of one, and the
+        # person would add it a second time -- which is the report that
+        # tells you the first add was not enough. Adding the lowercasing
+        # beside it costs one C call and answers both directions.
+        #
+        # It is safe *here* in a way it would not be as a general rule,
+        # and the reason is upstream: `Spell.emit_word` never offers an
+        # all-capitals word (`SQL` is an acronym, not a typo) nor one
+        # with a capital after the first letter (`BodyMemo` is an
+        # identifier). Every word that can reach this method is
+        # therefore "lowercase, possibly with an initial capital", and
+        # lowercasing one loses nothing anybody meant.
+        #
+        # **No affix flags.** `zzzqqqs` and `zzzqqq's` still do not pass
+        # after learning `zzzqqq`, because `Hunspell_add` copies none.
+        # `Hunspell_add_with_affix` takes a second word to copy them from
+        # and is still not bound: that example word would decide the
+        # morphology of every learned word forever, and a personal
+        # dictionary is mostly proper nouns and jargon -- exactly the
+        # words nobody can pick an example for. Filed as #251 rather than
+        # left as a note here.
         def learn(word : String) : Nil
           return if @closed
           LibHunspell.add(@handle, word)
+          lower = word.downcase
+          LibHunspell.add(@handle, lower) unless lower == word
           @generation += 1
+        end
+
+        # The whole personal dictionary, at the moment a database is
+        # opened -- ADR-0022's "the words fed to `Hunspell_add` when the
+        # checker is created".
+        #
+        # There is no `#unlearn` beside it, and that is not an oversight
+        # about the C API (`Hunspell_remove` exists). It is that a handle
+        # is cheap and a *stale* handle is not: these words belong to the
+        # file, so opening a different database must leave none of the
+        # previous one's words behind, and closing the handle is the only
+        # way to be sure of that without trusting a removal loop to be
+        # the exact inverse of every add. `App#reset_to!` reopens rather
+        # than subtracts, for the reason every other per-database object
+        # there is rebuilt rather than cleared.
+        def learn_all(words : Enumerable(String)) : Nil
+          words.each { |word| learn(word) }
         end
 
         def close : Nil

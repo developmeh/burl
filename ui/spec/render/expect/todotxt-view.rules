@@ -35,3 +35,43 @@ body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the
 # that silently stopped being attached would otherwise only fail one
 # scenario, and this is the Tree-mode half of the same claim.
 attachments outline.md (1.2 KB), talk.pdf (link)
+
+# ...and the TODO section is *not* here, which is the same claim from
+# the other side (#182 gave the manifest a way to say it). This is a
+# todo.txt note in `Mode::Tree`: that section is about the line the
+# caret is on, and a control naming a task the user cannot see it is
+# pointing at would be one click from rewriting that task's text.
+todo_labels none
+todo_project
+todo_context
+todo_pairs
+
+# ...and the TASKS section *is* here, which is the same distinction from
+# the third side (#293). Both sections are about tasks and only one of
+# them is drawn on this frame: TODO drives the line the caret is on, and
+# there is no caret in `Mode::Tree`; a count is a fact about the note,
+# names no task, and offers nothing to click. So the argument two
+# paragraphs up is exactly why this line is here rather than `none`.
+#
+# The numbers are the fixture read through `Burl::Tasks`: four task
+# lines, of which `x 2026-08-01 Buy milk @errands` is the done one. A
+# golden can only say two rows of grey glyphs appeared under LINKS OUT.
+task_counts 3 open - 1 done
+
+# ...and #296's filter is *off*, on the frame that is this app's
+# ordinary reading view of a task list. That is the ticket's own
+# default stated where it can fail: a filter that started on would hide
+# content nobody asked to hide, and burl's rule is that the view says
+# what the file says unless it has been told otherwise.
+#
+# `shown` rather than the empty word is also the claim that the button
+# is *there* -- it is drawn only for a note with something to hide, and
+# this note has one finished task.
+completed_tasks shown
+
+# Eight wrapped rows, which is this fixture drawn whole. `tasks-hidden`
+# is the same note with #296's filter on and asserts seven -- one row
+# for `[x] Buy milk @errands`, the only task here short enough not to
+# wrap. The number is here so that pair is a subtraction rather than
+# two unrelated counts.
+body_lines 8

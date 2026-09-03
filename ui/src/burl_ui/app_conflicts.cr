@@ -36,12 +36,12 @@ module Burl
     # answers, and the honest surface for a queue of those is the next
     # one, with a count so the size of the job is never hidden.
     class App
-      CONFLICT_MAX_W   = 520
-      CONFLICT_MAX_H   = 330
-      CONFLICT_MARGIN  =  16
-      CONFLICT_PAD     =  10
-      CONFLICT_TITLE_H =  26
-      CONFLICT_BORDER  = Raylib::DARKGRAY
+      CONFLICT_MAX_W      = 520
+      CONFLICT_MAX_H      = 330
+      CONFLICT_MARGIN     =  16
+      CONFLICT_PAD        =  10
+      CONFLICT_TITLE_H    =  26
+      CONFLICT_BORDER     = Raylib::DARKGRAY
       CONFLICT_BUTTON_H   = 28
       CONFLICT_BUTTON_GAP =  8
       # Lines of each side shown before the text is cut off. Three,
@@ -175,31 +175,136 @@ module Burl
       # `@db` call here already has.
       def resolve_current!(resolution : Burl::Conflicts::Resolution, edited_text : String? = nil) : Nil
         conflict = current_conflict || return
-        @db.resolve_conflict!(conflict.id, resolution, edited_text)
+        # `flush_body!` before the write, and gated on the autosaver
+        # rather than on `@mode`, for `#import_copy!`'s reason plus one
+        # this path has that the drain does not.
+        #
+        # The reason they share: by the time a resolution is answered the
+        # mode is `Conflicts`, so a mode check could never fire, and an
+        # unflushed block is a block the resolver writes *beside* at its
+        # old text -- mine loses an edit silently, exactly as it would in
+        # the merge one method up.
+        #
+        # The reason only this one has, and why the line is here and not
+        # after the write: the reload below flushes too (#240 --
+        # `#reload_from_disk!` saves the human's typing before re-reading,
+        # which is right for its own caller), and a dirty buffer reaching
+        # *that* flush would write the editor's copy of mine straight back
+        # over the theirs we just resolved to. Ordering, not politeness.
+        #
+        # ## The two halves are under two rescues, not one (#313)
+        #
+        # Both can raise `SQLite3::Exception` -- a resolution is a write
+        # and a reload is eight reads, and ADR-0015 puts another writer
+        # on this file by design -- and the two failures need opposite
+        # answers, which is the whole reason the split is here rather
+        # than one `rescue` around the method.
+        #
+        # **Above the queue line**: nothing landed. The row is still
+        # unanswered in `merge_conflicts` and must stay in `@conflicts`,
+        # so the panel holds still with the same conflict on it and
+        # pressing the button again *is* the retry. Reporting it matters
+        # here in a way it does not for the frame's autosaves: this is a
+        # deliberate act at a moment the person has already been told
+        # something went wrong, and a button that silently does nothing
+        # is the worst possible answer to that.
+        #
+        # **Below it**: the resolution landed and only the *view* of it
+        # failed, so the queue bookkeeping has to run anyway -- see
+        # `#reload_after_resolution!` for why that one can be left to
+        # #311's machinery rather than retried here.
+        begin
+          flush_body! if @body_autosaver.dirty?
+          @db.resolve_conflict!(conflict.id, resolution, edited_text)
+        rescue SQLite3::Exception
+          refuse_write!("resolve")
+          return
+        end
         @conflicts.delete_at(@conflict_index)
+        # Before the empty check rather than after it, which is half of
+        # #240: the refresh used to sit at the bottom of this method, so
+        # the *last* answer of a queue -- which is every answer of the
+        # overwhelmingly common queue of one -- returned above it and
+        # refreshed nothing at all.
+        reload_after_resolution!
         if @conflicts.empty?
           @mode = Mode::Tree
           return
         end
         @conflict_index = @conflict_index.clamp(0, @conflicts.size - 1)
-        # A resolution taken as theirs rewrites a block, so the tree's
-        # copy of that note's text is stale. Cheaper and more honest than
-        # a targeted refresh: the note may also have been renamed or
-        # moved, which `#reset_to!` already knows how to absorb.
-        refresh_tree_after_resolution!
       end
 
-      # Rebuilds the tree without leaving the resolver.
+      # Adopts what the resolution just wrote, without leaving the
+      # resolver.
       #
       # `#reset_to!` would land in `Mode::Tree` and throw the panel away
-      # mid-queue, so this does the one part of it that a resolution can
-      # invalidate. The selection is restored by id rather than by row,
-      # because a resolution can reorder siblings.
-      private def refresh_tree_after_resolution! : Nil
-        selected = @tree.selected_row.try(&.item.id)
-        @tree = RaylibWidgets::TreeView(Note).new(@notes.all)
-        @ctl = EditController.new(@notes, @tree)
-        @tree.select_item(selected) if selected
+      # mid-queue, which is why this is not simply that. What it used to
+      # be instead was a hand-rolled pair of lines -- a fresh `TreeView`,
+      # a fresh `EditController` -- and #240 is the list of what that pair
+      # did not include. The body pane's four ivars are loaded only by
+      # `#reload_body_from_tree!`; `#sync_body_to_selection!` returns
+      # early when the selected id has not moved; and a resolution is
+      # precisely the event that moves the *text* under a selection that
+      # stays put. So "Take theirs" wrote theirs into `blocks`, stamped
+      # the row, and left the pane showing mine -- with the CONTEXT
+      # column's dangling-link rows (`#refresh_dangling_links!` scans the
+      # editor buffer, not the database) stale beside it.
+      #
+      # This is not a third refresh, and that is the whole argument for
+      # the shape of the fix. ADR-0015 already needed this exact one for a
+      # *different* writer: `#reload_from_disk!` is documented as "the
+      # third thing: same file, same place, new contents", and a
+      # resolution is that sentence. Reusing it also picks up four things
+      # the hand-rolled version got wrong or was one caller away from
+      # getting wrong -- it keeps `@expanded` (`#replace_items` rather
+      # than a new `TreeView`, which collapsed the whole outline on every
+      # answer), it restores the selection with `#reveal` rather than
+      # `#select_item`'s documented no-op on a row buried in a collapsed
+      # parent, it declines to rebuild the editor when the caret is in it,
+      # and it refreshes an open find or task list.
+      #
+      # Its early return earns its keep rather than being tolerated:
+      # `Resolution::Mine` writes nothing but `merge_conflicts.resolution`,
+      # so `Notes#all` compares equal, the reload stops at one comparison,
+      # and the undo stack survives an answer that changed no note.
+      #
+      # `#clear_history!` for `#detect_external_change!`'s reason, which a
+      # resolution shares exactly: an undo closure captured before theirs
+      # landed replays by writing its captured rows back, so undoing an
+      # unrelated rename would quietly take the resolution with it. The
+      # old code got that for free by allocating a new `EditController`;
+      # it is said out loud here instead, and only when something moved.
+      #
+      # ## Why the rescue here does nothing but count the frame (#313)
+      #
+      # This is the second road to `#reload_from_disk!` -- #311
+      # consolidated the frame's eight reads into
+      # `#refresh_from_database!` and guarded that, and never saw this
+      # one -- and the recovery it needs is the recovery #311 already
+      # built, reached rather than reimplemented.
+      #
+      # `#reload_from_disk!` sets `@reload_incomplete` before the first
+      # thing it mutates and clears it as its last statement, so a run
+      # that raises half-way leaves the flag *set* by itself. That is the
+      # whole of what this path has to get right, and #311 explains why:
+      # a naive retry would find `fresh` equal to the tree it had already
+      # replaced, take the equality guard, return `false`, and report
+      # "nothing differed" -- undo history not cleared, panels stale,
+      # footer silent. A crash traded for a quieter wrong answer.
+      #
+      # With the flag set, `#detect_external_change!` refuses its own
+      # early return on the very next frame and re-runs the whole reload,
+      # `#clear_history!` included (it does that itself, for this same
+      # reason and in the same words). So there is nothing for this
+      # rescue to retry, nothing for it to undo, and nothing to say to
+      # the person: the resolution they asked for *did* land, and the
+      # screen catches up 16 ms later. Counting the frame is all that is
+      # left, and `#note_torn_read!` is what stops a frame in which the
+      # reload and the frame's own reads both failed from counting twice.
+      private def reload_after_resolution! : Nil
+        @ctl.clear_history! if reload_from_disk!
+      rescue SQLite3::Exception
+        note_torn_read!
       end
 
       def conflict_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
@@ -262,8 +367,7 @@ module Burl
 
         text_w = w - 2 * CONFLICT_PAD
         row = y + CONFLICT_TITLE_H + 6
-        subject = conflict.scalar? ? "#{conflict.note_title || "(untitled)"} - note fields" \
-                                   : "#{conflict.note_title || "(untitled)"} - one block"
+        subject = conflict.scalar? ? "#{conflict.note_title || "(untitled)"} - note fields" : "#{conflict.note_title || "(untitled)"} - one block"
         draw_text(Footer.truncate(subject, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
         row += ROW_HEIGHT

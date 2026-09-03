@@ -1,0 +1,37 @@
+# Tickets #182 and #183: a task carrying two `+project`s and three
+# `@context`s, and a section that says so.
+#
+# The line is deliberately wider than the column can hold, which is the
+# case the count exists for. `+family +urgent` fits; three contexts do
+# not, so the CONTEXT row drops tags from the end -- **whole tags, never
+# half of one**, because `@ph..` is a tag that does not exist and this
+# row is read against the sentence one pane to the left -- and says
+# `(3)` for what is left over.
+#
+# `(3)` is the total and the parentheses are this column's own
+# convention, two sections up: `ATTACHMENTS (2)`, `LINKS OUT (1)`. A
+# `+2` meaning "two more" would read as a tag called `2` in a row whose
+# every other token starts with `+`.
+#
+# **#182 asserted `todo_labels PRIORITY, DUE, PROJECT 1/2, CONTEXT 1/3`
+# here**, and the count was on the *label* because the control was a
+# `Raygui.dropdown_box`: anything added inside one becomes a selectable
+# option, i.e. a tag a click then writes into the file. #183 took both
+# tag rows back from raygui, so the count moved to where the tags are
+# and the label went back to being a label. Same question either way --
+# does this section admit to the whole set?
+#
+# The two rows differ on purpose. A row reading the other row's list
+# would show the context count against the projects, and two rows that
+# fitted identically could not tell those apart.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+row 5 title Second root note
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+todo_project +family +urgent
+todo_context @phone @home (3)
+todo_pairs (none)
+todo_tag_panel
+body_text (A) Call Mom @phone @home @work +family +urgent

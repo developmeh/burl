@@ -11,6 +11,7 @@ require "./html_export"
 # copy of it here to avoid one `require` would be the wrong trade.
 require "./notes"
 require "./merkle"
+require "./write_transaction"
 require "./migrate"
 
 module Burl
@@ -27,6 +28,80 @@ module Burl
     class NotFoundError < Exception
       def initialize(path : String)
         super("#{path} does not exist")
+      end
+    end
+
+    # A save that could not drain the WAL, and therefore did not write
+    # (ticket #320).
+    #
+    # ## What was wrong
+    #
+    # `#rebuild_lean_tail` ran `PRAGMA wal_checkpoint(TRUNCATE)` and threw
+    # the result row away. That row is `(busy, log, checkpointed)`, and a
+    # checkpoint blocked by any long-lived reader's WAL read mark comes
+    # back `busy=1, checkpointed=0` having copied nothing — after which
+    # the rest of the sequence sized and rewrote the file as though it
+    # had, and `#save` returned success. Measured on this tree: one
+    # reader holding a `BEGIN`/`SELECT` snapshot, twenty writes,
+    # `busy=1 log=313 checkpointed=0`, `save: ok`, a 1.3 MB WAL, and the
+    # `.burl` read entirely on its own still answering `"gen0"` where the
+    # database said `"gen20"`. **ADR-0011's iron rule — a saved `.burl`
+    # carries everything — was quietly false, and nothing said so.**
+    #
+    # ## Why raising, rather than retrying or saving anyway
+    #
+    # **Retrying is not an option this code gets to choose, because it
+    # has already happened.** `wal_checkpoint(TRUNCATE)` runs SQLite's
+    # busy handler while it waits for readers, so `busy=1` means the full
+    # `BUSY_TIMEOUT_MS` has already been spent — measured at 5004 ms
+    # against a 5000 ms timeout. A retry here would be a second five
+    # seconds aimed at a party this process does not control (a second
+    # burl-ui, a `burl-mcp` peer mid-query, a `sqlite3` session somebody
+    # left open), taken while holding `#with_exclusive_file`'s `flock`,
+    # which is the lock every *other* writer's save needs. That is not
+    # patience; it is #313's lesson about retrying into contention, one
+    # layer down.
+    #
+    # **Saving anyway and reporting it is what the old code did**, and
+    # what makes it untenable is not the missing warning: the sequence
+    # below is actively destructive when the WAL did not drain. It
+    # truncates the file to `page_count * page_size` — a size that counts
+    # pages living only in the WAL — and appends a fresh tail over the
+    # top, so the valid, merely-stale polyglot that was on disk is
+    # replaced by one whose ZIP tail and whose SQLite header both claim
+    # content the file does not contain. Doing nothing is strictly better
+    # than that, and doing nothing is what raising here achieves.
+    #
+    # **And raising costs the callers nothing to handle, because they
+    # already handle it.** `#save`'s postcondition is exactly
+    # `!unflushed?`, and `#unflushed?` — one `stat`, no lock — keeps
+    # answering `true` afterwards, so the standing question is still
+    # there to be asked. `App#write_to_database!` rescues
+    # `SQLite3::Exception` into #313's frame backoff, leaving the tail
+    # autosaver dirty and the footer reading `unsaved`; Ctrl+S rescues
+    # the same type and says so. Both are the right behaviour for a WAL
+    # that could not be drained *this instant* and probably can be in a
+    # moment, and neither needed a line changed.
+    #
+    # ## Why it subclasses `SQLite3::Exception`
+    #
+    # `Burl::WriteRefused`'s reason, verbatim: every recovery path in
+    # this codebase rescues `SQLite3::Exception` **by name**, deliberately,
+    # so that a bare `rescue` never swallows burl's own bugs. An error
+    # raised as a sibling type would slip past all of them and take the
+    # window. No `super` call for the same reason `WriteRefused` has
+    # none — the parent's only initializer wants a raw connection handle
+    # to read `errmsg` off, and there is no failed SQLite call here to
+    # read one from. SQLite reported this outcome in a result row rather
+    # than as an error, which is the whole reason it went unnoticed.
+    class CheckpointBusy < SQLite3::Exception
+      getter path : String
+
+      def initialize(@path : String)
+        @message = "#{@path}: the WAL could not be checkpointed - another " \
+                   "reader is holding it open, so nothing was written"
+        @code = 5 # SQLITE_BUSY, which is what this is a report of, in a
+        # result row rather than as an error.
       end
     end
 
@@ -108,7 +183,23 @@ module Burl
     def self.open(path : String) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
       database = new(path, connect(path))
-      database.save if Migrate.run(database.db)
+      if Migrate.run(database.db)
+        begin
+          database.save
+        rescue CheckpointBusy
+          # The tail refresh here is opportunistic, not a durability
+          # boundary, and #320's raise must not turn "somebody else is
+          # reading this file" into "your notes will not open".
+          #
+          # The migration itself is committed; what a busy checkpoint
+          # costs is a stale ZIP tail, which is the ordinary state of
+          # every `.burl` between saves anyway. `#unflushed?` answers
+          # `true` for it, and the first save of the session that
+          # follows puts it right. Narrow on purpose -- every other
+          # failure out of `#save` still aborts the open, which is what
+          # `.create`'s save and this one always did.
+        end
+      end
       database
     end
 
@@ -184,8 +275,36 @@ module Burl
       database
     end
 
+    # Closing survives a connection that met a refused write (#316).
+    #
+    # `sqlite3_finalize` returns the error code of the statement's *most
+    # recent evaluation*, and crystal-sqlite3 raises whatever it returns.
+    # A statement whose last step was `SQLITE_BUSY` and which was never
+    # re-run therefore reports `database is locked` at close time, hours
+    # after the contention that caused it and with nothing wrong now.
+    # `Database#close` is what every session ends in — `burl-mcp`'s
+    # `ensure`, the UI closing a file — so that arrived as an unhandled
+    # exception out of `main` in four processes out of four, on a file
+    # that was already saved and completely sound.
+    #
+    # **It is a stale code and not a leak.** `sqlite3_finalize` destroys
+    # the statement whatever it returns, which is why swallowing this is
+    # safe rather than merely convenient — the ticket's reading of it
+    # ("the signature of a statement that was never finalised") is the
+    # one thing about #316 that measurement contradicted.
+    #
+    # What is genuinely lost is the rest of the sweep: crystal-db closes
+    # its cached statements before calling `sqlite3_close`, so a raise
+    # partway leaves that connection's handle open until the process
+    # exits. Hence the reset first and the rescue second, in that order:
+    # the reset is what makes the ordinary close ordinary, and the rescue
+    # is only there for a connection the reset could not reach -- a pool
+    # holding more than the one connection burl's query patterns
+    # actually use.
     def close : Nil
+      WriteTransaction.clear_refusals(@db)
       @db.close
+    rescue SQLite3::Exception
     end
 
     # A counter that moves when **another connection** commits, and stays
@@ -209,8 +328,40 @@ module Burl
     # why this reads straight off `@db` rather than pinning a connection
     # of its own. If that ever stops being true the symptom is a UI that
     # reloads every frame, and `#in_memory`'s pinning is the fix.
+    #
+    # ## Why it repairs the connection before reading it (ticket #319)
+    #
+    # This counter is how burl learns that anything at all has happened
+    # to the file, and there is one state in which it lies: a connection
+    # holding a statement some earlier refused write left *active* never
+    # closes its implicit read transaction, so it keeps answering out of
+    # one frozen snapshot. `PRAGMA data_version` then returns the same
+    # integer for the rest of the session, every query agrees with it,
+    # and **nothing raises** — which is why #311's `Footer::UNREADABLE`
+    # could not fire for #319 and why no rescue anywhere would have
+    # helped. Measured: one refused `Notes#set_body`, then four peer
+    # commits, and the reader reported `data_version=3` and the first
+    # body all four times.
+    #
+    # `WriteTransaction.open` now resets on the way out of every window,
+    # so a refusal *through it* leaves nothing behind. This is here
+    # anyway, and deliberately, because that fix is only as complete as
+    # the list of write sites that go through it — `Notes#rename` and
+    # `Blocks#set_text` are bare `exec`s today and poison a connection
+    # exactly the same way (measured; the pin is identical). Making the
+    # frame's change signal safe on its own terms costs a walk over a
+    # few dozen cached statement pointers once a frame, and does not
+    # depend on anybody having found every write.
+    #
+    # The connection has to be the *same* one, hence `#using_connection`
+    # rather than `WriteTransaction.clear_refusals(@db)`: repairing a
+    # connection the pool picks and then reading on a connection the
+    # pool picks again is two questions with one answer only by luck.
     def data_version : Int64
-      @db.scalar("PRAGMA data_version").as(Int64)
+      @db.using_connection do |conn|
+        WriteTransaction.repair(conn)
+        conn.scalar("PRAGMA data_version").as(Int64)
+      end
     end
 
     # The ADR-0011 iron rule: checkpoint WAL, truncate the file to the
@@ -397,8 +548,31 @@ module Burl
     #
     # ## The window this leaves open, and why it is ordered this way
     #
-    # An outside observer — `rsync`, a Drive client, `cp` — holds neither
-    # the `flock` nor any SQLite lock, and reads the file in its own time.
+    # An outside observer — `rsync`, a Drive client, `cp`, **and a second
+    # burl process** — holds neither the `flock` nor any SQLite lock, and
+    # reads the file in its own time.
+    #
+    # That last one was missing from this list until #311, and it is the
+    # only observer the project actually ships. This paragraph was written
+    # about backup tools, and reads as though the exposure were somebody
+    # else's problem; ADR-0015's whole design is burl and `burl-mcp` on one
+    # file, which puts a reader on the other side of this window by
+    # default. `App#detect_external_change!` polls `#data_version` every
+    # frame and reads every row on a note switch, so it samples this window
+    # constantly rather than occasionally — measured live, two of seven
+    # `burl-mcp` saves killed the editor with
+    # `database disk image is malformed`, which is the same ~19% below,
+    # collected by a different victim.
+    #
+    # SQLite's locking cannot help a reader here, and the reason is worth
+    # having in front of anyone editing this method: the truncate and the
+    # append are plain file operations SQLite never sees, so it has nothing
+    # to serialise them against. Nor is the answer a shared `flock` on the
+    # reader — that would make every save wait on the editor's frame loop,
+    # and `flock` is not reentrant (see above). The reader's answer is to
+    # expect the window and look again, which is what
+    # `App#detect_external_change!` now does.
+    #
     # From the checkpoint below to the last byte of the append, the file
     # on disk is *not* a valid polyglot: the checkpoint pushes fresh pages
     # over the front of the old tail, the truncate removes what is left of
@@ -431,11 +605,23 @@ module Burl
     # Read after, the worst a late commit costs is a tail sitting past the
     # size the file's own header declares, which every ZIP reader rebases
     # around and SQLite never looks at.
+    #
+    # **The checkpoint's result row is read, and a blocked checkpoint
+    # stops the sequence here** (ticket #320). See `CheckpointBusy` for
+    # the whole argument; the one thing that belongs at this line is
+    # *where* it raises. Before `page_count`, before the truncate, before
+    # a single byte moves — so a save that cannot drain leaves the file
+    # exactly as it found it: the previous tail, valid and merely stale,
+    # rather than a fresh one stapled onto pages that are still in the
+    # WAL. Everything below this point assumes the WAL drained, and every
+    # one of those assumptions is wrong when it did not.
     private def rebuild_lean_tail(file : File) : Nil
       tail = ZipWriter.build(tail_entries, at: tail_timestamp)
       return if lean_tail_current?(file, tail)
 
-      @db.exec "PRAGMA wal_checkpoint(TRUNCATE)"
+      busy, _log, _checkpointed = @db.query_one(
+        "PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
+      raise CheckpointBusy.new(@path) unless busy.zero?
       page_count = @db.scalar("PRAGMA page_count").as(Int64)
       page_size = @db.scalar("PRAGMA page_size").as(Int64)
       true_size = page_count * page_size
@@ -541,7 +727,7 @@ module Burl
     # `garbage_bytes` never counted it and these bounds are the only
     # thing standing between a `.burl` and monotonic growth.
     HISTORY_KEEP_COUNT    = 200
-    HISTORY_KEEP_MAX_DAYS = 90
+    HISTORY_KEEP_MAX_DAYS =  90
 
     # Checkpoint tiering (ADR-0026's proposed fourth kind, ticket #195):
     # how long a `kind = 'checkpoint'` root stays dense before being
@@ -775,7 +961,7 @@ module Burl
     end
 
     def resolve_conflict!(id : Int64, resolution : Conflicts::Resolution,
-                           edited_text : String? = nil) : Nil
+                          edited_text : String? = nil) : Nil
       Conflicts.resolve!(self, id, resolution, edited_text)
     end
 

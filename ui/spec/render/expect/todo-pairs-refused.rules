@@ -1,0 +1,24 @@
+# `type:rec 1m` then `todo-pairs-commit`: refused.
+#
+# Two tokens and no pair, by the shard's own lexer (`Todotxt.pairs`
+# reads nothing out of `rec 1m`). The commit writes nothing, which
+# `body_text` says; keeps the text for correcting, which `field_text`
+# and a caret at its end say; and draws the message under the field,
+# which `todo_pairs_panel`'s third part says. The last of those is the
+# assertion that matters: an unchanged body is also what a commit that
+# silently did nothing looks like, and the difference between "refused
+# and told you" and "swallowed" is the whole of what this frame is for.
+#
+# The panel is taller by the message line, and PAIRS is the bottom row
+# of the section, so it is pulled up over the CONTEXT and PAIRS rows
+# rather than clipped by the footer -- the calendar's rule, met on a
+# window that has 76px under the section.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_pairs rec:1m id:7 (3)
+todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 | SET | not one key:value token
+field_text rec 1m
+field_caret 6
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05

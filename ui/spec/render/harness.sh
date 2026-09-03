@@ -19,6 +19,8 @@
 #   OUT_DIR          where to write actual/diff images         (required)
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
+#   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
+#   WIDE_FIXTURE     the committed PNG `%WIDE%` stands for    (optional)
 #   UPDATE_GOLDEN    if "1", write goldens instead of comparing
 #   FUZZ             per-pixel colour tolerance, default 1%
 #   MAX_DIFF_PIXELS  pixels allowed to differ, default 0
@@ -66,7 +68,16 @@ flush_rules() {
 # static, so the default is fine and the column is omitted -- it exists
 # for the handful whose whole point is a state the app passes *through*,
 # where "four frames later" is already past it.
-while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
+#
+# Fourth column, optional: the window size, WIDTHxHEIGHT (#191, #256).
+# Empty means burl's own 800x450, which is what every scenario but the
+# 500x300 ones wants -- and 500x300 is `ui.cr`'s stated minimum, i.e. the
+# smallest window a person can actually put burl in and the one every
+# floating panel's height budget is written against. Reaching this column
+# means writing the frames column explicitly (`4`, its default), because
+# these are positional; that is ugly, and it is still better than a
+# second file to look a scenario's options up in.
+while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # Skip comments and blanks. Guard against a scenarios file edited to
   # use spaces instead of a tab, which would otherwise silently produce a
   # scenario named "foo bar" with an empty script and a confusing failure.
@@ -135,6 +146,60 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   head -c 2048 /dev/zero | tr '\0' 'x' > "$attach_fixture"
   script="${script//%ATTACH%/$attach_fixture}"
 
+  # The second token, and the one thing here that is *not* generated
+  # (#87): a real 200x400 PNG, committed at
+  # `ui/spec/render/fixtures/test-card.png` and handed in as
+  # `IMAGE_FIXTURE`. An inline image makes a golden depend on decoded
+  # pixels, so those pixels have to be the same bytes on every machine
+  # and in every year -- which rules out generating one here the way the
+  # 2048 x's above are generated, since that would pin three goldens to
+  # whichever PNG encoder the toolchain happened to ship.
+  #
+  # Copied out of the nix store rather than attached from it directly,
+  # so that the *filename* a note body writes
+  # (`![...](test-card.png)`) is a name burl chose from a path rather
+  # than one carrying a store hash. Deliberately small and synthetic --
+  # flat colour bands -- which is what the ticket means by "a small
+  # committed fixture is fine; a photo is not".
+  #
+  # Into a directory of its own, and **not** beside the `.burl` the way
+  # `attach-me.txt` above is. The comment on that one says it is written
+  # there "rather than into the listing the file browser opens on", and
+  # that turns out to be wrong: `attach-browser-open` opens on exactly
+  # that directory and lists everything in it, so a second file there
+  # moved a committed golden by 235 pixels the first time this was
+  # tried. `attach-me.txt` is in that golden and stays where it is; this
+  # one has no business being in a picture about the file browser.
+  if [ -n "${IMAGE_FIXTURE:-}" ]; then
+    image_fixture="$(mktemp -d)/test-card.png"
+    cp "$IMAGE_FIXTURE" "$image_fixture"
+    script="${script//%IMAGE%/$image_fixture}"
+  fi
+
+  # The third token, and the second committed PNG (#262): a 400x100
+  # landscape banner, everything the paragraph above says about
+  # `%IMAGE%` applying to it unchanged.
+  #
+  # It exists because the aspect ratio is the assertion. Which of the
+  # two bounds decides a thumbnail's size is decided by the ratio
+  # between them -- the line's width over the eight-row height cap, so
+  # roughly 1.2:1 at the default divider and 2.2:1 with the tree pane
+  # dragged to its narrowest -- and **an image squarer than that is
+  # sized by the height cap**, coming out at the identical rectangle
+  # whatever the width bound says. `test-card.png` is 1:2, which is
+  # under it at every divider position, and so it cannot show a width
+  # bound moving at all: that is exactly why #87's fixed 16px inset
+  # survived that ticket's three scenarios. This one is 4:1, which is
+  # over it at every divider position, and shows nothing else.
+  #
+  # A third of these should generalise the substitution rather than add
+  # a fourth `%TOKEN%`. Two is still cheaper as two.
+  if [ -n "${WIDE_FIXTURE:-}" ]; then
+    wide_fixture="$(mktemp -d)/wide-card.png"
+    cp "$WIDE_FIXTURE" "$wide_fixture"
+    script="${script//%WIDE%/$wide_fixture}"
+  fi
+
   manifest="$OUT_DIR/$name.json"
 
   # A pinned clock, for the same reason the settings file is isolated
@@ -158,11 +223,27 @@ while IFS=$'\t' read -r name script frames || [ -n "${name:-}" ]; do
   # (#176), so an `expect/*.rules` file asserting the write would expire
   # at midnight. The frame itself is unaffected either way -- the
   # todo.txt view draws no dates. See App::TODAY_OVERRIDE.
+  # And the third clock, which is the one that was still real (#263):
+  # BURL_UI_FRAME_TIME pins what `#update` believes a frame cost. The
+  # two autosavers tick in real seconds off `Raylib.get_frame_time`, and
+  # the footer draws their countdown -- `unsaved - autosave in 5s` -- so
+  # a scenario that ends dirty photographs a digit that depends on how
+  # busy the machine was. **80 scenarios end dirty**, counted off their
+  # own manifests, not the two the ticket suspected: 68 draw
+  # `5s` from the tail autosaver and 12 draw `2s` from the body one,
+  # whose 1.5s debounce leaves only half a second of margin. The digit
+  # is 8x11 pixels at the right edge of the footer.
+  #
+  # 1/60 is the frame rate the window asks for, so a capture banks the
+  # same small elapsed time here that an idle machine banked before, and
+  # no golden moves. See App::FRAME_TIME_OVERRIDE for why this is pinned
+  # rather than disabled.
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
-       BURL_UI_NO_LAUNCH=1 \
+       BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
+       BURL_UI_WINDOW="${window:-}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20

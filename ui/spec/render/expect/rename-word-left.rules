@@ -1,0 +1,23 @@
+# One Ctrl+Left into a title that arrived entirely selected.
+#
+# `field_caret 8` is the whole assertion, and it is the one a golden
+# cannot make: the caret is two pixels of drawn geometry with no glyph
+# behind it, so a caret in the wrong place is an image diff that reads
+# as noise. 8 is the start of `started` -- the word boundary -- and not
+# 0, which is where a plain Left collapses a full selection to.
+mode Rename
+field_text Getting started
+field_caret 8
+field_selection none
+
+# The selection is gone and the title is untouched. Both halves matter:
+# a word motion that dropped the selection by *deleting* it would leave
+# `rename_text` saying something else entirely, and the row underneath
+# still carries the committed name because Enter commits and a caret
+# move does not.
+rename_text Getting started
+rename_select_all false
+
+rows 6
+selected 1
+row 1 title Getting started

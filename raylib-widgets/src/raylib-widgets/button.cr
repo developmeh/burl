@@ -246,7 +246,7 @@ module RaylibWidgets
     end
 
     def bounds : Button::Bounds
-      h = @height > 0 ? @height : (@buttons.map(&.height).max? || 0)
+      h = @height > 0 ? @height : (@buttons.max_of?(&.height) || 0)
       Button::Bounds.new(@x, @y, width, h)
     end
 

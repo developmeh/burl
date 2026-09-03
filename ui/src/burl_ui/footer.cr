@@ -64,6 +64,27 @@ module Burl
       # rasterises about 95 glyphs and anything else draws as tofu.
       EXTERNAL_CHANGE = "changed by another program - reloaded"
 
+      # ...and what it says when that reload has been failing for a
+      # while (#311).
+      #
+      # The pair above and this one are one story told at two speeds, and
+      # the wording is deliberately built on the same first half so it
+      # reads as one: `changed by another program - reloaded` is the
+      # ordinary outcome, and this is what stands in its place while the
+      # app can see that the file moved and cannot yet read it. Every
+      # `burl-mcp` write costs a frame or two of exactly this state and
+      # must show nothing at all; `App::TORN_READ_FRAMES_BEFORE_NOTICE`
+      # argues where the line between "a save" and "something is wrong"
+      # is drawn and why it is drawn there.
+      #
+      # Present tense, and it says what the app is doing about it: the
+      # message has to be true for as long as it is up, and unlike
+      # `EXTERNAL_CHANGE` -- which narrates something finished -- this one
+      # is a state that persists until it stops. Also not an error: a
+      # retry every 16 ms against a millisecond-long window is the design
+      # working, and the person's file is not damaged.
+      UNREADABLE = "changed by another program - cannot read it yet"
+
       # Mode chips. `NAV` is the tree, `SRC` the body editor; `MOVE`
       # replaces `NAV` while a tree drag is in progress. `FIND` is
       # declared but unused: find-as-you-type is a separate item, and
@@ -79,6 +100,17 @@ module Burl
       # needed nothing for `FIND`: that method has always taken whichever
       # name is active and only ever special-cases `SRC`.
       TASKS = "tasks"
+      # #252's word list, the outline column's fourth possible occupant
+      # and so the fourth thing the tree-side chip can say. `.chips`
+      # needed nothing for it either.
+      #
+      # Abbreviated where the panel and its menu row are not, and that is
+      # this zone's own convention rather than a shortage of room: the
+      # chips are the one place in the app that already speaks in three
+      # and four letters (`nav`, `src`, `move`), and `dictionary` would
+      # be twice the width of the widest of them in a strip that shares a
+      # 500px minimum window with the file details.
+      DICT = "dict"
 
       KB = 1024_i64
       MB = 1024_i64 * 1024
@@ -180,6 +212,58 @@ module Burl
       # acknowledgement than a terse one that fits.
       def self.copied_note_ref(id : Int64, title : String) : String
         %(copied reference to "#{title}"#{SEPARATOR}note #{id})
+      end
+
+      # `attached "shot.png" to "Getting started"` (ticket #269).
+      #
+      # The acknowledgement for a file dropped onto the window, which like
+      # a clipboard write is invisible: the drop happened over wherever
+      # the pointer was, the tag landed at the caret, and the CONTEXT
+      # column's ATTACHMENTS list -- the other place the file's name now
+      # appears -- may be scrolled or off the user's attention. The file
+      # zone is already this app's transient status line for things that
+      # just happened *to* the database, so it rides the same
+      # `@link_status` ivar and expiry the link acknowledgement uses
+      # rather than minting a second one -- a drop and a link edit are
+      # both "a gesture the user just made", and two ivars with one
+      # expiry would be the second copy this file's comments exist to
+      # delete.
+      #
+      # No storage-tier claim on purpose: whether the bytes went into the
+      # database or a shortcut stayed behind depends on the threshold
+      # setting (`Attachments#add_file`), and a message that has to
+      # explain three tiers is a worse acknowledgement than one that
+      # names the file. The CONTEXT column is where the tier is visible.
+      def self.attached_file(filename : String, title : String) : String
+        %(attached "#{filename}" to "#{title}")
+      end
+
+      # `could not save - another program is writing`,
+      # `could not resolve - another program is writing` (#313).
+      #
+      # The acknowledgement for a write the person asked for and did not
+      # get, because another connection had the file: a Ctrl+S, or an
+      # answer to a merge conflict. It rides the same `@link_status`
+      # expiry as the two above for their reason -- it narrates a gesture
+      # that just happened, and there is exactly one such zone -- and it
+      # joins `app_attachments.cr`'s `could not attach "x": ...` as the
+      # second thing in this app that fails a gesture out loud rather
+      # than silently.
+      #
+      # A verb rather than two strings, because the two callers differ in
+      # nothing else and a copy of the second half is what would rot: the
+      # cause is one cause and the sentence about it should be one
+      # sentence. Deliberately *not* offered to the two autosaves --
+      # `App::WRITE_RETRY_FRAMES_MIN` argues why a message they flickered
+      # sixty times a second would be worse than the silence they get.
+      #
+      # "another program is writing" rather than `database is locked`,
+      # which is what SQLite calls it: the person did not ask for a
+      # database and cannot act on a lock, and what is actually true --
+      # somebody else has the file right now, try again -- is the shorter
+      # sentence anyway.
+      def self.write_refused(verb : String) : String
+        "could not #{verb}#{SEPARATOR}another program is writing"
       end
 
       # The four states of mockup rev 2's "Footer states" strip, in the

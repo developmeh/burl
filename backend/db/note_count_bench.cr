@@ -48,12 +48,12 @@ FRAME_BUDGET_MS = 1000.0 / 60.0
 # build, 65_536 raise. That makes it the ceiling of the *supported*
 # range, and the reason the 100k and 1M points below are labelled as
 # past-the-format rather than as realistic.
-CEILING      = 65_534
-SIZES        = [100, 1_000, 10_000, CEILING]
-SAMPLES      = 2_000
+CEILING = 65_534
+SIZES   = [100, 1_000, 10_000, CEILING]
+SAMPLES = 2_000
 
-BIG_BODY    = "x" * 2048
-SMALL_BODY  = "a short body"
+BIG_BODY   = "x" * 2048
+SMALL_BODY = "a short body"
 
 # Microseconds per call, over `samples` calls.
 def timed_us(samples : Int32, &) : Float64
@@ -116,9 +116,9 @@ SIZES.each do |n|
   notes = Burl::Notes.new(db.db)
 
   count_us = timed_us(SAMPLES) { notes.count }
-  one_us   = timed_us(SAMPLES) { db.db.scalar("SELECT 1").as(Int64) }
-  dv_us    = timed_us(SAMPLES) { db.data_version }
-  size_us  = timed_us(SAMPLES) { File.size(path) }
+  one_us = timed_us(SAMPLES) { db.db.scalar("SELECT 1").as(Int64) }
+  dv_us = timed_us(SAMPLES) { db.data_version }
+  size_us = timed_us(SAMPLES) { File.size(path) }
 
   printf("  %8d  %8.1fus  %8.1fus  %8.1fus  %8.1fus   %s\n",
     n, count_us, one_us, dv_us, size_us, pct_frame(count_us))

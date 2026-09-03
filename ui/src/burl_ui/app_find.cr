@@ -28,12 +28,13 @@ module Burl
     # real `.burl` with no window.
     #
     # What deliberately stays behind, and where:
-    #   - `app.cr` keeps the ivars (`@find_query`, `@find_scope`,
+    #   - `app.cr` keeps the ivars (`@find_field`, `@find_scope`,
     #     `@find_results`, `@find_selected`, `@find_scroll`) in
     #     `initialize` (Crystal rejects indirect initialization), keeps
     #     `Mode::Find` in the enum, keeps the `"find"`/`"find-up"`/
-    #     `"find-down"`/`"find-open"`/`"find-backspace"`/
-    #     `"find-scope-next"` entries in `build_actions` -- that table
+    #     `"find-down"`/`"find-open"`/`"find-scope-next"` entries in
+    #     `build_actions` -- the caret's verbs are the shared
+    #     `"field-*"` ones (#188, `app_text_field.cr`) -- that table
     #     staying whole in one findable place is the "no back door" rule
     #     itself -- and keeps `Ctrl/Cmd+F` beside the other accelerator
     #     bindings in `#update_tree`.
@@ -67,9 +68,9 @@ module Burl
       # The chip row, and the air above and below each block. Small: the
       # three chips are one control, not three buttons.
       FIND_CHIP_H   = 20
-      FIND_CHIP_PAD = 6
-      FIND_CHIP_GAP = 4
-      FIND_GAP      = 6
+      FIND_CHIP_PAD =  6
+      FIND_CHIP_GAP =  4
+      FIND_GAP      =  6
       # Left inset for everything in the panel, matching the tree rows'
       # own `TEXT_X` so the results sit in the same column the outline
       # they replaced did.
@@ -89,11 +90,11 @@ module Burl
       # long "one line" is.
       FIND_QUERY_MAX_CHARS = RENAME_MAX_CHARS
 
-      FIND_LABEL     = Raylib::GRAY
-      FIND_BORDER    = Raylib::DARKGRAY
-      FIND_CARET     = Raylib::BLACK
-      FIND_CHIP_OFF  = Raylib::GRAY
-      FIND_CHIP_ON   = Raylib::BLACK
+      FIND_LABEL    = Raylib::GRAY
+      FIND_BORDER   = Raylib::DARKGRAY
+      FIND_CARET    = Raylib::BLACK
+      FIND_CHIP_OFF = Raylib::GRAY
+      FIND_CHIP_ON  = Raylib::BLACK
 
       # `esc ↩` in the mockup's header. ASCII, for the reason
       # `Burl::UI::Footer`'s own comment gives at length: the atlas holds
@@ -165,7 +166,7 @@ module Burl
       # sink is a disk write, and this one's is an indexed read.
 
       private def refresh_find_results! : Nil
-        @find_results = Find.run(@notes, @find_query, @find_scope)
+        @find_results = Find.run(@notes, find_query, @find_scope)
         # Back to the top on every change to the query: the previous
         # selection was an index into a list that no longer exists, and
         # keeping the number would land on an unrelated note.
@@ -274,8 +275,21 @@ module Burl
       # character", and a scripted query is now the same code path a
       # keyboard takes rather than a second one written to look like it.
       def find_type_char(ch : Char) : Nil
-        @find_query += ch
+        # At the caret since #188, and replacing the selection if there
+        # is one -- both of those are `LineEdit`'s rules rather than
+        # this method's, which is why appending is no longer spelled
+        # out here and neither is `FIND_QUERY_MAX_CHARS`.
+        return unless @find_field.insert_char(ch)
         refresh_find_results!
+      end
+
+      # What the field holds. A method rather than the `String` ivar
+      # this used to be (#188): the query, the caret and the anchor are
+      # one `LineEdit` now, and everything outside the field that
+      # wanted the query -- `Find.run`, the empty-list text, the render
+      # manifest -- wanted exactly this and nothing else.
+      def find_query : String
+        @find_field.text
       end
 
       # Ctrl+V into the query (ticket #16), through the same
@@ -293,15 +307,7 @@ module Burl
       def find_paste! : Nil
         text = clipboard_single_line
         return if text.empty?
-        room = FIND_QUERY_MAX_CHARS - @find_query.size
-        return if room <= 0
-        @find_query += text[0, room]
-        refresh_find_results!
-      end
-
-      private def find_backspace! : Nil
-        return if @find_query.empty?
-        @find_query = @find_query[0, @find_query.size - 1]
+        return unless @find_field.insert(text)
         refresh_find_results!
       end
 
@@ -325,7 +331,7 @@ module Burl
       # box on the first frame of Find mode.
       private def open_find! : Nil
         @mode = Mode::Find
-        @find_query = ""
+        @find_field.clear
         while Raylib.get_char_pressed != 0
         end
         refresh_find_results!
@@ -363,15 +369,6 @@ module Burl
         @find_scroll.follow! if up || down
         @actions["find-up"].call if up
         @actions["find-down"].call if down
-        # Backspace repeats too, the same gesture the rename field and
-        # the body editor already have: clearing a query one tap per
-        # character is the version of this box nobody would use. Each
-        # repeat re-runs the search under the list, and that is safe
-        # rather than a race because `#refresh_find_results!` resets the
-        # selection to the first hit and the view to the top on every
-        # change -- a shrinking query and a scrolling list never hold
-        # disagreeing indices into results that no longer exist.
-        @actions["find-backspace"].call if key_repeated?(Raylib::KeyboardKey::Backspace)
         # Tab cycles the chips. The tree pane's own Tab (indent) is not
         # reachable from here -- `#update` dispatches one mode's input
         # per frame -- and a list with no text fields to move between has
@@ -385,20 +382,31 @@ module Burl
           # opening half or the reasoning stops holding (ticket #150) --
           # they are one binding, written twice.
           @actions["escape"].call if Raylib::KeyboardKey::F.pressed?
-          # Ctrl+V (ticket #16). No Ctrl+C companion, deliberately: this
-          # field has no selection model at all -- no caret to move, no
-          # anchor, Backspace is the entire editing model (see
-          # `#draw_find_field`) -- so a copy here could only mean "the
-          # whole query", which is a different verb from the Ctrl+C
-          # everywhere else in the app and would overwrite a real system
-          # clipboard to do it.
-          @actions["paste"].call if Raylib::KeyboardKey::V.pressed?
+          # Ctrl+A/C/X/V (#188, and #16 for the V). The paragraph that
+          # used to sit here explained why there was no Ctrl+C
+          # companion: "this field has no selection model at all -- no
+          # caret to move, no anchor, Backspace is the entire editing
+          # model", so a copy could only have meant the whole query,
+          # which is a different verb from the Ctrl+C everywhere else in
+          # the app. The premise is what changed. There is an anchor
+          # now, `LineEdit#copy` copies nothing when nothing is
+          # selected, and it is the same verb after all.
+          update_text_field_accel
         else
-          # raylib queues typed characters separately from key-press
-          # events specifically so a caller can drain more than one per
-          # frame; GetCharPressed returns 0 once the queue is empty.
-          # Guarded by the Ctrl branch for the same reason
-          # `#update_edit_body` guards it: a chord is not text.
+          # The caret keys (#188), then the typed characters. raylib
+          # queues typed characters separately from key-press events
+          # specifically so a caller can drain more than one per frame;
+          # GetCharPressed returns 0 once the queue is empty. Both are
+          # guarded by the Ctrl branch for the same reason
+          # `#update_edit_body` guards its drain: a chord is not text.
+          #
+          # Up/Down are *not* in `#update_text_field_keys` and never
+          # will be: they belong to the results list here (above), to
+          # the swatch grid in the theme editor, and to nothing at all
+          # in the rename row. A single-line field has no use for them,
+          # which is the one thing that makes this collision resolvable
+          # rather than a trade.
+          update_text_field_keys
           while (ch = Raylib.get_char_pressed) != 0
             type_char(ch.chr)
           end
@@ -435,7 +443,10 @@ module Burl
         return if py >= content_h
         if py >= find_chips_y && py < find_chips_y + FIND_CHIP_H
           Find.scopes.each_with_index do |scope, i|
-            x, y, w, h = find_chip_bounds(i)
+            # Only the horizontal half of the chip is tested here: the
+            # `py` guard above already answered the vertical one, and
+            # every chip shares that one row's band.
+            x, _, w, _ = find_chip_bounds(i)
             next unless px >= x && px < x + w
             set_find_scope!(scope)
             return
@@ -503,28 +514,29 @@ module Burl
       # `App#rename_type_char`), which is also why ticket #16 needed one
       # paste branch per field and no raygui plumbing at all.
       #
-      # What this gives up is raygui's selection and cursor movement
-      # inside the field -- deliberately: a find
-      # query is a short string that is retyped rather than edited, and
-      # Backspace is the whole editing model the mockup shows.
+      # What this used to give up was raygui's selection and cursor
+      # movement inside the field. The paragraph here argued that away
+      # -- "a find query is a short string that is retyped rather than
+      # edited, and Backspace is the whole editing model the mockup
+      # shows" -- and #188 is that argument being wrong: retyping
+      # nineteen characters to fix the third is not an editing model, it
+      # is the absence of one. The field is a `RaylibWidgets::LineEdit`
+      # now and `#draw_line_edit` (app_draw.cr) draws all three of them.
       private def draw_find_field : Nil
         y = find_field_y
         Raylib.draw_rectangle_lines(PANEL_X, y, @panel_w, FIND_FIELD_H, FIND_BORDER)
         text_y = y + (FIND_FIELD_H - @settings.font_size) // 2
-        caret_x = FIND_TEXT_X + measure_text(@find_query, @settings.font_size) + 2
-        if @find_query.empty?
-          # Pushed past the caret rather than drawn under it: with an
-          # empty query the caret sits at the field's own left inset,
-          # and a placeholder starting there put a black bar through its
-          # first letter. Nothing shifts when the first character lands,
-          # because the placeholder is not there any more -- it is
-          # replaced, not moved.
-          draw_text(Find::PLACEHOLDER,
-            caret_x + FIND_CARET_W + 4, text_y, @settings.font_size, FIND_LABEL)
-        else
-          draw_text(@find_query, FIND_TEXT_X, text_y, @settings.font_size, Raylib::BLACK)
-        end
-        Raylib.draw_rectangle(caret_x, text_y, FIND_CARET_W, @settings.font_size, FIND_CARET)
+        draw_line_edit(@find_field, FIND_TEXT_X, text_y, @settings.font_size)
+        return unless @find_field.empty?
+        # Pushed past the caret rather than drawn under it: with an
+        # empty query the caret sits at the field's own left inset,
+        # and a placeholder starting there put a black bar through its
+        # first letter. Nothing shifts when the first character lands,
+        # because the placeholder is not there any more -- it is
+        # replaced, not moved.
+        caret_x = line_edit_caret_x(@find_field, FIND_TEXT_X, @settings.font_size)
+        draw_text(Find::PLACEHOLDER,
+          caret_x + FIND_CARET_W + 4, text_y, @settings.font_size, FIND_LABEL)
       end
 
       # The three chips, drawn the way the footer's mode chips are: a
@@ -569,7 +581,7 @@ module Burl
           # `nil` for a query nobody has typed yet: the box's own
           # placeholder is already saying what to do, and repeating it
           # here said the same thing twice in one column.
-          if text = Find.empty_text(@find_query, @find_results)
+          if text = Find.empty_text(find_query, @find_results)
             draw_text(text, FIND_TEXT_X, find_list_top, @settings.font_size, FIND_LABEL)
           end
           return

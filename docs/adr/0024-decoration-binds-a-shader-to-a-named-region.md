@@ -14,6 +14,18 @@ finally needs), **#144** (trust gains an author), **#145** (themes:
 export, import, and the MCP tool) and **#146** (the bench, before any of
 it is a default).
 
+**Amended — 2026-09-02: "schema v8" below names a number that is taken,
+and #141 is unbuilt, so this one is a live trap rather than stale
+prose.** 8 was allocated by the history lineage's `merkle_roots.kind`
+step and is stamped into `.burl` files in use; 13 is `shaders`
+(ADR-0023, this branch); the next free number when #141 is written is 14
+and will very likely be something else by the time anyone reads this.
+Whoever builds the binding table should take whatever `CURRENT_VERSION`
+plus one is on the day, and guard the step with a probe for the table it
+creates rather than with the number -- ADR-0025 and ticket #162 are the
+ruling, and ADR-0023's amendment is the same paragraph from the other
+end.
+
 **Amended — 2026-08-20, after review, and the amendments widen it rather
 than correct it.** Four asks arrived that the document as written does
 not cover: the finer regions §1 deferred, the **caret** and the

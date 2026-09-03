@@ -1,6 +1,7 @@
 require "raylib-cr"
 require "raylib-cr/raygui"
 require "./settings"
+require "./fonts_charset"
 
 module Burl
   module UI
@@ -101,6 +102,11 @@ module Burl
         ENV["BURL_UI_FONT_PATH"]?.presence || COMPILED_IN_PATH.presence
       end
 
+      # `CODEPOINTS` — the charset the atlas bakes — lives in
+      # `fonts_charset.cr`, required above, so the spec build can assert
+      # over it without this file's raylib require (#272). Everything
+      # about *why* the list holds what it holds is documented there.
+
       # The bold face, on exactly the pattern above (ticket #64).
       BOLD_COMPILED_IN_PATH = {{ env("BURL_UI_FONT_BOLD_PATH") || "" }}
 
@@ -132,7 +138,7 @@ module Burl
       # one would silently embolden the rename field.
       def self.load_bold(path : String? = bold_default_path) : Raylib::Font?
         return nil unless path && File.exists?(path)
-        font = Raylib.load_font_ex(path, BASE_FONT_SIZE, Pointer(LibC::Int).null, 0)
+        font = Raylib.load_font_ex(path, BASE_FONT_SIZE, CODEPOINTS.to_unsafe, CODEPOINTS.size)
         # Same `LoadFontEx`-returns-the-default-silently check `#load`
         # documents at length; see there.
         return nil unless font.base_size == BASE_FONT_SIZE
@@ -152,7 +158,7 @@ module Burl
       def self.load(path : String? = default_path) : Raylib::Font
         return use(Raylib.get_font_default) unless path && File.exists?(path)
 
-        font = Raylib.load_font_ex(path, BASE_FONT_SIZE, Pointer(LibC::Int).null, 0)
+        font = Raylib.load_font_ex(path, BASE_FONT_SIZE, CODEPOINTS.to_unsafe, CODEPOINTS.size)
         # raylib's own failure mode for `LoadFontEx` is to silently
         # return `GetFontDefault()` (e.g. the file exists but isn't a
         # font it can parse), reporting nothing to the caller. It sets

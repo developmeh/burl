@@ -11,6 +11,7 @@ Monorepo, one nix flake:
 |------|-----------|-------|
 | `ui/` | Native desktop UI — the thing you install | Crystal + [raylib](https://www.raylib.com/) |
 | `backend/` | Storage library over SQLite, plus `burl-mcp` | Crystal |
+| `todotxt/` | [todo.txt](https://github.com/todotxt/todo.txt) parser and writer; no dependencies, specs run outside nix, [conformance table](todotxt/CONFORMANCE.md) | Crystal |
 | `raylib-widgets/` | Widget toolkit the UI is built from; no dependencies, specs run outside nix | Crystal |
 | [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research — demoted, not the shipping path | C (Postgres fork) |
 | `pglite-embed/` | Research: genuinely embedded Postgres via PGlite's WASM build — proved out, then superseded on performance | Crystal + [wasmer](https://wasmer.io/) |
@@ -18,7 +19,9 @@ Monorepo, one nix flake:
 `backend/` and `ui/` are working software, not stubs — a tree pane, a
 multi-cursor body editor, markdown/rich-text/todo.txt formats, attachments,
 wikilinks and export, covered by golden render tests. See
-[`HANDOFF.md`](HANDOFF.md) for where things stand and what is next.
+[`HANDOFF.md`](HANDOFF.md) for the standing facts that keep biting, and
+[`docs/handoff/`](docs/handoff/) for the archived session log of how
+things got here.
 Burl's storage engine is **SQLite**,
 embedded in-process via `crystal-sqlite3`, with a `.burl` file being a
 SQLite database with a derived ZIP "lean tail" appended
@@ -48,13 +51,25 @@ The split between the three docs, so nothing gets recorded twice:
 | Where | What belongs there |
 |-------|--------------------|
 | the tracker | what is *left to do*, one ticket per landable unit |
-| [`HANDOFF.md`](HANDOFF.md) | what *happened* and why — the state of the build, verified facts, gotchas |
+| [`HANDOFF.md`](HANDOFF.md) | standing facts — what was measured once, verified facts, gotchas that keep biting |
+| [`docs/handoff/`](docs/handoff/) | the archived session log — what *happened* and why, entry by entry |
 | [`docs/adr/`](docs/adr/) | decisions with consequences future work has to live with |
 
-Work that is deliberately out of scope stays in `HANDOFF.md` rather than
+Work that is deliberately out of scope stays in `HANDOFF.md`'s archived
+log (`docs/handoff/`) rather than
 becoming a ticket — an open ticket claims something is pending. Close
 tickets as part of the commit that lands them, and reference the ticket
 number in the commit message.
+
+## Contributing
+
+burl is [MIT licensed](LICENSE) and developed entirely on sourcehut —
+there is no GitHub mirror. Patches go by email to
+[~ninjapanzer/burl-devel@lists.sr.ht](https://lists.sr.ht/~ninjapanzer/burl-devel),
+bugs to the [tracker](https://todo.sr.ht/~ninjapanzer/burl).
+[`CONTRIBUTING.md`](CONTRIBUTING.md) has the setup, the verification
+gates a patch is expected to pass, and where to start if the email
+workflow is unfamiliar.
 
 ## Why decisions were made the way they were
 
@@ -246,7 +261,7 @@ type would open burl on an empty in-memory database while the clicked file
 sat untouched, which looks like data loss. The bundle declares the `.burl`
 type without claiming to handle it; use `☰ > Open database`, or
 `burl file.burl`. What still doesn't work on macOS is listed in
-`HANDOFF.md` (attachments shell out to `xdg-open`, and the config dir is
+`HANDOFF.md`'s Platform-reach section (attachments shell out to `xdg-open`, and the config dir is
 XDG rather than `~/Library`).
 
 ## Quick start
@@ -274,6 +289,7 @@ default dev shell, and every recipe works without taking that shell:
 
     just check      # refuse on untracked files, flake check, print the counts
     just spec       # the local Crystal loop -- one shard or all three
+    just format     # crystal tool format to a fixed point -- twice if it takes twice
     just ui         # nix build .#burl-ui --out-link result-ui
     just render     # verify the render goldens here; never writes them
     just goldens    # re-record them (destructive), then say what moved
@@ -287,18 +303,53 @@ Underneath, for when you want one of them on its own:
     nix flake check             # every suite, the golden renders, the macOS bundle
     nix build .#burl-ui         # links against raylib/raygui
 
-`crystal spec` runs outside nix in milliseconds for `raylib-widgets/`,
-which has no dependencies at all. **`backend/` and `ui/` no longer do** —
+`crystal spec` runs outside nix in milliseconds for `todotxt/` and
+`raylib-widgets/`, which have no dependencies at all. **`backend/` and
+`ui/` no longer do** —
 both depend on the `cmark` shard, whose `postinstall` git-clones and
 cmake-builds cmark-gfm, so a plain checkout's `lib/cmark/ext/*.a` is
 missing and `require "cmark"` fails. Run those two under nix.
 
 The checks are `burl-backend-spec`, `burl-ui-spec`, `raylib-widgets-spec`,
+`todotxt-spec`, `todotxt-conformance`, `todotxt-doc-examples`,
 `pglite-embed-spec`, `burl-ui-render` and `burl-macos-bundle` — the last
 one xmllints the bundle's `Info.plist` and asserts the `.icns` container's
 header length matches the file, on whatever system runs the check. Both of
 those files are only read by macOS and both fail silently there, so
 checking them from Linux is the whole point.
+
+Two of them are about the source rather than about behaviour, and they
+are the two that fail on things no spec would notice. `burl-format`
+(#303) is `crystal tool format --check`, and when it fails it says one
+more thing than the formatter does: **run the formatter again** (#310).
+`crystal tool format` is not idempotent on crystal 1.19.1 — a
+multi-paragraph comment directly above a def-level `rescue` settles on a
+layout with two blank lines there, and one pass only ever adds one — so
+a tree you have just formatted can still fail this, which reads exactly
+like a stale `result` or a version mismatch and is neither.
+`just format` runs to that fixed point and refuses if a third pass is
+ever needed; the check itself stays a single `--check` on the committed
+tree, because one that reformatted in order to decide whether
+reformatting was needed could never fail. `burl-lint` (#304) is `ameba`,
+and it **fails on a single finding** rather than reporting a count —
+which is only possible because the backlog is zero, and it is zero
+because every rule that had to be turned off to get there carries the
+argument for itself in [`.ameba.yml`](.ameba.yml). Four methods carry an
+inline `# ameba:disable Metrics/CyclomaticComplexity` with the reason at
+the site. If you are adding a rule or an exemption, that file is where
+the reasoning goes; a bare list of disabled rules is one nobody can
+re-litigate.
+
+`burl-coverage` (Linux only) runs the four display-free suites under
+`kcov` and **fails below a per-suite floor** — a percentage nothing
+gates on is decoration, and this repo has found that same mistake three
+times already (#205, #290, #194). `ui/` is deliberately not in it: its
+specs need the Xvfb-and-GL path #233's flakiness lives on, and it is
+tested by 241 render scenarios as well as its examples, which kcov
+cannot see. Read the number last, not first — it says which lines ran,
+not that anything asserted about them, and
+`nix/coverage/flake-module.nix` measures how much a Crystal percentage
+can hide.
 
 Three traps worth knowing before you spend an afternoon on one. All three
 are what the recipes above exist to enforce; the reasoning behind each is

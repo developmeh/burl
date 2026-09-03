@@ -1,0 +1,37 @@
+# Ticket #296 against the other grammar.
+#
+# `tasks-markdown-checkboxes` is the before frame: the same note, the
+# same pasted checklist, the same three items. Here the filter is on and
+# `- [x] read the ticket` is not drawn.
+#
+# This is a second piece of code rather than the same one under a flag.
+# A todo.txt note is filtered in `#todotxt_lines`, which has a flat
+# array of parsed lines; a markdown note is filtered in `#append_list`,
+# which is walking cmark's tree and asks `tasklist_item_checked?` of a
+# node. `Task#done` dispatching over both grammars is what makes them
+# one *feature*; only a frame each makes them one behaviour.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+completed_tasks hidden
+
+# Unfiltered, exactly as on the todo.txt frames: `1 done` is what says
+# there is something off screen.
+task_counts 2 open - 1 done
+
+# Untouched *by this feature*, which is what it is here to say: hiding a
+# task is a view filter and writes nothing. The lines are the ones
+# `tasks-markdown-checkboxes` ends with, adoption and all, because the
+# leave pass ran before `toggle-completed-tasks` did -- so the two
+# frames stay the same note before and after the filter, which is the
+# whole reason this file quotes the body at all.
+body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket\n- [ ] 2026-08-23 record the goldens
+
+# The paste replaced the whole body, `[[Getting started]]` with it --
+# inherited from `tasks-markdown-checkboxes`, asserted here for the same
+# reason it is asserted there: it is a consequence of the setup rather
+# than of the feature, and an unasserted one quietly changes meaning
+# when somebody edits the fixture.
+links_out none

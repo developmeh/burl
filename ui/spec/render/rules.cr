@@ -175,10 +175,40 @@ record Row,
 # (ticket #17): what it points at, and where its glyphs went.
 record BodyLink, target : String, bbox : Array(Int32)
 
+# One inline image the body pane drew, as the manifest reports it (#87):
+# which attachment, what became of it, and where the rectangle went.
+#
+# `state` is `"drawn"` for a thumbnail and one of `ImageFailure`'s labels
+# otherwise -- `not attached`, `file missing`, `not an image`. It is the
+# field this record exists for. A golden can see a picture; what it
+# cannot see is the difference between an image reference that failed and
+# said nothing and a body with no image reference in it at all, because
+# both of those are a paragraph of text.
+record BodyImage, name : String, state : String, bbox : Array(Int32)
+
 record Region, name : String, bbox : Array(Int32) do
   def contains?(x : Int32, y : Int32) : Bool
     bx, by, bw, bh = bbox
     x >= bx && y >= by && x < bx + bw && y < by + bh
+  end
+end
+
+# The floating panel a frame has up, exactly as it claims to be (#191,
+# #256) -- and with none of the border slack the `Region` of the same
+# name carries.
+#
+# A region is a *licence to draw* and the "no ink outside" invariant
+# reads their union, which is why a panel hanging past the footer has
+# never failed anything: the footer is a region too, so the spill lands
+# somewhere legal. This is the panel on its own, so the invariant below
+# can ask whether it *fits* rather than whether it landed on paper.
+record Overlay, name : String, bbox : Array(Int32) do
+  def y : Int32
+    bbox[1]
+  end
+
+  def h : Int32
+    bbox[3]
   end
 end
 
@@ -189,9 +219,20 @@ class Manifest
   getter selected : Int32
   getter rows : Array(Row)
   getter regions : Array(Region)
+  # The one floating panel this frame has up, or nil -- for no panel,
+  # and for a manifest that predates the field. Both read as "nothing to
+  # measure", which for the older ones is the honest answer: they were
+  # recorded before anything measured a popup against its window.
+  getter overlay : Overlay?
   getter mode : String
   getter body_lines : Int32
   getter body_text : String
+  # The text the *structured* view laid out, line by line (#309), or
+  # empty for a frame that drew none -- the editing view, the plain
+  # path, and every manifest recorded before the field existed. All
+  # three meant the same thing: there is no read-only rendering here to
+  # compare against.
+  getter body_drawn : String
   # Which `notes.format` the body pane drew under (ticket #2). Empty for
   # a manifest that predates format switching, and for any frame with no
   # note selected -- which is what those frames meant.
@@ -223,6 +264,40 @@ class Manifest
   # that predates D7, which is what those frames meant (that section
   # drew `(none)` for every note until ticket #1).
   getter links_out : Array(String)
+  # Its TASKS count row, as drawn (ticket #293) -- `3 open - 4 done`.
+  # Empty on every frame where the section is not drawn, which is every
+  # frame whose note has no task in either grammar, and for any manifest
+  # that predates the field -- which is what those frames meant, since
+  # nothing counted tasks in this column before #293.
+  getter task_counts : String
+  # Whether that section's show/hide-completed filter was hiding this
+  # note's finished tasks (ticket #296) -- `hidden`, `shown`, or empty
+  # on every frame with no such button on it. Empty for any manifest
+  # that predates the field too, which is what those frames meant: burl
+  # showed every task in the file until #296, so there was no filter to
+  # be in either position.
+  getter completed_tasks : String
+  # Its TODO section's four row labels, as drawn (ticket #182) --
+  # `PRIORITY`, `DUE`, `PROJECT`, `CONTEXT`, each with the `1/3` scope
+  # qualifier the line's own tag count gives it. Empty on every frame
+  # where the section is not drawn, which is every frame outside
+  # `EditBody` on a todo.txt note, and for any manifest that predates
+  # the field.
+  getter todo_labels : Array(String)
+  # Its two tag rows, as drawn (ticket #183) -- `+family +urgent`, or
+  # `+family (3)` where the column could not hold all three. Empty on
+  # every frame where the section is not drawn or the caret is not on a
+  # task, and for any manifest that predates the field.
+  getter todo_project : String
+  getter todo_context : String
+  # Its PAIRS row, as drawn (ticket #284) -- `rec:1m id:7`, or
+  # `rec:1m (3)`, with `due` and a `pri:` that is the priority left
+  # out. Empty on the same frames the two above are.
+  getter todo_pairs : String
+  # The open tag editor's two sections, as one line:
+  # `REMOVE +family | ADD +burl +docs (2 more)`. Empty when it is shut.
+  getter todo_tag_panel : String
+  getter todo_pairs_panel : String
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
@@ -262,6 +337,12 @@ class Manifest
   getter tasks_filter : String
   getter tasks_count : Int32
   getter tasks_tags : Array(String)
+  # The personal dictionary panel's model side (#252): the words the
+  # panel is holding, and the one it has asked about but not yet
+  # removed. A manifest that predates it reads as "no words, nothing
+  # armed", which is what those frames meant -- nothing had opened it.
+  getter dictionary_words : Array(String)
+  getter dictionary_armed : String
   # The wikilink dropdown's model side (ticket #41): whether it owns the
   # frame's keys, the query its rows were computed from (which the
   # debounce lets lag what has been typed, and is therefore the honest
@@ -277,10 +358,23 @@ class Manifest
   # double-click rename, and for every frame not in `Mode::Rename`.
   getter rename_text : String
   getter rename_select_all : Bool
+  # The hand-built field holding the keyboard, whichever one it is
+  # (#188): the find query, the rename title, or the theme editor's hex.
+  # `-1`/`-1` on a frame with no such field, and on any manifest that
+  # predates the caret -- which is what those frames meant, since the
+  # fields they photographed had no caret to record.
+  getter field_text : String
+  getter field_caret : Int32
+  getter field_anchor : Int32
   # The `[[links]]` the body pane drew, in draw order. Empty for a
   # manifest that predates ticket #17, which is what those frames meant
   # (nothing recorded them, and nothing could be clicked).
   getter body_links : Array(BodyLink)
+  # The inline images the body pane drew, in draw order (#87). Empty for
+  # a manifest that predates it, and for every body with no `![](...)` in
+  # it -- which are, deliberately, not the same statement once a rules
+  # file says `body_images none` about a frame that has one.
+  getter body_images : Array(BodyImage)
   # The selection bands the body pane drew, in draw order (ticket #82).
   # Empty for a manifest that predates it, which is what those frames
   # meant -- the body pane drew no band for any selection at all.
@@ -333,6 +427,7 @@ class Manifest
     # Older manifests predate this field; a missing one reads as "no
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
+    @body_drawn = j["body_drawn"]?.try(&.as_s) || ""
     @format = j["format"]?.try(&.as_s) || ""
     @extension = j["extension"]?.try(&.as_s) || ""
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
@@ -343,6 +438,15 @@ class Manifest
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @task_counts = j["task_counts"]?.try(&.as_s) || ""
+    @completed_tasks = j["completed_tasks"]?.try(&.as_s) || ""
+    @todo_labels = j["todo_labels"]?.try(&.as_a.map(&.as_s)) || [] of String
+    todo_tags = j["todo_tags"]?
+    @todo_project = todo_tags.try(&.["project"].as_s) || ""
+    @todo_context = todo_tags.try(&.["context"].as_s) || ""
+    @todo_pairs = todo_tags.try(&.["pairs"]?.try(&.as_s)) || ""
+    @todo_tag_panel = todo_tags.try(&.["panel"].as_s) || ""
+    @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
@@ -366,6 +470,9 @@ class Manifest
     @tasks_filter = tasks.try(&.["filter"].as_s) || "all"
     @tasks_count = tasks.try(&.["count"].as_i) || 0
     @tasks_tags = tasks.try(&.["tags"].as_a.map(&.as_s)) || [] of String
+    dictionary = j["dictionary"]?
+    @dictionary_words = dictionary.try(&.["words"].as_a.map(&.as_s)) || [] of String
+    @dictionary_armed = dictionary.try(&.["armed"].as_s) || ""
     picker = j["link_picker"]?
     @link_picker_open = picker.try(&.["open"].as_bool) || false
     @link_picker_query = picker.try(&.["query"].as_s) || ""
@@ -374,6 +481,10 @@ class Manifest
     @body_links = j["body_links"]?.try(&.as_a.map { |l|
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
     }) || [] of BodyLink
+    @body_images = j["body_images"]?.try(&.as_a.map { |i|
+      BodyImage.new(name: i["name"].as_s, state: i["state"].as_s,
+        bbox: i["bbox"].as_a.map(&.as_i))
+    }) || [] of BodyImage
     @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
     theme = j["theme"]?
     @theme_id = theme.try(&.["id"].as_s) || ""
@@ -384,11 +495,21 @@ class Manifest
     j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
+    text_field = j["text_field"]?
+    @field_text = text_field.try(&.["text"].as_s) || ""
+    @field_caret = text_field.try(&.["caret"].as_i) || -1
+    @field_anchor = text_field.try(&.["anchor"].as_i) || -1
     settings_row = j["shaders"]?.try(&.["settings_row"]?)
     @settings_shader_message = settings_row.try(&.["message"].as_s) || ""
     @settings_shader_button = settings_row.try(&.["button"]?).try(&.["label"].as_s) || "none"
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
+    end
+    # `.as_h?` rather than a nil check on the field: it is emitted as
+    # JSON `null` on every frame with no panel up, which is most of
+    # them, so "present and null" is the common case and not an error.
+    @overlay = j["overlay"]?.try(&.as_h?).try do |o|
+      Overlay.new(name: o["name"].as_s, bbox: o["bbox"].as_a.map(&.as_i))
     end
     @rows = j["rows"].as_a.map do |r|
       Row.new(
@@ -476,19 +597,21 @@ class Rules
     # below rather than as an `if`/`elsif` pair, which is what that
     # independence actually looks like in code.
     empty_state = m.regions.find { |r| r.name == "empty_state" }
-    # The two modes that *replace* the outline column's contents rather
-    # than floating over them: find-as-you-type and, since #180, the
-    # top-level task list. Both legitimately have nothing to list -- an
-    # unasked query, a file with no todo.txt notes in it, a filter that
-    # matches nothing -- and both are the same fact as far as the row
-    # rules below are concerned. `App#draw`'s own `if/elsif/else` and
-    # `#write_manifest`'s `empty_state` guard are the other two places
-    # this one decision is written; all three have to agree or a frame
-    # can be asked to be both an empty database screen and an open
-    # panel at once.
+    # The modes that *replace* the outline column's contents rather than
+    # floating over them: find-as-you-type, the top-level task list
+    # (#180) and, since #252, the personal dictionary's word list. All
+    # three legitimately have nothing to list -- an unasked query, a file
+    # with no todo.txt notes in it, a filter that matches nothing, a
+    # dictionary nobody has taught anything -- and all three are the same
+    # fact as far as the row rules below are concerned. `App#draw`'s own
+    # `if/elsif/else` and `#write_manifest`'s `empty_state` guard are the
+    # other two places this one decision is written; all three have to
+    # agree or a frame can be asked to be both an empty database screen
+    # and an open panel at once.
     find_mode = m.mode == "Find"
     tasks_mode = m.mode == "Tasks"
-    empty_results = (find_mode || tasks_mode) && m.rows.empty?
+    dictionary_mode = m.mode == "Dictionary"
+    empty_results = (find_mode || tasks_mode || dictionary_mode) && m.rows.empty?
 
     # The manifest's own `empty_state` region is what tells the empty
     # state apart from a tree that failed to draw: it is declared on
@@ -563,6 +686,25 @@ class Rules
       tasks_ratio = f.ink_ratio(tx, ty, tw, th, m.background)
       check "task list has visible content (ink ratio #{tasks_ratio.round(4)})" do
         tasks_ratio > 0.001
+      end
+    end
+
+    # And the same replacement again for #252's word list, on the task
+    # list's threshold rather than find's for the task list's reason:
+    # there is no bordered box here either. The worst case is a
+    # dictionary nobody has taught anything -- one header, one hint, one
+    # line of placeholder -- which is still real text over a 372x420
+    # column, and a frame that drew nothing still scores 0.
+    #
+    # Worth having even though this panel's empty case is rare: it is
+    # the *only* thing standing between "the words were removed" and
+    # "the column stopped drawing", which are the same picture and
+    # opposite bugs.
+    if dictionary_mode && (tree = m.regions.find { |r| r.name == "tree" })
+      tx, ty, tw, th = tree.bbox
+      dictionary_ratio = f.ink_ratio(tx, ty, tw, th, m.background)
+      check "dictionary panel has visible content (ink ratio #{dictionary_ratio.round(4)})" do
+        dictionary_ratio > 0.001
       end
     end
 
@@ -749,6 +891,44 @@ class Rules
       end
     end
 
+    # Ticket #87: a recorded inline image is a claim that something is
+    # on screen where the manifest says it is, and the pixels are the
+    # only thing that can back it. The same two failures the link rule
+    # above catches, and one of them is the reason this ticket needed a
+    # rule at all: a thumbnail recorded for a texture that never reached
+    # the framebuffer -- an upload that silently produced nothing, a
+    # rectangle placed off the pane, a decode that succeeded into
+    # transparency -- is indistinguishable from a working one to
+    # everything except this.
+    #
+    # It holds for a *failed* image too, and that is not an oversight:
+    # the whole point of degrading to a run of text is that the text is
+    # visible. An apology drawn in the background colour would be a
+    # silent failure with a manifest entry claiming otherwise.
+    m.body_images.each do |img|
+      ix, iy, iw, ih = img.bbox
+      if body
+        bx, by, bw, bh = body.bbox
+        # The origin, and only its horizontal half is a hard claim about
+        # the pane -- an image whose top row has scrolled above the
+        # viewport is deliberately drawn from partway down its own
+        # texture (`App#draw_span_texture`), so its recorded `y` can sit
+        # above the body region while every pixel it painted is inside
+        # it. What must never be true is that it starts outside the
+        # pane horizontally, or below it.
+        check "image #{img.name.inspect} starts inside the body pane (at #{ix},#{iy})" do
+          ix >= bx && ix < bx + bw && iy < by + bh
+        end
+      end
+      # `#ink_ratio` skips out-of-frame pixels, so a rectangle whose top
+      # is above the window measures only the part that is really there,
+      # which is exactly the part this rule is about.
+      image_ratio = f.ink_ratio(ix, iy, iw, ih, m.background)
+      check "image #{img.name.inspect} (#{img.state}) has visible ink (ratio #{image_ratio.round(4)})" do
+        image_ratio > 0.0
+      end
+    end
+
     # Ticket #82: a recorded selection band is a claim that the user can
     # *see* what they have selected, and the pixels are the only thing
     # that can back it. Two ways it can fail, and the whole ticket is
@@ -883,6 +1063,45 @@ class Rules
         divider_ratio > 0.25
       end
     end
+
+    # A floating panel has to fit in the window it floats in (#191,
+    # #256).
+    #
+    # This is the invariant two panels needed and neither had. The File
+    # menu opens upward from the footer at 22px a row: thirteen rows is
+    # 286 against 280px of content, and fourteen with a conflict queued
+    # is 308. The settings panel was anchored 60px down and ended at
+    # 312 against the same 280. Both were found by a person with a
+    # calculator, months apart -- and in between, every scenario in this
+    # suite went on reporting `ok`, because they all render at 800x450
+    # where nothing overhangs, and because a panel that *does* overhang
+    # lands on the footer's own region, which is a perfectly legal place
+    # to draw.
+    #
+    # So it is checked here rather than by the ink rule, from the
+    # manifest's `overlay` field rather than from the region of the same
+    # name (see `Overlay`), and the three 500x300 scenarios in
+    # `scenarios.tsv` are what make it a live assertion rather than a
+    # true statement about frames that could never fail it.
+    #
+    # An unconditional invariant and not an opt-in rule, on #205's
+    # argument exactly: a scenario that has to remember to ask is a
+    # scenario the next one inherits not asking from.
+    if overlay = m.overlay
+      # The footer's own region is where the content area ends -- it is
+      # declared on every frame in every mode, and it is `App#footer_y`
+      # by construction. Asking it beats restating `FOOTER_H` here,
+      # which would be this file's copy of a number `app_footer.cr`
+      # owns.
+      if footer = m.regions.find { |r| r.name == "footer" }
+        content_h = footer.bbox[1]
+        bottom = overlay.y + overlay.h
+        check "the #{overlay.name} overlay fits above the footer " \
+              "(y #{overlay.y}, #{overlay.h}px tall, ends at #{bottom}, content is #{content_h}px)" do
+          overlay.y >= 0 && bottom <= content_h
+        end
+      end
+    end
   end
 
   # Per-scenario expectations: a small line-based DSL, so composing a new
@@ -892,6 +1111,7 @@ class Rules
   #   selected 2
   #   mode EditBody
   #   body_text Start here.
+  #   body_drawn [x] Call Mom
   #   body_lines 2
   #   setting font_size 20
   #   format todotxt
@@ -902,10 +1122,19 @@ class Rules
   #   backlinks A nested note, Second root note
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
+  #   task_counts 3 open - 1 done
+  #   completed_tasks hidden
+  #   todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+  #   todo_project +family +urgent
+  #   todo_context @phone (3)
+  #   todo_pairs rec:1m id:7
+  #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
   #   menu Open database..., Quit
   #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
   #   body_link_covers 512 76 Getting started
+  #   body_images test-card.png:drawn, nowhere.png:not attached
+  #   body_image_size test-card.png 88 176
   #   body_selection 2
   #   body_selection_covers 430 14
   #   find_query one
@@ -914,6 +1143,8 @@ class Rules
   #   tasks_filter +burl
   #   tasks_count 2
   #   tasks_tags +burl, +family, @errands
+  #   dictionary_words burl, teh
+  #   dictionary_armed teh
   #   link_picker_open true
   #   link_picker_query note
   #   link_picker_selected 0
@@ -1093,6 +1324,45 @@ class Rules
         check "expected rename field #{want_text.inspect}, got #{@manifest.rename_text.inspect}" do
           @manifest.rename_text == want_text
         end
+      when "field_text"
+        # The hand-built field with the keyboard, whichever mode is up
+        # (#188). Rest of line unquoted and "none" for the empty field,
+        # the same convention `rename_text` above uses.
+        want_text = line.split(' ', 2)[1]? || ""
+        want_text = "" if want_text == "none"
+        check "expected field text #{want_text.inspect}, got #{@manifest.field_text.inspect}" do
+          @manifest.field_text == want_text
+        end
+      when "field_caret"
+        # The assertion a golden structurally cannot make. A caret is
+        # two pixels of drawn geometry -- there is no glyph for one, the
+        # font atlas holds raylib's 95 ASCII defaults and nothing else
+        # -- so a caret in the wrong place is a two-pixel image diff
+        # indistinguishable from noise. This is the model saying where
+        # it meant to be.
+        want_caret = parts[1].to_i
+        check "expected caret at #{want_caret}, got #{@manifest.field_caret}" do
+          @manifest.field_caret == want_caret
+        end
+      when "field_selection"
+        # `field_selection <from> <to>`, or `field_selection none`.
+        # Normalised, because the anchor and the caret can be either way
+        # round and "characters 2 to 5 are selected" is one fact rather
+        # than two.
+        # Distinct local names, not `want`/`got`, and that is not
+        # style: every branch of this `case` shares one method scope, so
+        # a `want` assigned here is the *same cell* another branch's
+        # `want` writes, and Crystal unions their types rather than
+        # complaining. HANDOFF records the same shape biting this file
+        # once already.
+        sel_caret, sel_anchor = @manifest.field_caret, @manifest.field_anchor
+        got_selection = sel_caret == sel_anchor ? nil : {
+          Math.min(sel_caret, sel_anchor), Math.max(sel_caret, sel_anchor),
+        }
+        want_selection = parts[1]? == "none" ? nil : {parts[1].to_i, parts[2].to_i}
+        check "expected selection #{want_selection.inspect}, got #{got_selection.inspect}" do
+          got_selection == want_selection
+        end
       when "rename_select_all"
         # The assertion that a golden cannot make: a coloured rectangle
         # behind the title is a fact about pixels, "the next keystroke
@@ -1223,6 +1493,36 @@ class Rules
         check "setting #{setting_key}: expected #{setting_want.inspect}, got #{setting_desc.inspect}" do
           setting_got == setting_want
         end
+      when "body_drawn"
+        # What the read-only structural view actually laid out, one
+        # laid-out line per `\n`, on `body_text`'s conventions exactly
+        # -- rest of line unquoted, `none` for a frame that drew no
+        # structured body, a literal `\n` for a real newline.
+        #
+        # **The assertion `body_text` cannot make** (#309). That rule
+        # reports the buffer, which is the file; this one reports the
+        # rendering, which is the screen. Until this ticket the two were
+        # the same claim for every markdown frame in the suite, and the
+        # gap between them is the whole of what #309 decided: an adopted
+        # checkbox line keeps its `x` and both dates in the buffer, and
+        # draws neither. A rule that could only see the buffer would
+        # pass identically before and after that change, and a golden
+        # can see the difference but cannot say what it is -- it says
+        # only that some pixels moved, in a file nobody diffs by hand.
+        #
+        # Markers and indentation included, because they are drawn: a
+        # list item's line reads `[x] Call Mom`, and a wrapped item
+        # contributes one line per row it took, so this is also the
+        # sharper form of `body_lines` where the wrap is the point.
+        # The pixel *indent* is not text and does not appear -- it is a
+        # property of the line, not of its spans, and `region`/the
+        # goldens are what hold it.
+        drawn_want = line.split(' ', 2)[1]? || ""
+        drawn_want = "" if drawn_want == "none"
+        drawn_want = drawn_want.gsub("\\n", "\n")
+        check "expected drawn body #{drawn_want.inspect}, got #{@manifest.body_drawn.inspect}" do
+          @manifest.body_drawn == drawn_want
+        end
       when "body_lines"
         # How many wrapped lines the body pane laid the note out as.
         #
@@ -1277,6 +1577,52 @@ class Rules
         got_links = @manifest.body_links.map(&.target)
         check "expected body links #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "body_images"
+        # The inline images the body pane drew, comma-separated, in draw
+        # order, each as `name:state` -- `body_images test-card.png:drawn`,
+        # or `body_images none` for a body with no `![](...)` in it.
+        #
+        # The state is not optional, and that is the point of the rule.
+        # `body_images nowhere.png:not attached` is a frame asserting
+        # that the reference was found, was resolved, failed, and *said
+        # so at a rectangle with ink in it* -- which the invariant above
+        # then checks against the pixels. Written without the state it
+        # would pass just as happily on a frame that had drawn a picture.
+        want_images = line.split(' ', 2)[1]? || ""
+        want_images = "" if want_images == "none"
+        expected_images = want_images.split(',').map(&.strip).reject(&.empty?)
+        got_images = @manifest.body_images.map { |i| "#{i.name}:#{i.state}" }
+        check "expected body images #{expected_images.inspect}, got #{got_images.inspect}" do
+          got_images == expected_images
+        end
+      when "body_image_size"
+        # `body_image_size test-card.png 88 176` -- that image was drawn
+        # at exactly that width and height (ticket #262).
+        #
+        # `body_images` above says a picture reached the framebuffer and
+        # `body_lines` says how many rows it took; neither can say **how
+        # big** it came out, and how big it came out is the whole of
+        # this ticket. A width bound measured against a fixed inset
+        # instead of against the line's own indent is a picture a
+        # handful of pixels too wide -- which no golden reviewer has
+        # ever caught, and which no `rows` count would move for.
+        #
+        # Both dimensions, always, and no substring form: a rule that
+        # could name the width alone would be silent about exactly the
+        # bound `MAX_ROWS` protects.
+        #
+        # By name rather than by index into the draw order, on
+        # `body_link_covers`' terms -- a scenario asserting a size cares
+        # which file it is asserting about, and a wrapped failure run
+        # already records one name twice.
+        size_name = parts[1]
+        size_w = parts[2].to_i
+        size_h = parts[3].to_i
+        size_got = @manifest.body_images.find { |i| i.name == size_name }
+        size_desc = size_got ? "#{size_got.bbox[2]}x#{size_got.bbox[3]}" : "no image named that"
+        check "expected #{size_name.inspect} drawn #{size_w}x#{size_h}, got #{size_desc}" do
+          !size_got.nil? && size_got.bbox[2] == size_w && size_got.bbox[3] == size_h
         end
       when "body_link_covers"
         # `body_link_covers 512 76 Getting started` -- the pixel
@@ -1398,6 +1744,36 @@ class Rules
         check "expected tags #{tags_want.inspect}, got #{@manifest.tasks_tags.inspect}" do
           @manifest.tasks_tags == tags_want
         end
+      when "dictionary_words"
+        # The words #252's panel is holding, comma-separated and in
+        # drawing order (`Dictionary#words` sorts `COLLATE NOCASE`).
+        # `dictionary_words none` for an empty list, the spelling
+        # `tasks_tags` and `menu` already use.
+        #
+        # Overlapping `rows`/`row n title` on purpose rather than by
+        # accident: those see only what is on *screen*, so a scrolled
+        # list or an empty one cannot be asserted by them at all, and an
+        # armed row's title is the question rather than the word. This
+        # is the list itself.
+        words_raw = line.split(' ', 2)[1]? || ""
+        words_raw = "" if words_raw == "none"
+        words_want = words_raw.split(", ").map(&.strip).reject(&.empty?)
+        check "expected words #{words_want.inspect}, got #{@manifest.dictionary_words.inspect}" do
+          @manifest.dictionary_words == words_want
+        end
+      when "dictionary_armed"
+        # Which word the panel has asked about and not yet removed, or
+        # `none`. The assertion no golden can make: armed and unarmed
+        # differ in a colour and a question mark, and the *state* is the
+        # whole safety of the gesture -- a frame drawing `forget teh?`
+        # over a model that thinks nothing is armed means the next
+        # Delete removes a word nobody was asked about.
+        armed_raw = line.split(' ', 2)[1]? || ""
+        armed_want = armed_raw == "none" ? "" : armed_raw
+        check "dictionary_armed: expected #{armed_want.inspect}, " \
+              "got #{@manifest.dictionary_armed.inspect}" do
+          @manifest.dictionary_armed == armed_want
+        end
       when "link_picker_open"
         # The wikilink dropdown (ticket #41). Worth its own rule because
         # this surface has no column of its own: its rows are not in
@@ -1512,6 +1888,129 @@ class Rules
         got_links = @manifest.links_out.map { |t| t.lchop("-> ") }
         check "links_out: expected #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "task_counts"
+        # The CONTEXT column's TASKS count row (ticket #293), as drawn:
+        #
+        #   task_counts 3 open - 4 done
+        #   task_counts                 <- the section is not drawn here
+        #
+        # The rest of the line unquoted, like `todo_project` below --
+        # the row's own separator is ` - `, so a comma split would be
+        # measuring nothing, and a bare keyword asserts the empty string
+        # the way it does there. That empty form is half of what this
+        # rule is for: "a prose note grows no TASKS section" is a claim
+        # only the absent case can make, and it is the decision #293
+        # made against `TASKS (0)`.
+        #
+        # This is the assertion no golden can make, and the column has
+        # no sharper case of it: the section is two numbers. Ink under
+        # LINKS OUT proves the section drew; only this proves it drew
+        # `3 open - 4 done` rather than `4 open - 3 done`, which is the
+        # same glyphs in the same places.
+        want_counts = line.split(' ', 2)[1]? || ""
+        check "task_counts: expected #{want_counts.inspect}, got #{@manifest.task_counts.inspect}" do
+          @manifest.task_counts == want_counts
+        end
+      when "completed_tasks"
+        # #296's reading-view filter, on the frame that drew its button:
+        #
+        #   completed_tasks hidden    <- the done tasks are off screen
+        #   completed_tasks shown     <- the button is there, unpressed
+        #   completed_tasks           <- there is no button on this frame
+        #
+        # One word, so this could have been a `parts[1]` rule; it splits
+        # like `task_counts` above anyway, because the empty form is the
+        # one that needs a spelling and `parts[1]` on a bare keyword is
+        # an `IndexError` rather than `""`.
+        #
+        # **This is the rule the whole ticket rests on**, and it is the
+        # widest gap between a golden and a claim anywhere in this file.
+        # Hiding a note's finished tasks removes rows from the body
+        # pane, and no pixel distinguishes "a task was filtered out"
+        # from "the note is shorter than you thought" -- a photograph of
+        # three tasks says nothing about a fourth. Pair it with
+        # `task_counts` (which is deliberately *not* filtered: the count
+        # is what tells the reader the hidden rows exist) and with
+        # `body_text` (which proves nothing was written), and the three
+        # lines together say the thing #296 is about: the rows went, the
+        # filter is why, and the file still says what it said.
+        #
+        # The word is the state, not the button's label -- see
+        # `TaskList.filter_label`, whose label names the verb and would
+        # read backwards here.
+        want_filter = line.split(' ', 2)[1]? || ""
+        check "completed_tasks: expected #{want_filter.inspect}, " \
+              "got #{@manifest.completed_tasks.inspect}" do
+          @manifest.completed_tasks == want_filter
+        end
+      when "todo_labels"
+        # The CONTEXT column's TODO section, as its four labels were
+        # drawn, comma-separated and in row order --
+        # `todo_labels PRIORITY, DUE, PROJECT 1/2, CONTEXT 1/3` -- or
+        # `todo_labels none` for a frame where the section is absent.
+        #
+        # The `1/3` is ticket #182 and it is what this rule is for. The
+        # PROJECT and CONTEXT controls name the *first* tag of their
+        # kind and edit that one in place, deliberately (#178), and
+        # before this they looked exactly like controls that named all
+        # of them. A golden can only say that some grey glyphs beside
+        # the word PROJECT changed; this says the row admits to three
+        # projects and names one.
+        #
+        # Same comma split and same `none` spelling as `attachments`
+        # and `links_out` below and above: a label never contains a
+        # comma, and an empty list has to be *sayable* or "the section
+        # is not drawn here" is an assertion no scenario can make.
+        want_todo = line.split(' ', 2)[1]? || ""
+        want_todo = "" if want_todo == "none"
+        expected_todo = want_todo.split(',').map(&.strip).reject(&.empty?)
+        check "todo_labels: expected #{expected_todo.inspect}, got #{@manifest.todo_labels.inspect}" do
+          @manifest.todo_labels == expected_todo
+        end
+      when "todo_project", "todo_context", "todo_pairs", "todo_tag_panel",
+           "todo_pairs_panel"
+        # The TODO section's two tag rows and its editor (ticket #183),
+        # its PAIRS row (#284) and that row's editor (#285), each the
+        # rest of the line unquoted, like `hint` and `footer_file` -- a
+        # tag is `\S+` and may contain a comma (`@desk,` is in the demo
+        # fixture), so the comma split the sections above use would cut
+        # one in half.
+        #
+        #   todo_project +family +urgent
+        #   todo_context @phone (3)
+        #   todo_pairs rec:1m id:7
+        #   todo_tag_panel REMOVE +family | ADD +burl +docs (2 more)
+        #   todo_pairs_panel REMOVE rec:1m id:7 | SET | not one key:value token
+        #
+        # The bare keyword with nothing after it asserts the empty
+        # string, which is what the rows say when the section is not
+        # drawn and what either panel says when it is shut.
+        #
+        # `todo_pairs_panel`'s third part is the refusal the editor is
+        # drawing, and the assertion that a bad token was *refused* --
+        # kept in the field with a message under it, rather than
+        # written or silently dropped -- is one the body text alone
+        # cannot make, since "unchanged" is also what a commit that did
+        # nothing looks like. The field's own text is `field_text`.
+        #
+        # These are the assertions a golden cannot make. `+family
+        # +urgent` and `+family` differ by seven grey glyphs in a 100px
+        # box; the difference between them is whether burl's one
+        # tag-editing control still edits one tag of a set. `todo_pairs`
+        # is the same shape with a subtraction in it: `rec:1m id:7` on
+        # a line that also carries `due:` and `pri:A` says those two
+        # went to their own rows rather than being listed twice.
+        want_tag = line.split(' ', 2)[1]? || ""
+        got_tag = case parts[0]
+                  when "todo_project"     then @manifest.todo_project
+                  when "todo_context"     then @manifest.todo_context
+                  when "todo_pairs"       then @manifest.todo_pairs
+                  when "todo_pairs_panel" then @manifest.todo_pairs_panel
+                  else                         @manifest.todo_tag_panel
+                  end
+        check "#{parts[0]}: expected #{want_tag.inspect}, got #{got_tag.inspect}" do
+          got_tag == want_tag
         end
       when "attachments"
         # The CONTEXT column's ATTACHMENTS rows, as drawn,

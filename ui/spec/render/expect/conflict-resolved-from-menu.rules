@@ -29,26 +29,33 @@ menu none
 # `6 notes` is what says the import merged rather than duplicating the
 # tree, and the size is what every other frame in this suite reports for
 # this fixture.
-footer_file scenario.burl - 254.1 KB - 6 notes
+footer_file scenario.burl - 262.1 KB - 6 notes
 
-# **This line records something that is wrong, so that fixing it is
-# loud.**
+# **The line #240 was pinned on, now saying the true thing.**
 #
-# "Take theirs" wrote `THEIRS on the train` over this block: the row is
-# stamped `theirs` and `blocks` holds theirs' text, both confirmed
-# against a real database driven with xdotool. The *body pane* is still
-# showing what was there before, because `#resolve_current!`'s
-# `#refresh_tree_after_resolution!` rebuilds `@tree` and `@ctl` and
-# nothing else, while `#sync_body_to_selection!` returns early when the
-# selected id has not changed -- and the four body ivars are only ever
-# loaded by `#reload_body_from_tree!`, which nothing on the resolution
-# path calls.
+# "Take theirs" wrote `THEIRS on the train` over this block, and until
+# #240 this file asserted `MINE at the desk` on purpose, with the bug
+# spelled out underneath it: the row was stamped `theirs` and `blocks`
+# held theirs' text, both confirmed against a real database driven with
+# xdotool, and the *body pane* went on showing what was there before.
+# `#resolve_current!` refreshed `@tree` and `@ctl` and nothing else,
+# `#sync_body_to_selection!` returns early when the selected id has not
+# changed -- and a resolution changes the text under a selection that
+# stays exactly where it was. It was #149's bug rather than #230's:
+# `#import_copy!` goes through `#reset_to!`, which reloads everything, so
+# a *drain* showed the right text and only a *resolution* left the pane
+# stale, and until this scenario there was no frame past a resolution at
+# all to photograph it in.
 #
-# Pre-existing, and #149's rather than #230's: `#import_copy!` goes
-# through `#reset_to!`, which reloads everything, so a *drain* shows the
-# right text and only a *resolution* leaves the pane stale. It had gone
-# unphotographed because until this scenario there was no frame past a
-# resolution at all. Asserted rather than left to the golden alone, so
-# that whoever fixes it is handed the line to change instead of a pixel
-# diff to interpret.
-body_text MINE at the desk
+# The early return was not the thing that was wrong -- it is what stops
+# a per-frame sync from rebuilding the editor under a typing caret sixty
+# times a second. What was missing is that the resolution path never
+# reached the reload written for exactly this case:
+# `#reload_from_disk!`, ADR-0015's "same file, same place, new
+# contents", which is a merge resolution described word for word. It is
+# now what `#resolve_current!` calls, so this line reads theirs.
+#
+# It is worth keeping as a *line* rather than trusting the golden: the
+# pane's pixels also change when the font, the wrap column or the
+# divider moves, and this asserts the one thing the ticket was about.
+body_text THEIRS on the train

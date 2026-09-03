@@ -19,7 +19,10 @@
       # shard.yml carries its own `0.1.0`. That is deliberate and it is
       # the root flake's rule: one place a version is written down. If
       # this shard is ever actually extracted, its own shard.yml becomes
-      # the source of truth and this argument goes with it.
+      # the source of truth and this argument goes with it -- which is
+      # exactly what todotxt/flake-module.nix does since #281, a step
+      # before any extraction, because `shards` reads that version
+      # today and hosting is the only thing extraction changes.
       packages.raylib-widgets-docs = pkgs.stdenv.mkDerivation {
         pname = "raylib-widgets-docs";
         version = burlVersion;

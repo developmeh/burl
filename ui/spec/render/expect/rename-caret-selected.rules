@@ -1,0 +1,23 @@
+# A partial selection over a title -- three Shift+Rights from the start,
+# covering `Get` and nothing else.
+#
+# This is the frame the old field structurally could not produce. Its
+# selection was one `Bool` meaning "all of it", so the band behind the
+# text was either the full title's width or absent; there was no third
+# picture. The band here is three characters wide, which is the whole
+# difference between "these characters are selected" and "this row is
+# highlighted" that `#draw_line_edit` is written to keep visible.
+mode Rename
+field_text Getting started
+field_caret 3
+field_selection 0 3
+
+# `false`, and it is the interesting `false`: something *is* selected.
+# The flag means "the next keystroke throws the whole title away", and
+# after this one it would throw away three characters.
+rename_text Getting started
+rename_select_all false
+
+rows 6
+selected 1
+row 1 title Getting started

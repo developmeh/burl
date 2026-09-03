@@ -154,8 +154,8 @@ ROUNDS =  7
 # but it costs no *rasterisation*, and half this bench's subject is the
 # GPU side. Rows wrap into columns rather than growing the window past
 # what a display can hold.
-WIN_W       = 1280
-WIN_H       = 1024
+WIN_W        = 1280
+WIN_H        = 1024
 ROWS_PER_COL = (WIN_H - TEXT_TOP - 8) // ROW_HEIGHT
 COL_W        = 300
 

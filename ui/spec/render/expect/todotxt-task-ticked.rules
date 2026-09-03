@@ -21,4 +21,19 @@ row 5 title Second root note
 # The date is `BURL_UI_TODAY` (harness.sh), not a real clock: see
 # App::TODAY_OVERRIDE for why a committed expectation cannot contain
 # whatever day it is.
-body_text x 2026-08-23 (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+#
+# **Two dates since #289**, and the second is ADR-0031's rule 1: a line
+# burl completes carries a creation date as well as a completion date.
+# Both read 2026-08-23 because this fixture's block ids are minted
+# seconds before the scenario runs, so the day the uuid would infer is
+# the day the override names anyway -- `App#todo_creation_date` says why
+# the override wins over the inference here, and `task_dates_spec.cr`
+# holds the inference itself, which no scenario can see.
+#
+# The three untouched tasks are the other half of this assertion and
+# carry more than they look: the stamp fires on the line that was
+# written and on nothing else. `Buy milk` keeps its bare completion
+# date, and the two open tasks keep no date at all, because burl did
+# not write them. That is rule 4 -- only on a write -- and it is what
+# stops this feature from being "burl dates your file on save".
+body_text x 2026-08-23 2026-08-23 (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

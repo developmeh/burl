@@ -190,6 +190,31 @@ module Burl
       # somebody may be *looking at* these notes right now, that deleting
       # one takes its whole subtree with it, and that the two deletes on
       # offer differ on whether anything can be put back.
+      #
+      # Every paragraph earns its place by preventing a *named* mistake,
+      # which is the rule to apply to the next one somebody wants to add.
+      # The tasks paragraph is #294's: four assistants in one wave were
+      # each told to record progress in a `todotxt` note and every one of
+      # them reached for `burl_note_append`, putting a second done-marked
+      # line beside the open line that already said the same thing --
+      # because nothing here had ever used the word "task", and the tool
+      # whose *name* matched the verb was the wrong one. What it does not
+      # restate is the addressing rule `burl_task_list` and
+      # `burl_task_complete` already spell out at length and `#task_at`
+      # refuses loudly on; what it does add is the one hazard neither of
+      # them mentions and nothing detects -- a `line` that is still a
+      # valid index onto a *different* task.
+      #
+      # The `base` sentence is #297's, and it clears the same bar. The
+      # same wave again: five actors were appending to one note, a
+      # cleanup needed one line removed, and the only tool for that was
+      # `burl_note_set_body`. Two of them independently worked out that a
+      # whole-body write would clobber the others' concurrent appends and
+      # both declined, so the cleanup did not happen. That is the good
+      # outcome and it happened only because both of them reasoned about
+      # it -- nothing in the tool, the schema or the server said a word.
+      # Now the tool can merge, and this is where an assistant learns
+      # that before it picks between two tools.
       INSTRUCTIONS = <<-TEXT
         These tools read and write a burl note database (a `.burl` file): a
         tree of notes where every note is both a folder and a document.
@@ -199,7 +224,23 @@ module Burl
         The person who owns this database may have burl open on it at the
         same time; their app picks up your writes within a frame. Prefer
         small, targeted edits over rewriting a whole body, and read a note
-        before replacing its text.
+        before replacing its text. When you do replace one, pass the hash
+        `burl_note_read` gave you as `burl_note_set_body`'s `base`: the
+        write is then merged with whatever landed in between instead of
+        overwriting it.
+
+        Every non-blank line of a `todotxt` note is a task, as is every
+        checkbox item of a `markdown` note. Tick one with
+        `burl_task_complete` rather than appending a second line saying
+        it is done. A task's `{note_id, line}` address goes stale the
+        moment a line is inserted above it, silently.
+
+        A task indented under another is its subtask, in both grammars.
+        Keep leading whitespace exactly as you found it — it is the only
+        record of that nesting, and normalising it silently reparents
+        somebody's list. `burl_task_list` reports the structure as
+        `depth` and `parent_line`, and `burl_task_create` takes a
+        `parent_line` to place a child under its parent.
 
         Deleting a note deletes its entire subtree. `burl_note_delete`
         returns every deleted row so `burl_note_restore` can put them
@@ -210,6 +251,13 @@ module Burl
         them. `burl_attachment_delete` has no undo at all — it returns no
         bytes, and nothing here can read an attachment's bytes back out,
         so a file removed from the database is gone.
+
+        Write note text in plain ASCII: no emoji, and use `-`, `--` or
+        the word "to" rather than em/en dashes. The owner's display
+        covers only a small punctuation set beyond ASCII, and an emoji
+        has no glyph there at all — either way the character draws as a
+        missing-glyph box on their screen even though the file stores it
+        correctly.
         TEXT
 
       private def tools_list_response(id : JSON::Any) : String

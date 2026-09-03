@@ -665,7 +665,7 @@ describe Burl::Merkle do
           db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
           notes.create(nil, "Root", body: "ancient")
           db.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
-                      "WHERE kind = 'checkpoint'")
+                     "WHERE kind = 'checkpoint'")
 
           dropped = notes.merkle.prune_checkpoints!(48, 365, 3650)
 

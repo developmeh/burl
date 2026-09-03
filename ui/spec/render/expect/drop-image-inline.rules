@@ -1,0 +1,31 @@
+# #269's whole point: one gesture, attach and tag together.
+#
+# The script is `edit-body,drop:%IMAGE%` -- one `drop:` step and nothing
+# else. That shape *is* the assertion: the tag in this body was written
+# by the app at the caret, not typed, and every line below would fail
+# for a drop that only attached or only tagged.
+#
+#   - `body_text` -- the exact tag the drop produced, caret after it.
+#     The round-trip through `InlineDrops` escaping (`test-card.png` has
+#     nothing to escape, which is why this fixture and not a spaced one)
+#     must leave the tag byte-identical to what a user would type.
+#   - `attachments test-card.png (3.1 KB)` -- the CONTEXT column lists
+#     the file, because the drop's attach half went through the real
+#     `Attachments#add_file` with the real settings threshold.
+#   - `footer_file attached "test-card.png" to "Examples"` -- the
+#     acknowledgement, still standing in the frame the drop landed in.
+#
+# **Deliberately a *source-view* frame, not a rendered one.** The frame
+# is captured in `EditBody`, so `body_images` is empty here by design --
+# the structured view that draws thumbnails is the read-only path, and
+# the caret this scenario leaves behind is exactly the state a drop
+# leaves the user in. `body-image-inline` is the sibling scenario that
+# proves the *rendered* half of the same tag (typed there, dropped here,
+# same resolution order underneath); what this one adds is that the
+# producer wrote the tag at all, where a user can see it. Asserting
+# `mode EditBody` is part of the point rather than noise: a drop that
+# kicked the user out of the edit they were in would fail this line.
+mode EditBody
+body_text ![test-card.png](test-card.png)
+attachments test-card.png (3.1 KB)
+footer_file attached "test-card.png" to "Examples"

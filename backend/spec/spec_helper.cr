@@ -81,3 +81,65 @@ end
 def dangling_object_refs(db : Burl::Database) : Array(String)
   Burl::Support.dangling_object_refs(db)
 end
+
+# A peer holding the database's write lock and nothing else, the way
+# another burl process holds it between its `BEGIN` and its `COMMIT`.
+#
+# A raw handle rather than a second `Burl::Database`: what has to be
+# arranged is a lock *held across* the block, and every `Burl::Notes`
+# mutator finishes its transaction before it returns. `busy_timeout=0` on
+# this side keeps the arranging instant -- it is the *other* handle's
+# five-second wait that the specs using this are about.
+#
+# Here rather than in `concurrency_spec.cr`, where it started, because
+# two files need it since #315: that one asks what a refused write does
+# to a `Burl::Database`, and `mcp_spec.cr` asks what the same refusal
+# tells the model.
+def holding_the_write_lock(path : String, &)
+  handle = uninitialized LibSQLite3::SQLite3
+  code = LibSQLite3.open_v2(path, pointerof(handle),
+    SQLite3::Flag::READWRITE, nil)
+  raise SQLite3::Exception.new(handle) unless code.zero?
+  begin
+    LibSQLite3.exec(handle,
+      "PRAGMA busy_timeout=0;BEGIN IMMEDIATE;", nil, nil, nil)
+    yield
+  ensure
+    LibSQLite3.exec(handle, "COMMIT;", nil, nil, nil)
+    LibSQLite3.close(handle)
+  end
+end
+
+# The *reader* counterpart, and a different lock entirely (ticket #320).
+#
+# `holding_the_write_lock` above stops other writers. This stops nobody's
+# writes and stops a **checkpoint**: a `DEFERRED` transaction that has
+# read holds its WAL read mark until it commits, and SQLite will not copy
+# frames out from behind a mark somebody is still reading. That is the
+# state a second burl-ui, a `burl-mcp` peer mid-query or a `sqlite3`
+# session somebody left open puts a `.burl` into, and the one under which
+# ADR-0011's "a saved `.burl` carries everything" was quietly false.
+#
+# `busy_timeout=0` on this side for the same reason as above: arranging
+# it is instant, and the wait under test belongs to the other handle --
+# here, the five seconds `wal_checkpoint(TRUNCATE)` spends on SQLite's
+# busy handler before it gives up and reports `busy=1`.
+#
+# A raw handle rather than a second `Burl::Database`, and `BEGIN` rather
+# than `BEGIN IMMEDIATE`: what has to be arranged is a read mark *held
+# across* the block, and every `Burl::Notes` read closes its transaction
+# before it returns.
+def holding_a_read_mark(path : String, &)
+  handle = uninitialized LibSQLite3::SQLite3
+  code = LibSQLite3.open_v2(path, pointerof(handle),
+    SQLite3::Flag::READWRITE, nil)
+  raise SQLite3::Exception.new(handle) unless code.zero?
+  begin
+    LibSQLite3.exec(handle,
+      "PRAGMA busy_timeout=0;BEGIN;SELECT count(*) FROM notes;", nil, nil, nil)
+    yield
+  ensure
+    LibSQLite3.exec(handle, "COMMIT;", nil, nil, nil)
+    LibSQLite3.close(handle)
+  end
+end

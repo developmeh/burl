@@ -1,9 +1,11 @@
 require "uuid"
 require "./note"
 require "./wiki_links"
+require "./link_identity"
 require "./rich_spans"
 require "./sort_key"
 require "./device_id"
+require "./write_transaction"
 require "./blocks"
 require "./merkle"
 
@@ -280,7 +282,35 @@ module Burl
       # rename is about to invalidate -- see `#bind_link_ids!` for why
       # that is not the body rewrite this method still refuses to do.
       bind_referrers!(previous) if previous && previous != title
-      @db.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
+      # ## Why the read above is not in this window (ticket #317)
+      #
+      # #317 listed this as a write minting a value from a read with no
+      # transaction around either, and half of that is right: the write
+      # takes one now, so a refusal arrives as `Burl::WriteRefused` and
+      # cannot leave the pooled connection pinned to a stale snapshot
+      # (#319). The other half does not hold, and joining the two would
+      # cost more than it buys.
+      #
+      # Nothing here is *minted*. `previous` is written nowhere;
+      # `notes.title` is deliberately not UNIQUE (schema.sql says why),
+      # so there is no constraint two peers can collide on, and the only
+      # thing the read decides is which referrers get reconciled -- a
+      # reconciliation `#bind_link_ids!` argues is convergent and
+      # idempotent, so running it against a title that has just stopped
+      # being current costs a pass and changes no bytes.
+      #
+      # And `#bind_referrers!` has to run *between* the read and the
+      # write -- bind while the old title still resolves, as above -- so
+      # one window over both would have to contain it. That means
+      # threading a single connection through `#each_referrer`,
+      # `#bind_link_ids!`, `Blocks#rewrite_texts`, `Blocks#deferring`,
+      # `Merkle#touch!` and `#sync_links!`, every one of which owns its
+      # own window today and two of which document a deadlock as the
+      # reason (`Blocks#replace_all`, `#sync_links!`). That is a
+      # restructuring, not a transaction.
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
+      end
       resync_referrers!(previous) if previous && previous != title
       resync_referrers!(title)
       @merkle.touch!(id)
@@ -339,11 +369,100 @@ module Burl
       # note unhashed. Inside, `#deferring_hash` discharges the hash as
       # it unwinds. Links are not in the note's hash, so nothing about
       # the ordering changes.
+      #
+      # ## The fourth obligation (#299)
+      #
+      # `rich_spans` is character offsets into the very text this
+      # replaces, so a whole-body write that left the column alone left a
+      # richtext note styled over words that are not there any more.
+      # Read *before* the write, because the offsets that have to be
+      # re-mapped are offsets into the body as it stands now, and one
+      # query for both columns because a note that has never been styled
+      # must pay nothing beyond it -- see `#remap_rich_spans!`.
+      spans = rich_spans_before(id)
       @blocks.deferring_hash(id) do
         @blocks.replace_all(id, body)
         sync_links!(id, body)
+        # *Inside* the window, for the reason `#bind_link_ids!` spells
+        # out at the same point: `rich_spans` is covered by
+        # `Merkle.serialize_note`, so it is hashed state changing after
+        # the blocks and before the `touch!`. Closing the window earlier
+        # would record the note without its re-mapped spans.
+        remap_rich_spans!(id, spans, body)
       end
       @merkle.touch!(id)
+    end
+
+    # Adds `text` to the end of a note, without reading -- or rewriting
+    # -- anything above it (ticket #315).
+    #
+    # The fourth body-writing method, and it exists for the reason the
+    # other three do: one method per kind of caller, each discharging all
+    # three obligations (the rows, the links derived from them, the hash
+    # over them). What makes this one its own method rather than sugar
+    # over `#set_body` is that "append" is the one body write that does
+    # not need the rest of the body at all, and a `#set_body` shaped
+    # append has to read it, hold it across a transaction it does not
+    # own, and write it back -- which is precisely how two `burl-mcp`
+    # peers appending to one note lost each other's lines and collided on
+    # `blocks.ordinal`. `Blocks#append_paragraph` argues the mechanism.
+    #
+    # `#sync_links!` still needs the whole body, because a `[[Wiki link]]`
+    # is a property of the note and not of the line that spelt it. It
+    # reads it back after the append rather than composing it, so what
+    # gets indexed is what the database actually holds -- including any
+    # line a peer appended in between, which is the right answer and the
+    # one `#set_body` gives too.
+    def append_body(id : Int64, text : String) : Nil
+      spans = rich_spans_before(id)
+      @blocks.deferring_hash(id) do
+        @blocks.append_paragraph(id, text)
+        body = @db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String) ||
+               raise Blocks::Error.new("no note #{id} to append to")
+        sync_links!(id, body)
+        remap_rich_spans!(id, spans, body)
+      end
+      @merkle.touch!(id)
+    end
+
+    # The `{rich_spans, body}` a span re-map needs, or nil when this note
+    # has no spans and the whole pass can be skipped.
+    #
+    # That early nil is the entire performance argument for #299: a
+    # plain, markdown, todo.txt or code note -- every note that has never
+    # been styled -- pays one indexed lookup of a NULL column and nothing
+    # else, which is the same trade `App#sync_rich_spans!` makes with its
+    # `@rich_spans.empty?` return. One query rather than "ask for the
+    # spans, then ask for the body" because SQLite reads the row either
+    # way, and two statements would only add a round trip for the case
+    # that does the work.
+    private def rich_spans_before(id : Int64) : {String, String}?
+      row = @db.query_one?("SELECT rich_spans, body FROM notes WHERE id = :id", id) do |rs|
+        {rs.read(String?), rs.read(String)}
+      end
+      return nil unless row
+      spans, body = row
+      return nil if spans.nil? || spans.blank?
+      {spans, body}
+    end
+
+    # Writes `before`'s spans back, re-mapped for a body that now spells
+    # `after`. A no-op when `#rich_spans_before` found nothing to do.
+    #
+    # `Burl::RichSpans.remap` owns the arithmetic and the argument for
+    # it; what belongs here is only that the write happens on the same
+    # path as the text, with no state between them a caller could hold
+    # wrong. `Notes#set_rich_spans` is deliberately not what this calls:
+    # that method is the UI's setter and ends in a `touch!` of its own,
+    # and this one runs inside a deferral whose caller does the hashing.
+    private def remap_rich_spans!(id : Int64, before : {String, String}?, after : String) : Nil
+      return unless before
+      spans, body = before
+      return if body == after
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
+          RichSpans.remap(spans, body, after), id
+      end
     end
 
     # `#set_body` for a caller that already knows which block each of its
@@ -379,12 +498,193 @@ module Burl
       ids
     end
 
+    # `#set_body_lines` for a buffer that also carries the blocks it was
+    # loaded from -- ticket #270. `Blocks#merge_buffer` is the whole
+    # difference and carries the argument; this wrapper exists for the
+    # reason `#set_body_lines` gives: every body-writing path discharges
+    # all three obligations (rows, links, hash) itself, so no caller can
+    # remember two of the three.
+    #
+    # `sync_links!` reads the *merged* body off the result rather than
+    # joining the caller's lines, because when the merge diverged the
+    # caller's lines are precisely what the note no longer spells.
+    def merge_body_lines(id : Int64, lines : Array({String?, String}),
+                         base : Array(Blocks::Block)) : Blocks::BufferMerge
+      merged = @blocks.deferring_hash(id) do
+        result = @blocks.merge_buffer(id, lines, base)
+        sync_links!(id, result.body)
+        result
+      end
+      @merkle.touch!(id)
+      merged
+    end
+
+    # `#set_body` for a whole-body writer that also remembers **which
+    # version it read** -- ticket #297, and the MCP server is the caller
+    # it was written for.
+    #
+    # ## What was wrong with `#set_body` alone
+    #
+    # `#set_body` -> `Blocks#replace_all` has no base and no merge, so a
+    # write computed from a stale read is last-writer-wins: the value
+    # written is complete, valid and durable, and whatever landed between
+    # the read and the write is simply gone. `Database`'s
+    # `wal_autocheckpoint=0` and its `flock` do not help and were never
+    # meant to -- they stop two writers' *saves* truncating each other's
+    # committed pages, which is physical corruption, and a lost update is
+    # not that. SQLite serialises transactions; it has no opinion about
+    # whether the input was current.
+    #
+    # ## Why this is `#merge_buffer` rather than a compare-and-swap
+    #
+    # A refusal on a moved hash is a second concurrency scheme over one
+    # file, and it is the weaker one: a caller that edited a different
+    # part of the note gets told to try again rather than succeeding.
+    # `Blocks#merge_buffer` already resolves three ways, and its own
+    # comment already names `#replace_all` -- "the path every whole-body
+    # writer takes, **including the MCP server**" -- as the foreign
+    # writer it matches back up. The protection was never missing; it was
+    # one-directional. The editor absorbed this side's writes and this
+    # side absorbed nothing. So the conflict behaviour needed no
+    # designing either: both lines survive, already specced.
+    #
+    # ## The one thing that had to be decided: which block each line is
+    #
+    # `#merge_buffer` wants `{stable_id?, text}` per line, and a
+    # whole-body writer has no ids to give -- that asymmetry is the whole
+    # reason `#set_body` exists beside `#set_body_lines`. So the ids come
+    # from `base` **by index**, which is `#replace_all`'s own identity
+    # rule and not a new one: the line at an index is the block at that
+    # index. The only thing that changes is which side the index is taken
+    # against. `#replace_all` indexes into the *current* rows, which is
+    # exactly how it overwrites a concurrent write; this indexes into the
+    # base the caller actually read, which is what turns the same rule
+    # into a merge.
+    #
+    # It is deliberately not a longest-common-subsequence or any other
+    # cross-version match: ADR-0016 part 3 rejects those by name, on the
+    # grounds that a wrong guess still produces plausible blocks and
+    # fails silently. Index alignment cannot guess -- where the answer is
+    # not certain it hands `#merge_buffer` a line that has moved, and a
+    # moved line is resolved by the same three-way rules as any other.
+    def merge_body(id : Int64, body : String,
+                   base : Array(Blocks::Block)) : Blocks::BufferMerge
+      lines = Blocks.split(body).map_with_index do |text, i|
+        {base[i]?.try(&.stable_id).as(String?), text}
+      end
+      # Read before the write, for `#set_body`'s reason: these are
+      # offsets into the body as it stands now (#299). The re-map is
+      # against the *merged* body rather than the caller's, because when
+      # the merge diverged the caller's body is precisely what the note
+      # does not spell.
+      spans = rich_spans_before(id)
+      merged = @blocks.deferring_hash(id) do
+        result = @blocks.merge_buffer(id, lines, base)
+        sync_links!(id, result.body)
+        remap_rich_spans!(id, spans, result.body)
+        result
+      end
+      @merkle.touch!(id)
+      merged
+    end
+
+    # Raised by `#blocks_at` when a base hash names something that is not
+    # this note's own past -- another note's version, or an object of the
+    # wrong kind. Distinct from the nil `#blocks_at` returns for a
+    # version the collector has taken, because the two want opposite
+    # advice: one is a caller sending the wrong string, the other is a
+    # caller whose read has simply expired.
+    class BaseMismatch < Exception
+    end
+
+    # The blocks note `id` had when its content hashed to `base_hash`,
+    # ready to hand to `#merge_body` -- or **nil when the object store no
+    # longer holds that version**.
+    #
+    # ## The base is a hash, not a block set
+    #
+    # `Merkle.serialize_block` hashes a block's *identity and* its text,
+    # and a note object names its block hashes in ordinal order, so a
+    # note's whole line structure is recoverable from 64 hex characters.
+    # `merkle.cr`'s `NOTE_TAG` comment says block identity was put inside
+    # the tree precisely "so a merge could say *this block* changed", and
+    # this is that merge asking for it. What it buys is that the client
+    # holds the base and holds it as a string: no server-side session
+    # state, nothing to expire, nothing to lock.
+    #
+    # ## Nil is a refusal, not a fallback
+    #
+    # `Merkle#gc!` frees objects nothing pins, so a base can genuinely
+    # stop existing -- and a caller whose base is gone must be told,
+    # never quietly given `#replace_all` instead. A guarantee that holds
+    # *usually* is worse than no guarantee at all, because callers stop
+    # checking. The caller's move is to re-read the note and re-apply its
+    # change to the body that comes back.
+    #
+    # ## The ordinals are borrowed, and that is the one soft edge
+    #
+    # A block object carries `stable_id`, `text` and `rich_spans`; it
+    # does not carry `ordinal`, because an ordinal is a local sort key
+    # and ADR-0016 keeps every local key out of the hash. `#merge_buffer`
+    # reads base ordinals for exactly one purpose -- its `successor` map,
+    # which matches a re-minted id back to the block it replaced by
+    # noticing they sit at the same ordinal -- so they are taken from the
+    # live rows **by position**.
+    #
+    # That is the assumption the successor map already rests on:
+    # `#replace_all` edits a line by re-minting its id *in the same
+    # slot*, keeping the row and its ordinal, so an in-place foreign edit
+    # sits at the same index it did at base. Where lines were inserted or
+    # removed the position no longer names the same slot, no successor is
+    # found, and the map falls to its own miss case -- the foreign block
+    # survives beside the caller's line instead of composing with it.
+    # Coarser, never lossy; nothing the caller wrote is dropped by a
+    # missed match.
+    #
+    # Base blocks past the end of the live rows get `""`, which no real
+    # ordinal can be, so they match nothing rather than matching by
+    # accident.
+    def blocks_at(id : Int64, base_hash : String) : Array(Blocks::Block)?
+      row = find(id) || raise BaseMismatch.new("no note with id #{id}")
+      object =
+        begin
+          @merkle.note_object?(base_hash)
+        rescue ex : Merkle::Error
+          raise BaseMismatch.new(
+            "#{base_hash} is in the object store but is not a note object (#{ex.message})")
+        end
+      return nil unless object
+      unless object.stable_id == row.stable_id
+        raise BaseMismatch.new(
+          "#{base_hash} is a version of a different note (#{object.stable_id}), " \
+          "not of note #{id} (#{row.stable_id})")
+      end
+      objects = @merkle.block_objects?(object) || return nil
+
+      current = @blocks.of(id)
+      objects.map_with_index do |block, i|
+        # A rowid of 0 because these rows do not exist any more and
+        # nothing downstream reads one: `#merge_buffer` uses a base
+        # block's `stable_id`, `ordinal` and `text` and nothing else.
+        # Handing out a plausible-looking rowid would be the worse lie.
+        Blocks::Block.new(
+          id: 0_i64,
+          note_id: id,
+          ordinal: current[i]?.try(&.ordinal) || "",
+          text: block.text,
+          rich_spans: block.rich_spans,
+          stable_id: block.stable_id)
+      end
+    end
+
     # Switches how `body` is interpreted. No Crystal-side validation of
     # `format`: schema.sql's CHECK constraint is the single authority on
     # the allowed set, and duplicating it here would be a second place to
     # forget to update. An invalid value raises out of SQLite.
     def set_format(id : Int64, format : String) : Nil
-      @db.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET format = :format WHERE id = :id", format, id
+      end
       @merkle.touch!(id)
     end
 
@@ -442,7 +742,9 @@ module Burl
     # is a mistake nothing reports: the note's hash simply stays wrong
     # until something else touches it.
     def set_icon(id : Int64, icon : String?) : Nil
-      @db.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET icon = :icon WHERE id = :id", icon, id
+      end
       @merkle.touch!(id)
     end
 
@@ -469,7 +771,9 @@ module Burl
     # more than the one rehash, and because the day `extension` joins
     # the serialisation -- ticket #169 -- this line is already right.
     def set_extension(id : Int64, extension : String?) : Nil
-      @db.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
+      end
       @merkle.touch!(id)
     end
 
@@ -487,7 +791,9 @@ module Burl
     # spans -- and a combined setter would have to invent something to
     # write for the notes that don't.
     def set_rich_spans(id : Int64, json : String) : Nil
-      @db.exec "UPDATE notes SET rich_spans = :rich_spans WHERE id = :id", json, id
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "UPDATE notes SET rich_spans = :rich_spans WHERE id = :id", json, id
+      end
       @merkle.touch!(id)
     end
 
@@ -508,18 +814,41 @@ module Burl
     # itself or one of its own descendants -- `would_cycle?` only needs
     # calling when there's an actual new parent to check; moving to root
     # (`new_parent_id` nil) can never cycle.
+    #
+    # ## The cycle check is inside the write window (ticket #317)
+    #
+    # #317 went looking for writes that mint a value from a read taken
+    # outside a transaction and named four; this is the one it did not
+    # name and the only one in the group where a stale read costs
+    # something that cannot be recomputed. Nothing here is *minted* --
+    # `sort_key` arrives from the caller -- but `#would_cycle?` is a
+    # read the write depends on for correctness, and two peers reparenting
+    # two notes onto each other both read "no cycle" and both write one.
+    # A cycle is not a lost edit: `#subtree`'s recursive CTE and
+    # `Merkle#touch!`'s walk up the parents both stop terminating, and
+    # nothing in the schema forbids it, so the tree is simply corrupt
+    # afterwards.
+    #
+    # `BEGIN IMMEDIATE` is exactly the fix `Burl::WriteTransaction`
+    # describes: the write lock is taken before the check runs, so the
+    # loser waits and re-reads a tree the winner has already changed.
+    # Everything inside goes through `conn` -- `@db` would check out a
+    # second connection that is not in this transaction.
     def move(id : Int64, new_parent_id : Int64?, sort_key : String) : Nil
-      if new_parent_id && would_cycle?(id, new_parent_id)
-        raise CycleError.new(id, new_parent_id)
+      previous_parent_id = WriteTransaction.open(@db) do |conn|
+        if new_parent_id && would_cycle?(conn, id, new_parent_id)
+          raise CycleError.new(id, new_parent_id)
+        end
+        # Read before the write: a move changes *two* paths, and the old
+        # one stops being reachable from the note the instant `parent_id`
+        # changes. Touching only the new path would leave every former
+        # ancestor claiming a subtree it no longer has -- and it would be
+        # invisible, since the note's own hash and the root's both moved.
+        was = conn.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
+        conn.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
+          new_parent_id, sort_key, id
+        was
       end
-      # Read before the write: a move changes *two* paths, and the old
-      # one stops being reachable from the note the instant `parent_id`
-      # changes. Touching only the new path would leave every former
-      # ancestor claiming a subtree it no longer has -- and it would be
-      # invisible, since the note's own hash and the root's both moved.
-      previous_parent_id = @db.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
-      @db.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
-        new_parent_id, sort_key, id
       @merkle.touch!(id)
       @merkle.touch!(previous_parent_id) if previous_parent_id != new_parent_id
     end
@@ -564,7 +893,16 @@ module Burl
       # the archetype. The stable id in the reason is for a future
       # browse surface; it identifies nothing to the code.
       @merkle.retain!("delete #{row[1]}") if row
-      @db.exec "DELETE FROM notes WHERE id = :id", id
+      # The read above stays outside this window for `#rename`'s reason:
+      # `#retain!` runs between the two and owns a window of its own, so
+      # joining them would mean threading a connection through `Merkle`.
+      # Nothing is minted from `row` either -- it names a retained
+      # snapshot and addresses the trailing `touch!`, and a peer that
+      # deleted this note in between costs a retain nobody reads and a
+      # `DELETE` that affects no rows (ticket #317).
+      WriteTransaction.open(@db) do |conn|
+        conn.exec "DELETE FROM notes WHERE id = :id", id
+      end
       @merkle.touch!(row.try(&.[0]))
     end
 
@@ -693,7 +1031,13 @@ module Burl
     # the move if it returns true — not enforced at the schema level, per
     # docs/design/0002-schema.md.
     def would_cycle?(id : Int64, new_parent : Int64) : Bool
-      @db.scalar(<<-SQL, id, new_parent).as(Int64) != 0
+      would_cycle?(@db, id, new_parent)
+    end
+
+    # On a given session, so `#move` can ask it under its own write lock
+    # rather than in autocommit before taking one (ticket #317).
+    def would_cycle?(session : DB::Database | DB::Connection, id : Int64, new_parent : Int64) : Bool
+      session.scalar(<<-SQL, id, new_parent).as(Int64) != 0
         WITH RECURSIVE descendants(id) AS (
             SELECT id FROM notes WHERE id = :id
             UNION ALL
@@ -751,6 +1095,18 @@ module Burl
         WHERE l.src_id = :id AND l.kind = 'ref'
         ORDER BY n.title
         SQL
+    end
+
+    # Every `ref` edge at once, as `{src_id, dst_id}` pairs -- what
+    # `Burl::LinksGraph` reads instead of one `#links_out` per note
+    # (ADR-0030, ticket #274). Ordered so that anything built from the
+    # list is deterministic.
+    def ref_links : Array({Int64, Int64})
+      pairs = [] of {Int64, Int64}
+      @db.query("SELECT src_id, dst_id FROM links WHERE kind = 'ref' ORDER BY src_id, dst_id") do |rs|
+        rs.each { pairs << {rs.read(Int64), rs.read(Int64)} }
+      end
+      pairs
     end
 
     # --- D7: wikilinks (ticket #1) --------------------------------------
@@ -828,13 +1184,13 @@ module Burl
       end
       return if current == wanted
 
-      # One transaction, and every statement through `tx.connection` --
-      # `@db` would check out a *second* pooled connection, which would
-      # not join this transaction and, for a `Database.in_memory` (pool
-      # pinned to one connection), would not succeed at all. Same
-      # constraint `Attachments#add_chunked` documents.
-      @db.transaction do |tx|
-        conn = tx.connection
+      # One write transaction, and every statement through the yielded
+      # connection -- `@db` would check out a *second* pooled connection,
+      # which would not join this transaction and, for a
+      # `Database.in_memory` (pool pinned to one connection), would not
+      # succeed at all. Same constraint `Attachments#add_chunked`
+      # documents.
+      WriteTransaction.open(@db) do |conn|
         (current - wanted).each do |dst|
           conn.exec "DELETE FROM links WHERE src_id = :src AND dst_id = :dst AND kind = 'ref'", id, dst
         end
@@ -990,8 +1346,8 @@ module Burl
       # inside the line it was found on. `#rewrite_texts` raises if that
       # is ever untrue rather than quietly re-blocking the note.
       #
-      # One transaction and every statement through `tx.connection`, for
-      # the reason `#sync_links!` documents just above.
+      # One write transaction and every statement through the yielded
+      # connection, for the reason `#sync_links!` documents just above.
       # The `rich_spans` write below is *inside* the window on purpose,
       # and it is the one site where the boundary genuinely matters:
       # `rich_spans` is covered by `Merkle.serialize_note`, so it is
@@ -1001,8 +1357,7 @@ module Burl
       # `touch!` below as the one that sees everything.
       @blocks.deferring_hash(id) do
         @blocks.rewrite_texts(id, Blocks.split(bound))
-        @db.transaction do |tx|
-          conn = tx.connection
+        WriteTransaction.open(@db) do |conn|
           conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
             RichSpans.shift(spans, insertions), id
           conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
@@ -1070,20 +1425,46 @@ module Burl
     # once and recorded -- which also means the choice is visible in the
     # body text, where a person can see it and change it.
     def resolve_title(title : String) : Int64?
-      @db.query_one?(<<-SQL, title, as: Int64)
-        SELECT id FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1
-        SQL
+      resolve_title_row(title).try(&.[0])
     end
 
     # `#resolve_title`'s answer as a stable id rather than a rowid -- the
-    # same query, one column over, rather than two round trips. A
+    # same lookup, one column over, rather than two round trips. A
     # separate method rather than a flag because the tie-break comment
     # above is the contract, and both callers depend on the two answers
     # naming the same note.
     private def resolve_title_stable_id(title : String) : String?
-      @db.query_one?(<<-SQL, title, as: String)
-        SELECT stable_id FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id LIMIT 1
+      resolve_title_row(title).try(&.[1])
+    end
+
+    # The one title lookup behind both resolvers, restructured for
+    # ADR-0030 (ticket #274) so that resolution and virtual-id derivation
+    # share a normalization *function* rather than two agreeing
+    # implementations.
+    #
+    # `LinkIdentity.resolution_key` is the definition of "same target":
+    # the candidates below are accepted or rejected by comparing keys in
+    # Crystal, and `LinkIdentity.derived_stable_id` hashes the identical
+    # key. The `COLLATE NOCASE` clause stays because it is what reaches
+    # `notes_title_nocase_idx` -- `dangling_links_bench.cr` is the record
+    # of why this lookup must stay indexed (it runs once per distinct
+    # link on every autosave flush) -- and NOCASE equality *is* key
+    # equality: both fold exactly ASCII `A-Z` and nothing else, which
+    # `links_graph_spec.cr` pins from both sides. If they ever diverged,
+    # the failure is a missed candidate here, never a wrong acceptance:
+    # the judge is this method's `select`, not the index.
+    private def resolve_title_row(title : String) : {Int64, String}?
+      key = LinkIdentity.resolution_key(title)
+      candidates = [] of {Int64, String, String}
+      @db.query(<<-SQL, title) do |rs|
+        SELECT id, stable_id, title FROM notes WHERE title = :title COLLATE NOCASE ORDER BY id
         SQL
+        rs.each { candidates << {rs.read(Int64), rs.read(String), rs.read(String)} }
+      end
+      candidates.each do |(id, stable_id, candidate)|
+        return {id, stable_id} if LinkIdentity.resolution_key(candidate) == key
+      end
+      nil
     end
 
     # `%`, `_` and the escape character itself, escaped for a `LIKE`

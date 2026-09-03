@@ -12,8 +12,8 @@ describe Burl::UI::TreeHit do
     # 16`), passed explicitly rather than hardcoded a second time inside
     # this file -- if either ever changes, this spec's numbers change
     # with it instead of silently testing stale ones.
-    text_x         = 10
-    depth_indent   = 16
+    text_x = 10
+    depth_indent = 16
 
     it "widens the depth-0 root row past the old 16px, short of the label" do
       # The old formula gave 16 here and never accounted for `text_x`

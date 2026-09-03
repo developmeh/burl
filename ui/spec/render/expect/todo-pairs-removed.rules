@@ -1,0 +1,19 @@
+# `todo-pairs-remove`: the first chip's pair taken off the line.
+#
+# `rec:1m` and its separator go together, so `due:2026-09-01 id:7` is
+# one space apart and not two -- `body_text` is what says burl did not
+# reformat a line somebody else wrote, the promise `todotxt.cr` makes.
+# `#with_pair(key, nil)` takes every token for the key, which on this
+# line is one.
+#
+# Two chips left and both fit the row above, so the count comes off it.
+# The panel stays open: taking two pairs off is the ordinary case.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+todo_pairs id:7 t:2026-09-05
+todo_pairs_panel REMOVE id:7 t:2026-09-05 | SET
+field_text none
+field_caret 0
+body_text (A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 id:7 t:2026-09-05

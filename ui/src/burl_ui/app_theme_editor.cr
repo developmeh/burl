@@ -108,8 +108,8 @@ module Burl
       # the same budget the settings dropdowns are measured against and
       # this one is six pixels inside it -- worth checking again if any
       # row below grows.
-      THEME_PANEL_X = 40
-      THEME_PANEL_Y = 24
+      THEME_PANEL_X =  40
+      THEME_PANEL_Y =  24
       THEME_PANEL_W = 300
       THEME_PANEL_H = 250
       # The border is 1px and the swatch grid is measured against the
@@ -143,7 +143,7 @@ module Burl
       # eight, at 246.
       THEME_SWATCH_W   = 29
       THEME_SWATCH_H   = 20
-      THEME_SWATCH_GAP = 2
+      THEME_SWATCH_GAP =  2
 
       # How many swatches each row holds. The ramp is base16's eight;
       # the second row is base16's eight accents plus `burl00`, and
@@ -161,9 +161,59 @@ module Burl
       THEME_ROW_FIELD    = 132 # the hex field and the two reset buttons
       THEME_ROW_PICKER   = 162 # raygui's saturation/value square
 
-      THEME_FIELD_W  =  96
-      THEME_FIELD_H  =  22
-      THEME_BUTTON_W =  86
+      # The panel's one key hint, and #259 in a constant: #188 moved the
+      # swatch grid from the bare arrows to Ctrl+arrows so the hex field
+      # could have a caret, and nothing on screen said so.
+      #
+      # ## Why it is eleven characters and not a sentence
+      #
+      # The obvious fix -- a hint *row* under the picker -- is the one
+      # thing this panel cannot have. `THEME_PANEL_Y + THEME_PANEL_H` is
+      # 274 against the 280px `ui.cr`'s minimum 500x300 window leaves
+      # above the footer, so there are six pixels of slack and a row of
+      # text is twenty. Every other way of finding twenty costs
+      # something a reader can see: shrinking the picker makes value
+      # selection coarser, and giving the panel a real minimum window is
+      # #191's answer and #191's price.
+      #
+      # So the hint goes on a row that already exists, right-aligned,
+      # and the row is the **caption** -- the line naming the selected
+      # slot. That is the closest thing in this panel to a label for the
+      # grid, it sits directly under it, and somebody wondering how the
+      # selection moves is already reading that line to find out what is
+      # selected.
+      #
+      # What that buys is roughly 110 free pixels, measured against the
+      # longest caption the panel can draw (`base0E   code_keyword`) in
+      # the 284 between the padding. `Ctrl+arrows` fits with room to
+      # spare; `Ctrl+arrows pick a slot` does not, and would truncate a
+      # caption that is saying something in order to make room for a
+      # hint repeating what its own position already says. The verb is
+      # the adjacency. `#draw_theme_editor` truncates the caption
+      # against this regardless, so the two cannot overlap even if a
+      # future slot name is longer than every current one.
+      #
+      # Ctrl+Up/Down are deliberately not named. They do the
+      # geometrically obvious thing once Ctrl+Left/Right are known, and
+      # a hint listing four keys in a panel with room for one is a hint
+      # the first long theme name cuts in half.
+      #
+      # ASCII only, like every string this app draws: the atlas holds
+      # raylib's default 95 glyphs, so an arrow character would render
+      # as tofu -- `#browse_hint` records the same trap for an en dash.
+      THEME_KEY_HINT = "Ctrl+arrows"
+      # Between the caption and the hint, so a caption truncated to its
+      # exact budget still reads as two things rather than one.
+      THEME_HINT_GAP = 10
+
+      THEME_FIELD_W = 96
+      THEME_FIELD_H = 22
+      # `#rrggbb` is the whole grammar, so seven characters is the whole
+      # field. A named constant since #188 only because `LineEdit` takes
+      # it as `max_chars` in `App#initialize`, a long way from the two
+      # places that used to spell it inline.
+      THEME_HEX_MAX_CHARS =  7
+      THEME_BUTTON_W      = 86
       # 240 of square, plus raygui's `HUEBAR_PADDING` (8) and
       # `HUEBAR_WIDTH` (16) and the 2px its selector overflows by = 266,
       # inside 284. Read out of `GuiLoadStyleDefault` in raygui.h rather
@@ -264,7 +314,14 @@ module Burl
       # the next keystroke.
       def select_theme_slot!(index : Int32) : Nil
         @theme_slot = index.clamp(0, Theme::SLOT_COUNT - 1)
-        @theme_hex = Palette.current.slot(@theme_slot).to_hex
+        @theme_hex_field.set(Palette.current.slot(@theme_slot).to_hex)
+      end
+
+      # What the hex field holds. A method rather than the `String` ivar
+      # this used to be (#188) -- the manifest and `#apply_theme_hex!`
+      # both wanted the text and nothing else.
+      def theme_hex : String
+        @theme_hex_field.text
       end
 
       # Set slot `index` of the live scheme to `colour`, persist it, and
@@ -364,20 +421,41 @@ module Burl
       # an empty box beside a coloured swatch says nothing about what
       # the slot currently is, and reading a value out is half of what
       # this field is for.)
+      # (`#` still restarts the field even now that #188 has given it a
+      # caret and a Ctrl+A, and it is still worth its branch: it is one
+      # keystroke where the general mechanism is two, and it is the
+      # keystroke somebody transcribing a scheme was going to type
+      # anyway.)
       def theme_type_char(ch : Char) : Nil
         if ch == '#'
-          @theme_hex = "#"
+          @theme_hex_field.set("#")
           return
         end
-        return unless ch.ascii_number? || "abcdefABCDEF".includes?(ch)
-        return if @theme_hex.size >= 7
-        @theme_hex += ch
+        return unless theme_hex_char?(ch)
+        return unless @theme_hex_field.insert_char(ch)
         apply_theme_hex!
       end
 
-      def theme_backspace! : Nil
-        return if @theme_hex.empty?
-        @theme_hex = @theme_hex[0, @theme_hex.size - 1]
+      # Ctrl+V into the hex field (#188), which had no paste before it:
+      # `#update_theme_editor`'s Ctrl guard existed purely to stop a
+      # Ctrl+V typing a `v`, and transcribing a colour from somewhere
+      # else is the gesture this field exists for.
+      #
+      # Filtered the same way a keystroke is, rather than refused
+      # wholesale, so a `#1d2021` copied out of a stylesheet with its
+      # surrounding punctuation still lands as a colour. What that
+      # cannot do is start a fresh field the way typing `#` does -- a
+      # paste is an insertion at the caret like any other, so pasting
+      # over a full field means selecting it first.
+      def theme_paste! : Nil
+        text = clipboard_single_line.chars.select { |ch| ch == '#' || theme_hex_char?(ch) }.join
+        return if text.empty?
+        return unless @theme_hex_field.insert(text)
+        apply_theme_hex!
+      end
+
+      private def theme_hex_char?(ch : Char) : Bool
+        ch.ascii_number? || "abcdefABCDEF".includes?(ch)
       end
 
       # Apply the hex field if it holds a whole colour.
@@ -388,9 +466,15 @@ module Burl
       # prefix of one, so "valid" and "finished" are the same state and
       # there is nothing for a commit key to disambiguate. Typing the
       # seventh character is what changes the note beside the panel.
+      #
+      # A caret makes one new thing reachable and this method already
+      # handles it: a Backspace in the *middle* of a finished colour
+      # leaves six characters that are a prefix of nothing, the regex
+      # refuses them, and the swatch keeps the last whole colour it was
+      # given rather than flickering through a half-edited one.
       private def apply_theme_hex! : Nil
-        return unless Settings::HEX_COLOUR.matches?(@theme_hex)
-        set_theme_slot!(@theme_slot, Theme::RGB.hex(@theme_hex))
+        return unless Settings::HEX_COLOUR.matches?(theme_hex)
+        set_theme_slot!(@theme_slot, Theme::RGB.hex(theme_hex))
       end
 
       # One frame of the editor's input.
@@ -406,39 +490,86 @@ module Burl
           @actions["escape"].call
           return
         end
-        if Raylib::KeyboardKey::Backspace.pressed?
-          theme_backspace!
-          return
-        end
-        # Left/Right along a row, Up/Down between the ramp and the
-        # accents -- the grid's own geometry, so the keys agree with
-        # what is drawn rather than treating sixteen swatches as one
-        # list that happens to be folded.
-        @actions["theme-slot-prev"].call if Raylib::KeyboardKey::Left.pressed?
-        @actions["theme-slot-next"].call if Raylib::KeyboardKey::Right.pressed?
-        @actions["theme-slot-up"].call if Raylib::KeyboardKey::Up.pressed?
-        @actions["theme-slot-down"].call if Raylib::KeyboardKey::Down.pressed?
-
-        # **The hex field's typing, and the second thing driving the
-        # real binary found that no scenario could.** raylib queues typed
-        # characters separately from key-press events and every mode
-        # that accepts text drains that queue itself -- `#update_find`,
+        # **Ctrl/Cmd+arrows walk the swatch grid, and they used to be
+        # the bare arrows.** Left/Right along a row, Up/Down between the
+        # ramp and the accents -- the grid's own geometry either way, so
+        # the keys still agree with what is drawn rather than treating
+        # seventeen swatches as one list that happens to be folded.
+        #
+        # This is the one collision #188 had to actually resolve. Find's
+        # Up/Down belong to its results list and its Left/Right were
+        # free; the rename row's arrows did nothing but clear a flag.
+        # Here all four were taken, and something had to give, because
+        # "all three fields end up with the same model" is worth more
+        # than any one mode's arrow keys: three fields with three
+        # different editing behaviours is worse than three that are all
+        # limited in the same way.
+        #
+        # Ctrl rather than Alt, and the alternative is worth recording
+        # because it looks better than it is. Alt+Left is
+        # navigate-*back* everywhere else in burl (D7, ticket #1) --
+        # unreachable from this mode, so it would have worked, and it
+        # would have meant one modifier meaning two unrelated things
+        # depending on which overlay was up. Ctrl is already the app's
+        # "this is a command, not text" modifier (`@accel_down`), which
+        # is exactly what moving a swatch is.
+        #
+        # **That debt came due and was paid the other way** (#258).
+        # Word-wise movement now exists in every text surface in burl,
+        # bound to Ctrl+Left/Right, which is where every other editor
+        # puts it and is exactly what #188 predicted would force this
+        # binding to move a second time. It did not move, and
+        # `#field_word_motion?` (app_text_field.cr) is where that is
+        # decided: this hex field is word movement's one exception,
+        # because `#rrggbb` holds a single word and Ctrl+arrows there
+        # would be Home and End under another name, while the seventeen
+        # destinations they reach here are worth having. So the grid
+        # keeps them, permanently rather than provisionally.
+        #
+        # What that costs is discoverability, and #259 is where it is
+        # paid: the caption row draws `Ctrl+arrows` right-aligned, in
+        # the panel's only spare horizontal room, because a hint *row*
+        # is twenty pixels and this panel has six. See
+        # `THEME_KEY_HINT`.
+        #
+        # **The hex field's typing is the second thing driving the real
+        # binary found that no scenario could**, and it is why the drain
+        # below sits in the `else`. raylib queues typed characters
+        # separately from key-press events and every mode that accepts
+        # text drains that queue itself -- `#update_find`,
         # `#update_edit_body` and the rename field each have this exact
         # loop. This one did not, so `App#type_char`'s `ThemeEditor` arm
         # was reachable from `BURL_UI_SCRIPT` (which calls it directly)
         # and from nothing else: every scripted `type:` step worked and
-        # the field was stone dead under a real keyboard.
-        #
-        # That is precisely the shape HANDOFF warns about -- a harness
-        # that dispatches into the model verifies a path no user takes
-        # -- and it is why the field is drawn by hand in the first place
+        # the field was stone dead under a real keyboard. That is
+        # precisely the shape HANDOFF warns about -- a harness that
+        # dispatches into the model verifies a path no user takes -- and
+        # it is why the field is drawn by hand in the first place
         # (`Raygui.text_box` reads the keyboard itself and would have
         # had the opposite failure: alive under fingers, invisible to
         # every golden).
         #
         # Ctrl-guarded like the other three: a chord is not text, and
         # without it a Ctrl+V would type a `v` into the field.
-        unless @accel_down.call
+        if @accel_down.call
+          # The field's own chords first, and only then the grid's: a
+          # Ctrl+A belongs to the hex field, and `#update_text_field_accel`
+          # answering true is what stops it also being read as an arrow
+          # key that happens not to be one.
+          unless update_text_field_accel
+            @actions["theme-slot-prev"].call if Raylib::KeyboardKey::Left.pressed?
+            @actions["theme-slot-next"].call if Raylib::KeyboardKey::Right.pressed?
+            @actions["theme-slot-up"].call if Raylib::KeyboardKey::Up.pressed?
+            @actions["theme-slot-down"].call if Raylib::KeyboardKey::Down.pressed?
+          end
+        else
+          # The caret keys, shared with the other two fields (#188).
+          # Backspace used to be a branch of its own at the top of this
+          # method, ending in an early `return` -- which is also why it
+          # was the one field in the app where Backspace could not be
+          # held down, and why a Backspace and a keystroke could not
+          # land in the same frame.
+          update_text_field_keys
           while (ch = Raylib.get_char_pressed) != 0
             type_char(ch.chr)
           end
@@ -626,8 +757,23 @@ module Burl
 
         draw_theme_swatches(theme)
 
-        draw_text(theme_caption_text, inner_x, py + THEME_ROW_CAPTION,
+        # The caption, and the panel's one key hint sharing its row
+        # (#259). The hint is measured first and the caption truncated
+        # against what is left, so the two cannot overlap for any slot
+        # name -- `THEME_KEY_HINT` argues why this row and why it is
+        # this short. Drawn in the credit line's grey at the credit
+        # line's size, two pixels lower so the two baselines agree
+        # rather than the two tops: it is a note about the panel, not a
+        # second caption.
+        hint_w = measure_text(THEME_KEY_HINT, FOOTER_FONT_SIZE)
+        caption = Footer.truncate(theme_caption_text, inner_w - hint_w - THEME_HINT_GAP) do |s|
+          measure_text(s, MENU_FONT_SIZE)
+        end
+        draw_text(caption, inner_x, py + THEME_ROW_CAPTION,
           MENU_FONT_SIZE, Raylib::BLACK)
+        draw_text(THEME_KEY_HINT, inner_x + inner_w - hint_w,
+          py + THEME_ROW_CAPTION + MENU_FONT_SIZE - FOOTER_FONT_SIZE,
+          FOOTER_FONT_SIZE, Raylib::GRAY)
         # The one line in this panel that changes colour to make its
         # point: an unreadable slot is reported in a colour that is
         # itself readable, which is the whole joke and also the reason
@@ -681,9 +827,7 @@ module Burl
         Raylib.draw_rectangle(x, y, THEME_FIELD_W, THEME_FIELD_H, RENAME_FIELD_BG)
         Raylib.draw_rectangle_lines(x, y, THEME_FIELD_W, THEME_FIELD_H, FIND_BORDER)
         text_y = y + (THEME_FIELD_H - MENU_FONT_SIZE) // 2
-        w = measure_text(@theme_hex, MENU_FONT_SIZE)
-        draw_text(@theme_hex, x + 4, text_y, MENU_FONT_SIZE, Raylib::BLACK)
-        Raylib.draw_rectangle(x + 4 + w + 2, text_y, FIND_CARET_W, MENU_FONT_SIZE, FIND_CARET)
+        draw_line_edit(@theme_hex_field, x + 4, text_y, MENU_FONT_SIZE)
       end
 
       # The two resets. `Raygui.button` rather than a hand-drawn box for
@@ -732,7 +876,7 @@ module Burl
         picked = Theme::RGB.new(colour.r, colour.g, colour.b)
         return if picked == c
         set_theme_slot!(@theme_slot, picked)
-        @theme_hex = picked.to_hex
+        @theme_hex_field.set(picked.to_hex)
       end
     end
   end

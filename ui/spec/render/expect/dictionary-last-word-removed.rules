@@ -1,0 +1,20 @@
+# The list emptied under the highlight -- the only way a person reaches
+# this frame, since the File menu's row is absent while the dictionary
+# is empty and so the state cannot be opened into.
+#
+# What it pins is that an emptied panel is still a panel. A blank
+# outline column and a correctly-drawn "there is nothing here" are the
+# same picture to a structural check, which is why `rules.cr` measures
+# the column's ink for this mode as well -- the row rules cannot, since
+# a frame with no rows is exactly what this is.
+mode Dictionary
+footer_chip dict
+dictionary_words none
+dictionary_armed none
+
+# No rows at all, which `rules.cr` allows for this mode on the terms it
+# already allows it for Find and the task list: a list with nothing in
+# it is a state the feature is expected to sit in, not a failure.
+rows 0
+selected 0
+body_text adn.

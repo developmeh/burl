@@ -40,6 +40,19 @@
 #   crystal run db/recompute_perf_bench.cr --release -Dablate_leaves
 #   crystal run db/recompute_perf_bench.cr --release -Dablate_blocks
 #
+# ## The edge-per-block claim is a gate now (#306)
+#
+# "A flush rewrites one `object_edges` row per block" is an integer, and
+# since #306 it is asserted as one:
+# `backend/spec/counted_work_spec.cr` -> "objects minted" fixes the edge
+# count for a one-line edit at three note sizes, and for a rename that
+# touches no block at all. The half of this page that cannot be counted
+# -- which of the four O(N) steps the wall clock is actually in, and the
+# ablation that proves it -- is the half that keeps a clock, and it keeps
+# it without a threshold: #233 is the scar about a load-sensitive check
+# on a machine where several `nix flake check` runs share the store by
+# design.
+#
 # `-Dablate_blocks` removes all four block-shaped costs at once by
 # hashing every note as if it had no blocks. It is not a candidate fix --
 # it computes wrong hashes -- it is the *ceiling*: no scheme that keeps
@@ -47,10 +60,10 @@
 
 require "../src/burl"
 
-LINES        = 1000
-LINE_WIDTH   = 44
-SAMPLES      = 40
-WARMUP       = 5
+LINES      = 1000
+LINE_WIDTH =   44
+SAMPLES    =   40
+WARMUP     =    5
 
 # ------------------------------------------------------------ ablations
 #

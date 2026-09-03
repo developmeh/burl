@@ -25,6 +25,16 @@ module Burl
       # last frame -- `ui.cr` writes this from the records captured on
       # the frame that was actually photographed, so the manifest and
       # the PNG describe the same frame rather than two adjacent ones.
+      #
+      # Cyclomatic complexity 37 against the tree's limit of 30 (#304).
+      # Every branch in here is one field's "emit this if the state
+      # exists", in one flat `JSON.build`; the count is the number of
+      # things the manifest describes and goes up by one each time it
+      # learns to describe another. Splitting it would put half the
+      # scene graph's shape in a second method for no reader's benefit
+      # -- the value of this method is that the whole document is
+      # visible in one place.
+      # ameba:disable Metrics/CyclomaticComplexity
       def write_manifest(path : String) : Nil
         colour = ->(c : Raylib::Color) { [c.r.to_i, c.g.to_i, c.b.to_i] }
         File.write(path, JSON.build(indent: "  ") do |j|
@@ -131,6 +141,42 @@ module Burl
                 end
               end
             end
+            # The floating panel this frame has up, if any, and the
+            # rectangle it claims (#191, #256).
+            #
+            # The `regions` array above already carries most of these,
+            # and this is not a duplicate of it. A region is a *licence
+            # to draw* -- the "no ink outside" rule reads their union,
+            # so a box that is too tall passes as long as some other
+            # region covers where it spilled to, which is exactly what
+            # let two panels overhang the footer for months without a
+            # single scenario going red. This field is the panel's own
+            # claim, on its own, with no slack added to it (the regions
+            # get a pixel each side for their borders; an assertion
+            # about whether something *fits* cannot afford that), so
+            # `rules.cr` can measure it against the content area and
+            # fail the frame.
+            #
+            # It also covers the three popup menus, which declare no
+            # region at all: the File menu draws inside `tree` and is
+            # therefore invisible to every rule in the suite. That is
+            # the one #191 is about.
+            #
+            # Emitted as `null` rather than omitted when no panel is up,
+            # so a rules file can tell "this frame has no overlay" from
+            # "this manifest predates the field".
+            j.field "overlay" do
+              if overlay = modal_overlay
+                name, bbox = overlay
+                x, y, w, h = bbox
+                j.object do
+                  j.field "name", name
+                  j.field "bbox" { j.array { [x, y, w, h].each { |v| j.number v } } }
+                end
+              else
+                j.null
+              end
+            end
             # The resolver's model-side ground truth (#149). A golden
             # proves the panel's pixels; only these can say the scenario
             # is looking at the *second* of two conflicts, on the block
@@ -218,6 +264,119 @@ module Burl
             j.field "attachments" do
               j.array { @drawn_attachments.each { |a| j.string a.text } }
             end
+            # The TASKS section's count row, as drawn -- `3 open - 4
+            # done` -- or `""` on every frame where the section is not
+            # (ticket #293).
+            #
+            # The same reason `attachments` and `todo_labels` are here,
+            # and the sharpest case of it in the column: this section is
+            # *entirely* numbers. A golden can say two rows of small grey
+            # glyphs appeared under LINKS OUT; it cannot say the note had
+            # three tasks left rather than four, and a count that is off
+            # by one looks exactly like a count that is right. The
+            # scenarios asserting this line are the only thing standing
+            # between "the section drew" and "the section was correct".
+            #
+            # The drawn string, truncation included, on `@drawn_backlinks`'
+            # contract -- and the heading is deliberately *not* recorded:
+            # `TASKS (7)` is `3 + 4` computed in the same expression, so
+            # a field for it could only ever restate this one.
+            j.field "task_counts", @drawn_task_counts
+            # #296's reading-view filter, as it stood on the frame that
+            # drew its button: `"hidden"`, `"shown"`, or `""` for a
+            # frame with no button on it (a note with nothing finished,
+            # a note with no tasks, a prose note).
+            #
+            # This is the field with the least competition from the
+            # golden of any in this file. A frame where completed tasks
+            # are hidden is a frame with *fewer rows in the body pane*,
+            # and there is no pixel anywhere that distinguishes that
+            # from a shorter note: a photograph of three tasks cannot
+            # say whether a fourth was filtered out or was never
+            # written. `completed_tasks hidden` beside
+            # `task_counts 3 open - 1 done` and an unchanged `body_text`
+            # is the whole claim of the ticket in three lines -- rows
+            # gone, the filter is why, and the file still says what it
+            # said.
+            #
+            # A state word and **not the button's drawn label**, which
+            # is the one place this field breaks the "record what was
+            # drawn" convention its neighbours keep, deliberately. The
+            # label names the verb (`Show done` sits on a note that is
+            # *hiding* them -- see `TaskList.filter_label`), so an
+            # expectation file written in labels would read backwards on
+            # every line it appeared.
+            j.field "completed_tasks", @drawn_task_filter
+            # The TODO section's four row labels, as drawn, or an empty
+            # array on every frame where the section is not (ticket
+            # #182).
+            #
+            # Worth a field for the reason `attachments` above is: the
+            # label carries a fact the pixels only imply. `PROJECT 1/3`
+            # says this control names the first of three tags on this
+            # line, and a golden can say that about eleven pixels of
+            # grey only by being compared with an earlier golden
+            # somebody looked at. This says the count.
+            #
+            # `#todo_section_drawn?`, which is the same predicate the
+            # draw returns on rather than a second reading of the same
+            # conditions: a window too short for the section leaves it
+            # out of both, and a manifest claiming labels no pixel
+            # carries is exactly what this file exists to prevent.
+            j.field "todo_labels" do
+              j.array do
+                if todo_section_drawn?
+                  (0...TODO_ROWS).each do |row|
+                    next if row == TODO_ROW_LABEL
+                    j.string todo_row_label(row)
+                  end
+                end
+              end
+            end
+            # What the two tag rows say (ticket #183), and what the tag
+            # editor is showing if it is open.
+            #
+            # `project` and `context` are the *drawn* strings, dropped
+            # tags and count and all -- `+family +urgent`, or
+            # `+family (3)` in a column too narrow for three. A golden
+            # says a row of small grey glyphs changed; this says the row
+            # named every tag on the line, which is the whole of what
+            # #183 is.
+            #
+            # `panel` is `""` when the editor is shut, and otherwise the
+            # two sections it is offering -- so a scenario can assert
+            # that clicking a chip took the tag out of REMOVE *and* put
+            # it back into ADD, which is the round trip that proves the
+            # panel is a view of the line rather than a list it built
+            # once when it opened.
+            #
+            # `pairs` is the PAIRS row's drawn string (#284), on the
+            # tag rows' terms -- and it is the field that says what the
+            # row *left out*. `rec:1m id:7` on a line that also says
+            # `due:2026-09-01` and `pri:A` is the assertion that `due`
+            # went to its own row and `pri` to PRIORITY; a golden can
+            # only say the box has some glyphs in it.
+            #
+            # `pairs_panel` is the pairs editor (#285) on `panel`'s
+            # terms: `""` shut, otherwise its REMOVE chips, its SET
+            # header, and the refusal it is showing if any --
+            # `REMOVE rec:1m id:7 | SET | not one key:value token`. The
+            # field's text and caret are `text_field` below, which
+            # names this field while the panel is open.
+            j.field "todo_tags" do
+              j.object do
+                shown = todo_section_drawn? && !todo_line.nil?
+                bounds = todo_control_bounds(TODO_ROW_PROJECT)
+                j.field "project", shown ? todo_tag_control_text(
+                  TodoTagKind::Project, bounds.width.to_i - TODO_LABEL_GAP) : ""
+                j.field "context", shown ? todo_tag_control_text(
+                  TodoTagKind::Context, bounds.width.to_i - TODO_LABEL_GAP) : ""
+                j.field "pairs", shown ? todo_pairs_control_text(
+                  bounds.width.to_i - TODO_LABEL_GAP) : ""
+                j.field "panel", todo_tag_panel_summary
+                j.field "pairs_panel", todo_pairs_panel_summary
+              end
+            end
             # The palette's model-side ground truth (ticket #166), and
             # emitted in every mode for the reason the `find` object
             # below is: "the scheme is `burl` and its `base0D` is
@@ -240,7 +399,7 @@ module Burl
                 j.field "id", Palette.current.id
                 j.field "slots" { j.array { Palette.current.slots.each { |c| j.string c.to_hex } } }
                 j.field "slot", @mode == Mode::ThemeEditor ? @theme_slot : -1
-                j.field "hex", @mode == Mode::ThemeEditor ? @theme_hex : ""
+                j.field "hex", @mode == Mode::ThemeEditor ? theme_hex : ""
               end
             end
             # The settings panel's own rows, as values rather than as
@@ -273,6 +432,22 @@ module Burl
                 j.field "save_on_close", @settings.save_on_close
                 j.field "wrap_at", @settings.wrap_at
                 j.field "attachment_link_threshold_mb", @settings.attachment_link_threshold_mb
+                # #187's tab width. The stored value rather than
+                # `#tab_size_clamped`, exactly as every other row here
+                # is the stored value: this object is what the file
+                # holds, and a rule about the clamp would be asserting
+                # `Settings`' arithmetic rather than the panel's row.
+                j.field "tab_size", @settings.tab_size
+                # #261's thumbnail scale, the stored value for the
+                # reason above. It is the one setting here whose panel
+                # row does not exist yet (see
+                # `#set_image_scale_percent!`), which makes this field
+                # the only way a scenario can say what scale a frame was
+                # drawn at. `body_images`' recorded rectangle says how
+                # big the picture came out; this says what was asked
+                # for, and a build that persisted the number and then
+                # ignored it would satisfy exactly one of the two.
+                j.field "image_scale_percent", @settings.image_scale_percent
                 j.field "spellcheck", @settings.spellcheck
               end
             end
@@ -291,7 +466,7 @@ module Burl
             # results has no rows for the row rules to check.
             j.field "find" do
               j.object do
-                j.field "query", @find_query
+                j.field "query", find_query
                 j.field "scope", Find.chip_label(@find_scope)
                 j.field "results", @find_results.hits.size
                 # Non-nil exactly when the query was refused rather than
@@ -325,6 +500,40 @@ module Burl
                 j.field "filter", TaskList.chip_label(@tasks_filter)
                 j.field "count", @tasks.size
                 j.field "tags" { j.array { @tasks_tags.each { |t| j.string t.label } } }
+              end
+            end
+            # The personal dictionary panel's model-side ground truth
+            # (#252), on the contract the two objects above keep and
+            # emitted in every mode for their reason: a field that only
+            # exists on some frames is one nobody can rely on.
+            #
+            # It carries the one thing no golden can, and it is not the
+            # word list -- the words are drawn rows, so `rows` and
+            # `row n title` already see them. It is **`armed`**: an
+            # armed row and an ordinary one differ in a colour and a
+            # question mark, which is exactly the kind of difference a
+            # pixel comparison notices and cannot name, and the state is
+            # the whole safety of the gesture. A frame that photographed
+            # `forget teh?` while the model thought nothing was armed
+            # would mean the next Delete removes a word with no question
+            # having been asked.
+            #
+            # `words` is here anyway, and it earns its place on the two
+            # frames where the rows cannot speak: an empty dictionary
+            # draws a sentence and no rows at all, and a scrolled list
+            # draws only the window. It is what the *panel* holds, not
+            # what the table holds -- a frame that never opened the panel
+            # reports none, which is honest in `tasks`' sense rather than
+            # a placeholder: the `SELECT` is what opening costs, and
+            # nothing has selected.
+            j.field "dictionary" do
+              j.object do
+                j.field "words" { j.array { @dictionary_words.each { |w| j.string w } } }
+                # The word the question is about, or the empty string.
+                # A word rather than the index it is stored as, because
+                # an expectations file asserting `dictionary_armed 2`
+                # would be asserting the alphabet as much as the arm.
+                j.field "armed", (@dictionary_armed.try { |i| @dictionary_words[i]? }) || ""
               end
             end
             # The wikilink dropdown's model-side ground truth (ticket
@@ -475,6 +684,31 @@ module Burl
                 end
               end
             end
+            # The inline images the body pane drew this frame, in draw
+            # order (#87), on exactly the contract `body_links` above
+            # keeps -- and for a reason that is sharper here than it is
+            # there.
+            #
+            # A golden can see that a picture is on screen. What it
+            # cannot see is the difference between *no image reference
+            # in this body* and *an image reference that failed and said
+            # nothing*, because both are a paragraph of text. `state`
+            # is what makes those two different frames: it is `"drawn"`
+            # for a thumbnail and one of `TextureCache::Failure`'s
+            # labels otherwise, recorded at the rectangle the apology
+            # was actually drawn in. Failure is the case worth
+            # asserting, and it is the case a picture cannot assert.
+            j.field "body_images" do
+              j.array do
+                @drawn_body_images.each do |img|
+                  j.object do
+                    j.field "name", img.name
+                    j.field "state", img.state
+                    j.field "bbox" { j.array { [img.x, img.y, img.w, img.h].each { |v| j.number v } } }
+                  end
+                end
+              end
+            end
             # The selection bands the body pane drew this frame, in draw
             # order (ticket #82), on exactly the contract `body_links`
             # above keeps.
@@ -505,6 +739,20 @@ module Burl
             # until the next font change re-records every golden; this
             # survives that.
             j.field "body_text", @body_note_id ? @body_editor.text : ""
+            # The same body as the *view* laid it out (#309), which is a
+            # different claim from `body_text` above and became one with
+            # this ticket. `body_text` is the buffer, which is the file:
+            # an adopted markdown checkbox line keeps its `x` and both
+            # dates there and must, because burl never rewrites a line
+            # to make a view tidier. This is what a reader sees, with
+            # those characters suppressed -- so the pair of fields is
+            # what says "the rendering changed and the note did not",
+            # which is the one thing neither a golden nor `body_text`
+            # can say on its own.
+            #
+            # Empty for the editing view and the plain path, which draw
+            # no structural rendering at all.
+            j.field "body_drawn", @body_drawn
             # Which of `notes.format`'s five values the body pane is
             # drawing under (ticket #2, and `code` with #160). `@body_format`, which is what
             # `#draw_body_pane` actually branches on -- not the selected
@@ -566,8 +814,34 @@ module Burl
             # Empty and false outside `Mode::Rename`, rather than
             # omitted: a rule that names them in the wrong mode should
             # fail on the value, not on a missing key.
-            j.field "rename_text", @mode == Mode::Rename ? @rename_text : ""
-            j.field "rename_select_all", @mode == Mode::Rename && @rename_select_all
+            j.field "rename_text", @mode == Mode::Rename ? rename_text : ""
+            j.field "rename_select_all", @mode == Mode::Rename && rename_select_all
+            # The hand-built field that has the keyboard, whichever one
+            # that is (#188, `app_text_field.cr`). One object rather
+            # than a caret key per field, on the same argument the
+            # router itself rests on: this is one field's state, and
+            # which field it belongs to is already `mode`.
+            #
+            # It is here because a caret is the one thing about these
+            # fields a golden photographs *and cannot assert*. The
+            # caret is two pixels of drawn geometry -- there is no
+            # glyph for it, the font atlas holds raylib's 95 ASCII
+            # defaults and nothing else -- so a wrong caret position is
+            # a two-pixel image diff that reads as noise. `caret` and
+            # `anchor` are the model saying where it meant to be.
+            #
+            # `-1` for both in a mode with no field, on the same "empty
+            # means it was not there" convention `theme` and `format`
+            # use: a rule naming them in the wrong mode fails on the
+            # value rather than on a missing key.
+            j.field "text_field" do
+              j.object do
+                field = focused_field
+                j.field "text", field ? field.text : ""
+                j.field "caret", field ? field.caret : -1
+                j.field "anchor", field ? field.anchor : -1
+              end
+            end
             j.field "selected", @tree.selected
             j.field "rows" do
               j.array do

@@ -2,6 +2,8 @@ require "uuid"
 require "db"
 require "./sort_key"
 require "./device_id"
+require "./write_transaction"
+require "./diff3"
 
 module Burl
   # A note's content as rows: ADR-0016 part 3, ticket #40.
@@ -125,7 +127,17 @@ module Burl
     # Merkle serialisation hashes them in. All three are the same plain
     # `ORDER BY ordinal` and have to be.
     def of(note_id : Int64) : Array(Block)
-      rows("#{SELECT_BLOCK} WHERE note_id = :note_id ORDER BY ordinal", note_id)
+      of(@db, note_id)
+    end
+
+    # The same question asked *on a given session*, which for a write
+    # transaction's connection is the only way to get an answer that is
+    # still true when the write lands (ticket #315). Reading through
+    # `@db` from inside a transaction checks out a second connection,
+    # which is a different snapshot and, for `Database.in_memory`, no
+    # connection at all.
+    def of(session : DB::Database | DB::Connection, note_id : Int64) : Array(Block)
+      rows(session, "#{SELECT_BLOCK} WHERE note_id = :note_id ORDER BY ordinal", note_id)
     end
 
     # Every block of every note in `note_ids`, grouped -- one query rather
@@ -178,14 +190,20 @@ module Burl
     # and says so, instead of handing back a whole buffer for `Notes` to
     # re-derive.
     def set_text(stable_id : String, text : String) : Nil
-      note_id = note_id_of(stable_id)
-      @db.exec "UPDATE blocks SET text = :text WHERE stable_id = :stable_id", text, stable_id
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "UPDATE blocks SET text = :text WHERE stable_id = :stable_id", text, stable_id
+        id
+      end
       touch_or_defer!(note_id)
     end
 
     def set_rich_spans(stable_id : String, json : String?) : Nil
-      note_id = note_id_of(stable_id)
-      @db.exec "UPDATE blocks SET rich_spans = :json WHERE stable_id = :stable_id", json, stable_id
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "UPDATE blocks SET rich_spans = :json WHERE stable_id = :stable_id", json, stable_id
+        id
+      end
       touch_or_defer!(note_id)
     end
 
@@ -193,7 +211,16 @@ module Burl
     # caller naming a block that is not there has a bug, and the
     # alternative is a mutator that silently does nothing.
     def note_id_of(stable_id : String) : Int64
-      @db.query_one?("SELECT note_id FROM blocks WHERE stable_id = :stable_id", stable_id, as: Int64) ||
+      note_id_of(@db, stable_id)
+    end
+
+    # On a given session, for the reason `#max_ordinal` gives one: a
+    # mutator that reads this and then writes wants both on the write
+    # transaction's own connection (ticket #317), not on a second
+    # checkout that is not in the transaction and, for a
+    # `Database.in_memory`, would not succeed at all.
+    def note_id_of(session : DB::Database | DB::Connection, stable_id : String) : Int64
+      session.query_one?("SELECT note_id FROM blocks WHERE stable_id = :stable_id", stable_id, as: Int64) ||
         raise Error.new("no block #{stable_id}")
     end
 
@@ -209,23 +236,109 @@ module Burl
                stable_id : String = Blocks.new_stable_id,
                rich_spans : String? = nil) : Block
       ordinal = SortKey.key_between(after, before, @device_id)
-      @db.exec(<<-SQL, note_id, ordinal, text, rich_spans, stable_id)
-        INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
-        VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.exec(<<-SQL, note_id, ordinal, text, rich_spans, stable_id)
+          INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
+          VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+          SQL
+      end
       touch_or_defer!(note_id)
       find(stable_id) || raise Error.new("block #{stable_id} vanished on insert")
     end
 
     # Appends a block after the note's current last one.
+    #
+    # **Two statements, not one transaction**, and that is a real
+    # limitation rather than an oversight: the `MAX(ordinal)` this mints
+    # from is read in autocommit, so a second writer appending to the
+    # same note between the two produces the same key and one of the two
+    # `INSERT`s dies on `UNIQUE (note_id, ordinal)`. Anything that can
+    # meet a second writer wants `#append_paragraph` instead, which puts
+    # the read and the insert inside one `BEGIN IMMEDIATE`. Nothing in
+    # `backend/` or `ui/` calls this any more -- only specs do, and it
+    # stays because it is the shortest way for one to add a block and
+    # because `concurrency_spec.cr` uses its shape to reproduce the
+    # collision this warning is about.
     def append(note_id : Int64, text : String = "",
                stable_id : String = Blocks.new_stable_id) : Block
       insert(note_id, text, after: max_ordinal(note_id), stable_id: stable_id)
     end
 
+    # Adds `text` to the end of a note as its own paragraph, atomically
+    # against every other writer (ticket #315).
+    #
+    # ## What "atomically" buys, and what it replaces
+    #
+    # `burl_note_append` used to be a whole-body rewrite: read
+    # `notes.body`, concatenate, hand the result to `Notes#set_body`.
+    # Two `burl-mcp` peers doing that to one note is three separate
+    # races in a trench coat -- both read the same body, both mint the
+    # same next `blocks.ordinal` from the same stale row set, and the
+    # loser either dies on the UNIQUE constraint or silently overwrites
+    # the winner's line. Measured against four peers and one note: 600
+    # appends produced `UNIQUE constraint failed: blocks.note_id,
+    # blocks.ordinal`, hundreds of `database is locked`, and a note that
+    # had lost most of what was written to it.
+    #
+    # Appending *blocks* removes all three at once. Nothing above the
+    # note's tail is rewritten, so nothing above it can be lost; the
+    # ordinals are minted from a read taken under the same write lock
+    # that inserts them, so no second writer can get between the two;
+    # and two peers appending concurrently both keep their line, in
+    # whatever order they committed. That is the honest meaning of
+    # "safer than burl_note_set_body", which the tool's own description
+    # had been claiming while rewriting the whole body.
+    #
+    # ## The blank line
+    #
+    # One blank line between what was there and what is being added, and
+    # never a leading one on an empty note. Markdown treats a single
+    # newline as a soft break inside the same paragraph, so appending a
+    # new paragraph with one `\n` would silently glue it onto the last
+    # sentence of the previous one. Trailing blank lines are absorbed
+    # rather than added to, so appending twice cannot drift the gap wider
+    # each time -- but **at least one block always survives**, which is
+    # what makes this identical to the `body.rstrip('\n')` it replaces
+    # rather than merely similar: `rstrip` on a body of nothing but
+    # newlines leaves `""`, and `""` is one empty line, not none.
+    def append_paragraph(note_id : Int64, text : String) : Nil
+      lines = Blocks.split(text)
+      deferring(note_id) do |conn|
+        existing = of(conn, note_id)
+        # A note whose body is `""` is exactly one empty block, and the
+        # append replaces it outright: `"" + "\n\n" + text` would have
+        # opened the note with two blank lines nobody asked for. A note
+        # with *no* blocks is the same answer for a shape the round trip
+        # does not produce but `#delete` can leave behind.
+        if existing.size <= 1 && existing.all? { |block| block.text.empty? }
+          existing.each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+          write = lines
+          previous = nil.as(String?)
+        else
+          # One block always survives, which is what makes this the same
+          # rule as `body.rstrip('\n')` rather than a stricter one.
+          keep = existing.size
+          while keep > 1 && existing[keep - 1].text.empty?
+            keep -= 1
+          end
+          existing[keep..].each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+          write = [""] + lines
+          previous = existing[keep - 1].ordinal.as(String?)
+        end
+        write.each do |line|
+          previous = SortKey.key_between(previous, nil, @device_id)
+          insert_row(conn, note_id, previous.not_nil!, line)
+        end
+      end
+      touch_or_defer!(note_id)
+    end
+
     def delete(stable_id : String) : Nil
-      note_id = note_id_of(stable_id)
-      @db.exec "DELETE FROM blocks WHERE stable_id = :stable_id", stable_id
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "DELETE FROM blocks WHERE stable_id = :stable_id", stable_id
+        id
+      end
       touch_or_defer!(note_id)
     end
 
@@ -234,11 +347,41 @@ module Burl
     # its text, which is the entire reason ordering is a fractional index
     # rather than a position column that would have to renumber its
     # neighbours.
+    #
+    # ## The write window here does not make the mint safe, and cannot
+    #
+    # #317 read this method as "`#replace_all` before #315 moved the read
+    # inside the window", and it is worth writing down that it is not.
+    # `#replace_all` reads the ordinals it mints from; this one is
+    # *handed* them. `after` and `before` are strings the caller already
+    # read, outside any lock, so no `BEGIN IMMEDIATE` opened in here can
+    # cover that read -- two peers handed the same neighbours compute the
+    # same `SortKey.key_between` (they share `BURL_DEVICE_ID` by design)
+    # and the second `UPDATE` dies on `UNIQUE (note_id, ordinal)`.
+    # Measured on this tree: two `#reorder` calls into one gap,
+    # `UNIQUE constraint failed: blocks.note_id, blocks.ordinal`, with
+    # the window in place.
+    #
+    # Closing that would mean taking block ids rather than ordinals and
+    # resolving the neighbours in here, which is a different signature
+    # and a different ticket. It is not urgent because this method has no
+    # production caller at all -- `blocks_spec.cr` is the only thing that
+    # calls it, and the editor's Alt+Up/Alt+Down reorder siblings through
+    # `Notes#move`, not blocks through this.
+    #
+    # What the window *is* for is the other half of #317, which is real
+    # here: a bare `@db.exec` that meets contention leaves a statement
+    # active on the pooled connection, and every read that connection
+    # serves afterwards comes out of one frozen snapshot with nothing
+    # raising (#319). See `Burl::WriteTransaction`.
     def reorder(stable_id : String, after : String? = nil, before : String? = nil) : Nil
-      note_id = note_id_of(stable_id)
       ordinal = SortKey.key_between(after, before, @device_id)
-      @db.exec "UPDATE blocks SET ordinal = :ordinal WHERE stable_id = :stable_id",
-        ordinal, stable_id
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "UPDATE blocks SET ordinal = :ordinal WHERE stable_id = :stable_id",
+          ordinal, stable_id
+        id
+      end
       touch_or_defer!(note_id)
     end
 
@@ -246,7 +389,14 @@ module Burl
     # `MAX` over a TEXT column is the maximum under BINARY collation,
     # which is the same order everything else here sorts by.
     def max_ordinal(note_id : Int64) : String?
-      @db.scalar("SELECT MAX(ordinal) FROM blocks WHERE note_id = :note_id", note_id).as(String?)
+      max_ordinal(@db, note_id)
+    end
+
+    # On a given session, for the reason `#of` gives: the ordinal this
+    # answers with is only safe to mint from if it was read inside the
+    # transaction that inserts (ticket #315).
+    def max_ordinal(session : DB::Database | DB::Connection, note_id : Int64) : String?
+      session.scalar("SELECT MAX(ordinal) FROM blocks WHERE note_id = :note_id", note_id).as(String?)
     end
 
     # ------------------------------------------------------------------
@@ -269,9 +419,15 @@ module Burl
     # Reentrant only in the sense that it does not have to be: nothing
     # here nests, and `INSERT` (not `INSERT OR IGNORE`) is what would say
     # so loudly if that ever changed.
+    #
+    # `Burl::WriteTransaction` rather than `@db.transaction` since #315,
+    # and that is not a refactor: crystal-db's `BEGIN` is `DEFERRED`, so
+    # every read a caller does inside this window could be overtaken by
+    # another writer before the matching write landed. See that module
+    # for what that cost -- a `UNIQUE (note_id, ordinal)` violation on a
+    # plain `burl_note_append`, and a `busy_timeout` that could not fire.
     def deferring(note_id : Int64, &) : Nil
-      @db.transaction do |tx|
-        conn = tx.connection
+      WriteTransaction.open(@db) do |conn|
         conn.exec "INSERT INTO blocks_deferred (note_id) VALUES (:note_id)", note_id
         begin
           yield conn
@@ -423,8 +579,23 @@ module Burl
     #
     # Writes only what differs, which is what keeps an ordinary autosave
     # -- one line changed in a note of any size -- to one `UPDATE`.
+    #
+    # That sentence, and the cost of the cases where it does not hold,
+    # are asserted rather than claimed since ticket #306:
+    # `backend/spec/counted_work_spec.cr` fixes the rows written and the
+    # identities kept for a retype, a first-line deletion and an
+    # insertion at the top, against both this method and `#reconcile`.
+    # The millisecond figures quoted below are still a benchmark's, and
+    # still nobody's gate -- see that spec's header for why a wall-clock
+    # threshold would be the wrong gate on this machine.
     def replace_all(note_id : Int64, body : String) : Array(Block)
       wanted = Blocks.split(body)
+      # Outside the write lock, and only to answer "is there anything to
+      # do at all". A save that changes nothing -- the common autosave --
+      # must not take the write lock away from a peer for the length of a
+      # transaction it would then roll straight back. Being stale is
+      # harmless here: it can only say "there is work", and the read that
+      # decides *what* work happens below, inside the transaction.
       current = of(note_id)
       if current.size == wanted.size
         unchanged = true
@@ -432,8 +603,14 @@ module Burl
         return current if unchanged
       end
 
-      keep = current.size < wanted.size ? current.size : wanted.size
       deferring(note_id) do |conn|
+        # Read again, on the transaction's own connection and under its
+        # write lock (ticket #315). The ordinals minted at the bottom of
+        # this block come from these rows, so a `current` fetched before
+        # the lock was held is exactly how two peers ended up computing
+        # the same `blocks.ordinal` and colliding on it.
+        current = of(conn, note_id)
+        keep = current.size < wanted.size ? current.size : wanted.size
         # A changed line becomes a different block **in the same slot**:
         # the row keeps its rowid and, more to the point, its `ordinal`,
         # and what changes is its text and its `stable_id`. That is the
@@ -501,6 +678,13 @@ module Burl
     # new line arrives with `nil` and every other line arrives with the id
     # it has always had. One `INSERT`, no `UPDATE`s, no lost identity.
     #
+    # Both halves of that paragraph are gated (#306). On a hundred-line
+    # note the insertion at the top is 101 rows and 101 new block objects
+    # through `#replace_all` against 1 row and 1 object here, and a
+    # re-minted identity is a re-minted *object* because `stable_id` is
+    # inside the bytes `Merkle` hashes -- which is why this route can
+    # return to a previous state for free and that one never can.
+    #
     # ## What it writes
     #
     # The final state is *exactly* `lines`, which is the same promise
@@ -557,7 +741,7 @@ module Burl
         retexted << {block, lines[i][1]} if block && block.text != lines[i][1]
       end
 
-      if doomed.empty? && retexted.empty? && kept.none?(&.nil?)
+      if doomed.empty? && retexted.empty? && kept.none?(Nil)
         return kept.map { |block| block.not_nil!.stable_id }
       end
 
@@ -612,6 +796,203 @@ module Burl
       # at the same point: `Merkle#touch!` opens its own.
       touch_or_defer!(note_id)
       ids.map(&.not_nil!)
+    end
+
+    # What `#merge_buffer` did, and what its caller owes in return.
+    #
+    # `ids` is one stable id per line the note now spells -- parallel to
+    # the caller's own lines exactly when `diverged` is false, which is
+    # the only case a caller may write them back into its buffer.
+    # `diverged` true means the database now holds content the buffer
+    # does not spell (a foreign block kept, a foreign edit adopted, a
+    # composed merge, a conflict pair), and the buffer's owner must
+    # reload rather than trust its own lines. `body` is the merged text,
+    # so `Notes` can re-derive links without re-reading the rows.
+    # `conflicts` counts overlapping edits kept as adjacent line pairs.
+    record BufferMerge,
+      ids : Array(String),
+      body : String,
+      diverged : Bool,
+      conflicts : Int32
+
+    # `#reconcile` for a buffer that also remembers what it was **loaded
+    # from** -- ticket #270, and the gap that ticket names is exactly the
+    # one sentence `#reconcile`'s contract could not say: "a block in
+    # the table that the buffer does not name is deleted". True for the
+    # blocks the buffer was seeded with and does not name *any more* --
+    # those are the user's deletions -- and false for a block a second
+    # writer (ADR-0015's assistant, another burl, the CLI) created while
+    # the buffer was open, which the buffer has never seen and therefore
+    # cannot name. Without `base`, `#reconcile` cannot tell the two
+    # apart, and every external write died on the buffer's next flush.
+    #
+    # `base` is the block list the buffer was built from
+    # (`Blocks#of(note_id)` at load time), and every question below is a
+    # three-way comparison against it, block by block:
+    #
+    # - in `current`, not in `base`, not named by the buffer -- a
+    #   **foreign insert**. Kept, at its own ordinal.
+    # - in `base`, not named by the buffer -- the user really deleted
+    #   the line. Doomed, as before -- unless a second writer *edited*
+    #   it since base, in which case the edit outlives the deletion (the
+    #   same "deletion loses to edit" rule `Import` documents).
+    # - named by the buffer with both sides moved since base -- an
+    #   **overlapping edit**. `Diff3.merge` per block first, which stays
+    #   inside its size envelope because a block is one line; where the
+    #   two edits genuinely collide, the user's text keeps the line and
+    #   the foreign text survives *beside* it as the next line. Queueing
+    #   into `merge_conflicts` instead is where this wants to end up,
+    #   but that table's rows are drain-shaped -- a NOT NULL import to
+    #   reference and three pinned store hashes -- and a live-save
+    #   conflict has none of those; keeping both lines destroys nothing
+    #   and is visible in the reloaded buffer, which is the property
+    #   that actually matters.
+    #
+    # One wrinkle `base` also has to absorb: `#replace_all` -- the path
+    # every whole-body writer takes, including the MCP server -- edits a
+    # line by re-minting its `stable_id` in the same slot. A foreign
+    # edit therefore usually arrives as "base id gone, unknown id at the
+    # identical ordinal", and matching those back up (the `successor`
+    # map) is what stops an idle buffer from resurrecting the old line
+    # *beside* the new one.
+    #
+    # The write itself is delegated to `#reconcile`: this method only
+    # computes the line list the note should spell, and hands it over,
+    # so there is exactly one implementation of ordinals, resurrection
+    # and deferral. The read here and the read inside `#reconcile` are
+    # two queries, not one transaction; a writer landing between them
+    # meets the old behaviour for that one write. That window is a
+    # frame's fraction where the bug this closes was open for the whole
+    # life of the buffer.
+    def merge_buffer(note_id : Int64, lines : Array({String?, String}),
+                     base : Array(Block)) : BufferMerge
+      current = of(note_id)
+      base_by_id = {} of String => Block
+      base.each { |block| base_by_id[block.stable_id] = block }
+      current_by_id = {} of String => Block
+      current.each { |block| current_by_id[block.stable_id] = block }
+      named = Set(String).new
+      lines.each { |line| line[0].try { |id| named << id } }
+
+      # `#replace_all`'s re-mint, matched back up: a current block whose
+      # id neither base nor the buffer knows, sitting at the exact
+      # ordinal of a base block that is itself gone, is that base
+      # block's successor -- same slot, new identity, a foreign *edit*
+      # rather than a foreign insert-plus-delete.
+      base_by_ordinal = {} of String => Block
+      base.each { |block| base_by_ordinal[block.ordinal] = block }
+      successor = {} of String => Block
+      succeeded = Set(String).new
+      current.each do |block|
+        next if base_by_id.has_key?(block.stable_id)
+        predecessor = base_by_ordinal[block.ordinal]?
+        next unless predecessor
+        next if current_by_id.has_key?(predecessor.stable_id)
+        successor[predecessor.stable_id] = block
+        succeeded << block.stable_id
+      end
+
+      # Everything that must survive without the buffer speaking for it,
+      # to be spliced between the buffer's lines where its ordinals put
+      # it. Two kinds land here: **foreign inserts** (in `current`, in
+      # neither `base` nor the buffer), and a base block the user
+      # deleted that a second writer *edited* since base -- deletion
+      # loses to edit, so the live version stays. A deleted line nobody
+      # touched appears in neither list and falls to `#reconcile`'s
+      # doom, which is what a deletion is.
+      foreign = current.select do |block|
+        !base_by_id.has_key?(block.stable_id) &&
+          !succeeded.includes?(block.stable_id) &&
+          !named.includes?(block.stable_id)
+      end
+      base.each do |block|
+        next if named.includes?(block.stable_id)
+        live = current_by_id[block.stable_id]? || successor[block.stable_id]?
+        next unless live
+        foreign << live if live.text != block.text
+      end
+      foreign.sort_by!(&.ordinal)
+
+      merged = [] of {String?, String}
+      diverged = false
+      conflicts = 0
+      next_foreign = 0
+
+      lines.each do |line|
+        id = line[0]
+        text = line[1]
+        unless id
+          # A line that has never been stored: `#reconcile`'s nil-id
+          # insert, untouched by any of this.
+          merged << {nil, text}
+          next
+        end
+        held = base_by_id[id]?
+        unless held
+          # An id base never held. Either a resurrection out of the
+          # editor's undo snapshot or a base that is somehow behind its
+          # buffer; both times the buffer is the authority, exactly as
+          # it was for every id before base existed.
+          merged << {id.as(String?), text}
+          next
+        end
+        live = current_by_id[id]? || successor[id]?
+        unless live
+          # Gone from the table with no successor at its slot: a
+          # foreign deletion. The user's unchanged line adopts it; a
+          # line the user *edited* outlives it, by resurrection --
+          # deletion loses to edit, in both directions.
+          if text == held.text
+            diverged = true
+          else
+            merged << {id.as(String?), text}
+          end
+          next
+        end
+        while next_foreign < foreign.size && foreign[next_foreign].ordinal < live.ordinal
+          merged << {foreign[next_foreign].stable_id.as(String?), foreign[next_foreign].text}
+          diverged = true
+          next_foreign += 1
+        end
+        live_id = live.stable_id.as(String?)
+        if text == live.text
+          merged << {live_id, text}
+        elsif live.text == held.text
+          # Only the buffer moved: the ordinary edit, written as ever.
+          merged << {live_id, text}
+        elsif text == held.text
+          # Only the table moved: a foreign edit under an idle line.
+          # The stale buffer text must not win -- this branch existing
+          # is most of what #270 is about.
+          merged << {live_id, live.text}
+          diverged = true
+        elsif composed = Diff3.merge(held.text, text, live.text)
+          # Both moved, in regions that do not overlap. One line's text
+          # is well inside Diff3's envelope, which is the granularity
+          # that module was scoped to all along.
+          merged << {live_id, composed}
+          diverged = true
+        else
+          # Both moved, overlapping. The user's text keeps the line and
+          # the foreign text survives as the next one -- see the method
+          # comment for why this stands in for the conflict queue.
+          merged << {live_id, text}
+          merged << {nil, live.text}
+          conflicts += 1
+          diverged = true
+        end
+      end
+      while next_foreign < foreign.size
+        merged << {foreign[next_foreign].stable_id.as(String?), foreign[next_foreign].text}
+        diverged = true
+        next_foreign += 1
+      end
+      # `""` is one empty block, never zero rows -- the round trip's
+      # rule, kept even if every line above adopted a foreign deletion.
+      merged << {nil, ""} if merged.empty?
+
+      ids = reconcile(note_id, merged)
+      BufferMerge.new(ids, Blocks.join(merged.map { |line| line[1] }), diverged, conflicts)
     end
 
     # Rewrites a note's blocks **in place**, one text per existing block,
@@ -673,10 +1054,14 @@ module Burl
         SQL
     end
 
-    private def rows(sql : String, *args) : Array(Block)
+    private def rows(session : DB::Database | DB::Connection, sql : String, *args) : Array(Block)
       blocks = [] of Block
-      @db.query(sql, *args) { |rs| rs.each { blocks << read(rs) } }
+      session.query(sql, *args) { |rs| rs.each { blocks << read(rs) } }
       blocks
+    end
+
+    private def rows(sql : String, *args) : Array(Block)
+      rows(@db, sql, *args)
     end
 
     private def read(rs : DB::ResultSet) : Block

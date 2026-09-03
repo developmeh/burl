@@ -57,8 +57,8 @@
 
 require "../src/burl"
 
-NOTE_COUNT   = 500
-OTHER_ATTACH = 200
+NOTE_COUNT   =      500
+OTHER_ATTACH =      200
 FRAME_US     = 16_667.0 # one frame at the 60 fps `ui.cr` sets
 
 # One untimed pass first, so crystal-db's prepared-statement cache is

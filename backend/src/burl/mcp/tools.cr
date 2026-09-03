@@ -1,5 +1,6 @@
 require "json"
 require "../notes"
+require "../links_graph"
 require "../shaders"
 require "../attachments"
 require "../tasks"
@@ -233,46 +234,143 @@ module Burl
         # Completing a task is a body write and nothing else — it goes
         # through `Notes#set_body`, the same call `burl_note_set_body`
         # makes — so it owes the file the same save every other body
-        # write does.
-        "burl_task_complete",
+        # write does. Creating a task and editing one are body writes the
+        # same way: a task is a line of a note, and both tools end in the
+        # same `#set_body` call.
+        #
+        # Deleting one is a body write too, and the only task tool that
+        # goes through `Notes#set_body_lines` rather than `#set_body` --
+        # a difference in which block rows move, argued in
+        # `#task_delete`'s header, and no difference at all to what the
+        # file owes afterwards.
+        "burl_task_complete", "burl_task_create", "burl_task_edit",
+        "burl_task_delete",
+        # The two shader writers (ADR-0023). They write the `shaders`
+        # table rather than a note body, which is still the served
+        # database changing, so they owe the same save.
         "burl_shader_set", "burl_shader_delete",
       }
 
+      # A refused write, said in a way the model can act on (ticket
+      # #315).
+      #
+      # `Burl::WriteRefused` reaches here as `database is locked`, which
+      # is a SQLite string and not an instruction: it does not say
+      # whether anything was written, and an assistant reading it has no
+      # way to tell "this can never work" from "somebody else was
+      # holding the file for a moment". Both halves matter -- **nothing
+      # was written** is what makes calling again safe rather than a way
+      # to append the same paragraph twice.
+      RETRY_ADVICE = "another writer -- burl itself, or a second assistant -- was holding " \
+                     "this database and this call was refused before it wrote anything. " \
+                     "Nothing changed. Call the same tool again with the same arguments."
+
+      # **Split in two on 2026-09-02, and `.ameba.yml` asked for it in
+      # advance.** That file's `Metrics/CyclomaticComplexity` note ends
+      # "it leaves `Tools#call` two branches of headroom on purpose: the
+      # 29th tool trips this gate, and 'split a 29-arm dispatch' is a
+      # reasonable thing to be asked at that point rather than a
+      # nuisance." ADR-0023's three shader tools took it to 32 arms and
+      # 33, which is that sentence coming true rather than a threshold
+      # being wrong -- so the dispatch is split rather than the number
+      # raised or the rule disabled at the site.
+      #
+      # The seam is **reads against writes**, which is the one this file
+      # is already organised by (`--- reads ---` below) and the one the
+      # tool surface's rules are stated in. It is not `MUTATING`:
+      # `burl_database_create` is a write that is deliberately *not* in
+      # that set, because the file it writes is not the served one, and
+      # keying the split on it would put one tool on the wrong side of a
+      # seam whose whole point is which database a call touches.
+      #
+      # `nil` means "not mine", so an unknown name falls out of both and
+      # is raised on once, below. Every handler returns a `String`, so a
+      # tool can never answer `nil` for a reason of its own.
       def call(name : String, arguments : JSON::Any) : String
         raise UnknownTool.new("Unknown tool: #{name}") unless DEFINITIONS.any? { |d| d.name == name }
 
-        text =
-          case name
-          when "burl_search"            then search(arguments)
-          when "burl_note_read"         then note_read(arguments)
-          when "burl_tree"              then tree(arguments)
-          when "burl_backlinks"         then backlinks(arguments)
-          when "burl_links_out"         then links_out(arguments)
-          when "burl_ancestors"         then ancestors(arguments)
-          when "burl_note_create"       then note_create(arguments)
-          when "burl_note_set_body"     then note_set_body(arguments)
-          when "burl_note_append"       then note_append(arguments)
-          when "burl_note_rename"       then note_rename(arguments)
-          when "burl_note_move"         then note_move(arguments)
-          when "burl_note_set_format"   then note_set_format(arguments)
-          when "burl_note_delete"       then note_delete(arguments)
-          when "burl_note_restore"      then note_restore(arguments)
-          when "burl_attachment_list"   then attachment_list(arguments)
-          when "burl_attachment_add"    then attachment_add(arguments)
-          when "burl_attachment_delete" then attachment_delete(arguments)
-          when "burl_task_list"         then task_list(arguments)
-          when "burl_task_complete"     then task_complete(arguments)
-          when "burl_merge_report"      then merge_report(arguments)
-          when "burl_conflict_list"     then conflict_list(arguments)
-          when "burl_database_create"   then database_create(arguments)
-          when "burl_shader_list"       then shader_list(arguments)
-          when "burl_shader_set"        then shader_set(arguments)
-          when "burl_shader_delete"     then shader_delete(arguments)
-          else                               raise UnknownTool.new("Unknown tool: #{name}")
-          end
+        text = dispatch_read(name, arguments) || dispatch_write(name, arguments)
+        raise UnknownTool.new("Unknown tool: #{name}") if text.nil?
 
-        @db.save if MUTATING.includes?(name)
+        if MUTATING.includes?(name)
+          begin
+            @db.save
+          rescue Database::CheckpointBusy
+            # #320's raise, and the one place it must *not* become a
+            # tool failure. By the time this runs the tool's rows are
+            # committed -- `#save` is the lean-tail refresh that follows
+            # them, not the write. Telling the model its call failed
+            # would invite it to make the same call again, and the
+            # second `burl_note_append` is a second paragraph: a report
+            # of a write that did happen, answered by doing it twice.
+            #
+            # The condition itself is somebody else holding a read mark
+            # on the file, and under ADR-0015 that somebody is very
+            # often the owner's own burl-ui -- which saves on its own
+            # tick, from a process that is not blocked. So the honest
+            # answer here is the quiet one: the rows are durable, the
+            # `.burl` is not yet self-contained, `#unflushed?` says so,
+            # and the next save on either side settles it.
+            #
+            # Narrow on purpose. `WriteRefused` below is the opposite
+            # case -- there the write itself did not land -- and it
+            # still tells the model to retry.
+          end
+        end
         text
+      rescue WriteRefused
+        raise ToolFailure.new(RETRY_ADVICE)
+      end
+
+      # The tools that only read the served database, or `nil` when the
+      # name is not one of them.
+      private def dispatch_read(name : String, arguments : JSON::Any) : String?
+        case name
+        when "burl_search"          then search(arguments)
+        when "burl_note_read"       then note_read(arguments)
+        when "burl_tree"            then tree(arguments)
+        when "burl_backlinks"       then backlinks(arguments)
+        when "burl_links_out"       then links_out(arguments)
+        when "burl_ancestors"       then ancestors(arguments)
+        when "burl_links_graph"     then links_graph(arguments)
+        when "burl_attachment_list" then attachment_list(arguments)
+        when "burl_task_list"       then task_list(arguments)
+          # Reintegration is read-only here (#149): these two say what a
+          # drain would do and what a past one queued, and nothing in the
+          # table drains or resolves.
+        when "burl_merge_report"  then merge_report(arguments)
+        when "burl_conflict_list" then conflict_list(arguments)
+        when "burl_shader_list"   then shader_list(arguments)
+        end
+      end
+
+      # The tools that write, or `nil` when the name is not one of them.
+      #
+      # `burl_database_create` is here and is the one entry that does not
+      # write the *served* database -- it makes a new file and never
+      # binds to it (ADR-0015's 2026-08-22 amendment). It is on this side
+      # because it writes something; `MUTATING` above is the set that
+      # owes the open file a save, and it is deliberately not this set.
+      private def dispatch_write(name : String, arguments : JSON::Any) : String?
+        case name
+        when "burl_note_create"       then note_create(arguments)
+        when "burl_note_set_body"     then note_set_body(arguments)
+        when "burl_note_append"       then note_append(arguments)
+        when "burl_note_rename"       then note_rename(arguments)
+        when "burl_note_move"         then note_move(arguments)
+        when "burl_note_set_format"   then note_set_format(arguments)
+        when "burl_note_delete"       then note_delete(arguments)
+        when "burl_note_restore"      then note_restore(arguments)
+        when "burl_attachment_add"    then attachment_add(arguments)
+        when "burl_attachment_delete" then attachment_delete(arguments)
+        when "burl_task_complete"     then task_complete(arguments)
+        when "burl_task_create"       then task_create(arguments)
+        when "burl_task_edit"         then task_edit(arguments)
+        when "burl_task_delete"       then task_delete(arguments)
+        when "burl_database_create"   then database_create(arguments)
+        when "burl_shader_set"        then shader_set(arguments)
+        when "burl_shader_delete"     then shader_delete(arguments)
+        end
       end
 
       def definitions : Array(Definition)
@@ -320,7 +418,12 @@ module Burl
 
       private def note_read(args : JSON::Any) : String
         note = fetch(arg_i64(args, "id"))
-        JSON.build { |json| write_note(json, note, body: true) }
+        # Through `#note_result`, so the answer carries `hash` -- the
+        # version this read saw, and the string a later
+        # `burl_note_set_body` hands back as its `base` (#297). A read
+        # that did not report it would leave the merge with no way to be
+        # asked for.
+        note_result(note)
       end
 
       private def tree(args : JSON::Any) : String
@@ -370,6 +473,80 @@ module Burl
         note_list(@notes.ancestors(id))
       end
 
+      # One traversal instead of four (ADR-0030, ticket #274): before
+      # this, an assistant working out where a note sits had to stitch
+      # `burl_tree` + `burl_links_out` + `burl_backlinks` +
+      # `burl_ancestors` together — and still could not see a link whose
+      # target has no note yet, because those tools only report resolved
+      # edges. `Burl::LinksGraph` owns the semantics (the three kinds,
+      # derivation, determinism); this is the argument-shaped wrapper the
+      # class comment above promises every tool is.
+      #
+      # `depth` follows `burl_tree`'s convention exactly: omitted means
+      # unbounded, through the same sentinel. `limit` follows the
+      # reintegration tools': counts are always the full totals,
+      # `truncated` says whether the *edge* listing was cut. Nodes are
+      # never cut — they are the legend the edges are read by, there is
+      # one per distinct endpoint, and a node without its edges is
+      # orientation while an edge without its nodes is two opaque
+      # strings.
+      private def links_graph(args : JSON::Any) : String
+        depth = arg_i32?(args, "depth") || UNBOUNDED_DEPTH
+        limit = change_limit(args)
+        root_id = arg_i64?(args, "id")
+
+        graph =
+          if root_id
+            fetch(root_id)
+            LinksGraph.around(@notes, root_id, depth)
+          else
+            LinksGraph.build(@notes)
+          end
+
+        JSON.build do |json|
+          json.object do
+            json.field "node_count", graph.nodes.size
+            json.field "edge_count", graph.edges.size
+            json.field "truncated", graph.edges.size > limit
+            json.field "nodes" do
+              json.array do
+                graph.nodes.each do |node|
+                  json.object do
+                    # Null for a virtual node, which is the honest value:
+                    # there is no row, so there is no rowid, and the
+                    # stable_id is the only name it has. Real nodes carry
+                    # both, so an agent can hand `id` straight to
+                    # `burl_note_read` without a lookup call per node.
+                    json.field "id", node.id
+                    json.field "parent_id", node.parent_id
+                    json.field "stable_id", node.stable_id
+                    json.field "title", node.title
+                    json.field "virtual", node.virtual
+                  end
+                end
+              end
+            end
+            json.field "edges" do
+              json.array do
+                graph.edges.first(limit).each do |edge|
+                  json.object do
+                    json.field "kind", edge.kind
+                    json.field "src", edge.src
+                    json.field "dst", edge.dst
+                    # Only on tree edges, where `kind` already announces
+                    # it — a null ordinal on every link and shadow edge
+                    # would be noise pretending to be a field.
+                    if ordinal = edge.ordinal
+                      json.field "ordinal", ordinal
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
       # --- writes ---
 
       private def note_create(args : JSON::Any) : String
@@ -381,31 +558,77 @@ module Burl
         note = @notes.create(parent_id, arg_s(args, "title"),
           body: arg_s?(args, "body") || "", format: format,
           extension: arg_s?(args, "extension"))
-        JSON.build { |json| write_note(json, note, body: true) }
+        note_result(note)
       end
 
+      # Ticket #297. Two writes behind one tool, and which one runs is
+      # the caller's decision spelled `base`.
+      #
+      # **With a base** the body is three-way merged against whatever
+      # landed since the caller read it, through the same
+      # `Blocks#merge_buffer` burl's own editor has used since #270 --
+      # see `Notes#merge_body` for why that is the answer rather than a
+      # compare-and-swap, and `Notes#blocks_at` for how 64 hex characters
+      # stand in for a block set.
+      #
+      # **Without one** it is `Notes#set_body`, unchanged, and that is
+      # last-writer-wins: every caller that predates this keeps working
+      # exactly as it did. The tool description says so in as many words,
+      # because an unsafe default that nothing admits to is how this bug
+      # got observed in the first place -- two actors independently
+      # reasoned their way to declining a write that nothing in the tool,
+      # the schema or the server had warned them about.
+      #
+      # A base the store no longer holds is **refused**, never quietly
+      # downgraded to the unmerged write. The whole value of the
+      # guarantee is that a caller can stop checking, and a guarantee
+      # that silently lapses is worth less than none -- so the message
+      # says what to do instead, the way the other refusals here do.
       private def note_set_body(args : JSON::Any) : String
         id = arg_i64(args, "id")
         fetch(id)
-        @notes.set_body(id, arg_s(args, "body"))
-        JSON.build { |json| write_note(json, fetch(id), body: true) }
+        body = arg_s(args, "body")
+        base = arg_s?(args, "base")
+
+        merge =
+          if base
+            check_hash(base)
+            blocks =
+              begin
+                @notes.blocks_at(id, base)
+              rescue ex : Notes::BaseMismatch
+                raise ToolFailure.new(ex.message.to_s)
+              end
+            unless blocks
+              raise ToolFailure.new(
+                "base #{base} is no longer in this database's object store, so the merge " \
+                "has no base to work from and this write was NOT applied. That version was " \
+                "freed by a compaction. Read the note again with burl_note_read, re-apply " \
+                "your change to the body it returns, and send that read's hash as base.")
+            end
+            @notes.merge_body(id, body, blocks)
+          end
+        @notes.set_body(id, body) unless merge
+
+        note_result(fetch(id), base, merge)
       end
 
+      # `Notes#append_body`, and **not** a read of the body followed by a
+      # `#set_body` of the concatenation, which is what this was until
+      # #315.
+      #
+      # That shape read the whole note, held it across two transactions
+      # it did not own and wrote it back, so two assistants appending to
+      # one note at the same time -- which is not an edge case here, it
+      # is the workflow this server exists for -- raced three ways at
+      # once. The blank-line rule it carried lives in
+      # `Blocks#append_paragraph` now, together with the argument for
+      # why it is the same rule and not merely a similar one.
       private def note_append(args : JSON::Any) : String
         id = arg_i64(args, "id")
-        note = fetch(id)
-        text = arg_s(args, "text")
-
-        # One blank line between what was there and what is being added,
-        # and never a leading one on an empty note. Markdown treats a
-        # single newline as a soft break inside the same paragraph, so
-        # appending a new paragraph with one `\n` would silently glue it
-        # onto the last sentence of the previous one. Trailing newlines on
-        # the existing body are absorbed rather than added to, so
-        # appending twice cannot drift the gap wider each time.
-        body = note.body.empty? ? text : "#{note.body.rstrip('\n')}\n\n#{text}"
-        @notes.set_body(id, body)
-        JSON.build { |json| write_note(json, fetch(id), body: true) }
+        fetch(id)
+        @notes.append_body(id, arg_s(args, "text"))
+        note_result(fetch(id))
       end
 
       private def note_rename(args : JSON::Any) : String
@@ -479,13 +702,19 @@ module Burl
         JSON.build { |json| write_note(json, fetch(id), body: false) }
       end
 
-      # Was `extension` written in the arguments at all, whatever its
-      # value? See `#note_set_format` for why that is a different
-      # question from the one `#arg_s?` answers.
+      # Was `key` written in the arguments at all, whatever its value?
+      # See `#note_set_format` for why that is a different question from
+      # the one `#arg_s?` answers — and one `#task_edit` asks of
+      # `priority` and `due` too, where absent must leave the field
+      # alone while an explicit `null` clears it.
       private def extension_given?(args : JSON::Any) : Bool
+        arg_given?(args, "extension")
+      end
+
+      private def arg_given?(args : JSON::Any, key : String) : Bool
         hash = args.as_h?
         return false unless hash
-        hash.has_key?("extension")
+        hash.has_key?(key)
       end
 
       private def note_delete(args : JSON::Any) : String
@@ -769,19 +998,33 @@ module Burl
 
       # --- tasks ---
       #
-      # Two tools over one idea (ticket #181): an assistant holding this
+      # Five tools over one idea (ticket #181, and #295 for the fifth):
+      # an assistant holding this
       # database can be *asked* what it is meant to be doing, instead of
       # fetching todotxt notes and parsing them itself, badly, every
       # time. `Burl::Tasks` (#179) is the reader and `Todotxt` (#175) is
       # the writer; neither is reimplemented here, and the whole of this
-      # section is argument shapes and JSON around them.
+      # section is argument shapes and JSON around them. Since #273 the
+      # reader scans markdown notes too — a GFM `- [ ]` item is a task
+      # with the same address — and each listed task says which grammar
+      # it came from in `source`, because the two answer different
+      # subsets of the fields (`#write_task` says which).
       #
       # ## A task is `{note_id, line}`, and `line` is a line of the body
       #
       # Every listed task carries that pair because a task nothing can
-      # address is a task nothing can act on — `burl_task_complete` takes
-      # exactly what `burl_task_list` reports, and that is the entire
-      # contract between them.
+      # address is a task nothing can act on — `burl_task_complete`,
+      # `burl_task_edit` and `burl_task_delete` take exactly what
+      # `burl_task_list` reports, and that is the entire contract.
+      #
+      # `burl_task_delete` is the one tool here that *invalidates* an
+      # address rather than only using one: removing a line renumbers
+      # every line below it, where completing and editing leave the
+      # numbering alone and appending only ever adds past the end. Its
+      # description says so, because a caller that holds a listing and
+      # deletes twice from it would otherwise delete the wrong second
+      # line — quietly, since the stale index almost always still names
+      # *a* task.
       #
       # `line` is an index into `Blocks.split(body)`: every line of the
       # note, blank ones counted. It is emphatically *not* a position in
@@ -799,6 +1042,65 @@ module Burl
       # wrong in anything synced: a task address is only meaningful
       # against the database it was read from, and it is never written
       # into a note, an object or a payload that leaves this process.
+      #
+      # ## The `kv` argument, and why complete and edit disagree
+      #
+      # Every writing tool here takes an optional `kv` — a string of
+      # whitespace-delimited todo.txt `key:value` pairs like
+      # `"estimate:3h"`, checked by `#parse_kv` against the todotxt
+      # shard's own lexer before anything is touched. Each pair is then
+      # written with `TodoLine#with_pair`, the shard's one setter for a
+      # pair: in place where the line carries the key, appended where it
+      # does not, and the key single on the line afterwards. What a tool
+      # does *before* that call, about a key the line already carries,
+      # differs by tool, deliberately: **`burl_task_complete` refuses** —
+      # completing is an event, and a completion that silently overwrote
+      # a value the file already held would be a loss dressed as an
+      # update, so the caller is told and can choose; **`burl_task_create`
+      # refuses too**, because the only way its new line can already
+      # carry the key is the caller's own `text` in the same call, and
+      # one call naming a key twice is `#parse_kv`'s `id:1 id:2` split
+      # across two arguments; **`burl_task_edit` sets it** — setting a
+      # value is the whole point of an edit, and refusing it would make
+      # every correction a two-call dance through `burl_note_set_body`.
+      # Each method's comment carries its half of the argument.
+
+      # How many tasks one listing carries (#298).
+      #
+      # ## The shape is the reintegration tools'; the number cannot be
+      #
+      # `limit` here is `burl_merge_report`'s, `burl_conflict_list`'s and
+      # `burl_links_graph`'s: same name, same 1-`MAX_CHANGE_LIMIT` range,
+      # same refusal rather than a clamp, `count` staying the *full*
+      # matched total and `truncated` saying whether the listing was cut.
+      # A fourth spelling of one idea would cost a caller a second
+      # contract to learn for nothing.
+      #
+      # Their **default** of 200 is the one part that does not transfer,
+      # and copying it would have shipped the parameter without fixing
+      # the bug. A `burl_merge_report` row is a stable id, a title and a
+      # kind; a task row is `note_id`, `line`, `note_title`, `source`,
+      # `raw`, `text`, `pairs` and five fields that are emitted whether
+      # or not the line carries them. Measured on the note that produced
+      # #298 — note 39 of this repo's own `burl.burl`, 159 tasks — that
+      # is **72,018 bytes on one line, mean 452 per row, max 522**, and
+      # the client refused it outright rather than putting it in front of
+      # a model. 200 of those rows is ~90KB: *larger* than the payload
+      # that already failed.
+      #
+      # 50 is ~23KB at that measured mean, about a third of what was
+      # refused, which leaves headroom for a row fatter than any on that
+      # note and for a client whose budget is smaller than the one that
+      # complained. It is also more tasks than a person acts on in one
+      # sitting, which is the other thing a default should be: the
+      # answer to "show me the tasks", not to "show me all of them".
+      #
+      # Withholding the rest is not silent — that is the whole point of
+      # keeping `count` the full total beside `truncated`. A caller that
+      # wanted all 159 can say `limit: 159`, or narrow with `done`,
+      # `project` and `context`, which is the same move the tool's own
+      # filters exist for.
+      DEFAULT_TASK_LIMIT = 50
 
       # Tasks, addressed, filtered.
       #
@@ -811,24 +1113,30 @@ module Burl
       # the model is going to write one anyway, turned into a `Time` by
       # `Todotxt.parse_date` so that this file does not become a second
       # place with an opinion about whether a date token is a date.
+      #
+      # `limit` bounds the *listing* and nothing else: the filters run
+      # first and `count` is what they matched, so a truncated answer
+      # still reports honestly how many tasks the caller's question has.
+      # `DEFAULT_TASK_LIMIT` argues the number.
       private def task_list(args : JSON::Any) : String
         project = arg_s?(args, "project")
         context = arg_s?(args, "context")
         done = arg_b?(args, "done")
         due_before = arg_date?(args, "due_before")
+        limit = change_limit(args, DEFAULT_TASK_LIMIT)
 
         tasks =
           if note_id = arg_i64?(args, "note_id")
             # `Tasks#of` would answer this in one round trip, and it is
             # deliberately not used: it returns an empty array both for a
-            # note that has no tasks and for a note that is not a task
-            # list at all. That is the right answer for a renderer and
-            # the wrong one for a model, which would read "no tasks" and
-            # believe it. `#todotxt_note` collapses neither case — it
+            # note that has no tasks and for a note that no grammar even
+            # reads. That is the right answer for a renderer and the
+            # wrong one for a model, which would read "no tasks" and
+            # believe it. `#task_note` collapses neither case — it
             # raises with the format the note actually has — and the
             # `of_body` below is the same parse `#of` would have done.
-            note = todotxt_note(note_id)
-            Tasks.of_body(note.id, note.title, note.body,
+            note = task_note(note_id)
+            Tasks.of_body(note.id, note.title, note.body, note.format,
               project: project, context: context, done: done, due_before: due_before)
           else
             @tasks.all(project: project, context: context, done: done, due_before: due_before)
@@ -836,9 +1144,13 @@ module Burl
 
         JSON.build do |json|
           json.object do
+            # The full matched total, above a listing that may be
+            # shorter than it — the pair the other capped tools report,
+            # and the only thing that makes the cut honest.
             json.field "count", tasks.size
+            json.field "truncated", tasks.size > limit
             json.field "tasks" do
-              json.array { tasks.each { |task| write_task(json, task) } }
+              json.array { tasks.first(limit).each { |task| write_task(json, task) } }
             end
           end
         end
@@ -878,7 +1190,11 @@ module Burl
       # is and reported with `changed: false`, rather than restamped with
       # today's date. The date on a completed task says when it was
       # completed, and a retry — which a model does — must not rewrite
-      # history to say it happened now.
+      # history to say it happened now. The same rule keeps a markdown
+      # `[X]` a `[X]`: completing an already-checked box writes nothing,
+      # so the author's capital survives (a box this tool actually flips
+      # is written lowercase, `MarkdownTasks.set_checked`'s one
+      # spelling).
       #
       # ## `done: false` clears the date with the marker
       #
@@ -887,6 +1203,47 @@ module Burl
       # format's first date on an open line *is* the creation date: the
       # value would read back as one, silently, and the task would claim
       # to have been created on the day it was un-completed.
+      #
+      # ## A markdown task is the same edit with a smaller alphabet
+      #
+      # For an **unadopted** item: one character of one line — the
+      # checkbox cell — and nothing else, through the identical
+      # `set_body` write (#273). There is no date to stamp or clear
+      # because there is nowhere on that line to put one, which is also
+      # why both directions are just the cell: `[ ]` to `[x]`
+      # completing, back again reopening.
+      #
+      # An **adopted** item's line carries a whole todo.txt line behind
+      # its sentinel (#292), so it is the todotxt edit *and* the cell:
+      # the marker, the completion date, and the box that mirrors them,
+      # written together by `MarkdownFlush.set_done`. Ticking the cell
+      # alone there would leave the line saying it is open — `#done`
+      # reads the text on an adopted line — and burl's own next flush
+      # would put the box back.
+      #
+      # ## `kv` appends, and refuses a key the line already carries
+      #
+      # The pairs go on the end of the sentence — where
+      # `TodoLine#with_pair` puts a pair the line does not carry —
+      # *after* the completion rewrite, so they ride on the finished
+      # line. A key the line already carries is refused rather than
+      # replaced: this tool records an event, and the line's existing
+      # `due:` or `estimate:` is somebody's data, not a default to be
+      # overwritten as a side effect of ticking a box. The refusal names
+      # the pair and the tool that *can* replace it. A retried completion
+      # therefore cannot double-append: the second call sees the key the
+      # first call left and refuses.
+      #
+      # The pairs are appended whichever way `done` moves, and they count
+      # as the change `changed` reports — `changed` means "the line was
+      # rewritten" (state moved, pairs appended, or both), which is what
+      # a caller comparing `before` with `task` is asking. Completing an
+      # already-complete task *without* kv still changes nothing.
+      #
+      # A markdown task refuses `kv` outright: `key:value` is todo.txt
+      # vocabulary, and #273 keeps it off markdown on purpose — `due:` in
+      # a checkbox item is prose, so a pair appended there would be words
+      # the listing could never read back as a pair.
       private def task_complete(args : JSON::Any) : String
         note_id = arg_i64(args, "note_id")
         line = arg_i32?(args, "line")
@@ -897,34 +1254,123 @@ module Burl
         # optional argument in this table.
         done = arg_b?(args, "done")
         done = true if done.nil?
+        # Parsed before the database is touched, so a malformed string
+        # fails without so much as a read — there is nothing a valid
+        # note could do to make this call succeed.
+        pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
 
-        note = todotxt_note(note_id)
+        note = task_note(note_id)
         lines = Blocks.split(note.body)
-        task = Tasks.of_body(note.id, note.title, note.body).find { |found| found.line == line }
-        unless task
-          raise ToolFailure.new(
-            "No task on line #{line} of note #{note_id}. Lines are numbered from 0 and blank " \
-            "ones are counted, so a blank line has no task on it; the note has #{lines.size} " \
-            "lines. burl_task_list reports the line of every task it finds.")
-        end
+        task = task_at(note, line)
 
         before = lines[line]
-        todo = task.todo
-        changed = todo.done != done
-        if changed
-          todo =
-            if done
-              # Today, in the local calendar day. todo.txt dates are days
-              # rather than instants, and a task completed at eleven at
-              # night is completed today — which UTC would call tomorrow
-              # for a good part of the world.
-              todo.completed(Time.local.to_s("%Y-%m-%d"))
-            else
-              todo.reopened
+        state_changed = task.done != done
+        appended = !pairs.nil? && !pairs.empty?
+        if todo = task.todo
+          if pairs && appended
+            existing = todo.pairs
+            clash = pairs.find { |key, _| existing.has_key?(key) }
+            if clash
+              clash_key, _ = clash
+              raise ToolFailure.new(
+                "The line already carries #{clash_key}:#{existing[clash_key]} — burl_task_complete appends " \
+                "key:value pairs and never replaces one. burl_task_edit sets an existing " \
+                "pair's value; burl_note_set_body rewrites the line outright.")
             end
-          lines[line] = todo.to_line
-          @notes.set_body(note_id, Blocks.join(lines))
+          end
+          if state_changed
+            todo =
+              if done
+                # Today, in the local calendar day. todo.txt dates are days
+                # rather than instants, and a task completed at eleven at
+                # night is completed today — which UTC would call tomorrow
+                # for a good part of the world.
+                todo.completed(Time.local.to_s("%Y-%m-%d"))
+              else
+                todo.reopened
+              end
+          end
+          if pairs && appended
+            # One `#with_pair` per key, after the completion rewrite so
+            # the pairs ride on the finished line. Every key was just
+            # shown absent from it, so each call appends rather than
+            # rewrites — which is what makes a loop of setters an append.
+            pairs.each { |key, value| todo = todo.with_pair(key, value) }
+          end
+          if state_changed || appended
+            lines[line] = todo.to_line
+            # `nesting` carried over rather than defaulted: completing a
+            # task moves no line and changes no indent, so its own place
+            # in the tree is the one the scan above found. (Its
+            # *parent's* `open_children` did move, and this reply is
+            # about one task — `burl_task_list` is where the roll-up is
+            # read.)
+            task = Tasks::Task.new(note_id: task.note_id, note_title: task.note_title,
+              line: task.line, todo: todo, nesting: task.nesting)
+          end
+        else
+          if appended
+            raise ToolFailure.new(
+              "kv is todo.txt vocabulary, and note #{note_id} has format " \
+              "#{note.format.inspect}: a #{Tasks::MARKDOWN_FORMAT} task carries no key:value " \
+              "pairs, so there is nothing to append them to. Pass kv on a #{Tasks::FORMAT} " \
+              "task, or rewrite the item's text with burl_note_set_body.")
+          end
+          if state_changed
+            # The scan just called this line a tasklist item, so its
+            # checkbox cell is findable; a line the locator cannot match
+            # is refused rather than approximated, because the wrong
+            # match would edit somebody's prose.
+            #
+            # **Both sides on an adopted line** (#292). The box mirrors
+            # the todo.txt `x` behind the sentinel, and `Tasks::Task#done`
+            # reads that `x` rather than the box, so flipping the cell
+            # alone here would report a state the line does not carry —
+            # and burl's own next flush would put the box straight back.
+            # `MarkdownFlush.set_done` writes the marker, the completion
+            # date and the cell together, which is what
+            # `App#toggle_todo!` does for a todotxt line.
+            #
+            # An **unadopted** line is one burl has never written, so it
+            # has no todo.txt half to move and one character of one line
+            # is still the whole edit — #273's behaviour, kept exactly
+            # where the ruling leaves it. Ticking it here does not adopt
+            # it: adoption belongs to the gesture that can also write the
+            # creation date the marker is made of, and this tool does not
+            # stamp one (note 39 records that gap against burl_task_create's
+            # rule, and it is not #292's to close).
+            today = Time.local.to_s("%Y-%m-%d")
+            rewritten = if task.adopted?
+                          MarkdownFlush.set_done(before, done, today)
+                        else
+                          MarkdownTasks.set_checked(before, done)
+                        end
+            unless rewritten
+              raise ToolFailure.new(
+                "Line #{line} of note #{note_id} parses as a task but its checkbox cell " \
+                "could not be located; nothing was written.")
+            end
+            lines[line] = rewritten
+            # Re-read rather than reconstructed, since #292. The old
+            # code built the `Item` by hand with `text: task.text`,
+            # which was exact while the edit was one character of the
+            # checkbox cell and stops being exact the moment the
+            # todo.txt half moves too: an `x` and a completion date in
+            # front of the sentence change the item's words as cmark
+            # reads them. One more parse of a body already in memory,
+            # against a stale `text` in every reply — and this is a tool
+            # call, not a frame.
+            rescanned = Tasks.of_body(note_id, task.note_title,
+              Blocks.join(lines), note.format).find { |found| found.line == line }
+            task = rescanned || Tasks::Task.new(
+              note_id: task.note_id, note_title: task.note_title,
+              line: task.line, todo: nil,
+              markdown: MarkdownTasks::Item.new(
+                line: task.line, checked: done, text: task.text, raw: rewritten))
+          end
         end
+        changed = state_changed || appended
+        @notes.set_body(note_id, Blocks.join(lines)) if changed
 
         JSON.build do |json|
           json.object do
@@ -932,12 +1378,687 @@ module Burl
             # The line as it was, so a caller that wants to put it back
             # has the bytes rather than a reconstruction of them.
             json.field "before", before
+            json.field("task") { write_task(json, task) }
+          end
+        end
+      end
+
+      # A new task, appended as the last line of a todotxt note — or
+      # placed under a parent, since #300.
+      #
+      # ## Why creation is a task tool at all
+      #
+      # A task is a line of a note, and `burl_note_append` can already put
+      # a line on a note — so a creation tool has to justify itself. It
+      # does, and for the reason #181 exists: an assistant left to format
+      # todo.txt by hand will get it wrong in ways that parse silently.
+      # `(A) Call Mom` with a lowercase priority, a `due:` pair jammed
+      # before the text, a line that begins `x ` by accident — each one is
+      # a valid todo.txt line, and each one means something the caller did
+      # not say. Going through `Todotxt.parse_line` here means the line
+      # written is the line the parser reads back, and `#to_line`'s
+      # byte-identical round trip guarantees the note gains exactly the
+      # line that was asked for and nothing else.
+      #
+      # ## The one field it supplies itself: the creation date
+      #
+      # ADR-0031, and it is the single exception to "invents nothing" —
+      # which is why it took an ADR rather than a line of code. Every
+      # other part of the line comes from the caller; this one comes
+      # from burl, because the caller cannot know it any better and
+      # **nothing downstream can recover it later**. A block's
+      # `stable_id` is a `UUID.v7` and looks like it holds the answer,
+      # but `Blocks#replace_all` re-mints it on every text change, so it
+      # dates the last *edit* — and ticking a box is a text change, so
+      # completing a task is the exact act that destroys the timestamp a
+      # backfill would want. The date has to go in at creation or it
+      # does not exist.
+      #
+      # `TaskDates.stamp` leaves a `text` that already carries a date
+      # alone, so a caller writing a dated line still gets that line
+      # verbatim, and it declines the stamp where the result would not
+      # read back as a creation date (see there). It runs **after** the
+      # `kv` clash check, so which calls are refused is still decided
+      # against the caller's own text and nothing about this can change
+      # that.
+      #
+      # ## Where the line goes
+      #
+      # With no `parent_line`: last, without reflowing anything. A note
+      # ending in a newline has a final empty element in `Blocks.split`'s
+      # result — the phantom after the terminator — and the new task
+      # takes that slot, which adds a line while moving or deleting no
+      # byte already there. A note that does not end in a newline gets
+      # one, and every blank line in between is left exactly where it
+      # was: `Task#line` addresses stay valid across the append, which is
+      # the property any other choice would have to re-establish by hand.
+      #
+      # ## `parent_line` places a child, and it is the *only* way to
+      #
+      # #300's third gap, and the concrete case for the insert AGENT-295
+      # surfaced without filing: **nothing in the task surface put a line
+      # at an index**, so a child could only be created at the bottom of
+      # the note, where its indentation makes it a child of whatever
+      # happens to precede it. `burl_note_set_body` could do it and is
+      # the wrong tool for the reason #297 spells out — it hands back a
+      # whole body and writes over anything that landed in between.
+      #
+      # The argument is `parent_line` rather than a raw index because
+      # #291 decided what nesting *means* first. A caller that names a
+      # position has to compute two things burl already knows and can
+      # get wrong in silence: where the parent's existing subtree ends,
+      # and how deep "one level in" is in this file. Naming the parent
+      # asks the question the caller actually has.
+      #
+      #   * **Where.** After the last line of the parent's subtree —
+      #     every task below it that `Tasks::Task#depth` puts deeper —
+      #     so a new child lands under its siblings rather than in
+      #     front of them, and no existing subtree is split in half.
+      #   * **How deep.** The parent's own indent plus one unit, where
+      #     the unit is **read off the file**: the parent's first
+      #     existing child's indent, verbatim, when it has one; else the
+      #     shortest indent any task in the note uses; else four spaces
+      #     (`TaskNesting::TAB_STOP`, which is also the editor's default
+      #     Tab). A note indented with tabs therefore gains tabs, and a
+      #     note indented with two spaces gains two — burl does not
+      #     impose a house style on somebody's file, it copies the one
+      #     already there.
+      #
+      # **Leading whitespace in `text` is refused when `parent_line` is
+      # given**, and that refusal is the whole design in one line: the
+      # indent and the parent are two spellings of one fact, and a call
+      # carrying both is a call that can disagree with itself. Without
+      # `parent_line`, `text`'s own leading whitespace is written
+      # verbatim — that round trip is what #300 measured — and the new
+      # last line is then a child of whatever sits above it, which is
+      # exactly the accident `parent_line` exists to replace.
+      #
+      # **Line numbers below the insert shift**, which the append form
+      # never did. `burl_task_delete` carries the same warning for the
+      # same reason: an index from an earlier listing usually still
+      # names *a* task, just the wrong one.
+      #
+      # `text` is the line's sentence, written as given — a leading
+      # `(A)` is a priority and a leading `x ` is the completion marker,
+      # both by the format's own rule and not by this tool's decision.
+      # The one thing it refuses is text a line cannot hold: nothing
+      # (an empty task is indistinguishable from the blank lines this
+      # whole address scheme counts, so it reads as noise however you
+      # look at it) or two lines (a task is one line, and a newline in
+      # `text` would create two of them — or one task and one blank —
+      # without the caller choosing either).
+      #
+      # `kv` pairs go on the end of the sentence, one `TodoLine#with_pair`
+      # each. A key `text` already carries is refused rather than set:
+      # both arguments arrived in one call, so the caller said two things
+      # about one key, and neither "text wins" nor "kv wins" is something
+      # it asked for — the rule `#parse_kv` applies to `id:1 id:2` inside
+      # `kv` itself. Refusing is also what keeps "verbatim" true: `text`
+      # is written as given, and `kv` only ever adds to it.
+      private def task_create(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        text = arg_s(args, "text")
+        if text.blank?
+          raise ToolFailure.new(
+            "text is empty — a task needs at least its words. todo.txt allows an empty line, " \
+            "but an empty task is indistinguishable from the blank lines burl_task_list " \
+            "counts, so burl_task_create refuses to make one")
+        end
+        if text.includes?('\n')
+          raise ToolFailure.new(
+            "text must be one line — a task is one line of the note, and a newline in it " \
+            "would create two lines without the caller choosing what either says")
+        end
+        pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
+        parent_line = arg_i32?(args, "parent_line")
+        if parent_line && text != text.lstrip
+          raise ToolFailure.new(
+            "text begins with whitespace and parent_line is #{parent_line} — the indent and " \
+            "the parent are two spellings of one fact, and burl reads the indentation as the " \
+            "nesting (see depth in burl_task_list). Pass parent_line and let burl indent the " \
+            "line, or drop parent_line and indent text yourself")
+        end
+
+        note = todotxt_note(note_id)
+
+        todo = Todotxt.parse_line(text)
+        if pairs
+          clash = pairs.find { |key, _| todo.pairs.has_key?(key) }
+          if clash
+            clash_key, clash_value = clash
+            raise ToolFailure.new(
+              "text already carries #{clash_key}:#{todo.pairs[clash_key]} and kv sets " \
+              "#{clash_key}:#{clash_value} — " \
+              "one call carries one value per key; put the pair in text or in kv, not both")
+          end
+          pairs.each { |key, value| todo = todo.with_pair(key, value) }
+        end
+        todo = TaskDates.stamp(todo, TaskDates.today)
+
+        lines = Blocks.split(note.body)
+        index =
+          if parent = parent_line
+            at, indent = child_placement(note, parent)
+            todo = todo.copy_with(layout: todo.layout.copy_with(indent: indent))
+            lines.insert(at, todo.to_line)
+            at
+          else
+            line = todo.to_line
+            if lines.size == 1 && lines[0].empty?
+              lines = [line]
+            elsif lines.last.empty?
+              lines[lines.size - 1] = line
+            else
+              lines << line
+            end
+            lines.size - 1
+          end
+
+        body = Blocks.join(lines)
+        @notes.set_body(note_id, body)
+
+        # Re-read rather than reconstructed, for the reason
+        # `#task_complete`'s markdown half gives and one more of its own:
+        # the reply carries #291's `depth`, `parent_line` and roll-up,
+        # and those are facts about the *note*, not about the line — a
+        # hand-built `Task` would report a root with no children however
+        # deep the new line actually sits. One parse of a body already in
+        # memory, against a wrong answer in every reply.
+        created = Tasks.of_body(note.id, note.title, body, note.format)
+          .find { |found| found.line == index }
+        JSON.build { |json| write_task(json, created || Tasks::Task.new(
+          note_id: note.id, note_title: note.title, line: index, todo: todo)) }
+      end
+
+      # Where a new child of the task on `parent` goes, and what it is
+      # indented with: `{line index to insert at, indent string}` (#300).
+      #
+      # ## The index
+      #
+      # One past the last line of the parent's subtree — that task's own
+      # line when nothing is nested under it, otherwise the furthest-
+      # along line still inside it — so a new child lands after its
+      # siblings rather than in front of them, and no existing subtree
+      # is split.
+      #
+      # Read off `Task#depth` rather than by measuring indents again,
+      # which is the point of #291 having landed first: one rule, one
+      # implementation, and a listing's `depth` and this insert cannot
+      # come to different conclusions about the same file. The subtree
+      # is contiguous by construction — a task is a child of the nearest
+      # shallower task above it — so the first task back at or above the
+      # parent's own depth is where it stops.
+      #
+      # ## The indent
+      #
+      # Read off the note rather than chosen here, in three answers
+      # ordered "what has this file already decided" before "what would
+      # burl do":
+      #
+      #   1. The parent's **first existing child's** indent, verbatim.
+      #      A file that indents with a tab keeps its tab and one that
+      #      indents by two spaces keeps two — burl copies the style
+      #      that is there instead of imposing one.
+      #   2. Failing that, the parent's own indent plus the **shortest
+      #      indent any task in the note uses**, which is what a
+      #      first-level indent is by definition.
+      #   3. Failing that, four spaces: `TaskNesting::TAB_STOP`, where a
+      #      tab lands and what the editor's own Tab inserts
+      #      (`Settings::DEFAULT_TAB_SIZE`). Only reachable in a note
+      #      with no indentation anywhere, where there is nothing to
+      #      copy.
+      private def child_placement(note : Note, parent : Int32) : {Int32, String}
+        tasks = Tasks.of_body(note.id, note.title, note.body, note.format)
+        # Not `tasks.find`: `#task_at` is the one place that refuses a
+        # line carrying no task, with the message that says why.
+        parent_task = task_at(note, parent)
+
+        last = parent_task.line
+        tasks.each do |found|
+          next if found.line <= parent_task.line
+          break if found.depth <= parent_task.depth
+          last = found.line
+        end
+
+        indent =
+          if child = tasks.find { |found| found.parent_line == parent_task.line }
+            child.todo!.layout.indent
+          else
+            unit = tasks.map(&.todo!.layout.indent).reject(&.empty?).min_by?(&.size)
+            parent_task.todo!.layout.indent + (unit || " " * TaskNesting::TAB_STOP)
+          end
+
+        {last + 1, indent}
+      end
+
+      # One task, edited field by field, without the caller having to
+      # hold the whole body the way `burl_note_set_body` demands.
+      #
+      # ## Every argument is a replacement, not a patch of the sentence
+      #
+      # Absent means untouched; present means replaced — including
+      # `text`, which is the line's *whole sentence* and not just its
+      # words. That is the representation's own honesty: in todo.txt the
+      # tags and pairs are tokens inside the sentence (`Todotxt::TodoLine`
+      # keeps them there rather than lifting them out), so "the text
+      # without the tags" is not a thing the line has. A caller renaming a
+      # task restates the tokens it wants to keep — `burl_task_list`'s
+      # `raw` shows the sentence as it is — or passes `due`/`kv` in the
+      # same call, which land after the text swap and so survive it.
+      #
+      # **The line's indentation is not part of `text`, and this edit
+      # never moves it.** `Layout#indent` is captured separately and
+      # written back by `#to_line`, so a task keeps the place in the
+      # tree #291 reads out of that indent whatever its sentence becomes
+      # — which is why `nesting` is carried into the reply below rather
+      # than defaulted. Leading whitespace in `text` is refused for the
+      # same reason it is refused beside `parent_line` next door: it is
+      # a second spelling of the indent, and `to_line` would put it
+      # *after* the creation date ADR-0031 stamps on every line burl
+      # writes, i.e. in the middle of the sentence, where nothing reads
+      # it as an indent and nothing says so. Nothing in this surface
+      # re-indents an existing task; that is a move, not an edit, and it
+      # is deliberately not smuggled in here.
+      #
+      # `priority` and `due` draw the one distinction `#arg_s?` folds
+      # away, and for the same reason `burl_note_set_format` does
+      # (`#arg_given?` below): absent leaves the field alone, while an
+      # explicit `null` clears it — a priority of `"B"` versus `null` are
+      # different requests, and without the distinction there would be no
+      # way to clear either. `due` is written verbatim, `due:tomorrow`
+      # included, because `Todotxt`'s reader already accepts what this
+      # setter would refuse.
+      #
+      # ## `kv` sets
+      #
+      # Unlike `burl_task_complete`'s append-and-refuse (the argument
+      # lives on the section header), an edit that names a key the line
+      # carries is a *request to set it* — refusing would make every
+      # correction a rewrite of the whole note. One `TodoLine#with_pair`
+      # per named key: rewritten in place where the line carries it, and
+      # single on the line afterwards even if the file had it twice;
+      # appended where it does not; pairs the call does not name are
+      # untouched. Naming `due` as a kv pair while the `due` argument is
+      # also present is refused — one edit, one value for the key,
+      # however it arrives. `due` itself is a pair value and is held to
+      # the same shape (`#check_due`): `#with_due` would refuse
+      # `"next week"` anyway, but with the shard's message rather than
+      # one naming the argument, and after the note had been read.
+      #
+      # ## `done` and `reopen` are affirmative-only
+      #
+      # `done: true` completes exactly as `burl_task_complete` does
+      # (today's date, the marker, the priority moved behind it);
+      # `reopen: true` clears both, as `#reopened` does. Only the `true`
+      # forms mean anything: `done: false` would be a second spelling of
+      # `reopen` a sentence away from it, and two spellings of one thing
+      # that can also appear *together* is exactly the ambiguity this
+      # tool refuses. Both true at once is refused outright — one edit
+      # cannot complete and reopen the same task, and silently picking
+      # one would make the call's meaning depend on argument order.
+      #
+      # A state flag that changes nothing (reopening an open task,
+      # completing a completed one) is a no-op on the state; the other
+      # fields still land. `changed` reports whether the line was
+      # rewritten at all, and a call whose every field reproduces the
+      # line byte-identically writes nothing — there is no reason to
+      # re-mint block identities for a line that did not change.
+      private def task_edit(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        line = arg_i32?(args, "line")
+        raise ToolFailure.new("Missing required argument: line") if line.nil?
+
+        done = arg_b?(args, "done")
+        reopen = arg_b?(args, "reopen")
+        if done == false
+          raise ToolFailure.new(
+            "done:false is ambiguous here — pass done:true to complete the task, " \
+            "reopen:true to reopen it, or omit done to leave its state alone")
+        end
+        if reopen == false
+          raise ToolFailure.new(
+            "reopen:false says nothing — omit it, or pass reopen:true to reopen the task")
+        end
+        if done && reopen
+          raise ToolFailure.new(
+            "done and reopen are both true: one edit cannot complete and reopen the " \
+            "same task — call burl_task_edit twice, once for each")
+        end
+
+        pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
+        if pairs && pairs.has_key?("due") && arg_given?(args, "due")
+          raise ToolFailure.new(
+            "due is given twice — as the due argument and as the kv pair " \
+            "due:#{pairs["due"]}; one edit carries one value for the key")
+        end
+
+        if arg_given?(args, "text")
+          text = arg_s(args, "text")
+          if text.blank?
+            raise ToolFailure.new(
+              # #295: this used to end "reopen it or delete the task
+              # instead" while nothing here could delete a task, so a
+              # caller that followed the advice went looking for a tool
+              # that did not exist. The advice is true now rather than
+              # dropped, and the tool it names is the one this message
+              # was always written against.
+              "text is empty — a task needs at least its words; to clear a line's " \
+              "sentence, reopen it, or remove the line with burl_task_delete")
+          end
+          if text.includes?('\n')
+            raise ToolFailure.new(
+              "text must be one line — a task is one line of the note, and a newline " \
+              "in it would create two lines without the caller choosing what either says")
+          end
+          if text != text.lstrip
+            raise ToolFailure.new(
+              "text begins with whitespace, and a task's indentation is not part of its " \
+              "sentence — burl reads the indent as nesting (see depth in burl_task_list) " \
+              "and keeps this line's own indent across the edit, so leading whitespace " \
+              "here would land after the creation date, inside the sentence. Drop it")
+          end
+        end
+        if arg_given?(args, "priority") && (priority = arg_s?(args, "priority"))
+          unless priority.size == 1 && priority[0].ascii_letter?
+            raise ToolFailure.new(
+              "priority must be a single letter A-Z, or null to clear, got #{priority.inspect}")
+          end
+        end
+        if arg_given?(args, "due") && (due = arg_s?(args, "due"))
+          check_due(due)
+        end
+
+        note = todotxt_note(note_id)
+        lines = Blocks.split(note.body)
+        task = task_at(note, line)
+        before = lines[line]
+
+        todo = task.todo!
+        todo = todo.with_text(arg_s(args, "text")) if arg_given?(args, "text")
+        if arg_given?(args, "priority")
+          todo = todo.with_priority(arg_s?(args, "priority").try(&.[0]))
+        end
+        pairs.each { |key, value| todo = todo.with_pair(key, value) } if pairs
+        todo = todo.with_due(arg_s?(args, "due")) if arg_given?(args, "due")
+        if done
+          # Today, in the local calendar day — the same stamp
+          # `#task_complete` writes, for the same reason.
+          todo = todo.completed(Time.local.to_s("%Y-%m-%d"))
+        elsif reopen
+          todo = todo.reopened
+        end
+
+        changed = todo.to_line != before
+        if changed
+          lines[line] = todo.to_line
+          @notes.set_body(note_id, Blocks.join(lines))
+        end
+
+        JSON.build do |json|
+          json.object do
+            json.field "changed", changed
+            json.field "before", before
             json.field("task") do
               write_task(json, Tasks::Task.new(
                 note_id: task.note_id, note_title: task.note_title,
-                line: task.line, todo: todo))
+                line: task.line, todo: todo, nesting: task.nesting))
             end
           end
+        end
+      end
+
+      # One task line taken out of the note, and every other line left
+      # exactly where it was (ticket #295).
+      #
+      # ## Why a verb, when `burl_note_set_body` already removes lines
+      #
+      # Because that is a read-modify-write over the whole body, and
+      # ADR-0015's whole premise is that this database has a second
+      # writer: the owner typing in burl, and any other assistant on the
+      # same file. Handing back "the body minus one line" writes over
+      # everything that arrived between the read and the write, and the
+      # caller cannot see what it destroyed. That is not a theoretical
+      # hazard here — #295 was filed after a four-agent wave left a
+      # todotxt note wrong and *both* actors who reached for
+      # `burl_note_set_body` declined to use it, correctly, leaving the
+      # note wrong instead. `#note_append`'s description already says
+      # "safer than burl_note_set_body when somebody may be editing the
+      # same note"; this is the same sentence for removal.
+      #
+      # ## `Notes#set_body_lines`, not `#set_body` — the identity choice
+      #
+      # Every other task tool ends in `Notes#set_body`, and this one
+      # deliberately does not. `#set_body` goes through
+      # `Blocks#replace_all`, which walks the two arrays *by index* and
+      # re-mints `stable_id` wherever the text at a slot changed —
+      # "a changed line becomes a different block in the same slot",
+      # which is exactly right for an edit in place. It is wrong for a
+      # removal: deleting line 3 of a ten-line note shifts every line
+      # below it up one slot, so `#replace_all` sees six changed slots
+      # and one surplus row, and re-mints the identity of six lines
+      # nobody touched. `stable_id` is what a block *is* to a peer and
+      # to the merkle tree (ADR-0016), so that is one deletion presented
+      # to every other device as seven deletions and six re-creations —
+      # and it is the tail of the note, so the further up you delete the
+      # worse it gets.
+      #
+      # `Blocks#reconcile` is addressed by identity instead of by index:
+      # given one `{stable_id, text}` per surviving line it keeps those
+      # rows, deletes the block nothing named, and touches the hash once.
+      # `Notes#set_body_lines` is its wrapper, and going through the
+      # wrapper rather than `blocks.reconcile` directly is the rule
+      # `#set_body_lines`' own header states — a body write owes three
+      # things (the rows, the links derived from them, the hash over
+      # them) and the way that goes wrong is a caller remembering two.
+      #
+      # This also makes the delete *indistinguishable from the app's*,
+      # which is the property `#task_complete` claims for ticking a box.
+      # burl's body editor removes a line through `body_blocks.cr` into
+      # `merge_body_lines` → `#reconcile`; a person deleting this same
+      # line in burl leaves the surviving blocks alone. Reaching for
+      # `#set_body` here would have made an assistant's delete louder on
+      # the wire than a human's for no reason a user could see.
+      #
+      # The pairing is by index but *guarded by text*: a row is only
+      # allowed to carry its identity onto a line it already spells.
+      # `notes.body` is materialised from these rows so the two agree by
+      # construction, and where they somehow do not, `nil` mints a fresh
+      # id rather than moving somebody's block identity onto a line it
+      # never held.
+      #
+      # ## The payload is the undo, and says how far it goes
+      #
+      # `burl_note_delete` returns its rows because the payload is the
+      # only undo on this side, and a destructive task tool that
+      # returned nothing would be the one task operation with no way
+      # back. So `removed` is the whole task and `before` is the line's
+      # exact bytes — `#task_complete`'s field, for its reason: a caller
+      # putting the line back wants the bytes rather than a
+      # reconstruction of them.
+      #
+      # What it honestly cannot give back is the *position*.
+      # `burl_task_create` appends, so replaying `before` through it
+      # puts the line at the end, and the block comes back under a new
+      # `stable_id` either way. Restoring a line where it was is
+      # `burl_note_set_body`'s job, with all the racing that implies.
+      # Saying so in the description is worth more than implying an undo
+      # that only half exists — the same call `#attachment_delete` makes
+      # about bytes it will not pretend to hand back.
+      #
+      # ## todo.txt only, and this one is not the usual reason
+      #
+      # `#task_create` and `#task_edit` refuse markdown because a
+      # checkbox item has no slot for a priority or a `due:` pair. This
+      # refuses it for something worse: **a markdown task is not one
+      # line.** `MarkdownTasks::Item` says so in its own comment — an
+      # item can wrap onto continuation lines, and can carry nested
+      # items under it — and `burl_task_list` addresses only the line
+      # holding the checkbox. Removing that line would leave the rest of
+      # the item behind as orphaned prose and re-parent whatever was
+      # nested under it, silently. Deciding where an item ends is
+      # cmark's job and `MarkdownTasks` refuses to reimplement it (its
+      # one regex "locates the cell to rewrite, it never decides what is
+      # a task"), so this tool refuses the format rather than guessing
+      # at a block boundary while deleting.
+      private def task_delete(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        line = arg_i32?(args, "line")
+        raise ToolFailure.new("Missing required argument: line") if line.nil?
+
+        # `#task_note` rather than `#todotxt_note`, so a markdown note
+        # gets the refusal below — which is about spans, not fields —
+        # instead of one about todo.txt slots that would not be true.
+        note = task_note(note_id)
+        unless note.format == Tasks::FORMAT
+          raise ToolFailure.new(
+            "Note #{note_id} has format #{note.format.inspect}, and burl_task_delete takes " \
+            "#{Tasks::FORMAT} notes only. A #{Tasks::MARKDOWN_FORMAT} task is not one line: " \
+            "an item can wrap onto continuation lines and carry nested items under it, and " \
+            "burl_task_list addresses only the line holding its checkbox — so removing that " \
+            "line would leave the rest of the item behind. Remove a markdown item with " \
+            "burl_note_set_body, where the caller can see what belongs to it.")
+        end
+
+        # Refused before anything is read for the write: the address has
+        # to name a task, not a blank line and not prose, and the
+        # message that says so is the one every other task tool gives.
+        task = task_at(note, line)
+
+        lines = Blocks.split(note.body)
+        before = lines[line]
+        blocks = @notes.blocks.of(note_id)
+
+        kept = Array({String?, String}).new(lines.size)
+        lines.each_with_index do |text, index|
+          next if index == line
+          block = blocks[index]?
+          stable = block.stable_id if block && block.text == text
+          kept << {stable, text}
+        end
+        # The note's only line, deleted. An empty body is one empty line
+        # — `Blocks.split("")` is `[""]`, and that is what
+        # `#set_body("")` would write — so the note keeps one block
+        # rather than none. A note with no blocks at all is a shape
+        # nothing else in this codebase produces, and `#reconcile` would
+        # happily make one.
+        kept << {nil, ""} if kept.empty?
+
+        @notes.set_body_lines(note_id, kept)
+
+        JSON.build do |json|
+          json.object do
+            json.field("removed") { write_task(json, task) }
+            json.field "before", before
+            # How many lines the note has now, which is what bounds a
+            # valid `line` for the next call. Every address at or below
+            # the deleted one has moved up by one and a listing held
+            # from before this call is stale — the description is where
+            # that is said, since a number cannot say it.
+            json.field "lines", kept.size
+          end
+        end
+      end
+
+      # The task on `line` of `note`, or a refusal that says what the
+      # line actually is. Shared by every tool that addresses a task by
+      # the pair `burl_task_list` reports — the blank-line trap the
+      # message describes is one a second, drifted copy of this lookup
+      # would walk straight back into.
+      private def task_at(note : Note, line : Int32) : Tasks::Task
+        task = Tasks.of_body(note.id, note.title, note.body, note.format)
+          .find { |found| found.line == line }
+        return task if task
+        raise ToolFailure.new(
+          "No task on line #{line} of note #{note.id}. Lines are numbered from 0 and blank " \
+          "ones are counted, so a blank line has no task on it; the note has " \
+          "#{Blocks.split(note.body).size} lines. burl_task_list reports the line of " \
+          "every task it finds.")
+      end
+
+      # The `kv` argument, parsed and refused before anything is read or
+      # written.
+      #
+      # The todotxt shard's lexer is the only definition of a pair here.
+      # Each whitespace-delimited token goes to `Todotxt.pairs` on its
+      # own, and one that does not come back as exactly one pair is
+      # refused: a bare word (`estimate`), a colon with nothing on one
+      # side (`due:`, `:3h`), or a second colon (`due:a:b`, which
+      # `Todotxt::KEY_VALUE` reads as no pair at all rather than as a
+      # value with a colon in it). Restating that grammar as a regex in
+      # this file would be a second definition, and the two would drift
+      # — the shard has already tightened it once (#282). Because a
+      # token carries no whitespace, the lexer's word-start anchor and
+      # end lookahead can only land on the token's own ends, so "one
+      # pair" means "the whole token is the pair" and nothing in it is
+      # left over.
+      #
+      # A key named twice (`id:1 id:2`) is refused as well: a line
+      # carrying both is a contradiction every reader resolves by taking
+      # the first and ignoring what this tool wrote. The message names
+      # the offending token, since the fix is re-spelling one token and
+      # not rethinking the call. Whitespace separates tokens, so a
+      # newline in the string is only another separator — a `kv` can
+      # never smuggle a second line onto the note. An empty or blank
+      # string is an empty hash, which every caller treats as "no kv".
+      private def parse_kv(string : String) : Hash(String, String)
+        pairs = {} of String => String
+        string.split.each do |token|
+          lexed = Todotxt.pairs(token)
+          unless lexed.size == 1
+            raise ToolFailure.new(
+              "kv must be whitespace-delimited key:value pairs, like \"estimate:3h " \
+              "due:2026-09-01\" — each one a key, exactly one colon, and a value, with " \
+              "nothing empty on either side. #{token.inspect} is not one")
+          end
+          key, value = lexed.first_key, lexed.first_value
+          if pairs.has_key?(key)
+            raise ToolFailure.new(
+              "kv sets #{key.inspect} twice (#{pairs[key].inspect}, then #{value.inspect}) — " \
+              "one call carries one value per key")
+          end
+          pairs[key] = value
+        end
+        pairs
+      end
+
+      # The shard's two refusals as one, for the `due` argument.
+      # `#with_due` would raise the shard's `ArgumentError` for either,
+      # and the protocol layer would still hand that to the client as a
+      # tool error — but one naming a "value" rather than the argument,
+      # and only after the note had been read. Refusing here is what
+      # keeps the message about the caller's `due` and the read
+      # unspent.
+      #
+      # Both halves, because the shard has two and they answer different
+      # questions (#307). `.check_pair_token` asks what the *format* can
+      # spell — one token, no whitespace, no colon. `.check_pair_value`
+      # asks what the *reader* takes back off the line, which since #302
+      # excludes a value opening with the `//` of a URI authority, and
+      # it asks by running the reader rather than by restating the rule,
+      # so a later entry in `Reading` cannot leave this permitting what
+      # `#pairs` has started ignoring. `Reading.new` because that is the
+      # reading `Tasks` parses with; a `due://x` written under it would
+      # leave `#due` `nil` on the line the tool had just written.
+      #
+      # Two arms rather than one message, since "a value is one token"
+      # is the wrong advice for `//x`: that value *is* one token, and
+      # its problem is that it reads as a URL and not as metadata.
+      private def check_due(value : String) : Nil
+        begin
+          Todotxt.check_pair_token(value, "due")
+        rescue ArgumentError
+          raise ToolFailure.new(
+            "due #{value.inspect} cannot be written as a due: pair — a value is one token, " \
+            "with no whitespace and no colon; pass null to remove the pair")
+        end
+        begin
+          Todotxt.check_pair_value(value, Todotxt::Reading.new)
+        rescue ArgumentError
+          raise ToolFailure.new(
+            "due #{value.inspect} cannot be written as a due: pair — it opens with the " \
+            "`//` of a URI authority, which burl reads as prose rather than as a pair, so " \
+            "the line would carry a due: token no reader reports; pass null to remove the " \
+            "pair")
         end
       end
 
@@ -1055,6 +2176,13 @@ module Burl
       # That is the property that makes a cap safe here — a model that
       # sees `truncated: true` knows to ask a person rather than to
       # believe it has seen everything.
+      #
+      # `MAX_CHANGE_LIMIT` is the ceiling for every capped listing in
+      # this table, `burl_task_list` included (#298), so that one
+      # explicit `limit` means the same thing everywhere and one
+      # refusal message covers all of them. The *default* is per-tool,
+      # because a default is a guess about a row nobody measured and the
+      # rows are not the same size — see `DEFAULT_TASK_LIMIT`.
       DEFAULT_CHANGE_LIMIT =  200
       MAX_CHANGE_LIMIT     = 2000
 
@@ -1225,8 +2353,15 @@ module Burl
       # asked for 100000 rows has a wrong model of what it is about to
       # receive, and quietly handing back 2000 of them would leave that
       # belief intact.
-      private def change_limit(args : JSON::Any) : Int32
-        limit = arg_i32?(args, "limit") || DEFAULT_CHANGE_LIMIT
+      #
+      # `fallback` is the only thing a caller of this may vary, and it
+      # is what `limit` means when the argument is absent. The range and
+      # the refusal are deliberately *not* varied: four tools spelling
+      # one idea four ways is the drift this file writes comments
+      # against, and a caller that has read one `limit` has read them
+      # all.
+      private def change_limit(args : JSON::Any, fallback : Int32 = DEFAULT_CHANGE_LIMIT) : Int32
+        limit = arg_i32?(args, "limit") || fallback
         if limit < 1 || limit > MAX_CHANGE_LIMIT
           raise ToolFailure.new("limit must be between 1 and #{MAX_CHANGE_LIMIT}, got #{limit}")
         end
@@ -1545,58 +2680,80 @@ module Burl
       end
 
       # `#fetch`, plus the one thing a task address needs that a note id
-      # cannot carry: that the note is a task list.
+      # cannot carry: that the note's format is one the task reader has
+      # a grammar for — todotxt, or markdown since #273.
       #
-      # Loud rather than empty. A markdown note has no tasks in the sense
-      # that matters — parsing prose as todo.txt would answer with a task
-      # per sentence — and the two ways to say so are an empty list and
-      # an error. An empty list reads as "you are done", which is a
-      # dangerous thing to tell somebody about a note that is full of
-      # work; the format is named in the message so the caller can see
-      # what it actually addressed.
+      # Loud rather than empty for the rest. A `plain` or `code` note
+      # has no tasks in the sense that matters — parsing prose as
+      # todo.txt would answer with a task per sentence — and the two
+      # ways to say so are an empty list and an error. An empty list
+      # reads as "you are done", which is a dangerous thing to tell
+      # somebody about a note that is full of work; the format is named
+      # in the message so the caller can see what it actually addressed.
+      # A markdown note *without* checkboxes answers an honest empty
+      # list instead, because a checkbox is exactly what a markdown task
+      # would look like and this one has none.
+      private def task_note(id : Int64) : Note
+        note = fetch(id)
+        return note if Tasks.reads?(note.format)
+        raise ToolFailure.new(
+          "Note #{id} has format #{note.format.inspect}, so it holds no tasks. Only " \
+          "#{Tasks::FORMAT} notes and #{Tasks::MARKDOWN_FORMAT} notes do — " \
+          "burl_note_set_format can change it.")
+      end
+
+      # `#task_note`'s narrower sibling, for the two writers that speak
+      # only todo.txt. `burl_task_create` and `burl_task_edit` deal in a
+      # priority slot, `due:` and `key:value` pairs, none of which a
+      # markdown checkbox item has a place for (#273 keeps it that way),
+      # so a markdown note is refused by name rather than half-served —
+      # and the message points at the one task tool that does take it.
       private def todotxt_note(id : Int64) : Note
         note = fetch(id)
         return note if note.format == Tasks::FORMAT
         raise ToolFailure.new(
-          "Note #{id} has format #{note.format.inspect}, not #{Tasks::FORMAT.inspect}, so it " \
-          "holds no tasks. Only #{Tasks::FORMAT} notes do — burl_note_set_format can change it.")
+          "Note #{id} has format #{note.format.inspect}, not #{Tasks::FORMAT.inspect}, so " \
+          "burl_task_create and burl_task_edit cannot address it: both write todo.txt fields " \
+          "a #{Tasks::MARKDOWN_FORMAT} item has no slot for. burl_note_set_format can change " \
+          "the format; burl_task_complete ticks a markdown checkbox as it is.")
       end
 
       # One task, address first.
       #
-      # The fields of the task itself are `Todotxt::TodoLine`'s, flattened
-      # rather than nested under a `todo` key: an assistant reading this
-      # wants `done` and `due` beside the id and the line, and a wrapper
-      # object would be structure with no information in it.
+      # The body of this, and the argument for every field in it, moved
+      # to `Tasks::Task#to_json` with #308 — when `burl-backend tasks`
+      # became a second front-end that has to write the *identical*
+      # object. Read it there. What is left here is the name this file's
+      # other methods call it by.
       #
-      # `raw` is the exact line in the body, and it is worth its bytes —
-      # `TodoLine#to_line` round-trips byte-identically, so a caller can
-      # confirm it is looking at the line it thinks it is before writing
-      # over it, and can see the `key:value` tokens burl does not model.
+      # The move is the point rather than tidying: two copies of "what a
+      # task is" would let the protocol surface and the shell surface
+      # part company over whether an unadopted markdown item has a `due`,
+      # and nothing would notice until a caller of one read the other's
+      # documentation.
       private def write_task(json : JSON::Builder, task : Tasks::Task) : Nil
-        todo = task.todo
-        json.object do
-          json.field "note_id", task.note_id
-          json.field "note_title", task.note_title
-          json.field "line", task.line
-          json.field "raw", todo.to_line
-          json.field "text", todo.text
-          json.field "done", todo.done
-          json.field "priority", todo.priority.try(&.to_s)
-          json.field "completion_date", todo.completion_date
-          json.field "creation_date", todo.creation_date
-          json.field "due", todo.due
-          # Without their sigils, which is how `Tasks`' filters take them
-          # back: a value read out of here round-trips through
-          # `burl_task_list`'s `project`/`context` unchanged.
-          json.field "projects", todo.projects
-          json.field "contexts", todo.contexts
-        end
+        task.to_json(json)
       end
 
       private def check_format(format : String) : Nil
         return if FORMATS.includes?(format)
         raise ToolFailure.new("format must be one of #{FORMATS.join(", ")}, got #{format.inspect}")
+      end
+
+      # A merge base is a content hash and nothing else: 64 lower-case
+      # hex characters, which is what `Merkle.digest` produces.
+      #
+      # Checked for *shape* before it is looked up, and that is the whole
+      # reason this exists rather than letting the lookup miss. A
+      # truncated, upper-cased or entirely invented string would find no
+      # object and be reported as "that version has been collected" --
+      # advice that sends the caller off to re-read a note when what it
+      # actually did was mangle the string it already had.
+      private def check_hash(hash : String) : Nil
+        return if hash.size == 64 && hash.each_char.all? { |c| c.ascii_number? || ('a'..'f').includes?(c) }
+        raise ToolFailure.new(
+          "base must be a note hash: 64 lower-case hex characters, exactly as " \
+          "burl_note_read returned it. Got #{hash.inspect}.")
       end
 
       private def check_kind(kind : String) : Nil
@@ -1646,33 +2803,83 @@ module Burl
       end
 
       private def write_note(json : JSON::Builder, note : Note, body : Bool) : Nil
-        json.object do
-          json.field "id", note.id
-          json.field "parent_id", note.parent_id
-          # The portable half of the note's identity, beside the local
-          # rowid `id` (ADR-0016 part 1). It is carried here for one
-          # concrete reason: `burl_note_delete`'s payload is the only undo
-          # on this side, and a restore that invented a *new* stable id
-          # would hand back a note that every `[[Text::id]]` link and
-          # every content hash considered a different note.
-          json.field "stable_id", note.stable_id
-          json.field "title", note.title
-          json.field "format", note.format
-          # Emitted for every note, not only a `'code'` one, and emitted
-          # even when it is null. A field that vanished when unset would
-          # make "this note has no extension" and "this build does not
-          # report extensions" the same observation, and `#note_from`
-          # below has to read it back off exactly this shape for
-          # `burl_note_restore` to be lossless.
-          json.field "extension", note.extension
-          json.field "sort_key", note.sort_key
-          json.field "created_at", note.created_at
-          json.field "updated_at", note.updated_at
-          if body
-            json.field "body", note.body
-            json.field "icon", note.icon
-            json.field "rich_spans", note.rich_spans
+        json.object { write_note_fields(json, note, body) }
+      end
+
+      # One live note as a whole tool result: `#write_note`'s fields plus
+      # the two a single-note answer carries and a *listing* must not.
+      #
+      # `hash` is the note's content hash (ADR-0016 part 5), and it is
+      # here because #297 gives it a job on this side of the wire: it is
+      # the `base` a later `burl_note_set_body` hands back to say which
+      # version it edited. Emitted by the four tools that answer with one
+      # note the caller is holding, and by no listing — a hash per row of
+      # `burl_tree` would be a `note_hashes` lookup per row for a value
+      # nothing in a listing can use.
+      #
+      # Deliberately *not* on `burl_note_delete`'s captured rows, which
+      # go through `#write_note` directly. Those are an undo payload
+      # rather than a note anybody can write to, `#note_from` reads them
+      # back field by field, and a hash naming a version of a note that
+      # no longer exists is a string with nothing to do.
+      #
+      # `merge` is null unless this write actually merged — see
+      # `#note_set_body`. Present and null rather than absent, on
+      # `extension`'s rule above: a key that comes and goes makes "this
+      # write did not merge" and "this build cannot merge" the same
+      # observation.
+      private def note_result(note : Note, base : String? = nil,
+                              merge : Blocks::BufferMerge? = nil) : String
+        JSON.build do |json|
+          json.object do
+            write_note_fields(json, note, body: true)
+            json.field "hash", @notes.merkle.hash_of(note.id)
+            if merge && base
+              json.field "merge" do
+                json.object do
+                  json.field "base", base
+                  # The one field a caller has to branch on. True means
+                  # the note now spells lines this write's body does not
+                  # — a concurrent line kept, a concurrent edit adopted,
+                  # or a collision kept as a pair — so the body above is
+                  # the answer and the caller's own text is not.
+                  json.field "diverged", merge.diverged
+                  json.field "conflicts", merge.conflicts
+                end
+              end
+            else
+              json.field "merge", nil
+            end
           end
+        end
+      end
+
+      private def write_note_fields(json : JSON::Builder, note : Note, body : Bool) : Nil
+        json.field "id", note.id
+        json.field "parent_id", note.parent_id
+        # The portable half of the note's identity, beside the local
+        # rowid `id` (ADR-0016 part 1). It is carried here for one
+        # concrete reason: `burl_note_delete`'s payload is the only undo
+        # on this side, and a restore that invented a *new* stable id
+        # would hand back a note that every `[[Text::id]]` link and
+        # every content hash considered a different note.
+        json.field "stable_id", note.stable_id
+        json.field "title", note.title
+        json.field "format", note.format
+        # Emitted for every note, not only a `'code'` one, and emitted
+        # even when it is null. A field that vanished when unset would
+        # make "this note has no extension" and "this build does not
+        # report extensions" the same observation, and `#note_from`
+        # below has to read it back off exactly this shape for
+        # `burl_note_restore` to be lossless.
+        json.field "extension", note.extension
+        json.field "sort_key", note.sort_key
+        json.field "created_at", note.created_at
+        json.field "updated_at", note.updated_at
+        if body
+          json.field "body", note.body
+          json.field "icon", note.icon
+          json.field "rich_spans", note.rich_spans
         end
       end
 
@@ -1783,7 +2990,10 @@ module Burl
         Definition.new(
           name: "burl_note_read",
           title: "Read a note",
-          description: "Read one note in full, including its body text.",
+          description: "Read one note in full, including its body text. The hash it " \
+                       "returns names the exact version you read: pass it back as " \
+                       "burl_note_set_body's base and your rewrite is merged with " \
+                       "anything written in between instead of replacing it.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"id":{"type":"integer","description":"Note id"}},
@@ -1818,8 +3028,8 @@ module Burl
           name: "burl_links_out",
           title: "Notes this one links to",
           description: "Every note this note's body links to with a [[Wiki link]]. " \
-                       "Links that resolve to no note are not listed — they exist only " \
-                       "as text in the body.",
+                       "Links that resolve to no note are not listed here — " \
+                       "burl_links_graph reports those as shadow edges.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"id":{"type":"integer","description":"Note id"}},
@@ -1835,6 +3045,31 @@ module Burl
             {"type":"object",
              "properties":{"id":{"type":"integer","description":"Note id"}},
              "required":["id"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_links_graph",
+          title: "The graph over tree and links",
+          description: "Containment and association in one graph, so one call shows " \
+                       "where a note sits. Returns nodes plus labeled edges of three " \
+                       "kinds, with src/dst naming node stable_ids: \"tree\" (parent " \
+                       "to child, derived from parent_id, with the 0-based sibling " \
+                       "ordinal in reading order), \"link\" (a [[Wiki link]] resolved " \
+                       "to an existing note), and \"shadow\" (a [[Wiki link]] whose " \
+                       "target has no note yet — dst is a virtual note with a derived " \
+                       "stable id, virtual true and a null numeric id; it is not " \
+                       "readable, and writing a note with that title is what makes it " \
+                       "real). Real nodes carry the numeric id the other tools take. " \
+                       "With no id, the whole database; with an id, everything within " \
+                       "depth hops of that note along any edge in either direction, " \
+                       "plus its ancestors.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"Note to centre the graph on; omit for the whole database"},
+               "depth":{"type":"integer","description":"How many hops from the centre to include, following any edge kind in either direction; omit for all"},
+               "limit":{"type":"integer","description":"Maximum edges to list, 1-2000, default 200. node_count and edge_count are always the full totals, and truncated says whether the edge listing was cut; nodes are never cut"}},
+             "required":[]}
             JSON
         ),
         Definition.new(
@@ -1861,12 +3096,25 @@ module Burl
           name: "burl_note_set_body",
           title: "Replace a note's body",
           description: "Replace a note's entire body text. Read the note first — this " \
-                       "discards whatever was there. To add to a note, use burl_note_append.",
+                       "discards whatever was there. To add to a note, use burl_note_append.\n\n" \
+                       "Pass base — the hash burl_note_read returned for the version you " \
+                       "edited — and the write is three-way merged against anything that " \
+                       "landed in between, using the same merge burl's own editor uses: a " \
+                       "line only the other writer changed keeps their version, a line only " \
+                       "you changed keeps yours, and a genuine collision keeps both lines " \
+                       "rather than choosing. The result reports merge.diverged; when that " \
+                       "is true the note spells lines your body does not, so use the body in " \
+                       "the result rather than your own.\n\n" \
+                       "Omit base and this is last-writer-wins: whatever the owner or " \
+                       "another assistant wrote since you read the note is silently gone. " \
+                       "A base the database has since compacted away is refused rather " \
+                       "than downgraded to that.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"Note id"},
-               "body":{"type":"string","description":"The new body, replacing the old one entirely"}},
+               "body":{"type":"string","description":"The new body, replacing the old one entirely"},
+               "base":{"type":"string","description":"The hash burl_note_read returned for the version this body was edited from. Given, the write is merged with concurrent writes; omitted, it overwrites them."}},
              "required":["id","body"]}
             JSON
         ),
@@ -1874,8 +3122,11 @@ module Burl
           name: "burl_note_append",
           title: "Append to a note",
           description: "Add text to the end of a note's body, separated from what is " \
-                       "already there by one blank line. Safer than burl_note_set_body " \
-                       "when somebody may be editing the same note.",
+                       "already there by one blank line. Nothing above the new text is " \
+                       "read or rewritten, so this is safe while somebody else edits the " \
+                       "same note: their change and yours both survive, which " \
+                       "burl_note_set_body cannot promise because it replaces the " \
+                       "whole body.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -2012,52 +3263,218 @@ module Burl
              "required":["note_id","filename"]}
             JSON
         ),
-        # The task pair. Neither schema has a `format` property and
-        # neither should grow one: a task's format is not a choice, it is
-        # the single value `Tasks::FORMAT` names, and it is interpolated
-        # into the prose below rather than typed out so that a format
-        # renamed under this file cannot leave a description lying about
-        # which notes hold tasks.
+        # The task tools. No schema has a `format` property and none
+        # should grow one: which formats hold tasks is not a choice, it
+        # is the pair of values `Tasks::FORMAT` and
+        # `Tasks::MARKDOWN_FORMAT` name, and they are interpolated into
+        # the prose below rather than typed out so that a format renamed
+        # under this file cannot leave a description lying about which
+        # notes hold tasks.
         Definition.new(
           name: "burl_task_list",
           title: "List tasks",
-          description: "List todo.txt tasks, each with the note id and line index that address " \
-                       "it — burl_task_complete takes exactly that pair. Only notes whose " \
-                       "format is #{Tasks::FORMAT} hold tasks. Filters combine, and matching " \
-                       "is exact including case: project and context name the tag without its " \
-                       "+ or @ sigil, and done true keeps completed tasks while done false " \
-                       "keeps open ones. line counts every line of the note, blank ones " \
-                       "included, so it is not a position in this list.",
+          description: "List tasks, each with the note id and line index that address it -- " \
+                       "burl_task_complete, burl_task_edit and burl_task_delete take exactly " \
+                       "that pair -- and a " \
+                       "source saying which grammar it was read with. Tasks live in two note " \
+                       "formats: every non-blank line of a #{Tasks::FORMAT} note, and every GFM " \
+                       "checkbox item (- [ ] / - [x], nested ones included) of a " \
+                       "#{Tasks::MARKDOWN_FORMAT} note -- a checkbox inside a code block is " \
+                       "text, not a task. A #{Tasks::FORMAT} task reports every key:value pair " \
+                       "its line carries in pairs, one value per key (due included; it keeps " \
+                       "its own field too). A #{Tasks::MARKDOWN_FORMAT} checkbox item reports " \
+                       "those fields only once burl has written its line: such a line holds a " \
+                       "whole #{Tasks::FORMAT} line behind its \"- [ ] \", creation date first, " \
+                       "and adopted true says so. An item burl has never written is prose with " \
+                       "a box on it -- adopted false, pairs empty, every #{Tasks::FORMAT} field " \
+                       "null -- because +project, @context and due: are #{Tasks::FORMAT} " \
+                       "vocabulary and in markdown prose they are ordinary words. " \
+                       "INDENTATION IS STRUCTURE: a task indented under another is its " \
+                       "subtask, and burl preserves leading whitespace byte for byte -- so " \
+                       "never strip or normalise it. depth is how many tasks this one is " \
+                       "nested under and parent_line is the line of the task it sits under " \
+                       "(null at the top level), addressed exactly as line is. children and " \
+                       "open_children count the tasks nested directly under this one and how " \
+                       "many of those are not done, which is what makes a parent with " \
+                       "unfinished subtasks visible: burl reports that and never refuses to " \
+                       "complete such a task. Read the structure from these fields rather " \
+                       "than by measuring raw: raw carries the literal indent and text does " \
+                       "not, and the rule for what an indent means differs per grammar -- " \
+                       "#{Tasks::FORMAT} counts indent columns with tabs at every fourth, " \
+                       "#{Tasks::MARKDOWN_FORMAT} uses the list nesting the markdown parser " \
+                       "found. " \
+                       "Filters combine, and matching is exact including case: project and " \
+                       "context name the tag without its + or @ sigil, and done true keeps " \
+                       "completed tasks while done false keeps open ones. The project, context " \
+                       "and due_before filters therefore match #{Tasks::FORMAT} tasks and " \
+                       "adopted #{Tasks::MARKDOWN_FORMAT} ones, never an unadopted item; done " \
+                       "filters every task. Filters never change the nesting fields: they are " \
+                       "read from the whole note, so parent_line can name a task a filter " \
+                       "dropped and open_children can count one. " \
+                       "line counts every line of the note, blank ones included, " \
+                       "so it is not a position in this list; a markdown item that wraps over " \
+                       "several lines is addressed at the line carrying its checkbox. The " \
+                       "listing is capped: count is always the full number of tasks the filters " \
+                       "matched, tasks holds at most limit of them, and truncated says whether " \
+                       "anything was cut.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"List only this note's tasks; omit for every task in the database"},
-               "project":{"type":"string","description":"Keep tasks carrying this +project tag, named without the +"},
-               "context":{"type":"string","description":"Keep tasks carrying this @context tag, named without the @"},
+               "limit":{"type":"integer","description":"Maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. count is always the full total matched and truncated says whether the listing was cut"},
+               "project":{"type":"string","description":"Keep tasks carrying this +project tag, named without the +; never matches an unadopted markdown item"},
+               "context":{"type":"string","description":"Keep tasks carrying this @context tag, named without the @; never matches an unadopted markdown item"},
                "done":{"type":"boolean","description":"true keeps completed tasks, false keeps open ones; omit for both"},
-               "due_before":{"type":"string","description":"Keep tasks whose due: date falls strictly before this YYYY-MM-DD day; drops every task with no due date"}},
+               "due_before":{"type":"string","description":"Keep tasks whose due: date falls strictly before this YYYY-MM-DD day; drops every task with no due date, so it never matches an unadopted markdown item"}},
              "required":[]}
             JSON
         ),
         Definition.new(
           name: "burl_task_complete",
           title: "Complete a task",
-          description: "Mark one todo.txt task done, stamping today's date — the line gains a " \
-                       "leading \"x \" and a completion date, and nothing else in the note " \
-                       "changes. This is the same edit as ticking the task in burl, so the " \
-                       "result is indistinguishable from one. Address the task with the " \
-                       "note_id and line burl_task_list reports; line is an index into the " \
-                       "note's own lines, counting blank ones, not a position in that list. " \
-                       "Pass done false to reopen a completed task, which clears its " \
-                       "completion date with it. Calling this twice is harmless: a task " \
-                       "already in the state asked for is left alone, keeping the date it " \
-                       "was completed on, and comes back with changed false.",
+          description: "Mark one task done, and nothing else in the note changes. On a " \
+                       "#{Tasks::FORMAT} note the line gains a leading \"x \" and today's " \
+                       "completion date; on an unadopted #{Tasks::MARKDOWN_FORMAT} item the " \
+                       "checkbox cell becomes [x] -- one character of one line, the rest of " \
+                       "the line untouched. An adopted #{Tasks::MARKDOWN_FORMAT} item (see " \
+                       "adopted in burl_task_list) gets both: the \"x \" and the completion " \
+                       "date go into the todo.txt line behind its \"- [ ] \", and the cell " \
+                       "is set to match, because on such a line the text is the task and the " \
+                       "box only shows what it says. This is the same edit as ticking the " \
+                       "task in " \
+                       "burl, so the result is indistinguishable from one. Address the task " \
+                       "with the note_id and line burl_task_list reports; line is an index " \
+                       "into the note's own lines, counting blank ones, not a position in " \
+                       "that list. Pass done false to reopen a completed task: todotxt " \
+                       "clears the completion date with the marker, markdown writes [ ] " \
+                       "back. On a #{Tasks::FORMAT} task, pass kv to append key:value pairs " \
+                       "(e.g. \"estimate:3h\") to the line as part of the same edit -- " \
+                       "appended, never replaced: a pair whose key the line already carries " \
+                       "is refused, and burl_task_edit is the tool that sets one. A " \
+                       "#{Tasks::MARKDOWN_FORMAT} task refuses kv, having no key:value " \
+                       "vocabulary. Calling this twice is harmless: a task already in the " \
+                       "state asked for is left alone, keeping the date (or the [X] capital) " \
+                       "it already had, and comes back with changed false.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
-               "done":{"type":"boolean","description":"true, the default, completes the task; false reopens it and clears its completion date"}},
+               "done":{"type":"boolean","description":"true, the default, completes the task; false reopens it and clears its completion date"},
+               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the line, e.g. estimate:3h; #{Tasks::FORMAT} tasks only, and a key the line already carries is refused rather than replaced"}},
+             "required":["note_id","line"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_task_create",
+          title: "Create a task",
+          description: "Add one todo.txt task to a note whose format is #{Tasks::FORMAT}. " \
+                       "Without parent_line it is appended as the last line -- the note grows " \
+                       "by exactly one line and nothing else moves, so every line index " \
+                       "burl_task_list has already reported stays valid. " \
+                       "Pass parent_line to place the task as a SUBTASK of the task on that " \
+                       "line instead: burl indents the new line one level in (copying the " \
+                       "indent style the note already uses) and inserts it after that task's " \
+                       "existing subtasks, which is the only way to nest a task through this " \
+                       "surface. Indentation is how burl records nesting -- see depth in " \
+                       "burl_task_list -- and it is preserved byte for byte, spaces or tabs. " \
+                       "So text must NOT begin with whitespace when parent_line is given " \
+                       "(the indent and the parent would be two spellings of one fact, and " \
+                       "the call is refused); without parent_line, leading whitespace in text " \
+                       "is written verbatim and makes the new last line a child of whatever " \
+                       "task precedes it. WITH parent_line, LINE NUMBERS SHIFT: every line " \
+                       "below the insert moves down by one, so any index held from an earlier " \
+                       "burl_task_list is stale and usually still names a task, just the " \
+                       "wrong one -- list again before addressing a line. " \
+                       "text is the task's sentence, written to the line verbatim: a " \
+                       "leading \"(A)\" is a priority and a leading \"x \" makes a completed " \
+                       "task, both by the format's own rule. Pass kv to append key:value pairs " \
+                       "(e.g. \"estimate:3h\") to the new line's end; a key text already " \
+                       "carries is refused, since one call carries one value per key. Today's " \
+                       "date is stamped as the task's creation date unless text already " \
+                       "carries one -- burl keeps a creation date on every task it writes, " \
+                       "since nothing can recover it afterwards. " \
+                       "#{Tasks::MARKDOWN_FORMAT} and other non-#{Tasks::FORMAT} " \
+                       "notes are refused -- a checkbox item has no slot for these fields, and " \
+                       "a task appended to prose is just prose.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"The #{Tasks::FORMAT} note to append the task to, as burl_task_list reports it"},
+               "text":{"type":"string","description":"The task's sentence, one line, written verbatim -- +project/@context tags and key:value pairs are part of it. No leading whitespace when parent_line is given; burl does the indenting"},
+               "parent_line":{"type":"integer","description":"Make the new task a subtask of the task on this line of the same note, as burl_task_list reports it: indented one level in and inserted after that task's existing subtasks. Omit to append at the end. Line numbers below the insert shift by one"},
+               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the new line, e.g. estimate:3h; no key may repeat, and none may already be in text"}},
+             "required":["note_id","text"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_task_edit",
+          title: "Edit a task",
+          description: "Change parts of one todo.txt task in place, addressed by the note_id and " \
+                       "line burl_task_list reports; #{Tasks::FORMAT} notes only. Every field " \
+                       "is optional and absent means untouched: text replaces the task's whole " \
+                       "sentence (todo.txt keeps +tags and key:value tokens inside it, so " \
+                       "restate the ones you want to keep, or pass due/kv in the same call -- " \
+                       "they land after the text swap). The line's leading whitespace is NOT " \
+                       "part of text: burl reads it as nesting (see depth in burl_task_list) " \
+                       "and keeps it across the edit, so text beginning with whitespace is " \
+                       "refused and nothing here re-indents a task. priority is a single " \
+                       "letter A-Z, or " \
+                       "null to clear it; due replaces the line's due: token in place " \
+                       "(appending one if there is none) and null removes it; kv sets each " \
+                       "named key:value pair -- rewritten in place where the line already " \
+                       "carries the key, appended where it does not, and pairs the call does " \
+                       "not name are untouched; the due argument refuses a kv pair that also " \
+                       "names due. done true completes the task exactly as burl_task_complete " \
+                       "does, stamping today's date; reopen true clears the completion marker " \
+                       "and date. done and reopen are affirmative-only and refused together. " \
+                       "changed false means the line came back byte-identical and nothing was " \
+                       "written.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
+               "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
+               "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context and key:value tokens included. No leading whitespace: the line keeps the indent it has, and that indent is its nesting"},
+               "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it"},
+               "due":{"type":"string","description":"Value for due: -- replaces the line's due: token in place, or appends one; null removes it. One token: no whitespace, no colon, and not opening with the // of a URI authority"},
+               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs to set, e.g. estimate:3h -- each named key is set in place or appended, other pairs untouched"},
+               "done":{"type":"boolean","description":"true completes the task with today's date, exactly as burl_task_complete does"},
+               "reopen":{"type":"boolean","description":"true reopens a completed task, clearing the x marker and its completion date"}},
+             "required":["note_id","line"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_task_delete",
+          title: "Delete a task",
+          description: "Remove one todo.txt task line from a note -- that line and nothing " \
+                       "else -- addressed by the note_id and line burl_task_list reports; " \
+                       "#{Tasks::FORMAT} notes only. Use this rather than rewriting the body " \
+                       "with burl_note_set_body: this touches one line, so it cannot destroy " \
+                       "an edit somebody else made to the note between your read and your " \
+                       "write. LINE NUMBERS SHIFT: the note loses a line, so every line below " \
+                       "the deleted one moves up by one and any line index you are still " \
+                       "holding from an earlier burl_task_list is stale -- a stale index " \
+                       "usually still names a task, just the wrong one, so call " \
+                       "burl_task_list again before the next delete. The result carries the " \
+                       "removed task and, in before, the deleted line's exact bytes: that is " \
+                       "the only record of it, so keep it if there is any chance you want it " \
+                       "back. Putting it back is not automatic -- burl_task_create appends at " \
+                       "the end, or places a child under a parent_line, rather than restoring " \
+                       "an arbitrary position, and only burl_note_set_body can put a line " \
+                       "exactly where it was. Deleting a task does NOT delete the tasks " \
+                       "indented under it: their lines stay, keep their indentation, and " \
+                       "become subtasks of the nearest less-indented task still above them. " \
+                       "lines is how many " \
+                       "lines the note has after the delete. #{Tasks::MARKDOWN_FORMAT} notes " \
+                       "are refused: a checkbox item can wrap over several lines and carry " \
+                       "nested items, burl_task_list addresses only its checkbox line, and " \
+                       "deleting that line alone would leave the rest of the item behind.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
+               "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it; every index below this one changes once the line is gone"}},
              "required":["note_id","line"]}
             JSON
         ),

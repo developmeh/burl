@@ -233,7 +233,7 @@ module RaylibWidgets
     # caller supplies the metric" split), so this class cannot compute
     # them itself.
     def update_scroll!(mine_lines : Int32, theirs_lines : Int32, resolution_lines : Int32,
-                        mine_visible : Int32, theirs_visible : Int32, resolution_visible : Int32) : Nil
+                       mine_visible : Int32, theirs_visible : Int32, resolution_visible : Int32) : Nil
       @mine_scroll.update(mine_lines, mine_visible)
       @theirs_scroll.update(theirs_lines, theirs_visible)
       @resolution_scroll.update(resolution_lines, resolution_visible)

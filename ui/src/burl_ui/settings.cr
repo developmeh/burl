@@ -39,8 +39,8 @@ module Burl
       # rebuilds the lean ZIP tail, ADR-0011), so a 1s interval on a large
       # database would spend the session saving. The ceiling is ten
       # minutes, past which "autosave" stops being a claim worth making.
-      DEFAULT_AUTOSAVE_INTERVAL_SECONDS = 30
-      MIN_AUTOSAVE_INTERVAL_SECONDS     =  5
+      DEFAULT_AUTOSAVE_INTERVAL_SECONDS =  30
+      MIN_AUTOSAVE_INTERVAL_SECONDS     =   5
       MAX_AUTOSAVE_INTERVAL_SECONDS     = 600
 
       # Whether quitting runs `Database#save` (WAL checkpoint + lean-tail
@@ -160,7 +160,7 @@ module Burl
       # that both ends are findable by a person holding the button down,
       # which is what makes `Button#enabled` at the clamps mean
       # something rather than being theatre.
-      MIN_FILL_COLUMNS = 20
+      MIN_FILL_COLUMNS =  20
       MAX_FILL_COLUMNS = 200
 
       # The size at which an attachment stops being embedded in the
@@ -194,6 +194,100 @@ module Burl
       DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB = 50
       MIN_ATTACHMENT_LINK_THRESHOLD_MB     =  1
       MAX_ATTACHMENT_LINK_THRESHOLD_MB     = 64
+
+      # How many spaces one press of Tab puts in the body (#187).
+      #
+      # **A count of spaces, not a tab stop and not a `\t`.** burl's Tab
+      # is a soft tab: the buffer, and therefore the `.burl` file, only
+      # ever holds spaces. `Fonts.load` bakes 95 glyphs from codepoint
+      # 32 up, so codepoint 9 is below the atlas entirely -- a literal
+      # tab has no glyph, no width anything here computes, and no tab
+      # stop anything here expands it to. See `App#indent_body_lines!`
+      # for the whole of that argument.
+      #
+      # **A spinner, not the four-part dropdown shape `wrap_at` has**,
+      # and that is a deliberate departure rather than an oversight.
+      # `wrap_at`'s `OPTIONS`/`LABELS`/`#..._index` exist because one of
+      # its values is the word `"window"`: the list is not a range, so
+      # it has to be an enumeration, and `#wrap_columns` exists to turn
+      # the string back into the number the pane wants. A tab size has
+      # no such member. Every value is a number, the range is small and
+      # contiguous, and this panel already has three numbers in it
+      # (`font_size`, `autosave_interval_seconds`,
+      # `attachment_link_threshold_mb`) that are each a `MIN_`/`MAX_`
+      # pair and a clamping setter behind a `Raygui.spinner`. Copying
+      # *that* shape whole is what "do not invent a second shape" means
+      # here; copying the dropdown would mean an array of numerals, a
+      # label string, an index round trip and a parser back to `Int32`
+      # -- a second representation for a value that has one.
+      #
+      # 4 because it is what every editor a person is arriving from
+      # defaults to. It has one consequence worth stating rather than
+      # discovering: four leading spaces is markdown's own indented-code
+      # -block marker (#161's lexer reads it, and so does cmark), so Tab
+      # at the start of a paragraph in a markdown note makes that
+      # paragraph code. That is the format's rule being honoured, not
+      # burl doing something surprising, and it is visible immediately
+      # in the structural view -- but it is the reason somebody who
+      # writes nested markdown lists all day will want 2 here.
+      #
+      # The floor is 1 rather than 0: a 0 would be "Tab does nothing",
+      # which is a real preference and not one this row should be the
+      # back door to -- the same standard `MIN_ATTACHMENT_LINK_THRESHOLD_MB`
+      # is set by above. The ceiling is 8, past which an indent is wider
+      # than the narrowest body pane burl can be asked to draw.
+      DEFAULT_TAB_SIZE = 4
+      MIN_TAB_SIZE     = 1
+      MAX_TAB_SIZE     = 8
+
+      # How large an inline image is drawn, as a percentage of the size
+      # #87's bounds would give it (ticket #261).
+      #
+      # **The bounds are not what this moves.** ADR-0029 fixed three of
+      # them and #87 calls them non-negotiable: fit the pane, never
+      # scale *up* past natural size, cap the height at
+      # `InlineImages::MAX_ROWS` body rows. What was missing was any way
+      # to ask for a *smaller* picture than those bounds allow, and a
+      # percentage of them is the shape that cannot repeal any of the
+      # three -- it multiplies what `App#image_max_width` and
+      # `App#image_max_height` return, and `InlineImages.fit` still
+      # refuses to enlarge whatever comes out of them.
+      #
+      # **The ceiling is 100 for exactly that reason.** A value above it
+      # would raise the height cap, which is the one bound the ticket
+      # says may not move: a note is allowed to hold a photograph and it
+      # is not allowed to become one. So this is a reduction or it is
+      # nothing, and the default is the "nothing" the previous release
+      # shipped -- no committed golden moves because this field exists.
+      #
+      # The floor is 10 rather than 0, on `MIN_TAB_SIZE`'s standard: a 0
+      # would mean "do not draw images", which is a real preference and
+      # not one a size spinner should be the back door to. Ten percent
+      # of the height cap is seventeen pixels, which is still a legible
+      # marker that something is there.
+      #
+      # **A spinner over a contiguous range, not a list of named sizes**
+      # -- the argument `MIN_TAB_SIZE` makes above, unchanged: every
+      # value here is a number and the range is contiguous, so
+      # `wrap_at`'s `OPTIONS`/`LABELS`/index round trip would be a
+      # second representation for a value that has one.
+      DEFAULT_IMAGE_SCALE_PERCENT = 100
+      MIN_IMAGE_SCALE_PERCENT     =  10
+      MAX_IMAGE_SCALE_PERCENT     = 100
+
+      # How far one press of `image-scale-increase` / `-decrease`
+      # (app_actions.cr) moves it.
+      #
+      # Ten, rather than the 1 every other numeric setting steps by, and
+      # the reason is the range: `tab_size` spans eight values and this
+      # spans ninety-one, so a verb stepping by 1 would need fifty
+      # presses to halve a thumbnail. A percentage is also the one
+      # number in this file nobody wants to the unit -- "half size" is a
+      # decision somebody makes and "63%" is not. The panel row this
+      # setting is waiting on (#256, and see `app_settings.cr`) inherits
+      # the same step, so the spinner and the keyboard cannot end up
+      # disagreeing about what one press means.
+      IMAGE_SCALE_STEP_PERCENT = 10
 
       # Whether the body editor checks spelling (ADR-0022, ticket #117).
       #
@@ -230,14 +324,22 @@ module Burl
       # dispatch *raises* on an entry naming an unknown action, and a
       # preferences file must never be able to reach that.
       #
-      # 8 rather than a rounder 10 or 20: the menu it feeds opens
-      # *upward* from the footer (`FILE_MENU_ROW_H` = 22px per row) and
-      # the window's minimum height is 300px, of which 280 is content --
-      # so twelve rows is the hard ceiling and eight leaves the panel
-      # comfortably inside it at the smallest size burl can be. It is
-      # also about as many databases as anyone actually cycles between;
-      # past that the list stops being "recent" and starts being a
-      # filesystem the file browser already does better.
+      # 8 rather than a rounder 10 or 20, and **the reason it is 8 has
+      # changed underneath it** (#191). It used to be arithmetic: the
+      # menu it feeds opens *upward* from the footer at
+      # `FILE_MENU_ROW_H` (22px) a row, a 300px window leaves 280px of
+      # content, so twelve rows is the hard ceiling and eight left the
+      # panel comfortably inside it at the smallest size burl can be.
+      # That ceiling is gone -- `App#open_menu_with` measures the menu
+      # against the window now and pages what will not fit -- so this
+      # number has stopped being a size and gone back to being a policy.
+      #
+      # Left at 8 as that policy, on the half of the original reasoning
+      # that never depended on a window: it is about as many databases as
+      # anyone actually cycles between, and past that the list stops
+      # being "recent" and starts being a filesystem the file browser
+      # already does better. Raising it is a question about what
+      # "recent" means, not about pixels.
       MAX_RECENT_PATHS = 8
 
       # Longest recent-database label a `FILE_MENU_WIDTH` (160px) row
@@ -285,6 +387,8 @@ module Burl
       property theme : String = DEFAULT_THEME
       property fill_columns : Int32 = DEFAULT_FILL_COLUMNS
       property attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB
+      property tab_size : Int32 = DEFAULT_TAB_SIZE
+      property image_scale_percent : Int32 = DEFAULT_IMAGE_SCALE_PERCENT
       property spellcheck : Bool = DEFAULT_SPELLCHECK
       # The `#rrggbb` values the `"custom"` scheme draws (seventeen
       # since #173, sixteen in a file written before it), and
@@ -339,6 +443,8 @@ module Burl
                      @theme : String = DEFAULT_THEME,
                      @fill_columns : Int32 = DEFAULT_FILL_COLUMNS,
                      @attachment_link_threshold_mb : Int32 = DEFAULT_ATTACHMENT_LINK_THRESHOLD_MB,
+                     @tab_size : Int32 = DEFAULT_TAB_SIZE,
+                     @image_scale_percent : Int32 = DEFAULT_IMAGE_SCALE_PERCENT,
                      @spellcheck : Bool = DEFAULT_SPELLCHECK)
       end
 
@@ -675,6 +781,51 @@ module Burl
       # otherwise reach `Reflow.fill` as a zero-width budget.
       def fill_columns_clamped : Int32
         @fill_columns.clamp(MIN_FILL_COLUMNS, MAX_FILL_COLUMNS)
+      end
+
+      # Clamped in the setter for the reason `#set_font_size!` and
+      # `#set_attachment_link_threshold_mb!` are: the panel's row is a
+      # `Raygui.spinner` and a spinner hands back whatever was typed
+      # into it.
+      def set_tab_size!(size : Int32) : Nil
+        @tab_size = size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
+      end
+
+      # The width one Tab actually inserts, clamped on read as well as
+      # on write -- both, for `#fill_columns_clamped`'s reason: `.load`
+      # reads JSON straight onto the property, and a `"tab_size": 0` in
+      # a hand-edited file would otherwise reach the editor as an empty
+      # indent string and make Tab silently dead.
+      def tab_size_clamped : Int32
+        @tab_size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
+      end
+
+      # That width as the string the editor inserts. One place, because
+      # "the indent is spaces" is the soft-tab decision itself and a
+      # second `" " * n` somewhere else is where a `\t` would eventually
+      # get written by mistake.
+      def indent_string : String
+        " " * tab_size_clamped
+      end
+
+      # #261's thumbnail scale, clamped in the setter for the reason
+      # every other number here is: the row it is waiting on will be a
+      # `Raygui.spinner`, and a spinner hands back whatever was typed
+      # into it.
+      def set_image_scale_percent!(percent : Int32) : Nil
+        @image_scale_percent = percent.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
+      end
+
+      # The percentage the layout actually multiplies by, clamped on
+      # read as well as on write -- both, for `#tab_size_clamped`'s
+      # reason and with a sharper edge here: `.load` reads JSON straight
+      # onto the property, and this value is the *only* thing standing
+      # between a hand-edited `settings.json` and the height cap. An
+      # `"image_scale_percent": 400` clamped only on write would put a
+      # 704-pixel photograph in a body pane, which is precisely the
+      # bound #87 refused to make negotiable.
+      def image_scale_percent_clamped : Int32
+        @image_scale_percent.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
       end
     end
   end

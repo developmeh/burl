@@ -1,0 +1,23 @@
+# The second press: #252 closed, in one frame.
+#
+# `adn` is gone from the file, and `teh` is the control -- it was
+# learned by the identical path in the same script and is still there,
+# which is what makes this a test of `Dictionary#forget` taking the row
+# it was asked for rather than of a table being emptied.
+mode Dictionary
+footer_chip dict
+dictionary_words teh
+# The arm does not survive the removal it authorised. A frame that came
+# back still armed would mean the next Delete removes a second word
+# without asking -- and after a removal the index it holds points at a
+# different row than the one the question named.
+dictionary_armed none
+
+# One row, and the selection has been clamped back onto it rather than
+# left pointing past the end of a list that just got shorter
+# (`#refresh_dictionary!` clamps; find and the task list zero, and the
+# difference is argued there).
+rows 1
+row 0 title teh
+selected 0
+body_text adn.

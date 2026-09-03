@@ -1,0 +1,17 @@
+# The same buffer as `spell-menu-open`, after the menu's "Add to
+# dictionary" entry and two flips of the setting. Nothing here has
+# edited the text -- learning a word changes the dictionary, not the
+# prose -- so the `body_text` is identical to that scenario's, and the
+# difference from it is entirely in pixels: one squiggle where there
+# were two.
+#
+# `mode EditBody` is the falsifiable half of that. The menu closes
+# itself before dispatching (`#update_spell_menu`), and
+# `#learn_spell_word!` closes it again for the scripted path, so a frame
+# still in `Mode::SpellMenu` here would mean the entry left a menu open
+# over text it had already acted on -- which is exactly the state
+# `apply_spell_suggestion!` had to be taught not to photograph.
+rows 2
+selected 0
+mode EditBody
+body_text teh recieve.Start here.

@@ -17,7 +17,7 @@ NOTES_PRE_160_SQL = {{ read_file("#{__DIR__}/fixtures/notes_pre_extension.sql") 
 # A second fixture rather than more examples over the first one, because
 # the two files ask different questions. `schema_v0.sql` proves the whole
 # ladder still runs; this one is the file actually on somebody's disk when
-# they upgrade, and it is the only fixture that reaches `to_v12` with
+# they upgrade, and it is the only fixture that reaches `to_v13` with
 # `user_version` genuinely reading 6 rather than 0.
 #
 # It is still called v6 rather than being rewritten to v11, and that is
@@ -110,7 +110,7 @@ end
 # `with_pre_checkpoint_db` build theirs: migrate the 0.x fixture all the
 # way forward with the shipping code, so every derived thing is real and
 # was made by the code that makes it, then wind back exactly the one
-# thing v12 is about. Everything except `shaders` stays what the current
+# thing v13 is about. Everything except `shaders` stays what the current
 # migration produces, so an example that fails afterwards has failed
 # about `shaders` and nothing else.
 #
@@ -118,7 +118,7 @@ end
 # a fixture on `migrate_spec.cr`'s own terms -- see the constant.
 #
 # The `VACUUM` is not tidiness. ADR-0011's lean tail is bytes appended
-# past the SQLite database, and `#to_v12` has to rebuild it; the example
+# past the SQLite database, and `#to_v13` has to rebuild it; the example
 # that asserts so needs the file to genuinely *not* have one first, and
 # "the DROP probably shrank the file past it" is not a fixture. A VACUUM
 # rewrites the database from scratch, which is also exactly what a plain
@@ -470,6 +470,16 @@ end
 # 13 is above every number this tree knows about, which is what the next
 # branch cut from here produces, and it is the case a `version < N` guard
 # skips in silence.
+#
+# It was 12 until #116 took that number for the `dictionary` table, and
+# moving it was the whole cost of the bump: a fixture stamped at
+# `CURRENT_VERSION` is not overstamped at all, so every example below
+# would have gone on passing while quietly testing the ordinary path
+# twice. Whoever takes 13 has to move it again -- which is the price of
+# writing "above everything" as a literal, and cheaper than the
+# alternative of computing it from `CURRENT_VERSION`, since the point of
+# these fixtures is to name a number a *future* branch will really
+# stamp rather than to describe this one.
 
 # One wound per step, named for the thing the step creates.
 #
@@ -485,6 +495,7 @@ WOUNDS = {
   "blocks"          => ["DROP TABLE blocks"],
   "blocks_deferred" => ["DROP TABLE blocks_deferred"],
   "sqlar index"     => ["DROP INDEX sqlar_list_idx"],
+  "dictionary"      => ["DROP TABLE dictionary"],
 }
 
 # What each wound is supposed to have removed from `sqlite_schema`, so
@@ -498,6 +509,7 @@ WOUNDED_OBJECTS = {
   "blocks"          => %w[blocks blocks_materialise_ai blocks_materialise_au blocks_materialise_ad],
   "blocks_deferred" => %w[blocks_deferred],
   "sqlar index"     => %w[sqlar_list_idx],
+  "dictionary"      => %w[dictionary],
 }
 
 # A raw handle on a `.burl`, for the damage a migration is supposed to
@@ -1711,6 +1723,49 @@ describe Burl::Migrate do
     end
   end
 
+  it "creates the personal dictionary under a version that says it exists (v12)" do
+    with_wounded_db(13, WOUNDS["dictionary"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+        # Present *and* usable, which for this table is the same
+        # assertion twice only if the DDL is right: the `COLLATE NOCASE`
+        # key is what makes the second call answer false, so a step that
+        # created a plain `TEXT PRIMARY KEY` would match the schema
+        # comparison above and fail here.
+        dictionary = Burl::Dictionary.new(db.db)
+        dictionary.learn("Ninjapanzer").should be_true
+        dictionary.learn("ninjapanzer").should be_false
+        dictionary.words.should eq(["Ninjapanzer"])
+      ensure
+        db.close
+      end
+      user_version(path).should eq(13)
+    end
+  end
+
+  it "leaves the words in a dictionary alone at a version v12 would run at (v12)" do
+    # The other direction, and the one with somebody's data in it. At 8
+    # the number says v12 is due; the table is there and holds words. A
+    # step that ran would raise on `CREATE TABLE`, and a step written to
+    # dodge that with `DROP TABLE IF EXISTS` -- or one that "repaired"
+    # by recreating -- would take the words with it, silently, on a file
+    # whose only crime is a header integer from another lineage.
+    with_wounded_db(8, [] of String) do |path|
+      with_raw_db(path) do |raw|
+        raw.exec "INSERT INTO dictionary (word) VALUES ('ninjapanzer')"
+        raw.exec "INSERT INTO dictionary (word) VALUES ('Burl')"
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        Burl::Dictionary.new(db.db).words.should eq(["Burl", "ninjapanzer"])
+      ensure
+        db.close
+      end
+    end
+  end
+
   it "reports every repair, and reports nothing on the pass after it" do
     # Both directions of the flag, for every wound, because both are
     # bugs and only one of them is visible. `Database.open` turns this
@@ -1773,12 +1828,12 @@ describe Burl::Migrate do
   #
   # **The step was `#to_v7`, guarded `version < 7 && to_v7(conn)`, for the
   # forty-two commits this branch spent unmerged.** Master took 7, 8, 9,
-  # 10 and 11 in that time, so every `.burl` a recent master has opened is
-  # stamped at least 11 -- and `11 < 7` is false. Left as written, the
-  # step would have been skipped in silence on the majority of real files:
-  # #160's failure exactly, on the lineage whose stamp is the reason #160
-  # was written. The last two examples here are that specific regression,
-  # and they are the ones that would have caught it.
+  # 10, 11 and 12 in that time, so every `.burl` a recent master has
+  # opened is stamped at least 12 -- and `12 < 7` is false. Left as
+  # written, the step would have been skipped in silence on the majority
+  # of real files: #160's failure exactly, on the lineage whose stamp is
+  # the reason #160 was written. The last two examples here are that
+  # specific regression, and they are the ones that would have caught it.
 
   it "sets up the pre-shaders fixture as a used file genuinely missing the table" do
     # The negative half, asserted rather than assumed -- without it the
@@ -1798,14 +1853,14 @@ describe Burl::Migrate do
     end
   end
 
-  it "gives a pre-shaders file the shaders table and leaves its rows alone (v12)" do
+  it "gives a pre-shaders file the shaders table and leaves its rows alone (v13)" do
     with_v6_db do |path|
       db = Burl::Database.open(path)
       begin
         # `CURRENT_VERSION` rather than the literal 12, for the reason the
         # drift guard above spells out: pinning the number here would
         # fail on the next bump for no reason and teach whoever bumps it
-        # to edit assertions. What makes this example v12-specific is the
+        # to edit assertions. What makes this example v13-specific is the
         # `shaders` table below, not the integer.
         scalar_i(db.db, "PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
 
@@ -1816,7 +1871,7 @@ describe Burl::Migrate do
         # the one place nobody would look for it.
         Burl::Shaders.new(db.db).count.should eq(0)
 
-        # Nothing derived was disturbed. `to_v12` writes no row, so a tree
+        # Nothing derived was disturbed. `to_v13` writes no row, so a tree
         # that stopped being consistent, or blocks that stopped spelling
         # their bodies, would mean the step touched something it has no
         # business touching.
@@ -1829,7 +1884,7 @@ describe Burl::Migrate do
     end
   end
 
-  it "keeps an icon that names a shader the file has never held (v12)" do
+  it "keeps an icon that names a shader the file has never held (v13)" do
     # The no-foreign-key decision, checked from the direction that would
     # actually break a user's file: every icon in a pre-shaders `.burl`
     # names a shader that does not exist, because there was nowhere to
@@ -1851,8 +1906,8 @@ describe Burl::Migrate do
     end
   end
 
-  it "lands a pre-shaders file on exactly the schema a fresh database has (v12)" do
-    # The drift guard again. `to_v12` writes its DDL out literally rather
+  it "lands a pre-shaders file on exactly the schema a fresh database has (v13)" do
+    # The drift guard again. `to_v13` writes its DDL out literally rather
     # than slicing it out of `Database::SCHEMA_SQL`, so the two copies of
     # `CREATE TABLE shaders` — and of `shaders_set_updated_at` — can
     # silently disagree. This is the example that would catch it, and it
@@ -1870,10 +1925,10 @@ describe Burl::Migrate do
     end
   end
 
-  it "rebuilds the lean tail for a pre-shaders file, since additive DDL still grows it (v12)" do
+  it "rebuilds the lean tail for a pre-shaders file, since additive DDL still grows it (v13)" do
     # ADR-0011's iron rule, and ADR-0023's consequences paragraph made
     # into an assertion: a `CREATE TABLE` writes no row but does grow the
-    # database, so `to_v12` has to report `true` and `Database.open` has
+    # database, so `to_v13` has to report `true` and `Database.open` has
     # to save. The fixture is VACUUMed on the way out (see `with_v6_db`)
     # and therefore has no ZIP tail at all until that save happens, which
     # is what makes this a proof rather than a restatement.
@@ -1890,7 +1945,7 @@ describe Burl::Migrate do
     end
   end
 
-  it "is a no-op the second time a pre-shaders file is opened (v12)" do
+  it "is a no-op the second time a pre-shaders file is opened (v13)" do
     with_v6_db do |path|
       first = Burl::Database.open(path)
       first.close
@@ -1898,7 +1953,7 @@ describe Burl::Migrate do
       second = Burl::Database.open(path)
       begin
         # Already stamped current *and* holding the table, so nothing
-        # runs. The probe inside `to_v12` is what actually answers here;
+        # runs. The probe inside `to_v13` is what actually answers here;
         # see the two examples below for why it had to be the only thing
         # answering.
         Burl::Migrate.run(second.db).should be_false
@@ -1950,7 +2005,7 @@ describe Burl::Migrate do
     end
   end
 
-  it "gives a file already stamped 11 its shaders table (v12)" do
+  it "gives a file already stamped 11 its shaders table (v13)" do
     # **The example the renumbering exists for**, and the one the branch's
     # original `version < 7 && to_v7(conn)` fails outright.
     #
@@ -1982,23 +2037,23 @@ describe Burl::Migrate do
         db.close
       end
 
-      # Forward only, and here that means the file moves 11 -> 12 because
-      # 12 genuinely is ahead of it. The step did not run *because* of
+      # Forward only, and here that means the file moves 11 -> 13 because
+      # 13 genuinely is ahead of it. The step did not run *because* of
       # that; it ran because `shaders` was absent, which is what the next
       # example holds fixed while moving the number the other way.
       user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
     end
   end
 
-  it "gives a file stamped past 12 its shaders table too, which the number alone would skip (v12)" do
+  it "gives a file stamped past 13 its shaders table too, which the number alone would skip (v13)" do
     # The strict case beside the realistic one, in the shape #160
-    # established: at 13 the header says "long done" and the schema says
+    # established: at 14 the header says "long done" and the schema says
     # otherwise. This is the file the *next* branch cut from here
-    # produces, and it is the one a `version < 12` guard would skip in
+    # produces, and it is the one a `version < 13` guard would skip in
     # silence -- the same trap one number further along, which is the
     # whole reason the number was removed from the decision rather than
     # merely raised.
-    with_wounded_db(13, ["DROP TABLE shaders"]) do |path|
+    with_wounded_db(14, ["DROP TABLE shaders"]) do |path|
       db = Burl::Database.open(path)
       begin
         Burl::Shaders.new(db.db).count.should eq(0)
@@ -2007,9 +2062,9 @@ describe Burl::Migrate do
         db.close
       end
 
-      # Not dragged back to 12: the step ran off the schema, and the
+      # Not dragged back to 13: the step ran off the schema, and the
       # number was never what decided.
-      user_version(path).should eq(13)
+      user_version(path).should eq(14)
 
       # And it is idempotent at that number, which is the half a probe
       # buys that a version gate never did.

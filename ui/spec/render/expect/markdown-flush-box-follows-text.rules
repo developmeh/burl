@@ -1,0 +1,50 @@
+# Ticket #292: on an adopted line the **text is the task and the box
+# shows what it says**, in both directions.
+#
+# The two lines pasted here already carry creation dates, so both are
+# adopted before the leave pass runs and `adopt` decides nothing. What
+# is left is the flush on its own, with each line's two halves
+# deliberately disagreeing in opposite directions:
+#
+#     - [x] 2026-08-23 write the ADR                  box says done, text does not
+#     - [ ] x 2026-08-23 2026-08-22 read the ticket   text says done, box does not
+#
+# One leave, and each box ends up agreeing with its own line -- the
+# first un-ticked, the second ticked. The first is the case worth
+# looking at twice: a box hand-ticked in the *editor* is corrected on
+# the next leave rather than honoured, because there is one source of
+# truth and it is not the checkbox. Known and accepted -- the reading
+# view is the way to tick a task, and #292 leaves the markdown checkbox
+# deliberately unclickable there.
+#
+# There is no arbitration and no three-way comparison here, and that is
+# a decision. An earlier design made the box authoritative and needed
+# the buffer's base to work out which side had moved; that is #283's
+# `is_copy` shape -- one fact on two sides, able to disagree with
+# itself -- and it is gone.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+# Both cells rewritten, both sentences untouched. The `x` on the second
+# line stays exactly where it was written -- the flush never edits the
+# text, which is what makes `- [ ] x marks the spot` flush to
+# `- [x] x marks the spot` rather than to something with words removed.
+body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-22 read the ticket
+
+# ...and `Task#done` reads the text on an adopted line, so the counts
+# and the boxes are now the same fact read twice. Off the *boxes* as
+# pasted this would have said `1 open - 1 done` about the other line
+# each way round.
+task_counts 1 open - 1 done
+
+todo_labels none
+links_out none
+
+# What the reader sees of it (#309). Both lines are adopted, so both
+# draw as tasks: the boxes above are the whole of the state, and the
+# `x 2026-08-23 2026-08-22` the second line still carries in the file is
+# on no pixel of the frame.
+body_drawn [ ] write the ADR\n[x] read the ticket

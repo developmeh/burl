@@ -113,6 +113,19 @@ module Burl
         Math.max(@window_h - FOOTER_H, 1)
       end
 
+      # The same number, handed to the thing that knows what a floating
+      # panel is allowed to do with it (#191, #256).
+      #
+      # Here rather than in `app_settings.cr` or `app_file_menu.cr`
+      # because it is the third pure function of `@window_h` this file
+      # already owns, and because the whole point of `Overlay::Budget` is
+      # that there is one of it -- a second panel constructing its own
+      # from `@window_h` instead of `#content_h` is exactly the drift the
+      # paragraph above is about.
+      def overlay_budget : Overlay::Budget
+        Overlay::Budget.new(content_h)
+      end
+
       # The `☰ menu` trigger's rectangle. One definition, read by
       # `#draw_footer` (which draws the real `Raygui.button` there) and
       # by `#update_file_menu` (which has to know not to treat a press on
@@ -176,9 +189,36 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       private def footer_file_details : String
-        drag_status_text || link_status_text || external_change_text || Footer.file_details(
+        drag_status_text || unreadable_text || link_status_text ||
+          external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
           @queued_conflicts)
+      end
+
+      # `changed by another program - cannot read it yet`, once
+      # `#detect_external_change!` has failed for long enough that it is
+      # no longer describing a save (#311).
+      #
+      # Second in the chain, behind the drag and ahead of both the link
+      # status and the external-change notice, and the split is the one
+      # the comments on those two already draw. A drag is a gesture the
+      # user's hand is in *right now* and the footer is narrating it live,
+      # so it keeps the zone. Everything below is an after-the-fact notice
+      # about something that already finished -- and "I cannot read the
+      # file" is neither of those: it is a thing that is true of the
+      # screen the user is looking at while they are looking at it, which
+      # outranks a report about two seconds ago.
+      #
+      # No expiry, unlike its two neighbours, and that is the same
+      # distinction `Footer` draws for the conflict count: those narrate
+      # an event and time out because the event recedes, this describes a
+      # state and is only true while it lasts. `@torn_read_frames` goes
+      # back to zero on the first poll that comes back whole, which is
+      # what takes it down -- usually a frame or two later, and if it does
+      # not, the message is still true.
+      private def unreadable_text : String?
+        return nil if @torn_read_frames < TORN_READ_FRAMES_BEFORE_NOTICE
+        Footer::UNREADABLE
       end
 
       # --- ticket #42: `linked 3 notes to "Ideas"` ----------------------
@@ -277,23 +317,29 @@ module Burl
         # not the `SpellMenu` one, and the rule above already covers it.
         when Mode::EditBody, Mode::SpellMenu then Footer::SRC
         when Mode::Find                      then Footer::FIND
-        # `Mode::Tasks` (#180) gets an arm for `Mode::Find`'s reason and
-        # not for `ThemeEditor`'s: it is not an overlay over the tree, it
-        # *is* what the outline column currently is, and the keyboard is
-        # in it -- Up/Down move a selection there, Tab cycles its chips.
-        # A chip saying `nav` would be describing the tree, which is not
-        # on screen.
-        when Mode::Tasks                     then Footer::TASKS
-        else                                      Footer::NAV
+          # `Mode::Tasks` (#180) gets an arm for `Mode::Find`'s reason and
+          # not for `ThemeEditor`'s: it is not an overlay over the tree, it
+          # *is* what the outline column currently is, and the keyboard is
+          # in it -- Up/Down move a selection there, Tab cycles its chips.
+          # A chip saying `nav` would be describing the tree, which is not
+          # on screen.
+        when Mode::Tasks then Footer::TASKS
+          # `Mode::Dictionary` (#252) gets an arm for the reason those two
+          # do: it is not an overlay over the tree, it *is* what the
+          # outline column currently is, and the keyboard is in it --
+          # Up/Down move a selection there and Delete answers a question
+          # only that panel is asking.
+        when Mode::Dictionary then Footer::DICT
+        else                       Footer::NAV
         end
       end
 
       # --- drawing ----------------------------------------------------
 
-      FOOTER_LINE      = Raylib::LIGHTGRAY
-      FOOTER_TEXT      = Raylib::DARKGRAY
-      FOOTER_CHIP_OFF  = Raylib::GRAY
-      FOOTER_CHIP_ON   = Raylib::BLACK
+      FOOTER_LINE     = Raylib::LIGHTGRAY
+      FOOTER_TEXT     = Raylib::DARKGRAY
+      FOOTER_CHIP_OFF = Raylib::GRAY
+      FOOTER_CHIP_ON  = Raylib::BLACK
       # Horizontal padding inside a chip, and the gap between two of
       # them. Small: the pair is one control, not two buttons.
       FOOTER_CHIP_PAD = 4

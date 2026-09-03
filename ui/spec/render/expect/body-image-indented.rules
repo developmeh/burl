@@ -1,0 +1,40 @@
+# #262: a banner three list levels in, measured against the width its
+# own line actually has.
+#
+# `body_image_size wide-card.png 180 45` is the whole assertion, and the
+# arithmetic behind it is worth writing down because two numbers of the
+# four are not obvious. The body pane here is 210 wide (`region body 400
+# 0 210 430`, which is what the *default* divider leaves -- the 390 in
+# other expectation files belongs to scenarios that drag it), a list
+# marker is 10 pixels, and this image is on the third level -- so
+# the line's indent is 30 and its width is 180. `InlineImages.fit` then
+# reduces 400x100 by 0.45 and rounds: 180x45.
+#
+# **Under #87's fixed 16px inset the same frame was 194x48**, four
+# pixels of margin past where every word on that line stops, drawn into
+# the right margin and clipped by the body pane's scissor. That is the
+# bug, at its natural size: an inset covers one list level and nothing
+# deeper, and #187's soft tabs are what made "deeper" ordinary.
+#
+# This fixture exists for the ratio and nothing else. Which bound
+# decides a thumbnail's size is settled by the ratio between them, and
+# 4:1 is over that at any divider position while `test-card.png` at 1:2
+# is under it at all of them -- so this one is sized by the width and
+# that one is sized by the eight-row height cap, coming out at the
+# identical rectangle under either rule. Which is exactly why the inset
+# survived #87's own three scenarios and had to be found by reading.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+format markdown
+body_text - Screens\n  - Desktop\n    - ![Wide card](wide-card.png) and prose after it\n
+body_images wide-card.png:drawn
+body_image_size wide-card.png 180 45
+# Six: two list items, the item the picture is on, the two rows reserved
+# under it (45 pixels is three `ROW_HEIGHT` rows, so two more than the
+# one it sits on), and the prose that no longer fits beside it. The
+# reservation is the same `#image_rows_under` the table cell one row of
+# this ticket over uses, which is the point of it being a method.
+body_lines 6
+attachments wide-card.png (1.9 KB)

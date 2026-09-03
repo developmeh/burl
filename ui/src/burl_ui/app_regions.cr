@@ -149,7 +149,14 @@ module Burl
         # Ctrl+T) exactly as it can have Find open. `#draw`'s own
         # `if/elsif/else` already makes this true on the pixel side; this
         # is the same one decision written on the manifest side.
-        if empty_tree? && @mode != Mode::Find && @mode != Mode::Tasks
+        #
+        # `Mode::Dictionary` (#252) joins it on the same terms again, and
+        # its version of "can happen" is the least contrived of the
+        # three: nothing ties `notes` to `dictionary`, `Notes#delete`
+        # does not touch a word, so a file emptied of notes keeps every
+        # word it learned.
+        if empty_tree? && @mode != Mode::Find && @mode != Mode::Tasks &&
+           @mode != Mode::Dictionary
           ex, ey, ew, eh = empty_state_bounds
           emit.call("empty_state", ex, ey, ew, eh)
         end

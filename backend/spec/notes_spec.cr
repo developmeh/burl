@@ -377,8 +377,162 @@ describe Burl::Notes do
       # `body`, and `body` is still nothing but words.
       notes.search("findable").map(&.id).should contain(note.id)
 
+      # Independent columns, *not* independent lifetimes (#299): the run
+      # covers "findable", the rewrite inserts after it, so these are the
+      # same offsets for a reason rather than by neglect. The describe
+      # block below is the cases where the two numbers have to move.
       notes.set_body(note.id, "findable rewritten prose")
       notes.find(note.id).try(&.rich_spans).should eq(%([{"from":0,"to":8,"bold":true}]))
+    end
+  end
+
+  # Ticket #299. `rich_spans` is character offsets into `body`, and
+  # `#set_body` is the one path that replaces `body` wholesale -- the MCP
+  # server's `burl_note_set_body`, `burl_note_append` and every task
+  # tool. Before this it left the column exactly as it found it.
+  describe "rich spans across a whole-body write" do
+    it "moves the offsets with the text they index" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Styled", body: "hello world", format: "richtext")
+        # Two runs, one either side of where the edit lands, because a
+        # bug that moved *everything* and a bug that moved *nothing* look
+        # identical against a single run.
+        notes.set_rich_spans(note.id,
+          %([{"from":0,"to":5,"bold":true},{"from":6,"to":11,"italic":true}]))
+
+        notes.set_body(note.id, "hello brave world")
+
+        notes.find(note.id).try(&.rich_spans)
+          .should eq(%([{"from":0,"to":5,"bold":true},{"from":12,"to":17,"italic":true}]))
+      end
+    end
+
+    it "drops a run whose characters the rewrite removed" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Styled", body: "hello world", format: "richtext")
+        notes.set_rich_spans(note.id,
+          %([{"from":0,"to":5,"bold":true},{"from":6,"to":11,"italic":true}]))
+
+        notes.set_body(note.id, "hello")
+
+        # The old column claimed italic over characters 6..11 of a
+        # five-character body, which is the corruption the ticket is
+        # about: not wrong styling, styling past the end.
+        notes.find(note.id).try(&.rich_spans).should eq(%([{"from":0,"to":5,"bold":true}]))
+      end
+    end
+
+    it "leaves an append's offsets exactly where they were" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Styled", body: "hello", format: "richtext")
+        notes.set_rich_spans(note.id, %([{"from":0,"to":5,"bold":true}]))
+
+        # `burl_note_append`'s shape: text only ever added at the end.
+        # The ticket calls that "safe by construction rather than by
+        # design" and asks for it to be asserted rather than assumed --
+        # it is safe now because the arithmetic says so, not because
+        # nothing runs.
+        notes.set_body(note.id, "hello\n\nand more")
+
+        notes.find(note.id).try(&.rich_spans).should eq(%([{"from":0,"to":5,"bold":true}]))
+      end
+    end
+
+    it "writes nothing at all for a note that has never been styled" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Unstyled", body: "hello world")
+
+        notes.set_body(note.id, "goodbye")
+
+        # NULL, not "[]": writing an empty array over every note anyone
+        # ever edited would put styling-shaped bytes, and a hash change,
+        # where there is no styling to describe -- the same reason
+        # `App#flush_body!` skips the column for a note with no spans.
+        notes.find(note.id).try(&.rich_spans).should be_nil
+      end
+    end
+
+    it "keeps the note's hash describing the column it just rewrote" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Styled", body: "hello world", format: "richtext")
+        notes.set_rich_spans(note.id, %([{"from":6,"to":11,"bold":true}]))
+
+        notes.set_body(note.id, "hello")
+
+        # `rich_spans` is inside `Merkle.serialize_note`, so a re-map
+        # written *after* the `touch!` would leave the tree describing
+        # spans the file no longer holds -- silently, since nothing
+        # compares a hash until a second device does.
+        notes.merkle.consistent?.should be_true
+      end
+    end
+  end
+
+  # Ticket #297. The merge base a whole-body writer sends is 64 hex
+  # characters, and this is where they become a block list again.
+  describe "#blocks_at" do
+    it "reconstructs the lines a note had at that hash" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Log", body: "alpha\nbeta")
+        before = notes.merkle.hash_of(note.id).not_nil!
+        was = notes.blocks.of(note.id)
+
+        notes.set_body(note.id, "alpha\nbeta\ngamma")
+
+        base = notes.blocks_at(note.id, before).not_nil!
+        # Identity as well as text, which is the whole reason the base is
+        # a hash rather than a body: `Merkle.serialize_block` puts a
+        # block's `stable_id` inside its hash precisely so a merge can
+        # say "this block changed" rather than "the text is different
+        # somewhere".
+        base.map(&.text).should eq(["alpha", "beta"])
+        base.map(&.stable_id).should eq(was.map(&.stable_id))
+        # Borrowed positionally from the live rows, because an ordinal is
+        # a local sort key and stays out of the hash. Both of these
+        # blocks still exist, so both ordinals are the real ones.
+        base.map(&.ordinal).should eq(was.map(&.ordinal))
+      end
+    end
+
+    it "answers nil once the collector has taken that version" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Log", body: "alpha")
+        before = notes.merkle.hash_of(note.id).not_nil!
+
+        notes.set_body(note.id, "beta")
+        notes.merkle.prune_checkpoints!(0, 0, 0)
+        notes.merkle.gc!
+
+        # Nil rather than a raise, and nil rather than an empty list: the
+        # caller has a decision to make (refuse, and say so) and needs
+        # this told apart from "that version had no lines".
+        notes.blocks_at(note.id, before).should be_nil
+      end
+    end
+
+    it "raises rather than merging against another note's past" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        one = notes.create(nil, "One", body: "alpha")
+        two = notes.create(nil, "Two", body: "beta")
+
+        expect_raises(Burl::Notes::BaseMismatch, /different note/) do
+          notes.blocks_at(one.id, notes.merkle.hash_of(two.id).not_nil!)
+        end
+        # Matched on `stable_id`, not on the rowid: that is the identity
+        # the object carries, and the only one it could be checked
+        # against.
+        expect_raises(Burl::Notes::BaseMismatch, /not a note object/) do
+          notes.blocks_at(one.id, notes.merkle.root_hash)
+        end
+      end
     end
   end
 

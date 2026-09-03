@@ -19,6 +19,7 @@ require "./settings"
 require "./spell"
 require "./footer"
 require "./tree_hit"
+require "./press_route"
 require "./find"
 require "./link_picker"
 require "./fonts"
@@ -30,6 +31,8 @@ require "./platform"
 require "./external_links"
 require "./palette"
 require "./task_list"
+require "./word_list"
+require "./overlay"
 
 module Burl
   module UI
@@ -179,6 +182,22 @@ module Burl
         # edit is answering *one row* of a queue that is still open, not
         # leaving the resolver. See `app_merge_editor.cr`.
         MergeEditor
+        # The personal dictionary's word list (#252): what this `.burl`
+        # has learned, and the only place a word can be taken back out.
+        # The **third** mode that is not an overlay -- it replaces the
+        # outline column's contents exactly as `Find` and `Tasks` do,
+        # and for the same reason it is a mode at all rather than a row
+        # in the tree: the tree is notes, a table of words is not a
+        # note, and it must never become one.
+        #
+        # Its own footer chip, like those two and for their reason: this
+        # is a place the keyboard genuinely is. `#editing_body?` gets no
+        # arm -- the keyboard was never in the body -- and `"escape"`
+        # gets one line, `#disarm_dictionary!`, which is the only thing
+        # the panel holds that is not rebuilt on the way *in*.
+        # `app_dictionary.cr` argues the shape out against the three
+        # smaller surfaces #252 names.
+        Dictionary
       end
 
       ROW_HEIGHT = 22
@@ -227,8 +246,8 @@ module Burl
       # PANEL_W/H, tree_pane_width, body_pane_x/width do (see the
       # per-frame recompute in `#update`), so those are instance
       # variables, not constants here.
-      PANEL_X  = 4
-      PANEL_Y  = 8
+      PANEL_X  =  4
+      PANEL_Y  =  8
       TEXT_X   = 10
       TEXT_TOP = 10
 
@@ -256,9 +275,9 @@ module Burl
       # A menu that grew an entry and silently started opening 22px too
       # low would be a genuinely confusing bug; this way the arithmetic
       # is the widget's own.
-      FILE_MENU_X      = 0
-      FILE_MENU_ROW_H  = ROW_HEIGHT
-      FILE_MENU_WIDTH  = 160
+      FILE_MENU_X     = 0
+      FILE_MENU_ROW_H = ROW_HEIGHT
+      FILE_MENU_WIDTH = 160
 
       # Pixels the pointer must move from its mouse-down point before a
       # press on a tree row becomes a drag rather than a click -- without
@@ -334,8 +353,20 @@ module Burl
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
       getter body_editor : RaylibWidgets::TextEditor
-      getter rename_text : String
-      getter rename_select_all : Bool
+
+      # The rename row's field (#188). These two used to be stored state
+      # -- a `String` and a `Bool` -- and are now reads of one
+      # `LineEdit`, which is the whole point of the change: "all of the
+      # title is still selected" *was* this field's selection model, and
+      # it is now one question a real one answers.
+      def rename_text : String
+        @rename_field.text
+      end
+
+      def rename_select_all : Bool
+        @rename_field.all_selected?
+      end
+
       @last_click_token : String?
       @last_click_at : Time::Instant
 
@@ -411,8 +442,7 @@ module Burl
       # The 48 columns here are only ever read before the first
       # `#recompute_layout!`, which is the first line of the first
       # frame; they are the same placeholder the column count was.
-      getter body_wrap : RaylibWidgets::TextEditor::WrapWidth =
-        RaylibWidgets::TextEditor::WrapWidth.columns(48)
+      getter body_wrap : RaylibWidgets::TextEditor::WrapWidth = RaylibWidgets::TextEditor::WrapWidth.columns(48)
 
       getter visible_rows : Int32 = 0
       # The CONTEXT column (`app_context_pane.cr`): a fixed width off the
@@ -487,6 +517,23 @@ module Burl
       # the drawing code touches every frame is the one that earns it.
       @attachment_store : Attachments
 
+      # The personal dictionary of the currently-open database (ADR-0022,
+      # ticket #116), and the spellchecker holding its words.
+      #
+      # Both are per-*file*, which is the whole of #116's decision, so
+      # both are rebuilt by `#reset_to!` beside `@attachment_store` and
+      # for the same reason -- a `Dictionary` carried across a database
+      # swap would query the file that was just closed, and a `Checker`
+      # carried across one would go on accepting words from a document
+      # nobody is looking at any more.
+      #
+      # `@speller` is nil for two different reasons that need no telling
+      # apart: the setting is off (#117), or no dictionary was baked in
+      # and `Checker.open` answered nil. Every reader treats nil as "no
+      # spellcheck".
+      @dictionary : Dictionary
+      @speller : Spell::Checker?
+
       # A `Database#save` that has been announced in the footer and not
       # yet performed, plus the frame the announcement went up on.
       #
@@ -509,6 +556,14 @@ module Burl
       # already waited five seconds for the user to stop typing.
       getter? saving : Bool
       @save_announced_frame : Int32
+
+      # How many consecutive frames the `.burl` has refused a write, and
+      # the frame before which `#write_to_database!` will not try another
+      # (#313). The counter is not a display value the way
+      # `@torn_read_frames` is -- nothing reads it but the backoff, for
+      # the reason `WRITE_RETRY_FRAMES_MIN` gives at length.
+      @write_refusals : Int32
+      @write_retry_frame : Int32
 
       @accel_down : Proc(Bool)
       @shift_down : Proc(Bool)
@@ -552,13 +607,13 @@ module Burl
         @repeat_key = nil
         @repeat_next_at = 0.0
         @repeat_fires = false
-        # The rename field's whole state: the text being edited, and
-        # whether it is still entirely selected (see `#draw_rename_field`
-        # and `#rename_type_char`). A `String`, not the C `Bytes` buffer
-        # this used to be -- nothing writes into it from outside any more
-        # now that the field is drawn by hand rather than by raygui.
-        @rename_text = ""
-        @rename_select_all = false
+        # The rename field's whole state (#188). A `LineEdit`, not the
+        # `String` plus select-all `Bool` this used to be, and not the C
+        # `Bytes` buffer it was before that: the text, the caret and the
+        # anchor are one object, and `RENAME_MAX_CHARS` is a property of
+        # it rather than a check each of its three writers remembered
+        # separately.
+        @rename_field = RaylibWidgets::LineEdit.new(max_chars: RENAME_MAX_CHARS)
         # `#double_click?`'s two-field memory. A monotonic instant rather
         # than a frame counter, so the window is a real 400ms regardless
         # of frame rate. The initial reading is never compared against
@@ -587,6 +642,8 @@ module Burl
         @ctl = EditController.new(@notes, @tree)
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
+        @body_base = [] of Blocks::Block
+        @body_entry_text = {} of String => String
         @body_note_id = nil.as(Int64?)
         # The `format` and `rich_spans` of the note `@body_editor` is
         # currently holding -- deliberately *not* re-derived from
@@ -605,10 +662,19 @@ module Burl
         # neither can be looking at a different note than the pane is.
         @body_extension = nil.as(String?)
         @rich_spans = [] of RichText::Span
+        # An edit `RichText.diff` cannot describe, waiting for the next
+        # `#sync_rich_spans!` to apply *instead* of the before/after
+        # compare (#187): `{rows and their deltas, the body text they
+        # were measured against}`, and `nil` the rest of the time.
+        # `#shift_rich_spans_by_row!` says why a multi-line indent is
+        # that edit, and why the description travels to the one place
+        # that maps spans rather than the remap being done on the spot.
+        @rich_row_shifts = nil.as(Tuple(Array({Int32, Int32}), String)?)
         @tree_scroll = RaylibWidgets::Scrollbar.new
         @body_scroll = RaylibWidgets::Scrollbar.new
         @drawn_rows = [] of DrawnRow
         @body_lines = 0
+        @body_drawn = ""
 
         # Find-as-you-type state (`app_find.cr`). The query string, the
         # scope chip it runs under, whatever the last run produced, and
@@ -620,7 +686,7 @@ module Burl
         # `@find_results` starts as the shared empty value rather than
         # running a query here: `App.new` has no window yet, and an
         # empty query is not a search anyway.
-        @find_query = ""
+        @find_field = RaylibWidgets::LineEdit.new(max_chars: FIND_QUERY_MAX_CHARS)
         @find_scope = Find::Scope::All
         @find_results = Find::EMPTY
         @find_selected = 0
@@ -650,6 +716,27 @@ module Burl
         @tasks_rows = [] of TaskList::Row
         @tasks_selected = 0
         @tasks_scroll = RaylibWidgets::Scrollbar.new
+
+        # The personal dictionary's panel (`app_dictionary.cr`, #252):
+        # the words the file has learned, which one is highlighted, the
+        # virtualised view over them, and which one has been asked about
+        # but not yet removed.
+        #
+        # Empty here rather than read, on `@tasks_tags`' argument one
+        # panel over: `App.new` has no window yet, and the `SELECT` is
+        # what *opening the panel* costs. A frame that never opened it
+        # reports no words in the manifest, which is a true statement
+        # about a table nothing has asked about.
+        #
+        # `@dictionary_armed` is an index into `@dictionary_words`, not a
+        # word: the question on screen is about the row the highlight is
+        # on, and the two must move together or a confirmed removal takes
+        # a word the question never named. Everything that can move the
+        # list clears it -- see `#refresh_dictionary!`.
+        @dictionary_words = [] of String
+        @dictionary_selected = 0
+        @dictionary_scroll = RaylibWidgets::Scrollbar.new
+        @dictionary_armed = nil.as(Int32?)
 
         # Drag-to-reparent state -- see `#handle_tree_mouse`. `@press_item_id`
         # is set on mouse-down and cleared on release; `@drag_item_id` only
@@ -731,15 +818,15 @@ module Burl
         # (`#settings_theme`, app_theme_editor.cr) rather than the one
         # expression it used to be.
         Palette.current = settings_theme
-        # The spellchecker (ADR-0022), opened only if the setting says
-        # so -- a session with it off never loads a dictionary, which is
-        # what makes "off" mean the work does not happen. `.open` answers
-        # nil when no dictionary was baked in (a `crystal build` outside
-        # nix) or the files are gone, and every reader below treats nil
-        # as "no spellcheck" rather than as an error: a notebook that
-        # refuses to start because a word list moved would be a poor
-        # trade for a squiggle.
-        @speller = @settings.spellcheck ? Spell::Checker.open : nil
+        # The spellchecker (ADR-0022) and this file's personal dictionary
+        # (#116) are both opened by `#reset_to!` at the bottom of this
+        # method, because both are functions of the *database* rather
+        # than of the session -- the words hunspell is told about come
+        # out of the file, so the two cannot be opened at different
+        # times. These are what the compiler needs to see assigned here;
+        # `#reopen_speller!` is what actually decides.
+        @dictionary = Dictionary.new(@db.db)
+        @speller = nil
         # Wider than `PopupMenu`'s 160px default so both blocks of the
         # settings panel share one edge -- the form block's labels and
         # controls need the room, and a popup narrower than the form
@@ -774,7 +861,7 @@ module Burl
         # "what colours are we looking at" that could disagree with the
         # screen.
         @theme_slot = 0
-        @theme_hex = ""
+        @theme_hex_field = RaylibWidgets::LineEdit.new(max_chars: THEME_HEX_MAX_CHARS)
         # Whether the mouse button that opened the editor is still
         # down. One frame's worth of "this press was not for you" --
         # `#open_theme_editor!` says what happens without it, and it is
@@ -789,6 +876,11 @@ module Burl
         # how tall it will be before it can say where its top edge goes
         # (see `FILE_MENU_X`).
         @file_menu = RaylibWidgets::PopupMenu.new(row_height: FILE_MENU_ROW_H, width: FILE_MENU_WIDTH)
+        # The rows `#open_menu_with` could not fit above the footer, and
+        # that `More >` is holding for the next page (#191). Empty
+        # whenever the menu fit, which at every window size anybody
+        # actually uses is always -- see that method.
+        @file_menu_overflow = [] of RaylibWidgets::PopupMenu::Entry
         @file_browser = nil.as(RaylibWidgets::FileBrowser?)
         @browse_error = nil.as(String?)
 
@@ -892,8 +984,23 @@ module Burl
         # different database has an unrelated counter.
         @db_data_version = 0_i64
         @external_change_frame = -EXTERNAL_CHANGE_FRAMES
+        # #311: how many consecutive frames the database has come back
+        # unreadable, which frame the last of those was (so that a frame
+        # in which two separate reads fail still counts once -- see
+        # `#note_torn_read!`), and whether a reload got part-way through
+        # before one did. All three are reset by `#reset_to!` for the same
+        # reason `@db_data_version` is: they describe a file this app has
+        # stopped looking at.
+        @torn_read_frames = 0
+        @torn_read_frame = -1
+        @reload_incomplete = false
         @saving = false
         @save_announced_frame = 0
+        # #313's pair, the write side of the two above and reset by
+        # `#reset_to!` for the identical reason: a run of refusals is a
+        # fact about a file, and the new one has not refused anything.
+        @write_refusals = 0
+        @write_retry_frame = 0
         @footer_file_text = ""
         @footer_save_text = ""
         @footer_chip = Footer::NAV
@@ -960,6 +1067,14 @@ module Burl
         # swap would keep querying the file that was just closed -- the
         # same reason `Notes` is handed in freshly by every caller here.
         @attachment_store = Attachments.new(db.db)
+        # The same rule, one layer further: the personal dictionary is
+        # this file's (#116), so the checker holding its words is too.
+        # `#reopen_speller!` closes the old handle rather than
+        # subtracting from it -- see `Checker#learn_all` for why that is
+        # the only way to be sure none of the previous file's words
+        # survive.
+        @dictionary = Dictionary.new(db.db)
+        reopen_speller!
         @tree = RaylibWidgets::TreeView(Note).new(notes.all)
         @ctl = EditController.new(notes, @tree)
         @mode = Mode::Tree
@@ -972,6 +1087,8 @@ module Burl
         # write landing on whatever note inherited that id.
         close_icon_picker!
         @body_editor = RaylibWidgets::TextEditor.new
+        @body_base = [] of Blocks::Block
+        @body_entry_text = {} of String => String
         @body_note_id = nil
         @body_format = nil
         @body_extension = nil
@@ -987,7 +1104,7 @@ module Burl
         # scope chip is not: which kind of search you prefer is a
         # property of the person, like the divider position, not of the
         # document.
-        @find_query = ""
+        @find_field.clear
         @find_results = Find::EMPTY
         @find_selected = 0
         @find_scroll = RaylibWidgets::Scrollbar.new
@@ -1005,6 +1122,16 @@ module Burl
         @tasks_rows = [] of TaskList::Row
         @tasks_selected = 0
         @tasks_scroll = RaylibWidgets::Scrollbar.new
+        # The words belong to the file that was just closed -- the same
+        # rule `@dictionary` itself follows two dozen lines up, where it
+        # is rebuilt rather than reused. Leaving the list would show the
+        # previous notebook's vocabulary over the new one's notes, and
+        # `#forget_dictionary_word!` would then delete out of the file
+        # now open a word it never held.
+        @dictionary_words = [] of String
+        @dictionary_selected = 0
+        @dictionary_scroll = RaylibWidgets::Scrollbar.new
+        @dictionary_armed = nil
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
@@ -1014,6 +1141,7 @@ module Burl
         # opened -- the same stale-index rule the two scrollbars and the
         # find results above follow. See `app_icon_paint.cr`.
         clear_icon_state!
+        @body_drawn = ""
         # Backlinks and attachments both name rows of the file just
         # closed, and the ids in it mean something else (or nothing) in
         # the one being opened. `#update` recomputes all four on the next
@@ -1038,6 +1166,16 @@ module Burl
         @nav_history.clear
         @attachments.clear
         @drawn_attachments.clear
+        # ...and the textures decoded out of the old file's attachments
+        # (#87). This one *unloads* rather than clearing, which is the
+        # whole difference between `TextureCache` and the memos around
+        # it: a `Texture2D` the Crystal collector reclaims is a GL
+        # object the driver still holds. Here rather than in
+        # `#open_database!` because `#new_database!` and `#initialize`
+        # reach this same method, and the cache key's `note_id` means a
+        # row in *a* database -- an entry that survived the swap would
+        # serve one file's picture inside another file's note.
+        @textures.clear
         # ...and the pending remove that named a row of the old file's
         # list. Everything about it -- the index, the note id it was
         # taken against -- means something else in the database being
@@ -1065,6 +1203,21 @@ module Burl
         # undo stack that was just created.
         @db_data_version = db.data_version
         @external_change_frame = -EXTERNAL_CHANGE_FRAMES
+        # ...and for the same reason, #311's two: a run of unreadable
+        # frames and a half-applied reload are both facts about the file
+        # being left behind. Carrying `@reload_incomplete` across would be
+        # the worse of the two -- it would make the first frame on the new
+        # database re-run a reload the new tree has no business being
+        # given.
+        @torn_read_frames = 0
+        @torn_read_frame = -1
+        @reload_incomplete = false
+        # ...and #313's write-side pair, on exactly those terms: a
+        # backoff carried across a swap would make the new database's
+        # first frames refuse to write it on the strength of the old
+        # one's contention.
+        @write_refusals = 0
+        @write_retry_frame = 0
         # Whether *this* file's shaders may run, and whether to offer
         # (ADR-0023 §5, ticket #124). Here for the same reason
         # `#record_recent_database!` below is: this is the one choke
@@ -1079,6 +1232,36 @@ module Burl
         # `#warm_shader_cache!` for both.
         warm_shader_cache!
         record_recent_database!
+      end
+
+      # A spellchecker holding exactly the words `@dictionary` holds, or
+      # nil (ADR-0022, ticket #116).
+      #
+      # The one place a `Checker` is opened, so that "which words does it
+      # know" has one answer: a database swap goes through `#reset_to!`
+      # above and the settings toggle through `#set_spellcheck!`, and
+      # both arrive here. A second `Checker.open` anywhere else would be
+      # a handle with an empty personal dictionary that nothing says is
+      # empty.
+      #
+      # Opened only if the setting says so -- a session with spellcheck
+      # off never loads a dictionary, which is what makes "off" mean the
+      # work does not happen. `.open` answers nil when no dictionary was
+      # baked in (a `crystal build` outside nix) or the files are gone,
+      # and every reader treats nil as "no spellcheck" rather than as an
+      # error: a notebook that refuses to start because a word list moved
+      # would be a poor trade for a squiggle.
+      #
+      # The words are read once, here. `Checker#generation` is what tells
+      # `@misspellings_memo` that the answers moved, and it is bumped by
+      # the same `#learn` this uses -- so a file whose dictionary has
+      # words invalidates the memo on open for free, exactly as a
+      # right-click does.
+      private def reopen_speller! : Nil
+        @speller.try(&.close)
+        speller = @settings.spellcheck ? Spell::Checker.open : nil
+        speller.try(&.learn_all(@dictionary.words))
+        @speller = speller
       end
 
       # Ticket #11's one recording point.
@@ -1227,6 +1410,35 @@ module Burl
         @db.save
         @tail_autosaver.saved
         @saving = false
+        @write_refusals = 0
+      rescue SQLite3::Exception
+        # The other side has the file, exactly as it can have it in
+        # `#write_to_database!` -- but this one the person asked for and
+        # is waiting on, so it says so (#313). `@tail_autosaver` is left
+        # dirty and the frame's own save comes round again on its
+        # backoff; a Ctrl+S is not what sets that, deliberately, so a
+        # second press is always allowed to try immediately.
+        #
+        # `#flush_body!` above is inside the same rescue on purpose: it
+        # is a write, it can be refused by the same lock, and "Ctrl+S did
+        # nothing" is the same sentence whichever half of the save was
+        # turned away.
+        refuse_write!("save")
+      end
+
+      # `could not save - another program is writing`, in the footer's
+      # transient acknowledgement zone (#313).
+      #
+      # The zone is the one a dropped attachment and a copied reference
+      # already use -- `@link_status`, which `app_footer.cr` describes as
+      # "a gesture the user just made" -- and a refused Ctrl+S or a
+      # refused conflict answer is precisely that: a deliberate act that
+      # produced nothing, on a screen where nothing else changed to show
+      # it. `App::WRITE_RETRY_FRAMES_MIN` argues at length why the two
+      # autosaves get no such message and this does.
+      private def refuse_write!(verb : String) : Nil
+        @link_status = Footer.write_refused(verb)
+        @link_status_frame = @frame
       end
 
       # Write this session to `path` and then *continue in it* -- the
@@ -1308,13 +1520,48 @@ module Burl
         # `save_on_close`, because a session that setting told not to
         # write must not write, however good the reason.
         if @settings.save_on_close && db_on_disk?
-          if @db.needs_compaction?
-            @db.compact!
-          elsif dirty_needs_save?
-            @db.save
+          begin
+            if @db.needs_compaction?
+              @db.compact!
+            elsif dirty_needs_save?
+              @db.save
+            end
+          rescue Burl::Database::CheckpointBusy
+            # #320 made a save that cannot drain the WAL raise, and this
+            # is the one save path with nobody left to tell. Every other
+            # one has a next frame: `#write_to_database!` retries on
+            # #313's backoff, Ctrl+S says so in the footer and lets the
+            # user press it again. A quit has neither, and dying here
+            # would skip `@db.close` below -- which is the `flock`, the
+            # statement sweep and the pool -- to report a condition
+            # caused by somebody *else* still reading the file.
+            #
+            # Nothing is lost by carrying on: every edit is committed,
+            # `wal_autocheckpoint=0` means it stays in the WAL beside the
+            # `.burl` rather than being flushed by chance, and the next
+            # session's `Database.open`/save cycle drains it. That is
+            # exactly the state `#unflushed?` exists to name, and the
+            # narrow rescue keeps every other save failure fatal.
           end
         end
         @db.close
+        # The GPU's turn, and the ordering above it is the point (#87,
+        # ADR-0029). `ui.cr` calls this method *before*
+        # `Raylib.close_window`, and `UnloadTexture` after that window
+        # is gone is a call into a destroyed GL context -- the same trap
+        # `app_context_menu.cr` documented for `UnloadNuklear` before
+        # ADR-0018 deleted the toolkit that needed it. That ordering
+        # used to be load-bearing and became a habit when the last
+        # toolkit context went; this ticket makes it load-bearing again,
+        # so the note in `ui.cr` says so rather than describing a
+        # database flush that no longer minds.
+        #
+        # Last in this method rather than first, for the reason it is in
+        # this method at all: nothing after `@db.close` can want a
+        # picture, and putting it here keeps "give the GPU its memory
+        # back" beside "give the file handle back" instead of inventing
+        # a second teardown hook for one line.
+        @textures.clear
       end
 
       # Is the file behind this session owed a `Database#save` before the
@@ -1370,6 +1617,68 @@ module Burl
       # database with nothing at `path` anyway rather than trusting them.
       private def save_or_compact! : Nil
         @db.needs_compaction? ? @db.compact! : @db.save
+      end
+
+      # `BURL_UI_FRAME_TIME` pins how much time `#update` believes has
+      # passed since the last frame, which is the same testability
+      # pattern `BURL_UI_CLOCK` and `BURL_UI_TODAY` already use one axis
+      # over -- and, like those two, it is not optional decoration.
+      #
+      # `Raylib.get_frame_time` is a wall clock, and it drives the two
+      # autosavers, and the footer *draws* what they say: `unsaved -
+      # autosave in 5s` counts down in real seconds. So a frame whose
+      # capture takes longer than usual is a frame with different ink in
+      # it, and how long a frame takes is a fact about how busy the
+      # machine is (#263).
+      #
+      # #263 guessed this was about the two scenarios that create a
+      # database, on the strength of those being the only two ever seen
+      # to flake. Counting the manifests says otherwise: **80 scenarios
+      # end dirty** and draw this countdown -- 68 at `5s` from
+      # the tail autosaver, 12 at `2s` from the body one, which debounces
+      # at 1.5s and so has half a second of margin rather than a whole
+      # one. What singles the two database scenarios out is not exposure
+      # but cost, and it is the first frames that are dear:
+      # `get_frame_time` after `InitWindow` bills the font atlas upload
+      # and llvmpipe's warm start, and `#run_script` replays *before* the
+      # first frame, so `Database.create` plus a seeded schema plus a
+      # note all land inside that first sample. Those two bank the most
+      # elapsed time and so cross a whole second first.
+      #
+      # The digit is 8x11 pixels at the right edge of the footer, and a
+      # `5s` that should have stayed `5s` costs 11 -- which is exactly
+      # what #116 measured, and what #233's first sighting (still open
+      # for it) measured on the other scenario.
+      #
+      # Pinned, not disabled. The autosavers still tick, still fire, and
+      # still put `saved 14:32` in the footer when a scenario runs long
+      # enough to reach one -- what changes is that "long enough" becomes
+      # a count of frames rather than a question about the host. A
+      # regression that moved the autosave interval would still move
+      # these goldens, which is the property that makes them worth
+      # keeping at `MAX_DIFF_PIXELS=0`.
+      #
+      # Unparseable is fatal rather than ignored: this is a knob only the
+      # harness sets, and a silently-ignored value would restore the
+      # flake while looking fixed.
+      #
+      # **This is `get_frame_time` and nothing else, and the difference
+      # matters** -- do not read it as "the app's clocks are pinned".
+      # `Raylib.get_time`, the absolute one, still runs real and still
+      # reaches ink: `#flush_link_picker_query!` will not re-run a query
+      # until `LINK_PICKER_DEBOUNCE_SECONDS` of *wall* time have passed,
+      # so which rows the link picker has on screen at capture is a race
+      # of the same family as this one, in a different clock and over a
+      # different set of scenarios. `#update`'s key-repeat timer is the
+      # second site. Neither was measured here and neither is covered by
+      # this constant; #268 is where that lives.
+      FRAME_TIME_OVERRIDE = ENV["BURL_UI_FRAME_TIME"]?.try do |raw|
+        raw.to_f64? || raise ArgumentError.new(
+          "BURL_UI_FRAME_TIME is #{raw.inspect}, which is not a number of seconds")
+      end
+
+      private def frame_seconds : Float64
+        FRAME_TIME_OVERRIDE || Raylib.get_frame_time.to_f64
       end
 
       # Is there a file at `@db.path` for `Database#save` to rewrite?
@@ -1448,7 +1757,13 @@ module Burl
         # The whole read-diff-write-assign cycle is inside this one call
         # and finishes before it returns; see `BodyBlocks` for why that is
         # load-bearing rather than incidental.
-        BodyBlocks.flush!(@notes, id, @body_editor)
+        #
+        # Against `@body_base` -- the snapshot this buffer was loaded
+        # from -- since #270: a block a second writer created or edited
+        # while the buffer was open is merged, not flushed away as a
+        # deletion. When the merge `diverged` the buffer no longer
+        # spells the note and gets rebuilt from the database below.
+        merge = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
         # Styling rides the *same* flush the text does rather than
         # getting a save path of its own, and that is the point: spans
         # are character offsets into the body, so a build that could
@@ -1475,7 +1790,17 @@ module Burl
         # the column was supposed to avoid. A note that has never been
         # styled still writes nothing, which is what preserves the
         # `updated_at` reasoning above.
-        @notes.set_rich_spans(id, RichText.serialize(@rich_spans)) if @body_format == "richtext" || !@rich_spans.empty?
+        #
+        # ...and skipped when the merge diverged (#270): spans are
+        # offsets into the buffer's text, and the note now spells
+        # different text. Writing them anyway would be the exact
+        # formatting-over-other-words corruption this block exists to
+        # prevent -- the same reasoning `Conflicts#apply_scalars!` gives
+        # for never applying spans across a text merge. The reload
+        # below re-reads spans and text out of the same row together.
+        if !merge.diverged && (@body_format == "richtext" || !@rich_spans.empty?)
+          @notes.set_rich_spans(id, RichText.serialize(@rich_spans))
+        end
         @body_autosaver.saved
         @tail_autosaver.edited
         # `Note` is an immutable struct and `@tree` holds a snapshot of
@@ -1491,6 +1816,24 @@ module Burl
         # `@expanded` and clamps rather than resets the selection, and a
         # body edit changes no ordering, so nothing moves under the user.
         @tree.replace_items(@notes.all)
+        if merge.diverged
+          # The note spells lines this buffer does not hold -- a foreign
+          # block kept, a foreign edit adopted, a conflict pair. The
+          # buffer is rebuilt from the fresh rows (base included), with
+          # the caret kept where it was; the guards inside skip the
+          # rebuild when the selection has already moved off this note
+          # (`#sync_body_to_selection!` reloads the arriving note
+          # itself). Not under an open spell menu, though: #115's menu
+          # holds columns into this exact buffer, and the next flush
+          # merges again anyway.
+          reload_body_preserving_caret! unless @mode == Mode::SpellMenu
+        else
+          # The buffer and the note agree line for line, so the base
+          # moves forward to this save -- without this, the user's own
+          # last edit would read as "both sides moved" on the next
+          # flush and conflict with itself.
+          @body_base = @notes.blocks.of(id)
+        end
         # The flush is what turned the typed text into `links` rows
         # (`Notes#set_body` -> `#sync_links!`), so it is also when the
         # links that resolved to *nothing* can have changed. Recomputed
@@ -1507,6 +1850,64 @@ module Burl
       # assistant is not a permanently-lit status line.
       EXTERNAL_CHANGE_FRAMES = 150
 
+      # How many consecutive unreadable frames before the footer says so
+      # (#311). Two seconds at 60fps.
+      #
+      # The number is chosen against what the failure it is reporting
+      # actually looks like. A save's window is milliseconds -- ADR-0011's
+      # checkpoint, truncate and append, measured at 1.7 ms for a
+      # steady-state save in ADR-0017 -- so a real one costs a frame or
+      # two and must stay invisible: a status line that flickered on every
+      # `burl-mcp` write would be narrating burl working exactly as
+      # designed. Two seconds of *continuous* failure is not that. It is a
+      # file being rewritten over and over underneath the app, or one that
+      # has stopped being a database, and either way the person is looking
+      # at contents that are no longer what is on disk and deserves to be
+      # told rather than left to find out.
+      TORN_READ_FRAMES_BEFORE_NOTICE = 120
+
+      # ...and, on the write side, how long the frame waits before trying
+      # a refused write again -- the first wait and the longest one
+      # (#313). `#write_retry_frames` argues both numbers;
+      # `#write_to_database!` argues why a writer wants a backoff where
+      # #311's reader deliberately did not.
+      WRITE_RETRY_FRAMES_MIN =   4
+      WRITE_RETRY_FRAMES_MAX = 120
+
+      # ## And why there is no footer state to go with them
+      #
+      # The pair above look symmetrical and are not, and the asymmetry is
+      # the whole answer to "should a writer that cannot save say so".
+      #
+      # #311's `Footer::UNREADABLE` earned its own string because a
+      # failed *read* is otherwise silent: the app knows the file moved,
+      # cannot say what it now holds, and goes on drawing the contents it
+      # last managed to read. Nothing on screen contradicts that, so
+      # without a message the person is looking at a lie and has no way
+      # to know.
+      #
+      # A failed *write* has no such silence to break. The save indicator
+      # is already lit and already saying the true thing -- `unsaved -
+      # autosave in 0s`, because the edits really are not on disk and a
+      # save really is overdue -- and it says it in the vocabulary
+      # `Footer.save_state` has had since the mockup. A second string
+      # beside it would have to distinguish "not saved yet" from "cannot
+      # save", and the person's answer to both is the same: keep working,
+      # or press Ctrl+S. There is nothing burl could offer that `unsaved`
+      # does not already cover.
+      #
+      # It would also be *worse* than nothing at this rate. #311's
+      # threshold exists because "a status line that flickered on every
+      # `burl-mcp` write would be narrating burl working exactly as
+      # designed", and a refused write is far commoner than a torn read:
+      # three writers on one `.burl` refuse each other constantly, and
+      # every one of those refusals ends in a save a moment later.
+      #
+      # What does get a word is the write a *person* asked for and did
+      # not get -- `#save_now!` and `App#resolve_current!`, both of which
+      # would otherwise be a keystroke that silently did nothing. See
+      # `Footer.write_refused`.
+
       # Once a frame: has another connection committed since we last
       # looked, and if so, does this app's view of the database still
       # match it?
@@ -1517,19 +1918,95 @@ module Burl
       # the `COUNT(*)` already here. `#reload_from_disk!` reads every row
       # and answers "has anything changed *that we are showing*", which
       # is only worth asking once the first says maybe.
+      #
+      # ## Why this reads a file that is sometimes not a database (#311)
+      #
+      # `Database#save`'s comment lists who is exposed to ADR-0011's
+      # checkpoint-truncate-append window -- "an outside observer --
+      # `rsync`, a Drive client, `cp` -- holds neither the `flock` nor any
+      # SQLite lock". **This method is an outside observer too**, and that
+      # list did not say so until #311; the comment was written thinking
+      # about backup tools, and the one observer the project actually
+      # ships is a second burl process.
+      #
+      # SQLite's own locking cannot cover it. `flock_exclusive` is taken
+      # in exactly one place in this codebase -- `Database#save`'s
+      # `#with_exclusive_file` -- so writers serialise against writers,
+      # and readers take nothing and normally need nothing, because WAL
+      # hands a reader a consistent snapshot. What breaks that here is
+      # that the truncate and the append happen *behind SQLite's back*:
+      # plain file operations on a file SQLite has open, which it never
+      # sees and therefore cannot serialise against. Hence
+      # `database disk image is malformed` rather than
+      # `database is locked`.
+      #
+      # Measured, live, before this rescue existed: seven `burl-mcp` saves
+      # landing while burl-ui had the same `.burl` open killed the window
+      # twice. That is the ~19% ADR-0017 measured for a racing `cp`,
+      # arriving at a different victim, and it is high rather than rare
+      # because this poll is not sampling occasionally -- at 60fps it is
+      # ~120 header reads a second, and every note switch widens that to
+      # `#reload_from_disk!`'s full every-row read.
+      #
+      # ## Why the version is consumed *after* the reload and not before
+      #
+      # It used to be the line above the reload, and the obvious rescue on
+      # top of that would have been worse than the crash. Swallowing the
+      # error having already recorded the version as seen makes the app
+      # never retry it: it sits showing stale content until some later,
+      # unrelated write happens to bump the counter again. "Fails to
+      # reload" becomes permanent instead of momentary, and silent instead
+      # of loud.
+      #
+      # So the failed poll leaves `@db_data_version` where it was and the
+      # next frame tries the whole thing again -- 16 ms later, against a
+      # window that lasts milliseconds. `@db.data_version` can raise for
+      # the same reason and sits above anything being consumed, which is
+      # why one rescue covers both.
+      #
+      # ## The failure this rescue could never have caught (#319)
+      #
+      # Everything above is about a read that *raises*, and #319 is a
+      # read that does not. A refused write leaves a statement active on
+      # the pooled connection, an active statement holds that
+      # connection's implicit read transaction open, and from the next
+      # read onward the connection answers every query -- this poll
+      # included -- out of one frozen snapshot. `#data_version` returns
+      # the same integer for the rest of the session, `#reload_from_disk!`
+      # is never called because nothing looks changed, `@torn_read_frames`
+      # stays at zero so `Footer::UNREADABLE` never lights, and the app
+      # goes on drawing content it believes is current. Live: 2h15m of
+      # it, two writes out of date, `body unsaved: no`.
+      #
+      # **No rescue here was ever going to see that, and no footer string
+      # could have been decided on.** A pinned connection is internally
+      # consistent -- every read agrees with every other -- so the app
+      # holds no observation that distinguishes "nothing has changed"
+      # from "I stopped being able to notice". That is why the remedy is
+      # in `Database#data_version` and `WriteTransaction.open` rather
+      # than here: the condition has to be made impossible, because it
+      # cannot be made visible.
+      #
+      # `SQLite3::Exception` specifically, never a bare `rescue`: a nil
+      # dereference inside the reload is a bug in burl, and
+      # `Burl::Cli.run` already argues at length why a bug that prints one
+      # tidy line is a bug nobody reports.
       private def detect_external_change! : Nil
         version = @db.data_version
-        return if version == @db_data_version
-        @db_data_version = version
+        if version == @db_data_version && !@reload_incomplete
+          @torn_read_frames = 0
+          return
+        end
+
         # The write may have been to `shaders` rather than to `notes`,
-        # and `#reload_from_disk!` below compares notes -- so it would
-        # answer "nothing differed" for a shader that had just been
-        # added, edited or deleted, and the session would go on running
-        # (or go on ignoring) the set it had at open. That is ticket
-        # #129, and it is a trust gap rather than a stale picture: a
-        # shader is executable content, the digest is what the user's
-        # yes was recorded against, and new GLSL has to expire that yes
-        # and ask again.
+        # and `#reload_from_disk!` compares notes -- so it would answer
+        # "nothing differed" for a shader that had just been added,
+        # edited or deleted, and the session would go on running (or go
+        # on ignoring) the set it had at open. That is ticket #129, and
+        # it is a trust gap rather than a stale picture: a shader is
+        # executable content, the digest is what the user's yes was
+        # recorded against, and new GLSL has to expire that yes and ask
+        # again.
         #
         # First, so that one frame sees one file: `#reload_from_disk!`
         # can re-snapshot the tree, and a row drawn from the new notes
@@ -1537,6 +2014,11 @@ module Burl
         # title came from two different moments.
         shaders_moved = refresh_shader_trust_if_changed!
         notes_moved = reload_from_disk!
+        # Both only once the read came back whole. `@reload_incomplete`
+        # is cleared inside `#reload_from_disk!`, at the end of the run
+        # that finished.
+        @db_data_version = version
+        @torn_read_frames = 0
 
         # Only once one of the two found a real difference. Announcing a
         # change that did not reach the screen would be noise.
@@ -1551,6 +2033,28 @@ module Burl
         @ctl.clear_history! if notes_moved
         return unless notes_moved || shaders_moved
         @external_change_frame = @frame
+      rescue SQLite3::Exception
+        # The other writer is mid-save and the file is briefly not a
+        # polyglot (ADR-0011 accepts that; ADR-0017's title concedes it).
+        # Nothing is consumed, so the next frame retries.
+        note_torn_read!
+      end
+
+      # One frame in which the database could not be read, counted once
+      # however many of the frame's reads failed in it (#311).
+      #
+      # Both rescues call this, and without the frame guard they would
+      # sometimes both fire in one frame -- this method swallows its own
+      # exception rather than re-raising, so a failure here does not stop
+      # `#refresh_from_database!` going on to try the five reads below it
+      # and failing again. Counting that as two unreadable frames would
+      # put the footer's notice up in half the time on exactly the frames
+      # where the most had gone wrong, which is a threshold that means
+      # something different depending on how the file broke.
+      private def note_torn_read! : Nil
+        return if @torn_read_frame == @frame
+        @torn_read_frame = @frame
+        @torn_read_frames += 1
       end
 
       # Adopt whatever is in the database now, keeping the user where
@@ -1564,6 +2068,17 @@ module Burl
       # means "this is a different file". `EditController#refresh` keeps
       # the place but is one private line that only touches the tree.
       # This is the third thing: same file, same place, new contents.
+      #
+      # Written for ADR-0015's second writer and no longer only about
+      # one. `App#resolve_current!` (app_conflicts.cr) is the second
+      # caller since #240, because "same file, same place, new contents"
+      # turns out to describe answering a merge conflict word for word --
+      # the writer is us, and every consequence below is identical. That
+      # method's own comment argues why reusing this beat keeping the
+      # two-line refresh it had; what matters here is that a caller
+      # arriving from a write *it* just made must flush before making it,
+      # not leave the flush on line 3 of this method to land on the far
+      # side of its own change.
       private def reload_from_disk! : Bool
         fresh = @notes.all
         # `Note` is a struct, so this is a value comparison of every
@@ -1576,7 +2091,44 @@ module Burl
         # landed on a different pooled connection, our own write seen
         # from the wrong side -- costs one comparison and stops here,
         # rather than clearing an undo stack the user still wants.
-        return false if fresh.sort_by(&.id) == @tree.items.sort_by(&.id)
+        #
+        # `@reload_incomplete` is what suspends it, and only for one run
+        # (#311). See the paragraph below for why an unfinished reload has
+        # to bypass a guard whose whole job is to stop unnecessary ones.
+        if !@reload_incomplete && fresh.sort_by(&.id) == @tree.items.sort_by(&.id)
+          return false
+        end
+
+        # ## Everything past here mutates, and any of it can raise
+        #
+        # This method reads the database in five more places after the
+        # first thing it changes -- `#flush_body!` writes, then
+        # `@notes.all` again, then the caret-preserving body reload, then
+        # the find/task/dictionary refreshes -- and every one of those
+        # reads can meet ADR-0011's window and raise
+        # (`#detect_external_change!` argues the mechanism). So a torn
+        # read does not only fail this reload; it can fail it *half done*,
+        # with the tree replaced and the open task panel still listing
+        # rows that no longer exist.
+        #
+        # Leaving the version unconsumed is not enough on its own to
+        # recover from that, and this is the part that is easy to miss:
+        # the retry would come back next frame, find `fresh` now equal to
+        # the tree it already replaced, take the guard above and return
+        # `false`. The reload would be reported as "nothing differed" --
+        # so the undo history that is now unsafe never gets cleared, the
+        # panels stay stale, and the footer never says a word. The crash
+        # would have been traded for a quieter wrong answer, which is
+        # exactly what #311 says not to do.
+        #
+        # Hence a flag rather than a comparison: a run that does not reach
+        # the bottom leaves it set, and the next attempt ignores the guard
+        # and re-applies the whole thing. It costs a `true` from a reload
+        # that may have changed nothing visible the second time round --
+        # an undo stack cleared once too often -- and that is the right
+        # side to be wrong on, for the same reason the guard exists at
+        # all.
+        @reload_incomplete = true
 
         # The human's in-progress typing outranks the other writer, and
         # goes in first so the reload below reads a database that already
@@ -1584,7 +2136,14 @@ module Burl
         # same predicate every other destructive path here uses: a flush
         # that is not needed still rewrites `body`, re-derives its links
         # and touches `updated_at`.
-        flush_body! if @body_autosaver.dirty?
+        #
+        # "Outranks" stopped meaning "overwrites" with #270: the flush
+        # merges against the buffer's base snapshot, so the other
+        # writer's blocks survive it, and a diverged merge has already
+        # rebuilt the buffer by the time it returns -- which is why the
+        # caret-preserving reload further down skips the flushed case.
+        flushed = @body_autosaver.dirty?
+        flush_body! if flushed
 
         # By id, not by index: `replace_items` clamps `@selected` by
         # *index*, so a note inserted above the selection would silently
@@ -1598,22 +2157,32 @@ module Burl
         @tree.replace_items(@notes.all)
         @tree.reveal(selected_id) if selected_id
 
-        # The body pane is reloaded only when the caret is not in it.
+        # The body pane, in three cases rather than the two it had
+        # before #270.
         #
-        # In `EditBody` the buffer is the newer of the two by definition
-        # and was just flushed, so the database has the user's text;
-        # rebuilding the `TextEditor` under them would throw away their
-        # caret and scroll position mid-keystroke. Everywhere else the
-        # pane is a read-only view -- and "a read-only view cannot have
-        # diverged from the database", the invariant
-        # `#sync_body_to_selection!` documents, is exactly what stops
-        # being true when a second writer exists. This is where it gets
-        # put back.
-        # `editing_body?`, so an open spell menu is as protected from an
-        # external reload as the editor under it is: the buffer behind
-        # the menu is unsaved editing state, and #115's menu holds
-        # columns into it.
-        reload_body_from_tree! unless editing_body?
+        # Outside the editor the pane is a read-only view -- and "a
+        # read-only view cannot have diverged from the database", the
+        # invariant `#sync_body_to_selection!` documents, is exactly
+        # what stops being true when a second writer exists. This is
+        # where it gets put back, wholesale, as ever.
+        #
+        # In `EditBody` with nothing flushed above, the buffer is
+        # *idle*: the user is looking at it, not mid-word in it, and an
+        # MCP append they asked for should appear rather than sit
+        # invisible in the file (#270's second bug). The caret-keeping
+        # reload adopts it without moving them; its own guards make it
+        # a no-op when this note is not the one that changed. When the
+        # flush *did* run, it merged and -- if anything diverged --
+        # already rebuilt the buffer itself, so reloading again here
+        # would only cost the editor's undo history for nothing.
+        #
+        # An open spell menu still blocks any reload: #115's menu holds
+        # columns into the buffer behind it.
+        if @mode == Mode::EditBody
+          reload_body_preserving_caret! unless flushed
+        elsif !editing_body?
+          reload_body_from_tree!
+        end
 
         # Find results carry titles and ids copied out of the database
         # when the query was last run, so an open find panel would go on
@@ -1627,6 +2196,15 @@ module Burl
         # showing a task as open that the assistant beside it has just
         # ticked off.
         refresh_tasks! if @mode == Mode::Tasks
+        # ...and the word list (#252). The narrowest of the three and
+        # still the same fact: a second burl on this file, or a person
+        # at `sqlite3`, can add or remove a row while this panel is up,
+        # and an open list offering to forget a word that has already
+        # gone is the panel disagreeing with the file it is a view of.
+        refresh_dictionary! if @mode == Mode::Dictionary
+        # The last statement, deliberately: everything above it has run,
+        # so there is nothing left for a retry to finish (#311).
+        @reload_incomplete = false
         true
       end
 
@@ -1648,7 +2226,32 @@ module Burl
         # when the second writer of ADR-0015 is the reason we are here.
         # This method is that reload as well as the selection load, so
         # re-seeding in one place covers both.
-        @body_editor = BodyBlocks.editor_for(@notes, @body_note_id, row.try(&.item.body) || "")
+        #
+        # The base snapshot rides the same read (#270): it is what the
+        # next flush merges against, so it must describe the exact rows
+        # this buffer was built from -- captured here and advanced by
+        # `#flush_body!` after each save, it can never describe a buffer
+        # other than the one beside it.
+        @body_editor, @body_base = BodyBlocks.load(@notes, @body_note_id, row.try(&.item.body) || "")
+        # The **entry snapshot**: block id to the text that block held
+        # when this buffer was built (#292). It looks like `@body_base`
+        # under another name, and the difference is the whole of why it
+        # exists -- `@body_base` moves forward on every autosave flush,
+        # and this does not move until the buffer is rebuilt.
+        #
+        # `#body_row_written?` is what reads it, and #289 is why it has
+        # to exist. "Did this session write row N" cannot be asked of
+        # `@body_base` without the answer depending on whether the 1.5s
+        # debounce happened to fire, which is a coin toss rather than a
+        # rule. Nor can it be asked of `TextEditor#line_id` alone: a
+        # line typed and then autosaved comes back *with* an id, so a
+        # nil id proves a line is new and a non-nil one proves nothing.
+        # Against a snapshot the autosaver cannot touch, both questions
+        # answer the same way whatever the timer did.
+        #
+        # A `Hash` rather than the `Array(Block)` beside it because the
+        # lookup is by id, once per row, on the way out of the editor.
+        @body_entry_text = @body_base.to_h { |block| {block.stable_id, block.text} }
         # Text and the offsets describing it, always out of the same row
         # of the same snapshot -- `#flush_body!` writes them together for
         # the same reason.
@@ -1656,6 +2259,26 @@ module Burl
         @body_extension = row.try(&.item.extension)
         @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
         refresh_dangling_links!
+      end
+
+      # `#reload_body_from_tree!` for a buffer somebody is *in* (#270):
+      # same wholesale reload, with the caret put back where it was --
+      # `TextEditor#move_to` clamps, so a caret past the new text's end
+      # lands on the nearest position that exists.
+      #
+      # The guards are the method's other half. It rebuilds nothing when
+      # the selection has moved off the loaded note (that reload belongs
+      # to `#sync_body_to_selection!`, which is mid-flight in exactly
+      # that case) and nothing when the tree's copy already reads like
+      # the buffer -- an external change to some *other* note must not
+      # cost this one its editor undo history, which a rebuild discards.
+      private def reload_body_preserving_caret! : Nil
+        row = @tree.selected_row
+        return unless row && row.item.id == @body_note_id
+        return if @body_editor.text == row.item.body
+        cursor = @body_editor.cursor
+        reload_body_from_tree!
+        @body_editor.move_to(cursor)
       end
 
       # --- text: one pair of primitives, not seven raw raylib calls ---
@@ -1842,10 +2465,7 @@ module Burl
         # sentence keeps the sentence.
         commit_table_cell! if table_cell_focused?
 
-        if @mode == Mode::EditBody
-          flush_body!
-          @mode = Mode::Tree
-        end
+        leave_body_editor! if @mode == Mode::EditBody
         # Read *after* the flush, not before: `flush_body!` re-snapshots
         # the tree's items, so a row captured earlier would be a copy
         # from the superseded array. `#reload_body_from_tree!` is where
@@ -2029,6 +2649,12 @@ module Burl
           # `visible_rows` would select a note that is not on screen.
         elsif @mode == Mode::Tasks && @panes.tree.contains?(px, py)
           handle_tasks_click(px, py)
+          # ...and #252's word list, the third occupant of that column,
+          # on identical terms: a press in it is a word or it is the
+          # blank space that disarms, and resolving it against
+          # `visible_rows` would select a note that is not on screen.
+        elsif @mode == Mode::Dictionary && @panes.tree.contains?(px, py)
+          handle_dictionary_click(px, py)
         elsif in_body_pane?(px, py)
           # Ticket #17's gesture rule, and the one place it is decided:
           # while the body pane is read-only, a click that lands on a
@@ -2334,6 +2960,15 @@ module Burl
         # Before any dispatch, so every `#key_repeated?` in this frame
         # gets the same answer regardless of which mode reads it first.
         tick_key_repeat!
+        # A drop is the year's quietest input: GLFW hands the window a
+        # list of paths between frames and nothing else in this app ever
+        # asks. Polled here, ahead of everything mode-specific, so a
+        # drop is answered in the frame it arrived in -- and ahead of the
+        # mouse handling so the frame that releases a drag cannot also
+        # swallow the files that drag released. See
+        # `#handle_dropped_files!` for what it does and what it
+        # deliberately does not (#269: one file, no queue).
+        handle_dropped_files!
         @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
         # Recomputed every frame, first, so both this frame's input
         # handling and `#draw` use the same numbers -- see
@@ -2555,28 +3190,70 @@ module Burl
       # above it could become callable on its own (see
       # `#recompute_layout!`); nothing here is called from anywhere
       # else, and the pair is still exactly what "one frame" means.
-      private def update_after_layout : Nil
-        # The footer's file details, refreshed here with the rest of the
-        # per-frame numbers rather than cached and invalidated. Both are
-        # cheap enough to simply ask for -- a `stat`, and a `COUNT(*)`
-        # through crystal-db's prepared-statement cache -- and a cache
-        # would need invalidating from every one of the dozen places that
-        # can add or delete a note, which is precisely the "the one call
-        # site nobody remembered" shape of bug this codebase keeps
-        # finding by hand. If a database ever gets big enough for the
-        # count to matter, `Notes#count` is the one place to fix it.
-        #
-        # The size itself is `#refresh_db_file_size`, which `#reset_to!`
-        # calls too -- a database swap changes the answer and cannot wait
-        # for this line to come round again.
-        #
-        # Deliberately on *this* side of the layout split (ticket #11
-        # landed it here; ticket #17 made the split underneath it). It
-        # is per-*frame* data, not layout, and `#recompute_layout!` runs
-        # once per scripted step as well as once per frame -- putting a
-        # `COUNT(*)` there would newly run one per script step, a change
-        # neither ticket asked for. `#reset_to!`'s own direct call is
-        # what keeps `db_on_disk?` honest between frames.
+      # Everything one frame asks the `.burl`, in the order it has to ask
+      # it, behind one `rescue` (#311).
+      #
+      # ## The eight lines
+      #
+      # The footer's file details are refreshed here with the rest of the
+      # per-frame numbers rather than cached and invalidated. Both are
+      # cheap enough to simply ask for -- a `stat`, and a `COUNT(*)`
+      # through crystal-db's prepared-statement cache -- and a cache would
+      # need invalidating from every one of the dozen places that can add
+      # or delete a note, which is precisely the "the one call site nobody
+      # remembered" shape of bug this codebase keeps finding by hand. If a
+      # database ever gets big enough for the count to matter,
+      # `Notes#count` is the one place to fix it.
+      #
+      # The size itself is `#refresh_db_file_size`, which `#reset_to!`
+      # calls too -- a database swap changes the answer and cannot wait
+      # for this line to come round again.
+      #
+      # Deliberately on the far side of the layout split (ticket #11
+      # landed these here; ticket #17 made the split above them). They are
+      # per-*frame* data, not layout, and `#recompute_layout!` runs once
+      # per scripted step as well as once per frame -- putting a
+      # `COUNT(*)` there would newly run one per script step, a change
+      # neither ticket asked for. `#reset_to!`'s own direct call is what
+      # keeps `db_on_disk?` honest between frames.
+      #
+      # ## Why they are a method, and why it rescues
+      #
+      # They were eight statements inline in `#update_after_layout` until
+      # #311, and the ticket is what makes the grouping worth a name: they
+      # are not merely "the start of the frame", they are **every database
+      # read a frame makes before it dispatches input**, and that is a
+      # property with a consequence. ADR-0011's save leaves the `.burl`
+      # briefly unreadable to anyone holding no lock, this app holds none
+      # and reads eight times a frame, and any one of those raising
+      # `SQLite3::Exception` used to reach `main` and take the window.
+      #
+      # #311 named `#detect_external_change!` as the fault site and it is
+      # the *likeliest* one -- a note switch makes it read every row --
+      # but a rescue there alone is provably not enough, which was
+      # measured rather than reasoned about. With that method guarded and
+      # nothing else, a running burl still died with the identical
+      # `database disk image is malformed`, from `@notes.count` two lines
+      # above it: the first read of the frame, run unconditionally, every
+      # frame, on a file that was briefly not a database. Guarding the
+      # method the ticket named and stopping there would have moved the
+      # crash rather than fixed it.
+      #
+      # So the unit is the block, and the answer for all eight is the same
+      # one `#detect_external_change!` argues at length: consume nothing,
+      # keep last frame's numbers, come back in 16 ms. Every value these
+      # lines write is a fresh per-frame snapshot that the next frame
+      # recomputes from scratch, so a skipped frame costs a note count one
+      # frame stale and nothing else. The one line here that *writes* is
+      # `#sync_body_to_selection!`'s flush, and it is safe to lose the same
+      # way: `#flush_body!` calls `@body_autosaver.saved` only after the
+      # write returns, so a flush that raises leaves the buffer dirty and
+      # the next tick writes it again.
+      #
+      # `SQLite3::Exception` and never a bare `rescue`, for the reason
+      # `Burl::Cli.run` gives about its own: a nil dereference in here is a
+      # bug in burl and has to stay loud.
+      private def refresh_from_database! : Nil
         refresh_db_file_size
         @note_count = @notes.count
         # ...and how many conflicts a past drain left queued (#230),
@@ -2598,6 +3275,11 @@ module Burl
         # replace the tree's items and re-reveal the selection, and the
         # sync below reads `@tree.selected_row`. This order means one
         # frame sees one consistent tree.
+        #
+        # It has a rescue of its own as well as this one, and that is not
+        # redundant: the version it must not consume on failure is state
+        # that outlives the frame, so the method has to be safe on its own
+        # terms rather than by grace of its caller.
         detect_external_change!
 
         # Once per frame, before any input is dispatched: whatever the
@@ -2618,6 +3300,19 @@ module Burl
         # column's two other lists.
         refresh_links_out
         refresh_attachments
+      rescue SQLite3::Exception
+        # Somebody else is mid-save. `#detect_external_change!` swallows
+        # its own, so reaching here means one of the other seven lines --
+        # and `#note_torn_read!` is what keeps a frame in which both went
+        # wrong from counting twice.
+        note_torn_read!
+      end
+
+      private def update_after_layout : Nil
+        # Everything this frame asks the database, in one place and under
+        # one rescue (#311). Its own comment carries the ordering, which
+        # is load-bearing, and the argument for the rescue.
+        refresh_from_database!
 
         # The shader-trust offer (ticket #124) gets the frame's press
         # before any mode does, and swallows the mode dispatch when it
@@ -2676,6 +3371,8 @@ module Burl
             update_merge_editor
           when Mode::Tasks
             update_tasks
+          when Mode::Dictionary
+            update_dictionary
           else
             update_tree
           end
@@ -2690,32 +3387,157 @@ module Burl
         # (app_body.cr).
         update_body_link_cursor
 
-        dt = Raylib.get_frame_time.to_f64
-        flush_body! if @body_autosaver.tick(dt)
+        # Everything this frame writes to the database, in one place and
+        # under one rescue and one backoff (#313) -- the twin of the
+        # `#refresh_from_database!` line at the top of this method.
+        write_to_database!(frame_seconds)
+      end
+
+      # Everything one frame *writes* to the `.burl`, behind one rescue
+      # and one backoff (#313).
+      #
+      # `#refresh_from_database!` is this method's twin and its argument
+      # carries over unchanged: these are not merely "the end of the
+      # frame", they are **every database write a frame makes on its
+      # own** -- with nobody's hand on the keyboard, off two timers --
+      # and any one of them raising `SQLite3::Exception` used to reach
+      # `main` and take the window.
+      #
+      # ## This is not #311's torn read, and the difference picks the
+      # ## remedy
+      #
+      # #311 was `database disk image is malformed`: a *reader* meeting
+      # ADR-0011's checkpoint-truncate-append window, a file that is
+      # briefly not a database, and an exposure nobody could reproduce
+      # afterwards -- 43.9 million polls across 1400 real saves found not
+      # one. This is `database is locked`: ordinary SQLite contention, a
+      # *writer* that could not have the file this instant, and it
+      # reproduces in seconds. Measured on this tree with burl-ui open on
+      # a `.burl` and three `burl-mcp` writers appending to it, the
+      # unguarded build died **three seconds** after the writers started
+      # -- `frame 220`, `save in flight: no`, `body unsaved: yes`, so the
+      # first thing it killed was `#flush_body!` below and not the tail
+      # save #313 named.
+      #
+      # A refusal comes back in milliseconds rather than after
+      # `Database::BUSY_TIMEOUT_MS`, which says the step that fails is one
+      # SQLite does not run the busy handler for. So it is cheap to meet
+      # and cheap to meet *again*, and that is the trap: the naive answer
+      # -- consume nothing, the autosaver is still dirty, the next frame
+      # tries again -- is a sixty-attempts-a-second retry loop aimed at a
+      # peer that is trying to finish the very save it is competing with.
+      # Every attempt takes `Database`'s `flock`, and
+      # `#save_or_compact!`'s runs a WAL checkpoint behind it. Retrying
+      # that hard is not patience, it is contention with extra steps.
+      #
+      # Hence a backoff, which is exactly what #311's reader did not want
+      # and this writer does. A reader that skips a frame shows a number
+      # 16 ms stale; a writer that skips a frame has left the user's
+      # words in memory. Opposite costs, opposite urgencies -- so #313
+      # says not to force the two into one mechanism, and this does not.
+      #
+      # ## Why both writes share one gate
+      #
+      # They are refused by the same thing. `database is locked` is a
+      # fact about the *file*, not about the statement: if the body flush
+      # cannot have it this frame, neither can the save. A second timer
+      # would only be two clocks discovering one answer at two moments.
+      # It also keeps an ordering that already mattered -- the flush is
+      # what makes the tail autosaver dirty, so "flushed, then could not
+      # save" is the ordinary case and both halves want the same wait.
+      #
+      # ## What a skipped write costs, and what it does not
+      #
+      # Nothing is consumed on failure, the same discipline
+      # `#detect_external_change!` argues for the version counter.
+      # `#flush_body!` calls `@body_autosaver.saved` only after the write
+      # returns, so a refused flush leaves the buffer dirty and the next
+      # attempt writes it again; `@tail_autosaver.saved` sits below the
+      # save for the same reason. Both *ticks* stay outside the gate,
+      # because they are the clocks the footer draws: `unsaved - autosave
+      # in 5s` counts down in real seconds, and stopping it while burl
+      # waited would make the countdown lie about a save that is still
+      # coming.
+      #
+      # The footer needs nothing new here, and that is a decision rather
+      # than an omission -- `WRITE_RETRY_FRAMES_MIN` argues it.
+      #
+      # `SQLite3::Exception` and never a bare `rescue`, for the reason
+      # `Burl::Cli.run` gives about its own: a nil dereference in here is
+      # a bug in burl and has to stay loud.
+      private def write_to_database!(dt : Float64) : Nil
+        # Both ticks first, ahead of the gate, for the reason above. The
+        # tail one keeps the `unless saving?` it always had: while an
+        # announced save is outstanding the autosaver is still dirty and
+        # still reporting due on every tick, and re-announcing it every
+        # frame would push the write out forever.
+        body_due = @body_autosaver.tick(dt)
+        tail_due = saving? ? false : @tail_autosaver.tick(dt)
+        return if @frame < @write_retry_frame
+
+        flush_body! if body_due
         # Announce, then write -- see the `saving?` getter for why the
         # write is deliberately not done on the frame that finds it due.
         # `db_on_disk?` gates the announcement rather than the write:
         # there is nothing to write for a never-written in-memory
         # database, and a `writing 0 B...` flashing over the top of the
         # `unsaved -- never written` the footer is otherwise showing
-        # would be the app narrating a save that cannot happen. The tick
-        # still runs (it is the left operand, and it is what keeps the
-        # autosave clock honest); only the announcement is skipped, so
-        # the database stays dirty -- which is exactly what it is.
-        # The `elsif` matters: while an announced save is outstanding the
-        # autosaver is still dirty and still reporting due on every tick,
-        # and re-announcing it every frame would push the write out
-        # forever.
+        # would be the app narrating a save that cannot happen.
         if saving?
           if @frame - @save_announced_frame >= SAVE_ANNOUNCE_FRAMES
             save_or_compact!
             @tail_autosaver.saved
             @saving = false
+            @write_refusals = 0
           end
-        elsif @tail_autosaver.tick(dt) && db_on_disk?
+        elsif tail_due && db_on_disk?
           @saving = true
           @save_announced_frame = @frame
         end
+      rescue SQLite3::Exception
+        note_write_refused!
+      end
+
+      # One frame in which the `.burl` would not take a write, and how
+      # long to wait before trying again (#313).
+      #
+      # `@saving = false` is the first thing it does and it is not
+      # bookkeeping: while that flag is up the footer reads
+      # `writing 4.2 MB...`, and nothing is being written. Down, the same
+      # footer falls back to `unsaved - autosave in 0s` -- which is the
+      # true sentence, in the vocabulary the save indicator already has,
+      # for a database with edits that are not on disk and an app that
+      # means to put them there. The announcement goes back up before the
+      # retry, so `writing...` keeps its contract of being on screen for
+      # a presented frame before each real attempt.
+      private def note_write_refused! : Nil
+        @saving = false
+        @write_refusals += 1
+        @write_retry_frame = @frame + write_retry_frames(@write_refusals)
+      end
+
+      # `4, 8, 16, ... 120` frames, doubling per consecutive refusal.
+      #
+      # Bounded at both ends on purpose. The floor is small because the
+      # ordinary refusal is a peer holding the lock for the few
+      # milliseconds `backend/db/save_perf_bench.cr` measures a save at,
+      # so the first retry should be almost immediate -- 4 frames is
+      # ~66 ms, long enough that the two are no longer stepping on each
+      # other and short enough to be invisible.
+      #
+      # The ceiling is `TORN_READ_FRAMES_BEFORE_NOTICE`'s two seconds,
+      # deliberately the same number: #311 chose it as the point where a
+      # peer's save stops being a plausible explanation, and that
+      # judgement is about the file rather than about which side of it
+      # you are on. Waiting longer than that would also be slower than
+      # simply forgetting -- the tail autosaver's own debounce is five
+      # seconds, so a backoff past it would have the app deciding a save
+      # was due less often than it decides one is due.
+      private def write_retry_frames(refusals : Int32) : Int32
+        # `1 << n` overflows an Int32 at 31 refusals and this counter has
+        # no bound, so the shift is capped rather than the product.
+        shift = {refusals - 1, 8}.min
+        {WRITE_RETRY_FRAMES_MIN << shift, WRITE_RETRY_FRAMES_MAX}.min
       end
 
       # One typed character into the rename field. Public and routed
@@ -2748,20 +3570,23 @@ module Burl
       private def begin_rename! : Nil
         return unless row = @tree.selected_row
         @mode = Mode::Rename
-        @rename_text = row.item.title
-        @rename_select_all = true
+        # Arrives selected, so the first keystroke replaces it -- which
+        # is what a double-click rename needed and what raygui's box
+        # could not express. Since #188 that is a real selection rather
+        # than a flag: `Left` collapses it to the start of the title
+        # with the text intact, which is the escape hatch for "I meant
+        # to edit this name, not throw it away", and the caret is then
+        # somewhere rather than nowhere.
+        @rename_field.set(row.item.title, select_all: true)
       end
 
       def rename_type_char(ch : Char) : Nil
-        # The select-all state is spent by the first character, and
-        # spending it means *replacing*, which is the entire point of
-        # selecting on entry.
-        if @rename_select_all
-          @rename_text = ""
-          @rename_select_all = false
-        end
-        return if @rename_text.size >= RENAME_MAX_CHARS
-        @rename_text += ch
+        # The selection is spent by the first character, and spending it
+        # means *replacing* -- which is now `LineEdit#insert`'s general
+        # rule ("every edit replaces the selection first") rather than a
+        # special case this method had to remember, along with the
+        # `RENAME_MAX_CHARS` check that used to sit under it.
+        @rename_field.insert_char(ch)
       end
 
       # Ctrl+V's one destination-deciding method -- the same shape, and
@@ -2780,15 +3605,29 @@ module Burl
       # change, and it belongs in a diff that owns `app_body.cr`.
       private def paste_from_clipboard! : Nil
         case @mode
-        when Mode::EditBody then @body_editor.paste
-        when Mode::Find     then find_paste!
-        when Mode::Rename   then rename_paste!
-        # ADR-0027 (#215): the Resolution pane is the one editable buffer
-        # of the three -- `.try` rather than `.not_nil!`, matching every
-        # other `@merge_editor` read in `app_merge_editor.cr`, because a
-        # scripted `"paste"` step reaching this table entry with the mode
-        # somehow stale is a no-op instead of a crash.
+        # The pairs editor's field while it is open (#285), the body
+        # otherwise -- the same second question `#type_char`'s arm asks.
+        when Mode::EditBody
+          todo_pairs_panel_open? ? todo_pairs_paste! : @body_editor.paste
+        when Mode::Find   then find_paste!
+        when Mode::Rename then rename_paste!
+          # #188. The hex field had no paste at all before it -- the
+          # editor's Ctrl guard existed only to stop a Ctrl+V typing a
+          # `v` into it -- and transcribing a scheme is exactly the
+          # gesture a paste is for. `#theme_paste!` filters what lands,
+          # which is the same thing `#theme_type_char` does to a keystroke.
+        when Mode::ThemeEditor then theme_paste!
+          # ADR-0027 (#215): the Resolution pane is the one editable buffer
+          # of the three -- `.try` rather than `.not_nil!`, matching every
+          # other `@merge_editor` read in `app_merge_editor.cr`, because a
+          # scripted `"paste"` step reaching this table entry with the mode
+          # somehow stale is a no-op instead of a crash.
         when Mode::MergeEditor then @merge_editor.try &.resolution.paste
+          # #248's filename field. A path is exactly what somebody has on
+          # the clipboard when they reach a Save As, which is why this arm
+          # is worth having at all -- `#browse_paste!` keeps the
+          # characters and drops the separators.
+        when Mode::FileBrowser then browse_paste!
         end
       end
 
@@ -2838,25 +3677,15 @@ module Burl
       # "an empty selection copies nothing" rule from #8 is the same
       # decision seen from the other end -- with a real system clipboard
       # in play, a no-op is always cheaper than a surprise.
+      # A paste over a selection replaces it, exactly as the first typed
+      # character does, and the truncate-rather-than-refuse policy for a
+      # paste too long for the field are both `LineEdit`'s rules now
+      # rather than this method's -- which is why what is left here is
+      # the empty-clipboard guard and nothing else.
       def rename_paste! : Nil
         text = clipboard_single_line
         return if text.empty?
-        # A paste over a fresh selection replaces it, exactly as the
-        # first typed character does (`#rename_type_char`) -- pasting a
-        # title copied from elsewhere is the same "rename-then-retype"
-        # gesture, arriving through a different key.
-        if @rename_select_all
-          @rename_text = ""
-          @rename_select_all = false
-        end
-        # The same `RENAME_MAX_CHARS` policy a held-down key runs into,
-        # applied to what is left of the field rather than refused
-        # outright: a paste that would overflow is truncated, which is
-        # what every text field does, instead of dropping the whole
-        # thing for being one character too long.
-        room = RENAME_MAX_CHARS - @rename_text.size
-        return if room <= 0
-        @rename_text += text[0, room]
+        @rename_field.insert(text)
       end
 
       # --- key repeat (ticket #32) ------------------------------------
@@ -2952,7 +3781,7 @@ module Burl
         # refused by the same guard -- refused as in "keep the old
         # title", not as in an error: there is nothing to tell the user
         # that the row still showing its name does not already say.
-        title = @rename_text.strip
+        title = rename_text.strip
         unless title.empty?
           # Measured across the rename (ticket #42): a title that
           # starts existing is what makes every `[[that title]]`
@@ -2985,53 +3814,39 @@ module Burl
           return
         end
 
-        # Repeats (ticket #32): holding Backspace to clear a title is the
-        # same gesture the ticket reports for the body editor, and a
-        # rename field that needed one tap per character would be the
-        # most conspicuous place left without it.
-        if key_repeated?(Raylib::KeyboardKey::Backspace)
-          # Backspace over a full selection clears it, the same as
-          # everywhere else with a selection: it deletes what is
-          # selected, which happens to be everything.
-          if @rename_select_all
-            @rename_text = ""
-            @rename_select_all = false
-          else
-            @rename_text = @rename_text[0...-1] unless @rename_text.empty?
-          end
-        end
-
-        # Any deliberate move of the caret drops the selection without
-        # destroying anything -- this is the escape hatch for "I wanted
-        # to edit the existing name, not replace it." Left/Home go to the
-        # start conceptually and Right/End to the end, but with no caret
-        # position to track (this field only ever appends) both simply
-        # mean "keep the text, stop having it selected."
-        if Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed? ||
-           Raylib::KeyboardKey::Home.pressed? || Raylib::KeyboardKey::End.pressed?
-          @rename_select_all = false
-        end
-
         # Same `GetCharPressed` drain, and the same Ctrl guard for the
         # same reason, as `#update_find` and `#update_edit_body`: a chord
         # is not text.
         if @accel_down.call
-          # Ctrl+V (ticket #16), dispatched through the table like every
-          # other binding here. Ctrl+C/Ctrl+X are deliberately *not*
-          # bound -- see `#rename_paste!`/`App#paste_from_clipboard!` and
-          # the note in HANDOFF: this field's only selection state is the
-          # binary `@rename_select_all`, so "copy" would have to mean
-          # "copy the whole field whether or not anything is selected",
-          # which is a different verb from the Ctrl+C the body editor
-          # has (where an empty selection copies nothing, on purpose).
-          @actions["paste"].call if Raylib::KeyboardKey::V.pressed?
+          # Ctrl+A/C/X/V, all four of them, in the one place all three
+          # hand-built fields share (#188). Ctrl+C and Ctrl+X used to be
+          # deliberately *unbound* here, and the reason they were is
+          # gone: this field's only selection state was the binary
+          # `@rename_select_all`, so "copy" could only have meant "copy
+          # the whole field whether or not anything is selected", which
+          # is a different verb from the body editor's Ctrl+C. With a
+          # real anchor it is the same verb, and `LineEdit#copy` keeps
+          # the same "an empty selection copies nothing" rule #8 gave
+          # the editor.
+          update_text_field_accel
         else
+          # Left/Right/Home/End, Shift+those, Backspace and Delete --
+          # also shared, and also #188. What used to be here was one
+          # branch clearing the select-all flag on any arrow key,
+          # because there was no caret position for an arrow to move.
+          update_text_field_keys
           while (ch = Raylib.get_char_pressed) != 0
             type_char(ch.chr)
           end
         end
       end
 
+      # Cyclomatic complexity 46 against the tree's limit of 30 (#304),
+      # for the same reason `#update_edit_body` is exempt and with the
+      # same argument: this is the other half of the per-frame input
+      # router, and which handler is polled first is the behaviour
+      # #115, #210, #217 and #231 all turned on.
+      # ameba:disable Metrics/CyclomaticComplexity
       private def update_tree : Nil
         # #213: a focused table cell owns this frame's keyboard, and
         # this line is where that is *decided* rather than left to
@@ -3171,8 +3986,16 @@ module Burl
         # @body_pane_x` this used to ask (#211): that reached everything
         # to the right of the divider, so a wheel over the CONTEXT
         # column's backlink list scrolled the note underneath it.
+        #
+        # Through `PressRoute` since #235, which is the same predicate
+        # `#update_edit_body` now asks. These were two lines in two
+        # files, and that is precisely why #211 fixed this one and left
+        # the editor's copy reading an unbounded x-band until #217 found
+        # it again.
         wheel = Raylib.get_mouse_wheel_move
-        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @body_note_id && @panes.body.contains?(mx, my)
+        if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
+          @body_scroll.scroll(-(wheel * 3).to_i)
+        end
 
         # #213: the focused cell already answered this frame's keys, and
         # this is the chain that holds `Tab` -> indent. Returning rather

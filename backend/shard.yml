@@ -18,6 +18,17 @@ dependencies:
   cmark:
     github: amauryt/cr-cmark-gfm
 
+  # todotxt (ticket #280). Extracted from `src/burl/todotxt.cr`: a
+  # parser and writer for the todo.txt line format with nothing
+  # burl-specific in it, on the same reasoning that produced
+  # `raylib-widgets` -- zero dependencies, plain Crystal over plain
+  # records, and its specs run outside nix because there is no C
+  # library behind it. `path:` rather than `github:` while it lives
+  # in this repo; see todotxt/src/todotxt.cr for why it is a
+  # publication candidate rather than a permanent lodger.
+  todotxt:
+    path: ../todotxt
+
 targets:
   burl-backend:
     main: src/backend.cr

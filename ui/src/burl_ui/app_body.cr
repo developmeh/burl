@@ -310,7 +310,7 @@ module Burl
       private def link_manifest_target(target : LinkTarget) : String
         case target
         in Burl::WikiLinks::Ref then target.target
-        in ExternalLinks::Ref then target.url
+        in ExternalLinks::Ref   then target.url
         end
       end
 
@@ -331,7 +331,7 @@ module Burl
       private def followable_link?(target : LinkTarget) : Bool
         case target
         in Burl::WikiLinks::Ref then !dangling_link?(target)
-        in ExternalLinks::Ref then Platform.openable_url?(target.url)
+        in ExternalLinks::Ref   then Platform.openable_url?(target.url)
         end
       end
 
@@ -497,8 +497,24 @@ module Burl
       #     and the pane would keep serving the frame from before it
       #     did, which is this class's headline failure mode wearing
       #     a new feature's clothes.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64,
-                             Int32?, String?, Int32?}
+      #   - **the inline-image scale** (#261). It multiplies both of the
+      #     bounds `#append_image` fits a thumbnail into, so it changes
+      #     the drawn size of every picture in the note and the number
+      #     of rows each one reserves under itself -- and it does that
+      #     without touching a character of the buffer, exactly as
+      #     `font_size` above does. Without this field the pane would
+      #     keep serving the old thumbnail until the note changed, which
+      #     is what `body_memo.cr`'s "anything a memoised value reads
+      #     and this key does not name is a bug" is written about.
+      #   - **the show/hide-completed filter** (#296), for that same
+      #     sentence a third time. `#todotxt_lines` and `#append_list`
+      #     both read `#hide_completed_tasks?` and drop rows by it, and
+      #     it moves when a button in the CONTEXT column is clicked --
+      #     with the buffer, the note id and every other field here
+      #     unchanged. Without it the filter would appear to do nothing
+      #     until the next keystroke, which is the failure this key is
+      #     a list of.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -591,6 +607,105 @@ module Burl
       # sub-state of the editor proper) and the paste dispatch.
       private def editing_body? : Bool
         @mode == Mode::EditBody || @mode == Mode::SpellMenu
+      end
+
+      # The caret goes back to the tree, and the note is saved now
+      # (#289).
+      #
+      # One method rather than the two lines it replaces, because a
+      # third one had to go between them and the *order* of all three is
+      # what makes it correct:
+      #
+      #   1. **The mode leaves first.** Everything the stamp is allowed
+      #      to do rests on the user no longer being in the buffer --
+      #      `#stamp_new_todos!` parks the carets to rewrite a row, and
+      #      that is safe only once nobody is typing. Its
+      #      `return if editing_body?` is a real gate rather than a
+      #      comment about one, and it is only real if the mode has
+      #      already moved.
+      #   2. **The stamp**, which edits the buffer.
+      #   3. **The flush**, which must see the edited buffer. Leaving
+      #      the editor is what makes the note durable at all -- the
+      #      1.5s debounce is a backstop while you type, not the thing
+      #      that makes leaving safe -- so a stamp after the flush would
+      #      be a write with nothing to carry it to disk.
+      #
+      # Moving `@mode` above `#flush_body!` changes nothing else at any
+      # of these call sites. The only thing `#flush_body!` asks the mode
+      # is whether a spell menu is open over the buffer it may have to
+      # rebuild, and every caller here is in `Mode::EditBody` -- the
+      # global `escape` action, which is the one that can arrive from
+      # `SpellMenu`, closes the menu on its own path.
+      #
+      # #292 adds a fourth step between 2 and 3, on those same terms:
+      # the markdown grammar's flush is another buffer edit, it must be
+      # made with nobody typing, and it must be carried to disk by the
+      # same save. The two passes are one per grammar and each refuses
+      # the other's format, so exactly one of them ever does anything.
+      private def leave_body_editor! : Nil
+        @mode = Mode::Tree
+        stamp_new_todos!
+        flush_markdown_tasks!
+        flush_body!
+      end
+
+      # Did **this** editing session write buffer row *row*?
+      #
+      # The question ADR-0031 rule 3 declared unanswerable (#289), asked
+      # where it has an answer. Its objection was exact about what it
+      # objected to: "was this row edited" as a comparison against
+      # `@body_base`, which moves forward on every autosave flush, so
+      # the answer would depend on whether the 1.5s debounce happened to
+      # fire while the user was typing. This compares against
+      # `@body_entry_text` instead -- the block texts the buffer was
+      # *built* from, captured in `#reload_body_from_tree!` and never
+      # advanced by a save -- and the debounce cannot reach it.
+      #
+      # Three cases, and the middle one is what a `line_id` test alone
+      # gets wrong:
+      #
+      #   * **No id.** A line burl has never stored: typed or pasted
+      #     since the buffer was loaded. `TextEditor#line_id`'s own
+      #     answer for one, and ADR-0031 rule 2's signal.
+      #   * **An id the snapshot does not know.** A line typed *and then
+      #     autosaved*: `BodyBlocks.flush!` writes the new blocks' ids
+      #     back into the buffer, so the row stops being new by the
+      #     first test while being every bit as new in fact. Missing
+      #     this is what made rule 2 itself depend on the timer.
+      #   * **A known id whose text has moved.** The edit rule 3 wanted
+      #     and could not have.
+      #
+      # A line edited and then edited *back* answers false, which is
+      # right: the row is the text it was, and nothing about it was
+      # written.
+      #
+      # It says nothing about *what* a row is -- a task, a checkbox
+      # line, prose. The two callers ask different questions of the one
+      # fact, and this is only the fact.
+      private def body_row_written?(row : Int32) : Bool
+        id = @body_editor.line_id(row)
+        return true unless id
+        entry = @body_entry_text[id]?
+        return true unless entry
+        entry != @body_editor.line(row)
+      end
+
+      # Is buffer row *row* a line this editing session **added**?
+      #
+      # `#body_row_written?`'s first two cases without its third, and
+      # the missing case is a whole ADR clause rather than an
+      # optimisation: ADR-0031 rule 2 stamps a line that never existed
+      # before, rule 3 leaves an *edited* legacy line to
+      # `#toggle_todo!`, and `#stamp_new_todos!` must not quietly become
+      # the second of those. A todotxt file somebody else maintains,
+      # edited in one place, must not come away with forty lines each
+      # claiming to have been created today -- which is the boundary
+      # ADR-0031's rule 4 draws and the reason this predicate is
+      # narrower than the one above rather than the same one reused.
+      private def body_row_added?(row : Int32) : Bool
+        id = @body_editor.line_id(row)
+        return true unless id
+        !@body_entry_text.has_key?(id)
       end
 
       private def in_body_pane?(px : Int32, py : Int32) : Bool
@@ -1142,6 +1257,146 @@ module Burl
         @body_editor.move_each { |_| i += 1; selected[i] }
       end
 
+      # --- #187: Tab in the body ---------------------------------------
+      #
+      # ## Soft tabs, and what hard tabs would have cost
+      #
+      # Tab inserts **spaces**. The buffer, and therefore the `.burl`
+      # file, never holds a `\t` that burl put there.
+      #
+      # The decision turns on one measured fact: `Fonts.load` calls
+      # `LoadFontEx` with a null codepoint list, which bakes raylib's
+      # default 95 glyphs ordered from codepoint 32 — so **tab is
+      # codepoint 9 and is below the atlas entirely**. There is no glyph
+      # for one, `#measure_text` returns whatever the fallback measures,
+      # and nothing anywhere expands one to a tab stop.
+      #
+      # Hard tabs would therefore not have been "store a different
+      # character". Every place this app turns characters into pixels
+      # would have to compute a stop: `#prefix_width` and
+      # `#visual_column_for_pixel` (the caret's two directions),
+      # `#token_runs` and the hit test — the cluster #167 declined to
+      # split precisely because it is called from both the drawing and
+      # the input sides — plus `TextEditor#wrap_measured`,
+      # `Reflow`'s column counting (#158), the structural markdown and
+      # richtext views, which measure their own runs, and a decision
+      # about what the atlas does with codepoint 9. Every one of those
+      # is a place a golden would move. Against that, soft tabs are a
+      # keybinding and an edit operation, and every existing
+      # measurement, wrap and caret calculation keeps working untouched.
+      #
+      # What that costs, stated rather than hidden: a note whose author
+      # wanted literal tabs cannot have them, and the width is baked in
+      # at the moment the key is pressed rather than being a view
+      # preference somebody can change afterwards. If hard tabs are ever
+      # wanted, the list above is the bill.
+      #
+      # A `\t` that reached a body some other way — a paste, an import,
+      # the MCP server — is left exactly where it is. Rewriting stored
+      # text on the way past is not something a Tab key gets to do, and
+      # `TextEditor#outdent_lines` takes a leading one as a whole indent
+      # so Shift+Tab can at least get it back out. It draws as the
+      # atlas's fallback glyph, which is the pre-existing bug #187 asks
+      # about and is filed rather than fixed here.
+      #
+      # ## What each format does with an indent
+      #
+      # All five go through this one buffer, so none of them is
+      # *prevented* from being indented. Two have opinions:
+      #
+      #   * **markdown** — four leading spaces on a top-level line that
+      #     does not follow a paragraph is an indented code block, in
+      #     #161's editing lexer and in cmark alike. With the default
+      #     `tab_size` of 4 that is what one Tab at a paragraph start
+      #     does, and it is the format's own rule being honoured rather
+      #     than a surprise burl invented. Inside a list, no indent
+      #     changes the colouring at all.
+      #   * **todo.txt** — indentation is not part of the grammar.
+      #     `Todotxt.parse_line` lstrips and keeps the indent verbatim
+      #     in `Layout#indent`, so an indented task still parses (`x `,
+      #     `(A) `, `+project`, `@context`, `due:` and the dates all
+      #     match against the stripped remainder) and still round-trips
+      #     byte for byte. The *reading* view draws every task flush
+      #     left, so the indent is invisible there — filed, not fixed.
+      #
+      # **plain** keeps it literally, **code** is where leading
+      # whitespace is the whole point, and **richtext** is the one that
+      # needed real work: its spans are character offsets into the body,
+      # which is what `#shift_rich_spans_by_row!` is for. Verified
+      # rather than assumed: nothing on the save path strips or
+      # normalises leading whitespace, so what Tab inserts is what the
+      # database holds.
+
+      # Tab. With no selection anywhere this inserts one indent at each
+      # caret; with any selection it indents every line the selection
+      # touches, keeping the selection.
+      #
+      # **Any selection, not only a multi-line one.** The alternative —
+      # replacing a selected word with an indent, which is what a code
+      # editor does — loses text somebody selected to a key they pressed
+      # to move it, and burl is a notes app whose Tab has no history of
+      # doing anything at all. One rule reads better than two, and
+      # Shift+Tab has only ever had the one meaning anyway.
+      #
+      # **A caret mid-line inserts a whole indent rather than aligning
+      # to the next tab stop.** Alignment is what a soft-tab code editor
+      # does and it buys nothing here: the UI font is proportional (an
+      # `i` and a `w` are not the same width — `#position_body_cursor`
+      # is a whole method about that), so a column computed to a
+      # multiple of four lines nothing up on screen. What it would cost
+      # is that Tab's effect depends on where the caret happens to be,
+      # invisibly. "One press, one indent" is the rule at every caret,
+      # in every selection, on every line.
+      def indent_body_lines! : Nil
+        return unless editing_body?
+        # Typing hands the body view back to the caret after a wheel
+        # scroll (#75), and so does this: the line that grew may be off
+        # screen.
+        @body_scroll.follow!
+        if @body_editor.selection_ranges.empty?
+          # `#insert_text` inserts at every cursor in one undo step and
+          # reports nothing per line, which is right -- these insertions
+          # are mid-line at arbitrary columns and have no per-line
+          # shape. Nothing is left for `#sync_rich_spans!` to do
+          # differently: the ordinary before/after compare is exact for
+          # one caret, and for several it is the same approximation
+          # typing at several carets already makes.
+          @body_editor.insert_text(@settings.indent_string)
+        else
+          before = body_text
+          changed = @body_editor.indent_lines(@settings.indent_string)
+          @rich_row_shifts = {changed, before} unless changed.empty?
+        end
+      end
+
+      # Shift+Tab: outdent every line the selection touches, or the
+      # caret's own line when nothing is selected.
+      #
+      # No insert half, deliberately -- Shift+Tab has exactly one
+      # meaning, which is why this is not the mirror image of
+      # `#indent_body_lines!` and does not consult the selection at all
+      # beyond asking the editor which rows it covers.
+      #
+      # A press that changes nothing -- no line had any indent to lose --
+      # leaves no trace at all: `#outdent_lines` reports an empty list
+      # and pushes no undo entry, so the frame's own before/after
+      # compare finds the text unchanged and the note is never marked
+      # dirty for it.
+      #
+      # Neither of these two tells the autosaver anything itself, and
+      # neither re-maps a span. Both are the caller's job, and the
+      # caller is whichever of `#update_edit_body`'s end-of-frame
+      # compare and `#run_script`'s per-step one is running -- see
+      # `#sync_rich_spans!` for why the description is left for them
+      # rather than acted on here.
+      def outdent_body_lines! : Nil
+        return unless editing_body?
+        @body_scroll.follow!
+        before = body_text
+        changed = @body_editor.outdent_lines(@settings.tab_size_clamped)
+        @rich_row_shifts = {changed, before} unless changed.empty?
+      end
+
       # One typed character arriving somewhere -- the single place that
       # decision is made, for the real per-frame `GetCharPressed` drains
       # (`#update_edit_body`, `#update_find`) and for `#run_script`'s
@@ -1170,6 +1425,11 @@ module Burl
       def type_char(ch : Char) : Nil
         case @mode
         when Mode::EditBody
+          # #285's pairs editor is the one field that opens *inside*
+          # this mode rather than as a mode of its own, so it is the
+          # one arm here with a second question in it. `#focused_field`
+          # asks the same one.
+          return todo_pairs_type_char(ch) if todo_pairs_panel_open?
           # Typing hands the body view back to the caret after a wheel
           # scroll (ticket #75). `Scrollbar#follow` re-arms itself
           # whenever the caret changes *visual line*, which is most
@@ -1180,36 +1440,60 @@ module Burl
           @body_editor.insert_char(ch)
         when Mode::Find   then find_type_char(ch)
         when Mode::Rename then rename_type_char(ch)
-        # #213's table cell. The *first* arm this method has had for
-        # `Mode::Tree`, and it is not a reversal of "the tree takes no
-        # text": `#table_cell_type_char` is a no-op unless a cell holds
-        # the caret, so what this says is that the keyboard in Tree mode
-        # goes to the table when there is a caret in one and nowhere
-        # otherwise. Routed through here rather than read straight out
-        # of `GetCharPressed` in `#update_table_cell_keys`, for the
-        # reason `#theme_type_char` is: `type:foo` is a scenario step,
-        # and a field a script cannot type into is a field nothing
-        # verifies.
+          # #213's table cell. The *first* arm this method has had for
+          # `Mode::Tree`, and it is not a reversal of "the tree takes no
+          # text": `#table_cell_type_char` is a no-op unless a cell holds
+          # the caret, so what this says is that the keyboard in Tree mode
+          # goes to the table when there is a caret in one and nowhere
+          # otherwise. Routed through here rather than read straight out
+          # of `GetCharPressed` in `#update_table_cell_keys`, for the
+          # reason `#theme_type_char` is: `type:foo` is a scenario step,
+          # and a field a script cannot type into is a field nothing
+          # verifies.
         when Mode::Tree then table_cell_type_char(ch)
-        # ADR-0027 (#215): the Resolution pane, and only that one of the
-        # merge editor's three -- Mine/Theirs are read-only by the same
-        # "never call a mutating method on them" convention
-        # `app_merge_editor.cr` documents. `.try` rather than `.not_nil!`
-        # for the same defensiveness every other arm here has against a
-        # stale mode.
+          # ADR-0027 (#215): the Resolution pane, and only that one of the
+          # merge editor's three -- Mine/Theirs are read-only by the same
+          # "never call a mutating method on them" convention
+          # `app_merge_editor.cr` documents. `.try` rather than `.not_nil!`
+          # for the same defensiveness every other arm here has against a
+          # stale mode.
         when Mode::MergeEditor then @merge_editor.try &.resolution.insert_char(ch)
-        # #166's hex field, and it is here rather than in a
-        # `Raygui.text_box` for the reason `#draw_find_field` gives:
-        # raygui's box reads the keyboard itself from inside its own
-        # draw call, so `BURL_UI_SCRIPT` can never reach it. Routing it
-        # through this one method is what makes `type:#1d2021` a
-        # scenario step.
+          # #166's hex field, and it is here rather than in a
+          # `Raygui.text_box` for the reason `#draw_find_field` gives:
+          # raygui's box reads the keyboard itself from inside its own
+          # draw call, so `BURL_UI_SCRIPT` can never reach it. Routing it
+          # through this one method is what makes `type:#1d2021` a
+          # scenario step.
         when Mode::ThemeEditor then theme_type_char(ch)
+          # #248's filename field, and the fourth destination this router
+          # has. `#browse_type_char` is a no-op unless the open browser's
+          # purpose actually writes something -- the same shape the
+          # `Mode::Tree` arm above has, where the mode alone does not
+          # decide whether there is anywhere for a character to go.
+        when Mode::FileBrowser then browse_type_char(ch)
         end
       end
 
+      # Cyclomatic complexity 48 against the tree's limit of 30 (#304).
+      # This is a raylib per-frame input handler: a chain of
+      # `Key.pressed?` tests whose *order* is the semantics -- Escape
+      # unwinds the outermost open layer first, and #231/#232 were both
+      # bugs in that ordering rather than in any one branch. A metric
+      # counting branch points cannot see an ordering, and
+      # `press_route.cr` is what extracting from here actually looks
+      # like: it was done for testability, it is the right seam, and
+      # `PressRoute.body_gesture` still scores 13. The count moves; it
+      # does not go away.
+      # ameba:disable Metrics/CyclomaticComplexity
       private def update_edit_body : Nil
         if Raylib::KeyboardKey::Escape.pressed?
+          # The pairs editor (#285) is the outermost layer when it is
+          # open: it has the keyboard, so Escape gives the keyboard
+          # back before it does anything to the carets or the mode.
+          if todo_pairs_panel_open?
+            close_todo_pairs_panel!
+            return
+          end
           # Escape unwinds one layer at a time: with several carets it
           # drops back to one and stays in the editor, and only a
           # second press leaves. Collapsing *and* leaving on the same
@@ -1219,141 +1503,181 @@ module Burl
             @body_editor.collapse_to_primary
             return
           end
-          flush_body!
-          @mode = Mode::Tree
+          leave_body_editor!
           return
         end
 
-        # Click-away: pressing anywhere outside the body pane gives the
-        # caret back to the tree and saves *now*, rather than leaving the
-        # note's text undurable until the 1.5s debounce happens to fire
-        # (that stays as the while-you-type backstop, not as the thing
-        # that makes leaving safe). The click is then routed exactly as
-        # if it had arrived in `Tree` mode -- a click that only dismissed
-        # the caret and swallowed itself would make selecting another row
-        # take two clicks, which is precisely the "hidden mode" feel this
-        # is removing. Restricted to the tree pane's own x range for the
-        # routing half, matching `#handle_tree_mouse`'s `in_tree_pane`:
-        # the divider and its gap belong to `Splitter`, and a press there
-        # is a divider drag, not a row selection.
+        # Where this frame's mouse press goes, asked once (#235).
+        #
+        # The decision is `PressRoute.body_gesture`'s and its reasoning
+        # lives there; what stays here is the raylib polling that module
+        # deliberately cannot do, and the doing it deliberately does not.
+        # The split is the whole point of the ticket: every arm below is
+        # reachable from a spec now, and four bugs have lived in this
+        # exact region -- #115, #210, #231, #217 -- each of them green in
+        # the scripted scenarios throughout, because `BURL_UI_SCRIPT`
+        # dispatches into `#handle_click`/`#handle_right_click` in every
+        # mode and never enters this method's mouse block at all.
+        #
+        # Every arm except `Ignore` ends the frame's mouse handling,
+        # which is why each of them returns. `Ignore` falls through to
+        # the caret block further down.
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        # The rich-text toolbar, checked before anything else the mouse
-        # can mean in here. It sits inside the body pane's x range but
-        # above its text, so `in_body_pane?` says yes to it -- without
-        # this the press would fall through to the caret-positioning
-        # path below and put the cursor somewhere the user was not
-        # pointing. Dispatched through `@actions` by name, the same way
-        # the settings panel and the File menu route their entries.
-        if Raylib::MouseButton::Left.pressed? && (button = rich_toolbar_button_at(mx, my))
-          unless act = @actions[button.action]?
-            raise "burl: toolbar button #{button.action.inspect} has no matching action"
+        left_pressed = Raylib::MouseButton::Left.pressed?
+        right_pressed = Raylib::MouseButton::Right.pressed?
+        # The two hit tests the table consults, asked only for a press
+        # that could possibly land on them. That guard is a cost guard
+        # and not a routing decision restated: `#body_gesture` reads
+        # neither unless `left_pressed`, so a `false` here and the real
+        # answer there are the same answer. `#rich_toolbar_button_at`
+        # additionally *places* the toolbar as a side effect, which is
+        # not something to do sixty times a second for a frame with no
+        # press in it.
+        toolbar_button = left_pressed ? rich_toolbar_button_at(mx, my) : nil
+        in_context_controls = left_pressed &&
+                              (in_reflow_controls?(mx, my) ||
+                               in_extension_controls?(mx, my) ||
+                               in_todo_controls?(mx, my) ||
+                               in_tasks_filter_controls?(mx, my))
+        case PressRoute.body_gesture(mx, my,
+          left_pressed: left_pressed, right_pressed: right_pressed,
+          panes: @panes, in_body_pane: in_body_pane?(mx, my),
+          on_toolbar: !toolbar_button.nil?,
+          in_context_controls: in_context_controls)
+        in PressRoute::Gesture::Ignore
+          # Nothing for this block: the press, if there is one, belongs
+          # to the caret and is answered after the keyboard below.
+        in PressRoute::Gesture::ToolbarButton
+          # The rich-text toolbar. It sits inside the body pane's x range
+          # but above its text, so `in_body_pane?` says yes to it --
+          # which is why the table answers it before anything else the
+          # mouse can mean in here, and without that the press would fall
+          # through to the caret block and put the cursor somewhere the
+          # user was not pointing. Dispatched through `@actions` by name,
+          # the same way the settings panel and the File menu route their
+          # entries.
+          if button = toolbar_button
+            unless act = @actions[button.action]?
+              raise "burl: toolbar button #{button.action.inspect} has no matching action"
+            end
+            act.call
           end
-          act.call
           return
-        end
-        # The spellcheck menu's trigger (#115), and it has to be polled
-        # *here* rather than only in `#update_tree`.
-        #
-        # `#update_tree` is where every other right-click is read, and it
-        # runs only in `Mode::Tree` -- so in the editor the right button
-        # was never polled at all and `#handle_right_click`'s new body
-        # arm was unreachable by mouse. `BURL_UI_SCRIPT`'s
-        # `right-click:x:y` step calls that method directly and was
-        # perfectly happy, which is HANDOFF.md's standing warning about
-        # scripted scenarios in its exact shape: they are only evidence
-        # about the real path where they take it. Found with xdotool
-        # against the running binary, which is the pass that finds these.
-        if Raylib::MouseButton::Right.pressed? && in_body_pane?(mx, my)
+        in PressRoute::Gesture::RightClickInBody
+          # The spellcheck menu's trigger (#115), and it has to be polled
+          # *here* rather than only in `#update_tree`.
+          #
+          # `#update_tree` is where every other right-click is read, and
+          # it runs only in `Mode::Tree` -- so in the editor the right
+          # button was never polled at all and `#handle_right_click`'s
+          # body arm was unreachable by mouse. `BURL_UI_SCRIPT`'s
+          # `right-click:x:y` step calls that method directly and was
+          # perfectly happy, which is HANDOFF.md's standing warning about
+          # scripted scenarios in its exact shape: they are only evidence
+          # about the real path where they take it. Found with xdotool
+          # against the running binary, which is the pass that finds
+          # these -- and, since #235, the arm a spec asserts.
           handle_right_click(mx, my)
           return
-        end
-        # The other half of #210: a right-click *outside* the body pane
-        # while the editor has the caret. Until this, the right button
-        # was polled nowhere but the line above and `#update_tree` (which
-        # only runs in `Mode::Tree`), so right-clicking a tree row -- or
-        # the CONTEXT column, to arm/remove an attachment -- did nothing
-        # at all while a note was open for editing. `BURL_UI_SCRIPT`'s
-        # `"right-click:x:y"` step calls `#handle_right_click` directly
-        # and was perfectly happy regardless of `@mode`, so this is
-        # exactly the #115-shaped gap the comment above already found
-        # once for the body's own arm -- found again here with xdotool
-        # against the running binary, the same pass that finds these.
-        #
-        # Click-away first, same as the left button below and for the
-        # same reason: routing through `Mode::Tree`'s own
-        # `#handle_right_click` call site means this is one path, not a
-        # second copy of "what does a right-click mean here". Restricted
-        # to the tree pane and the CONTEXT column, again matching the
-        # left button -- the divider and its gap are `Splitter`'s, not a
-        # click target.
-        #
-        # The panes, not their x-bands (#217). This used to read
-        # `mx < @tree_pane_width || mx >= @context_pane_x`, which is
-        # true of every pixel in the footer, and the two destructive
-        # lines below it run *inside* the gate and before any routing --
-        # so a right-click on the save-state text flushed the note to
-        # disk and threw the user out of the editor, then handed the
-        # click to `#handle_right_click`, which declined it. `Tree` mode
-        # refuses the identical gesture (`#update_tree`'s `in_tree_pane`
-        # is `@panes.tree.contains?`), and the asymmetry was invisible
-        # because what the right-click *did* was nothing: the damage was
-        # entirely in getting there.
-        #
-        # The left button below keeps its x-only test on purpose, and
-        # this is not an inconsistency left half-fixed. Its click-away
-        # is unconditional -- a press anywhere outside the body pane
-        # leaves the editor, footer included -- so there is no gate to
-        # tighten there, only a routing call that is already narrower
-        # than the exit. Leaving the editor on a left-click in the
-        # footer is a decision (the click-away comment above argues it);
-        # leaving it on a *right*-click that then does nothing at all
-        # was never one.
-        if Raylib::MouseButton::Right.pressed? &&
-           (@panes.tree.contains?(mx, my) || @panes.context.contains?(mx, my))
-          flush_body!
-          @mode = Mode::Tree
+        in PressRoute::Gesture::LeaveAndRightClick
+          # The other half of #210: a right-click *outside* the body pane
+          # while the editor has the caret. Until this, the right button
+          # was polled nowhere but the arm above and `#update_tree`
+          # (which only runs in `Mode::Tree`), so right-clicking a tree
+          # row -- or the CONTEXT column, to arm/remove an attachment --
+          # did nothing at all while a note was open for editing.
+          #
+          # Click-away first, same as the left button below and for the
+          # same reason: routing through `Mode::Tree`'s own
+          # `#handle_right_click` call site means this is one path, not a
+          # second copy of "what does a right-click mean here".
+          #
+          # The two destructive lines here are why #217 was worth a
+          # ticket: they run *before* any routing, so while the gate was
+          # an x-band this fired on the footer too and a right-click on
+          # the save-state text flushed the note to disk and threw the
+          # user out of the editor, to reach a router that then declined
+          # the click. What the gesture *did* was nothing; the damage was
+          # entirely in getting there. `PressRoute` asks the pane
+          # rectangles, and `press_route_spec.cr` puts a press on the
+          # footer and reads the answer.
+          leave_body_editor!
           handle_right_click(mx, my)
           return
-        end
-        if Raylib::MouseButton::Left.pressed? && !in_body_pane?(mx, my)
-          # ...except the CONTEXT column's REFLOW controls (#158), which
-          # act on the buffer *being edited*. Leaving `EditBody` first
-          # would take their subject away and their geometry with it
+        in PressRoute::Gesture::ClickContextControls
+          # The CONTEXT column's REFLOW controls (#158), its EXTENSION
+          # control (#160) and #178's TODO section, which act on the
+          # buffer *being edited*. Leaving `EditBody` first would take
+          # their subject away and their geometry with it
           # (`#reflow_section_visible?` is mode-gated), so the press
           # would land on a section that no longer exists and do nothing
           # at all -- and it would do nothing only for a real mouse: a
           # scripted `click:x:y` calls `#handle_click` directly with the
           # mode still `EditBody` and would work perfectly, which is
-          # HANDOFF.md's standing warning about scripted scenarios in
-          # its exact shape.
+          # HANDOFF.md's standing warning again. #178's section needs it
+          # most: its subject is the caret's *line*, and its three raygui
+          # dropdowns act on the draw -- which never happens for a frame
+          # whose update changed the mode.
           #
-          # `#in_reflow_controls?` is a pure geometry predicate and not a
-          # second dispatch: what happens to the click is still
-          # `#handle_click` -> `#handle_context_click` ->
-          # `#handle_reflow_click` -> `@actions[name]`, the identical
+          # #296's show/hide-completed button is the fourth, and it is
+          # here for the mirror image of that argument rather than for
+          # it. That button acts on the *reading* view, so leaving
+          # `EditBody` does not take its subject away -- what leaving
+          # does is move it, by up to five rows, because the TODO
+          # section above it goes. A press routed after the mode change
+          # would be hit-tested against a geometry it was never drawn
+          # at, which is how a click on the blank space under the counts
+          # ends up toggling a filter. Same fix, opposite reason: the
+          # press is answered where it was aimed.
+          #
+          # The four predicates are pure geometry and not a second
+          # dispatch: what happens to the click is still `#handle_click`
+          # -> `#handle_context_click` -> `@actions[name]`, the identical
           # path a scripted step takes.
-          # #178's TODO section joins the same exception, and needs it
-          # more than either: its subject is the caret's *line*, so
-          # leaving `EditBody` first would take the line away, and its
-          # three raygui dropdowns act on the draw -- which never
-          # happens for a frame whose update changed the mode.
-          if in_reflow_controls?(mx, my) || in_extension_controls?(mx, my) ||
-             in_todo_controls?(mx, my)
-            handle_click(mx, my)
+          handle_click(mx, my)
+          return
+        in PressRoute::Gesture::LeaveAndClick
+          # Click-away: pressing anywhere outside the body pane gives the
+          # caret back to the tree and saves *now*, rather than leaving
+          # the note's text undurable until the 1.5s debounce happens to
+          # fire (that stays as the while-you-type backstop, not as the
+          # thing that makes leaving safe). The click is then routed
+          # exactly as if it had arrived in `Tree` mode -- a click that
+          # only dismissed the caret and swallowed itself would make
+          # selecting another row take two clicks, which is precisely the
+          # "hidden mode" feel this is removing. The CONTEXT column is in
+          # for the same reason as the tree pane: a click there means
+          # something (open an attachment, press `+ add file`).
+          leave_body_editor!
+          handle_click(mx, my)
+          return
+        in PressRoute::Gesture::Leave
+          # The same click-away, landing somewhere with nothing to route
+          # to: the divider and its two gaps, which belong to `Splitter`,
+          # and the footer. Leaving the editor on a left-click down there
+          # is a decision the comment above argues; leaving it on a
+          # *right*-click that then does nothing at all never was, which
+          # is the asymmetry #217 fixed.
+          leave_body_editor!
+          return
+        end
+
+        # The pairs editor's field has the keyboard while it is open
+        # (#285), so everything below -- every motion, deletion, chord
+        # and typed character the body editor answers -- is answered by
+        # `#update_todo_pairs_keys` instead. The one thing that falls
+        # through is a press that reached here, which is a press the
+        # table routed `Ignore`: it landed in the body pane, and a
+        # click in the body is the user taking the keyboard back, so
+        # the panel closes and the click goes on to place the caret
+        # exactly as it would have with nothing open.
+        if todo_pairs_panel_open?
+          if left_pressed
+            close_todo_pairs_panel!
+          else
+            update_todo_pairs_keys
             return
           end
-          flush_body!
-          @mode = Mode::Tree
-          # ...and the CONTEXT column, which is the other side the body
-          # pane now has a neighbour on. Same reasoning as the tree
-          # pane's: a click there means something (open an attachment,
-          # press `+ add file`), so swallowing it would make reaching it
-          # from the editor take two clicks, which is precisely the
-          # "hidden mode" feel this click-away exists to remove. Still
-          # excluded: the divider and its two gaps, which belong to
-          # `Splitter`.
-          handle_click(mx, my) if mx < @tree_pane_width || mx >= @context_pane_x
-          return
         end
 
         text_before = body_text
@@ -1369,12 +1693,32 @@ module Burl
         # binding that only worked in the mode you were not in would be
         # the worse half of implementing it. Alt is checked here rather
         # than in the arrow line below so the two cannot both fire.
+        #
+        # **Ctrl+Left/Right are word-wise since #258** and are checked
+        # before the plain motion for the same reason Alt is: without
+        # the guard a Ctrl+Left would move a word *and* a character,
+        # which reads as a caret that overshoots by one. They are
+        # dispatched by name, unlike the plain arrows beside them,
+        # because they are the surface the `"word-left"` router
+        # (`app_text_field.cr`) exists to reach -- the plain arrows have
+        # no such router and never had a name.
+        word_wise = @accel_down.call
         if @alt_down.call && Raylib::KeyboardKey::Left.pressed?
           @actions["nav-back"].call
         elsif key_repeated?(Raylib::KeyboardKey::Left)
-          @body_editor.move_left(extending)
+          if word_wise
+            @actions[extending ? "select-word-left" : "word-left"].call
+          else
+            @body_editor.move_left(extending)
+          end
         end
-        @body_editor.move_right(extending) if key_repeated?(Raylib::KeyboardKey::Right)
+        if key_repeated?(Raylib::KeyboardKey::Right)
+          if word_wise
+            @actions[extending ? "select-word-right" : "word-right"].call
+          else
+            @body_editor.move_right(extending)
+          end
+        end
         # The four wrap-aware motions run over the *drawn* grid when one
         # exists (ticket #42, `#body_move_visual`) and are otherwise the
         # single unchanged call they have always been -- `#body_move_visual`
@@ -1409,6 +1753,38 @@ module Burl
         # would split the line *and* jump, leaving a stray newline in a
         # note the user has just navigated away from.
         @body_editor.insert_newline if Raylib::KeyboardKey::Enter.pressed? && !@accel_down.call
+        # Tab and Shift+Tab (#187), beside Enter because they are the
+        # same kind of binding -- a bare key that edits the buffer -- and
+        # because keeping every chord in one readable place is the rule
+        # `#update_tree`'s own chain states.
+        #
+        # **The key is free in this mode, checked rather than assumed.**
+        # Tab is bound in three other places and none of them is here:
+        # `#update_tree`'s reparenting `"indent"`/`"outdent"`, a
+        # different pair of verbs on a different subject (which is why
+        # these two are `"indent-lines"`/`"outdent-lines"` -- two things
+        # called "indent" one table apart is how a later reader picks
+        # the wrong one); `#update_find`'s scope chip; and
+        # `#update_tasks`' filter chip. All three run only in their own
+        # modes. #213's table cell is the fourth and is the one that had
+        # to be *decided* rather than observed --
+        # `TableCell.tab_owner(cell_focused, editing_body)` answers
+        # `Surface` whenever the body has the caret, which is this arm,
+        # and `table_cell_spec.cr` asserts all four combinations.
+        #
+        # Deliberately not repeating while held, exactly as Enter above
+        # does not: a motion is a rate request and a held Tab inserting
+        # twenty-five indents a second is nobody's gesture.
+        #
+        # Dispatched through `@actions` rather than called directly, for
+        # the reason `"select-all"` and `"paste"` in the Ctrl chain
+        # below are: a scenario cannot manufacture a keypress, so the
+        # named verbs are the only way the *operations* get exercised at
+        # all -- and the chord itself is what no scenario can reach,
+        # which is why it was driven by hand with xdotool instead.
+        if Raylib::KeyboardKey::Tab.pressed?
+          @actions[@shift_down.call ? "outdent-lines" : "indent-lines"].call
+        end
         # The four motions above and these two deletions all repeat while
         # held (`App#key_repeated?`, ticket #32) -- "I have to press
         # backspace repeatedly instead of holding it" is the report that
@@ -1429,50 +1805,68 @@ module Burl
           @body_editor.delete_forward
         end
 
-        # Click (or click-and-drag) to position the cursor. A press sets
-        # the cursor; continuing to hold and move extends the selection
-        # to the new point the same way Shift-arrow does, since both are
-        # "move with extending: true" as far as `TextEditor` is concerned
-        # -- a drag has no selection logic of its own beyond that.
+        # Click (or click-and-drag) to position the cursor, and the
+        # second half of #235's seam. A press sets the cursor;
+        # continuing to hold and move extends the selection to the new
+        # point the same way Shift-arrow does, since both are "move with
+        # extending: true" as far as `TextEditor` is concerned -- a drag
+        # has no selection logic of its own beyond that.
         clicking = Raylib::MouseButton::Left.pressed?
-        dragging = Raylib::MouseButton::Left.down? && !clicking
+        held = Raylib::MouseButton::Left.down?
         # Every press starts a fresh gesture, so the word-select latch
         # below is answered by *this* press or not at all. Cleared out
-        # here rather than inside the `in_body_pane?` block, and on a
-        # press anywhere: a press that misses the pane is still a new
-        # gesture, and leaving a stale `true` behind is precisely how a
-        # latch turns into a mode.
+        # here rather than inside the routing, and on a press anywhere:
+        # a press that misses the pane is still a new gesture, and
+        # leaving a stale `true` behind is precisely how a latch turns
+        # into a mode. Cleared *before* the table is asked, which is the
+        # order it documents.
         @body_word_selected = false if clicking
-        if (clicking || dragging) && in_body_pane?(mx, my)
+        case PressRoute.body_caret(left_pressed: clicking, left_down: held,
+          shift: extending, accel: @accel_down.call,
+          in_body_pane: in_body_pane?(mx, my),
+          word_selected: @body_word_selected)
+        in PressRoute::Caret::Ignore
+          # Either the mouse is doing nothing in here, or the button is
+          # still down after a gesture that has already had its answer --
+          # Ctrl+click's added caret, or a word a double-click has just
+          # selected. Both of those holds are swallowed on purpose; see
+          # `PressRoute::Caret` for why letting them through undoes the
+          # press in the same gesture.
+        in PressRoute::Caret::AddCursor
           # Ctrl+click adds a caret instead of moving the one there --
           # the gesture every multi-cursor editor uses, and the one
-          # `"add-cursor:x:y"` scripts through `#add_body_cursor`.
+          # `"add-cursor:x:y"` scripts through `#add_body_cursor`. The
+          # scripted step cannot see the bug this arm's `Ignore` twin
+          # fixes, because a script step is a single frame and that bug
+          # needs the second one.
+          add_body_cursor(mx, my)
+        in PressRoute::Caret::ExtendToPointer
+          # Shift+click (#232). Until it landed, Shift was consulted in
+          # no click path at all: the plain arm asked `extending:
+          # dragging`, so holding Shift and clicking landed a bare caret
+          # and threw away whatever was selected. Every editor burl is
+          # competing with treats that as "extend to here", and burl
+          # already had the mechanism -- a mouse extend and a Shift+arrow
+          # extend are one `move_to(extending: true)`.
           #
-          # The Ctrl branch has to swallow the *hold* as well as the
-          # press, not just the press: a real click keeps the button
-          # down for several frames, every one of which would otherwise
-          # fall through to the drag path below and `move_to` -- which
-          # collapses every cursor onto one, deleting the caret the
-          # press had just added, in the same gesture. Found by
-          # Ctrl+clicking the running app and seeing one caret where
-          # two were asked for; the scripted `"add-cursor:"` step
-          # cannot see it, because a script step is a single frame and
-          # this bug needs the second one.
-          #
-          # The double-click arm below is here for the same reason and
-          # was missing for the mirror of it (#231). `#handle_click`'s
-          # body arm calls `#select_word_on_double_click!` and is the
-          # only place that ever did -- but it only runs while the caret
-          # is somewhere else, because a real double-click's *first*
-          # press already moved the mode to `EditBody`, and from there
-          # every in-pane press is answered right here and never reaches
-          # that router. So the second press could not possibly complete
-          # the gesture, and a real double-click in the body selected
-          # nothing while the identical gesture on a tree row opened a
-          # rename. `BURL_UI_SCRIPT`'s `click:x:y` goes through
-          # `#handle_click` in *every* mode, so #99's scenarios passed
-          # throughout -- HANDOFF.md's standing warning about scripted
-          # scenarios, in its exact shape, for the third time.
+          # The anchor rule is `TextEditor#set_cursor`'s and is asserted
+          # there rather than assumed here: an extend keeps the anchor a
+          # selection already had, so Shift+click after a double-click
+          # grows *from the word's start* rather than from the caret the
+          # double-click parked at the word's end.
+          position_body_cursor(mx, my, extending: true)
+        in PressRoute::Caret::PlaceAndSelectWord
+          # The plain press, and #231's arm. `#handle_click`'s body arm
+          # calls `#select_word_on_double_click!` and was the only place
+          # that ever did -- but it only runs while the caret is
+          # somewhere else, because a real double-click's *first* press
+          # already moved the mode to `EditBody`, and from there every
+          # in-pane press is answered right here and never reaches that
+          # router. So the second press could not possibly complete the
+          # gesture, and a real double-click in the body selected nothing
+          # while the identical gesture on a tree row opened a rename.
+          # `BURL_UI_SCRIPT`'s `click:x:y` goes through `#handle_click`
+          # in *every* mode, so #99's scenarios passed throughout.
           #
           # `App#double_click?`'s one token slot is shared with the tree
           # and the file browser, and the two call sites for the body do
@@ -1481,80 +1875,37 @@ module Burl
           # (first press) and completes it here (second press);
           # already-in-`EditBody` -> double-click does both here. The
           # token is the word, not the pixel, so either pairing matches.
+          position_body_cursor(mx, my, extending: false)
+          @body_word_selected = select_word_on_double_click!
+        in PressRoute::Caret::DragExtend
+          # The drag path. A real click holds the button down for
+          # several frames after the press, and every one of them lands
+          # here with `extending: true` at the pointer's own position.
+          # That is right for a sweep and wrong immediately after a
+          # word-select, which is what the latch above keeps it off.
           #
-          # Shift+click is the third press gesture (#232), and it is
-          # `extending` -- the same `@shift_down` the arrow keys twenty
-          # lines up already read for the same word. Until this, Shift
-          # was consulted in no click path at all: the plain arm asked
-          # `extending: dragging`, so holding Shift and clicking landed
-          # a bare caret and threw away whatever was selected. Every
-          # editor burl is competing with treats that as "extend to
-          # here", and burl already had the mechanism -- a mouse extend
-          # and a Shift+arrow extend are one `move_to(extending: true)`
-          # as far as `TextEditor` is concerned.
-          #
-          # The anchor rule is `TextEditor#set_cursor`'s and is now
-          # asserted there rather than assumed here (three specs in
-          # `text_editor_spec.cr`): an extend keeps the anchor a
-          # selection already had, so Shift+click after a double-click
-          # grows *from the word's start* rather than from the caret the
-          # double-click parked at the word's end.
-          #
-          # Shift+click deliberately does **not** word-select, and this
-          # arm sits above the double-click one to say so: the two
-          # gestures want opposite things from the same second press --
-          # one preserves a selection and reaches out from it, the other
-          # replaces it with a word -- and a Shift+double-click that did
-          # both would end up doing whichever ran last. So Shift wins
-          # while it is held, `#double_click?`'s token slot is left
-          # untouched, and the hold that follows keeps extending
-          # (`@body_word_selected` was cleared by the press above).
-          # Shift+Ctrl+click stays Ctrl's, unchanged: the `@accel_down`
-          # branch is still asked first.
-          if @accel_down.call
-            add_body_cursor(mx, my) if clicking
-          elsif clicking && extending
-            position_body_cursor(mx, my, extending: true)
-          elsif clicking
-            position_body_cursor(mx, my, extending: false)
-            @body_word_selected = select_word_on_double_click!
-          elsif !@body_word_selected
-            # The drag path, and the latch is what keeps it off the
-            # word a double-click has just selected. A real click holds
-            # the button down for several frames after the press, and
-            # every one of them lands here with `extending: true` at the
-            # pointer's own position -- which would collapse the fresh
-            # selection back to the point under the mouse before the
-            # user's finger had left the button. Exactly the trap the
-            # Ctrl branch above swallows the hold for, arrived at from
-            # the other direction.
-            #
-            # Swallowed rather than promoted to a word-wise drag (the
-            # double-click-and-sweep that selects whole words at a time
-            # in some editors). That is a real gesture and burl may want
-            # it, but it is a feature with its own decisions -- which
-            # end anchors, what happens when the sweep crosses back over
-            # the origin word -- and not the fix for a double-click that
-            # selects nothing. It stays unbuilt rather than half-built.
-            position_body_cursor(mx, my, extending: true)
-          end
+          # Swallowed there rather than promoted to a word-wise drag (the
+          # double-click-and-sweep that selects whole words at a time in
+          # some editors). That is a real gesture and burl may want it,
+          # but it is a feature with its own decisions -- which end
+          # anchors, what happens when the sweep crosses back over the
+          # origin word -- and not the fix for a double-click that
+          # selects nothing. It stays unbuilt rather than half-built.
+          position_body_cursor(mx, my, extending: true)
         end
         # Mouse wheel scrolls the body pane directly -- independent of
         # where the cursor is, the same "wheel moves the view, arrows
         # move the cursor" split every text editor makes.
         #
-        # Over the body *pane* (#217), which is #211's fix to the `Tree`
-        # mode copy of this line arriving on the editor's copy of it.
-        # `mx >= @body_pane_x` is a half-open x-band with no far edge
-        # and no y bound at all, so it claimed the gutter, the whole
-        # CONTEXT column and the footer besides: a wheel over the
-        # backlink list, or over the save-state text, scrolled the note
-        # underneath it while the list under the pointer stayed put.
-        # `Tree` mode stopped doing that when Clay gave every pane a
-        # rectangle; this path was left behind because the two lines are
-        # in different files and only one of them was found.
+        # Over the body *pane* (#217), and through the same predicate
+        # `Mode::Tree` asks (#235): the two lines used to be two lines in
+        # two files, which is exactly how this one got left behind when
+        # #211 fixed the other. `BURL_UI_SCRIPT` has no wheel step, so
+        # neither copy was ever reachable from a scenario.
         wheel = Raylib.get_mouse_wheel_move
-        @body_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && @panes.body.contains?(mx, my)
+        if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
+          @body_scroll.scroll(-(wheel * 3).to_i)
+        end
 
         if @accel_down.call
           if Raylib::KeyboardKey::Z.pressed?
@@ -1569,9 +1920,13 @@ module Burl
             # future menu entry or keybinding to name.
             @actions["select-all"].call
           elsif Raylib::KeyboardKey::C.pressed?
-            @body_editor.copy
+            # Through the table since #188, like the three chords around
+            # it. These two were the only clipboard gestures in the app
+            # still calling into `TextEditor` directly, which is what
+            # made "copy" the one of the four no scenario could name.
+            @actions["copy"].call
           elsif Raylib::KeyboardKey::X.pressed?
-            @body_editor.cut
+            @actions["cut"].call
           elsif Raylib::KeyboardKey::V.pressed?
             # Through the table, like the other two fields' Ctrl+V
             # (ticket #16): `#paste_from_clipboard!` routes on the mode
@@ -1953,12 +2308,18 @@ module Burl
 
       private def draw_body_pane : Nil
         @body_lines = 0
+        # #309's manifest field, cleared on the same terms as the count
+        # beside it: only `#draw_structured` fills it, so a frame in the
+        # editor or on the plain path reports no structural rendering
+        # rather than the last one that happened to be drawn.
+        @body_drawn = ""
         # Cleared here rather than in `#draw`, beside the other
         # drawn-record lists: this pane is the only thing that fills it,
         # and an early `return` below (no note selected) has to leave
         # the previous frame's links behind no more than a drawn frame
         # does.
         @drawn_body_links.clear
+        @drawn_body_images.clear
         @drawn_body_selection.clear
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it
@@ -2393,9 +2754,24 @@ module Burl
         # Without them a cell would take focus and the pane would keep
         # serving the frame from before it did -- the classic memo bug,
         # visible as a feature that simply does nothing.
+        # #261's thumbnail scale is the last entry, for the reason the
+        # three before it are here: `#append_image` reads it through
+        # `#image_max_width`/`#image_max_height`, and it moves without
+        # the buffer moving. Clamped rather than raw, so that two
+        # out-of-range values in a hand-edited `settings.json` cannot
+        # miss the memo while drawing the identical frame.
+        # #296's filter is the last entry, and it is here under the same
+        # rule as #213's three and #261's one: `#todotxt_lines` and
+        # `#append_list` both read it, so a key that did not name it
+        # would keep serving the unfiltered layout until something
+        # *else* changed -- the classic memo bug, visible as a button
+        # that does nothing until you type. `@body_note_id` above is not
+        # a substitute: the filter is per note, but the set it is held
+        # in changes while the id does not.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links, Palette.generation,
-               @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col)}
+               @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
+               @settings.image_scale_percent_clamped, hide_completed_tasks?}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
@@ -2441,9 +2817,27 @@ module Burl
       # would put every colour on the wrong characters of any line
       # carrying a bound link. There is exactly one caller, so the memo
       # is never asked about two different buffers in turn.
+      #
+      # **Which grammar the buffer is in is this method's to say, and
+      # both halves of the answer are passed (#321).** `#code_language`
+      # is the `'code'` half and has always been here; `markdown:` is
+      # the half that was missing, and its absence meant a `todotxt`,
+      # `plain` or `richtext` body was walked as markdown -- so a line
+      # indented four spaces was an indented *code block*, and its
+      # ordinary English words came back as `SHARED`'s keywords. Nine of
+      # the reporter's thirty-seven notes were being tokenised as a
+      # grammar they are not written in.
+      #
+      # The comparison is spelled here rather than inside `BodyTokens`
+      # for the reason `#draw_body_pane`'s dispatch spells its own: what
+      # a format *means* is this file's, and the tokenizer's business is
+      # the grammar it was handed. It is also why nothing new had to be
+      # memoised -- `@body_format` has been the first element of the key
+      # since the key existed, so the format that picks the walk is
+      # already the format that invalidates it.
       private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
         @body_tokens_memo.get(editor, {@body_format, @body_extension}) do |lines|
-          BodyTokens.for_lines(lines, code_language)
+          BodyTokens.for_lines(lines, code_language, markdown: @body_format == "markdown")
         end
       end
 
@@ -2514,7 +2908,7 @@ module Burl
       # `App#body_wrap_key` -- sees the *same* array on every frame a
       # richtext note is open, rather than a fresh empty one that would
       # invalidate the wrap cache sixty times a second.
-      private NO_LINE_TOKENS  = [] of Array(RaylibWidgets::SyntaxHighlighter::Token)
+      private NO_LINE_TOKENS = [] of Array(RaylibWidgets::SyntaxHighlighter::Token)
 
       # `{from, to, kind}` runs covering one wrapped segment completely,
       # in segment-local columns, with the gaps between tokens filled in

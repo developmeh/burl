@@ -360,7 +360,6 @@ describe Burl::Import do
       end
     end
 
-
     # Two assertions, and the second is the one with teeth: the refusal
     # has to happen *before* anything is written.
     #
@@ -920,16 +919,16 @@ describe Burl::Import do
       end
 
       with_fork do |home, copy_path, _|
-        collect.call(->{ home.import_from!(home.path); nil })
+        collect.call(-> { home.import_from!(home.path); nil })
         with_scratch_path do |raw_path|
           File.copy(home.path, raw_path)
-          collect.call(->{ home.import_from!(raw_path); nil })
+          collect.call(-> { home.import_from!(raw_path); nil })
         end
-        with_scratch_path { |gone| collect.call(->{ home.import_from!(gone); nil }) }
+        with_scratch_path { |gone| collect.call(-> { home.import_from!(gone); nil }) }
         with_copy(copy_path) do |copy, _, _|
           copy.db.exec "PRAGMA user_version = 99"
         end
-        collect.call(->{ home.import_from!(copy_path); nil })
+        collect.call(-> { home.import_from!(copy_path); nil })
       end
 
       # Three, not four: the raw `cp` in the middle is no longer a

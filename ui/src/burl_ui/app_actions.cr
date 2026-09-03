@@ -45,10 +45,10 @@ module Burl
       # scenario naming it belongs in ui/spec/render/scenarios.tsv.
       private def build_actions : Hash(String, Proc(Nil))
         actions = {
-          "up"    => ->{ @tree.move_selection(-1); nil },
-          "down"  => ->{ @tree.move_selection(1); nil },
-          "left"  => ->{ @tree.move_left; nil },
-          "right" => ->{ @tree.move_right; nil },
+          "up"    => -> { @tree.move_selection(-1); nil },
+          "down"  => -> { @tree.move_selection(1); nil },
+          "left"  => -> { @tree.move_left; nil },
+          "right" => -> { @tree.move_right; nil },
 
           # D3 tree editing. The `tail_autosaver.edited` calls live here
           # rather than at the binding sites, so a scripted run and a
@@ -76,7 +76,7 @@ module Burl
           # `#begin_rename!` asks for that same row and does nothing
           # without it, so the empty-tree case stays a no-op instead of
           # opening a field over a note that does not exist.
-          "create-sibling" => ->{ announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited; begin_rename! },
+          "create-sibling" => -> { announce_new_links!(@ctl.create_sibling_after_selected); @tail_autosaver.edited; begin_rename! },
           # myBase's `[Outline - New child item]`. No keyboard binding
           # yet -- the right-click menu
           # (`burl_ui/app_context_menu.cr`) is its first and only
@@ -89,22 +89,22 @@ module Burl
           # with no key at all before that, reachable only from the
           # right-click menu -- which is exactly why it was one line away
           # from having one.
-          "create-child"   => ->{ announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited; begin_rename! },
+          "create-child" => -> { announce_new_links!(@ctl.create_child_of_selected); @tail_autosaver.edited; begin_rename! },
           # Alt+Up / Alt+Down: reorder within the sibling list, leaving
           # the parent alone. Two entries rather than one taking a
           # direction, like `font-increase`/`font-decrease` above and for
           # the same reason -- every entry in this table is
           # zero-argument, so "up" and "down" are two verbs here even
           # though they are one method with a sign underneath.
-          "reorder-up"     => ->{ @ctl.reorder_selected(-1); @tail_autosaver.edited },
-          "reorder-down"   => ->{ @ctl.reorder_selected(1); @tail_autosaver.edited },
-          "delete"         => ->{ @ctl.delete_selected; @tail_autosaver.edited },
-          "indent"         => ->{ @ctl.indent_selected; @tail_autosaver.edited },
-          "outdent"        => ->{ @ctl.outdent_selected; @tail_autosaver.edited },
-          "undo"           => ->{ @ctl.undo; @tail_autosaver.edited },
-          "redo"           => ->{ @ctl.redo; @tail_autosaver.edited },
+          "reorder-up"   => -> { @ctl.reorder_selected(-1); @tail_autosaver.edited },
+          "reorder-down" => -> { @ctl.reorder_selected(1); @tail_autosaver.edited },
+          "delete"       => -> { @ctl.delete_selected; @tail_autosaver.edited },
+          "indent"       => -> { @ctl.indent_selected; @tail_autosaver.edited },
+          "outdent"      => -> { @ctl.outdent_selected; @tail_autosaver.edited },
+          "undo"         => -> { @ctl.undo; @tail_autosaver.edited },
+          "redo"         => -> { @ctl.redo; @tail_autosaver.edited },
 
-          "rename" => ->{ begin_rename!; nil },
+          "rename" => -> { begin_rename!; nil },
           # The other half of a rename, and the half that had no entry
           # here until a scenario needed one. Enter in the rename field
           # dispatches `#commit_rename!` directly (`#update_rename`),
@@ -115,7 +115,7 @@ module Burl
           # `"escape"` remains the *abandon* half and is unchanged --
           # two different outcomes, two entries, rather than one entry
           # with a flag.
-          "rename-commit" => ->{ commit_rename! },
+          "rename-commit" => -> { commit_rename! },
 
           # Ctrl+V, wherever the caret happens to be (ticket #16). One
           # entry rather than one per field, and a router rather than a
@@ -132,7 +132,71 @@ module Burl
           # scenario reach the real paste path at all: the `clipboard:`
           # script step plays the part of the *other* application, and
           # this action is then the same one a Ctrl+V dispatches.
-          "paste" => ->{ paste_from_clipboard! },
+          "paste" => -> { paste_from_clipboard! },
+          # Ctrl+C and Ctrl+X, the same routers for the same reason
+          # (#188). Both were direct `TextEditor` calls in
+          # `#update_edit_body` while `"select-all"` and `"paste"` next
+          # to them went through this table -- so of the four clipboard
+          # gestures, two were nameable by a scenario and two were not,
+          # for no reason anybody had written down.
+          "copy" => -> { copy_to_clipboard! },
+          "cut"  => -> { cut_to_clipboard! },
+
+          # --- the hand-built fields' caret (#188) ----------------------
+          #
+          # Eleven entries, and eleven rather than eleven-times-three
+          # because every one of them acts on `#focused_field` -- the
+          # find query, the rename row's title, or the theme editor's
+          # hex, whichever mode is up. `app_text_field.cr` argues that
+          # router; the short version is that a caret motion is one verb
+          # whose only variable is which surface owns the caret, which
+          # is exactly what `"paste"` above already says about a paste.
+          #
+          # They are in this table at all because the *chords* cannot
+          # be: `BURL_UI_SCRIPT` never touches raylib's keyboard, so a
+          # scenario can only ever reach a caret through a named verb.
+          # These are those names.
+          "field-left"  => -> { field_move &.move_left },
+          "field-right" => -> { field_move &.move_right },
+          "field-home"  => -> { field_move &.move_home },
+          "field-end"   => -> { field_move &.move_end },
+          # The extending halves. Two entries per direction rather than
+          # one taking a flag, like `reorder-up`/`reorder-down` and for
+          # the identical reason: every entry here is zero-argument, so
+          # "move" and "select" are two verbs even though they are one
+          # method with a boolean underneath.
+          "field-select-left"  => -> { field_move &.move_left(extending: true) },
+          "field-select-right" => -> { field_move &.move_right(extending: true) },
+          "field-select-home"  => -> { field_move &.move_home(extending: true) },
+          "field-select-end"   => -> { field_move &.move_end(extending: true) },
+          "field-select-all"   => -> { field_move &.select_all },
+          # The two deletions, and they are `#field_edit` rather than
+          # `#field_move` because the query field's search has to re-run
+          # under them -- see that method for why that is said once
+          # there instead of once per verb here.
+          "field-backspace" => -> { field_edit &.delete_backward },
+          "field-delete"    => -> { field_edit &.delete_forward },
+
+          # --- word-wise movement (#258) --------------------------------
+          #
+          # Not `field-*`, and the missing prefix is the whole point:
+          # these four route on the *mode* the way `"copy"` and
+          # `"paste"` above do, so one name reaches the body editor, the
+          # merge editor's resolution pane, a focused table cell or
+          # whichever hand-built field has the keyboard.
+          # `App#move_word!` (app_text_field.cr) is that router and
+          # argues the shape.
+          #
+          # Named at all for the same reason the eleven `field-*`
+          # entries above are: `BURL_UI_SCRIPT` cannot manufacture a
+          # Ctrl+Left, so a motion reachable only from a chord is a
+          # motion no scenario can photograph. The chords themselves
+          # were driven by hand against the real binary, which is the
+          # only thing that ever could have checked them.
+          "word-left"         => -> { move_word!(left: true, extending: false) },
+          "word-right"        => -> { move_word!(left: false, extending: false) },
+          "select-word-left"  => -> { move_word!(left: true, extending: true) },
+          "select-word-right" => -> { move_word!(left: false, extending: true) },
 
           # D4. Hands the caret to the body pane. It no longer *opens*
           # anything: the selected note's body is already loaded and
@@ -144,7 +208,7 @@ module Burl
           # happened this frame" is true for a real keypress and not for
           # a script step -- `run_script` calls it per step for the same
           # reason, and a second call is a no-op once the ids agree.
-          "edit-body" => ->{
+          "edit-body" => -> {
             sync_body_to_selection!
             @mode = Mode::EditBody if @tree.selected_row
             nil
@@ -166,17 +230,37 @@ module Burl
           # scenario naming `"follow-link"` drives the same code a
           # Ctrl+Enter does, and neither is a path the other cannot
           # take.
-          "follow-link" => ->{ follow_link_at_caret! },
-          "nav-back"    => ->{ navigate_back! },
+          "follow-link" => -> { follow_link_at_caret! },
+          "nav-back"    => -> { navigate_back! },
 
-          "escape" => ->{
+          "escape" => -> {
+            # #285: the pairs editor is a layer of its own inside
+            # `EditBody`, and Escape unwinds one layer at a time -- the
+            # key's own branch in `#update_edit_body` says the same of
+            # extra carets. Closing it and staying in the editor is the
+            # whole answer; the note is not left.
+            if @mode == Mode::EditBody && todo_pairs_panel_open?
+              close_todo_pairs_panel!
+              return
+            end
             # `SpellMenu` alongside `EditBody`: this action is the global
             # "back to the tree", and leaving the editor is leaving the
             # editor whether or not a suggestion menu happens to be open
             # over it. The menu's *own* Escape is `#update_spell_menu`'s
             # and returns to the body instead (#115).
-            flush_body! if @mode == Mode::EditBody || @mode == Mode::SpellMenu
+            #
+            # The menu closes *first* here, where it used to close
+            # second (#289). `#close_spell_menu` puts the mode back to
+            # `EditBody` -- it is the menu's own "back to the buffer" --
+            # so closing it before leaving folds the two arms into one
+            # condition, and it has to be that way round: leaving first
+            # would have the close undo the leave. What the order buys
+            # is that `#leave_body_editor!` becomes the single way out
+            # of the editor for every gesture, which is what lets the
+            # creation stamp (#289) live inside it rather than at each
+            # of its callers.
             close_spell_menu if @mode == Mode::SpellMenu
+            leave_body_editor! if @mode == Mode::EditBody
             if @mode == Mode::Settings
               @settings_menu.close
               # Leaving the panel with the dropdown still flagged open
@@ -226,6 +310,16 @@ module Burl
             # -- this is a two-field reset with no side effects, and
             # `Mode::Tree`'s Escape is already gated on the drag anyway.
             disarm_attachment!
+            # ...and an armed word removal (#252), which is the same
+            # state one panel over and gets the same one line here for
+            # the same reason: `forget teh?` is a question the app can
+            # sit in, and Escape is what every other such state leaves
+            # by. Unconditional like `#disarm_attachment!` above -- it is
+            # a one-field reset with no side effects -- and it is the
+            # *only* thing `Mode::Dictionary` needs on the way out, since
+            # the word list and the selection are both rebuilt on the way
+            # in (`#open_dictionary!`).
+            disarm_dictionary!
             @mode = Mode::Tree
             nil
           },
@@ -235,7 +329,7 @@ module Burl
           # right-click context menu will use. `refresh_settings_menu`
           # rebuilds the entries so the "Font size: N" label reflects the
           # new value immediately rather than on next open.
-          "settings" => ->{
+          "settings" => -> {
             @mode = Mode::Settings
             refresh_settings_menu
             nil
@@ -252,30 +346,30 @@ module Burl
           # what decides their shape: stepping verbs rather than setters.
           # A `"wrap-at"` that took a value would need a second dispatch
           # mechanism for exactly one caller.
-          "font-increase" => ->{ set_font_size!(@settings.font_size + 1) },
-          "font-decrease" => ->{ set_font_size!(@settings.font_size - 1) },
-          "autosave-interval-increase" => ->{
+          "font-increase"              => -> { set_font_size!(@settings.font_size + 1) },
+          "font-decrease"              => -> { set_font_size!(@settings.font_size - 1) },
+          "autosave-interval-increase" => -> {
             set_autosave_interval!(@settings.autosave_interval_seconds + 1)
           },
-          "autosave-interval-decrease" => ->{
+          "autosave-interval-decrease" => -> {
             set_autosave_interval!(@settings.autosave_interval_seconds - 1)
           },
-          "save-on-close-toggle" => ->{ set_save_on_close!(!@settings.save_on_close) },
-          "spellcheck-toggle"    => ->{ set_spellcheck!(!@settings.spellcheck) },
+          "save-on-close-toggle" => -> { set_save_on_close!(!@settings.save_on_close) },
+          "spellcheck-toggle"    => -> { set_spellcheck!(!@settings.spellcheck) },
           # #115's menu entries. `MAX_SPELL_SUGGESTIONS` of them,
           # registered unconditionally, exactly as the recent-files list
           # registers `MAX_RECENT_PATHS` `open-recent:n` entries: the
           # *contents* vary per open, the length does not, and an action
           # table that grew and shrank would be a table nothing could
           # dispatch against by name.
-          "spell-learn"          => ->{ learn_spell_word! },
-          # The shader-trust boundary's three verbs (ADR-0023 §5, ticket
-          # #124). In the table rather than called from the strip's two
-          # buttons directly, for the reason everything else here is: a
-          # security decision reachable only through a mouse press is a
-          # security decision no spec and no render scenario can drive,
-          # and this is the last surface in the app that should be
-          # exercised by a path no user takes.
+          "spell-learn" => -> { learn_spell_word! },
+          # The shader-trust boundary's four verbs (ADR-0023 section 5,
+          # ticket #124). In the table rather than called from the
+          # strip's two buttons directly, for the reason everything else
+          # here is: a security decision reachable only through a mouse
+          # press is a security decision no spec and no render scenario
+          # can drive, and this is the last surface in the app that
+          # should be exercised by a path no user takes.
           #
           # `"untrust-shaders"` had no button and no key when #124 landed
           # -- it was here because a trust boundary whose only door opens
@@ -284,16 +378,36 @@ module Burl
           # panel's shader row (`app_settings.cr`); which is also why
           # `"trust-shaders"` still has exactly one surface, the strip.
           # See `app_shader_offer.cr`.
-          "trust-shaders"        => ->{ trust_shaders! },
-          "dismiss-shader-offer" => ->{ dismiss_shader_offer! },
-          "reoffer-shaders"      => ->{ reoffer_shaders! },
-          "untrust-shaders"      => ->{ revoke_shaders! },
-          # Ctrl+A / Cmd+A in the body editor (ticket #99). Registered
-          # unconditionally like every other entry; it is the *binding*
-          # that is mode-gated, in `#update_edit_body`, exactly as the
-          # clipboard verbs are.
-          "select-all"           => ->{ @body_editor.select_all },
-          "wrap-at-next"         => ->{ set_wrap_at_index!(@settings.wrap_at_index + 1) },
+          "trust-shaders"        => -> { trust_shaders! },
+          "dismiss-shader-offer" => -> { dismiss_shader_offer! },
+          "reoffer-shaders"      => -> { reoffer_shaders! },
+          "untrust-shaders"      => -> { revoke_shaders! },
+          # Ctrl+A / Cmd+A (ticket #99). Registered unconditionally like
+          # every other entry; it is the *binding* that is mode-gated,
+          # exactly as the clipboard verbs are.
+          #
+          # A router since #188 rather than a call straight into the
+          # body editor, on the same "one gesture, one entry" rule
+          # `"paste"` below states at length: select-all is one verb
+          # whose only variable is which surface owns the caret, and a
+          # second entry per field would be a second place that has to
+          # remember what mode it is in.
+          "select-all" => -> { select_all_in_focus! },
+          # #187's Tab and Shift+Tab in the body, named for what they do
+          # to *text*. The ticket is explicit about why they are not
+          # `"indent"`/`"outdent"`: those two are already in this table,
+          # bound to the very same keys in `Mode::Tree`, and they
+          # reparent a *note* in the outline. Mode-scoping means there
+          # is no runtime conflict and never was -- but two different
+          # things called "indent" one table apart is how a later reader
+          # picks the wrong one, and a scenario naming `indent` would
+          # look like it was about text.
+          #
+          # Registered unconditionally like every other entry; it is the
+          # *binding* that is mode-gated, in `#update_edit_body`.
+          "indent-lines"  => -> { indent_body_lines! },
+          "outdent-lines" => -> { outdent_body_lines! },
+          "wrap-at-next"  => -> { set_wrap_at_index!(@settings.wrap_at_index + 1) },
           # #164's scheme picker, in the same stepping-verb shape and
           # here for the same reason every other settings verb is: a
           # render scenario cannot manufacture the click that drives a
@@ -302,7 +416,7 @@ module Burl
           # scheme, which is what keeps the default's 133 frames
           # untouched -- a theme costs one deliberate frame, not 133
           # re-recorded ones.
-          "theme-next"           => ->{ set_theme_index!(@settings.theme_index + 1) },
+          "theme-next" => -> { set_theme_index!(@settings.theme_index + 1) },
           # Ticket #158's two verbs and the number the second of them
           # uses (`app_reflow.cr`). Here rather than only on the CONTEXT
           # column's buttons because *this table is the dispatch*: the
@@ -322,20 +436,47 @@ module Burl
           # `"reflow-columns"` that took a value would need a second
           # dispatch mechanism for exactly one caller, the same call
           # `wrap-at-next` and `find-scope-next` already made.
-          "reflow-unwrap"           => ->{ reflow_body!(nil) },
-          "reflow-fill"             => ->{ reflow_body!(@settings.fill_columns_clamped) },
-          "reflow-columns-increase" => ->{ set_fill_columns!(@settings.fill_columns_clamped + 1) },
-          "reflow-columns-decrease" => ->{ set_fill_columns!(@settings.fill_columns_clamped - 1) },
+          "reflow-unwrap"           => -> { reflow_body!(nil) },
+          "reflow-fill"             => -> { reflow_body!(@settings.fill_columns_clamped) },
+          "reflow-columns-increase" => -> { set_fill_columns!(@settings.fill_columns_clamped + 1) },
+          "reflow-columns-decrease" => -> { set_fill_columns!(@settings.fill_columns_clamped - 1) },
           # D5's attachment threshold, in the same stepping-verb shape as
           # the autosave interval above. Here for the same reason all of
           # these are: a render scenario cannot manufacture the click that
           # drives the spinner, so this is how the value path gets
           # photographed at all.
-          "attachment-threshold-increase" => ->{
+          "attachment-threshold-increase" => -> {
             set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb + 1)
           },
-          "attachment-threshold-decrease" => ->{
+          "attachment-threshold-decrease" => -> {
             set_attachment_link_threshold_mb!(@settings.attachment_link_threshold_mb - 1)
+          },
+          # #187's tab width, in the same stepping-verb shape and here
+          # for the same reason: a render scenario cannot manufacture
+          # the click that drives the spinner, so this is how the value
+          # path gets photographed at all.
+          "tab-size-increase" => -> { set_tab_size!(@settings.tab_size_clamped + 1) },
+          "tab-size-decrease" => -> { set_tab_size!(@settings.tab_size_clamped - 1) },
+          # #261's thumbnail scale, in the same stepping-verb shape as
+          # every setting above it -- and, for now, the *only* surface
+          # it has. The others are here because a render scenario cannot
+          # manufacture the click that drives a spinner; this one is
+          # here because there is no spinner to click yet. See
+          # `#set_image_scale_percent!` (app_settings.cr) for why the
+          # panel row waits on #256. The entry costs nothing either way:
+          # when that row lands it meets these two at the same
+          # committing method the other seven rows meet theirs at.
+          #
+          # `Settings::IMAGE_SCALE_STEP_PERCENT` rather than the 1 the
+          # verbs above step by, because the range is ninety-one values
+          # wide -- see that constant.
+          "image-scale-increase" => -> {
+            set_image_scale_percent!(@settings.image_scale_percent_clamped +
+                                     Settings::IMAGE_SCALE_STEP_PERCENT)
+          },
+          "image-scale-decrease" => -> {
+            set_image_scale_percent!(@settings.image_scale_percent_clamped -
+                                     Settings::IMAGE_SCALE_STEP_PERCENT)
           },
           # Not a preference -- the dropdown's open/closed state, which
           # is the one thing about these three rows a click can change
@@ -343,11 +484,11 @@ module Burl
           # scenario has no other way to photograph an *open* dropdown:
           # scripted steps run before the first frame, so raygui never
           # sees the mouse press that would open it.
-          "wrap-dropdown-toggle" => ->{
+          "wrap-dropdown-toggle" => -> {
             @wrap_dropdown_open = !@wrap_dropdown_open if @mode == Mode::Settings
             nil
           },
-          "theme-dropdown-toggle" => ->{
+          "theme-dropdown-toggle" => -> {
             @theme_dropdown_open = !@theme_dropdown_open if @mode == Mode::Settings
             nil
           },
@@ -361,24 +502,45 @@ module Burl
           # rather than restated here, so a scripted step and a click
           # cannot disagree about when the section is live.
           #
-          # Stepping verbs beside each dropdown, zero-argument like every
+          # A stepping verb beside the dropdown, zero-argument like every
           # other entry in this table and for the identical reason
           # `wrap-at-next` gives: a `"todo-priority"` that took a value
-          # would need a second dispatch mechanism for one caller. They
-          # are also the *only* way a render scenario reaches these
-          # values at all -- `GuiDropdownBox` reads the real mouse inside
-          # the draw, and scripted steps run before the first frame.
-          "todo-priority-next" => ->{ set_todo_priority_index!(todo_priority_index + 1) },
-          "todo-project-next"  => ->{ set_todo_project_index!(todo_project_index + 1) },
-          "todo-context-next"  => ->{ set_todo_context_index!(todo_context_index + 1) },
+          # would need a second dispatch mechanism for one caller. It is
+          # also the *only* way a render scenario reaches that value at
+          # all -- `GuiDropdownBox` reads the real mouse inside the draw,
+          # and scripted steps run before the first frame.
+          "todo-priority-next" => -> { set_todo_priority_index!(todo_priority_index + 1) },
           # Not a value -- the open/closed state, which is the one thing
-          # about these three rows a click can change without changing
-          # the task. Here for exactly the reason
-          # `"wrap-dropdown-toggle"` above is: a render scenario has no
-          # other way to photograph an *open* dropdown.
-          "todo-priority-dropdown-toggle" => ->{ toggle_todo_priority_dropdown! },
-          "todo-project-dropdown-toggle"  => ->{ toggle_todo_project_dropdown! },
-          "todo-context-dropdown-toggle"  => ->{ toggle_todo_context_dropdown! },
+          # about that row a click can change without changing the task.
+          # Here for exactly the reason `"wrap-dropdown-toggle"` above
+          # is: a render scenario has no other way to photograph an
+          # *open* dropdown.
+          "todo-priority-dropdown-toggle" => -> { toggle_todo_priority_dropdown! },
+          # --- #183's tag set editor --------------------------------------
+          #
+          # PROJECT and CONTEXT lost their dropdowns, and their `-next`
+          # verbs went with them: a dropdown picks one option out of a
+          # list, a task's tags are a *set*, and stepping an index
+          # through `+family` -> `+burl` was precisely the one-of-many
+          # gesture this ticket exists to end. A panel replaces the pair,
+          # and these two open it.
+          "todo-project-tags-toggle" => -> { toggle_todo_tag_panel!(TodoTagKind::Project) },
+          "todo-context-tags-toggle" => -> { toggle_todo_tag_panel!(TodoTagKind::Context) },
+          # Acting on a chip *by name* rather than by pixel. The panel is
+          # burl's own hit test, so a scenario can and does reach a chip
+          # with `click:x:y` (`tasks-chip-clicked` does exactly that for
+          # #180's filter chips) -- but a click is a coordinate that
+          # moves whenever a font or a column width does, and "add the
+          # first tag this note offers" is the assertion, not "click
+          # 88,321". There is deliberately no verb *per tag*: this
+          # table's own `open-recent:n` comment says a named-index action
+          # is affordable for a set that is fixed, small and statically
+          # known, and a tag vocabulary that grows as people type is none
+          # of the three.
+          "todo-project-tag-add"    => -> { toggle_todo_first_tag!(TodoTagKind::Project, remove: false) },
+          "todo-project-tag-remove" => -> { toggle_todo_first_tag!(TodoTagKind::Project, remove: true) },
+          "todo-context-tag-add"    => -> { toggle_todo_first_tag!(TodoTagKind::Context, remove: false) },
+          "todo-context-tag-remove" => -> { toggle_todo_first_tag!(TodoTagKind::Context, remove: true) },
           # The DUE row and #177's picker. `DatePicker` binds no keys
           # itself, on purpose -- "which physical key reaches which of
           # them is the owner's table" -- and this is that table. The
@@ -389,16 +551,31 @@ module Burl
           # keys would be a mode the user cannot see they are in. So
           # interactively the calendar is a mouse control, and these
           # exist so that it is also a scriptable one.
-          "todo-due-toggle"     => ->{ toggle_todo_due_picker! },
-          "todo-due-clear"      => ->{ clear_todo_due! },
-          "todo-due-today"      => ->{ select_todo_due_today! },
-          "todo-due-select"     => ->{ select_todo_due_focused! },
-          "todo-due-day-next"   => ->{ move_todo_due_focus(1) },
-          "todo-due-day-prev"   => ->{ move_todo_due_focus(-1) },
-          "todo-due-week-next"  => ->{ move_todo_due_focus(7) },
-          "todo-due-week-prev"  => ->{ move_todo_due_focus(-7) },
-          "todo-due-month-next" => ->{ move_todo_due_month(1) },
-          "todo-due-month-prev" => ->{ move_todo_due_month(-1) },
+          "todo-due-toggle"     => -> { toggle_todo_due_picker! },
+          "todo-due-clear"      => -> { clear_todo_due! },
+          "todo-due-today"      => -> { select_todo_due_today! },
+          "todo-due-select"     => -> { select_todo_due_focused! },
+          "todo-due-day-next"   => -> { move_todo_due_focus(1) },
+          "todo-due-day-prev"   => -> { move_todo_due_focus(-1) },
+          "todo-due-week-next"  => -> { move_todo_due_focus(7) },
+          "todo-due-week-prev"  => -> { move_todo_due_focus(-7) },
+          "todo-due-month-next" => -> { move_todo_due_month(1) },
+          "todo-due-month-prev" => -> { move_todo_due_month(-1) },
+          # --- #285's pairs editor ----------------------------------------
+          #
+          # The PAIRS row's panel: open/closed, the commit of what the
+          # field holds, and the first chip's removal by name -- the
+          # same three shapes the tag panel has, for the same reasons.
+          # Typing into the field is `type:`, which reaches it through
+          # `#type_char` like the find query and the hex field, and
+          # editing it is the `field-*` verbs above, because the field
+          # is `#focused_field`'s answer while the panel is open. Enter
+          # is bound to the commit and Escape to closing, both in
+          # `#update_edit_body`; neither chord is reachable from here,
+          # which is why the verbs exist.
+          "todo-pairs-toggle" => -> { toggle_todo_pairs_panel! },
+          "todo-pairs-commit" => -> { commit_todo_pair! },
+          "todo-pairs-remove" => -> { remove_todo_first_pair! },
 
           # --- #166's theme editor ---------------------------------------
           #
@@ -407,7 +584,7 @@ module Burl
           # panel's own controls also reach, which is the same "no back
           # door" rule the settings rows follow one level down at their
           # `set_*!` methods.
-          "theme-editor" => ->{ open_theme_editor! },
+          "theme-editor" => -> { open_theme_editor! },
           # Moving the selection around the swatch grid, in the grid's
           # own geometry: left/right along a row, up/down between the
           # ramp (`base00`-`base07`) and the accents (`base08`-`base0F`,
@@ -416,8 +593,8 @@ module Burl
           # through `Settings#set_theme_index!` for the same reason, and
           # a keyboard that stops dead at the last slot would make it
           # reachable only by mouse.
-          "theme-slot-next" => ->{ select_theme_slot!((@theme_slot + 1) % Theme::SLOT_COUNT) },
-          "theme-slot-prev" => ->{ select_theme_slot!((@theme_slot + Theme::SLOT_COUNT - 1) % Theme::SLOT_COUNT) },
+          "theme-slot-next" => -> { select_theme_slot!((@theme_slot + 1) % Theme::SLOT_COUNT) },
+          "theme-slot-prev" => -> { select_theme_slot!((@theme_slot + Theme::SLOT_COUNT - 1) % Theme::SLOT_COUNT) },
           # Up and down are still the same call, and that is still the
           # grid rather than a copy-paste: it has exactly two rows, so
           # "the other row" is the only place either key can go. Two
@@ -430,10 +607,10 @@ module Burl
           # the arithmetic lives in `App.theme_swatch_other_row` beside
           # the geometry it is about, which is where the drawing and the
           # hit test already read it from.
-          "theme-slot-up"   => ->{ select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
-          "theme-slot-down" => ->{ select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
-          "theme-slot-reset" => ->{ reset_theme_slot! },
-          "theme-reset-all"  => ->{ reset_theme! },
+          "theme-slot-up"    => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
+          "theme-slot-down"  => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
+          "theme-slot-reset" => -> { reset_theme_slot! },
+          "theme-reset-all"  => -> { reset_theme! },
 
           # Find-as-you-type (this item) -- see `app_find.cr` for the
           # panel itself. Ctrl/Cmd+F opens it (#150), as does the File
@@ -449,21 +626,25 @@ module Burl
           # `"type:"` already reaches the query field -- adding a second
           # typing primitive would be exactly the parallel path this
           # table exists to prevent.
-          "find" => ->{ open_find! },
+          "find" => -> { open_find! },
           # Stepping verbs rather than setters, like `wrap-at-next`
           # above and for the identical reason: every entry in this
           # table is zero-argument, and a `"find-scope"` that took a
           # value would need a second dispatch mechanism for one caller.
-          "find-scope-next" => ->{ set_find_scope!(Find.next_scope(@find_scope)) },
-          "find-up"         => ->{ move_find_selection(-1) },
-          "find-down"       => ->{ move_find_selection(1) },
-          "find-backspace"  => ->{ find_backspace! },
+          "find-scope-next" => -> { set_find_scope!(Find.next_scope(@find_scope)) },
+          "find-up"         => -> { move_find_selection(-1) },
+          "find-down"       => -> { move_find_selection(1) },
+          # No `"find-backspace"`. It was here until #188 and is now
+          # `"field-backspace"` above, which does the same thing to
+          # whichever field has the keyboard -- a second name for one
+          # verb is the parallel path this table exists to prevent, and
+          # the query field was only ever the first of three to want it.
           # Enter: accept the highlighted result and go back to the tree.
           # The note is already selected and already shown -- moving the
           # highlight did that (see `#sync_find_selection!`) -- so all
           # this does is hand the keyboard back, which is why it is a
           # no-op on an empty list rather than an exit.
-          "find-open" => ->{
+          "find-open" => -> {
             @mode = Mode::Tree unless @find_results.empty?
             nil
           },
@@ -475,7 +656,7 @@ module Burl
           # which is what makes a render scenario able to reach a filtered
           # list and a moved selection with no interactive user, the same
           # reason every other surface's verbs are here.
-          "tasks" => ->{ open_tasks! },
+          "tasks" => -> { open_tasks! },
           # Stepping verbs, and here they are *forced* rather than
           # merely conventional. Every entry in this table is
           # zero-argument, so a per-tag action would have to be a name
@@ -492,16 +673,52 @@ module Burl
           # Shift+Tab are two keys, and a vocabulary long enough to need
           # a chip row that wraps is long enough that walking backwards
           # has to be possible.
-          "tasks-filter-next" => ->{ step_tasks_filter!(1) },
-          "tasks-filter-prev" => ->{ step_tasks_filter!(-1) },
-          "tasks-up"          => ->{ move_tasks_selection(-1) },
-          "tasks-down"        => ->{ move_tasks_selection(1) },
+          "tasks-filter-next" => -> { step_tasks_filter!(1) },
+          "tasks-filter-prev" => -> { step_tasks_filter!(-1) },
+          "tasks-up"          => -> { move_tasks_selection(-1) },
+          "tasks-down"        => -> { move_tasks_selection(1) },
           # Enter: go to where this task lives, with the caret on its
           # line. Not "complete it" -- this list is read-only by
           # decision, and #176 makes a task completable in the note that
           # owns the text. This is the way *to* that place, which is what
           # a read-only aggregate is for.
-          "tasks-open" => ->{ open_selected_task! },
+          "tasks-open" => -> { open_selected_task! },
+
+          # --- #296's reading-view filter -------------------------------
+          #
+          # The CONTEXT column's own toggle, and the *only* entry in this
+          # table whose whole effect is on what is drawn: it writes
+          # nothing, saves nothing, and touches neither the buffer nor
+          # `settings.json`. See `App#toggle_completed_tasks!`.
+          #
+          # Its name is deliberately outside the `tasks-*` block just
+          # above rather than a `tasks-hide-done` beside them: those
+          # belong to #180's panel in the outline column, `tasks-filter-
+          # next` there already means a *tag* filter, and one prefix over
+          # two surfaces is a name collision waiting for whoever greps
+          # for one and finds the other.
+          TASKS_FILTER_ACTION => -> { toggle_completed_tasks! },
+
+          # --- #252's personal dictionary panel --------------------------
+          #
+          # The door (the File menu's `Dictionary (n)` row), the two
+          # arrows, and the one verb that removes a word -- which is what
+          # makes every state of this panel reachable by a render
+          # scenario with no interactive user, the same reason every
+          # other surface's verbs are here.
+          "dictionary"      => -> { open_dictionary! },
+          "dictionary-up"   => -> { move_dictionary_selection(-1) },
+          "dictionary-down" => -> { move_dictionary_selection(1) },
+          # **One entry for both halves of the gesture**, not an
+          # `arm`/`confirm` pair. Delete on an unarmed row asks the
+          # question and Delete on the armed one answers it, so the two
+          # presses a person makes are the two dispatches a script makes
+          # -- `dictionary,dictionary-forget` is the frame with the
+          # question up and one more step is the frame after it. A
+          # separate `"dictionary-arm"` would be a second way to reach
+          # the removal without ever having drawn the question, which is
+          # the state this gesture exists to make impossible.
+          "dictionary-forget" => -> { forget_dictionary_word! },
 
           # The wikilink dropdown (ticket #41) -- see `app_link_picker.cr`
           # for the surface itself, and for why it is a sub-state of
@@ -516,18 +733,18 @@ module Burl
           # `[[` above it, which is a frame the app cannot produce.
           # `"type:see [[note"` is how a script gets here, through the
           # same `#type_char` a keyboard uses.
-          "link-picker-up"      => ->{ move_link_picker_selection(-1) },
-          "link-picker-down"    => ->{ move_link_picker_selection(1) },
+          "link-picker-up"   => -> { move_link_picker_selection(-1) },
+          "link-picker-down" => -> { move_link_picker_selection(1) },
           # Enter, and a click on a row. One entry for both, so the
           # create-on-miss path cannot be reached one way and not the
           # other.
-          "link-picker-accept"  => ->{ accept_link_picker! },
+          "link-picker-accept" => -> { accept_link_picker! },
           # Escape. Its own entry rather than a branch inside `"escape"`:
           # that action flushes the body and hands the keyboard back to
           # the tree, and dismissing a suggestion list should do neither
           # -- the caret stays exactly where it is, mid-sentence, with the
           # `[[` still typed.
-          "link-picker-dismiss" => ->{ dismiss_link_picker! },
+          "link-picker-dismiss" => -> { dismiss_link_picker! },
 
           # File menu (this session) -- see `app_file_menu.cr` for the
           # panel itself, and for why F10 opens it. Every entry in the
@@ -535,17 +752,27 @@ module Burl
           # as the settings panel's entries do, so "click File > Quit"
           # and the scripted `"quit"` step are the same code path rather
           # than two that have to be kept agreeing.
-          "file-menu" => ->{ open_menu_with(file_menu_entries) },
+          "file-menu" => -> { open_menu_with(file_menu_entries) },
           # "Open recent >" -- replaces the dropdown's contents with the
           # remembered databases (ticket #11). See `open_recent_menu!`
           # (`app_file_menu.cr`) for why that is the same panel rather
           # than a second one.
-          "open-recent" => ->{ open_recent_menu! },
+          "open-recent" => -> { open_recent_menu! },
+          # "More >" -- the rows that did not fit above the footer
+          # (#191), on exactly the row above's terms: the same panel with
+          # other rows in it, dispatched by name like every other entry.
+          # Registered unconditionally even though the row that reaches
+          # it is only drawn when a window is too short to hold the whole
+          # menu, because `#update_file_menu` *raises* on an entry naming
+          # an action this table does not have -- an entry whose action
+          # exists only at some window sizes would be a crash at the
+          # others.
+          "file-menu-more" => -> { open_menu_overflow! },
           # The five entries that lead to the file browser. Each closes
           # the dropdown and opens the one panel with a different purpose
           # (`app_file_menu.cr`'s `BrowsePurpose`); nothing else about
           # them differs, which is the point of there being one panel.
-          "open-database" => ->{
+          "open-database" => -> {
             @file_menu.close
             open_file_browser!(BrowsePurpose::OpenDatabase)
             nil
@@ -572,7 +799,7 @@ module Burl
           # for a path first, and these are two different verbs -- that
           # one should be built *on* this one (pick a path, then write
           # this database to it), not instead of it.
-          "new-empty-database" => ->{
+          "new-empty-database" => -> {
             @file_menu.close
             flush_body! if @mode == Mode::EditBody
             # Same ordering `#open_database!` documents: the replacement
@@ -590,7 +817,7 @@ module Burl
           # path the user picks instead of an in-memory placeholder --
           # see `BrowsePurpose::NewDatabase` (`app_file_menu.cr`) for
           # why these are two verbs, not one.
-          "new-database" => ->{
+          "new-database" => -> {
             @file_menu.close
             open_file_browser!(BrowsePurpose::NewDatabase)
             nil
@@ -600,7 +827,7 @@ module Burl
           # and leaving the session where it was; #196 folded it in here,
           # because the only thing separating them was which file you
           # edited next, and the menu was a row over budget (#191).
-          "save-as" => ->{
+          "save-as" => -> {
             @file_menu.close
             open_file_browser!(BrowsePurpose::SaveAs)
             nil
@@ -611,7 +838,7 @@ module Burl
           # not merely because both mention a file -- a copy burl wrote
           # is stamped with a lineage and a fork point (`stamp_fork!`),
           # and this is the only thing that reads that stamp.
-          "import-copy" => ->{
+          "import-copy" => -> {
             @file_menu.close
             open_file_browser!(BrowsePurpose::ImportCopy)
             nil
@@ -629,7 +856,7 @@ module Burl
           # `#update_file_menu` closes before dispatching -- `BURL_UI_SCRIPT`
           # reaches this table directly, and would otherwise leave a menu
           # still marked open underneath the resolver.
-          "resolve-conflicts" => ->{
+          "resolve-conflicts" => -> {
             @file_menu.close
             open_conflicts!
             nil
@@ -644,19 +871,19 @@ module Burl
           # Wrapping, like the theme editor's slots and for the same
           # argument: a queue of two that stops dead at the second is a
           # queue you have to walk backwards out of.
-          "conflict-next" => ->{
+          "conflict-next" => -> {
             @conflict_index = (@conflict_index + 1) % {conflict_count, 1}.max
             nil
           },
-          "conflict-prev" => ->{
+          "conflict-prev" => -> {
             @conflict_index = (@conflict_index + {conflict_count, 1}.max - 1) % {conflict_count, 1}.max
             nil
           },
-          "conflict-keep-mine" => ->{
+          "conflict-keep-mine" => -> {
             resolve_current!(Burl::Conflicts::Resolution::Mine)
             nil
           },
-          "conflict-take-theirs" => ->{
+          "conflict-take-theirs" => -> {
             resolve_current!(Burl::Conflicts::Resolution::Theirs)
             nil
           },
@@ -667,7 +894,7 @@ module Burl
           # note-scalar row or an empty queue, both of which
           # `#open_merge_editor!` checks itself so this entry does not
           # have to duplicate the guard the button/key already made.
-          "conflict-edit" => ->{
+          "conflict-edit" => -> {
             open_merge_editor!
             nil
           },
@@ -676,7 +903,7 @@ module Burl
           # to reach "commit this edit" and "commit is a resolution, not
           # a mode change" is exactly the distinction `"escape"`'s single
           # meaning (leave, discard nothing in particular) cannot make.
-          "merge-confirm" => ->{
+          "merge-confirm" => -> {
             merge_editor_confirm!
             nil
           },
@@ -684,23 +911,23 @@ module Burl
           # editor's own Escape and its Cancel button both call this by
           # name (see `update_merge_editor`), so a script can back out of
           # an edit the same way a person does.
-          "merge-cancel" => ->{
+          "merge-cancel" => -> {
             merge_editor_cancel!
             nil
           },
-          "export-sql" => ->{
+          "export-sql" => -> {
             @file_menu.close
             open_file_browser!(BrowsePurpose::ExportSql)
             nil
           },
-          "export-markdown" => ->{
+          "export-markdown" => -> {
             @file_menu.close
             open_file_browser!(BrowsePurpose::ExportMarkdown)
             nil
           },
           # D8 (ticket #6): the same browser again, writing a directory
           # of linked HTML pages instead of one of markdown files.
-          "export-html" => ->{
+          "export-html" => -> {
             @file_menu.close
             open_file_browser!(BrowsePurpose::ExportHtml)
             nil
@@ -716,14 +943,14 @@ module Burl
           # reachable from a script and from any future keybinding, and
           # `Attachments#add_file` takes a `note_id` that would
           # otherwise have to be invented.
-          "add-attachment" => ->{
+          "add-attachment" => -> {
             open_file_browser!(BrowsePurpose::AttachFile) if @body_note_id
             nil
           },
           # "Save" / Ctrl+S. One entry, two callers, no second save path
           # -- see `#save_now!` for why this one does not go through
           # `#update`'s announce-then-write delay.
-          "save" => ->{
+          "save" => -> {
             @file_menu.close
             save_now!
           },
@@ -733,7 +960,7 @@ module Burl
           # loop for every way of leaving it -- so quitting from the menu
           # and closing the window with the title bar's X save exactly the
           # same amount.
-          "quit" => ->{
+          "quit" => -> {
             @file_menu.close
             @quit_requested = true
             nil
@@ -756,10 +983,10 @@ module Burl
           # about what Ctrl+B does in a *non*-richtext note that nothing
           # has asked for yet. Being in this table is what makes adding
           # one later a one-line change in `#update_edit_body`.
-          "rich-bold"       => ->{ rich_apply_to_selection(bold: true) },
-          "rich-italic"     => ->{ rich_apply_to_selection(italic: true) },
-          "rich-color-red"  => ->{ rich_apply_to_selection(color: RICH_RED) },
-          "rich-color-blue" => ->{ rich_apply_to_selection(color: RICH_BLUE) },
+          "rich-bold"       => -> { rich_apply_to_selection(bold: true) },
+          "rich-italic"     => -> { rich_apply_to_selection(italic: true) },
+          "rich-color-red"  => -> { rich_apply_to_selection(color: RICH_RED) },
+          "rich-color-blue" => -> { rich_apply_to_selection(color: RICH_BLUE) },
 
           # Ticket #154: the selected note's `burl-mcp` reference onto
           # the system clipboard. Right-click menu only, like the four
@@ -770,7 +997,7 @@ module Burl
           # change later, and what makes the entry scriptable today:
           # `context-menu-copy-reference` in scenarios.tsv drives this
           # name and then pastes the result back to prove what it wrote.
-          "copy-note-ref" => ->{ copy_selected_note_ref! },
+          "copy-note-ref" => -> { copy_selected_note_ref! },
 
           # Format switching (ticket #2). One entry per format for the
           # same reason the four above are one per button: every entry
@@ -786,11 +1013,11 @@ module Burl
           # in the body. Being in this table is what makes adding one
           # later a one-line change -- and what makes the switch
           # scriptable, and therefore photographable, today.
-          "set-format-plain"    => ->{ set_selected_format!("plain") },
-          "set-format-markdown" => ->{ set_selected_format!("markdown") },
-          "set-format-todotxt"  => ->{ set_selected_format!("todotxt") },
-          "set-format-richtext" => ->{ set_selected_format!("richtext") },
-          "set-format-code"     => ->{ set_selected_format!("code") },
+          "set-format-plain"    => -> { set_selected_format!("plain") },
+          "set-format-markdown" => -> { set_selected_format!("markdown") },
+          "set-format-todotxt"  => -> { set_selected_format!("todotxt") },
+          "set-format-richtext" => -> { set_selected_format!("richtext") },
+          "set-format-code"     => -> { set_selected_format!("code") },
 
           # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
           # finally writes `notes.icon`. See `app_icon_picker.cr`.
@@ -802,18 +1029,18 @@ module Burl
           # is what the context menu's `"Icon..."` entry dispatches, and
           # it is how a render scenario or a spec would reach the panel at
           # all.
-          "icon"                => ->{ open_icon_picker! },
-          "icon-picker-up"      => ->{ move_icon_picker_selection(-1) },
-          "icon-picker-down"    => ->{ move_icon_picker_selection(1) },
+          "icon"             => -> { open_icon_picker! },
+          "icon-picker-up"   => -> { move_icon_picker_selection(-1) },
+          "icon-picker-down" => -> { move_icon_picker_selection(1) },
           # Enter, and a click on a row. One entry for both, so the write
           # cannot be reached one way and not the other -- the same rule
           # `"link-picker-accept"` follows for its create-on-miss path.
-          "icon-picker-accept"  => ->{ accept_icon_picker! },
+          "icon-picker-accept" => -> { accept_icon_picker! },
           # Escape, and a click away. Its own entry rather than a branch
           # inside `"escape"`: this mode has nothing to land, and folding
           # it in would grow that action another mode's worth of
           # special-casing for no behaviour.
-          "icon-picker-dismiss" => ->{ close_icon_picker! },
+          "icon-picker-dismiss" => -> { close_icon_picker! },
 
           # Ticket #160's EXTENSION control (`app_code.cr`), one entry per
           # offered profile plus the one that clears it.
@@ -835,20 +1062,20 @@ module Burl
           # argument: the CONTEXT control is this feature's stated
           # surface, and six more chords would need six free keys and a
           # decision about what they mean while the caret is in the body.
-          App.extension_action(".cr")  => ->{ set_selected_extension!(".cr") },
-          App.extension_action(".py")  => ->{ set_selected_extension!(".py") },
-          App.extension_action(".sql") => ->{ set_selected_extension!(".sql") },
-          App.extension_action(".nix") => ->{ set_selected_extension!(".nix") },
-          App.extension_action(".sh")  => ->{ set_selected_extension!(".sh") },
-          EXTENSION_NONE_ACTION        => ->{ set_selected_extension!(nil) },
+          App.extension_action(".cr")  => -> { set_selected_extension!(".cr") },
+          App.extension_action(".py")  => -> { set_selected_extension!(".py") },
+          App.extension_action(".sql") => -> { set_selected_extension!(".sql") },
+          App.extension_action(".nix") => -> { set_selected_extension!(".nix") },
+          App.extension_action(".sh")  => -> { set_selected_extension!(".sh") },
+          EXTENSION_NONE_ACTION        => -> { set_selected_extension!(nil) },
 
           # The file browser's own verbs. Keyboard (arrows/Enter in
           # `update_file_browser`), a double-click on a row, the panel's
           # two buttons, and a scripted step all go through these three
           # rather than each poking `FileBrowser` directly.
-          "browse-up"   => ->{ @file_browser.try(&.move_selection(-1)); nil },
-          "browse-down" => ->{ @file_browser.try(&.move_selection(1)); nil },
-          "browse-open" => ->{ activate_browser_selection; nil },
+          "browse-up"   => -> { @file_browser.try(&.move_selection(-1)); nil },
+          "browse-down" => -> { @file_browser.try(&.move_selection(1)); nil },
+          "browse-open" => -> { activate_browser_selection; nil },
           # ...and the verb the other four purposes confirm with: write
           # the new database/copy/export into the directory on screen.
           # Separate from `"browse-open"` because they are separate
@@ -856,13 +1083,13 @@ module Burl
           # writes) -- and because being a named action is what lets a
           # render scenario reach the written state at all, the same
           # reason every other entry here is one.
-          "browse-confirm" => ->{ confirm_browse_destination; nil },
+          "browse-confirm" => -> { confirm_browse_destination; nil },
 
           # Not a keybinding — a harness convenience, so a scenario can
           # reach a deep tree without spelling out a long path of arrow
           # presses. Still goes through the same public expand API the
           # right-arrow does.
-          "expand-all" => ->{
+          "expand-all" => -> {
             loop do
               collapsed = @tree.visible_rows.select { |r| r.has_children && !r.expanded }
               break if collapsed.empty?
@@ -878,15 +1105,31 @@ module Burl
         # yet -- the table is built once in `#initialize` and the list
         # grows while the app runs.
         #
-        # ## Why these are named actions and `open-attachment:n` is not
+        # ## Why these are named actions, and why `open-attachment:n`
+        # ## became one too (#87)
         #
         # Both are "do the thing at index n" and the table holds only
         # zero-argument entries, so both faced the same choice.
-        # `open-attachment:n` answered it by staying *out* of `@actions`
-        # and living in `#run_script`, and it was right to: the CONTEXT
-        # column's rows are hit-tested by pixel, so nothing but a script
-        # ever names one, and n is bounded by however many files a note
-        # happens to have.
+        # `open-attachment:n` used to answer it by staying *out* of
+        # `@actions` and living in `#run_script`, on the grounds that the
+        # CONTEXT column's rows are hit-tested by pixel, so nothing but a
+        # script ever named one.
+        #
+        # That premise expired the day an inline image had to be
+        # clickable. A thumbnail is drawn from a note body, and a span
+        # says what it does when clicked by carrying an action *name*
+        # (`StyledSpan#action`) -- so something in the UI now names this,
+        # and the argument above stops applying. It is registered below
+        # like every other indexed family, and the special case in
+        # `app_script.cr` is gone: an index-taking step and an indexed
+        # family of names are the same thing written twice, and the
+        # second copy was the one nothing but a script could reach.
+        #
+        # The bound moved with it. `MAX_ATTACHMENT_OPENS` (app_images.cr)
+        # is a number somebody chose, exactly as `MAX_TODO_TOGGLES` is,
+        # which is the cost of taking this route rather than the other
+        # one -- and it is the cost the paragraph below was already
+        # weighing for the recent list.
         #
         # A menu entry cannot take that route. `PopupMenu::Entry` carries
         # an action *string* and `#update_file_menu` raises if `@actions`
@@ -898,14 +1141,14 @@ module Burl
         # grows with the database. A script step reaches them for free,
         # which is what makes the whole feature photographable.
         Settings::MAX_RECENT_PATHS.times do |i|
-          actions["open-recent:#{i}"] = ->{ open_recent!(i); nil }
+          actions["open-recent:#{i}"] = -> { open_recent!(i); nil }
         end
 
         # #115's suggestion entries, on exactly the pattern above and
         # bounded the same way -- `MAX_SPELL_SUGGESTIONS` names, whatever
         # hunspell happens to return for a given word.
         MAX_SPELL_SUGGESTIONS.times do |i|
-          actions[App.spell_suggest_action(i)] = ->{ apply_spell_suggestion!(i); nil }
+          actions[App.spell_suggest_action(i)] = -> { apply_spell_suggestion!(i); nil }
         end
 
         # #166's swatches, on the same pattern and bounded by the format
@@ -923,7 +1166,7 @@ module Burl
         # the identical code path -- which is what lets a golden
         # photograph a slot being selected at all.
         Theme::SLOT_COUNT.times do |i|
-          actions[App.theme_slot_action(i)] = ->{ select_theme_slot!(i); nil }
+          actions[App.theme_slot_action(i)] = -> { select_theme_slot!(i); nil }
         end
 
         # #176's checkboxes, on the same pattern as the three above and
@@ -935,7 +1178,7 @@ module Burl
         # second task's `[ ]` are the identical code path, which is what
         # lets a golden photograph a task being ticked at all.
         MAX_TODO_TOGGLES.times do |i|
-          actions[App.todo_toggle_action(i)] = ->{ toggle_todo!(i); nil }
+          actions[App.todo_toggle_action(i)] = -> { toggle_todo!(i); nil }
         end
 
         # #213's table cells, on exactly the pattern above and bounded
@@ -947,7 +1190,24 @@ module Burl
         # body's first table are the identical code path -- which is
         # what lets a golden photograph a caret in a table at all.
         MAX_TABLE_CELLS.times do |i|
-          actions[App.table_cell_action(i)] = ->{ focus_table_cell!(i); nil }
+          actions[App.table_cell_action(i)] = -> { focus_table_cell!(i); nil }
+        end
+
+        # #87's inline images, on the same pattern a third time -- see
+        # `App::MAX_ATTACHMENT_OPENS` (app_images.cr) for the bound and
+        # why it is smaller than the two above. A thumbnail carries this
+        # name, so a click on a picture in a note body and the
+        # `open-attachment:0` a render scenario has scripted since D5
+        # are one code path resolving one string in this table.
+        #
+        # That step used to be a special case in `app_script.cr`
+        # alongside `remove-attachment:n`, for the honest reason that it
+        # takes an index. It stopped needing to be one the moment
+        # something in the UI had to *name* it: an index-taking step and
+        # an indexed family of names are the same thing written twice,
+        # and #176 and #213 had already chosen the family.
+        MAX_ATTACHMENT_OPENS.times do |i|
+          actions[App.attachment_open_action(i)] = -> { open_attachment(i); nil }
         end
 
         # The four verbs a focused cell answers, as names and not only
@@ -964,10 +1224,10 @@ module Burl
         # a sixth arm firing only in `Tree` and only when a cell happens
         # to be focused would put a table's business inside the one
         # action every mode leaves by.
-        actions["table-cell-commit"] = ->{ commit_table_cell!; nil }
-        actions["table-cell-cancel"] = ->{ cancel_table_cell!; nil }
-        actions["table-cell-next"] = ->{ step_table_cell!(1); nil }
-        actions["table-cell-prev"] = ->{ step_table_cell!(-1); nil }
+        actions["table-cell-commit"] = -> { commit_table_cell!; nil }
+        actions["table-cell-cancel"] = -> { cancel_table_cell!; nil }
+        actions["table-cell-next"] = -> { step_table_cell!(1); nil }
+        actions["table-cell-prev"] = -> { step_table_cell!(-1); nil }
 
         actions
       end

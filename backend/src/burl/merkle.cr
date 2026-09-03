@@ -1,6 +1,7 @@
 require "digest/sha256"
 require "db"
 require "uuid"
+require "./write_transaction"
 require "./blocks"
 
 module Burl
@@ -119,6 +120,43 @@ module Burl
     # tree instead of trusting a number, which is the guard shape ticket
     # #160 argued for; here it costs nothing to have, because the answer
     # is already written down in the place that cannot drift from it.
+    # ## What is *not* in here, and the rule (#253, ADR-0016's
+    # 2026-08-25 addendum)
+    #
+    # Somebody will eventually arrive here asking why some table of
+    # theirs moves no hash, so the answer lives beside the tags rather
+    # than only in an ADR: **the tree is over notes, and everything in
+    # it hangs off one.** `ROOT_TAG` is a forest root over child
+    # *notes*; `NOTE_TAG` is a note's fields plus its blocks and its
+    # children. A thing that is a field of a note joins by being named
+    # in `#serialize_note` and bumping `NOTE_TAG` -- which is what
+    # `icon` did in v2 and `extension` in v3, and what attachments
+    # (#60) will do, since every attachment table is keyed on a
+    # `note_id`.
+    #
+    # A thing that belongs to the *database* has no note to hang off,
+    # and would need a second child kind under `ROOT_TAG` -- a new
+    # object kind, the first this tree would have. `dictionary`
+    # (ADR-0022 §3) is the only such table in the schema; every other
+    # one is a note's field, an index derived from notes, this store
+    # itself, or the sync bookkeeping in `published_copies`/`imports`/
+    # `merge_conflicts`, which describes the relationship *between*
+    # files and is deliberately local to each.
+    #
+    # #253 asked for the dictionary to join, and was closed won't-fix
+    # rather than deferred: the reasoning is in the ADR and the short
+    # version is that a hash is half the mechanism and a drain is the
+    # other half, `Import.apply!` is note-shaped end to end, and the
+    # gap costs squiggles where #60's costs files.
+    #
+    # One correction worth carrying, because the ticket has it backwards
+    # and it would put the next person off: joining a *set* to this tree
+    # needs no tombstone table and produces no conflicts. This class's
+    # header already says why -- with a common ancestor, "present in
+    # base, absent in mine" is a delete -- and a word is a boolean per
+    # side, so if both sides moved it from the same base they moved it
+    # to the same value. It is easier than it looks; it is still not
+    # first in the queue.
     NOTE_TAG  = "burl-note-v3"
     ROOT_TAG  = "burl-tree-v1"
     BLOCK_TAG = "burl-block-v1"
@@ -429,6 +467,47 @@ module Burl
       Blocks.join(note.blocks.map { |hash| block_object(hash).text })
     end
 
+    # `#note_object` for a caller that has to tell **"that version is
+    # gone"** from every other way this can fail -- ticket #297, where a
+    # merge base arrives from outside as 64 hex characters and the
+    # answer to a missing one has to be a refusal a client can act on
+    # rather than an exception.
+    #
+    # Nil means only one thing: `#gc!` collected it, because nothing
+    # pinned the root it hung under and `Database#compact!` ran. Bytes
+    # that are present but are a *block* or a *root* object still raise,
+    # and that distinction is the point of the method: a hash naming the
+    # wrong kind of object is a caller sending the wrong string, not a
+    # version that expired, and telling somebody to re-read and retry
+    # would be the wrong advice.
+    def note_object?(hash : String) : NoteObject?
+      text = object(hash) || return nil
+      Merkle.parse_note(hash, text)
+    end
+
+    # `note`'s blocks, in ordinal order, or nil when any one of them has
+    # been collected.
+    #
+    # All-or-nothing rather than "the ones still there", and that is the
+    # whole contract: a partial base is a base that silently spells a
+    # different note, and a merge computed against one would drop the
+    # lines it could not see. #297's refusal is built on this returning
+    # nil rather than a short list.
+    #
+    # A note object and its blocks are stored together and freed
+    # together -- `object_edges` names the parent-child link and `#gc!`
+    # deletes by reachability in one statement -- so in practice this is
+    # nil only alongside `#note_object?` being nil. It is checked anyway,
+    # because "in practice" is not a guarantee a merge base can rest on.
+    def block_objects?(note : NoteObject) : Array(BlockObject)?
+      objects = Array(BlockObject).new(note.blocks.size)
+      note.blocks.each do |hash|
+        text = object(hash) || return nil
+        objects << Merkle.parse_block(hash, text)
+      end
+      objects
+    end
+
     def root_children(hash : String) : Array(String)
       text = object(hash) || raise Error.new("no object #{hash}")
       Merkle.parse_root(text)
@@ -506,12 +585,24 @@ module Burl
     # transaction -- `Burl::Migrate` runs the whole rebuild inside its own
     # `BEGIN IMMEDIATE` -- and this steps aside rather than nesting a
     # savepoint inside it for nothing.
+    # `Burl::WriteTransaction` rather than `session.transaction` since
+    # #315, and this is the site that proved why. A rehash *reads* -- the
+    # note row, its blocks, its children's stored hashes -- and only then
+    # writes, which under crystal-db's `DEFERRED` `BEGIN` is the exact
+    # shape SQLite refuses with `SQLITE_BUSY_SNAPSHOT`: immediately, and
+    # without consulting `busy_timeout`, because the snapshot those reads
+    # established is already behind. Driving four `burl-mcp` peers at one
+    # note, every single `database is locked` the run produced came out
+    # of this method -- hundreds of them inside a few seconds, rather
+    # than anybody waiting the five they were configured to wait.
+    # `BEGIN IMMEDIATE` takes the write lock before the first read, and
+    # the busy handler *does* apply to taking it.
     private def transactional(&block : -> String) : String
       session = @db
       return block.call unless session.is_a?(DB::Database)
       result = ""
-      session.transaction do |tx|
-        @db = tx.connection
+      WriteTransaction.open(session) do |conn|
+        @db = conn
         begin
           result = block.call
         ensure
@@ -637,12 +728,37 @@ module Burl
     # half and lives outside the hash for the same reason
     # `serialize_note` excludes wall clocks. `reason` is annotation for a
     # future browse surface, never an identifier.
+    #
+    # ## Why this one has a write window and its neighbours here do not
+    #
+    # `Notes#delete` (ticket #317). #317's fix is that every mutator on
+    # `Blocks` and `Notes` raises `Burl::WriteRefused` under contention
+    # rather than a bare `SQLite3::Exception`, and this is the *first*
+    # write a delete performs -- so a delete the other writer turned away
+    # was turned away here, two classes below the one the caller was
+    # talking to, as an untyped SQLite error that left a statement active
+    # on the pooled connection (#316, #319). Measured: the delete row of
+    # `concurrency_spec.cr`'s mutator table was the only one that failed,
+    # with `Merkle#retain!` at the top of the trace.
+    #
+    # It is also the write in this class that most resembles #317's own
+    # description of the bug: the default `hash` is a *read* of the live
+    # root, and the row minted from it names a tree. A peer touching a
+    # note in between moves that root, so the snapshot names the tree as
+    # of an instant just before this call rather than at it -- which is
+    # still an honest answer to "what was here before the delete". So the
+    # window is for the refusal's sake, not a correctness fix.
+    #
+    # The other bare `@db.exec` writes in this file are unchanged and are
+    # their own piece of work, filed alongside #317.
     def retain!(reason : String? = nil, hash : String = root_hash) : String
       name = "history:#{UUID.random.hexstring}"
-      @db.exec(<<-SQL, name, hash, reason)
-        INSERT INTO merkle_roots (name, hash, kind, reason)
-        VALUES (:name, :hash, 'history', :reason)
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.exec(<<-SQL, name, hash, reason)
+          INSERT INTO merkle_roots (name, hash, kind, reason)
+          VALUES (:name, :hash, 'history', :reason)
+          SQL
+      end
       name
     end
 
@@ -696,7 +812,7 @@ module Burl
     # partitioning by a bucket that does not describe every row it
     # covers.
     def prune_checkpoints!(dense_hours : Int32, daily_keep_days : Int32,
-                            monthly_keep_days : Int32) : Int64
+                           monthly_keep_days : Int32) : Int64
       dropped = @db.exec(<<-SQL, dense_hours).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'

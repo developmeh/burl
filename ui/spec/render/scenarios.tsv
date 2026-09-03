@@ -1,6 +1,7 @@
 # Render scenarios for the headless UI harness (ADR-0013).
 #
-# Format: <name><TAB><script>[<TAB><frames>], where <script> is the
+# Format: <name><TAB><script>[<TAB><frames>[<TAB><window>]], where
+# <script> is the
 # comma-separated action list handed to BURL_UI_SCRIPT. Action names come
 # from Burl::UI::App#build_actions (ui/src/burl_ui/app.cr) — the same
 # table the keyboard bindings dispatch through, so a scenario exercises
@@ -11,6 +12,15 @@
 # unless the scenario is about a state the app passes *through*: almost
 # every view here is static once the script has run, and the default (4)
 # exists to get past the first buffer swap.
+#
+# The optional fourth column is BURL_UI_WINDOW, WIDTHxHEIGHT (#191,
+# #256). Leave it off for burl's own 800x450, which is every scenario
+# here but three. It exists because 800x450 is a window with room to
+# spare in it: two floating panels grew past the 280px a **500x300**
+# window — `ui.cr`'s stated minimum — leaves above the footer, months
+# apart, and this suite reported `ok` throughout both. Reaching this
+# column means writing `4` in the frames column, since they are
+# positional.
 #
 # Each scenario renders one PNG and compares it against
 # ui/spec/render/golden/<name>.png. To add one: add a line here, then run
@@ -316,6 +326,20 @@ settings-wrap-at-60	settings,wrap-at-next
 # for why shipping a dropdown with one honest option was the wrong call.
 settings-attachment-threshold	settings,attachment-threshold-increase
 
+# #187's tab width: an eighth form row, a spinner for how many spaces
+# one press of Tab puts in the body. The panel grew a row, so every
+# settings golden above was re-recorded with this one -- that is the
+# change, not a rendering drift, and it is the same sentence D5's
+# attachment row wrote one item earlier.
+#
+# It is also the row that takes the panel past the content area of a
+# 500x300 window: closed, the panel now ends at y=312 against 280px of
+# content above the footer. At 800x450 -- the size every scenario here
+# renders at -- nothing overhangs, so no frame in this file can show it.
+# `App::SETTINGS_ROW_TAB_SIZE` carries the arithmetic and the reason it
+# ships anyway.
+settings-tab-size	settings,tab-size-increase
+
 # The open dropdown, which is the one piece of per-row state raygui
 # expects the caller to keep between frames (`App#wrap_dropdown_open` --
 # `GuiDropdownBox` takes `editMode` as an argument and returns "flip
@@ -467,6 +491,66 @@ body-selection-across-wrap	expand-all,edit-body,type:the quick brown fox jumps o
 # adds -- three bands, and the middle one is the newline.
 body-selection-over-blank-line	expand-all,edit-body,clipboard:alpha\n\nbeta,paste,select:400:12:440:56
 
+# Tab and Shift+Tab in the body (#187). Three frames, one per branch of
+# the decision, and every one of them reaches the operation through the
+# named verb rather than through the key -- `BURL_UI_SCRIPT` never
+# touches raylib's keyboard pipeline, so the *chord* is unreachable from
+# here by construction and was proved by hand with xdotool instead
+# (HANDOFF.md's standing warning, and #150's ticket says the same).
+#
+# Pasted rather than typed, for `body-selection-over-blank-line`'s
+# reason: `"type:"` has no way to enter a newline, and a one-line body
+# cannot show what indenting *lines* means.
+body-tab-indents-selection	expand-all,edit-body,select-all,clipboard:alpha\nbeta\ngamma,paste,select-all,indent-lines
+
+# The three outdent cases in one frame, which is why the pasted body is
+# ragged: eight leading spaces (more than one indent, loses four), two
+# (less than one indent, loses what it has), and none at all (a no-op
+# rather than an error). A frame where every line started with exactly
+# four would be satisfied by an implementation that refused every ragged
+# line, which is the case the ticket names.
+body-tab-outdents-ragged	expand-all,edit-body,select-all,clipboard:        alpha\n  beta\ngamma,paste,select-all,outdent-lines
+
+# Tab with no selection and a caret mid-line: one indent goes in at the
+# caret, and the line is not indented. `select:x:y:x:y` with both ends
+# on the same pixel is how a script produces a bare caret -- the anchor
+# lands on the cursor, so `TextEditor#selection_range` is nil and this
+# takes the insert branch. Same x=430 the two-caret scenarios use, which
+# is a few characters into the first wrapped row.
+body-tab-at-caret	expand-all,edit-body,select-all,type:alpha beta,select:430:12:430:12,indent-lines
+
+# What #187's Tab does to a heading (ticket #257). Three lines, one
+# frame, and the three of them are the whole rule: no indent and three
+# spaces are both headings, four spaces is an indented code block, and
+# CommonMark says so in every one of the three cases.
+#
+# The middle line is the bug. `SyntaxHighlighter.heading_level` scanned
+# from column zero, so it drew as prose here while cmark rendered it as
+# a heading one Escape away -- two views of one note disagreeing about
+# what the line is, which is the failure the shared lexer exists to
+# prevent. Reachable with any `tab_size` of three or less; at the
+# default of four the same press produces the third line instead, and
+# that one is correct and always was.
+#
+# It has to be this pane rather than the reading one: the reading view
+# has always drawn all three correctly, so a Tree-mode frame of the
+# same body would have been green before the fix and asserts nothing
+# about it.
+body-heading-indented	expand-all,edit-body,select-all,clipboard:# Flush left\n   # Three spaces in\n    # Four spaces in,paste
+
+# The half of #187 that is not about text at all: `rich_spans` are
+# character offsets into the body, so indenting three lines has to move
+# every one of them or the colours come off the words they were on.
+#
+# This is the frame that would fail against the obvious implementation.
+# `App#sync_rich_spans!`'s before/after compare describes a multi-line
+# indent as one enormous replacement spanning the whole selection, and
+# `RichText.shift` collapses every span *inside* a replaced region onto
+# its edges -- so all four seeded runs would arrive as zero-width and
+# vanish. `rich_spans` below is the assertion; the golden only shows
+# that something is still coloured.
+richtext-indent-keeps-spans	expand-all,down,down,down,down,edit-body,select-all,indent-lines
+
 # Markdown source highlighting: the whole heading line in the heading
 # colour. Deliberately the *raw source* being edited, markers and all,
 # not a rendered view.
@@ -553,6 +637,41 @@ import-browser-open	file-menu,import-copy
 # `scenario.burl` and nothing called untitled, so the first candidate is
 # free.
 new-database-browser	new-database
+
+# --- the filename field (#248) -----------------------------------------
+#
+# Three scenarios for the thing five of the eight purposes could not do:
+# be told what to call the file. All three are `new-database` or
+# `save-as` because the field is the same field for all five and the
+# panel is the same panel -- one golden of the shape rather than five
+# near-identical images, which is the argument `new-database-browser`
+# above already makes about its own four siblings.
+#
+# A typed name. The field arrives holding burl's proposal with all of it
+# selected, so the first character replaces the whole thing -- which is
+# what makes `type:` here produce `project-notes` rather than
+# `untitledproject-notes`, and is the same select-all a rename row
+# opens with (#188).
+new-database-named	new-database,type:project-notes
+
+# A *derived* name that collides, which keeps the suffix it always got.
+# `browse-confirm` creates `untitled.burl` and leaves the app editing
+# it, so the Save As that follows proposes `untitled` into a directory
+# that now holds one -- and the field shows `untitled-2`, which is the
+# whole point of moving the uniquifier somewhere visible. Before #248
+# that `-2` appeared only in the hint line, one word inside a sentence
+# about something else.
+save-as-name-suffixed	new-database,browse-confirm,save-as
+
+# ...and a *chosen* name that collides, which is refused. The same
+# state, with `untitled` typed back over the proposal: burl's own
+# counting produced `untitled-2` and the user has overruled it with the
+# name of a file that is already there. The hint turns red and says so,
+# and the Create button does nothing while it does -- the one behaviour
+# in #248 that is a decision rather than a field, and the reason the
+# ticket says an explicit collision and a derived one are different
+# events.
+save-as-name-taken	new-database,browse-confirm,save-as,type:untitled
 
 # ...and the same flow carried through to the end, which is the only way
 # to prove a destination action really wrote something: `browse-confirm`
@@ -726,6 +845,84 @@ markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why
 # frame, and the reason this one navigates with arrows instead.
 todotxt-view	expand-all,down,down,down,down,down
 todotxt-edit-shows-source	expand-all,down,down,down,down,down,edit-body
+
+# An indented task, in the view that used to drop the indent on the
+# floor (ticket #255). Four tasks at three depths: the reading view
+# draws each one where its own line sits in the buffer, and the `[ ]`
+# boxes stop lining up down the left edge, which is the entire point of
+# having indented them.
+#
+# Pasted and then escaped back to Tree, because this is a claim about
+# the *reading* view and the source has to get into the buffer somehow;
+# `todotxt-edit-shows-source` above is the editing pane on the same
+# format and has always shown the indent, since it draws the raw line.
+# The indents are four and eight spaces -- one and two presses of Tab
+# at the default `tab_size`, which is what makes this #187's fallout
+# rather than a case somebody had to hand-write.
+#
+# The last task is long enough to wrap in a 210px pane, which is the
+# second half of what `#todo_indent_px` buys: the indent is the
+# `StyledLine`'s, so the continuation row sits under its own first row
+# instead of running back to the margin. `body_text` says the indents
+# are in the note rather than in the renderer.
+todotxt-indented-tasks	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n    (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone,paste,escape
+
+# ...and the box at that indent is still the box. #176 made the `[ ]`
+# clickable, and `#place_structured` is one placement that the drawing
+# and the hit test both read, so moving the ink moves the target by
+# construction -- but an indented *clickable* span is something this
+# view had no way to produce until #255, and "by construction" is the
+# phrase most of HANDOFF.md's entries begin with.
+#
+# x=424 is measured off the frame above rather than guessed: row 0's
+# ink starts at the pane's left edge, x=400, and row 1's starts 18px
+# further in, so the second task's `[ ]` run covers roughly 416-432 and
+# this is the middle of it. y=40 is row 1's band on the same grid
+# `todotxt-task-ticked`'s y=16 and y=54 come off -- `body_text_top` 8,
+# plus one `ROW_HEIGHT` per row.
+#
+# `body_text` is what makes this assert rather than merely draw: a
+# click that missed the box hands the caret to the editor and leaves
+# the note untouched, so a target that stopped moving with the ink
+# fails this file loudly instead of recording a plausible frame. It
+# carries a second claim for free, and it is the one #255 rests on --
+# `TodoLine#to_line` writes `Layout#indent` back in front of the `x`
+# and its date, so a task ticked at an indent round-trips through a
+# real write with its indentation intact.
+todotxt-indented-task-ticked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n    (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone,paste,escape,click:424:40
+
+# Ticket #321, and the frame the two scenarios above could not be: an
+# indented todo.txt line in the *editor*, drawn as prose rather than as
+# a markdown indented code block.
+#
+# `App#code_language` answers `nil` for every format that is not
+# `'code'`, and `BodyTokens.for_lines` read that `nil` as "walk it as
+# markdown" -- so four spaces opened an indented code block, its
+# contents went through `tokenize_code` under `SHARED`, and `SHARED`'s
+# keyword set is generic English. `with` on the third row drew in
+# keyword blue and the rest of both indented rows in code green, on a
+# note where an indent means "subtask" and nothing else.
+#
+# **Why 241 scenarios passed with it live.** The two directly above have
+# the indents, and one of them even has the word `this` -- and neither
+# could ever have caught it. Both `escape` back to the reading view,
+# which builds its own spans in `app_todotxt.cr` and was never affected;
+# and neither has a **blank line** in it. CommonMark forbids an indented
+# code block from interrupting a paragraph, so an indented line directly
+# under a task is a lazy continuation and the lexer correctly declines
+# it. A blank line ends the paragraph -- and a blank line is exactly
+# what a todo.txt author puts between groups of tasks, since
+# `Todotxt.parse` drops them and they cost nothing in the reading view.
+#
+# So: a task, a blank line, then two tasks indented under it, and no
+# `escape`. `with` is the keyword-shaped word. `[[Getting started]]` on
+# the last row is what makes this assert rather than merely photograph:
+# an indented code block *tiles* its line and `#with_link_tokens` drops
+# a link that overlaps a token, so under the bug that wikilink was not
+# the wrong colour, it was not a link at all and the frame would have
+# said `body_links none`. That rule fails on the old code and survives a
+# font or mesa bump, which the golden's green pixels do not.
+todotxt-indented-lines-are-not-code	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n\n    (A) Draft the notes with Paul @desk\n    Ask Paul about [[Getting started]] @phone,paste
 
 # Ticket #176: the box is clickable without opening the editor, in both
 # directions. A pair, because the two are not one feature seen twice --
@@ -1012,6 +1209,40 @@ find-chip-clicked	find,click:55:70,type:one
 # pane -- which is what makes this frame different from `find-query`'s.
 find-result-clicked	find,type:one,click:100:160
 
+# --- the query field's caret (#188) ------------------------------------
+#
+# Three scenarios for what the query box could not do until this ticket:
+# a typo fixed in place, a selection, and a cut. All three end on the
+# *same* two-hit result list `find-query` reaches by typing `one`
+# straight through, which is the point -- the assertion is that editing
+# arrives where typing does, not that some other list appeared.
+#
+# What these can and cannot check is worth stating once, because it
+# applies to every caret scenario in this file. The harness dispatches
+# `field-home`/`field-delete`/`field-select-left` out of
+# `App#build_actions` and never touches raylib's keyboard, so these
+# frames verify the *operations* and are structurally blind to which
+# chord invokes them (#150). The chords were driven against the real
+# binary with xdotool, which is the only thing that ever could.
+#
+# `xone` and Home-then-Delete rather than four Backspaces: the start of
+# a field is precisely the position the old append-only model had no way
+# to reach, so this edit is unreachable without a caret.
+find-caret-typo-fixed	find,type:xone,field-home,field-delete
+
+# A selection in the query field, which is the state `#update_find`'s
+# Ctrl+C comment used to say did not exist. Shift+Home from the end of
+# `one`, so the band covers the whole query and the caret sits at 0 -- a
+# picture that looks like the rename row's select-all and is reached by
+# an entirely different route.
+find-caret-selected	find,type:one,field-select-home
+
+# ...and a cut, through the `"cut"` router. `xyz` is selected backwards
+# (three Shift+Lefts from the end) and removed, and the list underneath
+# re-runs: a cut that did not re-run the search would leave the box
+# saying `one` above the six-character query's results.
+find-caret-cut	find,type:onexyz,field-select-left,field-select-left,field-select-left,cut
+
 # D5 item 4: the ATTACHMENTS rows become interactive -- add, open,
 # remove. Every scenario below hangs off "Second root note" (id 6, one
 # `down` from the collapsed tree's top), which is the note demo_seed.cr
@@ -1031,6 +1262,42 @@ find-result-clicked	find,type:one,click:100:160
 # dispatches, so this photographs the real path rather than a
 # harness-only one.
 attach-browser-open	down,add-attachment
+
+# ...and the same panel with a **directory** in it (#254), which no
+# frame in this suite had until this one and which is why #249's fourth
+# mark shipped photographed by nothing.
+#
+# The obvious fixture change is the wrong one. Putting a subdirectory in
+# the temp directory the harness builds would put one in *every* browser
+# listing, and directories sort before files, so the row a `browse-down`
+# count lands on moves in all five scenarios that navigate by counting
+# -- `import-nothing-to-drain`, `import-refusal-wrapped`,
+# `merge-editor-open`, `file-menu-conflict-queued` and
+# `conflict-resolved-from-menu`. All five would have to be re-counted
+# and every browser golden re-recorded, for a mark one scenario can
+# photograph without touching either.
+#
+# (They would at least fail rather than drift: each of the five pins
+# something only the intended pick produces -- a refusal that names the
+# file, a `nothing to drain` that is true of one file in that directory,
+# or a `conflicts_queued 1`. That is a reason the re-count would be
+# survivable, not a reason to make it.)
+#
+# So the directory is made the way a user makes one: "Export
+# Markdown..." writes a folder (`#{base}-markdown`, one `.md` per note
+# -- see `#destination_name`), and it writes it into the directory the
+# picker was already showing, which is this scenario's own temp dir and
+# nobody else's. No new harness vocabulary, no `mkdir` step, and no
+# other scenario's listing changes by a row.
+#
+# `down,add-attachment` after it is `attach-browser-open`'s script
+# verbatim, deliberately: the two frames differ by the `scenario-markdown/`
+# row and nothing else, so the golden diff between them *is* the folder
+# mark. `Listing::AnyFile` is also the only listing that shows all four
+# kinds at once -- the parent, this folder, `scenario.burl`, and the
+# plain files beside it -- so this is the frame where the whole #249
+# vocabulary appears together rather than one mark per picture.
+attach-browser-folder	export-markdown,browse-confirm,down,add-attachment
 
 # A real add, all the way through `Attachments#add_file` with the real
 # settings threshold: `%ATTACH%` is a 2048-byte file the harness writes
@@ -1175,6 +1442,71 @@ find-paste	find,clipboard:nested\nsecond line of the clipboard,paste
 # two-line clipboard -- is the assertion; the row underneath still shows
 # its old name, because Enter commits and pasting does not.
 rename-paste	expand-all,down,rename,clipboard:Pasted title\nsecond line of the clipboard,paste
+
+# --- the rename row's caret (#188) -------------------------------------
+#
+# Prefixing a title, which is the gesture the old field made impossible:
+# the whole title arrived selected and every key either replaced all of
+# it or deleted from its end, so "keep this name and put something in
+# front of it" meant retyping it. Home collapses the selection to the
+# start without destroying anything -- the escape hatch this field's own
+# comment promised and could not deliver -- and the five characters land
+# there.
+rename-caret-prefixed	expand-all,down,rename,field-home,type:2024-
+
+# A *partial* selection over the title, which is the one thing the
+# select-all band could not draw. Three Shift+Rights from the start
+# cover `Get` and no more, so the coloured rectangle behind the text is
+# the width of three characters rather than of the field or of the whole
+# title -- the difference between "these characters are selected" and
+# "this row is highlighted" that `#draw_line_edit` exists to keep.
+rename-caret-selected	expand-all,down,rename,field-home,field-select-right,field-select-right,field-select-right
+
+# --- word-wise movement (#258) -----------------------------------------
+#
+# Four scenarios, two surfaces, one router. `"word-left"` and its three
+# siblings resolve on the *mode* (`App#move_word!`), so what these
+# assert together is that one verb reaches two completely different
+# editors -- a `LineEdit` over a note title and a `TextEditor` over a
+# note body -- and stops at the same boundary in both.
+#
+# The chord is Ctrl+Left/Right and no scenario here can see it: the
+# harness dispatches out of `App#build_actions` and never touches
+# raylib's keyboard (#150), the same limit every caret scenario above
+# carries. The chords were driven against the real binary with xdotool.
+#
+# `rename` arrives with the whole title selected, so this one press
+# does two things and both are the decision `LineEdit#move_word_left`
+# argues: the selection is dropped, and the caret *moves* to the start
+# of `started` rather than collapsing onto an edge. A plain Left in
+# this same state lands on 0 and is the escape hatch that behaviour
+# exists for -- which is exactly why word movement could not copy it.
+rename-word-left	expand-all,down,rename,word-left
+
+# ...and the extending half, from the other end of the same title:
+# Home, then one Shift+Ctrl+Right covers `Getting` and stops before the
+# space. Three `field-select-right`s draw a band of the same shape
+# three lines up in this file; this one is a single press bounded by
+# the word rather than by the count.
+rename-word-selected	expand-all,down,rename,field-home,select-word-right
+
+# The body editor, which is the caller #258 is actually about: the
+# ticket's argument for keeping this out of #188 was that three small
+# fields having word movement while a multi-paragraph `TextEditor` did
+# not is worse than nobody having it.
+#
+# The band covers `gamma` and nothing else, which is what says the scan
+# stopped at a boundary rather than running to the start of the line.
+body-word-selected	edit-body,type:alpha beta gamma,select-word-left
+
+# The same text, and the assertion the one above cannot make: that the
+# *motion* moved. Two `word-left`s put the caret at the start of
+# `beta`, so the band the third press draws sits over `beta`. A router
+# that reached the editor but computed the wrong boundary and a motion
+# that silently did nothing both fail here on which pixels are covered
+# rather than on whether any are.
+body-word-moved	edit-body,type:alpha beta gamma,word-left,word-left,select-word-right
+
 # Clicking the blue text itself (ticket #17). The rule these three
 # scenarios exist to pin down is one sentence: a click follows a link
 # in the read-only body pane and places the caret in the editable one.
@@ -1595,6 +1927,22 @@ spell-menu-open	edit-body,type:teh recieve. ,right-click:405:17
 # `teh` replaced by hunspell's first answer, squiggle gone, caret still
 # in the body.
 spell-suggestion-applied	edit-body,type:teh recieve. ,right-click:405:17,spell-suggest:0
+# ...and the menu's other entry, which is #116's whole loop in one frame.
+#
+# `spell-learn` writes `teh` into the `dictionary` table of this
+# scenario's own `.burl` and tells the open hunspell handle about it, so
+# the squiggle under that word goes at once. The two `spellcheck-toggle`s
+# afterwards are what make this a test of the *file* rather than of the
+# handle: off closes the checker, on opens a new one, and the only place
+# a new one can have learned `teh` is the row. Drop the loading half and
+# the word comes back squiggled -- which nothing else here would notice,
+# since no `ui/spec` example builds an `App` and `Burl::Dictionary`'s own
+# spec has never heard of hunspell.
+#
+# `recieve` is the control, and it is why this frame is worth a golden
+# rather than a rule: it is still misspelled, still squiggled, and it
+# sits four characters from the word that is not.
+spell-word-learned	edit-body,type:teh recieve. ,right-click:405:17,spell-learn,spellcheck-toggle,spellcheck-toggle
 
 # Ticket #99's two selection gestures, neither of which burl had.
 #
@@ -1963,6 +2311,20 @@ theme-editor-unused-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA
 # the note beside the panel is red in this frame and black in the two
 # above it, which is the entire feature in one diff.
 theme-editor-heading-typed	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#c62828
+# ...and the same seven characters *edited* rather than retyped (#188).
+# Two Lefts put the caret between `2` and `28`, Backspace takes the `8`
+# before it, and a `9` goes in its place: `#c62828` becomes `#c62928`.
+#
+# This field is the one place the caret earns itself twice. It arrives
+# pre-filled at its seven-character cap, so before #188 every keystroke
+# after a slot was selected was silently dropped unless it was the `#`
+# that restarts the field -- editing one digit of a colour meant
+# retyping the colour. It is also where the apply rule gets exercised
+# from the other side: the six characters that exist between the
+# Backspace and the `9` are a prefix of nothing, `HEX_COLOUR` refuses
+# them, and the swatch holds its last whole colour instead of
+# flickering through a half-edited one.
+theme-editor-hex-edited	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:13,type:#c62828,field-left,field-left,field-backspace,type:9
 # **The warning doing its job.** `base05` is body prose, `#f0f0f0` is
 # very nearly `#f5f5f5`, and the note goes almost invisible -- which is
 # exactly the state the ticket says the editor must not let somebody
@@ -2094,6 +2456,26 @@ tasks-open	tasks,tasks-down,tasks-down,tasks-open
 # pixel-side ink check taking their place rather than nothing.
 tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks
 
+# --- ticket #293: the CONTEXT column's TASKS counts -------------------
+#
+# Most of what #293 draws is asserted on frames that already existed --
+# `todotxt-view` in `Mode::Tree`, `todo-controls` under the TODO section
+# in `EditBody`, `tasks-none` for a note with nothing to count. This is
+# the one claim none of them can make: the counts read **both**
+# grammars, because `Burl::Tasks` does.
+#
+# `A nested note` (row 3 after expand-all) is the markdown fixture, and
+# it is given three GFM task items -- the `- [ ]` syntax #273 taught the
+# reader, which has nothing to do with todo.txt and is not parsed as it.
+# `escape` leaves `EditBody`, so the frame is the reading view of a
+# markdown note with a checklist in it: no TODO section (that one wants
+# a caret and a todotxt format), and a TASKS count all the same.
+#
+# The paste replaces the body wholesale, `[[Getting started]]` included,
+# which is why this note's LINKS OUT empties on this frame and the
+# `.rules` says so.
+tasks-markdown-checkboxes	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape
+
 # --- ticket #178: the TODO section, and the first per-line controls ---
 #
 # `app_todo_context.cr` puts priority/due/project/context in the CONTEXT
@@ -2110,29 +2492,27 @@ tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks
 # implies.
 todo-controls	expand-all,down,down,down,down,down,edit-body
 
-# The three dropdowns' `*-next` verbs, which are the only way a scenario
-# reaches these values at all: `GuiDropdownBox` reads the real mouse
-# inside the draw, and scripted steps run before the first frame exists.
-# `(A) Call Mom @phone +family` becomes `(C) Call Mom @errands +burl` --
-# three tokens moved, one line, nothing else in the note touched.
+# PRIORITY's `-next` verb, which is the only way a scenario reaches that
+# value at all: `GuiDropdownBox` reads the real mouse inside the draw,
+# and scripted steps run before the first frame exists. `(A) Call Mom`
+# becomes `(C) Call Mom` -- one token moved, one line, nothing else in
+# the note touched.
+#
+# It was `todo-tags-stepped` beside this until #183, stepping the
+# PROJECT and CONTEXT dropdowns the same way. Those rows have no index
+# to step any more: a dropdown picks one option out of a list, a task's
+# tags are a set, and the frames that replace it are the panel ones
+# below.
 todo-priority-stepped	expand-all,down,down,down,down,down,edit-body,todo-priority-next,todo-priority-next
-todo-tags-stepped	expand-all,down,down,down,down,down,edit-body,todo-project-next,todo-context-next
 
-# An open list, photographed the only way it can be (`#164`'s trick, one
-# column over). Four entries -- `(none)` plus the note's three contexts
-# -- because `#todo_tag_limit` computes how many fit above the footer
-# from this section's live top, and at this note's geometry that is
-# three. A cap that ever grew past its budget would show up here as a
-# list running into the footer.
-todo-context-dropdown-open	expand-all,down,down,down,down,down,edit-body,todo-context-dropdown-toggle
-# The *top* row's list, which is the one that overhangs the three rows
-# below it -- and the frame that would have caught the z-order bug this
+# The *top* row's list, which is the one that overhangs the rows below
+# it -- and the frame that would have caught the z-order bug this
 # section shipped with for an afternoon. raygui draws in call order, so
-# the three dropdowns are drawn in reverse row order; before that,
-# `+family` and `@phone` were painted straight across the middle of this
-# list. `todo-context-dropdown-open` above cannot see it: CONTEXT is the
-# bottom row and overhangs nothing, which is exactly why one scenario per
-# end of the section is worth having.
+# what floats is drawn in reverse row order; before that, `+family` and
+# `@phone` were painted straight across the middle of this list. The
+# CONTEXT dropdown this used to be paired with could not see it, being
+# the bottom row and overhanging nothing -- which is why the pairing
+# existed, and why losing that half to #183 costs this frame nothing.
 todo-priority-dropdown-open	expand-all,down,down,down,down,down,edit-body,todo-priority-dropdown-toggle
 
 # #177's picker, opened on a line with no due date -- so it opens on
@@ -2161,6 +2541,213 @@ todo-due-cleared	expand-all,down,down,down,down,down,edit-body,todo-due-toggle,t
 # end of a task is how every user arrives here and a section that
 # vanished under the pointer while they typed would be the worst of both.
 todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family\n,paste
+
+# --- ticket #182: the section admits how many tags it is not naming ---
+#
+# The demo fixture's tasks carry one `+project` and one `@context` each,
+# which is exactly the case that cannot show this: `PROJECT [ +family ]`
+# is a complete account of that line, and the qualifier is absent
+# because there is nothing to admit to. So this scenario types its own
+# task -- `select-all` then `type:`, the recipe
+# `body-wrap-fills-the-pane` already uses -- with two projects and three
+# contexts, deliberately different counts so that a row reading the
+# wrong list shows up as `1/2` and `1/3` swapped rather than as two
+# identical strings.
+#
+# The assertion is `todo_project`/`todo_context` rather than the image.
+# Seven grey glyphs in a 96px box are what separates "names every tag on
+# the line" from "names the first of five", and a golden can only say
+# those pixels changed.
+#
+# **#182 asserted `todo_labels PROJECT 1/2` here**, because the control
+# was a `Raygui.dropdown_box` and a count could not go inside one
+# without becoming a selectable option. #183 took both tag rows back
+# from raygui, so the count moved to where the tags are and the label
+# went back to being a label. The frame is the same question either way:
+# does this section admit to the whole set?
+todo-tags-counted	expand-all,down,down,down,down,down,edit-body,select-all,type:(A) Call Mom @phone @home @work +family +urgent
+
+# --- ticket #183: the tag set editor ----------------------------------
+#
+# Every frame below pastes its own two-line note and then works on the
+# *second* line, which is where the caret lands after a paste. The
+# fixture's own tasks carry one tag of each kind, and a set editor over
+# a set of one asserts nothing; two lines rather than one so that the
+# ADD section has something in it -- the pool is the note's own
+# vocabulary, so a single-line note offers only the tags already on that
+# line.
+#
+# `Buy milk @errands +burl` first, `(A) Call Mom @phone @home +family
+# +urgent` second. The line under the caret therefore carries two
+# contexts and two projects, and the note offers one more of each.
+todo-tag-panel-open	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle
+# Adding one, by name rather than by pixel: `@errands` is the one
+# context this note has that this line does not, so the ADD section is
+# emptied and the REMOVE section gains a third chip. The write is a
+# token appended to the end of the sentence -- which is where an *added*
+# tag can go and the only place it can, the rest being indices into a
+# sentence somebody wrote.
+todo-tag-added	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,todo-context-tag-add
+# ...and taking one off, which is the half `#with_context(nil)` could
+# not do: it removes the *first* context, and the panel has to remove
+# the one that was clicked. Here they happen to be the same tag, and the
+# frame that proves they are not is the click below.
+todo-tag-removed	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,todo-context-tag-remove
+# The chip row with a mouse, which is the only thing that can assert the
+# second half of "one layout walked by both the drawing and the hit
+# test" (#184). `tasks-chip-clicked` is the same frame for #180's filter
+# chips, and it is the same argument: a chip drawn by one arithmetic and
+# clicked by another answers somewhere other than where it looks.
+#
+# The click lands on the **second** REMOVE chip, `@home`, deliberately.
+# The first would be indistinguishable from `todo-context-tag-remove`
+# above *and* from `#with_context(nil)`, which takes the first context
+# on the line -- so a hit test that resolved every chip to index 0 would
+# pass both of those and fail only this.
+todo-tag-chip-clicked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,click:700:360
+# The PROJECT row's editor, which is the other half of #183's "one
+# control or two": one panel, two rows, and which row it is serving is
+# state. Opened straight from the CONTEXT one being open, so this frame
+# also asserts that the panel *moves* rather than needing to be closed
+# first -- and that it moves up a row with it.
+todo-tag-panel-project	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,todo-project-tags-toggle
+# The row cap doing what #184 built `Placement#dropped` for: a note with
+# twelve contexts, of which the ADD section fits eight, and a header
+# that says how many it did not rather than stopping at eight and
+# leaving the reader to wonder.
+#
+# **A cap that reported nothing would be this pair of tickets' own bug,
+# one layer down.** #180's filter chips truncate silently and are right
+# to -- Tab reaches every tag there -- and the widget cannot know which
+# of the two callers it is serving, which is exactly why the count comes
+# back out instead of being spent inside the layout. Nor is it a dead
+# end here: the way to reach a tag past the cap is the way to reach one
+# that does not exist yet, which is to type it into the task.
+#
+# It is also the frame that keeps the panel's height honest. Three chip
+# rows and two headers anchored under the bottom row is the tallest this
+# panel gets, so a cap that grew would show up here as a panel running
+# into the footer -- the way #164's budget shows up one column over.
+todo-tag-panel-capped	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @c01 @c02 @c03 @c04 @c05 @c06 @c07 @c08 @c09 @c10 @c11 @c12 +burl\n(A) Call Mom @phone +family,paste,todo-context-tags-toggle
+
+# --- ticket #284: key:value pairs, and todo.sh's `pri:A` --------------
+#
+# The demo fixture carries no `key:value` pair and no line todo.sh
+# completed, which is why neither half of this ticket had a frame: the
+# shard has read both since #280/#282 and the UI drew a pair as prose
+# and a `pri:A` line as `[x] (A) pri:A ...`, one priority twice. So the
+# pair below pastes its own three-line note, the same recipe as the #183
+# frames above, and the two scenarios are the two panes over it.
+#
+# The note, line by line. An open task with a `due:` and a `rec:` beside
+# its tags, so the reading view shows a pair coloured next to a
+# `+project` and an `@context` and not in either's colour. A line
+# carrying `https://example.com` -- a pair by the spec's letter, `https`
+# and `//example.com` with one colon between, which the shard stopped
+# reporting in #302 because a value beginning `//` is a URI authority
+# and not metadata, so this view draws it as prose -- and one real pair,
+# `t:2026-09-05`, beside it. That pairing is the point of the line: the
+# same frame shows a URL uncoloured and a pair coloured, so a regression
+# in either direction moves a pixel. And last, so the caret lands on it
+# for the panel frame, the line todo.sh
+# writes when it completes a prioritised task: `x <date> pri:A ...`,
+# carrying `due:`, `rec:`, `id:` and `t:` as well.
+#
+# The reading view. What this frame is *for* is the third line drawing
+# one priority: the shard reports `priority == 'A'` with
+# `Placement::KeyValue`, keeps `pri:A` in the sentence so the line
+# round-trips, and the view used to draw `(A)` from the field and then
+# `pri:A` from the text. A done line is drawn muted whole, so the pair
+# colouring is asserted by the first two lines and the single priority
+# by the third.
+todotxt-pairs-view	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,escape
+# The panel, with the caret on that last line. The assertion is
+# `todo_pairs` rather than the image, and it is a subtraction: the line
+# carries five pairs and the row names three, because `due` has the DUE
+# row and `pri` *is* the PRIORITY row's `A` on this line. The count is
+# the same `(n)` the tag rows use, for the same reason -- whole tokens
+# or none, never `rec:1..`.
+todo-pairs-row	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste
+
+# --- ticket #285: the PAIRS row's editor ------------------------------
+#
+# The third floating control of #178's family, over the same pasted
+# note and the same last line as `todo-pairs-row`. Half of it is the
+# tag panel again -- the line's three listed pairs as chips under
+# REMOVE -- and the other half is what a tag panel cannot have: a text
+# field under SET, because a pair's value is free text and there is no
+# pool of `rec:` values to offer. The field is `RaylibWidgets::LineEdit`
+# rather than raygui's box for the reason every hand-built field in
+# this app is (#166, #178: raygui reads the keyboard inside its own
+# draw and a scripted step never reaches it), which is what makes
+# `type:est:2h` a step here, through the same `#type_char` router the
+# find query and the hex field use.
+#
+# The assertions are `todo_pairs_panel`, `text_field` and `body_text`;
+# a golden can say a box appeared, not which key it wrote.
+#
+# Open: three chips, an empty field showing its placeholder, nothing
+# written.
+todo-pairs-panel-open	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle
+# A new key, typed and committed: appended to the end of the sentence,
+# which is `#with_pair`'s contract for a key the line does not have and
+# the only place a new token can honestly go. The field clears and the
+# panel stays open, so the next pair is a token and an Enter away.
+todo-pairs-added	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:est:2h,todo-pairs-commit
+# The other half of `#with_pair`: a key the line already has is
+# replaced *in place* -- `rec:1m` becomes `rec:2w` where it stood,
+# between `due:` and `id:`, rather than being removed and re-added at
+# the end.
+todo-pairs-changed	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:rec:2w,todo-pairs-commit
+# `todo-pairs-remove`: the first chip, by name, on the tag panel's
+# `todo-context-tag-remove` terms. `rec:1m` leaves the sentence and its
+# separator goes with it -- `body_text` is what says the line was not
+# left with two spaces where a token used to be.
+todo-pairs-removed	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,todo-pairs-remove
+# A refusal. `rec 1m` is two tokens and no pair; the commit writes
+# nothing, keeps the text for correcting, and draws the message under
+# the field. `field_text` and `field_caret` say the text is still there
+# with the caret at its end; `body_text` says nothing was written.
+todo-pairs-refused	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste,todo-pairs-toggle,type:rec 1m,todo-pairs-commit
+
+# --- ticket #301: a bare URL in a todo.txt task is a link, not prose --
+#
+# `todotxt-pairs-view` above already shows the colour half of this --
+# `https://example.com` in `link`'s blue rather than `text`'s grey -- on
+# a line that also carries a real pair, so that scenario stays the one
+# that proves the colouring survived #302 without moving. What it does
+# not show is the other half of the claim in this ticket's own
+# argument: a coloured, unfollowable link "looks actionable and is
+# not", and that is worse than plain prose. So this frame is the click.
+#
+# Same fixture recipe as `url-clicked-in-view` (markdown) reused one
+# format over: a single line with a bare `https://` URL, pasted into
+# the demo's todotxt note and read back in `Mode::Tree`, then a plain
+# left click on the address. `body_links` says the URL was drawn as a
+# link at all; `body_link_covers` is what stops this being a click that
+# simply missed, on the same terms that scenario's own comment states --
+# it says the clicked pixel is inside a *recorded* box for this address,
+# so a hit test that had drifted a row would fail here rather than pass
+# by doing nothing.
+#
+# `mode Tree` is the gesture, exactly as it is for the markdown case:
+# following a URL leaves the app where it was, so the only way to tell
+# "the click followed the link" from "the click was an ordinary one"
+# apart is that an ordinary click on read-only body text takes the
+# caret and switches to `EditBody` -- see `App#handle_click`'s todotxt
+# arm, added by #176 in the same `unless` this ticket's link now shares
+# with that box, on the stated grounds that a span carries `link` or
+# `action` and never both so there is no priority to settle between
+# them. This frame is what says that held once code, not just prose,
+# spoke for it: an unrelated `[ ]` sits on no other line here, so
+# nothing this scenario asserts touches the toggle at all, and the
+# frame stays `Mode::Tree` on the strength of the link alone.
+#
+# As with `url-clicked-in-view`, no headless frame can say a browser
+# opened -- BURL_UI_NO_LAUNCH stubs the `execve` (see ui/src/ui.cr) --
+# so what this proves is the allowlist, the hit test and the gesture,
+# same division `attachment-opened.rules` draws around `xdg-open`.
+todotxt-url-clicked-in-view	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Read https://ex.test/a for details,paste,escape,click:490:21
 
 # Import from a copy..., pointed at the file the session was saved *from*
 # -- and the answer is "nothing to drain", not a refusal (#195).
@@ -2261,18 +2848,20 @@ import-refusal-wrapped	new-database,browse-confirm,create-sibling,escape,import-
 # compose (two unrelated whole-line rewrites, not a disjoint-region
 # edit), through real UI verbs rather than a forged row.
 #
-# **Never run.** This branch cannot compile standalone --
-# `Burl::Diff3.compose_partial` and `Burl::Conflicts::Resolution::Edited`
-# are the other half of #215, landing on a parallel branch (see
-# `app_merge_editor.cr`'s header comment) -- so nothing below has been
-# through the harness even once. The two `browse-down` counts are the
-# likeliest thing to be wrong: they assume the file browser always lists
+# #215's backend half (`Burl::Diff3.compose_partial` and
+# `Burl::Conflicts::Resolution::Edited`) landed on a parallel branch that
+# merged into this one before it reached master (see
+# `app_merge_editor.cr`'s header comment); this scenario runs in every
+# `just render` like any other and has had a golden since #215's own
+# branch recorded it. #230 moved it once, by 63px, when the footer
+# gained the queued-conflict count this frame is sitting on top of.
+#
+# The two `browse-down` counts assume the file browser always lists
 # `scenario-2.burl` before `scenario.burl` regardless of which is
 # currently open (alphabetical, `-` sorting before `.`) -- true for one
 # direction because `import-nothing-to-drain`'s own comment confirms it,
-# assumed rather than confirmed for the other. Once the backend branch
-# merges: `just render` this by name, fix whatever step is wrong, then
-# `just goldens` -- there is no golden for this scenario yet.
+# and confirmed for the other by this scenario itself, which has run
+# clean since #215 landed.
 merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,conflict-edit
 
 # #230: the queue is reachable from the menu, and the footer says it is
@@ -2320,3 +2909,400 @@ file-menu-conflict-queued	edit-body,select-all,clipboard:hello,paste,escape,save
 # written -- reported by the one zone that reads the table rather than
 # the resolver's copy of it.
 conflict-resolved-from-menu	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,escape,file-menu,resolve-conflicts,conflict-take-theirs
+
+# --- #87: inline images -------------------------------------------------
+#
+# `expand-all,down,down` selects `Examples` (id 3), which is the only
+# note in the fixture with an empty body and a `markdown` format -- so
+# these three type a whole body rather than prepending to one, and no
+# existing golden moves because of them. `escape` leaves `EditBody`, so
+# what is photographed is the *structural* view, which is the only one
+# that draws a picture at all: the editing view shows the characters
+# somebody typed, deliberately and unchanged.
+#
+# `%IMAGE%` is the committed 200x400 PNG (see harness.sh). It is taller
+# than it is wide on purpose: it is the case where the *height* cap
+# binds rather than the pane width, which is the bound the ticket calls
+# non-negotiable. 200x400 into (pane-16)x176 fits to 88x176 -- eight
+# `ROW_HEIGHT` rows -- so the golden also shows the reserved empty rows
+# under it and the paragraph that follows landing below them rather than
+# on top of them.
+body-image-inline	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape
+
+# ...and the drop that attaches *and* tags in one gesture (#269), which
+# is the whole of that ticket: the file arrives through `drop:` -- the
+# step that reaches what a real OS drop reaches, `#drop_file!`, rather
+# than the browser's `attach:` -- and the body pane shows the thumbnail
+# the tag resolves to, read back out of the database's bytes. One step,
+# no `type:`: the tag in this body was written by the app, not typed,
+# which is the property under test. The scenario runs *inside* the edit
+# (`edit-body` first, no `escape`) so the frame shows the exact state a
+# drop leaves: caret after the tag, tag rendered, CONTEXT column listing
+# the attachment, and the footer's `attached "test-card.png" to ...`
+# acknowledgement still standing.
+#
+# `%IMAGE%` is the same committed 200x400 PNG `body-image-inline` uses,
+# deliberately: two scenarios showing the same picture by different
+# routes is what makes "the drop's tag renders like a typed one" an
+# assertion rather than a hope.
+drop-image-inline	expand-all,down,down,edit-body,drop:%IMAGE%
+
+# The failure that has nothing behind it: a body naming a file that was
+# never attached, which is the state every note is in for the seconds
+# between typing the reference and adding the file. It must not crash
+# and it must not be silent -- what it draws is the alt text and then
+# the reason, in muted grey rather than link blue, because a broken
+# image is not a link and colouring it as one is a second small lie on
+# top of the first.
+body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png) and prose after it,escape
+
+# ...and the failure that has the *wrong* bytes behind it: `%ATTACH%` is
+# the harness's 2048-byte text file, attached and then referenced as an
+# image. raylib refuses it, `ImageFailure::Undecodable` is cached so the
+# refusal costs one decode rather than one per rebuild, and the run says
+# which file and why.
+#
+# This is the honest majority case rather than an exotic one. `![](x)`
+# pointed at a PDF, a `.mov`, or a half-downloaded PNG all arrive here,
+# and so will every `.svg` until the rasteriser question is answered
+# (see #87's own last comment).
+body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
+
+# The personal dictionary's word list (#252), and the whole loop that
+# #116 shipped only half of: teach the file a word, then take it back
+# out without going to `sqlite3`.
+#
+# ## Why every one of these scripts starts by learning two words
+#
+# Each scenario gets a freshly seeded database, so the `dictionary`
+# table starts empty and there is no fixture to point at -- the only way
+# a word gets in is the way a person puts one in, which is #115's menu.
+# So the prefix below is `spell-word-learned`'s script twice, and the
+# `select-all` in the middle is what makes the second one possible: the
+# body's right-click hit test resolves a *pixel*, x=405 is five pixels
+# into a pane that starts at 400 and therefore lands on column 0, and
+# the app's font is DejaVuSans rather than a monospace -- so "right-click
+# the second word" is arithmetic nobody should be doing in a TSV.
+# Replacing the whole buffer puts the next misspelling back at column 0.
+#
+# The trailing full stops are load-bearing for the reason the spell
+# block above gives at length: `#run_script` strips every step, so a
+# `type:` step cannot end in a space, and `type:teh` against the seeded
+# body would read `tehStart` -- camel case, which `Spell.words` skips as
+# an identifier, so there would be no misspelling under the pointer and
+# `spell-learn` would silently learn nothing.
+#
+# The list comes out `adn, teh`: `Dictionary#words` orders `COLLATE
+# NOCASE`, so it is alphabetical rather than in the order they were
+# added, which is what `dictionary_words` in each `.rules` asserts.
+dictionary-panel	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary
+# The arrows. The only frame that says Up/Down reach this panel at all,
+# and it is worth one golden rather than only a rule because the
+# highlight *moving* is the entire observable difference -- a
+# `dictionary-down` that updated the model and not the band would look
+# exactly like this scenario's model and exactly like the previous
+# scenario's pixels.
+dictionary-selection-moved	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-down
+# One press of Delete: the question, not the removal.
+#
+# `dictionary-forget` is one action for both halves of the gesture (see
+# `app_actions.cr`), so this is genuinely the first press rather than a
+# separate "arm" verb a person never uses -- the frame a user is in
+# after pressing Delete once, with the row red and reading `forget adn?`
+# and the word still in the file.
+dictionary-armed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget
+# ...and the second press, which is #252 closed in one frame: the row is
+# gone from the list, the header counts one, and `teh` is the control --
+# still there, four pixels from the word that is not.
+dictionary-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget,dictionary-forget
+# Removing the last word, which is the only way a person reaches the
+# empty panel -- the File menu's row is absent while the dictionary is
+# empty, so this state cannot be *opened* into, only arrived at.
+#
+# Four presses: two per word, and the selection lands back on row 0
+# between them because `#refresh_dictionary!` clamps it rather than
+# zeroing it and there is only one row left to clamp to. What this
+# pins beyond the placeholder text is that a list emptied under the
+# highlight leaves a panel rather than a blank column -- the two are the
+# same picture and opposite bugs, which is why `rules.cr` measures the
+# ink as well.
+dictionary-last-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,select-all,type:adn.,right-click:405:17,spell-learn,dictionary,dictionary-forget,dictionary-forget,dictionary-forget,dictionary-forget
+# The door. `Dictionary (1)` appears in the File menu only once the file
+# has words in it (`app_file_menu.cr` argues absent-when-empty), so this
+# is the *only* golden in the suite that shows the row -- and
+# `file-menu-open` asserting the full menu without it is the other half
+# of the same claim, which is why neither scenario is redundant.
+#
+# The count is in the label for `Resolve conflicts (3)`'s reason, and
+# one word is what makes it worth photographing: a row reading
+# `Dictionary (1)` proves the number came out of the table rather than
+# out of the drawn panel, which has never been opened here.
+file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,file-menu
+# --- the smallest window burl can be (#191, #256) ---------------------
+#
+# Three frames at 500x300, which is `ui.cr`'s `set_window_min_size` and
+# therefore the smallest window a person can drag burl down to. Every
+# other scenario in this file renders at 800x450, and that is the whole
+# reason two panels outgrew their height budget without anything going
+# red: at 800x450 there are 430px above the footer and nothing in burl
+# comes close, so the suite was reporting `ok` about a question it was
+# never in a position to ask.
+#
+# What asserts the budget is not any one of these goldens. It is the
+# "fits above the footer" invariant in rules.cr, which reads the
+# manifest's `overlay` field on *every* frame — these three are what put
+# a panel in front of it at a size where the answer can be no. Before
+# the fix, `settings-small-window` failed it at 312px into 280 and
+# `file-menu-small-window` at 286 into 280.
+#
+# The File menu is thirteen rows here — twelve fixed plus "Open recent
+# >", which is present because the harness's own launch recorded this
+# `.burl` as a recent (see file-menu-open.rules) — against the twelve
+# that fit. So it pages: eleven rows and `More >`.
+file-menu-small-window	file-menu	4	500x300
+
+# ...and what `More >` leads to, which is the two rows the first page
+# could not show. `Quit` is one of them, and that is the ticket: with
+# #149's clamp those last rows were drawn *under the footer*, so the
+# thing a person could not reach at a 300px window was the way out.
+file-menu-small-window-more	file-menu,file-menu-more	4	500x300
+
+# The settings panel at the same size (#256). Eight form rows and the
+# two-row popup under them are 252px, which fits in 280 — but only once
+# the panel stops insisting on starting 60px down, which is what
+# `#settings_panel_y` now decides rather than `SETTINGS_PANEL_Y`
+# asserting. It sits at y=28 here and at y=60 in every other settings
+# scenario in this file, which is why none of their goldens moved.
+settings-small-window	settings	4	500x300
+# --- #261: the thumbnail scale is a setting ------------------------------
+#
+# The same note and the same fixture as `body-image-inline`, drawn at
+# half size. `image-scale-decrease` five times because the verb steps by
+# `Settings::IMAGE_SCALE_STEP_PERCENT` (10) -- there is no spinner to
+# click, and that is #256's fault rather than this ticket's (see
+# `App#set_image_scale_percent!`).
+#
+# What it proves is that the setting reaches the *bounds* rather than
+# only the file. Both are halved, so the same 200x400 PNG that fits to
+# 88x176 at 100% fits to 44x88 at 50% -- the height cap still binds,
+# still cannot be raised, and now binds four rows lower. A build that
+# stored the number and never multiplied it into `#image_max_height`
+# would pass `setting image_scale_percent 50` and fail every other line
+# of the expectations file.
+body-image-scaled	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape,image-scale-decrease,image-scale-decrease,image-scale-decrease,image-scale-decrease,image-scale-decrease
+
+# --- #262: the width bound is the line's indent --------------------------
+#
+# A banner three list levels in. `%WIDE%` is the committed 400x100 PNG and
+# the aspect ratio is the whole reason it exists: at 4:1 the *width*
+# bound decides the drawn size, where `test-card.png` at 1:2 is decided
+# by the height cap and comes out at the identical rectangle whatever
+# the width bound says. That is exactly why #87's fixed 16px inset
+# survived its own three scenarios.
+#
+# Pasted rather than typed, for `markdown-table`'s reason: a nested list
+# is nothing but newlines and the script format is one comma-separated
+# line.
+#
+# The inset covered one list level, which is where #87 expected an image
+# to turn up. #187's soft tabs are what made two levels ordinary.
+body-image-indented	expand-all,down,down,attach:%WIDE%,edit-body,clipboard:- Screens\n  - Desktop\n    - ![Wide card](wide-card.png) and prose after it\n,paste,escape
+
+# --- #262: an image in a table cell reserves its rows --------------------
+#
+# `#append_table` builds its grid by hand and owns its own row heights,
+# so `#reserve_image_rows` -- which runs inside the pane-width wrapper
+# -- never saw a cell. The thumbnail was drawn straight over the rows
+# beneath it.
+#
+# Two columns so there is something *beside* the picture: the second
+# cell's word is on the grid row the image starts on, and the reserved
+# rows under it carry the column rule and the cell's own hit target and
+# no glyphs. A build without the reservation draws this table two rows
+# tall with the photograph across everything below it.
+body-image-in-table	expand-all,down,down,attach:%IMAGE%,edit-body,clipboard:| Shot | Note |\n| --- | --- |\n| ![Test card](test-card.png) | below |\n,paste,escape
+
+# --- ticket #296: hiding a note's completed tasks ------------------------
+#
+# The CONTEXT column's third TASKS row is a button (#293 gave it the two
+# above it), and clicking it takes every finished task out of the
+# *reading view* and out of nothing else.
+#
+# `click:650:277` is that button, and the pixel is arithmetic rather
+# than a guess: this note has no backlinks, two attachments and one
+# outbound link, so the sections above stack to `context_tasks_top` 222
+# in `Mode::Tree`, the button sits on the section's third row at
+# 222 + 44 + 3, and x 650 is 14px into a 62px button starting at
+# `context_pane_x` (630) + `CONTEXT_PAD`. A click and not the
+# `toggle-completed-tasks` step for `todotxt-task-ticked`'s reason: the
+# named action is reachable either way and only the click passes
+# through the hit test.
+tasks-hidden	expand-all,down,down,down,down,down,click:650:277
+
+# **The scenario the ticket is actually about.**
+#
+# `#toggle_todo!` finds the Nth task by walking the non-blank lines of
+# the buffer, and the buffer has no idea a filter exists. So the number
+# a visible checkbox carries has to keep counting the hidden tasks --
+# and the cheapest way to be wrong here is to renumber the survivors,
+# which looks perfect and ticks the wrong line.
+#
+# `click:406:54` is the *same pixel* `todotxt-task-unticked` uses to
+# un-tick `x 2026-08-01 Buy milk @errands`. With `Buy milk` hidden, the
+# third body row is the third task instead, and the `.rules` asserts
+# through `body_text` that the third task is what got the `x`. A build
+# that renumbers passes every pixel rule in this file and fails that
+# one line.
+tasks-hidden-task-ticked	expand-all,down,down,down,down,down,click:650:277,click:406:54
+
+# The other grammar. `Burl::Tasks` reads GFM `- [ ]` items in a markdown
+# note as well as todo.txt lines (#273), #293's counts already say so,
+# and this is the frame that says the *filter* reads both -- the
+# markdown producer walks cmark's tree and drops a checked item there,
+# which is a second piece of code and not the same one under a flag.
+#
+# The body is `tasks-markdown-checkboxes`' body, so the two frames are
+# the same note before and after. `toggle-completed-tasks` by name
+# rather than a click: what this scenario is about is the producer, the
+# button's hit test is `tasks-hidden`'s claim one entry up, and the
+# geometry of this note's column is a different arithmetic problem with
+# nothing to prove at the end of it.
+tasks-hidden-markdown	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,toggle-completed-tasks
+
+# --- ticket #292: the markdown flush, and adoption ---------------------
+#
+# A markdown checkbox line is `- [ ] ` followed by a complete todo.txt
+# line, and the box *mirrors* the `x` rather than replacing it. So the
+# flush runs one direction -- text to checkbox -- and the only question
+# is which lines it is allowed to run on.
+#
+# The owner's ruling: existing checkbox lines adopt **on edit and
+# flush**, and otherwise stay prose. The marker is the creation date
+# ADR-0031 already stamps on every task line burl writes, so nothing new
+# is stored and the answer is materialisable from the line itself.
+# `markdown_flush_spec.cr` proves the rule as a function; these three
+# scenarios prove the *wiring*, which is the half a pure spec cannot
+# reach: which lines the editor decides were written, and when.
+#
+# `tasks-markdown-checkboxes` above is the fourth: its pasted checklist
+# is three lines burl wrote just now, so all three adopt and one of them
+# takes the `x` its box already claimed.
+
+# A markdown note whose checkbox lines burl has **never written**,
+# opened and left with nothing typed: byte for byte the note that was
+# there. This is the frame the whole ruling exists to make possible --
+# a legacy checklist keeps its ticks, gains no vocabulary, and is not
+# reinterpreted by having been read.
+#
+# Getting a legacy note takes the detour it takes because there is no
+# other way in: the demo fixture has no GFM checkbox anywhere (#293
+# found that and pasted its own), and anything pasted into a *markdown*
+# note is a line burl wrote. So the checklist goes in while the note is
+# `plain` -- neither grammar's leave pass touches that format -- the
+# format is switched afterwards, and `up,down` forces the reload that
+# re-reads the note and its entry snapshot from the database. What
+# `edit-body,escape` then leaves the editor over is a checklist that
+# arrived from somewhere else, which is exactly the note somebody else
+# maintains.
+markdown-legacy-untouched	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,escape
+
+# ...and the same note with **one line edited**, which is the ruling's
+# other half and the scenario #292 turns on.
+#
+# `click:560:35` puts the caret past the end of the second line (the
+# editor clamps to the line's end), ` now` is typed into it, and leaving
+# adopts *that line and no other*. The two neighbours are untouched
+# prose in the identical frame, so a build that adopted the file rather
+# than the line fails here and nowhere else.
+#
+# The edited line is the ticked one on purpose: adoption is the one
+# write that runs checkbox to text, so `- [x] read the ticket now`
+# gains the `x` and the two dates its box had been claiming on its own.
+markdown-legacy-edited-adopts	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,click:560:35,type: now,escape
+
+# The flush's other direction of travel, on a line that is already
+# adopted: a box hand-ticked in the editor is corrected on the next
+# leave, because the line is the task and the box only shows what it
+# says. Known and accepted -- the reading view is the way to tick.
+#
+# The pasted body is already adopted (both lines carry a creation date),
+# so `adopt` decides nothing here and the flush runs regardless. The
+# second line's `x` says done and its box does not; the first line's box
+# says done and its text does not. One leave, and both boxes end up
+# saying what their lines say.
+markdown-flush-box-follows-text	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] 2026-08-23 write the ADR\n- [ ] x 2026-08-23 2026-08-22 read the ticket,paste,escape
+
+# The other half of the same fix, in the other grammar (#292, closing a
+# gap #289 left).
+#
+# ADR-0031 rule 2 stamps a creation date on a line burl has never stored
+# before, and `#stamp_new_todos!` used to recognise one by its block id
+# being nil. A flush *assigns* those ids -- so a task typed at the top
+# of a session and saved before the user left came back with an id and
+# was silently not stamped. Whether rule 2 applied therefore depended on
+# whether the 1.5s autosave debounce happened to fire, which is exactly
+# the coin toss #289 refused to build the *other* rule on.
+#
+# `save` is that flush, made a gesture a scenario can perform: the
+# autosaver's own tick is dispatched before the first `#update` and so
+# never reaches `#flush_body!` from inside a script, and Ctrl+S runs the
+# identical write. The pasted `Buy milk` row is stamped and the first
+# line is not -- a select-all paste edits block 0 rather than replacing
+# it, which is rule 3's boundary rather than this fix's. The `.rules`
+# argues both.
+todotxt-stamp-survives-a-midway-save	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Call Mom @phone\nBuy milk @errands,paste,save,escape
+
+# --- ticket #309: an adopted checkbox line is drawn as a task ----------
+#
+# #292 gave a markdown checkbox line a complete todo.txt line behind its
+# sentinel, and left the *drawing* of one undecided: an adopted item
+# read back as `- [x] x 2026-09-03 2026-09-02 Call Mom` in the reading
+# view, where `app_todotxt.cr`'s view of the identical task draws a box
+# and neither date.
+#
+# The decision is to suppress -- `Burl::MarkdownDisplay` carries the
+# argument -- and it is not a new policy: ADR-0031's Consequences
+# already say "the reading view does not draw the creation date", about
+# the one producer that existed when it was written. What is new is the
+# assertion. `body_text` says what the file holds and `body_drawn` says
+# what the screen holds, and this ticket is the first thing in the suite
+# for which those are different strings.
+#
+# `markdown-legacy-edited-adopts` above is the third frame and the
+# sharpest of them: one adopted line between two that are still prose,
+# in one photograph, so a build that suppressed by *note* rather than by
+# line fails there.
+
+# An adopted checklist, drawn. The first task is deliberately long
+# enough to wrap, which is the claim no other frame here can make: the
+# suppression edits cmark's tree before anything is measured, so the
+# item wraps where its *drawn* length says it should. Deleting the same
+# characters from the laid-out spans instead renders the identical words
+# and breaks the first row twenty-four characters early, which is a
+# frame no golden reviewer has ever caught and which `body_drawn` fails
+# on outright.
+#
+# Both lines are pasted already adopted and already agreeing with their
+# boxes, so the leave pass writes nothing and `body_text` is the bytes
+# that went in -- this scenario is about the producer, and
+# `markdown-flush-box-follows-text` above owns the flush.
+markdown-adopted-item-drawn	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] x 2026-08-23 2026-08-22 Call Mom about the weekend plans @phone +family\n- [ ] 2026-08-22 record the goldens,paste,escape
+
+# ...and the line that must keep every character it has.
+#
+# `- [x] x marks the spot` is the case the whole ruling protects and the
+# one #292's own module header names: no creation date behind the
+# sentinel means burl has never written this line, `x marks the spot` is
+# a sentence, and its first word is a word. A suppression keyed on
+# anything other than the marker -- on the box, on the shape of the
+# text, on the note's format -- deletes it here.
+#
+# The second line is the same claim about the vocabulary: `due:` and
+# `+family` on an unadopted line are prose, they are drawn as prose
+# today, and #309 declined to colour them even where they are not.
+#
+# The `set-format-plain` detour is `markdown-legacy-untouched`'s, for
+# its reason: anything pasted into a *markdown* note is a line burl
+# wrote, so the only way to get a checklist that arrived from somewhere
+# else is to put it in while the note is plain and reload.
+markdown-unadopted-item-drawn	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [x] x marks the spot\n- [ ] due:tomorrow +family Call Mom,paste,escape,set-format-markdown,up,down,edit-body,escape

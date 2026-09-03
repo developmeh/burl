@@ -585,6 +585,146 @@ is *today* rather than for its own version. The tree is now built
 exactly once, at the end of the run, after every step that can touch a
 row or a column it hashes.
 
+## Addendum, 2026-08-25: what is deliberately outside the tree, and the rule
+
+Both addenda above are about the *fields of a note*. This one is about
+the other question, which had never been asked in one place and had
+therefore been answered three times by accident: **what belongs in the
+tree at all.**
+
+It is asked here because of
+[#253](https://todo.sr.ht/~ninjapanzer/burl/253) — the personal
+dictionary ([0022](0022-spellcheck-is-a-layer-over-the-buffer.md) §3,
+[#116](https://todo.sr.ht/~ninjapanzer/burl/116)) is a table of words a
+`.burl` has learned, adding one moves no hash, and a drain carries none
+across. That was filed as the third such gap after `icon` and
+attachments, on the reasonable view that a third silent gap is a pattern
+rather than an exception. It is not the same gap, and the difference is
+the rule.
+
+### The rule: the tree is over notes, and everything in it hangs off one
+
+`icon` and `extension` are **fields of a note**. Attachments
+([#60](https://todo.sr.ht/~ninjapanzer/burl/60)) reach a note in one
+hop — `sqlar` rows are keyed `notes/<id>/<filename>`, `shortcuts` and
+`note_files` both carry a `note_id`, and `files`/`file_chunks` are the
+content those rows point at — so they hang under an existing note object
+and their fix is `burl-note-v4`, not a new kind of child. (*What*
+identifies an attachment across devices is still the open question the
+addendum above names; that is a question about the field, not about
+where in the tree it goes.) Every gap this document has recorded is of
+that shape, and every one is closed the same way: name the field, bump
+the tag, rehash.
+
+The dictionary is not. It belongs to the *database*, so it would have to
+be a second child kind under the forest root (`burl-tree-v1`, a child
+count and child hashes) — a new object kind rather than a new field, and
+the first the tree would have.
+
+Going through `schema.sql`'s eighteen tables and asking which is a
+database-level fact somebody *authored*, rather than a note's field, an
+index derived from notes, or the sync machinery itself:
+
+| kind | tables |
+|---|---|
+| notes and their content | `notes`, `blocks`, `blocks_deferred` |
+| derived from notes | `notes_fts`, `links` |
+| attachments, reached from a note (#60) | `sqlar`, `files`, `file_chunks`, `note_files`, `shortcuts` |
+| the tree itself | `objects`, `object_edges`, `note_hashes`, `merkle_roots` |
+| the sync relationship, deliberately local | `published_copies`, `imports`, `merge_conflicts` |
+| **database-level and authored** | **`dictionary`** |
+
+**The population is one.** "The next database-level fact will follow, so
+build the mechanism now" is the strongest argument for doing this, and
+it does not survive counting the candidates.
+
+### The decision: `dictionary` stays out, and #253 is closed won't-fix
+
+Four reasons, in the order they carry weight.
+
+1. **The hash is half the mechanism; the drain is the other half.**
+   `Import.apply!` merges blocks into notes, a `merge_conflicts` row
+   names a note, and
+   [0027](0027-the-resolver-becomes-an-editable-three-way-diff.md)'s
+   resolver is a three-way diff of note *text*. Putting a word set in
+   the hash is one child under the root; making a drain carry it is a
+   second, non-note path through every one of those. The tree is over
+   notes because the drain is over notes.
+
+2. **It is the smaller of the two open gaps, and it would go first.** A
+   serialisation bump is permanent, is coordinated across peers once
+   #149 has any, and rehashes every file on the open that lands it. The
+   dictionary gap costs *squiggles*: the words are still in the copy
+   that has them, and each one is one right-click to re-learn on the
+   side that does not. #60's gap costs *files* — an attachment added on
+   a copy never travels, and then the copy is deleted. Spending the bump
+   on the squiggles first is the wrong order, and it does not even save
+   the second bump, because attachments are note-level and need
+   `burl-note-v4` regardless.
+
+3. **A copy already forks with the words.**
+   [0010](0010-single-portable-file.md)'s claim is that a `.burl` is one
+   portable file you can mail to somebody; `publish_copy_to` copies the
+   whole file, so it carries every word that was in it. What does not
+   travel is a word added *after* the fork, which is a sync question
+   rather than a portability one, and 0010 is not owed it.
+
+4. **The words are a convenience, not anybody's content.** 0022 §3
+   argues the `language` column out of this table because a column with
+   one possible value records nothing; the same is true of provenance.
+   Two files' word sets merge to a set with no record of which side
+   learned what, which is fine — and is a reminder of what is being
+   synced. A note lost in a drain is somebody's writing. A word lost in
+   a drain is a red squiggle under a word that is spelled correctly.
+
+### The ticket's stated blocker is not the real one, which is worth recording
+
+#253 says: *"Deletion is the hard half, and it is the same problem
+`icon` and attachments have: without a tombstone, a word deleted on one
+side comes back from the other."*
+
+That is true of a **union** and false of the tree, and the correction
+matters, because otherwise the next person meets the wrong obstacle and
+is put off by it. `merkle.cr`'s own header already says why: tombstones
+fall out of having a common ancestor — "present in base, absent in mine"
+is a delete — and a drain's base is the pinned fork root. A word under
+three-way merge is a *boolean per side*, and a boolean three-way merge
+has no conflict case at all: if both sides changed it from the same
+base, they necessarily changed it to the same value. A word set joined
+to the tree properly would therefore merge with no tombstone table, no
+conflict rows and nothing for the resolver to ask.
+
+The ticket's other attractive line — "union, no conflicts, unusually
+pleasant" — is *more* true than it claims, not less. Note also that it
+was written before [#252](https://todo.sr.ht/~ninjapanzer/burl/252) put
+a removal verb on screen, which is what would have made a naive union
+actively wrong (every word anybody removed, resurrected on the next
+drain, silently). Doing it properly avoids that; doing it cheaply no
+longer can.
+
+So if this is ever done it is **easier than #253 thinks**. The reasons
+not to are cost and ordering, which are the four above.
+
+### What has to change if this is revisited
+
+Not a checklist for a ticket that is closed — the shape, so that the
+next reader does not start from the ticket's premise:
+
+- `ROOT_TAG` becomes `burl-tree-v2`, and the root's children become the
+  notes *and* one dictionary object (`burl-dict-v1` over the sorted
+  words). Every file rehashes; `Migrate`'s tag-guarded rehash already
+  fires on exactly that and needs no `user_version` bump.
+- `Merkle#consistent?`/`#stale_notes` recompute it, and `Merkle::Diff`
+  learns a root child that is not a note.
+- `Dictionary#learn`/`#forget` acquire the write-path obligation every
+  `Notes` mutation already carries — end in a touch — which is the one
+  invariant that class deliberately does not have today.
+- `Import.apply!` gains the set merge above, and `Import.report` a
+  count, so a drain can say what it would carry.
+
+**Attachments (#60) get the same treatment first**, or this is the
+second time a bump was spent on the smaller half.
+
 ## Consequences
 
 **What this buys.** Rename stops breaking links, and `resolve_title`'s

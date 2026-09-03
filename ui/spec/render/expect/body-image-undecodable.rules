@@ -1,0 +1,27 @@
+# The other failure, and the honest majority one: an attachment that is
+# really attached and is really not an image. `%ATTACH%` is the harness's
+# 2048-byte text file, referenced as `![The outline](attach-me.txt)`.
+#
+# raylib refuses the bytes, `ImageFailure::Undecodable` is what the cache
+# stores, and the run says which file and why. The same shape reaches
+# here from a truncated PNG, a `.mov`, and every `.svg` until the
+# rasteriser question in #87's last comment is answered -- so this is the
+# arm that has to degrade well, not a corner.
+#
+# `attachments attach-me.txt (2.0 KB)` is the half that makes the failure
+# specific rather than generic: the file is there, burl can see it, and
+# what it cannot do is decode it. A build that had failed to resolve the
+# reference at all would report `not attached` on the line above and pass
+# nothing here.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![The outline](attach-me.txt) and prose after it
+# Three, for the reason `body-image-missing.rules` gives: a failure
+# reserves no rows.
+body_lines 3
+# Twice, for the reason `body-image-missing.rules` gives at length: the
+# run wraps, and a wrapped run is recorded once per row.
+body_images attach-me.txt:not an image, attach-me.txt:not an image
+attachments attach-me.txt (2.0 KB)

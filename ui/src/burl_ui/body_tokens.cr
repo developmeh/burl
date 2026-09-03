@@ -17,12 +17,20 @@ module Burl
     # directly and `ui/bench/body_frame_bench.cr` time *this code*
     # rather than a copy of it that could drift from it.
     #
-    # `markdown.cr` next door and `Burl::Todotxt` are the standing precedent
+    # `markdown.cr` next door and `Todotxt` are the standing precedent
     # for the shape: the parse half is raylib-free and separately
     # testable, and the part that knows what a pixel is stays in the
     # renderer.
     module BodyTokens
       alias Token = RaylibWidgets::SyntaxHighlighter::Token
+
+      # "This line has no tokens", allocated once (#321). The prose walk
+      # hands it to `#with_link_tokens`, which returns it unchanged for
+      # a line with no link in it -- so a thousand-line plain note costs
+      # one array rather than a thousand empty ones. Safe to share only
+      # because every consumer of a line's tokens reads them;
+      # `#with_link_tokens` itself copies before adding anything.
+      private NO_TOKENS = [] of Token
 
       # Tokens for every *logical* body line, in order.
       #
@@ -106,8 +114,9 @@ module Burl
       # `SyntaxHighlighter.language` a fence tag goes through, so `.cr`
       # and ```` ```crystal ```` reach one profile by construction.
       #
-      # `nil` -- every format that is not `"code"` -- is the markdown
-      # walk below, unchanged.
+      # `nil` -- every format that is not `"code"` -- used to mean the
+      # markdown walk below and now means it only when `markdown` says
+      # so; see the paragraph after next.
       #
       # Note what a code note deliberately does *not* get: the fence
       # scan. Its body is code from the first byte, so a line reading
@@ -116,8 +125,50 @@ module Burl
       # in three of the five profiles rather than a heading. Running the
       # markdown lexer first and the code lexer inside it would make a
       # Python file's every comment a heading.
+      #
+      # **`markdown` is ticket #321: a buffer that is not markdown is
+      # not walked as markdown.**
+      #
+      # `code_language` answered the question for one format and left
+      # every other one on the markdown walk, so a `todotxt`, `plain` or
+      # `richtext` body was tokenised by markdown's grammar in the
+      # editing view. That is not an abstract mismatch. A line indented
+      # four spaces is a markdown *indented code block*, the arm below
+      # hands one to `tokenize_code` under `SHARED`, and `SHARED`'s
+      # keyword set is generic English -- `and`, `from`, `if`, `nil`,
+      # `not`, `with`, twenty-odd of them. So an indented todo.txt task
+      # reading "Ask Paul which version this lands in" drew three
+      # ordinary words in keyword blue, and only on the indented lines,
+      # which is what made it read as a rendering glitch rather than as
+      # a walk. Indentation in a todo.txt body is the one place leading
+      # whitespace is load-bearing -- `Layout#indent` keeps it byte for
+      # byte (#255) -- which is precisely the format the markdown walk
+      # reinterpreted as source code.
+      #
+      # The prose walk is `#with_link_tokens` and nothing else, and both
+      # halves of that are borrowed rather than decided here.
+      # `Burl::HtmlExport#render_body` has made the identical call since
+      # it was written: **only `"markdown"` goes through cmark, every
+      # other format is a `<pre>` of its own source, and wikilinks are
+      # resolved in every format** because `WikiLinks` reads bodies
+      # without caring what format they are. This is that rule in the
+      # editing view. A `[[link]]` and a bare URL stay `:link` in a
+      # todo.txt note for the reason they are links in the export and in
+      # the `links` table; a `*` in one is an asterisk.
+      #
+      # It is a `Bool` and not the format string on purpose. Which
+      # formats exist is `Burl::Note::FORMATS`' business and which of
+      # them the app draws structurally is `app_body.cr`'s; what this
+      # module needs to know is the one thing it can act on -- does this
+      # buffer follow markdown's grammar. That also keeps the default
+      # honest: `true` is the walk every existing caller already got.
+      #
+      # A code note takes the arm above whatever `markdown` says, since
+      # the two cannot both be true of one buffer and the caller passes
+      # `false` for `"code"` as for every other non-markdown format.
       def self.for_lines(lines : Array(String),
-                         code_language : RaylibWidgets::SyntaxHighlighter::Language? = nil) : Array(Array(Token))
+                         code_language : RaylibWidgets::SyntaxHighlighter::Language? = nil,
+                         markdown : Bool = true) : Array(Array(Token))
         # Built into an explicitly typed array rather than with `map`,
         # and not for style: this is an early return out of a method the
         # compiler is still inferring, and `map`'s block there comes back
@@ -139,6 +190,20 @@ module Burl
             coded << with_link_tokens(line, code.tokens)
           end
           return coded
+        end
+        # The prose walk (#321). No block state to thread, because
+        # there are no blocks: every line is its own text, exactly as
+        # `HtmlExport` writes every non-markdown format into a `<pre>`.
+        #
+        # `NO_TOKENS` is shared across the lines that have no link in
+        # them, which is most of them -- `#with_link_tokens` returns its
+        # argument untouched when the line holds neither `[[` nor `://`,
+        # and `#dup`s it when it does not. Nothing downstream mutates a
+        # line's token list (`App#token_runs` and `Spell.misspelled`
+        # both only read), and `app_body.cr` already hands one shared
+        # empty array to several lines for the same reason.
+        unless markdown
+          return lines.map { |line| with_link_tokens(line, NO_TOKENS) }
         end
         in_code_block = false
         # #157's other half: `---` under a paragraph is a setext h2

@@ -198,10 +198,27 @@ module Burl
       # `App#build_actions`, so a click cannot reach anything a scripted
       # step or a future keybinding cannot, and this record stays a
       # value with no reach into `App`.
+      #
+      # ## `image`: the payload #84 predicted (#87)
+      #
+      # An inline image, or the reason there isn't one -- see `SpanImage`
+      # (app_images.cr). It rides *alongside* `box` rather than replacing
+      # it, which is the whole of what the paragraph above promised: a
+      # thumbnail is a `SpanBox` with a texture painted into it instead
+      # of a fill, placed by the same three lines, advanced past by the
+      # same `#span_width`, and hit-tested out of the same one placement.
+      #
+      # Set without a `box` in exactly one case, and it is the important
+      # one: a broken image is a run of ordinary text saying so, and it
+      # keeps this field so that `app_manifest.cr` can report *that* an
+      # image reference was unavailable and where the apology was drawn.
+      # An image that failed silently and an image that was never in the
+      # body look identical to a golden.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
         link : LinkTarget? = nil,
         x : Int32? = nil,
         box : SpanBox? = nil,
+        image : SpanImage? = nil,
         bold : Bool = false,
         strike : Bool = false,
         hard_break : Bool = false,
@@ -232,10 +249,27 @@ module Burl
       # longer has it -- this path still wants no follow of its own.)
       private def draw_structured(lines : Array(StyledLine)) : Nil
         @body_lines = lines.size
+        # #309: the text of every laid-out line, not only how many there
+        # are, and taken from `lines` rather than from the placement
+        # loop below -- that loop is virtualised to the rows on screen,
+        # and what a rule wants to ask is what the *view* says, not what
+        # this scroll offset happens to show. `#draw_structured` is the
+        # one place all three producers meet, which is what keeps this
+        # one field an answer for markdown, todo.txt and rich text
+        # alike.
+        @body_drawn = lines.map { |l| l.spans.join { |s| s.text } }.join('\n')
         @body_scroll.update(lines.size, body_visible_rows)
         place_structured(lines).each do |placed|
           span = placed.span
-          if box = span.box
+          if (box = span.box) && (image = span.image) && (texture = image.texture)
+            # A box with a texture in it is #87's thumbnail, and it is
+            # the one box that is never a fill. Everything about *where*
+            # it goes was decided by the two branches below and by
+            # `#place_structured`; only what is painted inside it is
+            # new. See `#draw_span_texture` (app_images.cr) for why the
+            # source rectangle is the interesting part.
+            draw_span_texture(texture, placed, box)
+          elsif box = span.box
             # `placed.y` is the top of the row band, so `dy` is what
             # decides whether a rule sits under a header (`ROW_HEIGHT - 2`)
             # or runs the height of the band (a column rule). Nothing
@@ -285,6 +319,22 @@ module Burl
               Raylib.draw_rectangle(placed.x, placed.y + {span.size, ROW_HEIGHT - 2}.min,
                 span_width(span), 1, span.color)
             end
+          end
+          # An inline image (#87), recorded on exactly the terms the
+          # links below are and in the same breath as the drawing: the
+          # rectangle reported is the rectangle painted, whether what
+          # went into it was a texture or the run of text that says why
+          # it wasn't. `state` is what makes the second case assertable
+          # -- `body_images` in a `.rules` file can hold a frame to
+          # "this image is drawn" or to "this one said it was missing",
+          # and a golden can distinguish neither from an image nobody
+          # wrote.
+          if image = span.image
+            box = span.box
+            @drawn_body_images << DrawnImage.new(
+              name: image.name, state: image.state,
+              x: placed.x, y: placed.y + (box.try(&.dy) || 0),
+              w: span_width(span), h: box.try(&.h) || ROW_HEIGHT)
           end
           # Recorded at the moment it is drawn, from the same rectangle
           # the glyphs went into -- `DrawnAttachment`'s contract
@@ -338,9 +388,23 @@ module Burl
       # hit-tested is this.
       private def place_structured(lines : Array(StyledLine)) : Array(PlacedSpan)
         placed = [] of PlacedSpan
+        offset = @body_scroll.offset
         lines.each_with_index do |line, i|
-          next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
-          y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
+          next if i >= offset + body_visible_rows
+          # #87's one concession, and it is narrower than it looks. A
+          # row above the viewport is skipped exactly as it always was
+          # -- *unless* it carries an image tall enough to still be on
+          # screen, in which case that span alone is placed (at a
+          # negative `y`) and the rest of the row is not. An image is
+          # the only thing in this view taller than its row, so this is
+          # the only kind of line that can be partly visible from above,
+          # and `#draw_span_texture` is what stops the invisible half
+          # becoming ink outside the pane. Nothing else about the loop
+          # moves: the pen still advances span by span, and the row grid
+          # is still `i * ROW_HEIGHT`.
+          above = i < offset
+          next if above && !image_reaches_view?(line, i)
+          y = (i - offset) * ROW_HEIGHT + body_text_top
           left = @body_pane_x + line.indent
           x = left
           line.spans.each do |span|
@@ -353,14 +417,30 @@ module Burl
             # keeps virtualisation a row count rather than a running
             # sum of variable heights. A table's rows are grid rows; a
             # cell that wraps takes as many of them as it needs.
-            if offset = span.x
-              x = left + offset
+            if pinned = span.x
+              x = left + pinned
             end
-            placed << PlacedSpan.new(span, x, y)
+            placed << PlacedSpan.new(span, x, y) unless above && span.image.nil?
             x += span_width(span)
           end
         end
         placed
+      end
+
+      # Whether `line`, which sits at row `index` above the viewport,
+      # holds an image that still reaches into it.
+      #
+      # Pixels rather than rows, and against the same `ROW_HEIGHT` grid
+      # `#place_structured` places against, so the answer here and the
+      # rectangle drawn there are the same arithmetic -- the rule that
+      # method is written under, applied one condition earlier.
+      private def image_reaches_view?(line : StyledLine, index : Int32) : Bool
+        top_of_view = @body_scroll.offset * ROW_HEIGHT
+        line.spans.any? do |span|
+          next false unless span.image
+          next false unless box = span.box
+          index * ROW_HEIGHT + box.dy + box.h > top_of_view
+        end
       end
 
       # The interactive span under the pixel (`px`, `py`) in the
@@ -417,12 +497,36 @@ module Burl
       # finds is the two brackets and the gap between them.
       private def structured_hit_at(lines : Array(StyledLine), px : Int32, py : Int32) : StyledSpan?
         hit = place_structured(lines).find do |placed|
-          next false unless placed.span.link || placed.span.action
-          w = span_width(placed.span)
+          span = placed.span
+          next false unless span.link || span.action
+          w = span_width(span)
+          top, h = hit_band(span)
           px >= placed.x && px < placed.x + w &&
-            py >= placed.y && py < placed.y + ROW_HEIGHT
+            py >= placed.y + top && py < placed.y + top + h
         end
         hit.try(&.span)
+      end
+
+      # The vertical band a span answers clicks in, relative to the top
+      # of its placed row: `ROW_HEIGHT` for everything that is a line of
+      # text, and the box's own rectangle for #87's thumbnail.
+      #
+      # An image is the first thing in this view taller than its row, so
+      # it is the first thing whose drawn rectangle and whose row band
+      # are different rectangles -- and the section above is explicit
+      # that a hit target is *the rectangle the span was drawn into*.
+      # A 176-pixel-tall picture that could only be clicked in its top
+      # 22 pixels would be the fixed-box mistake that section rejects,
+      # in the other axis.
+      #
+      # The band can start above the pane for an image scrolled half off
+      # the top, and nothing needs to clamp it: `#body_interaction_at`
+      # asks `#in_body_pane?` first, so a pixel outside the pane never
+      # reaches here in the first place.
+      private def hit_band(span : StyledSpan) : {Int32, Int32}
+        box = span.box
+        return {0, ROW_HEIGHT} unless span.image && box
+        {box.dy, {box.h, ROW_HEIGHT}.max}
       end
 
       # The `[[target]]` under the pixel, or nil (ticket #17).
@@ -458,7 +562,16 @@ module Burl
       # framebuffer. Breaking inside a word is a worse answer for a URL,
       # which is what that case actually is.
       private def wrapped_spans(spans : Array(StyledSpan), indent : Int32) : Array(StyledLine)
-        wrap_rows(spans, @body_pane_width - indent).map { |row| StyledLine.new(row, indent) }
+        # `#reserve_image_rows` (app_images.cr) is a no-op for every
+        # producer that has no images in it, which is all of them except
+        # markdown -- and it runs *after* the wrap because the wrap is
+        # what decides which row a thumbnail landed on. It is here and
+        # not inside `#wrap_rows` deliberately: a table cell wraps
+        # through that method against its column width and reserves
+        # nothing, because a cell's height is `#append_table`'s to
+        # decide and an image inside one is a case #84 did not open.
+        reserve_image_rows(
+          wrap_rows(spans, @body_pane_width - indent).map { |row| StyledLine.new(row, indent) })
       end
 
       # `#wrapped_spans` without the `StyledLine`, and with the width
@@ -491,6 +604,33 @@ module Burl
             pending = false
             next
           end
+          # A span that paints a box is **one token** (#87). It has no
+          # text to break on, so the scanner below would emit nothing
+          # for it and drop it entirely -- which is how an image would
+          # have disappeared the moment it met a wrapper rather than
+          # being built into a `StyledLine` by hand, as #84's table
+          # cells are. It fits or it starts a new row, exactly as an
+          # unbreakable word does, and like an over-wide word it is
+          # left to overflow rather than shrunk: the shrinking already
+          # happened, in `InlineImages.fit`.
+          if box = span.box
+            gap = pending ? measure_text(" ", span.size, span.bold) : 0
+            if !current.empty? && x + gap + box.w > max_width
+              lines << coalesce(current)
+              current = [] of StyledSpan
+              x = 0
+              pending = false
+            elsif pending
+              current << StyledSpan.new(" ", span.color, span.size, span.link,
+                bold: span.bold, strike: span.strike, underline: span.underline,
+                action: span.action)
+              x += gap
+              pending = false
+            end
+            current << span
+            x += box.w
+            next
+          end
           span.text.scan(/\s+|\S+/) do |match|
             token = match[0]
             if token[0].whitespace?
@@ -519,12 +659,33 @@ module Burl
               # two blue runs measured separately and drawn a pixel
               # apart.
               current << StyledSpan.new(" ", span.color, span.size, span.link,
+                image: span.image,
                 bold: span.bold, strike: span.strike, underline: span.underline,
                 action: span.action)
               x += gap
               pending = false
             end
+            # `image` survives the wrap the way `link` and `action` do,
+            # and it is on the separating space above for the same
+            # reason it is on them (#87). A failed image is a run of
+            # ordinary text saying so, and it has to reach the manifest
+            # as an image or the "degrade, do not go silent" half of the
+            # ticket is unassertable.
+            #
+            # Withholding it from the space was tried first, on the
+            # grounds that a space has no ink and the manifest's
+            # contract is that a recorded rectangle does. It is wrong,
+            # and the reason is `#coalesce` below: a space that differs
+            # from the words either side of it breaks the run into one
+            # span per token, and `#measure_text` rounds, so
+            # `[image not attached: a.png]` would be drawn six pixels
+            # wider than the same characters measured whole -- the
+            # rounding trap that file's own header records eleven
+            # goldens learning. With the payload on the space the whole
+            # run merges back into one span, and there is no lone space
+            # left to record.
             current << StyledSpan.new(token, span.color, span.size, span.link,
+              image: span.image,
               bold: span.bold, strike: span.strike, underline: span.underline,
               action: span.action)
             x += width
@@ -551,9 +712,25 @@ module Burl
       # together. Min-content is a layout measurement, not a markdown
       # one -- the next producer that needs to squeeze something into a
       # box wants this, not a second copy of it.
+      # **A span that paints a box is one token here too** (ticket
+      # #262). That is the paragraph above being kept true rather than
+      # an addition to it: #87 taught `#wrap_rows` that a `SpanBox` has
+      # no text to break on and therefore fits or starts a new row, and
+      # left this method scanning `span.text` -- which for a thumbnail
+      # is `""`. So an image contributed **nothing** to its cell's
+      # min-content width, and a table squeezed past its natural size
+      # gave that column less room than the picture already occupied,
+      # which the wrapper then let overflow into the next column's
+      # glyphs. Exactly the failure #84's first recorded golden showed
+      # with `[[Getting` sitting on a neighbouring cell, one unbreakable
+      # thing later.
       private def widest_word(spans : Array(StyledSpan)) : Int32
         widest = 0
         spans.each do |span|
+          if box = span.box
+            widest = box.w if box.w > widest
+            next
+          end
           span.text.scan(/\S+/) do |match|
             width = measure_text(match[0], span.size, span.bold)
             widest = width if width > widest
@@ -606,12 +783,23 @@ module Burl
           # whole task line tick it. It *has* to merge with itself,
           # though -- `#wrap_rows` splits `[ ]` into three tokens on the
           # way to measuring them, and this is what puts them back.
+          # `image` joins the key on `link`'s argument once more (#87):
+          # two runs merged into one are *recorded* as one rectangle, so
+          # merging two unavailable images into a single run would report
+          # one image where the body names two -- and merging one into
+          # the prose beside it would claim the whole sentence was the
+          # apology. It has to merge with *itself*, though, for the same
+          # reason `action` does: `#wrap_rows` splits
+          # `[image not attached: a.png]` into five tokens on the way to
+          # measuring them, and this is what puts them back.
           if last && span.x.nil? && span.box.nil? && last.box.nil? &&
              last.color == span.color && last.size == span.size && last.link == span.link &&
+             last.image == span.image &&
              last.bold == span.bold && last.strike == span.strike &&
              last.underline == span.underline && last.action == span.action
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
-              x: last.x, box: last.box, bold: last.bold, strike: last.strike,
+              x: last.x, box: last.box, image: last.image,
+              bold: last.bold, strike: last.strike,
               underline: last.underline, action: last.action)
           else
             merged << span

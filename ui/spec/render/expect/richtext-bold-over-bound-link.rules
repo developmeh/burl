@@ -43,6 +43,21 @@ selected 4
 mode EditBody
 format richtext
 row 4 title Another one
+
+# The countdown, pinned (#263). This frame is one of the twelve where
+# that zone is drawn by the *body* autosaver rather than the tail one:
+# a 1.5s debounce, so half a second of margin instead of a whole one,
+# which makes those twelve the fragile end of the eighty frames that
+# end dirty rather than the safe end. This one flaked at 6 pixels
+# reading `1s` during the before-arm that measured the fix, and it is
+# the third scenario a sighting has landed on -- the first that creates
+# no database, which is what retired the ticket's original correlation.
+#
+# `App::FRAME_TIME_OVERRIDE` is what stops it drifting; this line is
+# what stops a drift being *recorded*, since the harness refuses to
+# write a golden for a frame whose rules reject it. #267 is the rest.
+footer_save unsaved - autosave in 2s
+
 # The selection is visible now (ticket #82), which is why this golden
 # moved once before -- and this is the frame that proves the band goes
 # through the same display mapping the caret does. The 34 hidden

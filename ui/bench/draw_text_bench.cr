@@ -89,7 +89,7 @@ require "../src/burl_ui/fonts"
 # this, the same way `bench/body_frame_bench.cr` reports.
 FRAME_BUDGET_MS = 1000.0 / 60.0
 
-FONT_SIZE = 14
+FONT_SIZE =  14
 FRAMES    = 240
 
 # The workload: one frame's worth of drawn body text, as the app draws
@@ -104,9 +104,9 @@ FRAMES    = 240
 # markdown inline styling does; a line drawn as one span and the same
 # line drawn as five cost the same in raylib and differently across the
 # FFI boundary, which is the point.
-LINES          =  26
-COLS           =  86
-SPANS_PER_LINE =   3
+LINES          = 26
+COLS           = 86
+SPANS_PER_LINE =  3
 
 WORDS = %w[
   the quick brown fox jumps over a lazy dog burl note tree outline
@@ -305,11 +305,11 @@ drawn = spans.sum { |s| s.text.count { |c| c != ' ' && c != '\t' && c != '\n' } 
 alias Arm = Proc(Raylib::Font, Array(Span), Int32, Nil)
 
 ARMS = {
-  "A   draw_text_ex per string"        => Arm.new { |f, s, z| arm_a(f, s, z) },
-  "B-  raylib decode + DrawTextCdpt"   => Arm.new { |f, s, z| arm_b_minus(f, s, z, false) },
-  "B-f ascii decode + DrawTextCdpt"    => Arm.new { |f, s, z| arm_b_minus(f, s, z, true) },
-  "B   raylib decode + draw_tex_pro"   => Arm.new { |f, s, z| arm_b(f, s, z, false) },
-  "Bf  ascii decode + draw_tex_pro"    => Arm.new { |f, s, z| arm_b(f, s, z, true) },
+  "A   draw_text_ex per string"      => Arm.new { |f, s, z| arm_a(f, s, z) },
+  "B-  raylib decode + DrawTextCdpt" => Arm.new { |f, s, z| arm_b_minus(f, s, z, false) },
+  "B-f ascii decode + DrawTextCdpt"  => Arm.new { |f, s, z| arm_b_minus(f, s, z, true) },
+  "B   raylib decode + draw_tex_pro" => Arm.new { |f, s, z| arm_b(f, s, z, false) },
+  "Bf  ascii decode + draw_tex_pro"  => Arm.new { |f, s, z| arm_b(f, s, z, true) },
 }
 
 # --- correctness first: identical pixels, or the timings are noise ---
@@ -384,7 +384,7 @@ puts
 # difference under vsync. All arms emit the same quads, so the
 # rasteriser's share is a constant as well.
 
-ROUNDS = 7
+ROUNDS     =    7
 NULL_RECTS = 2000
 
 def null_batch

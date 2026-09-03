@@ -44,7 +44,15 @@ shot() { # name  script  [database]
   BURL_UI_SCREENSHOT="$OUT/merge-$name.png" \
   BURL_UI_SCRIPT="$script" \
   BURL_UI_SETTINGS="$WORK/$name-settings.json" \
+  # The third pinned clock, for the same reason as the two beside it
+  # (#263): the footer counts down to the next autosave in *real*
+  # seconds off `Raylib.get_frame_time`, so a shot taken after an edit
+  # -- `06-theirs-taken` resolves a conflict -- reads a digit that
+  # depends on how busy the machine was. These images are committed, so
+  # that is a spurious diff every time somebody regenerates them on a
+  # different day. See App::FRAME_TIME_OVERRIDE.
   BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" BURL_UI_NO_LAUNCH=1 \
+  BURL_UI_FRAME_TIME="0.0166667" \
   BURL_UI_SCREENSHOT_FRAMES=6 \
     xvfb-run -a "$BIN" "$dir/$db" >"$WORK/$name.log" 2>&1 \
     && echo "ok   merge-$name.png" || { echo "FAIL $name"; tail -5 "$WORK/$name.log"; }

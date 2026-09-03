@@ -1,0 +1,305 @@
+require "db"
+require "sqlite3"
+
+# `sqlite3_next_stmt` walks the prepared statements a connection holds,
+# oldest first, and is the only way to reach one crystal-sqlite3 has
+# cached: `DB::Connection`'s statement cache is private. `Burl::
+# WriteTransaction` needs it to undo #316's poison -- see there for what
+# that is and why nothing above this layer can.
+#
+# Reopening the shard's `lib` rather than declaring a second one, so
+# `Statement` and `SQLite3` stay the same types the shard's own bindings
+# use and a pointer cannot be handed to the wrong `fun`.
+lib LibSQLite3
+  fun next_stmt = sqlite3_next_stmt(db : SQLite3, stmt : Statement) : Statement
+end
+
+module Burl
+  # A write another writer would not let through, told apart from every
+  # other SQLite error (ticket #315).
+  #
+  # It exists so a caller can tell "try again in a moment" from "this can
+  # never work" -- `burl-mcp` turns it into an instruction the model can
+  # act on rather than handing over a SQLite string. Nothing about the
+  # database changed: the refusal happens at `BEGIN IMMEDIATE`, before
+  # any statement of the transaction ran.
+  #
+  # **A subclass of `SQLite3::Exception`, and that is load-bearing rather
+  # than taxonomy.** Every recovery path this codebase has -- #311's
+  # guarded reads, #313's guarded writes, `App#write_to_database!`,
+  # `app_conflicts.cr`, `find.cr` -- rescues `SQLite3::Exception` *by
+  # name*, deliberately, so that a bare `rescue` never swallows burl's
+  # own bugs. A refusal raised as a sibling type would slip past every
+  # one of them and take the window, which is the exact failure #313
+  # exists to have fixed. Narrowing an existing type keeps all of it
+  # working and lets the one caller that wants the distinction ask for
+  # it.
+  #
+  # No `super` call: `SQLite3::Exception`'s only initializer takes a raw
+  # connection handle to read `errmsg`/`errcode` off, and there is no
+  # handle here -- the fields are copied from the refusal this stands in
+  # for.
+  class WriteRefused < SQLite3::Exception
+    def initialize(cause : SQLite3::Exception)
+      @message = cause.message
+      @code = cause.code
+    end
+  end
+
+  # `BEGIN IMMEDIATE` around a read-modify-write, and the reason the
+  # default is not good enough (ticket #315).
+  #
+  # ## The default takes the write lock too late
+  #
+  # crystal-db's `Database#transaction` issues a bare `BEGIN`, which
+  # SQLite reads as `DEFERRED`: no lock at all until the first statement
+  # that needs one. That is fine for a transaction that only writes, and
+  # it is wrong for every transaction here, because every one of them
+  # reads first and mints something from what it read -- the next
+  # `blocks.ordinal`, the next `notes.sort_key`, a note's child hashes.
+  #
+  # Two things go wrong, and they are usually mistaken for each other.
+  #
+  # **The read is stale by the time the write lands.** Two `burl-mcp`
+  # peers appending to one note both read "the last ordinal is `V`", both
+  # compute the same next key, and the second `INSERT` dies on
+  # `UNIQUE (note_id, ordinal)`. `Burl::SortKey`'s device suffix cannot
+  # save them: it is derived from `BURL_DEVICE_ID`, two processes on one
+  # machine share it *by design* (`Burl::DeviceId` says why), so the
+  # tiebreaker that separates two machines is exactly the thing two peers
+  # do not have.
+  #
+  # **And `busy_timeout` does not cover the upgrade.** A `DEFERRED`
+  # transaction that has already read holds a WAL snapshot; if another
+  # writer committed since, SQLite refuses the upgrade with
+  # `SQLITE_BUSY_SNAPSHOT` **immediately and without calling the busy
+  # handler**, because waiting could not help -- the snapshot is already
+  # out of date. So `busy_timeout=5000` buys nothing on the path that
+  # needs it most, which is why a contended run failed hundreds of times
+  # in seconds rather than blocking for five of them.
+  #
+  # `BEGIN IMMEDIATE` fixes both at once. The write lock is taken before
+  # the first read, so the read cannot be overtaken; and the busy handler
+  # *does* apply to acquiring it, so the loser waits its turn instead of
+  # being refused. `Burl::Migrate.run` has done this since #162, for the
+  # same reason at a different layer -- this is that argument, made
+  # reusable.
+  #
+  # ## What it costs
+  #
+  # Writers serialise. That is the point, and it is what SQLite does
+  # anyway: WAL has exactly one writer at a time. The difference is only
+  # whether the loser waits or fails.
+  #
+  # ## Why every window starts by resetting the connection (ticket #316)
+  #
+  # crystal-sqlite3's `Statement#perform_exec` raises on a step that
+  # returned `SQLITE_BUSY` **without calling `sqlite3_reset` first**. The
+  # statement is cached on the connection and left *active*, and an
+  # active statement is exactly what SQLite refuses a `COMMIT` for:
+  #
+  #     cannot commit transaction - SQL statements in progress
+  #
+  # So one refused write poisons the connection for every transaction
+  # after it, on a connection that looks perfectly healthy and that the
+  # pool goes on handing out. Measured: one refused `@db.exec`, then
+  # three ordinary write transactions on the same handle -- all three
+  # failed, and so did `Database#close`. The ticket saw twenty in a row.
+  # It heals only by accident, when something happens to re-run the same
+  # SQL, because `perform_exec` resets before it binds.
+  #
+  # **A rescue is not enough and discarding the connection is not free.**
+  # `ROLLBACK` does not reset a statement either (measured -- the retry
+  # after a failed commit failed identically). Closing the connection
+  # and letting the pool build another does work, and costs: crystal-db
+  # finalises the cached statements before it calls `sqlite3_close`, and
+  # finalising *the poisoned one* raises, so the close aborts with the
+  # handle still open. Measured over ten poisonings, two file
+  # descriptors leaked each time and never came back -- which against
+  # the 28,298 refusals #313 measured in 65 seconds is not a leak, it is
+  # a countdown.
+  #
+  # ## And why the repair also runs on the way *out* (ticket #319)
+  #
+  # #316 put the reset at the top of this method — before the next
+  # window's `BEGIN` — and that fixed what #316 was looking at, which was
+  # the *next write*. It leaves the connection poisoned in the meantime,
+  # and the meantime is where a `.burl`'s owner lives: `burl-ui` reads
+  # the database eight times a frame and writes only when something is
+  # dirty, so between a refused save and the next attempted one there
+  # can be hours of nothing but reads.
+  #
+  # Those reads are the injury, and it is worse than the failed commit
+  # #316 chased. **An active statement holds the connection's implicit
+  # read transaction open**, so the first read after a refusal opens a
+  # snapshot that never closes: `PRAGMA data_version` stops moving,
+  # every query keeps answering out of that snapshot, and *nothing
+  # raises*. Measured on this tree, one refused `Notes#set_body` and
+  # then four peer commits:
+  #
+  #     peer wrote gen1; reader data_version=3 sees "gen1"
+  #     peer wrote gen2; reader data_version=3 sees "gen1"
+  #     peer wrote gen3; reader data_version=3 sees "gen1"
+  #     peer wrote gen4; reader data_version=3 sees "gen1"
+  #
+  # It is not a race — the pin lands on whatever the first read after
+  # the refusal happens to see, and holding the lock for longer or
+  # shorter changes nothing. Live, that is #319: an editor that showed
+  # a note two writes out of date for 2h15m while reporting itself in
+  # sync, and would have written that buffer back over the newer one
+  # had its owner touched a key.
+  #
+  # So the window resets on the way out as well as on the way in, on
+  # every path including the ordinary one. `sqlite3_reset` on an idle
+  # statement is a no-op, so the successful case pays a walk over a few
+  # dozen cached pointers and nothing else; the alternative is a second
+  # rule about which exits need it, and the exits that need it are
+  # exactly the ones nobody is thinking about while adding a third.
+  #
+  # The `ensure` does it *before* the `ROLLBACK`, not after, and that
+  # ordering is load-bearing too: `ROLLBACK` is a statement, and SQLite
+  # will not run one while another statement on the connection is
+  # active. The rollback that "cannot run" below could not run for the
+  # same reason the commit could not.
+  #
+  # So the poison is undone instead, at the one moment it can be: a
+  # connection just checked out is held exclusively and has no result
+  # set open on it, so every statement it holds can be reset. That is
+  # `sqlite3_next_stmt` plus `sqlite3_reset`, the standard C walk, and it
+  # is behind crystal-db's back only in the sense that `perform_exec`
+  # does the same reset one statement at a time.
+  module WriteTransaction
+    # Runs `block` inside one write transaction on one connection, and
+    # yields that connection -- everything inside must use it, not the
+    # pool, for the reason `Blocks#deferring` and `Notes#sync_links!`
+    # both spell out: a second checkout is not in this transaction and,
+    # for a `Database.in_memory` (pool pinned to one connection), would
+    # not succeed at all.
+    #
+    # A `DB::Connection` steps aside and simply yields: the caller is
+    # already inside a transaction it owns (`Burl::Migrate` is the one
+    # that does this), and nesting a second `BEGIN` there is an error
+    # rather than a saving.
+    def self.open(session : DB::Database | DB::Connection, &)
+      return yield session if session.is_a?(DB::Connection)
+
+      conn = session.checkout
+      # Before anything else: undo whatever an earlier refusal left
+      # behind on this connection (#316). Without it the `COMMIT` below
+      # is the statement that pays for a write that failed minutes ago,
+      # somewhere else entirely.
+      reset_statements(conn)
+
+      begin
+        conn.exec "BEGIN IMMEDIATE"
+      rescue ex : SQLite3::Exception
+        # Nothing ran, so nothing has to be undone -- but the refused
+        # `BEGIN IMMEDIATE` is itself a statement left active, and a
+        # connection handed back to the pool in that state answers every
+        # later read out of one frozen snapshot (#319). So it is reset
+        # here rather than at the top of the next window: there may not
+        # be a next window for hours, and the reads in between are what
+        # go wrong.
+        reset_statements(conn)
+        conn.release
+        raise WriteRefused.new(ex)
+      end
+
+      committed = false
+      begin
+        result = yield conn
+        begin
+          conn.exec "COMMIT"
+          committed = true
+        rescue ex : SQLite3::Exception
+          # A `COMMIT` that does not commit leaves nothing durable, so
+          # the caller is told what a refusal at `BEGIN` tells it:
+          # nothing was written, call again. The `ensure` below rolls the
+          # window back, and the next window on this connection resets
+          # whatever is still active on it.
+          raise WriteRefused.new(ex)
+        end
+        result
+      ensure
+        # Before the `ROLLBACK` below and before the release above it:
+        # a statement the failed step left active blocks the rollback
+        # for the same reason it blocked the commit, and -- the reason
+        # #319 exists -- it pins every read this connection serves
+        # afterwards to one snapshot, silently.
+        reset_statements(conn)
+        unless committed
+          begin
+            conn.exec "ROLLBACK"
+          rescue
+            # A rollback that cannot run leaves the transaction to be
+            # undone by the connection closing, which is what SQLite
+            # does with an abandoned one. It must never replace the
+            # error the caller is trying to report.
+          end
+        end
+        conn.release
+      end
+    end
+
+    # The same repair, asked for from outside a write.
+    #
+    # `Database#close` is the caller: closing finalises every cached
+    # statement, and finalising one whose last step was refused raises
+    # (`sqlite3_finalize` returns that step's code), which aborts the
+    # sweep with the connection's handle still open. Running the reset
+    # first makes the close ordinary again.
+    #
+    # Best-effort by construction: it reaches whichever connection the
+    # pool hands over, which for burl's pools is the one there is. A
+    # failure here must never stop a close.
+    def self.clear_refusals(db : DB::Database) : Nil
+      db.using_connection { |conn| reset_statements(conn) }
+    rescue
+    end
+
+    # The same repair, addressed to a connection the caller already
+    # holds (#319).
+    #
+    # `.clear_refusals` takes whichever connection the pool hands over,
+    # which is the right shape for `Database#close` -- it is repairing
+    # the pool on the way out and does not care which handle it gets.
+    # It is the wrong shape for a caller that is about to *read* on a
+    # particular connection, because a repair on connection A does
+    # nothing for the frozen snapshot connection B is serving. Hence a
+    # second entry point rather than a second argument: the difference
+    # is which connection, and the caller is the only one that knows.
+    #
+    # The safety contract is `.reset_statements`' own and is not
+    # weakened by making it reachable: the connection must be one the
+    # caller has checked out (so it is held exclusively) with no result
+    # set open on it. `DB::Database#using_connection` is exactly that.
+    def self.repair(conn : DB::Connection) : Nil
+      reset_statements(conn)
+    end
+
+    # Resets every prepared statement the connection is holding.
+    #
+    # The repair for #316, and the reason it is safe here and nowhere
+    # else: a connection that has just been checked out is held
+    # exclusively and can have no result set open on it (a `DB::Database`
+    # query that keeps one keeps the connection with it), so nothing is
+    # mid-iteration over a statement this touches. `sqlite3_reset` on an
+    # idle statement is a no-op, and on the one statement that matters it
+    # clears the `SQLITE_BUSY` its last step left behind -- which is the
+    # difference between a connection that can commit and one that
+    # cannot.
+    #
+    # The return code is deliberately ignored: `sqlite3_reset` returns
+    # the error of the evaluation it is clearing, which is exactly the
+    # stale code being thrown away here.
+    protected def self.reset_statements(conn : DB::Connection) : Nil
+      return unless conn.is_a?(SQLite3::Connection)
+      handle = conn.to_unsafe
+      stmt = LibSQLite3.next_stmt(handle, Pointer(Void).null.as(LibSQLite3::Statement))
+      until stmt.null?
+        LibSQLite3.reset(stmt)
+        stmt = LibSQLite3.next_stmt(handle, stmt)
+      end
+    end
+  end
+end

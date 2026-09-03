@@ -84,11 +84,11 @@ module Burl
       # rest are scrolled to.
       LINK_PICKER_VISIBLE_ROWS = 6
 
-      LINK_PICKER_PAD     =  6
-      LINK_PICKER_MIN_W   = 160
+      LINK_PICKER_PAD   =   6
+      LINK_PICKER_MIN_W = 160
       # Air between the caret's line and the box, so the dropdown does not
       # touch the glyphs it is completing.
-      LINK_PICKER_GAP     =  2
+      LINK_PICKER_GAP = 2
 
       LINK_PICKER_BORDER = Raylib::DARKGRAY
       LINK_PICKER_DETAIL = Raylib::GRAY
@@ -539,8 +539,8 @@ module Burl
         screen_row = visual - @body_scroll.offset
         return nil if screen_row < 0 || screen_row >= body_visible_rows
         col = (cursor.col - wl.start_col).clamp(0, wl.text.size)
-        { @body_pane_x + prefix_width(wl.text, segment_bold_ranges(wl), col),
-          screen_row * ROW_HEIGHT + body_text_top }
+        {@body_pane_x + prefix_width(wl.text, segment_bold_ranges(wl), col),
+         screen_row * ROW_HEIGHT + body_text_top}
       end
     end
   end

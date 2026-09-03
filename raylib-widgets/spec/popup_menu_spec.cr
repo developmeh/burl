@@ -80,9 +80,9 @@ describe RaylibWidgets::PopupMenu do
   it "index_at skips a heading rather than reporting its index" do
     m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
     m.open_at(50, 60, [Entry.new("Delete", "delete"), Entry.heading("Format:"), Entry.new("plain", "plain")])
-    m.index_at(75, 65).should eq(0)   # the verb above it
-    m.index_at(75, 85).should be_nil  # the header's own row
-    m.index_at(75, 105).should eq(2)  # the entry below it, still index 2
+    m.index_at(75, 65).should eq(0)  # the verb above it
+    m.index_at(75, 85).should be_nil # the header's own row
+    m.index_at(75, 105).should eq(2) # the entry below it, still index 2
   end
 
   it "clicking a heading dismisses without producing an action" do
@@ -98,5 +98,18 @@ describe RaylibWidgets::PopupMenu do
     m.close
     m.entries.should be_empty
     m.index_at(55, 65).should be_nil
+  end
+
+  it "reports its row height, so a consumer can size the menu before opening it" do
+    # burl's settings panel slides itself up to fit the window and has to
+    # count this menu in the height it slides by -- which it cannot ask
+    # `menu_bounds` for, because the menu is not open yet at the position
+    # it is trying to compute. Multiplying its own entry count by this is
+    # what keeps "a row is 22px" from being written down on both sides.
+    RaylibWidgets::PopupMenu.new.row_height.should eq(22)
+    m = RaylibWidgets::PopupMenu.new(row_height: 20, width: 100)
+    m.row_height.should eq(20)
+    m.open_at(50, 60, [Entry.new("Rename", "rename"), Entry.new("Delete", "delete")])
+    m.menu_bounds.h.should eq(2 * m.row_height)
   end
 end

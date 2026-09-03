@@ -22,14 +22,24 @@ row 1 marker none
 # moved every golden in the suite, because this string is drawn in every
 # frame.
 #
-# 242.1 -> 254.1 KB on this branch, and the twelve kilobytes are the
+# 242.1 -> 262.1 KB with ticket #116, and this time every golden in the
+# suite really did move, for exactly the reason the sentence above
+# gives. Eight kilobytes is two 4096-byte pages, which is what one empty
+# table with a TEXT primary key costs: the table's root page and the
+# `sqlite_autoindex` beside it. Measured on a fresh `sqlite3` database
+# built from schema.sql -- 51 pages before, 53 after -- rather than
+# inferred from the footer that is asserting it.
+#
+# 250.1 -> 262.1 KB on this branch, and the twelve kilobytes are the
 # `shaders` table and its trigger arriving in the fixture -- ADR-0023's
-# storage half, the step renumbered to 12 when this branch caught up
-# with a master that had already taken 7 through 11. Ten expectation
-# files pin the number now rather than seven: #230's three were written
-# on master against 242.1 and had to move when they arrived here, which
-# is the cost above paid a second time, by the same argument.
-footer_file scenario.burl - 254.1 KB - 6 notes
+# storage half, the step renumbered twice on the way in (7 -> 12 in
+# August, 12 -> 13 when master took 12 for `dictionary`). Measured the
+# same way and not inferred: 53 pages against master's schema.sql, 56
+# against this one. Three rather than the dictionary's two, because a
+# table with a TEXT primary key costs a root page and an autoindex and
+# the trigger's DDL then pushes `sqlite_schema` onto a second page of
+# its own.
+footer_file scenario.burl - 262.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

@@ -2,16 +2,22 @@
 
 ## Status
 
-**Accepted — 2026-08-19.** Filed as five landable units, of which four
-are built: #113 (the checker and its nix wiring), #117 (the settings
-toggle), #114 (the squiggle) and #115 (suggestions and the body context
-menu). Still open: #116 (the personal dictionary in the `.burl`) —
-`Checker#learn` is wired to the menu's "Add to dictionary" and lives
-only as long as the session does.
+**Accepted — 2026-08-19.** Filed as five landable units and all five are
+built: #113 (the checker and its nix wiring), #117 (the settings
+toggle), #114 (the squiggle), #115 (suggestions and the body context
+menu) and #116 (the personal dictionary in the `.burl`), which landed
+last and is recorded in §3 below.
 
 What the built part changed in this document is recorded inline where it
 happened, rather than rewritten around it — see §1 on affixes being per
 entry, which is the one place the argument as first written was wrong.
+
+#116 left two questions open behind it and both are now answered, in §3:
+**#252** built the screen that takes a word back out, and **#253** — the
+words being outside the Merkle hash — is closed won't-fix, with the
+reasoning in [0016](0016-sync-stable-ids-and-content-blocks.md)'s
+2026-08-25 addendum. #251 (whether a learned word should take affixes)
+is still open and is still "not yet".
 
 ## Context
 
@@ -102,6 +108,77 @@ are part of that file's meaning, not a property of the machine you last
 opened it on. Putting them in `settings.json` would also inherit the
 macOS config-dir gap (HANDOFF.md: burl uses XDG where macOS wants
 `~/Library`), which is a bug the dictionary should not have to wait on.
+
+#### What #116 built, and the four things it had to decide
+
+`dictionary` is one table (`word TEXT PRIMARY KEY COLLATE NOCASE`,
+`created_at`) at schema **12** — the ticket said 6 and had been wrong for
+five versions by the time it was read, which is a fair advertisement for
+[0025](0025-migration-steps-are-guarded-by-the-schema.md): the step is
+guarded by asking whether the table is there and does not care what the
+header integer says. `Burl::Dictionary` owns the rows and has never heard
+of hunspell; `App#reopen_speller!` is the only place a `Checker` is
+made, so "which words does this checker know" has one answer.
+
+- **Adding.** The menu entry #115 already built. It now writes the row as
+  well as telling the open handle, and marks the file dirty only when a
+  row actually appeared.
+- **Removing.** Not built by #116, and not an omission a follow-up
+  commit could close: the menu opens on a *misspelled* word, and a word
+  in the dictionary is by construction never misspelled again, so the
+  opposite verb has nowhere in the editor to live. It needed a screen
+  that lists the words, and
+  [#252](https://todo.sr.ht/~ninjapanzer/burl/252) built one —
+  `Mode::Dictionary` (`ui/src/burl_ui/app_dictionary.cr`), the outline
+  column's fourth occupant beside Find and the task list, reached from a
+  File-menu row that is present only when the file has words in it.
+  Delete asks, Delete again removes, and the CONTEXT column's
+  arm-then-confirm gesture is borrowed whole rather than reinvented.
+
+  Two smaller shapes were weighed and rejected there, both worth naming
+  because both look cheaper. Opening the *body's* menu on a known word
+  and offering "Remove" would have cost three lines and `#knows?`, and
+  can only reach a word that still occurs in a note — fix the sentence
+  and the word is unreachable, which is this bullet's own gap moved one
+  step along. A `burl-backend dictionary forget` verb fits ADR-0012's
+  CLI and asks somebody to leave the app to undo something the app did,
+  with no frame a render scenario could look at.
+
+  `DELETE FROM dictionary` in stock `sqlite3` still works, and ADR-0011's
+  recovery ladder does not stop applying because an affordance arrived.
+- **Case.** One row per word, and `Checker#learn` adds the word *and* its
+  lowercasing. hunspell's capitalisation rule runs one way only —
+  measured: `zzzqqq` learned admits `Zzzqqq` and `ZZZQQQ`, while `Zzzqqq`
+  learned leaves `zzzqqq` a misspelling — so without the second add, a
+  proper noun learned at the start of a sentence squiggles in the middle
+  of one. Lossless here because §2's word rule never offers an acronym or
+  a camel-case identifier, so every word that can arrive is lowercase
+  with at most an initial capital.
+- **Sync.** The words are **not** in the Merkle hash and therefore do not
+  travel. They belong to the database rather than to any note, so there
+  is no field of `burl-note-v3` for them; a published copy forks with
+  whatever words it was copied with, and additions on either side do not
+  survive a drain.
+
+  #116 filed that as [#253](https://todo.sr.ht/~ninjapanzer/burl/253),
+  reading it as the third such gap after `icon` and attachments (#60).
+  **It is not the same gap, and #253 is closed won't-fix** —
+  [0016](0016-sync-stable-ids-and-content-blocks.md)'s 2026-08-25
+  addendum is the decision. The short version: those two are a note's
+  field or are keyed on a note, so they join the tree by being named and
+  bumping a tag, while this is the only database-level authored table in
+  the schema and would need a new object kind under the forest root. A
+  hash is also only half the mechanism — `Import.apply!` is note-shaped
+  end to end — and of the two open gaps this is the one that costs a
+  squiggle where #60's costs a file. The addendum also corrects #253's
+  stated blocker, which was tombstones and is not one.
+
+The affix question §1 left to this ticket is answered "not yet":
+`Hunspell_add` copies no flags, so a learned word takes no plural and no
+possessive. `Hunspell_add_with_affix` needs an example word to copy from,
+and since the flags are per entry that choice fixes the morphology of
+every word anybody will ever learn —
+[#251](https://todo.sr.ht/~ninjapanzer/burl/251).
 
 ### Rejected: a plain word list in Crystal
 

@@ -52,6 +52,15 @@ module RaylibWidgets
     getter entries : Array(Entry)
     getter? open : Bool
 
+    # Readable because a consumer that has to *place* this menu needs to
+    # know how tall its rows will be before it hands them over. burl's
+    # settings panel slides itself up to fit the window and counts this
+    # strip in the height it slides by, which it cannot get from
+    # `#menu_bounds` without first opening the menu at the position it is
+    # trying to compute -- so it multiplies its own entry count by this
+    # instead, rather than keeping a second copy of "a row is 22px".
+    getter row_height : Int32
+
     def initialize(@row_height : Int32 = 22, @width : Int32 = 160)
       @entries = [] of Entry
       @x = 0

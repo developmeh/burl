@@ -99,6 +99,7 @@ no longer be is something you have to have read to get a green run.
 
     just check      # refuse on untracked files, then flake check, then print the counts
     just spec       # the local Crystal loop -- one shard or all three
+    just format     # crystal tool format to a fixed point -- twice if it takes twice
     just ui         # nix build .#burl-ui --out-link result-ui
     just render     # verify the render goldens here; never writes them
     just goldens    # re-record them (destructive), then say what moved
@@ -132,6 +133,25 @@ first and hit anyway:
   each right about its own shell and wrong as a rule. `just goldens`,
   `just render` and `just shots` strip unconditionally, which is the one
   thing that does not depend on which shell you came from.
+
+  **That table is still true, and it was never the whole story (#233).**
+  The same message — "Xvfb came up without the GLX extension" — was
+  *also* being produced by an Xvfb that had GLX, from inside the
+  stripped recipes, by the probe rather than the environment.
+  `xdpyinfo -queryExtensions | grep -q '^    GLX'` reads its verdict off
+  a pipe: `grep -q` exits on match, `GLX` is ~900 bytes into 27KB, so a
+  **successful** match kills `xdpyinfo` with SIGPIPE and `pipefail`
+  hands the `if !` a 141. The branch announcing no GLX could only fire
+  when GLX was **present**; a real absence exits 1 with no signal.
+  Measured twice independently, GLX present every trial: **~3–6% idle,
+  ~58% with the cores busy, 0/400 once redirected to a file.**
+
+  Two lessons, and the second is the one that generalises. Load is not
+  noise this repo tolerates — several worktrees run `nix flake check` at
+  once here by design, so that probe was a coin toss exactly when the
+  machine was busiest. And **one symptom had two causes for months**,
+  which is why "strip the environment" kept half-working: it fixed the
+  real failures and could not touch the false ones.
 - **`.rules` before goldens.** The harness refuses to record a golden for
   a frame its rules already reject, which is right. It does **not** do so
   silently: it counts the refusal and exits 1, and has since it was
@@ -140,7 +160,26 @@ first and hit anyway:
   cause, and the two have been sharing one sighting. `just goldens` pipes
   nothing and reprints the refusals underneath everything else.
 - **Nix's exit code off a file, never off a pipe.** Every recipe here
-  redirects and reads `$?`.
+  redirects and reads `$?`. **This is not only about `nix`, and #233 is
+  the proof**: any `producer | grep -q` under `pipefail` can report
+  failure *because it succeeded*, whenever the producer writes more than
+  a pipe buffer and `grep` stops reading early. It cost months on the
+  Xvfb probe above. `ui/help-keys-check.sh` does it twice and is safe
+  only because its payload is 642 bytes (#247) — which is a property
+  nobody chose and nothing checks.
+- **`crystal tool format` is not idempotent (#310).** Measured on the
+  51 files #303 reformatted, with crystal 1.19.1: one of them —
+  `backend/src/burl/cli.cr` — needed a *second* pass, so
+  `checks.burl-format` failed a tree that had just been formatted. The
+  trigger is narrow (a def-level `rescue` with a multi-paragraph comment
+  directly above it and two statements before that); the fixed point has
+  two blank lines there and a pass only ever adds one. What is not
+  narrow is the confusion: the obvious recovery is "run the formatter",
+  it does not clear the red, and the next four guesses are all wrong.
+  `just format` runs to the fixed point and refuses if a third pass is
+  needed; the check prints the sentence and stays a single `--check`,
+  because one that reformats to decide whether reformatting is needed
+  can never fail.
 - **Counts printed, never remembered.** A commit in this repo carries
   example counts its own run never printed, because the derivations were
   cached and nix said nothing. `just check` reads them back out of each

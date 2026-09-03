@@ -56,8 +56,8 @@ module Burl
       # around the column between two invocations that offered the same
       # choices. `SETTINGS_PANEL_*` makes the same call for the same
       # reason.
-      ICON_PICKER_X = 12
-      ICON_PICKER_Y = 12
+      ICON_PICKER_X =  12
+      ICON_PICKER_Y =  12
       ICON_PICKER_W = 300
 
       # The most rows on screen at once, before scrolling.

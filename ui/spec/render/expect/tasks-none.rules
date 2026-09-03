@@ -24,3 +24,19 @@ tasks_tags none
 # note`, row 5 of the fully expanded outline. The panel does not touch
 # it: with no tasks there is nothing to reveal.
 selected 5
+
+# No TASKS section in the CONTEXT column either (#293), and this is the
+# frame that says so: the format switch made this note markdown, its
+# body carries no GFM `- [ ]` item, so `Burl::Tasks` finds nothing and
+# the section is not drawn at all. `TASKS (0)` over `0 open - 0 done`
+# was the alternative and was refused -- a task count on a note with no
+# tasks is the same zero on every prose note in the file, costing the
+# sections above it real pixels in a column with no scrollbar.
+task_counts
+
+# ...and no #296 filter button either, for one step further along the
+# same reasoning. That button is drawn only where something would
+# actually go away; on a note with no tasks at all there is neither a
+# section to put it in nor anything for it to do, and a control whose
+# whole effect is to remove nothing is a control that reads as broken.
+completed_tasks

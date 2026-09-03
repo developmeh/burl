@@ -12,3 +12,7 @@ shards:
     git: https://github.com/crystal-lang/crystal-sqlite3.git
     version: 0.23.0
 
+  todotxt:
+    path: ../todotxt
+    version: 0.1.0
+

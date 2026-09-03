@@ -1,15 +1,23 @@
 require "db"
-require "./todotxt"
+require "json"
+require "todotxt"
 require "./blocks"
+require "./markdown_tasks"
+require "./task_nesting"
 
 module Burl
-  # Every todo.txt task in the database, each one knowing where it came
-  # from (ticket #179).
+  # Every task in the database, each one knowing where it came from
+  # (ticket #179; markdown since #273).
   #
-  # `Burl::Todotxt` can read the note in front of you. This reads the
+  # `Todotxt` can read the note in front of you. This reads the
   # *file*: it scans the notes whose `format` is `'todotxt'`, parses each
   # body, and returns one `Task` per task line — so "everything tagged
   # `+Family`" and "what is due this week" have somewhere to be asked.
+  # Since #273 it scans `'markdown'` notes on the same pass: every GFM
+  # `- [ ]` task item `MarkdownTasks` finds is a `Task` too, addressed
+  # by the same `{note_id, line}` pair, so the callers below never care
+  # which grammar a task was written in — `Task#source` says, for the
+  # ones that do.
   #
   # Beside `Notes` rather than inside it, and a class rather than a
   # module of functions, for the reason `Notes` itself is one: it holds a
@@ -59,8 +67,11 @@ module Burl
   # A full scan: one query, then one `Todotxt.parse_line` per non-blank
   # line of every todotxt note. Measured rather than assumed —
   # `backend/db/tasks_scan_bench.cr` is the measurement, half the notes
-  # in it markdown so the `WHERE` is excluding something, and on this
-  # machine:
+  # in it markdown, and on this machine (before #273 — the bench's
+  # markdown half was excluded by the `WHERE` then; it is cmark-parsed
+  # now, so a re-measure would price the C parser per markdown note on
+  # top of these numbers, still a view opening and nothing like a
+  # frame):
   #
   #     100 notes x 20 lines      800 tasks     0.9 ms
   #     300 notes x 40 lines    4 800 tasks     6.1 ms
@@ -93,20 +104,57 @@ module Burl
   # is, `Task#line` is already a block ordinal, so the swap is invisible
   # to every caller.
   class Tasks
-    # The one `notes.format` this reads. A member of `Note::FORMATS`,
+    # The two `notes.format`s this reads. Members of `Note::FORMATS`,
     # which `schema.sql`'s CHECK is the authority on — `tasks_spec.cr`
-    # asserts the membership rather than trusting this string, so a
-    # format renamed out from under it fails a spec instead of returning
-    # an empty list forever.
-    FORMAT = "todotxt"
+    # asserts the membership rather than trusting these strings, so a
+    # format renamed out from under either fails a spec instead of
+    # returning an empty list forever. They double as `Task#source`
+    # values, because "which format was this parsed from" and "which
+    # note format was scanned" are one fact.
+    FORMAT          = "todotxt"
+    MARKDOWN_FORMAT = "markdown"
+
+    # Does a note of this format hold tasks at all?
+    #
+    # The question every *front-end* has to ask and this class's own
+    # readers deliberately do not: `#all` filters the scan by format in
+    # SQL, and `#of` returns an empty array for a `plain` body because
+    # for a renderer "no tasks" and "no tasks here to have" draw the
+    # same. For a caller answering somebody — a model, or a shell script
+    # — they do not: an empty list is believed, and the note the person
+    # meant had the wrong format all along.
+    #
+    # Here rather than in either front-end because both were about to
+    # spell the same disjunction out (#308; `MCP::Tools#task_note` had
+    # it first), and the set of formats that hold tasks is this class's
+    # fact rather than a thing two callers each know.
+    def self.reads?(format : String) : Bool
+      format == FORMAT || format == MARKDOWN_FORMAT
+    end
 
     # One task, and where it lives.
     #
-    # `todo` is the parsed line, unchanged and unwrapped: everything
-    # about the task itself — `done`, `priority`, `projects`, `text`,
-    # `to_line` — is `Todotxt::TodoLine`'s to say, and re-exporting a
-    # subset of it here would be a second vocabulary for the same thing.
+    # Exactly one of `todo` and `markdown` is set, and which one is what
+    # `#source` reports. For a todotxt task, `todo` is the parsed line,
+    # unchanged and unwrapped: everything about the task itself —
+    # `done`, `priority`, `projects`, `text`, `to_line` — is
+    # `Todotxt::TodoLine`'s to say, and re-exporting a subset of it here
+    # would be a second vocabulary for the same thing. For a markdown
+    # task, `markdown` is `MarkdownTasks`' `Item` on the same terms. The
+    # accessors below (`#done`, `#text`, `#raw`, and since #292
+    # `#sentinel` and `#sentinel_todo`) are the questions both grammars
+    # can answer, dispatched; anything todotxt-only stays on `todo`,
+    # reached through `#todo!` by a caller that has already checked — or
+    # filtered for — the source.
     # What this record adds is only the address.
+    #
+    # #292 gives a markdown task a todo.txt reading and still leaves
+    # `todo` nil for one, which is worth stating here rather than only
+    # at `#todo!`: the reading is *derived* from `markdown.raw` on
+    # demand, so there is no second copy of a line to keep in step with
+    # the first. Storing the parse in `todo` beside the `Item` it came
+    # out of would be one fact on two sides — #283's `is_copy` shape,
+    # and the thing #292's design set out to avoid.
     #
     # `note_title` is carried rather than looked up because the caller
     # this exists for is an aggregate list, which needs the title of
@@ -114,13 +162,219 @@ module Burl
     # Nothing else about the note is here — `Notes#find` has the rest,
     # including `stable_id`, and a `Task` that duplicated the row would
     # be a copy that can go stale.
+    # `nesting` is #291's reading of the indentation the file already
+    # carries: which task this one sits under, how deep it is, and how
+    # many children it has open. Derived by `.of_body` on every scan and
+    # stored nowhere — `TaskNesting` argues why at length, and the short
+    # version is that a `parent:` pair would be a second encoding of a
+    # fact the whitespace already holds. A `Task` built outside a scan
+    # (an edited line handed straight back to a caller) reports
+    # `Place.root` until something scans the body again, which is the
+    # same "recomputed, never remembered" contract `#line` has.
     record Task,
       note_id : Int64,
       note_title : String,
       line : Int32,
-      todo : Todotxt::TodoLine do
+      todo : Todotxt::TodoLine?,
+      markdown : MarkdownTasks::Item? = nil,
+      nesting : TaskNesting::Place = TaskNesting::Place.root do
+      # The line of the task this one is indented under, and how many
+      # tasks are above it in that chain — nil and 0 for a task nothing
+      # encloses.
+      def parent_line : Int32?
+        nesting.parent_line
+      end
+
+      # :ditto:
+      def depth : Int32
+        nesting.depth
+      end
+
+      # How many tasks are indented directly under this one, and how
+      # many of those are not done. #291's roll-up is the pair: "3 of 5
+      # subtasks done" is `children - open_children` of `children`.
+      def children : Int32
+        nesting.children
+      end
+
+      # :ditto:
+      def open_children : Int32
+        nesting.open_children
+      end
+
+      # Does this task have unfinished subtasks under it?
+      #
+      # #291's implied dependency, and the name for `open_children > 0`
+      # so that no caller has to restate the rule.
+      #
+      # ## burl reports it and never refuses
+      #
+      # That was #291's open question and this is the answer. Blocking
+      # the completion of a parent with open children is the other
+      # reading of "dependency", and burl's own precedent runs the other
+      # way: `Conflicts.resolve!` binds to no key and the merge dialog
+      # refuses to choose, because a decision that discards somebody's
+      # work stays with the person at the screen.
+      #
+      # Ticking a parent early discards nothing, so the precedent alone
+      # would not settle it. What settles it is where the relation comes
+      # from: **nobody declared this dependency**, burl inferred it from
+      # leading whitespace, and a refusal built on an inference makes
+      # the app argue with a person about a fact they never asserted.
+      # The remedy would be re-indenting a line to get permission to
+      # tick a box, which is a worse gesture than the one being
+      # prevented. So this is a fact a panel can draw and a listing can
+      # return, and `burl_task_complete` ticks whatever it is pointed
+      # at.
+      def blocked? : Bool
+        open_children > 0
+      end
+
+      # Which grammar this task was parsed from: `FORMAT` or
+      # `MARKDOWN_FORMAT`. Derived from which payload is set rather than
+      # stored beside them, so the two cannot disagree.
+      def source : String
+        todo ? FORMAT : MARKDOWN_FORMAT
+      end
+
+      # The parsed todotxt line, for a caller that has already
+      # established this is a todotxt task — the raising accessor, on
+      # `getter!`'s convention.
+      #
+      # Still raising for a markdown task after #292, and the `todo`
+      # field behind it still nil, which wants saying because #292 is
+      # the ticket that gives a markdown line a todo.txt reading.
+      # `#sentinel_todo` below *is* that reading, and it is a separate
+      # accessor on purpose. Whether `todo` is set is what `#source`,
+      # `#done`, `#raw` and the MCP server's `write_task` all branch on,
+      # so filling it in for markdown would not add a reading — it would
+      # switch every existing caller onto one in a single commit,
+      # silently, including the callers #273 argued should not have it.
+      # A caller that wants the sentinel reading asks for it by name.
+      def todo! : Todotxt::TodoLine
+        todo || raise "#{source} task has no todotxt line"
+      end
+
+      # The `- [ ] ` this task's line opens with, and the todo.txt line
+      # behind it: #292's sentinel, read.
+      #
+      # Both answer for either grammar, and that pairing is the point.
+      # A todotxt task's sentinel is the empty string, because its whole
+      # line is already the todo.txt line, so
+      #
+      #     task.sentinel + task.sentinel_todo.to_line == task.raw
+      #
+      # holds for every task in the database whatever grammar it was
+      # written in. That identity is the contract — `tasks_spec.cr`
+      # asserts it over both — and it is what #292's "strip every
+      # `- [ ] ` prefix and the file is a valid todo.txt file" means in
+      # code rather than in prose.
+      #
+      # ## Which lines get the reading is `#adopted?`, below
+      #
+      # This parses every checkbox line's sentinel half, adopted or not,
+      # because parsing is free of consequence. What #292's second half
+      # decided is which lines the *answers* come from — see
+      # `#adopted?`.
+      def sentinel : String
+        markdown.try(&.sentinel) || ""
+      end
+
+      # :ditto:
+      def sentinel_todo : Todotxt::TodoLine
+        if parsed = todo
+          parsed
+        else
+          Todotxt.parse_line(markdown!.after_sentinel)
+        end
+      end
+
+      # Does this task's line carry todo.txt vocabulary, or is it prose
+      # that happens to have a checkbox on it?
+      #
+      # Always true for a todotxt task: every line of a todotxt note is
+      # a task by the format's own definition, and there is nothing to
+      # adopt.
+      #
+      # For a markdown task it is #292's ruling, read off the line:
+      # **burl has written this line, and the marker is the creation
+      # date** ADR-0031 stamps on every task line burl writes.
+      #
+      #     - [ ] 2026-09-02 Call Mom +family    adopted
+      #     - [ ] Call Mom +family               prose
+      #
+      # Materialisable from the text and therefore stored nowhere, which
+      # is the standing rule (ADR-0016: a fact stored twice is a fact
+      # that can disagree with itself). There is no per-note opt-in, no
+      # fifth `notes.format`, and no adoption pass over a file on open;
+      # `MarkdownFlush` is where a line crosses over, on the one gesture
+      # that can honour "never rewrite a line burl merely read".
+      #
+      # The consequence is real and was accepted rather than missed: a
+      # markdown note nobody has edited stays inert. Its `+tokens` are
+      # words, its `due:` is prose, and `#done` is whatever its box
+      # says — which is exactly #273's behaviour, kept for every line
+      # burl has not touched.
+      def adopted? : Bool
+        return true if todo
+        !sentinel_todo.creation_date.nil?
+      end
+
+      # Completed? `x ` for todotxt, and for markdown whichever of the
+      # two halves of the line is the one that means anything.
+      #
+      # **An adopted line's text is the task**, so `x 2026-09-03 …`
+      # behind the sentinel is what answers here and the box is a
+      # rendering of it — one source, one rendering, nothing to
+      # arbitrate. `MarkdownFlush` keeps the box in step on every write,
+      # so the two agree in the file; when a hand edit in the editor
+      # makes them disagree for a moment, this is the half that is
+      # right.
+      #
+      # **An unadopted line's box is all there is.** A markdown note
+      # written before this grammar has ticked boxes and no `x` in any
+      # line, so reading the text there would silently un-complete every
+      # finished task in the file. That is the failure `#adopted?`
+      # exists to prevent, and this is where it would have happened.
+      def done : Bool
+        if parsed = todo
+          parsed.done
+        elsif adopted?
+          sentinel_todo.done
+        else
+          markdown!.checked
+        end
+      end
+
+      # The task's own words, markers and markup stripped.
+      def text : String
+        if parsed = todo
+          parsed.text
+        else
+          markdown!.text
+        end
+      end
+
+      # The exact line of the body this task was parsed from —
+      # `body.split('\n')[line]`, byte for byte, whichever grammar it
+      # was read with.
+      def raw : String
+        if parsed = todo
+          parsed.to_line
+        else
+          markdown!.raw
+        end
+      end
+
       # This task's `due:` value as a `Time`, or nil when the file's
-      # value is not a day.
+      # value is not a day — and nil for an **unadopted** markdown task,
+      # whose `due:` is prose (#292).
+      #
+      # #273's reason for answering nil to every markdown task was that
+      # a markdown task had no `due:` vocabulary at all. #292's sentinel
+      # gives an adopted line one, and this reads it; a line burl has
+      # never written is exactly where the old reason still holds, and
+      # `#adopted?` is where that is argued.
       #
       # Straight through to `Todotxt.parse_date`, which is the single
       # place in the codebase with an opinion about whether a date token
@@ -129,7 +383,125 @@ module Burl
       # bucketing tasks by date goes through this rather than reaching
       # for `todo.due` and parsing it again.
       def due_date : Time?
-        Todotxt.parse_date(todo.due)
+        return nil unless adopted?
+        Todotxt.parse_date(sentinel_todo.due)
+      end
+
+      # This task on the wire: address first, then the task itself.
+      #
+      # ## One spelling, two front-ends (#308)
+      #
+      # This is here rather than in either front-end because there are
+      # two of them now. `burl-mcp`'s `burl_task_list` wrote these
+      # fields, in this order, with these names, and owned the whole
+      # argument below; `burl-backend tasks` answers the same question
+      # for a shell and had a copy of the same builder in front of it.
+      # Two copies of "what a task is" is the drift #308 was filed to
+      # prevent — the two surfaces may differ in framing (a JSON-RPC
+      # envelope, a line of NDJSON) and must not differ over whether an
+      # unadopted markdown item has a `due`.
+      #
+      # A `JSON::Builder` rather than a `Hash` or `JSON::Serializable`,
+      # because both callers are already streaming into a builder they
+      # own — MCP into a `{count, truncated, tasks}` object, the CLI
+      # straight to stdout — and neither wants an intermediate
+      # allocation per row. This signature is also what `Object#to_json`
+      # dispatches to, so `task.to_json` comes free with it.
+      #
+      # ## The shape
+      #
+      # The fields of the task itself are flattened rather than nested
+      # under a `todo` key: a caller reading this wants `done` and `due`
+      # beside the id and the line, and a wrapper object would be
+      # structure with no information in it.
+      #
+      # `source` says which grammar the row was parsed from, and one
+      # shape serves both: a task with no todo.txt reading carries the
+      # todotxt-only fields as nulls and empty arrays rather than
+      # omitting them, because a key that comes and goes reads as schema
+      # drift to a client and as absence-of-information to a model, and
+      # this is the former saying the latter.
+      #
+      # Which markdown tasks have one is `#adopted?` (#292): a checkbox
+      # line burl has written carries a complete todo.txt line behind
+      # its `- [ ] `, and these fields are read off it — the same
+      # fields, spelled the same way, that `Tasks`'
+      # `project`/`context`/`due_before` filters match on. A line burl
+      # has never written is prose with a box on it, and reports nulls:
+      # the two must agree, or a filter would select a row whose own
+      # payload says it carries nothing to have matched. `adopted` is
+      # reported outright rather than left to be inferred from a null
+      # `creation_date`, because a caller inferring one from the other
+      # would be re-deriving that ruling at the far end of the wire.
+      #
+      # `raw` is the exact line in the body, and it is worth its bytes —
+      # for todotxt `TodoLine#to_line` round-trips byte-identically, and
+      # for markdown it *is* the checkbox line — so a caller can confirm
+      # it is looking at the line it thinks it is before writing over
+      # it.
+      #
+      # `depth`, `parent_line`, `children` and `open_children` are
+      # #291's nesting, and #300 is why they are on the wire at all: the
+      # indentation was already in `raw` and in nothing else, so a
+      # client could only recover the structure by measuring bytes and
+      # inventing its own rule for tabs. These are burl's rule, stated
+      # once — `TaskNesting` — so the answer a caller reads is the
+      # answer burl's own panel draws. `parent_line` is a line of the
+      # *same note*, addressed exactly as `line` is, so a caller can
+      # walk from a child to its parent with the pair it already has.
+      # A client that wants the literal whitespace still has `raw`; a
+      # client that wants the structure should not have to look at it.
+      #
+      # `pairs` is every `key:value` pair the line carries, `due`
+      # included — the pair burl models keeps its own field beside it,
+      # but the object is the answer to "what does this line carry", and
+      # an object that silently dropped `due` would send a caller
+      # restating the sentence without it. One value per key, the first
+      # when a line carries a key twice: `TodoLine#pairs`' rule, and
+      # every todo.txt reader's. An unadopted markdown task reports an
+      # empty object, on the same terms as its other todotxt-only
+      # fields.
+      def to_json(json : JSON::Builder) : Nil
+        json.object do
+          json.field "note_id", note_id
+          json.field "note_title", note_title
+          json.field "line", line
+          json.field "depth", depth
+          json.field "parent_line", parent_line
+          json.field "children", children
+          json.field "open_children", open_children
+          json.field "source", source
+          json.field "raw", raw
+          json.field "text", text
+          json.field "done", done
+          json.field "adopted", adopted?
+          if adopted?
+            parsed = sentinel_todo
+            json.field "priority", parsed.priority.try(&.to_s)
+            json.field "completion_date", parsed.completion_date
+            json.field "creation_date", parsed.creation_date
+            json.field "due", parsed.due
+            json.field "pairs", parsed.pairs
+            # Without their sigils, which is how `Tasks`' filters take
+            # them back: a value read out of here round-trips through
+            # `burl_task_list`'s (and `burl-backend tasks`')
+            # `project`/`context` unchanged.
+            json.field "projects", parsed.projects
+            json.field "contexts", parsed.contexts
+          else
+            json.field "priority", nil
+            json.field "completion_date", nil
+            json.field "creation_date", nil
+            json.field "due", nil
+            json.field "pairs", {} of String => String
+            json.field "projects", [] of String
+            json.field "contexts", [] of String
+          end
+        end
+      end
+
+      private def markdown! : MarkdownTasks::Item
+        markdown || raise "#{source} task has no markdown item"
       end
     end
 
@@ -165,21 +537,41 @@ module Burl
     # to a day strictly before that instant, and therefore drops every
     # task with no due date and every task whose due date is not one —
     # "due this week" is a question about tasks that have a due date.
+    #
+    # `project`, `context` and `due_before` match a markdown task only
+    # once its line has been **adopted** — burl wrote it, and its
+    # creation date says so (#292, argued at `Task#adopted?` and
+    # `.of_markdown_body`). A markdown note nobody has edited answers
+    # none of the three, which is #273's line kept where it still holds.
+    # `done` matches both grammars and every line — a checked box is as
+    # completed as an `x `.
+    #
+    # `source` restricts the scan to one grammar — `FORMAT` or
+    # `MARKDOWN_FORMAT` — and nil, the default, is both. It exists for
+    # the caller that renders todotxt vocabulary (the UI's task panel
+    # colours `+tags` and cannot yet draw a task that has none) rather
+    # than as a general filter; most callers should take both.
     def all(project : String? = nil, context : String? = nil,
-            done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+            done : Bool? = nil, due_before : Time? = nil,
+            source : String? = nil) : Array(Task)
       found = [] of Task
       # Streamed rather than buffered into an array of bodies first,
       # unlike `Notes#each_referrer` next door: that one buffers because
       # its block writes through the same pool while the cursor is open,
       # and nothing here writes anything.
-      @db.query(<<-SQL, FORMAT) do |rs|
-        SELECT id, title, body FROM notes WHERE format = :format ORDER BY id
+      #
+      # With `source` set, both placeholders hold it and the `IN`
+      # degenerates to an equality — one query shape for both cases.
+      @db.query(<<-SQL, source || FORMAT, source || MARKDOWN_FORMAT) do |rs|
+        SELECT id, title, body, format FROM notes
+        WHERE format IN (:todotxt, :markdown) ORDER BY id
         SQL
         rs.each do
           id = rs.read(Int64)
           title = rs.read(String)
           body = rs.read(String)
-          found.concat(Tasks.of_body(id, title, body,
+          format = rs.read(String)
+          found.concat(Tasks.of_body(id, title, body, format,
             project: project, context: context, done: done, due_before: due_before))
         end
       end
@@ -188,10 +580,11 @@ module Burl
 
     # One note's tasks, on the same terms.
     #
-    # Empty for a note that does not exist *and* for a note of any other
-    # format — a markdown body is not a task list, and parsing one as
-    # todo.txt would answer with a task per prose line. The format check
-    # is in the query so both cases cost one round trip.
+    # Empty for a note that does not exist *and* for a note of any
+    # format neither grammar reads — a `plain` or `code` body is not a
+    # task list, and parsing one as todo.txt would answer with a task
+    # per prose line. The format check is in the query so both cases
+    # cost one round trip.
     #
     # This is the method the "complete the task in front of me" paths
     # want (#176 from the UI, #181 from an assistant) even though they
@@ -201,11 +594,12 @@ module Burl
     # prevent.
     def of(note_id : Int64, project : String? = nil, context : String? = nil,
            done : Bool? = nil, due_before : Time? = nil) : Array(Task)
-      row = @db.query_one?(<<-SQL, note_id, FORMAT, as: {String, String})
-        SELECT title, body FROM notes WHERE id = :id AND format = :format
+      row = @db.query_one?(<<-SQL, note_id, FORMAT, MARKDOWN_FORMAT, as: {String, String, String})
+        SELECT title, body, format FROM notes
+        WHERE id = :id AND format IN (:todotxt, :markdown)
         SQL
       return [] of Task unless row
-      Tasks.of_body(note_id, row[0], row[1],
+      Tasks.of_body(note_id, row[0], row[1], row[2],
         project: project, context: context, done: done, due_before: due_before)
     end
 
@@ -225,15 +619,104 @@ module Burl
     # `String#lines` chomps a `\r\n`, which would hand `parse_line` a
     # line the file does not contain and cost `to_line` its
     # byte-identical round trip on a CRLF file.
+    #
+    # `format` names the grammar — `MARKDOWN_FORMAT` dispatches to
+    # `.of_markdown_body`, anything else parses as todo.txt, which keeps
+    # every pre-#273 caller meaning what it meant.
     def self.of_body(note_id : Int64, note_title : String, body : String,
+                     format : String = FORMAT,
                      project : String? = nil, context : String? = nil,
                      done : Bool? = nil, due_before : Time? = nil) : Array(Task)
-      found = [] of Task
+      if format == MARKDOWN_FORMAT
+        return of_markdown_body(note_id, note_title, body,
+          project: project, context: context, done: done, due_before: due_before)
+      end
+      # Scanned whole, then nested, then filtered — in that order, and
+      # the order is the assertion. `TaskNesting.places` needs every
+      # task in the note or a `+project` filter would drop a parent and
+      # promote its children to roots, reporting a structure the file
+      # does not have (`.places` says the same thing from its side).
+      parsed = [] of {Int32, Todotxt::TodoLine}
       Blocks.split(body).each_with_index do |line, index|
         next if line.blank?
-        todo = Todotxt.parse_line(line)
+        parsed << {index, Todotxt.parse_line(line)}
+      end
+      parents = TaskNesting.parents_by_indent(
+        parsed.map { |index, todo| {index, todo.layout.indent} })
+      places = TaskNesting.places(
+        parsed.map { |index, todo| {index, parents[index], todo.done} })
+
+      found = [] of Task
+      parsed.each do |index, todo|
         next unless matches?(todo, project, context, done, due_before)
-        found << Task.new(note_id: note_id, note_title: note_title, line: index, todo: todo)
+        found << Task.new(note_id: note_id, note_title: note_title, line: index,
+          todo: todo, nesting: places[index])
+      end
+      found
+    end
+
+    # `.of_body`'s markdown half: `MarkdownTasks.scan` finds the items,
+    # this addresses and filters them.
+    #
+    # ## The todotxt filters match an adopted markdown task, and only one
+    #
+    # `+project`, `@context` and `due:` are todo.txt *vocabulary* — in a
+    # markdown body they are ordinary words, and a filter that read them
+    # out of prose would turn `C++ notes` into a project the moment the
+    # note grew a checkbox. #273 answered that by having the three
+    # filters match no markdown task at all; #292 answers it one line
+    # further down, at `Task#adopted?`, which is the same guard put
+    # where it can distinguish a line burl wrote from a line it merely
+    # read.
+    #
+    # So this is the method #292's ruling actually changes, and the
+    # split is per line rather than per note:
+    #
+    #   * **Adopted** — the line's todo.txt half carries a creation date
+    #     — goes through the identical `matches?` a todotxt task does.
+    #     One filter, one meaning, whichever grammar the line is
+    #     written in.
+    #   * **Unadopted** keeps #273 exactly: the three vocabulary filters
+    #     drop it, and `done` reads the box.
+    #
+    # A release note nobody has edited therefore still grows no `+burl`
+    # project and no `https:` pair, which was the whole of the worry.
+    # What it costs is the other half of the ruling: that note stays
+    # inert until somebody edits it, line by line.
+    private def self.of_markdown_body(note_id : Int64, note_title : String, body : String,
+                                      project : String? = nil, context : String? = nil,
+                                      done : Bool? = nil, due_before : Time? = nil) : Array(Task)
+      # Scanned whole, then nested, then filtered, exactly as the
+      # todotxt half above — and the nesting comes off `Item#parent_line`,
+      # which is cmark's own tree, rather than off the line's leading
+      # whitespace. `TaskNesting`'s header argues that seam; the short
+      # version is that markdown's rule for what is nested is the
+      # marker's content column, so measuring spaces here would let this
+      # reader and the renderer describe the same file differently.
+      #
+      # `#done` rather than `Item#checked` feeds the roll-up, because
+      # `#done` is the answer #292 settled for an adopted line (the text
+      # is the task, the box renders it) and the count must agree with
+      # the `done` this list reports for the child itself.
+      items = MarkdownTasks.scan(body)
+      scanned = items.map do |item|
+        Task.new(note_id: note_id, note_title: note_title,
+          line: item.line, todo: nil, markdown: item)
+      end
+      places = TaskNesting.places(
+        scanned.map { |task| {task.line, task.markdown.try(&.parent_line), task.done} })
+
+      found = [] of Task
+      vocabulary = !(project || context || due_before).nil?
+      items.each_with_index do |item, index|
+        task = scanned[index].copy_with(nesting: places[item.line])
+        if task.adopted?
+          next unless matches?(task.sentinel_todo, project, context, done, due_before)
+        else
+          next if vocabulary
+          next if !done.nil? && item.checked != done
+        end
+        found << task
       end
       found
     end

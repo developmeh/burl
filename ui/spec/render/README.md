@@ -5,7 +5,7 @@ its history are [ADR-0013](../../../docs/adr/0013-gl-vendor-path-and-headless-re
 this is the working reference.
 
 ```
-scenarios.tsv     name <TAB> action script — what to render
+scenarios.tsv     name <TAB> script [<TAB> frames [<TAB> WxH]] — what to render
 expect/*.rules    per-scenario expectations — what should be on screen
 golden/*.png      committed reference frames — what it looked like
 harness.sh        renders, checks rules, compares goldens
@@ -94,7 +94,11 @@ both fail, the rules are what you read.
    action script (`-` for none). Actions come from the `actions` table in
    `ui/src/ui.cr` — **the same table the keyboard bindings dispatch
    through**, so a scenario exercises the real path. Adding a binding
-   there is what makes it scriptable.
+   there is what makes it scriptable. Two optional columns follow: the
+   frame count, and the window size as `WIDTHxHEIGHT` (#191, #256 — three
+   scenarios use `500x300`, `ui.cr`'s minimum, because 800x450 is a
+   window with room to spare in it and two floating panels grew past
+   their height budget with this suite reporting `ok` throughout).
 2. Write `expect/<name>.rules` (see the DSL below). **Not optional**, and
    not a style rule: `rules.cr` reads an expectations file only
    `if File.exists?`, so a scenario without one is checked against the
@@ -126,12 +130,19 @@ region tree 0 0 200 430     # one declared region, by name and rectangle
 hint Double-click, Enter or Open to choose, Esc to cancel
 setting font_size 20        # one row of the settings panel, as a value
 body_lines 2                # how many wrapped lines the body pane drew
+body_drawn [x] Call Mom     # the text the read-only view laid out, `\n` per line
+body_image_size a.png 88 176 # the size an inline image was drawn at
 ```
 
 `setting` names any row of the settings panel — `font_size`,
 `autosave_interval_seconds`, `save_on_close`, `wrap_at`,
-`attachment_link_threshold_mb`, `spellcheck` — compared as text, so
-`setting save_on_close false` and `setting wrap_at 60` are one rule.
+`attachment_link_threshold_mb`, `tab_size`, `image_scale_percent`,
+`spellcheck` — compared as text, so `setting save_on_close false` and
+`setting wrap_at 60` are one rule.
+`image_scale_percent` (#261) is the one of those with no row in the
+panel yet, which makes it the only way to say what scale a frame was
+drawn at; `body_image_size` below is the other half of that pair, and
+says what came out.
 It exists because a changed preference moves exactly one control:
 `settings-autosave-interval` and `settings-attachment-threshold` each
 differ from `settings-open` by **87 pixels in an 8x12 box**, one digit
@@ -140,12 +151,30 @@ without anybody reading the number. The theme is deliberately not one
 of these — `theme` above reports the *live* palette, which is the
 stronger claim.
 
+`body_drawn` is the *what did it say* question, and it became a
+different question from `body_text` with ticket #309. `body_text`
+reports the buffer, which is the file; this reports what the read-only
+structural view laid out, one laid-out row per `\n`, markers included.
+Until #309 those were the same characters for every markdown frame here
+— an adopted checkbox line now keeps its `x` and both dates in the file
+and draws neither, so the pair of rules together is what says "the
+rendering changed and the note did not". Empty for the editing view and
+the plain path, which lay out no structural rendering at all.
+
 `body_lines` is the *where did it wrap* question, where the invariant
 below only asks whether the pane drew anything at all. It is the only
 assertion available for a wrap setting doing its job away from the
 panel, and for a display projection that shortens text: hiding a bound
 link's 34-character id takes `bound-link-id-hidden`'s body from three
 laid-out lines to two.
+
+`body_image_size <name> <w> <h>` is how big an inline image came out
+(#262). `body_images` says a picture reached the framebuffer and
+`body_lines` says how many rows it took; neither can say what size it
+was drawn at. A width bound measured against a fixed inset rather than
+against the line's own indent is a picture a handful of pixels too
+wide — which no reviewer has ever spotted in a golden, and which this
+one line fails on.
 
 `hint` is the file browser's hint line as the panel holds it, *before*
 wrapping — which message is up, not whether it fits. Whether it fits is
@@ -205,6 +234,16 @@ Never restate these in an expectations file:
   a narrow list, which is *meant* to clip, a hint that does not fit lies
 - **nothing is drawn outside the declared regions**, reported with
   coordinates
+- **the frame's floating panel fits above the footer** (#191, #256).
+  Read from the manifest's `overlay` field — the one panel a frame has
+  up, at the rectangle it claims, with none of the border slack the
+  region of the same name carries. Its own invariant rather than a case
+  of the rule above, because that one reads the regions' *union*: a
+  panel hanging past the footer lands on the footer's own region, which
+  is legal every time, and that is exactly how the File menu (286px into
+  280) and the settings panel (312 into 280) both stayed invisible here
+  for months. `file-menu-small-window` and `settings-small-window` are
+  what put a panel in front of it at a size where the answer can be no
 
 ## Regions
 

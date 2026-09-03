@@ -25,7 +25,7 @@ describe Burl::UI::IconPicker do
       # shaders is exactly the file that has never been offered one.
       labels(list).should eq(
         ["None"] + Burl::UI::Icon::BUILTINS.map(&.label) +
-          Burl::UI::IconShaders::LIBRARY.map(&.label))
+        Burl::UI::IconShaders::LIBRARY.map(&.label))
       # Exactly one row is ever current, and for a note with no icon it
       # is None -- which is the state every note in existence was in
       # before this ticket shipped a writer.

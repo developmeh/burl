@@ -1,0 +1,198 @@
+# ameba's configuration for burl (#304).
+#
+# Nothing linted this tree before. Measured on master with ameba 1.6.4
+# over the four `src/` trees, immediately after #303's formatting pass:
+# **125 files, 371 findings**. Nine of those were latent defects rather
+# than taste and were fixed in the commit before this file; the rest is
+# what this file is an argument about.
+#
+# The rule that makes this file worth reading is the one the ticket
+# opens with: **`checks.burl-lint` fails on a finding**, so the backlog
+# is zero as this lands. It got there by fixing or by *deciding*, never
+# by recording a count and passing anyway. This repo has shipped that
+# mistake three times now -- #205 (render scenarios with no `.rules`
+# reporting `ok` forever), #290 (`doc-examples-check.sh` asserting 27 of
+# 41 expectations while looking healthy), #194 (a compaction gate
+# under-reporting by 4.6x, so it never fired) -- and a linter printing
+# "371 findings" on every green run would be the fourth.
+#
+# Which is why every `Enabled: false` below carries the argument for
+# itself. A bare list of disabled rules is a list nobody can
+# re-litigate: the next person cannot tell a rule that was wrong about
+# this codebase from a rule that was right and inconvenient, so they
+# leave all of them alone forever.
+#
+#
+# SCOPE, AND WHAT IS DELIBERATELY OUTSIDE IT
+#
+# `Globs` below is the same path list `checks.burl-format` uses (the
+# four shards' `src/`, plus the two root scripts that belong to no
+# shard), so "what is formatted" and "what is linted" are one answer
+# rather than two that drift.
+#
+# `spec/` is **not** in it, and that is a decision rather than an
+# oversight -- stated here because an unstated one is exactly the #205
+# shape. The four spec trees add 1140 findings, 371 of them `Lint/NotNil`
+# and 605 `Naming/BlockParameterName`: a spec asserts on a value it has
+# just constructed and knows is there, so `not_nil!` is the normal way
+# to write one. Linting them would mean a second, much looser
+# configuration, which is a different piece of work from this one.
+
+Globs:
+  - backend/src/**/*.cr
+  - todotxt/src/**/*.cr
+  - raylib-widgets/src/**/*.cr
+  - ui/src/**/*.cr
+  - play.cr
+  - seed_playground.cr
+
+# 246 of the 371, which is 66% of the backlog and the reason the raw
+# number meant so little.
+#
+# It objects to `|rs|` (53 of them -- a `DB::ResultSet` in a
+# `conn.query do |rs| ... end`, which is the name crystal-db's own
+# documentation uses), and to single letters standing for the element of
+# a collection that is named in the same expression: `@buttons.each { |b|
+# b.hover(px, py) }`.
+#
+# The rule's premise is that a reader who meets `c` cannot tell what it
+# is. That premise is about *distance*, and the rule cannot measure
+# distance -- it sees a name and a length. Every site here is a one- to
+# three-line block whose receiver is on the same line. At 246-to-0 it is
+# describing a house style, not finding anything, and the house style is
+# deliberate and consistent.
+Naming/BlockParameterName:
+  Enabled: false
+
+# The same decision as the one above rather than a second one, which is
+# why it sits directly underneath it.
+#
+# `Style/VerboseBlock` rewrites `each { |b| b.hover(px, py) }` into
+# `each(&.hover(px, py))` -- the fix is to *delete the parameter's
+# name*. A tree that switched the previous rule off because it names
+# block parameters on purpose cannot then adopt a rule whose remedy is
+# to stop naming them.
+#
+# The ten sites are not uniformly improved by the short form either.
+# `@body_text_memo.get(@body_editor, nil) { |lines| lines.join('\n') }`
+# becomes `get(@body_editor, nil, &.join('\n'))`, which moves the block
+# behind two positional arguments and reads worse than what it replaced.
+Style/VerboseBlock:
+  Enabled: false
+
+# 25 sites, and every one of them is the compiler failing to carry a
+# narrowing across something it cannot follow -- an instance variable
+# (`return @browse_error.not_nil! if @browse_error`), a ternary
+# (`take_mine ? m.not_nil! : t.not_nil!`), a `Hash#delete` for a key
+# proven present one line up, a `map` over an array the `none?(Nil)` in
+# the same condition just checked.
+#
+# `not_nil!` is the language's word for "I know something the type
+# checker does not". This rule fires on every use of that word without
+# being able to say whether the claim behind it is true, so it cannot
+# distinguish the twenty-five above from a genuinely unchecked one.
+# Rewriting them into `if`-lets would be twenty-five behaviour changes
+# in merge, block and export code to satisfy a rule that found nothing.
+#
+# **`Lint/NotNilAfterNoBang` stays on**, and it is the half of this that
+# pays: it fires only where the same call has a `!` variant that is
+# strictly better, so it says something specific rather than something
+# categorical. Its one finding was real and is fixed.
+Lint/NotNil:
+  Enabled: false
+
+# Excluded for one file, not disabled: all 18 findings are base16
+# palette slots -- `base08` through `base0F`. That is not camelCase, it
+# is the identifier set the base16 specification publishes and the key
+# every scheme file on disk is written with, so renaming them to
+# `base_0a` would make burl's theme code stop matching its own input.
+#
+# Per-file rather than global so a real `myVar` anywhere else still
+# fails.
+Naming/VariableNames:
+  Excluded:
+    - ui/src/burl_ui/theme.cr
+
+# Two: `Settings#save_on_close` and `Settings#spellcheck`.
+#
+# The rule's premise is that a `Bool` accessor is a predicate about its
+# receiver, which is right for `String#empty?` and wrong here.
+# `Settings` is a record of stored values; `@settings.save_on_close?`
+# asks whether the settings object is save-on-close, which is not a
+# question anybody has. The one being asked is "what is this setting
+# set to".
+#
+# The name is also an external identifier in three other places -- the
+# JSON key on disk, the field `#write_manifest` emits, and the word the
+# render-rules DSL types (`setting save_on_close false`) -- and
+# `property?` would put the `?` on exactly one of the four appearances.
+Naming/QueryBoolMethods:
+  Enabled: false
+
+# Kept, minus `TODO`, rather than switched off.
+#
+# Its single finding was `# TODO controls act on the buffer *being
+# edited*` in `press_route.cr`, where TODO names a control in the
+# CONTEXT column. burl is a notebook with todo.txt support: the word is
+# domain vocabulary here and will keep turning up in prose that is not
+# an admonition, so the rule as shipped is permanently wrong about this
+# tree.
+#
+# `FIXME` and `XXX` are not domain words, there are none in the linted
+# paths today, and this is now what says so.
+Documentation/DocumentationAdmonition:
+  Admonitions:
+    - FIXME
+    - XXX
+
+# 55 findings at ameba's default of 10, and the threshold is the one
+# number in this file that had to be argued from the code rather than
+# from the rule.
+#
+# The distribution: 9 methods at 11, 9 at 12, 7 at 13, then a long thin
+# tail through the twenties, and 37, 46, 48, 57 at the top. Reading the
+# top of that list is what settles it, because none of it is tangled
+# control flow:
+#
+#   - `Tools#call` (28) is `case name when "burl_search" then ... end`
+#     over 28 tool names. Its score *is* its feature count: adding a
+#     tool adds one, and nothing gets harder to read.
+#   - `App#update_tree` (46) and `App#update_edit_body` (48) are raylib
+#     per-frame input handlers -- a chain of `Key.pressed?` tests in
+#     priority order, where the order is the semantics.
+#   - `#append_table` (57), `#draw_body_pane` (27) and `#draw_tree_column`
+#     (19) are immediate-mode drawing.
+#
+# The empirical argument against expecting the metric to shrink is in
+# the tree already. `press_route.cr` is exactly the extraction a
+# complexity metric asks for -- it was done for testability, against
+# four bugs (#115, #210, #217, #231) that lived in the gap it closes,
+# and it is the right seam. `PressRoute.body_gesture` scores 13. The
+# refactor moved the branch count out of one method and into another;
+# it could not remove it, because the branches are the product.
+#
+# **30, and not 58.** 58 would clear the board, and it would be the
+# current worst method's own score -- a baseline wearing a threshold's
+# clothes, which is the failure the header names. 30 is above every
+# dispatch table and frame handler here except four, and those four
+# carry `# ameba:disable Metrics/CyclomaticComplexity` on the line above
+# them with the argument written at the site, where somebody about to
+# split one will actually read it. Inline rather than `Excluded:` here,
+# because a file-level exclusion would also silence the eight *other*
+# flagged methods in `app.cr` and `app_body.cr`.
+#
+# It leaves `Tools#call` two branches of headroom on purpose: the 29th
+# tool trips this gate, and "split a 29-arm dispatch" is a reasonable
+# thing to be asked at that point rather than a nuisance.
+Metrics/CyclomaticComplexity:
+  MaxComplexity: 30
+
+# Everything not named above is on at its default and at zero, which is
+# the part of this file that is doing work rather than excusing it.
+# `Lint/ShadowingOuterLocalVar` (4), `Lint/UselessAssign` (4),
+# `Lint/NotNilAfterNoBang` (1), `Performance/MinMaxAfterMap` (2),
+# `Style/IsAFilter` (1), `Style/ParenthesesAroundCondition` (1) and
+# `Naming/RescuedExceptionsVariableName` (1) were the fourteen findings
+# read one at a time before any of the above was written, and they were
+# fixed rather than configured away. None of them was a live bug; the
+# nearest miss is written up in that commit's message.

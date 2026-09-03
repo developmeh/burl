@@ -1,0 +1,23 @@
+# Ctrl+X out of the query field, through the `"cut"` router the body
+# editor's own Ctrl+X now dispatches to as well (#188). Three
+# Shift+Lefts select `xyz` backwards -- anchor after the caret, which is
+# why `field_selection` normalises -- and the cut removes it.
+mode Find
+
+# The selection is gone with the text it covered, and the caret is where
+# the removed characters were.
+field_text one
+field_caret 3
+field_selection none
+
+# The assertion that makes this more than a string operation: the list
+# re-ran. A cut that edited the field without going through
+# `#field_edit` would leave `one` in the box above the results for
+# `onexyz`, which is nothing at all.
+find_query one
+find_results 2
+rows 2
+row 0 title Another one
+row 1 title A nested note
+
+footer_chip find

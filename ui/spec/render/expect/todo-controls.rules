@@ -20,4 +20,26 @@ selected 5
 mode EditBody
 format todotxt
 row 5 title Second root note
+# Four bare labels, and a tag row with no count on it (#182, #183).
+# This line's `+family` and `@phone` are each the only tag of their
+# kind, so naming one *is* a complete account of the line and there is
+# nothing to admit to. A `(1)` here would be telling the reader
+# something they can already see, on a row 96px wide.
+#
+# The editor is shut, which is what the empty `todo_tag_panel` says --
+# and the state every frame in this file except the five #183 ones is
+# in, so this is the negative half of all of them at once.
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+todo_project +family
+todo_context @phone
+todo_pairs (none)
+todo_tag_panel
 body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# The TASKS counts, drawn *underneath* the TODO section this scenario is
+# about (#293) -- the two are visible at once here, which is the whole
+# reason TASKS is last in the column rather than above the slot REFLOW,
+# EXTENSION and TODO share. Same note as `todotxt-view`, same numbers,
+# and the mode is the only thing that differs between the two frames:
+# the count does not care which one it is in, and that is the claim.
+task_counts 3 open - 1 done

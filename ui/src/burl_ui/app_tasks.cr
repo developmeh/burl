@@ -1,4 +1,5 @@
 require "raylib-cr"
+require "raylib-widgets/chip_row"
 require "./app"
 require "./task_list"
 
@@ -186,33 +187,46 @@ module Burl
       # than fixed because a tag is whatever somebody typed, in a
       # proportional font.
       #
+      # **The wrapping itself is `RaylibWidgets::ChipRow` since #184**,
+      # and what is left here is exactly the part that knows about burl:
+      # which chips there are, what a chip is called, how wide the panel
+      # is, and where the row of them starts. The widget takes widths and
+      # returns positions and a row index; the `y` is this method's,
+      # because a row height is a number the widget has no other use for.
+      # #183's tag editor is the second caller, which is what made the
+      # move a boundary rather than a tidy-up.
+      #
       # Wraps at the panel's right edge and stops after
       # `TASKS_CHIP_MAX_ROWS`; a chip is never split across two rows.
       private def each_tasks_chip(& : TaskList::Tag?, Int32, Int32, Int32 -> Nil) : Nil
-        right = PANEL_X + @panel_w
-        x = TASKS_TEXT_X
-        row = 0
-        TaskList.filters(@tasks_tags).each do |tag|
-          w = measure_text(TaskList.chip_label(tag), MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
-          if x > TASKS_TEXT_X && x + w > right
-            row += 1
-            return if row >= TASKS_CHIP_MAX_ROWS
-            x = TASKS_TEXT_X
-          end
-          yield tag, x, tasks_chips_y + row * (TASKS_CHIP_H + TASKS_CHIP_GAP), w
-          x += w + TASKS_CHIP_GAP
-        end
+        place_tasks_chips { |tag, x, y, w| yield tag, x, y, w }
+        nil
       end
+
+      # The same walk, keeping the widget's own answer about it -- how
+      # many rows it took and how many chips the cap dropped.
+      private def place_tasks_chips(& : TaskList::Tag?, Int32, Int32, Int32 -> Nil) \
+         : RaylibWidgets::ChipRow::Placement
+          filters = TaskList.filters(@tasks_tags)
+          widths = filters.map do |tag|
+            measure_text(TaskList.chip_label(tag), MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
+          end
+          RaylibWidgets::ChipRow.layout(widths,
+            available: PANEL_X + @panel_w - TASKS_TEXT_X,
+            gap: TASKS_CHIP_GAP, max_rows: TASKS_CHIP_MAX_ROWS) do |index, x, row, w|
+            yield filters[index], TASKS_TEXT_X + x,
+              tasks_chips_y + row * (TASKS_CHIP_H + TASKS_CHIP_GAP), w
+          end
+        end
 
       # How many rows of chips the current vocabulary actually takes --
       # at least one, so the list never rides up over an empty chip row
-      # in a file with no tags at all (`all` is always drawn).
+      # in a file with no tags at all (`all` is always drawn). The
+      # at-least-one is `ChipRow::Placement`'s guarantee now rather than
+      # this method's, and the second traversal that used to count the
+      # rows a walk had just walked is gone with it.
       private def tasks_chip_rows : Int32
-        rows = 1
-        each_tasks_chip do |_tag, _x, y, _w|
-          rows = {rows, (y - tasks_chips_y) // (TASKS_CHIP_H + TASKS_CHIP_GAP) + 1}.max
-        end
-        rows
+        place_tasks_chips { }.rows
       end
 
       # One task's coloured runs, placed, and cut off at the panel's
@@ -234,9 +248,13 @@ module Burl
       # not on screen.
       private def each_task_span(task_index : Int32, & : StyledSpan, Int32 -> Nil) : Nil
         return unless task = @tasks[task_index]?
+        # This panel scans todotxt only (`#refresh_tasks!` says why), so
+        # a markdown task cannot reach here; the guard is the type's,
+        # not a live branch.
+        return unless todo = task.todo
         right = PANEL_X + @panel_w
         x = TASKS_TEXT_X
-        todo_spans(task.todo, @settings.font_size).each do |span|
+        todo_spans(todo, @settings.font_size).each do |span|
           room = right - x
           return if room <= 0
           width = measure_text(span.text, span.size)
@@ -258,11 +276,13 @@ module Burl
       # an email address is neither in both places at once.
       private def tasks_tag_at(task_index : Int32, px : Int32) : TaskList::Tag?
         return nil unless task = @tasks[task_index]?
+        # See `#each_task_span`: this panel never holds a markdown task.
+        return nil unless todo = task.todo
         found = nil.as(TaskList::Tag?)
         each_task_span(task_index) do |span, x|
           next if found
           next unless px >= x && px < x + measure_text(span.text, span.size)
-          found = TaskList.tag_of_token(task.todo, span.text)
+          found = TaskList.tag_of_token(todo, span.text)
         end
         found
       end
@@ -302,7 +322,15 @@ module Burl
       # by hand.
       private def refresh_tasks! : Nil
         reader = Burl::Tasks.new(@db.db)
-        all = reader.all
+        # Todotxt only, for now, and stated rather than inherited: since
+        # #273 the reader also finds GFM `- [ ]` items in markdown
+        # notes, but every row this panel draws goes through
+        # `#todo_spans`' todotxt colouring and the `+tag` chip
+        # machinery, none of which a markdown task participates in.
+        # Listing them here as bare grey lines is a feature that
+        # deserves its own drawing pass, not a side effect of a filter
+        # default.
+        all = reader.all(source: Burl::Tasks::FORMAT)
         @tasks_tags = TaskList.tags(all)
         # A filter naming a tag the file no longer has would leave a chip
         # lit over an empty list with nothing on screen explaining why.

@@ -1,0 +1,53 @@
+# Ticket #292: a markdown checklist burl has never written, read and
+# left alone.
+#
+# The whole ruling rests on this frame. `- [x] read the ticket` says
+# nothing about being done in its own text -- there is no `x` behind the
+# sentinel and no creation date anywhere -- so a flush that derived the
+# box from the text would un-tick it, and a note somebody else maintains
+# would come back with every finished task open. The guard is that burl
+# does not write a line it has only read, and `body_text` below is the
+# assertion: three lines, byte for byte the three that were pasted in
+# while this note was `plain`.
+#
+# The setup is a detour and the scenario comment says why. What matters
+# to *this* file is the last four steps: `up,down` reloads the note from
+# the database, so the editor's entry snapshot describes lines that
+# arrived from outside this editing session, and `edit-body,escape`
+# takes the leave path that runs the flush over every one of them.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+# Untouched, including the tick. A markdown checkbox is a character in
+# the body like any other, and nothing about having been *read* changes
+# it.
+body_text - [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens
+
+# ...and inert with it. `2 open - 1 done` is `Task#done` reading the
+# box, which is the pre-#292 answer and the right one for a line burl
+# has not written: the counts agree with what is drawn because both are
+# reading the same checkbox.
+task_counts 2 open - 1 done
+
+# No todotxt vocabulary appears anywhere for a markdown note, adopted or
+# not -- the TODO section wants a caret and a todotxt format. Stated
+# rather than left to the golden, on `tasks-markdown-checkboxes`' terms.
+todo_labels none
+todo_project
+todo_context
+todo_pairs
+
+# The paste replaced the whole body, `[[Getting started]]` with it.
+# Inherited from the setup rather than produced by the feature, and
+# asserted for the reason its twin is: an unasserted consequence is the
+# kind that quietly changes meaning when somebody edits the fixture.
+links_out none
+
+# Nothing suppressed either (#309). Adoption is what makes a checkbox
+# line a task burl draws as one, and nothing here has been adopted -- so
+# the rendering is the bytes, character for character, and this file's
+# two assertions are the same string twice on purpose.
+body_drawn [ ] write the ADR\n[x] read the ticket\n[ ] record the goldens

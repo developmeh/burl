@@ -101,6 +101,60 @@ module Burl
         "TASKS#{SEPARATOR}#{count}"
       end
 
+      # The CONTEXT column's heading for the same word (#293) --
+      # `TASKS (7)`. The `(n)` rather than this module's own `SEPARATOR`
+      # is the whole point of it being a second method.
+      #
+      # `#header` above is a *panel* title, where ` - ` is the house
+      # spelling. This one sits under BACKLINKS, ATTACHMENTS and LINKS
+      # OUT, every one of which writes its count as `LABEL (n)`, and a
+      # section heading spelling the same fact a fourth way would read
+      # as a different kind of thing. Both live here because both are
+      # the word TASKS with a number after it, and the two surfaces
+      # disagreeing about the word is the failure worth making
+      # impossible.
+      def self.context_header(count : Int32) : String
+        "TASKS (#{count})"
+      end
+
+      # The row under that heading: `3 open - 4 done`.
+      #
+      # `SEPARATOR`, so it reads in the same voice as the panel title it
+      # names, and ASCII for the reason at the top of this file -- a `·`
+      # or an en dash between the two numbers is a tofu box on burl's
+      # own atlas.
+      #
+      # Both numbers always, including the zeroes. `0 open - 4 done` is
+      # the answer somebody looked at the column for ("is there anything
+      # left"), and dropping a zero half would make "all done" and
+      # "nothing done yet" two shapes of row instead of one.
+      def self.context_counts(open : Int32, done : Int32) : String
+        "#{open} open#{SEPARATOR}#{done} done"
+      end
+
+      # The label on #296's filter button, under that count row.
+      #
+      # **It names the verb, not the state.** `hidden` is what the note
+      # is doing *now*, and the button says what a click would do about
+      # it -- so a note showing its finished tasks offers `Hide done`
+      # and a note hiding them offers `Show done`. The alternative, a
+      # label naming the current state, reads as a checkbox with no box:
+      # `Hide done` on a note that is already hiding them is either a
+      # statement or an instruction depending on which the reader
+      # assumed, and there is nothing on screen to settle it.
+      #
+      # `done` rather than `completed`, because the row directly above
+      # it says `3 open - 1 done` and the same set of tasks should not
+      # have two names two rows apart. It is also what fits: this column
+      # is 170px wide and the button is drawn at 12px chrome, which
+      # `Show completed` would overrun.
+      #
+      # ASCII, like everything else in this file, for the reason at the
+      # top of it.
+      def self.filter_label(hidden : Bool) : String
+        hidden ? "Show done" : "Hide done"
+      end
+
       def self.chip_label(tag : Tag?) : String
         tag ? tag.label : ALL_LABEL
       end
@@ -124,8 +178,13 @@ module Burl
         projects = Set(String).new
         contexts = Set(String).new
         tasks.each do |task|
-          task.todo.projects.each { |name| projects << name }
-          task.todo.contexts.each { |name| contexts << name }
+          # A markdown task (#273) contributes nothing here: `+tags` are
+          # todotxt vocabulary, and the reader's filters deliberately
+          # never match a markdown task, so a chip minted from one would
+          # filter to an empty list every time.
+          next unless todo = task.todo
+          todo.projects.each { |name| projects << name }
+          todo.contexts.each { |name| contexts << name }
         end
         projects.to_a.sort!.map { |name| Tag.new(Kind::Project, name) } +
           contexts.to_a.sort!.map { |name| Tag.new(Kind::Context, name) }
@@ -186,7 +245,7 @@ module Burl
       # the filter it names. Those two must agree about which words are
       # tags or the aggregate would highlight one word and filter on
       # another.
-      def self.tag_of_token(todo : Burl::Todotxt::TodoLine, token : String) : Tag?
+      def self.tag_of_token(todo : Todotxt::TodoLine, token : String) : Tag?
         return nil if token.size < 2
         name = token[1..]
         case token[0]
@@ -216,7 +275,7 @@ module Burl
             rows << Row.new(text: task.note_title, note_id: task.note_id, task_index: nil)
             current = task.note_id
           end
-          rows << Row.new(text: task.todo.text, note_id: task.note_id, task_index: index)
+          rows << Row.new(text: task.text, note_id: task.note_id, task_index: index)
         end
         rows
       end

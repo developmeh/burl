@@ -1,0 +1,48 @@
+# The settings panel at 500x300 -- `ui.cr`'s minimum window, and the
+# size #256 is entirely about.
+#
+# Nine form rows of 26 plus the two-row popup under them is 278px,
+# against the 280px this window leaves above the footer. It fits, and
+# it fits by two pixels. What did not fit was 60 + 252 = 312: the panel
+# was anchored 60px down come what may, so its last rows were painted
+# over the footer's own text. Six of those pixels arrived with #166 and
+# twenty-six more with #187, and both were measured by hand, correctly,
+# and shipped -- because the overhang is cosmetic and because nothing in
+# this suite could say so.
+#
+# `#settings_panel_y` decides now: `SETTINGS_PANEL_Y` is where the panel
+# would rather start, `Overlay::Budget#top_for` slides it up until it
+# fits, and here that is **y=2**. It was y=28 with eight rows; ADR-0023's
+# shader-trust row (#128) is the ninth, and the 26 pixels it costs come
+# straight out of the 28 the slide had left. The region below is that
+# number plus the pixel of border slack every declared region carries.
+#
+# **This is now the frame that fails first.** #187's comment in
+# `app_settings.cr` says a tenth row will not fit however it is placed,
+# and this is where that becomes an assertion rather than a prediction:
+# two pixels of headroom, and `rules.cr`'s overlay invariant failing the
+# frame whose panel leaves the content area.
+#
+# `#top_for` returns 60 at every window with room for 60, which is every
+# other settings scenario in this file -- so their panels did not *move*,
+# though they did grow, and `settings-open.rules`'
+# `region settings_panel 39 59 302 280` is the same panel with 32 more
+# pixels of window under it.
+mode Settings
+region settings_panel 39 1 302 280
+
+# The rows themselves, at their shipped defaults, exactly as
+# `settings-open.rules` pins them at the larger window. Restated rather
+# than assumed: the point of this frame is that the panel *moved*, and a
+# panel that moved and also lost a row would be a different bug wearing
+# this one's clothes. Eight values, eight preference rows, 26px apart,
+# with the shader row's two lines below them and 2px short of the
+# footer.
+theme burl
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true
+setting tab_size 4
