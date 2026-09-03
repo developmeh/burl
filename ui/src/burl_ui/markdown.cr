@@ -182,6 +182,33 @@ module Burl
         # *only* here would leave a renderer unable to tell a refused
         # link from an ordinary span of text.
         getter url : String
+        # A **tasklist** `Item` only: the 1-based source line its
+        # checkbox sits on. 0 for every other node, including an
+        # ordinary list item, on `table_row_line`'s zero-value
+        # convention.
+        #
+        # The second source position in this tree and the last one
+        # argued for (#309). `table_row_line` above states the rule
+        # both of them are exceptions to -- no general `start_line`,
+        # because that is a field every future caller could reach for
+        # without any of them having argued for the coupling -- and the
+        # argument here is the same shape as #213's was.
+        #
+        # A checkbox line's todo.txt half is a fact about the *line*,
+        # not about the item: whether burl has ever written it is read
+        # off its creation date, by `Burl::MarkdownFlush.adopted?` and
+        # by `Burl::Tasks::Task#adopted?`, from the raw text of the
+        # body. cmark's item text is not that string -- markup is gone,
+        # a wrapped item is one run, and softbreaks are spaces -- so a
+        # renderer holding only the item cannot ask the question the
+        # rest of burl answers, and asking a *different* question of
+        # the drawn text instead is how one fact acquires two readings
+        # that can disagree. This is the line number that lets it ask
+        # the same one.
+        #
+        # Read on the tasklist branch of `#snapshot` and nowhere else,
+        # so an ordinary bullet costs nothing.
+        getter tasklist_item_line : Int32
 
         def initialize(@type : Cmark::NodeType,
                        @literal : String,
@@ -196,7 +223,35 @@ module Burl
                        @table_alignments : Array(Alignment) = EMPTY_ALIGNMENTS,
                        @table_header_row : Bool = false,
                        @table_row_line : Int32 = 0,
-                       @url : String = "")
+                       @url : String = "",
+                       @tasklist_item_line : Int32 = 0)
+        end
+
+        # This node with `literal` replaced, everything else carried
+        # through — the one field #309's projection edits.
+        #
+        # A `Node` is immutable by construction (getters, no setters),
+        # which is what makes a snapshot safe to hand to two walks; this
+        # keeps that and is why it copies rather than assigns. There is
+        # no general `copy_with` on purpose: the fields here are read
+        # off a C node under a rule about what each type can answer, and
+        # a copy that let a caller set `type` or `children` freely could
+        # produce a node cmark could never have produced.
+        def with_literal(text : String) : Node
+          Node.new(@type, text, @heading_level, @list_type, @list_start,
+            @fence_info, @tasklist_item, @tasklist_item_checked, @children,
+            @table_columns, @table_alignments, @table_header_row,
+            @table_row_line, @url, @tasklist_item_line)
+        end
+
+        # :ditto: — for `children`, which is the rest of the same edit:
+        # a literal several levels down is replaced by rebuilding the
+        # spine above it.
+        def with_children(kids : Array(Node)) : Node
+          Node.new(@type, @literal, @heading_level, @list_type, @list_start,
+            @fence_info, @tasklist_item, @tasklist_item_checked, kids,
+            @table_columns, @table_alignments, @table_header_row,
+            @table_row_line, @url, @tasklist_item_line)
         end
       end
 
@@ -278,6 +333,7 @@ module Burl
         fence_info = ""
         tasklist_item = false
         tasklist_item_checked = false
+        tasklist_item_line = 0
         table_columns = 0
         table_alignments = EMPTY_ALIGNMENTS
         table_header_row = false
@@ -298,6 +354,12 @@ module Burl
           if tasklist_item
             tasklist_item_checked =
               Cmark::LibCmark.cmark_gfm_extensions_get_tasklist_item_checked(p) > 0
+            # #309's anchor back into the body — see
+            # `Node#tasklist_item_line`. An item's start line is the
+            # line its marker, and therefore its checkbox, sits on;
+            # `Burl::MarkdownTasks.walk` reads the same accessor for
+            # the same purpose and calls it a task's address.
+            tasklist_item_line = Cmark::LibCmark.cmark_node_get_start_line(p).to_i
           end
         when .code_block?
           literal = literal_of(p)
@@ -358,7 +420,8 @@ module Burl
 
         Node.new(type, literal, heading_level, list_type, list_start,
           fence_info, tasklist_item, tasklist_item_checked, children,
-          table_columns, table_alignments, table_header_row, table_row_line, url)
+          table_columns, table_alignments, table_header_row, table_row_line, url,
+          tasklist_item_line)
       end
 
       private def self.literal_of(p : Cmark::LibCmark::CmarkNode*) : String
@@ -431,6 +494,87 @@ module Burl
 
       def self.ordered_list?(node : Node) : Bool
         list?(node) && node.list_type.ordered?
+      end
+
+      # *item*'s children with `run` removed from column *at* of its
+      # first text — #309's suppression, applied to the tree rather than
+      # to the drawn spans — or **nil when the characters are not there**.
+      #
+      # ## Why the tree and not the line, and not the spans either
+      #
+      # Three places could carry this, and the two rejected ones are
+      # rejected for concrete reasons rather than taste.
+      #
+      # *Rewriting the source line before the parse* is the obvious one
+      # and it changes what the document **is**: content is re-parsed
+      # from column zero of the item, so `- [ ] 2026-09-02 # heading`
+      # becomes `- [ ] # heading` and a paragraph turns into a heading,
+      # `- [ ] 2026-09-02 - a` grows a nested list, and a fence, a quote
+      # or an ordered marker do the same. A projection that can change
+      # the block structure of somebody's note is not a projection.
+      #
+      # *Deleting from the laid-out spans afterwards* keeps the parse
+      # honest and moves the damage to the wrap: `#append_wrapped` has
+      # already decided where the line breaks, so a task that wraps
+      # would break as though 25 characters nobody sees were still
+      # there. `BodyDisplay` accepts exactly that cost for a bound
+      # link's id and says why -- there the alternative was a caret
+      # landing where it is not drawn -- but there is no caret in this
+      # view and so no reason to pay it.
+      #
+      # Editing the snapshot is the one place where the characters are
+      # gone *before* anything measures them, and where cmark has
+      # already finished deciding what the document is.
+      #
+      # ## The refusal is the contract
+      #
+      # `run` comes from `Burl::MarkdownDisplay.hidden`, which read it
+      # off the **body line**; the literal here is cmark's, where markup
+      # is gone and a softbreak is a space. Those agree for every line
+      # whose todo.txt half the shard actually parsed as dated -- a date
+      # is plain text or it is not a date -- and this method's job is to
+      # say so out loud rather than to assume it. Nil means "draw the
+      # item exactly as it was written", which is always a correct
+      # frame.
+      #
+      # A nested `List` child is skipped rather than descended into: its
+      # items are their own tasks with their own lines, which is
+      # `MarkdownTasks.item_text`'s rule and the same one for the same
+      # reason.
+      def self.without_run(item : Node, at : Int32, run : String) : Array(Node)?
+        item.children.each_with_index do |child, i|
+          next if list?(child)
+          replaced = drop_run(child, at, run)
+          return nil unless replaced
+          kids = item.children.dup
+          kids[i] = replaced
+          return kids
+        end
+        nil
+      end
+
+      # `run` dropped from the **first** text node under *node* in
+      # document order, or nil when that node does not carry it there.
+      #
+      # First rather than best match, deliberately: the caller's offset
+      # counts from the start of the item's content, so a later text run
+      # holding the same characters is a different set of characters.
+      private def self.drop_run(node : Node, at : Int32, run : String) : Node?
+        if node.type.text?
+          literal = node.literal
+          return nil unless literal.size >= at + run.size
+          return nil unless literal[at, run.size] == run
+          return node.with_literal(literal[0, at] + literal[(at + run.size)..])
+        end
+        node.children.each_with_index do |child, i|
+          next if list?(child)
+          replaced = drop_run(child, at, run)
+          return nil unless replaced
+          kids = node.children.dup
+          kids[i] = replaced
+          return node.with_children(kids)
+        end
+        nil
       end
 
       # `*one asterisk*` — italic. cmark calls it "emph"; the predicate is

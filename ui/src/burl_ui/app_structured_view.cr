@@ -249,6 +249,15 @@ module Burl
       # longer has it -- this path still wants no follow of its own.)
       private def draw_structured(lines : Array(StyledLine)) : Nil
         @body_lines = lines.size
+        # #309: the text of every laid-out line, not only how many there
+        # are, and taken from `lines` rather than from the placement
+        # loop below -- that loop is virtualised to the rows on screen,
+        # and what a rule wants to ask is what the *view* says, not what
+        # this scroll offset happens to show. `#draw_structured` is the
+        # one place all three producers meet, which is what keeps this
+        # one field an answer for markdown, todo.txt and rich text
+        # alike.
+        @body_drawn = lines.map { |l| l.spans.join { |s| s.text } }.join('\n')
         @body_scroll.update(lines.size, body_visible_rows)
         place_structured(lines).each do |placed|
           span = placed.span

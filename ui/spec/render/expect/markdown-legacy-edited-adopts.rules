@@ -46,3 +46,13 @@ todo_context
 todo_pairs
 
 links_out none
+
+# ...and #309's half of the same frame, which is the sharpest picture of
+# that decision anywhere in this suite: one adopted line between two
+# that are still prose. The middle line's `x` and both its dates are in
+# the file above and on none of the pixels; its neighbours are drawn
+# exactly as they were pasted, because burl has never written them.
+#
+# A build that suppressed by *note* rather than by line draws all three
+# the same way and fails here alone.
+body_drawn [ ] write the ADR\n[x] read the ticket now\n[ ] record the goldens

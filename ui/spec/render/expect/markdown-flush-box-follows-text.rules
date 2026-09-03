@@ -42,3 +42,9 @@ task_counts 1 open - 1 done
 
 todo_labels none
 links_out none
+
+# What the reader sees of it (#309). Both lines are adopted, so both
+# draw as tasks: the boxes above are the whole of the state, and the
+# `x 2026-08-23 2026-08-22` the second line still carries in the file is
+# on no pixel of the frame.
+body_drawn [ ] write the ADR\n[x] read the ticket

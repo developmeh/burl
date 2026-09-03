@@ -210,6 +210,12 @@ class Manifest
   getter mode : String
   getter body_lines : Int32
   getter body_text : String
+  # The text the *structured* view laid out, line by line (#309), or
+  # empty for a frame that drew none -- the editing view, the plain
+  # path, and every manifest recorded before the field existed. All
+  # three meant the same thing: there is no read-only rendering here to
+  # compare against.
+  getter body_drawn : String
   # Which `notes.format` the body pane drew under (ticket #2). Empty for
   # a manifest that predates format switching, and for any frame with no
   # note selected -- which is what those frames meant.
@@ -391,6 +397,7 @@ class Manifest
     # Older manifests predate this field; a missing one reads as "no
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
+    @body_drawn = j["body_drawn"]?.try(&.as_s) || ""
     @format = j["format"]?.try(&.as_s) || ""
     @extension = j["extension"]?.try(&.as_s) || ""
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
@@ -1060,6 +1067,7 @@ class Rules
   #   selected 2
   #   mode EditBody
   #   body_text Start here.
+  #   body_drawn [x] Call Mom
   #   body_lines 2
   #   setting font_size 20
   #   format todotxt
@@ -1433,6 +1441,36 @@ class Rules
                        "no such setting (have: #{@manifest.settings.keys.join(", ")})"
         check "setting #{setting_key}: expected #{setting_want.inspect}, got #{setting_desc.inspect}" do
           setting_got == setting_want
+        end
+      when "body_drawn"
+        # What the read-only structural view actually laid out, one
+        # laid-out line per `\n`, on `body_text`'s conventions exactly
+        # -- rest of line unquoted, `none` for a frame that drew no
+        # structured body, a literal `\n` for a real newline.
+        #
+        # **The assertion `body_text` cannot make** (#309). That rule
+        # reports the buffer, which is the file; this one reports the
+        # rendering, which is the screen. Until this ticket the two were
+        # the same claim for every markdown frame in the suite, and the
+        # gap between them is the whole of what #309 decided: an adopted
+        # checkbox line keeps its `x` and both dates in the buffer, and
+        # draws neither. A rule that could only see the buffer would
+        # pass identically before and after that change, and a golden
+        # can see the difference but cannot say what it is -- it says
+        # only that some pixels moved, in a file nobody diffs by hand.
+        #
+        # Markers and indentation included, because they are drawn: a
+        # list item's line reads `[x] Call Mom`, and a wrapped item
+        # contributes one line per row it took, so this is also the
+        # sharper form of `body_lines` where the wrap is the point.
+        # The pixel *indent* is not text and does not appear -- it is a
+        # property of the line, not of its spans, and `region`/the
+        # goldens are what hold it.
+        drawn_want = line.split(' ', 2)[1]? || ""
+        drawn_want = "" if drawn_want == "none"
+        drawn_want = drawn_want.gsub("\\n", "\n")
+        check "expected drawn body #{drawn_want.inspect}, got #{@manifest.body_drawn.inspect}" do
+          @manifest.body_drawn == drawn_want
         end
       when "body_lines"
         # How many wrapped lines the body pane laid the note out as.

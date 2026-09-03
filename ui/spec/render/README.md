@@ -130,6 +130,7 @@ region tree 0 0 200 430     # one declared region, by name and rectangle
 hint Double-click, Enter or Open to choose, Esc to cancel
 setting font_size 20        # one row of the settings panel, as a value
 body_lines 2                # how many wrapped lines the body pane drew
+body_drawn [x] Call Mom     # the text the read-only view laid out, `\n` per line
 body_image_size a.png 88 176 # the size an inline image was drawn at
 ```
 
@@ -149,6 +150,16 @@ in a spinner, which is a difference a font or raygui bump re-records
 without anybody reading the number. The theme is deliberately not one
 of these — `theme` above reports the *live* palette, which is the
 stronger claim.
+
+`body_drawn` is the *what did it say* question, and it became a
+different question from `body_text` with ticket #309. `body_text`
+reports the buffer, which is the file; this reports what the read-only
+structural view laid out, one laid-out row per `\n`, markers included.
+Until #309 those were the same characters for every markdown frame here
+— an adopted checkbox line now keeps its `x` and both dates in the file
+and draws neither, so the pair of rules together is what says "the
+rendering changed and the note did not". Empty for the editing view and
+the plain path, which lay out no structural rendering at all.
 
 `body_lines` is the *where did it wrap* question, where the invariant
 below only asks whether the pane drew anything at all. It is the only

@@ -656,6 +656,7 @@ module Burl
         @body_scroll = RaylibWidgets::Scrollbar.new
         @drawn_rows = [] of DrawnRow
         @body_lines = 0
+        @body_drawn = ""
 
         # Find-as-you-type state (`app_find.cr`). The query string, the
         # scope chip it runs under, whatever the last run produced, and
@@ -1070,6 +1071,7 @@ module Burl
         @tail_autosaver.saved
         @drawn_rows.clear
         @body_lines = 0
+        @body_drawn = ""
         # Backlinks and attachments both name rows of the file just
         # closed, and the ids in it mean something else (or nothing) in
         # the one being opened. `#update` recomputes all four on the next
