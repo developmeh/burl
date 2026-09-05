@@ -937,12 +937,22 @@ module Burl
       unless resume
         stdout.puts "discarded a partial fetch of #{destination}" if Serve::Client.discard_partial(destination)
       end
-      if resume && (parked = Serve::Client.parked(destination))
+      parked = resume ? Serve::Client.parked(destination) : nil
+      if parked
         stdout.puts "resuming at #{parked[:have]} of #{parked[:length]} bytes"
       end
 
       fetched = Serve::Client.fetch(positional[0], code, destination,
         resume: resume, identity: identity)
+      # The line above is printed before the transfer, because a transfer
+      # takes time and a person watching wants to know it is not starting
+      # from zero. It can turn out to have been wrong: `If-Range` may not
+      # match, in which case the host quite correctly sends the whole file
+      # and the resume became a restart. Saying so is cheaper than a
+      # message that only tells the truth some of the time.
+      if parked && !fetched.resumed?
+        stdout.puts "the host's snapshot had moved, so that partial was discarded"
+      end
       stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
       OK
     end

@@ -1061,6 +1061,34 @@ describe Burl::Serve do
       end
     end
 
+    it "corrects itself when the resume it announced turned into a restart" do
+      # The "resuming at N of M" line is printed before the transfer,
+      # because a transfer takes time. It can turn out to have been
+      # wrong -- `If-Range` may not match and the host sends the whole
+      # file -- so the verb says so afterwards rather than leaving a
+      # sentence that is true only some of the time.
+      with_config do
+        with_host do |_db, host, gate|
+          with_fetch_path do |path|
+            partial = Burl::Serve::Client.partial_path(path)
+            File.write(partial, "from a host that has since moved")
+            File.write("#{partial}.meta",
+              {"etag" => %("#{"0" * 64}"), "length" => 9_999_999}.to_json)
+
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["fetch", host.base_url, path, "--code=#{gate.code}"],
+              stdout, stderr).should eq(Burl::CLI::OK)
+            stdout.to_s.should contain("resuming at 32 of 9999999 bytes")
+            stdout.to_s.should contain("the host's snapshot had moved")
+            stdout.to_s.should contain("sha256 verified")
+            stderr.to_s.should be_empty
+
+            Burl::Database.open(path).tap(&.close)
+          end
+        end
+      end
+    end
+
     it "names --resume in its usage, because a parked partial is a file somebody finds" do
       stderr = IO::Memory.new
       Burl::CLI.run([] of String, IO::Memory.new, stderr).should eq(Burl::CLI::REFUSED)
