@@ -556,7 +556,7 @@ module Burl
       transactional do
         current = note_id
         while current
-          recompute!(current)
+          recompute_now!(current)
           current = parent_id_of(current)
         end
         publish_root!
@@ -597,26 +597,46 @@ module Burl
     # than anybody waiting the five they were configured to wait.
     # `BEGIN IMMEDIATE` takes the write lock before the first read, and
     # the busy handler *does* apply to taking it.
-    private def transactional(&block : -> String) : String
+    #
+    # Generic in its return type since #322, which put the rest of this
+    # class's writers through it: `#pin!` and `#unpin!` answer `Nil`,
+    # `#gc!` and the two prune methods answer `Int64`, and only the
+    # rehash answers a hash. Nothing else about it changed.
+    #
+    # **It is reentrant, and that is what makes it usable per-method.**
+    # The first line is the same "a bare connection means somebody else
+    # owns the transaction" step `WriteTransaction.open` takes, so
+    # `#recompute!` opening a window of its own costs nothing when
+    # `#touch!` has already opened the one it is running in.
+    private def transactional(&block : -> T) : T forall T
       session = @db
       return block.call unless session.is_a?(DB::Database)
-      result = ""
       WriteTransaction.open(session) do |conn|
         @db = conn
         begin
-          result = block.call
+          block.call
         ensure
           @db = session
         end
       end
-      result
     end
 
     # Rehash exactly one note from its row plus its children's *stored*
     # hashes, and record the result. Does not walk up — `#touch!` is what
     # does that, and keeping the two apart is what makes the ascent
     # obviously O(depth).
+    #
+    # Public, so it is also an entry point somebody can reach with no
+    # window open -- `Checkout` and the specs both do. Hence the split
+    # since #322: the wrapper opens one, `#recompute_now!` is the body
+    # every in-window caller (`#touch!`, `#ensure_hash`) uses directly.
+    # `#transactional` is reentrant, so the split is for legibility
+    # rather than for correctness.
     def recompute!(note_id : Int64) : String
+      transactional { recompute_now!(note_id) }
+    end
+
+    private def recompute_now!(note_id : Int64) : String
       row = note_row(note_id) || raise Error.new("no note #{note_id} to hash")
       # Every child id is read into an array before anything is written.
       # `Database.in_memory` pins its pool to one connection, so a write
@@ -701,17 +721,19 @@ module Burl
     # whose rows are pruned by policy instead. GC treats both identically.
     def pin!(name : String, hash : String = root_hash) : Nil
       raise Error.new("cannot pin over the live root") if name == LIVE_ROOT
-      @db.exec(<<-SQL, name, hash)
-        INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'pin')
-        ON CONFLICT(name) DO UPDATE
-          SET hash = excluded.hash,
-              created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-        SQL
+      transactional do
+        @db.exec(<<-SQL, name, hash)
+          INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'pin')
+          ON CONFLICT(name) DO UPDATE
+            SET hash = excluded.hash,
+                created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          SQL
+      end
     end
 
     def unpin!(name : String) : Nil
       raise Error.new("cannot unpin the live root") if name == LIVE_ROOT
-      @db.exec("DELETE FROM merkle_roots WHERE name = :name", name)
+      transactional { @db.exec("DELETE FROM merkle_roots WHERE name = :name", name) }
     end
 
     # Name the tree at `hash` (the live tree, by default) as a retention
@@ -771,7 +793,8 @@ module Burl
     # `Database#compact!` calls this immediately before `#gc!` so the
     # two compose the same way `gc!` and `VACUUM` do.
     def prune_history!(keep : Int32, max_age_days : Int32) : Int64
-      @db.exec(<<-SQL, max_age_days, keep).rows_affected
+      transactional do
+        @db.exec(<<-SQL, max_age_days, keep).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'history'
           AND (created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
@@ -780,6 +803,7 @@ module Burl
                                ORDER BY created_at DESC, name DESC
                                LIMIT :keep))
         SQL
+      end
     end
 
     # Thin `kind = 'checkpoint'` rows into three tiers instead of
@@ -813,6 +837,17 @@ module Burl
     # covers.
     def prune_checkpoints!(dense_hours : Int32, daily_keep_days : Int32,
                            monthly_keep_days : Int32) : Int64
+      # One window over all three passes, not three: the order below is
+      # load-bearing (see above), and a peer landing a checkpoint
+      # between the daily and monthly passes would be thinned by
+      # neither.
+      transactional do
+        prune_checkpoints_now!(dense_hours, daily_keep_days, monthly_keep_days)
+      end
+    end
+
+    private def prune_checkpoints_now!(dense_hours : Int32, daily_keep_days : Int32,
+                                       monthly_keep_days : Int32) : Int64
       dropped = @db.exec(<<-SQL, dense_hours).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'checkpoint'
@@ -894,7 +929,7 @@ module Burl
     # touching is a bug, and `#consistent?` is what refuses to paper over
     # it.
     private def ensure_hash(note_id : Int64) : String
-      hash_of(note_id) || recompute!(note_id)
+      hash_of(note_id) || recompute_now!(note_id)
     end
 
     # How many rows go into one multi-`VALUES` statement.
@@ -1327,10 +1362,18 @@ module Burl
     # referenced child first. `object_edges` follows its parent by
     # `ON DELETE CASCADE`.
     def gc! : Int64
-      @db.exec(<<-SQL).rows_affected
-        #{REACHABLE_CTE}
-        DELETE FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)
-        SQL
+      # The window is #322's, not a correctness fix: one statement is
+      # already atomic. What it buys is that a refusal here is a
+      # `Burl::WriteRefused` like every other, and that a refused sweep
+      # does not leave the pooled connection answering later reads out
+      # of a frozen snapshot (#316, #319). `Database#compact!` is the
+      # caller, and `burl-mcp` reaches it.
+      transactional do
+        @db.exec(<<-SQL).rows_affected
+          #{REACHABLE_CTE}
+          DELETE FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)
+          SQL
+      end
     end
   end
 end
