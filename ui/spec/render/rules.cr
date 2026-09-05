@@ -256,6 +256,11 @@ class Manifest
   # manifest spells it -- `"do 0 schedule 0 delegate 3 drop 0"`. Empty
   # for a manifest that predates the field.
   getter matrix_scroll : String
+  # How far #327's CONTEXT column is scrolled, in pixels. `-1` for a
+  # manifest that predates the field, which is distinguishable from the
+  # `0` that means "the column fits" -- the distinction `matrix_scroll`
+  # makes with `""` and for the same reason.
+  getter context_scroll : Int32
   # `notes.rich_spans` as the app would write it (ticket #62). Empty for
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
@@ -463,6 +468,7 @@ class Manifest
     @view = j["view"]?.try(&.as_s) || ""
     @matrix_drag = j["matrix_drag"]?.try(&.as_s) || ""
     @matrix_scroll = j["matrix_scroll"]?.try(&.as_s) || ""
+    @context_scroll = j["context_scroll"]?.try(&.as_i) || -1
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
@@ -1158,6 +1164,7 @@ class Rules
   #   view matrix
   #   matrix_drag delegate
   #   matrix_scroll do 3
+  #   context_scroll 66
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
@@ -1530,6 +1537,29 @@ class Rules
           @manifest.matrix_scroll.split(' ').each_slice(2).any? do |pair|
             pair.join(' ') == want_offset
           end
+        end
+      when "context_scroll"
+        # `context_scroll <pixels>` -- how far #327's CONTEXT column is
+        # scrolled from the top of its content.
+        #
+        # The same job `matrix_scroll` does one surface over, and needed
+        # for the same reason: **a scrolled column and a short note are
+        # the same photograph.** A golden of the CONTEXT column with
+        # BACKLINKS missing from the top proves nothing on its own --
+        # the note might simply have none -- and the manifest's
+        # `backlinks` array reports the *visible window* now, so it
+        # cannot settle it either. This is the number that says which.
+        #
+        # It is also the only way to assert a wheel did **nothing**. A
+        # notch over a column with nothing below the fold moves it by
+        # decision, not by accident, and "the column did not scroll" and
+        # "the step was never delivered" photograph identically --
+        # `context_scroll 0` after a wheel is an assertion where the
+        # golden beside it is not. That trap cost #332 a run and is
+        # written into `matrix_scroll`'s own comment above.
+        want = parts[1].to_i
+        check "expected context_scroll #{want}, got #{@manifest.context_scroll}" do
+          @manifest.context_scroll == want
         end
       when "theme"
         # `theme <id>` -- which scheme the frame drew in (ticket #164),

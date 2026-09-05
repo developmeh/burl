@@ -78,6 +78,19 @@ module Burl
           refresh_backlinks
           refresh_links_out
           refresh_attachments
+          # ...and #327's scrollbar, one step further along the identical
+          # argument, in the identical position it holds in `#update`.
+          # The column's `total` is a function of the three lists above,
+          # so before this call the bar has never been sized: `total` is
+          # 0, `max_offset` is 0, and `#handle_context_wheel` correctly
+          # refuses a wheel over a column it has been told cannot scroll.
+          # A `context-wheel:` step therefore did *nothing at all*
+          # without this line -- and did it silently, which is the
+          # quietest possible way for a harness to pass and is the exact
+          # failure the two paragraphs above were written about. Two
+          # scenarios differing by seven notches recorded byte-identical
+          # goldens before this was found.
+          update_context_scroll!
           # ...and the wikilink dropdown (ticket #41), for exactly the
           # reason the three above are here: a step *is* a frame's input,
           # and this is the one thing a real frame does between one
@@ -230,6 +243,31 @@ module Burl
         if step.starts_with?("matrix-wheel:")
           x_s, y_s, n_s = step[13..].split(':')
           handle_matrix_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+          return
+        end
+        # "context-wheel:x:y:notches" -- #327's wheel over the CONTEXT
+        # column, turned `notches` times at (x, y). The sign convention
+        # and the negation are `matrix-wheel:`'s above, restated here
+        # only by copying it: positive scrolls the column's contents up,
+        # which is what a reader means by "scroll down".
+        #
+        # Through `#handle_context_wheel`, the same method a real wheel
+        # reaches, so a step cannot scroll a column the pointer could not
+        # -- over the tree, over the body, or over a column with nothing
+        # below the fold, this moves nothing exactly as a real wheel
+        # moves nothing.
+        #
+        # **What this cannot see is which of the two call sites exists.**
+        # `#run_script` replays its steps before the first frame and
+        # never touches `Raylib.get_mouse_wheel_move`, so it reaches the
+        # handler without going through either `#update_tree`'s wheel
+        # block or `#update_edit_body`'s. Those two are the half of #211
+        # and #217 that keeps getting fixed once; a scenario proves the
+        # column scrolls, and only xdotool on a real display proves it
+        # scrolls in both modes.
+        if step.starts_with?("context-wheel:")
+          x_s, y_s, n_s = step[14..].split(':')
+          handle_context_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
           return
         end
         # "split-drag:x" -- moves the tree/body divider to x, the way a

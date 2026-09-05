@@ -3591,3 +3591,34 @@ icon-mixed-tree	expand-all,down,icon,icon-picker-down,icon-picker-down,icon-pick
 # had ever been folded back into one cell this frame is where it would
 # show.
 icon-on-collapsed-parent	icon,icon-picker-down,icon-picker-accept
+
+# --- #327: the CONTEXT column scrolls -------------------------------
+#
+# All four at **500x300**, `ui.cr`'s `set_window_min_size` and the only
+# window shape in the demo tree where this column overflows at all. That
+# is not a convenience: at burl's own 800x450 the todo.txt note's column
+# ends about 4px short of the footer, which is exactly the margin #325
+# ran out of, and a scenario written there would be asserting that
+# nothing happens. Shrinking the window is the cheapest honest way to
+# make the column longer than its viewport -- the alternative was
+# seeding a note with thirty backlinks, which would have moved the tree
+# in every other scenario in this file.
+#
+# The four are one story: where the column opens, its top, its bottom,
+# and a wheel that must do nothing. Each asserts a different
+# `context_scroll`, which is what makes them four frames rather than
+# four photographs of a short column -- see `context_scroll` in rules.cr
+# for why a golden cannot tell those apart.
+#
+# The one that is not obvious is `context-scroll-to-top`. It wheels
+# *up*, and its assertion is as much about `Scrollbar#following?` as
+# about the offset: the column opens at 74 because
+# `#follow_context_todo!` put the TODO form on screen, so a frame that
+# shows BACKLINKS at the top proves the wheel took the view off the
+# caret and **kept** it. A follow that re-armed would snap back to 74
+# before anything was presented -- #75's bug, arriving one surface
+# later -- and no other frame here would show it.
+context-scroll-overflow	expand-all,down,down,down,down,down,edit-body	4	500x300
+context-scroll-to-top	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:-3	4	500x300
+context-scroll-to-tasks	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:9	4	500x300
+context-scroll-nothing-to-scroll	expand-all,context-wheel:700:150:3	4	800x450

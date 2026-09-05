@@ -1,0 +1,38 @@
+# Ticket #327: the CONTEXT column scrolls, and this is where it opens.
+#
+# 500x300 -- `ui.cr`'s `set_window_min_size` -- on the demo's todo.txt
+# note in EditBody, which is the one combination in this tree where the
+# column is longer than its viewport. `context_todo_height`'s own
+# comment used to end "at the 500x300 minimum window this section is not
+# drawn"; the whole TODO form is on screen in this frame, which is the
+# sentence #327 retired.
+#
+# **`context_scroll 74` is not a wheel.** Nothing in this scenario's
+# script touches the column: the offset is `#follow_context_todo!`
+# bringing the TODO form into view because the caret is on a task, which
+# is `Scrollbar#ensure_visible` doing the job the brief for this ticket
+# named for it. A column that opened at 0 here would put the form half
+# under the footer and is what this number is guarding against.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+context_scroll 74
+# Scrolled to 74, so BACKLINKS -- which has no rows on this note anyway
+# -- and the ATTACHMENTS label are above the fold. `backlinks` reports
+# the *drawn* rows, so an empty array here is the honest answer twice
+# over and is not the assertion; `context_scroll` above is.
+backlinks
+# The two attachment rows are still on screen at this offset. This is
+# the assertion that the clipping is per row rather than per section:
+# their section's label has scrolled off the top, and a `return` on that
+# label -- which is what this column did before #327 -- would have taken
+# both rows with it.
+attachments outline.md (1.2 KB), talk.pdf (link)
+links_out Getting started
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+# And TASKS is still below the fold at this offset, which is what
+# `context-scroll-to-tasks` scrolls to reach. Empty rather than absent:
+# `#draw_tasks_section` clears this at the top of every frame, so this
+# says the section was not drawn rather than that nobody looked.
+task_counts

@@ -242,13 +242,14 @@ module Burl
 
       def draw_extension_section(x : Int32) : Nil
         top = context_extension_top
-        # Same `content_h` bound every other section in this column
-        # keeps, asked before anything is drawn: a section whose label
-        # would land on the footer is not drawn at all rather than drawn
-        # half over it. That is also what keeps this column's ink inside
-        # the `context` region `app_manifest.cr` declares -- ink outside
-        # a declared region fails every render scenario at once.
-        return if top + context_extension_height > content_h
+        # Wholly inside the scrolling viewport, both edges (#327), the
+        # rule every control section in this column keeps -- see
+        # `#context_band_inside?` for why a hit-testable control may not
+        # be clipped where a row of text may. What used to keep this
+        # column's ink inside the `context` region `app_manifest.cr`
+        # declares is now `#draw_context_pane`'s scissor, which is a
+        # stronger promise than a guard per section could make.
+        return unless context_band_inside?(top, context_extension_height)
         place_extension_buttons!
         draw_context_row(x, top, EXTENSION_LABEL, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
         draw_extension_row(@extension_row_one)

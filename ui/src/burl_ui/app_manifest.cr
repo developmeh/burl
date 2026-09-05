@@ -242,6 +242,24 @@ module Burl
             j.field "backlinks" do
               j.array { @drawn_backlinks.each { |t| j.string t } }
             end
+            # #327: how far the CONTEXT column is scrolled, in pixels
+            # from the top of its content.
+            #
+            # Model-side ground truth for a fact the golden shows only
+            # indirectly -- a scrolled column and a short note look alike
+            # in a PNG -- and it is what makes `backlinks` above readable
+            # now that the array reports the *visible window* rather than
+            # the whole list. A rule asserting `context_scroll: 66` over
+            # three backlink rows says "these three are on screen because
+            # the column is scrolled", which is exactly what a wheel
+            # scenario is for.
+            #
+            # Always emitted, including the 0 that means "it fits" --
+            # `matrix_scroll` below makes the same call, and a field
+            # appearing only when non-zero would make its absence
+            # ambiguous between "at the top" and "this build has no such
+            # thing".
+            j.field "context_scroll", context_scroll_offset
             # The same, for LINKS OUT (D7, ticket #1) -- and it carries
             # a distinction no golden could: a dangling link is drawn in
             # the section colour with a `(new)` suffix, so a scenario

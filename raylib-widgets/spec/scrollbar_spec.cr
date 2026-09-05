@@ -173,4 +173,55 @@ describe RaylibWidgets::Scrollbar do
       sb.offset_for_thumb_position(200, 180).should eq(90)
     end
   end
+
+  # Every `#ensure_visible` above is about one index. burl's CONTEXT
+  # column (#327) has to keep a whole *band* on screen -- the TODO
+  # section is 132px of form, and the offset is counted in pixels -- and
+  # does it by calling `#ensure_visible` twice, bottom edge first and top
+  # edge second.
+  #
+  # That is a composition rather than a method, so it is specified here
+  # rather than added to the class: nothing in the widget needs to know
+  # what a band is, and a `#ensure_band_visible` would be a second way to
+  # say something two existing calls already say. What the pair *does*
+  # need is to be pinned, because the order is load-bearing and reads as
+  # arbitrary -- and because `App#follow_context_todo!` depends on the
+  # last of these four cases to decide what happens on a window too
+  # short for the form.
+  describe "keeping a band visible with two ensure_visible calls" do
+    fit = ->(sb : RaylibWidgets::Scrollbar, top : Int32, height : Int32) do
+      sb.ensure_visible(top + height - 1)
+      sb.ensure_visible(top)
+    end
+
+    it "scrolls down the minimum that brings a band below the window into view" do
+      sb = RaylibWidgets::Scrollbar.new(total: 400, visible: 100, offset: 0)
+      fit.call(sb, 150, 40)
+      # The band ends at 189, so the window has to reach it and no
+      # further: 189 - 100 + 1.
+      sb.offset.should eq(90)
+    end
+
+    it "scrolls up to the band's top when it is above the window" do
+      sb = RaylibWidgets::Scrollbar.new(total: 400, visible: 100, offset: 200)
+      fit.call(sb, 40, 30)
+      sb.offset.should eq(40)
+    end
+
+    it "leaves a band already wholly on screen alone" do
+      sb = RaylibWidgets::Scrollbar.new(total: 400, visible: 100, offset: 50)
+      fit.call(sb, 60, 30)
+      sb.offset.should eq(50)
+    end
+
+    it "prefers the band's top when the band is taller than the window" do
+      # This is why the top call goes second. A band taller than the
+      # viewport cannot be fitted, so one of the two edges has to win,
+      # and the top is the one that makes a form usable from its first
+      # row rather than its last.
+      sb = RaylibWidgets::Scrollbar.new(total: 400, visible: 50, offset: 0)
+      fit.call(sb, 100, 120)
+      sb.offset.should eq(100)
+    end
+  end
 end

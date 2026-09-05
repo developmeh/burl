@@ -1,0 +1,39 @@
+# Ticket #327: the bottom of the column -- and the frame this ticket
+# was filed to make possible.
+#
+# Nine notches is well past `max_offset`, deliberately: the clamp is
+# what makes "scroll to the bottom" a gesture a scenario can express
+# without knowing the column's height, and `context_scroll 146` asserts
+# the clamp landed exactly on the last pixel of content rather than
+# somewhere past it. That exactness is why the offset is counted in
+# pixels rather than in `ROW_HEIGHT`s -- see `#context_content_h`.
+#
+# **`task_counts` is the whole point.** #325 measured this note's counts
+# coming back empty on `todo-controls` and `todo-pairs-row` once one
+# more control row went in above them, because `#draw_tasks_section`
+# refused to draw at all when its height would not fit and TASKS is last
+# in the column. At the 500x300 minimum there was no room for it at any
+# offset, because there was no offset. There is now, and the counts, the
+# `Hide done` button (#296) and the `Matrix` button (#325) are all on
+# screen in one frame at burl's smallest supported window.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+context_scroll 146
+# The top of the column is above the fold now, and `backlinks` reports
+# what was drawn -- so this empty array is the scroll's doing as much as
+# the note's. `context_scroll` above is what says so.
+backlinks
+attachments
+links_out Getting started
+# The TODO form is still whole at the bottom of the range: 146 is the
+# last offset at which `#context_band_inside?` holds for it, which is
+# what puts the form and the counts on screen together.
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+task_counts 3 open - 1 done
+# Both lens buttons drawn, which is the pair #325 had to squeeze onto
+# one row because a second row did not fit. They still share the row --
+# that decision is not undone here -- but the row itself is now
+# reachable, which it was not at this window size.
+completed_tasks shown
