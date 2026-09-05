@@ -1550,14 +1550,14 @@ describe "a refused write, on the mutators #317 left (#322)" do
           merkle.prune_checkpoints!(dense_hours: 0, daily_keep_days: 0, monthly_keep_days: 0)
           nil
         },
-        "Merkle#rebuild!"           => -> { merkle.rebuild! },
-        "Merkle#gc!"                => -> { merkle.gc!; nil },
-        "Blocks#materialise!"       => -> { notes.blocks.materialise!(note.id) },
-        "Dictionary#learn"          => -> { dictionary.learn("blocked"); nil },
-        "Dictionary#forget"         => -> { dictionary.forget("blocked"); nil },
-        "Attachments#add_sqlar"     => -> { attachments.add_sqlar(note.id, "b.txt", "b".to_slice); nil },
-        "Attachments#add_shortcut"  => -> { attachments.add_shortcut(note.id, "/tmp/t322.bin"); nil },
-        "Attachments#remove"        => -> { attachments.remove(sqlar) },
+        "Merkle#rebuild!"          => -> { merkle.rebuild! },
+        "Merkle#gc!"               => -> { merkle.gc!; nil },
+        "Blocks#materialise!"      => -> { notes.blocks.materialise!(note.id) },
+        "Dictionary#learn"         => -> { dictionary.learn("blocked"); nil },
+        "Dictionary#forget"        => -> { dictionary.forget("blocked"); nil },
+        "Attachments#add_sqlar"    => -> { attachments.add_sqlar(note.id, "b.txt", "b".to_slice); nil },
+        "Attachments#add_shortcut" => -> { attachments.add_shortcut(note.id, "/tmp/t322.bin"); nil },
+        "Attachments#remove"       => -> { attachments.remove(sqlar) },
       }
 
       writes.each do |name, write|
