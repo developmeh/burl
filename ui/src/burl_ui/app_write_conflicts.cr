@@ -449,8 +449,12 @@ module Burl
         draw_thin_outline(x, y, w, h, LINE_CONFLICT_BORDER)
         text_w = w - 2 * LINE_CONFLICT_PAD
 
-        title = rows.size == 1 ? "Line conflict - 1 incoming version" \
-                               : "Line conflict - #{rows.size} incoming versions"
+        title =
+          if rows.size == 1
+            "Line conflict - 1 incoming version"
+          else
+            "Line conflict - #{rows.size} incoming versions"
+          end
         draw_text(title, x + LINE_CONFLICT_PAD, y + LINE_CONFLICT_PAD,
           MENU_FONT_SIZE, Palette.text)
         row_y = y + LINE_CONFLICT_PAD + LINE_CONFLICT_ROW_H
