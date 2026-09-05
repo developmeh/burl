@@ -205,6 +205,121 @@ describe "a .burl seen from outside" do
     end
   end
 
+  # ADR-0034, ticket #323. The sibling `#publish_copy_to` has, minus the
+  # lineage -- which is the decision, not an omission, and the third
+  # example is the one that holds it.
+  describe "#publish_snapshot_to" do
+    it "writes a complete polyglot, not a bare SQLite file" do
+      with_test_db do |db|
+        with_scratch_path do |snapshot|
+          Burl::Notes.new(db.db).create(nil, "Served")
+          db.save
+          db.publish_snapshot_to(snapshot).should eq(snapshot)
+          tail_entry_names(snapshot).should contain("README.txt")
+        end
+      end
+    end
+
+    it "carries committed WAL content with no checkpoint, so it cannot be short" do
+      # This is the claim #323 doubted, and it is the reason
+      # `CheckpointBusy` is not this feature's signal. `VACUUM INTO`
+      # reads through a read transaction on the live connection, so a
+      # note committed but not yet saved is *in* the snapshot -- while
+      # the live file on disk still does not have it.
+      with_test_db do |db|
+        with_scratch_path do |snapshot|
+          db.save
+          Burl::Notes.new(db.db).create(nil, "Committed, never saved")
+
+          # The premise, asserted rather than assumed: the WAL really is
+          # holding that commit at the moment the snapshot is taken.
+          db.unflushed?.should be_true
+
+          db.publish_snapshot_to(snapshot)
+          fetched = Burl::Database.open(snapshot)
+          begin
+            fetched.db.scalar(
+              "SELECT count(*) FROM notes WHERE title = 'Committed, never saved'")
+              .as(Int64).should eq(1)
+          ensure
+            fetched.close
+          end
+        end
+      end
+    end
+
+    it "mints no lineage: no published_copies row and no fork pin" do
+      # `#publish_copy_to` writes a row here and pins `fork:<copy_id>` in
+      # `merkle_roots`, and a pin is a GC root -- held through every
+      # `#compact!` until `#forget_copy!`. Serving over a network through
+      # that verb would make an authenticated request a durable write to
+      # somebody else's database with unbounded retention.
+      with_test_db do |db|
+        with_scratch_path do |snapshot|
+          Burl::Notes.new(db.db).create(nil, "Served")
+          db.save
+          before = db.merkle.roots.map(&.name)
+
+          db.publish_snapshot_to(snapshot)
+
+          db.published_copies.should be_empty
+          db.merkle.roots.map(&.name).should eq(before)
+          db.db.scalar("SELECT count(*) FROM published_copies").as(Int64).should eq(0)
+        end
+      end
+    end
+
+    it "shares every root with its source, which is what makes it drainable" do
+      # ADR-0034 SS2: two `.burl` files are reintegrable iff their
+      # `merkle_roots` sets intersect on a non-trivial tree. A snapshot
+      # is a `VACUUM INTO`, so the intersection is not merely non-empty
+      # -- it is total at the moment the snapshot is taken.
+      with_test_db do |db|
+        with_scratch_path do |snapshot|
+          notes = Burl::Notes.new(db.db)
+          root = notes.create(nil, "Root")
+          3.times { |i| notes.create(root.id, "Child #{i}") }
+          db.save
+          db.publish_snapshot_to(snapshot)
+
+          fetched = Burl::Database.open(snapshot)
+          begin
+            mine = db.merkle.roots.map(&.hash).to_set
+            theirs = fetched.merkle.roots.map(&.hash)
+            theirs.should_not be_empty
+            theirs.count { |hash| mine.includes?(hash) }.should eq(theirs.size)
+            fetched.merkle.root_hash.should eq(db.merkle.root_hash)
+          ensure
+            fetched.close
+          end
+        end
+      end
+    end
+
+    it "still lets its stamping sibling stamp" do
+      # The two verbs share one temporary-then-rename writer now, and a
+      # refactor that quietly dropped the stamp from `#publish_copy_to`
+      # would break reintegration's fast path with every other spec
+      # green.
+      with_test_db do |db|
+        with_scratch_path do |copy|
+          Burl::Notes.new(db.db).create(nil, "Served")
+          db.save
+          copy_id = db.publish_copy_to(copy)
+
+          db.published_copies.map(&.copy_id).should contain(copy_id)
+          db.merkle.roots.map(&.name).should contain("fork:#{copy_id}")
+        end
+      end
+    end
+
+    it "refuses to publish onto the live database" do
+      with_test_db do |db|
+        expect_raises(ArgumentError, /is this database/) { db.publish_snapshot_to(db.path) }
+      end
+    end
+  end
+
   describe "#save" do
     it "rewrites nothing when the database has not changed since the last save" do
       with_test_db do |db|
