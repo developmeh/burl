@@ -106,6 +106,28 @@ module Burl
         # only ever disagree with them.
         ImportCopy
 
+        # #336, ADR-0037: a `.burl` that keeps every attachment's handle
+        # and leaves its bytes -- `Database#publish_stripped_snapshot_to`,
+        # which until this row existed only `burl-backend snapshot
+        # --without-attachments=true` could reach.
+        #
+        # **A destination purpose, and the session stays where it is.**
+        # That is the shape `ExportSql` and its two siblings already
+        # have, and here it is a safety property rather than a
+        # convention: following the copy would drop the user into a
+        # database whose attachments they cannot open, which is correct
+        # behaviour for that file and a terrible thing to do to somebody
+        # by surprise. `SaveAs` is the one destination purpose that moves
+        # the session, and it moves it into a file that lost nothing.
+        #
+        # Deliberately **not** a flag on `SaveAs`, for the reason
+        # `Database#publish_stripped_snapshot_to` gives one layer down
+        # about not being a flag on `#publish_snapshot_to`: a boolean
+        # that turns the verb somebody reaches for when they want a
+        # backup into the verb that writes a lesser copy is one typo
+        # from the worst outcome this feature has.
+        ExportStripped
+
         # Which files this purpose's browser lists. Exhaustive, so a
         # ninth purpose fails to compile here rather than silently
         # inheriting whichever branch an `else` happened to be.
@@ -113,7 +135,8 @@ module Burl
           case self
           in OpenDatabase, ImportCopy then RaylibWidgets::FileBrowser::Listing::Databases
           in AttachFile               then RaylibWidgets::FileBrowser::Listing::AnyFile
-          in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml
+          in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml,
+             ExportStripped
             RaylibWidgets::FileBrowser::Listing::Directories
           end
         end
@@ -527,6 +550,92 @@ module Burl
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),
           RaylibWidgets::PopupMenu::Entry.new("Export Markdown...", "export-markdown"),
           RaylibWidgets::PopupMenu::Entry.new("Export HTML...", "export-html"),
+          # #336, ADR-0037. The wording is the whole of this row, so both
+          # halves of it are argued rather than chosen.
+          #
+          # ## "Without attachments...", and the 160 pixels that decided
+          # it
+          #
+          # ADR-0037 names the missing entry as *File > Export without
+          # attachments...* and that was the label here first. It does
+          # not fit. `FILE_MENU_WIDTH` is 160px, nothing in
+          # `PopupMenu#draw` truncates a label, and "Export without
+          # attachments..." measures 196px at `MENU_FONT_SIZE` -- so it
+          # drew 36px of itself onto the tree pane, outside its own
+          # bordered box. The render harness could not see it: the menu
+          # is inside the `tree` region either way, so "nothing is drawn
+          # outside the declared regions" is satisfied by the spill.
+          # Measured off the golden, not eyeballed. "Export no
+          # attachments..." is 24 characters and still two pixels over;
+          # 22 is the budget.
+          #
+          # So the choice was between shortening this row and widening
+          # the menu, and the widening is a real change with its own
+          # questions -- `Settings.recent_labels` truncates against that
+          # same 160, and a wider panel at x=0 reaches past a tree pane
+          # the splitter can drag to 200. That belongs in a ticket
+          # (filed), not smuggled in under a menu row, which is the
+          # argument this file's own header makes about the "File" label
+          # costing a row of the tree pane.
+          #
+          # Of the labels that fit, this one and "Export light copy..."
+          # were the finalists, and the tie went the way it did because
+          # of which misreading costs something:
+          #
+          #   * **"copy" is the backup word.** It is what "Save as..."
+          #     produces and what "Import from a copy..." consumes, so
+          #     "a light copy" invites exactly the reading this whole
+          #     row exists to prevent -- somebody who thinks they
+          #     understand, does not open the panel, and keeps a file
+          #     that is not a backup. "light" is also a word only
+          #     ADR-0037's reader can decode.
+          #   * **This row makes you look.** It says the one thing that
+          #     cannot be guessed and does not pretend to be the whole
+          #     sentence, and the panel it opens is titled "Export
+          #     without attachments" with a hint that says "not a
+          #     backup" before anything is written. A label that invites
+          #     a click is safer here than one that licenses an
+          #     assumption, because the click costs nothing and the
+          #     assumption costs attachments.
+          #
+          # The verb it drops is supplied by position: this row sits
+          # directly under "Export SQL...", "Export Markdown..." and
+          # "Export HTML...", and reads as the fourth of them.
+          #
+          # `...` because it opens the file browser, which is this
+          # menu's own convention and is stated by five rows above.
+          #
+          # ## Under the exports, not beside "Save as..."
+          #
+          # #336 poses this as the open question: it writes a `.burl`,
+          # which argues for the save block, and it is lossy, which
+          # argues for the export block. Both placements teach something
+          # false, so the tie goes to the one whose failure is
+          # survivable.
+          #
+          # Beside "Save as..." the row sits inside the block a person
+          # reaches for when they want a backup, one row from "Import
+          # from a copy...", and a mis-click there produces a file that
+          # *looks* like a complete copy of everything -- opens,
+          # renders, drains back -- and is not. That is the mistake this
+          # feature has to make hard, because its cost is somebody
+          # deleting the original.
+          #
+          # Under the exports, its neighbours are three rows that are
+          # all understood to write a lossy derivative, and a mis-click
+          # produces `notes-html/` instead. What the placement gets
+          # wrong is that a stripped `.burl` *is* reintegrable (ADR-0037
+          # §Context: it names every merkle root its source names, so it
+          # drains back on the terms every other copy gets), which the
+          # other three exports are not. That is a feature somebody
+          # fails to discover, not data they lose.
+          #
+          # Last of the four rather than first, because the ordering
+          # inside the block is how much of a `.burl` comes out the
+          # other end -- SQL, then markdown, then HTML, then a file that
+          # is still a `.burl`. It also keeps "Quit" where every
+          # existing golden has it, one row from the bottom.
+          RaylibWidgets::PopupMenu::Entry.new("Without attachments...", "export-stripped"),
           RaylibWidgets::PopupMenu::Entry.new("Quit", "quit"),
         ])
       end
@@ -849,6 +958,11 @@ module Burl
         in BrowsePurpose::ExportMarkdown then "Export Markdown"
         in BrowsePurpose::ExportHtml     then "Export HTML"
         in BrowsePurpose::AttachFile     then "Attach file"
+          # The panel's title says the whole verb rather than the menu
+          # row's shorter one. It is the last surface before the write,
+          # and a title bar reading "Export" would have dropped the only
+          # words that say what this export leaves out.
+        in BrowsePurpose::ExportStripped then "Export without attachments"
         end
       end
 
@@ -865,6 +979,12 @@ module Burl
         in BrowsePurpose::ExportMarkdown then "Export"
         in BrowsePurpose::ExportHtml     then "Export"
         in BrowsePurpose::AttachFile     then "Attach"
+          # "Export", like its three siblings: the button says which
+          # kind of gesture this is, and the panel's title above it has
+          # already said which export. A button reading "Export without
+          # attachments" would be the only one here wider than its own
+          # row.
+        in BrowsePurpose::ExportStripped then "Export"
         end
       end
 
@@ -902,6 +1022,22 @@ module Burl
           # an `index.html` plus one page per note
           # (`Database#export_html`).
         in BrowsePurpose::ExportHtml then {"#{base}-html", ""}
+          # A `.burl` again, and `-light` rather than no suffix at all
+          # (#336). ADR-0037's own framing is that a stripped file has
+          # to look **light, not corrupt**, and the proposed filename is
+          # the first place anybody meets that word -- before the hint
+          # line, before the footer, and in the one string that outlives
+          # the session and turns up in a directory listing months
+          # later.
+          #
+          # It also removes a wrong claim rather than only adding a
+          # right one. With no suffix the proposal is `base`, which
+          # collides with the open database in the directory the
+          # browser opens on, so `#uniquified_stem` counts past it and
+          # offers `notes-2.burl`. That name says "my second copy of
+          # notes" -- a backup -- which is exactly the reading this
+          # whole row is written to prevent.
+        in BrowsePurpose::ExportStripped then {"#{base}-light", RaylibWidgets::FileBrowser::EXTENSION}
         end
       end
 
@@ -1031,6 +1167,39 @@ module Burl
           return "#{File.basename(taken)} is already here; type another name"
         end
         return "type a name for what to write here" unless path = destination_path
+        # #336, and the only purpose here whose hint says what the write
+        # *costs* rather than only where it lands.
+        #
+        # This is the sentence the whole row exists for. ADR-0037 §4
+        # argues that what decides whether a stripped file reads as
+        # *light* or as *corrupt* is whether its absences are named, and
+        # the menu is where somebody first learns which kind of copy
+        # they are about to make. "not a backup" is the half that cannot
+        # be inferred from "without attachments": a person who has never
+        # met git-annex reads a smaller copy of their notes as a smaller
+        # copy of their notes.
+        #
+        # **Said here, before the button, rather than in a confirmation
+        # after it.** burl has no are-you-sure dialog and this is not the
+        # feature to invent one for: nothing is discarded, the source
+        # keeps every byte (`#publish_stripped_snapshot_to` never opens
+        # it for writing), and the worst a mistaken click costs is a file
+        # on disk that is smaller than expected. A modal over a
+        # non-destructive write is how people learn to click through
+        # modals. What a person does need is the numbers *afterwards*,
+        # and `Footer.stripped_export` is where those go -- measured,
+        # rather than guessed at from a dry run this has no way to make.
+        #
+        # It replaces the navigation half rather than joining it: the
+        # hint wraps to three lines and then truncates (`HINT_MAX_LINES`),
+        # an invariant of the render harness is that it must never
+        # truncate, and both sentences together are four lines at the
+        # 500x300 the panel clamps to. Between "here is what this costs"
+        # and "double-click opens a folder", the first is the one that
+        # cannot be learned any other way.
+        if @browse_purpose.export_stripped?
+          return "writes #{File.basename(path)} here without attachment bytes - lighter, and not a backup"
+        end
         # "Double-click" first and "Enter" second, now that both work:
         # the mouse is what someone looking at a list of folders reaches
         # for, and a hint that names only the keyboard is why the
@@ -1085,7 +1254,7 @@ module Burl
           in BrowsePurpose::NewDatabase,
              BrowsePurpose::SaveAs,
              BrowsePurpose::ExportSql, BrowsePurpose::ExportMarkdown,
-             BrowsePurpose::ExportHtml
+             BrowsePurpose::ExportHtml, BrowsePurpose::ExportStripped
             return
           end
         rescue ex
@@ -1142,6 +1311,9 @@ module Burl
             # place that does (the tree's right-click menu) is a
             # different file and a different item.
           in BrowsePurpose::ExportHtml then @db.export_html(path)
+            # #336. The only arm here that says anything afterwards, and
+            # `#export_stripped!` is where the argument for that lives.
+          in BrowsePurpose::ExportStripped then export_stripped!(path)
             # Guarded out by the `destination?` check above; spelled here
             # so the `in` stays exhaustive.
           in BrowsePurpose::AttachFile then return
@@ -1151,6 +1323,40 @@ module Burl
         rescue ex
           @browse_error = "could not write #{File.basename(path)}: #{ex.message}"
         end
+      end
+
+      # Writes the stripped `.burl` and narrates what it cost (#336,
+      # ADR-0037).
+      #
+      # **The session does not follow the copy**, which is the whole of
+      # `BrowsePurpose::ExportStripped`'s comment and is why this sits
+      # beside `@db.export_sql(path)` rather than beside `#save_as!`.
+      # `#publish_stripped_snapshot_to` never opens `@db.path` for
+      # writing -- it is a `VACUUM INTO` out of a read transaction, with
+      # the strip happening on the temporary -- so the open database is
+      # exactly as it was, attachments included.
+      #
+      # `#refresh_db_file_size` first, and it is not defensive.
+      # `@db_file_size` is refreshed from `#update`, and `run_script`
+      # replays an entire `BURL_UI_SCRIPT` *before* the first `#update`
+      # runs -- so a scripted `export-stripped,browse-confirm` would read
+      # a `nil` here and photograph a footer with no "before" size in it,
+      # which is a message no person ever sees. Same trap, same fix, as
+      # `#file_menu_entries`' direct call to `#refresh_queued_conflicts`.
+      #
+      # No rescue of its own: the caller's `rescue` already leaves the
+      # panel open with `could not write <name>: <reason>` in the hint
+      # line, which is the right answer for a full disk or a read-only
+      # directory and is the same answer the other four destination
+      # purposes get.
+      private def export_stripped!(path : String) : Nil
+        refresh_db_file_size
+        was = @db_file_size
+        report = @db.publish_stripped_snapshot_to(path)
+        @link_status = Footer.stripped_export(File.basename(path),
+          attachments: report.attachments, named_bytes: report.raw_bytes,
+          collapsed: report.collapsed, was_bytes: was, now_bytes: File.size(path))
+        @link_status_frame = @frame
       end
 
       # Where the browser panel sits: centred, clamped to the window.

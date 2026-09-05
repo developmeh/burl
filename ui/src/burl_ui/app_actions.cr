@@ -998,6 +998,21 @@ module Burl
             open_file_browser!(BrowsePurpose::ExportHtml)
             nil
           },
+          # #336, ADR-0037: the same browser again, writing a `.burl`
+          # that keeps every attachment's handle and leaves its bytes.
+          # `Database#publish_stripped_snapshot_to` and `burl-backend
+          # snapshot --without-attachments=true` have existed since #333
+          # with nothing in `ui/` able to reach either.
+          #
+          # Identical in shape to the three rows above it, which is the
+          # point: the difference between this export and those is
+          # entirely in what the panel says and what the footer says
+          # afterwards, and none of it belongs in the dispatch table.
+          "export-stripped" => -> {
+            @file_menu.close
+            open_file_browser!(BrowsePurpose::ExportStripped)
+            nil
+          },
           # D5's `+ add file` row in the CONTEXT column
           # (`app_attachments.cr`), which is the mockup's own affordance
           # for this and the only one it draws. A sixth

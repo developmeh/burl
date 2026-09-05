@@ -1,0 +1,40 @@
+# The stripped export, confirmed (#336, ADR-0037).
+#
+# `mode Tree` carries the same claim `export-sql-written` and
+# `export-html-written` make with it: the panel closed because the write
+# succeeded, and a failure would have left `Mode::FileBrowser` up with
+# the reason in its hint line. It also carries one those two do not --
+# the session did **not** follow the copy. Opening the light file would
+# put the user in a database whose attachments they cannot open, which
+# is correct behaviour for that file and a terrible surprise; `rows 2`
+# and the six-note count below are the same six notes, in the same
+# `scenario.burl`, with every attachment byte still in it.
+rows 2
+selected 0
+mode Tree
+row 0 title Welcome
+footer_chip nav
+
+# The report, and the reason this scenario is worth more than the panel
+# one.
+#
+# **262.1 KB -> 262.1 KB.** The demo's one embedded attachment is 1.2 KB
+# of markdown; `Attachments#add` zlib-compresses it to a few hundred
+# bytes, and the `files` and `note_files` rows the strip mints in its
+# place cost whole pages. So the stripped copy of this database is
+# exactly the same size as the database, which is #333's measured
+# finding and ADR-0037 §3's stated one, photographed.
+#
+# That is why `Footer.stripped_export` takes two `File.size` results
+# rather than `Strip::Report#bytes`. Reporting the stored size that left
+# would have printed a saving here -- about a file that did not shrink
+# by one byte. Replace the measurement with arithmetic and this line
+# fails; leave the arithmetic in and no spec would have noticed.
+#
+# `1 attachment left behind (1.2 KB)` is `Report#raw_bytes`, the
+# original size the handle still names, i.e. how much content the copy
+# can no longer open. The shortcut on the same note is not counted and
+# should not be: a shortcut has no bytes here to leave behind
+# (ADR-0037's "a shortcut is Present"), so a count of 2 would mean the
+# strip had started claiming work it did not do.
+footer_file wrote scenario-light.burl - 1 attachment left behind (1.2 KB) - 262.1 KB -> 262.1 KB

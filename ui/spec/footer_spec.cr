@@ -209,6 +209,88 @@ describe Burl::UI::Footer do
 
   # #333, ADR-0037: the acknowledgement for clicking an attachment whose
   # handle is in this `.burl` and whose bytes are not.
+  describe ".stripped_export" do
+    it "names the file, what was left behind, and both file sizes" do
+      Burl::UI::Footer.stripped_export("notes-light.burl",
+        attachments: 2, named_bytes: 40_000_i64, collapsed: 0,
+        was_bytes: 268_390_i64, now_bytes: 232_448_i64)
+        .should eq("wrote notes-light.burl - 2 attachments left behind (39.1 KB) - 262.1 KB -> 227.0 KB")
+    end
+
+    # ADR-0037 SS3 and #333's measurement, which is the entire reason
+    # this method takes two `File.size` results instead of
+    # `Strip::Report#bytes`. A 40 KB highly compressible attachment
+    # occupies a few hundred bytes in `sqlar`, and the `files` and
+    # `note_files` rows minted in its place cost whole pages -- so the
+    # stored size that left is not the saving, and can be tens of KB
+    # while the file is byte-for-byte the size it was.
+    #
+    # A footer that computed a saving would have printed one here. This
+    # one prints the two measurements and lets them be equal.
+    it "shows an unchanged size rather than a saving that did not happen" do
+      message = Burl::UI::Footer.stripped_export("light.burl",
+        attachments: 1, named_bytes: 40_000_i64, collapsed: 0,
+        was_bytes: 268_390_i64, now_bytes: 268_390_i64)
+      message.should contain("262.1 KB -> 262.1 KB")
+      message.should_not contain("saved")
+      message.should_not contain("smaller")
+    end
+
+    # `App#db_file_size` is nilable and so is this: a session launched
+    # with no path is a real, usable, never-written database
+    # (`Database.in_memory`), and it can publish a stripped copy of
+    # itself. There is no "before" to measure, and inventing a zero
+    # would claim the copy was written out of nothing.
+    it "reports only the written size when the source was never on disk" do
+      Burl::UI::Footer.stripped_export("light.burl",
+        attachments: 0, named_bytes: 0_i64, collapsed: 0,
+        was_bytes: nil, now_bytes: 226_918_i64)
+        .should eq("wrote light.burl - 0 attachments left behind (0 B) - 221.6 KB")
+    end
+
+    # ADR-0037 SS7: byte-identical content under two filenames on one
+    # note collapses to one attachment, because `note_files` is keyed
+    # `(note_id, file_id, role)`. Counted rather than refused -- nothing
+    # is lost from the source -- and said out loud when it happens.
+    it "names a collapse when there was one" do
+      Burl::UI::Footer.stripped_export("light.burl",
+        attachments: 3, named_bytes: 1_024_i64, collapsed: 1,
+        was_bytes: 2_048_i64, now_bytes: 2_048_i64)
+        .should end_with("1 collapsed")
+    end
+
+    # ...and does not carry a field saying "0" of something most people
+    # will never meet, which would cost the tail of every other message
+    # in a zone `App#draw_footer` truncates.
+    it "says nothing about collapsing when nothing collapsed" do
+      Burl::UI::Footer.stripped_export("light.burl",
+        attachments: 3, named_bytes: 1_024_i64, collapsed: 0,
+        was_bytes: 2_048_i64, now_bytes: 2_048_i64)
+        .should_not contain("collapsed")
+    end
+
+    # Field order is priority order, because the zone truncates tail
+    # first: that the write happened, then how much is now out of
+    # reach, then the sizes.
+    it "leads with the write and the count, which is what survives a truncation" do
+      Burl::UI::Footer.stripped_export("light.burl",
+        attachments: 2, named_bytes: 1_024_i64, collapsed: 0,
+        was_bytes: 2_048_i64, now_bytes: 2_048_i64)
+        .should start_with("wrote light.burl - 2 attachments left behind")
+    end
+  end
+
+  describe ".attachment_count" do
+    it "singularises one" do
+      Burl::UI::Footer.attachment_count(1).should eq("1 attachment")
+    end
+
+    it "pluralises none and many" do
+      Burl::UI::Footer.attachment_count(0).should eq("0 attachments")
+      Burl::UI::Footer.attachment_count(7).should eq("7 attachments")
+    end
+  end
+
   describe ".attachment_absent" do
     it "names the file and says why, because the first half alone reads as damage" do
       Burl::UI::Footer.attachment_absent("slides.pdf")

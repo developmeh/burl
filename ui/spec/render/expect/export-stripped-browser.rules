@@ -1,0 +1,42 @@
+# "Export without attachments..." with its panel open (#336, ADR-0037),
+# and the frame where this feature's wording is a committed artefact
+# rather than a sentence in a source file.
+#
+# The row itself is asserted next door in `file-menu-open.rules`; what
+# only this frame can say is what the panel one click later tells
+# somebody who has just chosen it.
+mode FileBrowser
+
+# `-light` is ADR-0037's own word for what a stripped `.burl` should
+# look like -- light, not corrupt -- and `#destination_name` seeds the
+# field with it rather than with the database's own stem. Two things
+# fail here if that changes: the copy stops saying what it is in the one
+# string that outlives the session, and the proposal collides with the
+# open database in this very directory, so `#uniquified_stem` would
+# offer `scenario-2.burl` instead. "My second copy of notes" is exactly
+# the claim this row exists to avoid making.
+field_text scenario-light
+
+# The hint, before the button is pressed and in full.
+#
+# **"not a backup" is the load-bearing half.** ADR-0037 §4 argues that
+# what decides whether a stripped file reads as light or as damaged is
+# whether its absences are named; "without attachment bytes" names the
+# absence, and a person who has never met git-annex still reads a
+# smaller copy of their notes as a smaller copy of their notes. This
+# clause is the one that cannot be inferred.
+#
+# It is a `hint` rule rather than a golden's business because the
+# harness compares the *rejoined wrapped lines* against the untruncated
+# string as an invariant: a hint that outgrew the panel would draw a
+# frame valid in every other respect and say the opposite of what it
+# knows. Asserting the text here is what makes a reworded warning an
+# edit somebody has to justify.
+hint writes scenario-light.burl here without attachment bytes - lighter, and not a backup
+
+# The tree underneath is untouched and still selecting what it was: this
+# panel is a destination browser, so it lists directories only and has
+# not opened, closed or written anything yet.
+rows 2
+selected 0
+footer_file scenario.burl - 262.1 KB - 6 notes

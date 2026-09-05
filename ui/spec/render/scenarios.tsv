@@ -724,6 +724,32 @@ export-sql-written	export-sql,browse-confirm
 # the menu entry reaches it.
 export-html-written	export-html,browse-confirm
 
+# "Export without attachments..." (#336, ADR-0037), and the two frames
+# it takes rather than one. The panel is where the *wording* lives and
+# the footer is where the *numbers* do, and neither can be photographed
+# in the other's frame -- the panel closes before the report exists, and
+# the report replaces the file zone the panel never touched.
+#
+# The panel first: the title, the `-light` name the field is seeded
+# with, and the two-line hint. `Footer.truncate` is not in play here
+# (`browse_hint_lines` wraps rather than cuts, up to `HINT_MAX_LINES`),
+# so a hint that outgrew the panel would fail the harness's own
+# untruncated-hint invariant rather than quietly losing the half that
+# says "not a backup".
+export-stripped-browser	export-stripped
+
+# ...and the write, which is the frame worth the most here for a reason
+# that has nothing to do with the menu: this demo `.burl` is 262.1 KB
+# before the export and 262.1 KB after it. #333 measured that case and
+# ADR-0037 §3 states it -- what leaves is the *stored* size, and 1.2 KB
+# of markdown compresses to a few hundred bytes while the `files` and
+# `note_files` rows minted in their place cost whole pages. A footer
+# that reported `Strip::Report#bytes` would say "saved 0.9 KB" over a
+# file that got no smaller; this one measures both files and shows the
+# pair, so the scenario fails the day somebody replaces the measurement
+# with an arithmetic claim.
+export-stripped-written	export-stripped,browse-confirm
+
 # Alt+Down: reorder within siblings (mockup rev 2, frame 7), the one new
 # tree mutation in this item. `down` selects "Getting started" (row 1
 # after expand-all) and `reorder-down` swaps it past "Examples" -- past

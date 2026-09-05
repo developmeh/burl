@@ -260,6 +260,78 @@ module Burl
         %("#{filename}" is absent#{SEPARATOR}this copy was exported without attachment bytes)
       end
 
+      # `wrote notes-light.burl - 2 attachments left behind - 262.1 KB ->
+      # 226.9 KB` (#336, ADR-0037), the acknowledgement for *File >
+      # Export without attachments...*.
+      #
+      # ## Why a measured pair of sizes rather than the report's own
+      # "bytes left behind"
+      #
+      # `Strip::Report` carries two byte totals and ADR-0037 §3 tells
+      # every surface to print both, because printing only one makes a
+      # stripped export of prose look like it saved everything or one of
+      # media look like it saved nothing. That rule is about a *claimed*
+      # saving, and this surface can do better than claim one: both
+      # files exist by the time this is built, so `was_bytes` and
+      # `now_bytes` are two `File.size` results and the reader does the
+      # subtraction.
+      #
+      # That matters because the report's `bytes` -- the *stored* size
+      # that did not travel -- is not the saving. #333 measured a 40 KB
+      # highly compressible attachment leaving **exactly zero bytes** of
+      # file behind: what leaves is a few hundred compressed bytes, and
+      # the `files`/`note_files` rows minted in their place cost whole
+      # pages. A footer reporting `bytes` would have said "35.2 KB
+      # saved" about a file that got no smaller. `262.1 KB -> 262.1 KB`
+      # says the true thing and needs no adjective.
+      #
+      # It also refuses to attribute the difference. Some of it is the
+      # `VACUUM` every publication runs, not the strip; a pair of
+      # measurements says what the two files weigh and claims nothing
+      # about why, which is the only honest thing a footer has room for.
+      #
+      # `named_bytes` is the report's `raw_bytes`: the original size the
+      # handles still name, i.e. how much content this copy can no
+      # longer open. It rides in the parenthesis after the count because
+      # it qualifies the count -- two attachments, and this is how much
+      # of them.
+      #
+      # ## Field order is priority order
+      #
+      # `App#draw_footer` truncates this zone to whatever is left of the
+      # chips, tail first, and records the truncated string. So the
+      # fields are ordered by what survives being cut: that the write
+      # happened, then how much is now out of reach, then the sizes. A
+      # person who cannot see the tail has still been told the thing
+      # they cannot find out any other way.
+      #
+      # `was_bytes` is nilable for the session that has never been
+      # written (`App#db_file_size`'s own type): there is no "before" to
+      # measure, and an in-memory database publishing a stripped copy of
+      # itself is a real path through this code.
+      def self.stripped_export(filename : String, attachments : Int32,
+                               named_bytes : Int64, collapsed : Int32,
+                               was_bytes : Int64?, now_bytes : Int64) : String
+        sizes = if before = was_bytes
+                  "#{human_size(before)} -> #{human_size(now_bytes)}"
+                else
+                  human_size(now_bytes)
+                end
+        fields = ["wrote #{filename}",
+                  "#{attachment_count(attachments)} left behind (#{human_size(named_bytes)})",
+                  sizes]
+        # ADR-0037 §7: byte-identical content under two filenames on one
+        # note collapses to a single attachment, because `note_files` is
+        # keyed `(note_id, file_id, role)`. Counted rather than refused
+        # -- nothing is lost from the source, which still has both rows
+        # -- and shown only when it happened, on this app's standing
+        # policy that a field saying "0" of something most people never
+        # meet is a field that teaches nothing and costs the tail of
+        # every other message.
+        fields << "#{collapsed} collapsed" if collapsed > 0
+        fields.join(SEPARATOR)
+      end
+
       # `could not save - another program is writing`,
       # `could not resolve - another program is writing` (#313).
       #
@@ -364,6 +436,14 @@ module Burl
       # having: two one-line methods say the whole thing.
       def self.conflict_count(conflicts : Int32) : String
         conflicts == 1 ? "1 conflict" : "#{conflicts} conflicts"
+      end
+
+      # `2 attachments`, `1 attachment` (#336). The third of these, on
+      # the reasoning the pair above already settled: a shared
+      # pluralise helper would need a second argument to be worth
+      # having, and three one-line methods say the whole thing.
+      def self.attachment_count(attachments : Int32) : String
+        attachments == 1 ? "1 attachment" : "#{attachments} attachments"
       end
 
       # `text` shortened until it measures no wider than `max_width`,
