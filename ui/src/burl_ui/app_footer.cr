@@ -192,7 +192,7 @@ module Burl
         drag_status_text || unreadable_text || link_status_text ||
           external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
-          @queued_conflicts)
+          @queued_conflicts, @queued_write_conflicts)
       end
 
       # `changed by another program - cannot read it yet`, once

@@ -431,6 +431,18 @@ module Burl
         # rectangle is what makes the "body" region a true statement
         # about where these pixels can land.
         draw_spell_menu if @mode == Mode::SpellMenu
+        # #338's two body-pane overlays, inside the same scissor and for
+        # the link picker's reason exactly: both are anchored to a mark
+        # in the gutter, which can be on any row and near either edge, so
+        # the scissor rectangle is what keeps them ink inside the "body"
+        # region rather than ink outside every declared one.
+        #
+        # The hover first and the resolver second because they are
+        # mutually exclusive by construction (`#draw_body_conflict_hover`
+        # returns on `Mode::LineConflict`), so the order only has to be
+        # *an* order; this one reads in the sequence a person meets them.
+        draw_body_conflict_hover
+        draw_line_conflict if @mode == Mode::LineConflict
         Raylib.end_scissor_mode
 
         # The third column, after the body pane it now bounds and before
@@ -908,6 +920,19 @@ module Burl
         when Mode::MergeEditor
           # :ditto: -- ADR-0027 (#215).
           {"merge_editor_panel", merge_editor_panel_bounds}
+        when Mode::LineConflict
+          # Listed on this method's own rule -- every covering panel,
+          # whether or not it visually hides anything -- even though this
+          # one is the first that covers *body* rows rather than tree
+          # rows. It paints `Palette.background` over the lines under it,
+          # so those lines really are hidden and a rule asserting their
+          # ink would be asserting the panel is see-through. It intersects
+          # no tree row, being inside the body pane, so
+          # `#draw_tree_column`'s occlusion bookkeeping reads it and
+          # correctly finds nothing occluded. See
+          # `app_write_conflicts.cr` for why it is anchored rather than
+          # centred.
+          {"line_conflict_panel", line_conflict_panel_bounds}
         when Mode::ThemeEditor
           # A fixed box with nothing overhanging it -- there is no
           # dropdown in this panel -- so unlike the settings arm above

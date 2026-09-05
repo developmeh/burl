@@ -2867,6 +2867,21 @@ module Burl
                   # the answer and the caller's own text is not.
                   json.field "diverged", merge.diverged
                   json.field "conflicts", merge.conflicts
+                  # #338's answer to "does the writer learn that a human
+                  # owes a decision?", and it is a separate field from
+                  # `conflicts` rather than a bigger number because it
+                  # changes what a well-behaved client does next: not
+                  # "retry", not "this is fine", but stop and say so.
+                  #
+                  # What it means concretely, and the part worth writing
+                  # into a response rather than only into a schema: this
+                  # write's version of those lines is **not** in the
+                  # body. The body holds what the person at the screen
+                  # has, and this side's text is parked in the file's
+                  # `write_conflicts` queue with a mark in their editor's
+                  # gutter until they answer it. Overwriting the note now
+                  # is how that decision gets taken away from them.
+                  json.field "awaiting_resolution", merge.conflicts > 0
                 end
               end
             else
@@ -3123,10 +3138,16 @@ module Burl
                        "edited — and the write is three-way merged against anything that " \
                        "landed in between, using the same merge burl's own editor uses: a " \
                        "line only the other writer changed keeps their version, a line only " \
-                       "you changed keeps yours, and a genuine collision keeps both lines " \
-                       "rather than choosing. The result reports merge.diverged; when that " \
-                       "is true the note spells lines your body does not, so use the body in " \
-                       "the result rather than your own.\n\n" \
+                       "you changed keeps yours, and a genuine collision keeps the version " \
+                       "the person at the screen has. The result reports merge.diverged; " \
+                       "when that is true the note spells lines your body does not, so use " \
+                       "the body in the result rather than your own.\n\n" \
+                       "merge.awaiting_resolution true means a collision was queued for a " \
+                       "person: your version of those lines is not in the note, it is " \
+                       "parked in this file's conflict queue with a mark in the owner's " \
+                       "editor until they answer it, and merge.conflicts says how many. " \
+                       "Stop and tell them rather than writing the note again — a second " \
+                       "write is how that decision gets taken away from them.\n\n" \
                        "Omit base and this is last-writer-wins: whatever the owner or " \
                        "another assistant wrote since you read the note is silently gone. " \
                        "A base the database has since compacted away is refused rather " \

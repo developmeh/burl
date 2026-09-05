@@ -511,7 +511,12 @@ module Burl
     def merge_body_lines(id : Int64, lines : Array({String?, String}),
                          base : Array(Blocks::Block)) : Blocks::BufferMerge
       merged = @blocks.deferring_hash(id) do
-        result = @blocks.merge_buffer(id, lines, base)
+        # `Side::Mine`: this is burl's own editor flushing what somebody
+        # is typing, so a collision keeps the buffer's line and files the
+        # table's (#338). Named at the call site rather than defaulted --
+        # `Blocks::Side` has no default precisely so the two mirror-image
+        # callers cannot drift into each other's answer.
+        result = @blocks.merge_buffer(id, lines, base, Blocks::Side::Mine)
         sync_links!(id, result.body)
         result
       end
@@ -579,7 +584,14 @@ module Burl
       # does not spell.
       spans = rich_spans_before(id)
       merged = @blocks.deferring_hash(id) do
-        result = @blocks.merge_buffer(id, lines, base)
+        # `Side::Theirs`: this body arrived from a second writer, so a
+        # collision leaves the line as the person at the screen last
+        # saved it and files *this* body's version for them to answer
+        # (#338). That is a change of outcome from #297, and a
+        # deliberate one -- it used to be this caller's line that kept
+        # the slot, with the owner's pushed underneath it as an extra
+        # line nobody was told about.
+        result = @blocks.merge_buffer(id, lines, base, Blocks::Side::Theirs)
         sync_links!(id, result.body)
         remap_rich_spans!(id, spans, result.body)
         result

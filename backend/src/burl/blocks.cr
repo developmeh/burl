@@ -4,6 +4,7 @@ require "./sort_key"
 require "./device_id"
 require "./write_transaction"
 require "./diff3"
+require "./write_conflicts"
 
 module Burl
   # A note's content as rows: ADR-0016 part 3, ticket #40.
@@ -629,11 +630,26 @@ module Burl
         # character per autosave flush, forever.
         keep.times do |i|
           next if current[i].text == wanted[i]
+          # The re-mint is a change of identity, not a deletion, and
+          # #338's marks have to follow it. A `write_conflicts` row is
+          # anchored to a `stable_id` precisely so it can outlive lines
+          # moving around it; leaving it pointing at the id this
+          # statement is retiring would strand it on every whole-body
+          # write, which is `burl_note_set_body` without a `base` --
+          # every caller that predates #297.
+          minted = Blocks.new_stable_id
           conn.exec "UPDATE blocks SET text = :text, stable_id = :stable_id WHERE id = :id",
-            wanted[i], Blocks.new_stable_id, current[i].id
+            wanted[i], minted, current[i].id
+          WriteConflicts.retarget!(conn, current[i].stable_id, minted)
         end
 
-        current[keep..].each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+        trimmed = current[keep..]
+        trimmed.each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+        # After the deletes, and only when there were any: a line that
+        # has genuinely gone takes its unanswered marks out of the
+        # pending set with it, and `#sweep!` is what records that in the
+        # table rather than leaving rows no surface can reach.
+        WriteConflicts.sweep!(conn) unless trimmed.empty?
 
         # Whatever the note grew by goes on the end, keys walked up from
         # the last surviving one with `SortKey.after` -- one character
@@ -791,11 +807,46 @@ module Burl
           ids[i] = stable
           previous = ordinal
         end
+        # Last inside the transaction, after the inserts rather than
+        # after the deletes, and the ordering is the whole correctness of
+        # it: the loop above re-inserts a *demoted* block under its own
+        # `stable_id`, so a sweep run between the two would retire the
+        # marks on a line that is still there. Guarded on `doomed`
+        # because a flush that deleted nothing cannot have stranded
+        # anything.
+        WriteConflicts.sweep!(conn) unless doomed.empty?
       end
       # Outside the transaction, for the reason `#replace_all` spells out
       # at the same point: `Merkle#touch!` opens its own.
       touch_or_defer!(note_id)
       ids.map(&.not_nil!)
+    end
+
+    # Whose buffer `#merge_buffer` is being handed, which is the one
+    # thing it cannot work out for itself and the one thing #338 needs it
+    # to know.
+    #
+    # The two callers are mirror images. `Notes#merge_body_lines` is the
+    # editor flushing what somebody is typing, so the buffer is **mine**
+    # and the table holds a second writer's work. `Notes#merge_body` is
+    # ADR-0015's whole-body writer arriving over the wire, so the buffer
+    # is **theirs** and the table holds what the person at the screen
+    # last saved. Every other branch of the merge treats those the same
+    # and is right to -- a foreign insert is kept whoever is asking. The
+    # collision branch cannot: #338 decides that the body goes on holding
+    # the version belonging to the person at the screen, and which of the
+    # two arguments that is depends entirely on who called.
+    #
+    # There is no default. A caller that guessed wrong would silently
+    # publish a remote writer's text over somebody's open editor, which
+    # is precisely the failure the ticket exists to end, so the enum is
+    # required and each call site says which it is out loud.
+    enum Side
+      # The buffer is the person's own -- burl's editor, flushing.
+      Mine
+      # The buffer arrived from a second writer -- the MCP server, the
+      # CLI, anything holding a whole body and a base.
+      Theirs
     end
 
     # What `#merge_buffer` did, and what its caller owes in return.
@@ -805,10 +856,18 @@ module Burl
     # the only case a caller may write them back into its buffer.
     # `diverged` true means the database now holds content the buffer
     # does not spell (a foreign block kept, a foreign edit adopted, a
-    # composed merge, a conflict pair), and the buffer's owner must
-    # reload rather than trust its own lines. `body` is the merged text,
-    # so `Notes` can re-derive links without re-reading the rows.
-    # `conflicts` counts overlapping edits kept as adjacent line pairs.
+    # composed merge), and the buffer's owner must reload rather than
+    # trust its own lines. `body` is the merged text, so `Notes` can
+    # re-derive links without re-reading the rows.
+    #
+    # `conflicts` counts overlapping edits, which since #338 are queued
+    # into `write_conflicts` rather than written into the body as
+    # adjacent line pairs. **A conflict no longer implies `diverged`**,
+    # and that is the visible half of the change for a `Side::Mine`
+    # caller: the body keeps the line the buffer already holds, so the
+    # ids stay parallel, the editor keeps its caret, and nothing is
+    # yanked out from under somebody mid-word. It was the old doubling
+    # that forced a reload, not the collision.
     record BufferMerge,
       ids : Array(String),
       body : String,
@@ -839,14 +898,33 @@ module Burl
     # - named by the buffer with both sides moved since base -- an
     #   **overlapping edit**. `Diff3.merge` per block first, which stays
     #   inside its size envelope because a block is one line; where the
-    #   two edits genuinely collide, the user's text keeps the line and
-    #   the foreign text survives *beside* it as the next line. Queueing
-    #   into `merge_conflicts` instead is where this wants to end up,
-    #   but that table's rows are drain-shaped -- a NOT NULL import to
-    #   reference and three pinned store hashes -- and a live-save
-    #   conflict has none of those; keeping both lines destroys nothing
-    #   and is visible in the reloaded buffer, which is the property
-    #   that actually matters.
+    #   two edits genuinely collide, the line keeps the version belonging
+    #   to the person at the screen and the other one is **queued into
+    #   `write_conflicts`** (#338).
+    #
+    # ## The collision branch, and what #338 changed about it
+    #
+    # This comment used to end that last bullet with "the foreign text
+    # survives *beside* it as the next line", and argue for it: queueing
+    # was where it wanted to end up, `merge_conflicts` was drain-shaped
+    # (a NOT NULL import to reference, three pinned store hashes) and a
+    # live-save conflict has none of those, so keeping both lines
+    # destroyed nothing and was visible in the reloaded buffer.
+    #
+    # The first half of that was right and is now done -- ticket #338
+    # gave the live-save case its own table, shaped for it, and
+    # `Burl::WriteConflicts` carries the argument. The second half was
+    # wrong in a way a live demonstration made obvious. "Visible in the
+    # reloaded buffer" is only visible to somebody who notices a line
+    # they did not write appearing under one they did; the count went to
+    # the *other* writer, over the wire, and the person whose text it was
+    # got an extra line and no signal. It was also permanent: nothing in
+    # burl could tell a doubled line from prose, so nothing could ever
+    # offer to resolve it.
+    #
+    # So the collision now keeps exactly one line and files the other
+    # where a person can be shown it. **Which one it keeps is `side`**,
+    # and that argument exists for no other reason.
     #
     # One wrinkle `base` also has to absorb: `#replace_all` -- the path
     # every whole-body writer takes, including the MCP server -- edits a
@@ -864,8 +942,13 @@ module Burl
     # meets the old behaviour for that one write. That window is a
     # frame's fraction where the bug this closes was open for the whole
     # life of the buffer.
+    #
+    # The conflict rows go in **before** `#reconcile`, inside that same
+    # unlocked window, and the order is chosen rather than incidental --
+    # `WriteConflicts.queue!` says why a crash between the two must land
+    # on the side of a duplicate question rather than a deleted answer.
     def merge_buffer(note_id : Int64, lines : Array({String?, String}),
-                     base : Array(Block)) : BufferMerge
+                     base : Array(Block), side : Side) : BufferMerge
       current = of(note_id)
       base_by_id = {} of String => Block
       base.each { |block| base_by_id[block.stable_id] = block }
@@ -917,6 +1000,12 @@ module Burl
       diverged = false
       conflicts = 0
       next_foreign = 0
+      # `{block stable id, base text, the version that did not keep the
+      # line}`, collected rather than written as they are found: the
+      # write is one statement per row against `write_conflicts` and it
+      # wants the note's `stable_id`, which is a query worth not making
+      # on the overwhelmingly common merge that collides with nothing.
+      queued = [] of {String, String?, String, WriteConflicts::Origin}
 
       lines.each do |line|
         id = line[0]
@@ -973,13 +1062,40 @@ module Burl
           merged << {live_id, composed}
           diverged = true
         else
-          # Both moved, overlapping. The user's text keeps the line and
-          # the foreign text survives as the next one -- see the method
-          # comment for why this stands in for the conflict queue.
-          merged << {live_id, text}
-          merged << {nil, live.text}
+          # Both moved, overlapping. One version keeps the line and the
+          # other is queued for a person to answer (#338); `side` says
+          # which, and the method comment says why that is the only
+          # question this branch cannot answer for itself.
+          #
+          # **`diverged` is deliberately not set on the `Mine` arm.** The
+          # line the buffer already holds is the line the note now
+          # spells, so the ids stay parallel and the editor keeps its
+          # caret -- the old doubling set the flag because it inserted a
+          # line the buffer did not have, and a reload mid-word was that
+          # insertion's cost rather than the collision's. On the `Theirs`
+          # arm it is set for the same reason every other foreign-wins
+          # branch above sets it: the caller's body is now precisely what
+          # the note does not say.
+          #
+          # **The kept line keeps `live_id`, exactly as it always did.**
+          # Which side owns a block's identity after a collision is
+          # ADR-0016's question and is deliberately untouched here -- the
+          # owner settled it on #338 as "as long as I know who is mine
+          # and what is theirs I don't care who keeps the id". What is
+          # gone is the *second* line this branch used to append under a
+          # fresh id; what is recorded instead is `origin`, which says
+          # how the filed version arrived rather than leaving that to be
+          # inferred from an id that means something else.
+          keeper, filed, origin = case side
+                                  in Side::Mine
+                                    {text, live.text, WriteConflicts::Origin::Stored}
+                                  in Side::Theirs
+                                    {live.text, text, WriteConflicts::Origin::Submitted}
+                                  end
+          merged << {live_id, keeper}
+          queued << {live.stable_id, held.text, filed, origin}
           conflicts += 1
-          diverged = true
+          diverged = true if side.theirs?
         end
       end
       while next_foreign < foreign.size
@@ -990,6 +1106,15 @@ module Burl
       # `""` is one empty block, never zero rows -- the round trip's
       # rule, kept even if every line above adopted a foreign deletion.
       merged << {nil, ""} if merged.empty?
+
+      unless queued.empty?
+        note_stable_id = @db.query_one(
+          "SELECT stable_id FROM notes WHERE id = :note_id", note_id, as: String)
+        queued.each do |(block_stable_id, base_text, theirs_text, origin)|
+          WriteConflicts.queue!(@db, note_stable_id, block_stable_id, base_text,
+            theirs_text, origin)
+        end
+      end
 
       ids = reconcile(note_id, merged)
       BufferMerge.new(ids, Blocks.join(merged.map { |line| line[1] }), diverged, conflicts)

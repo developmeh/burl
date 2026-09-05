@@ -150,11 +150,33 @@ module Burl
       # Defaulted rather than required, because zero is not a special
       # case here: it is what every database that has never been drained
       # into reports, and the field's absence is the ordinary reading.
+      # ## The fifth field (#338)
+      #
+      # `marked_lines` is the other queue, and it is a *separate* field
+      # rather than a bigger number in the fourth. The two are answered
+      # in different places by different gestures -- a drain's conflicts
+      # in a modal reached from the system menu, a live write's in the
+      # gutter of the note itself -- so a single "5 conflicts" would send
+      # somebody to a resolver that cannot answer three of them. #338 is
+      # a ticket about exactly that confusion; producing a fresh instance
+      # of it in the footer would be an unusually direct way to fail.
+      #
+      # It counts **lines**, not rows, matching the marks one-for-one:
+      # `WriteConflicts.pending_count` is a `COUNT(DISTINCT block)`
+      # because a line carrying three incoming versions is one decision.
+      #
+      # Its reason for existing at all is the half of #338's design that
+      # the gutter cannot reach. A mark is in the note it belongs to, so
+      # a conflict in a note nobody has open is invisible -- and the
+      # ticket says out loud that a queue which nags beats one that is
+      # silently permanent. This is the nag, in the zone that already
+      # says what the file *is*, on `conflicts`' reasoning above.
       def self.file_details(name : String?, size_bytes : Int64?, notes : Int64,
-                            conflicts : Int32 = 0) : String
+                            conflicts : Int32 = 0, marked_lines : Int32 = 0) : String
         return NO_FILE unless name && size_bytes
         text = "#{name}#{SEPARATOR}#{human_size(size_bytes)}#{SEPARATOR}#{note_count(notes)}"
         text += "#{SEPARATOR}#{conflict_count(conflicts)}" if conflicts > 0
+        text += "#{SEPARATOR}#{marked_line_count(marked_lines)}" if marked_lines > 0
         text
       end
 
@@ -364,6 +386,17 @@ module Burl
       # having: two one-line methods say the whole thing.
       def self.conflict_count(conflicts : Int32) : String
         conflicts == 1 ? "1 conflict" : "#{conflicts} conflicts"
+      end
+
+      # `2 marked lines`, `1 marked line` (#338). `.conflict_count`'s
+      # twin one field along, and deliberately not the word "conflict"
+      # again: the two fields can be up together, and two numbers with
+      # one noun between them would read as a total that has been split
+      # for no reason. "Marked" also says where to go, which is the one
+      # thing this field is for -- the mark is in the note's gutter, and
+      # a person who has not opened that note has no other way to know.
+      def self.marked_line_count(lines : Int32) : String
+        lines == 1 ? "1 marked line" : "#{lines} marked lines"
       end
 
       # `text` shortened until it measures no wider than `max_width`,

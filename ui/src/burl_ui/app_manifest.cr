@@ -217,6 +217,40 @@ module Burl
                 end
               end
             end
+            # #338's queue, and its surface. Model-side ground truth for
+            # a feature whose whole visible form is a 3px bar and a
+            # digit: a golden proves *something* is in the gutter, only
+            # this can say it is the line it should be on, carrying the
+            # number of versions it should carry, attributed the way the
+            # rows say.
+            #
+            # `marked` is the open note's marked lines in the order they
+            # were drawn -- which is the order `body-conflict:N` indexes
+            # -- so a scenario asserting `body_conflicts 1` and one
+            # scripting `body-conflict:0` are counting the same list.
+            # `queued` is the file-wide line count behind the footer,
+            # emitted always so "this write collided with nothing" is an
+            # assertion an ordinary scenario can make.
+            j.field "write_conflicts" do
+              j.object do
+                j.field "queued", queued_write_conflicts
+                j.field "marked", body_conflict_marks
+                j.field "hover", body_conflict_hover ? true : false
+                j.field "versions" do
+                  j.array do
+                    line_conflict_rows.each do |row|
+                      j.object do
+                        j.field "n", row.number
+                        j.field "origin", row.origin.to_column
+                        j.field "mine", row.mine_text
+                        j.field "theirs", row.theirs_text
+                        j.field "base", row.base_text || ""
+                      end
+                    end
+                  end
+                end
+              end
+            end
             # The footer's three text zones, as `#draw_footer` recorded
             # them at the moment it drew them (the truncated file string,
             # not the one it started from). Model-side ground truth for a

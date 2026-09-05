@@ -631,8 +631,22 @@ module Burl
       # Sites that genuinely mean `Mode::EditBody` and not this keep
       # asking for it directly -- notably the link picker's sync (a
       # sub-state of the editor proper) and the paste dispatch.
+      # `SpellMenu` is here because #115's menu is an overlay opened
+      # *from inside* the buffer and over it: the caret has not gone
+      # anywhere, so neither has the editor's rendering.
+      #
+      # `LineConflict` is here for exactly that reason and was found the
+      # hard way (#338). Without it, clicking a conflict mark left
+      # `EditBody`, `#structured_body_lines` woke up, and the pane flipped
+      # to the *rendered* view underneath the panel -- which draws no
+      # marks, so `@drawn_body_marks` emptied on the same frame and the
+      # panel lost the anchor it is supposed to be attached to and jumped
+      # to the top of the pane. Two bugs from one line, and both of them
+      # invisible to a scripted scenario, which dispatches
+      # `open-line-conflict` without a mode change ever mattering.
       private def editing_body? : Bool
-        @mode == Mode::EditBody || @mode == Mode::SpellMenu
+        @mode == Mode::EditBody || @mode == Mode::SpellMenu ||
+          @mode == Mode::LineConflict
       end
 
       # The caret goes back to the tree, and the note is saved now
@@ -1566,11 +1580,27 @@ module Burl
                                in_todo_controls?(mx, my) ||
                                in_tasks_filter_controls?(mx, my) ||
                                in_matrix_view_controls?(mx, my))
+        # #338's mark, asked on the same terms as `toolbar_button`
+        # above: only for a press that could land on it, and reduced to
+        # the yes/no the routing table consults. The block is empty for
+        # every note with nothing queued, so this is one array lookup on
+        # a press.
+        gutter_block = left_pressed ? body_mark_at(mx, my) : nil
         case PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
           panes: @panes, in_body_pane: in_body_pane?(mx, my),
           on_toolbar: !toolbar_button.nil?,
-          in_context_controls: in_context_controls)
+          in_context_controls: in_context_controls,
+          on_gutter: !gutter_block.nil?)
+        in PressRoute::Gesture::ClickBodyGutter
+          # Opens the three-way for that line and leaves the caret
+          # exactly where it was. That is the point of it being its own
+          # arm rather than a branch inside the caret block: answering a
+          # conflict is not a place to be typing, and coming back from
+          # the panel should come back to the word somebody was in the
+          # middle of.
+          gutter_block.try { |block| open_line_conflict!(block) }
+          return
         in PressRoute::Gesture::Ignore
           # Nothing for this block: the press, if there is one, belongs
           # to the caret and is answered after the keyboard below.
@@ -2106,7 +2136,13 @@ module Burl
         # `wl.text` is what was drawn on that row -- ids already gone
         # (ticket #42) -- so the pixel arithmetic below is unchanged and
         # measures exactly the glyphs the pointer was over.
-        visual_col = visual_column_for_pixel(wl, mx - @body_pane_x)
+        # `#body_text_x`, not `@body_pane_x`: since #338 a note with an
+        # unresolved write conflict reserves a gutter to the left of its
+        # text, and this is the click half of the one function that owns
+        # where text starts. The draw half reads the same method; a
+        # second answer here is a caret two characters out on every
+        # marked note.
+        visual_col = visual_column_for_pixel(wl, mx - body_text_x)
         # ...and the answer comes back in buffer columns, because that
         # is what every caller of this counts in. The conversion is the
         # boundary, and it is the only one.
@@ -2335,6 +2371,11 @@ module Burl
 
       private def draw_body_pane : Nil
         @body_lines = 0
+        # #338's marks, cleared on the same terms as the drawn-link list
+        # below and for the identical reason: the hit test answers off
+        # what was drawn, so a frame that draws none must leave none
+        # behind for a click to find.
+        @drawn_body_marks.clear
         # #309's manifest field, cleared on the same terms as the count
         # beside it: only `#draw_structured` fills it, so a frame in the
         # editor or on the plain path reports no structural rendering
@@ -2484,6 +2525,13 @@ module Burl
         wrapped.each_with_index do |wl, i|
           next if i < @body_scroll.offset || i >= @body_scroll.offset + body_visible_rows
           y = (i - @body_scroll.offset) * ROW_HEIGHT + body_text_top
+          # #338: the conflict mark for this line, in the gutter
+          # `#body_text_x` reserved. Before the text rather than after
+          # it, so a marked line's ink is drawn in reading order; it
+          # cannot overlap the text either way, the gutter being a
+          # column nothing else may draw in.
+          draw_body_mark(@body_editor.line_id(wl.logical_row),
+            wl.start_col.zero?, y)
           # One `draw_text` per coloured run rather than one per line --
           # markdown tokens for most notes, rich-text spans for a
           # richtext one. Both branches produce the same
@@ -2560,8 +2608,8 @@ module Burl
               # `#measure_text` adds inter-character spacing, so
               # `measure(prefix) + measure(slice)` is a different and
               # slightly wrong number.
-              band_x = @body_pane_x + prefix_width(wl.text, bold, band_from)
-              band_end = @body_pane_x + prefix_width(wl.text, bold, band_to)
+              band_x = body_text_x + prefix_width(wl.text, bold, band_from)
+              band_end = body_text_x + prefix_width(wl.text, bold, band_to)
               band_end += eol_width if band_eol
               Raylib.draw_rectangle(band_x, y - 2, band_end - band_x, ROW_HEIGHT, HIGHLIGHT)
               @drawn_body_selection << DrawnBand.new(
@@ -2589,7 +2637,7 @@ module Burl
               # conversion the caret needs, and it is a no-op for every
               # note with nothing hidden in it.
               caret_col = (display_pos(state.cursor).col - wl.start_col).clamp(0, wl.text.size)
-              caret_x = @body_pane_x + prefix_width(wl.text, bold, caret_col)
+              caret_x = body_text_x + prefix_width(wl.text, bold, caret_col)
               Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
               # Ticket #140, and the region that made a target id name a
               # *set* of rectangles rather than one.
@@ -2657,7 +2705,7 @@ module Burl
             # bold run on this row is wider than the regular atlas would
             # measure it, and the caret, the selection band and this
             # origin all have to agree (ticket #155).
-            run_x = @body_pane_x + prefix_width(wl.text, bold, from)
+            run_x = body_text_x + prefix_width(wl.text, bold, from)
             run_text = wl.text[from...to]
             # The face, from the kind rather than from a fifth tuple
             # element (ticket #155): a rich run's kind is nil or
@@ -2712,8 +2760,8 @@ module Burl
               # `#measure_text` adds inter-character spacing, so
               # measuring the slice instead would put the squiggle a
               # fraction off the word on every row but the first.
-              x0 = @body_pane_x + prefix_width(wl.text, bold, from)
-              x1 = @body_pane_x + prefix_width(wl.text, bold, to)
+              x0 = body_text_x + prefix_width(wl.text, bold, from)
+              x1 = body_text_x + prefix_width(wl.text, bold, to)
               draw_squiggle(x0, x1, y + {@settings.font_size, ROW_HEIGHT - 3}.min)
             end
           end
