@@ -1316,7 +1316,12 @@ module Burl
             nil
           }
           actions[App.body_conflict_hover_action(i)] = -> {
+            # Both, and the pin is the one that survives: the script runs
+            # before the first frame and `#update_body_conflict_hover`
+            # would clear the plain field on that frame. See the pin's
+            # own comment for how that failed silently.
             @body_conflict_hover = marked_block(i)
+            @body_conflict_hover_pinned = marked_block(i)
             nil
           }
         end

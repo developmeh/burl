@@ -113,6 +113,23 @@ module Burl
       # re-lays the pane out cannot leave the hover pointing at a
       # different line.
       @body_conflict_hover : String? = nil
+      # The same thing, held down by a script rather than by a pointer.
+      #
+      # It exists because the obvious implementation does not work and
+      # fails in the quietest possible way. `body-conflict-hover:N` sets
+      # `@body_conflict_hover` and `BURL_UI_SCRIPT` runs entirely before
+      # the first frame -- so `#update_body_conflict_hover`, which runs
+      # every frame and asks raylib where the pointer is, unset it again
+      # before anything was drawn. The manifest reported `hover: false`,
+      # the golden showed no popup, and nothing anywhere said why. That
+      # was found by running the scenario, not by reading it.
+      #
+      # A pin rather than "skip the recompute when scripted" because the
+      # two are different claims: this says *the pointer is on this
+      # mark*, which is what the frame is a photograph of, and it leaves
+      # the real hit test running underneath for every frame of a real
+      # session. Nothing a person can do sets it.
+      @body_conflict_hover_pinned : String? = nil
       # The line the resolver is open on, and the versions it is showing.
       # A snapshot for `app_conflicts.cr`'s reason: re-reading per frame
       # would renumber the list under the pointer the moment anything
@@ -242,6 +259,15 @@ module Burl
       private def update_body_conflict_hover : Nil
         if @body_conflicts.empty? || (@mode != Mode::LineConflict && !modal_overlay_bounds.nil?)
           @body_conflict_hover = nil
+          @body_conflict_hover_pinned = nil
+          return
+        end
+        # The pin wins, and only a script can have set it. Cleared above
+        # on the same terms as the hover it stands in for, so a scenario
+        # that opens a modal after pinning does not photograph a popup
+        # underneath it.
+        if pinned = @body_conflict_hover_pinned
+          @body_conflict_hover = @body_conflicts.has_key?(pinned) ? pinned : nil
           return
         end
         @body_conflict_hover = body_mark_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
