@@ -3,6 +3,14 @@ require "file_utils"
 require "../src/burl"
 require "./support/store"
 
+# Installs `Burl::WriteAudit`'s hook on every database this suite opens
+# (ticket #322). Installing is not asserting: nothing is recorded until
+# something calls `Burl::WriteAudit.watching`, and `write_audit_spec.cr`
+# is what does. It is here rather than there because the hook goes on a
+# connection when the pool builds it, which is long before the example
+# that wants to watch runs.
+Burl::WriteAudit.enabled = true
+
 # Every spec gets its own throwaway `.burl` file rather than an in-memory
 # SQLite connection -- `Burl::Database.create` is what actually applies
 # schema.sql (via the raw sqlite3_exec bootstrapping path) and sets the

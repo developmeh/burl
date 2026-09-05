@@ -528,8 +528,13 @@ module Burl
         SQL
     end
 
+    # The session-less form, which is the standalone repair rather than
+    # `#deferring`'s exit -- so it opens its own window (#322). #317 read
+    # "every `Blocks` mutator" as the twelve in its table and this was
+    # not among them; `Burl::WriteAudit` is what found it, from a spec
+    # that calls it directly.
     def materialise!(note_id : Int64) : Nil
-      materialise!(@db, note_id)
+      WriteTransaction.open(@db) { |conn| materialise!(conn, note_id) }
     end
 
     # ------------------------------------------------------------------

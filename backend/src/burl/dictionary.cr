@@ -91,11 +91,23 @@ module Burl
     # A blank word is refused rather than stored. Nothing in the UI can
     # produce one -- `Spell.emit_word` needs two letters -- and a row
     # holding `''` would be fed to `Hunspell_add` on every open forever.
+    #
+    # The `Burl::WriteTransaction` window is #322's, and the `OR IGNORE`
+    # paragraph above is why this class wanted one as much as any: the
+    # two processes ADR-0015 exists to allow are exactly the condition
+    # under which a write is refused, and a refusal here used to arrive
+    # as a raw `SQLite3::Exception` out of a right-click -- past every
+    # `rescue Burl::WriteRefused` the UI has, and leaving the pooled
+    # connection answering later reads out of a frozen snapshot (#316,
+    # #319). `INSERT OR IGNORE` makes the statement safe against the
+    # peer's *row*; it never made the peer's *refusal* legible.
     def learn(word : String) : Bool
       word = word.strip
       return false if word.empty?
-      @db.exec("INSERT OR IGNORE INTO dictionary (word) VALUES (:word)", word)
-        .rows_affected > 0
+      WriteTransaction.open(@db) do |conn|
+        conn.exec("INSERT OR IGNORE INTO dictionary (word) VALUES (:word)", word)
+          .rows_affected > 0
+      end
     end
 
     # Removes `word`, in any case, and says whether a row went.
@@ -112,8 +124,10 @@ module Burl
     # still works and is still the honest fallback -- ADR-0011's recovery
     # ladder does not stop applying because an affordance arrived.
     def forget(word : String) : Bool
-      @db.exec("DELETE FROM dictionary WHERE word = :word", word.strip)
-        .rows_affected > 0
+      WriteTransaction.open(@db) do |conn| # #322, for `#learn`'s reason
+        conn.exec("DELETE FROM dictionary WHERE word = :word", word.strip)
+          .rows_affected > 0
+      end
     end
 
     # Is this word already known, in any case?

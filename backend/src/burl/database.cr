@@ -269,6 +269,7 @@ module Burl
       db = DB.open("sqlite3::memory:?foreign_keys=1" \
                    "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
                    "&checkout_timeout=0.5&retry_attempts=0")
+      WriteAudit.install(db) # a no-op unless armed (#322)
       apply_schema_to(db)
       database = new(path, db, in_memory: true)
       database.merkle.update_root! # see `.create` for why an empty tree still gets one
@@ -1920,6 +1921,10 @@ module Burl
       encoded = URI.encode_path(File.expand_path(path))
       db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
                    "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
+      # A no-op unless armed (#322). Installed before `enter_wal_mode`
+      # so the pragma's own connection is armed too, rather than being the
+      # one physical connection the guard never sees.
+      WriteAudit.install(db)
       begin
         enter_wal_mode(db)
       rescue ex

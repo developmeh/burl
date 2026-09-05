@@ -199,14 +199,29 @@ module Burl
     # Public, though `#add` normally picks it: forcing a tier is a
     # legitimate thing for a caller to do, and it is also how
     # `attachments_spec.cr` exercises tier 2 without a 64 MiB fixture.
+    #
+    # ## The write a grep for `.exec` does not see (#322)
+    #
+    # This is an `INSERT`, and it is issued through **`query_one`**,
+    # because `RETURNING` makes the row it just wrote its own result
+    # set. #322 counted twenty-one bare writes left outside a window by
+    # searching for `@db.exec` and missed this one for exactly that
+    # reason -- which is the strongest argument in the ticket against
+    # settling the rule with a grep, and it is written down here rather
+    # than only in `Burl::WriteAudit` because this is the call site that
+    # makes it concrete. `#add_chunked` one method below already writes
+    # through `.scalar(INSERT ... RETURNING)`, inside a window; so does
+    # this now.
     def add_sqlar(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       compressed = deflate(bytes)
       data = compressed.size < bytes.size ? compressed : bytes
-      @db.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data) { |rs| Attachment.from_result_set(rs) }
-        INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data)
-        VALUES (:name, :note_id, :filename, :mime_type, :sz, :data)
-        #{RETURNING_SQLAR}
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data) { |rs| Attachment.from_result_set(rs) }
+          INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data)
+          VALUES (:name, :note_id, :filename, :mime_type, :sz, :data)
+          #{RETURNING_SQLAR}
+          SQL
+      end
     end
 
     # Tier 2: `files` + `file_chunks`, referenced by a `note_files` row.
@@ -292,13 +307,21 @@ module Burl
     # stat'd, and not required to exist, which is what makes this cheap for
     # the multi-gigabyte files it exists for and what makes a shortcut able
     # to dangle later.
+    #
+    # Tier 3, and the second write in this file that a search for
+    # `.exec` cannot see: `RETURNING` makes the row it inserts its own
+    # result set, so it is issued through `query_one` exactly as
+    # `#add_sqlar` is. Both were outside a window and neither was in
+    # #322's count of twenty-one (#322).
     def add_shortcut(note_id : Int64, external_path : String,
                      filename : String = File.basename(external_path)) : Attachment
-      @db.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
-        INSERT INTO shortcuts (note_id, filename, external_path)
-        VALUES (:note_id, :filename, :external_path)
-        #{RETURNING_SHORTCUT}
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
+          INSERT INTO shortcuts (note_id, filename, external_path)
+          VALUES (:note_id, :filename, :external_path)
+          #{RETURNING_SHORTCUT}
+          SQL
+      end
     end
 
     # The query `#list` runs, as a constant so a spec can ask SQLite to
@@ -402,15 +425,26 @@ module Burl
     # which is the one behaviour a Crystal-side delete could not get right
     # -- it would either race the trigger or destroy a blob another note
     # is still using.
+    # One `Burl::WriteTransaction` window whichever branch runs (#322).
+    # The `note_files` branch is the one that most obviously wants it --
+    # `note_files_gc_delete` fires inside the transaction, so the row and
+    # the `files`/`file_chunks` rows it cascades into commit together --
+    # but the reason all three have one is #317's other half: a bare
+    # `exec` the other writer refuses raises a raw `SQLite3::Exception`
+    # rather than the `Burl::WriteRefused` the recovery paths catch by
+    # name, and leaves a statement active on the pooled connection that
+    # pins every later read to one snapshot (#316, #319).
     def remove(attachment : Attachment) : Nil
-      case attachment.kind
-      in Attachment::Kind::Sqlar
-        @db.exec "DELETE FROM sqlar WHERE name = :name", attachment.sqlar_name
-      in Attachment::Kind::Chunked
-        @db.exec "DELETE FROM note_files WHERE note_id = :note_id AND file_id = :file_id",
-          attachment.note_id, attachment.file_id
-      in Attachment::Kind::Shortcut
-        @db.exec "DELETE FROM shortcuts WHERE id = :id", attachment.shortcut_id
+      WriteTransaction.open(@db) do |conn|
+        case attachment.kind
+        in Attachment::Kind::Sqlar
+          conn.exec "DELETE FROM sqlar WHERE name = :name", attachment.sqlar_name
+        in Attachment::Kind::Chunked
+          conn.exec "DELETE FROM note_files WHERE note_id = :note_id AND file_id = :file_id",
+            attachment.note_id, attachment.file_id
+        in Attachment::Kind::Shortcut
+          conn.exec "DELETE FROM shortcuts WHERE id = :id", attachment.shortcut_id
+        end
       end
     end
 

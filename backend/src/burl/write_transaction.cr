@@ -1,5 +1,6 @@
 require "db"
 require "sqlite3"
+require "./write_audit"
 
 # `sqlite3_next_stmt` walks the prepared statements a connection holds,
 # oldest first, and is the only way to reach one crystal-sqlite3 has
@@ -205,6 +206,14 @@ module Burl
         raise WriteRefused.new(ex)
       end
 
+      # From here until the release below, this connection is inside a
+      # window -- which is the question `Burl::WriteAudit` puts to every
+      # row written. It has to be tracked rather than read back off
+      # `sqlite3_get_autocommit`, because FTS5 flushes part of its index
+      # during the `COMMIT` below with the autocommit flag already
+      # reset; see `WriteAudit`'s header. Unarmed, which is every run
+      # but the spec suite's, both calls return on their first line.
+      WriteAudit.enter(conn)
       committed = false
       begin
         result = yield conn
@@ -227,6 +236,7 @@ module Burl
         # #319 exists -- it pins every read this connection serves
         # afterwards to one snapshot, silently.
         reset_statements(conn)
+        WriteAudit.leave(conn)
         unless committed
           begin
             conn.exec "ROLLBACK"
