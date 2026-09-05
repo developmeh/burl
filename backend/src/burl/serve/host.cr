@@ -58,8 +58,10 @@ module Burl
 
       # A default port so the address a person reads off one screen and
       # types into another is a host name and nothing else. 7373 is
-      # unassigned by IANA and is what `_burl._tcp` will advertise when
-      # discovery arrives (ADR-0034 §8).
+      # chosen for being memorable and outside the privileged range, not
+      # on the strength of an IANA lookup nobody here did -- `--port`
+      # exists for the day it collides with something. It is what
+      # `_burl._tcp` will advertise when discovery arrives (ADR-0034 §8).
       DEFAULT_PORT = 7373
 
       # The header a client puts the code in. A header rather than a query

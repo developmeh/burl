@@ -258,6 +258,7 @@ module Burl
       # take it, is the single most likely way `serve` fails and it is
       # nothing to do with burl.
 
+
     rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Socket::BindError | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED

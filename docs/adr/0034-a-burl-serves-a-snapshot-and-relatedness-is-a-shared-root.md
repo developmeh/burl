@@ -338,8 +338,11 @@ picking a successor. Three ways to get there, and v1 takes none of them:
   [#205](https://todo.sr.ht/~ninjapanzer/burl/205)'s finding one directory
   over: every scenario that had no expectations file turned out to be
   unfinished rather than deliberate.
-- **A shard.** The same survey 0015 ran for MCP shards applies, with the
-  same result: nothing maintained enough to depend on.
+- **A shard.** Not surveyed, and said plainly rather than dressed up as a
+  finding: the measurement above rules a responder out of v1 whatever
+  implements it, so a survey would have decided nothing. If discovery is
+  picked up later this is the first thing to do, against 0015's bar for
+  the MCP shards — a dependency this project takes has to be alive.
 - **`avahi-publish`.** Not on `PATH` on this host; a `nix shell` provides
   it, which is itself the finding — it would be a runtime dependency
   across a process boundary, "the one dependency shape this project has
