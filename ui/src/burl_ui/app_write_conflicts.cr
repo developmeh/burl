@@ -537,6 +537,38 @@ module Burl
       def marked_block(index : Int32) : String?
         @drawn_body_marks[index]?.try(&.block)
       end
+
+      # `remote-write:row:text` -- a second writer rewrites one line of
+      # the open note, from the version *this buffer* was loaded at.
+      #
+      # `app_script.cr`'s dispatch carries the argument for why a
+      # scenario reaches the real `Notes#merge_body` rather than
+      # inserting a row. Two details of the order here are the whole of
+      # whether it produces a collision at all, and both are easy to
+      # write the other way round:
+      #
+      # - **the base is snapshotted before the flush.** `#flush_body!`
+      #   re-reads `@body_base` from the rows it just wrote, so taking it
+      #   afterwards would hand the merge a base equal to the live text
+      #   -- "only the buffer moved", the ordinary edit, no conflict.
+      # - **the flush happens before the merge.** The collision branch
+      #   needs both sides moved since base, so the person's typing has
+      #   to be in `blocks` when the remote write lands.
+      #
+      # A row past the end of the base is a no-op rather than an error:
+      # the scenario is naming a line, and a scenario that names one the
+      # note does not have should fail on its `.rules` with an empty
+      # gutter, not on a raise inside a frame.
+      def script_remote_write!(row : Int32, text : String) : Nil
+        id = @body_note_id || return
+        base = @body_base.dup
+        return if row < 0 || row >= base.size
+        flush_body!
+        lines = base.map(&.text)
+        lines[row] = text
+        @notes.merge_body(id, Burl::Blocks.join(lines), base)
+        refresh_body_conflicts!
+      end
     end
   end
 end

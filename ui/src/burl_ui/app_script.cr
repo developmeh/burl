@@ -334,6 +334,39 @@ module Burl
           drop_file!(step[5..])
           return
         end
+        # "remote-write:row:text" (#338) -- ADR-0015's *second* writer,
+        # in this process, against the note the body pane has open.
+        #
+        # It is the one state in this file a script genuinely could not
+        # reach, and the reason is structural rather than an oversight:
+        # a concurrent-write conflict needs two writers holding one file
+        # and a render scenario is one process with one database handle.
+        # Every other way of producing a marked line is worse. Inserting
+        # a `write_conflicts` row by hand would photograph a shape the
+        # merge might have stopped producing -- exactly #205's failure,
+        # a check that reports `ok` forever -- and it is the *merge's*
+        # decision, not the row, that #338 changed.
+        #
+        # So this reaches the real path: `Notes#merge_body`, the same
+        # method `burl_note_set_body` calls, with `Blocks::Side::Theirs`
+        # and a base that is genuinely stale. The staleness is where the
+        # honesty is. `@body_base` is the block list the open buffer was
+        # built from, so snapshotting it *before* the flush and handing
+        # it over afterwards is precisely an assistant that read the note,
+        # thought about it, and wrote back while somebody was typing --
+        # which is the sequence the ticket was filed off.
+        #
+        # The flush in the middle is not a convenience either. The
+        # collision branch only fires when both sides have moved since
+        # base, so the person's edit has to be *in* `blocks` before the
+        # remote write arrives; a scenario that typed and did not save
+        # would take the ordinary "only the buffer moved" arm and queue
+        # nothing.
+        if step.starts_with?("remote-write:")
+          row_s, _, text = step[13..].partition(':')
+          script_remote_write!(row_s.to_i, text.gsub("\\n", "\n"))
+          return
+        end
         # "select:x1:y1:x2:y2" -- a click-and-drag selection in the
         # body pane, which is two calls to the very same
         # `#position_body_cursor` a real press and the frames of hold
@@ -428,7 +461,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text"
           Raylib.close_window
           @db.close
           exit 2
