@@ -297,8 +297,27 @@ Raylib.set_config_flags((Raylib::ConfigFlags::WindowResizable | Raylib::ConfigFl
 # read on the path a person's real burl also takes, and refusing to open
 # their notes over a typo in an environment variable they did not know
 # they had set is not a trade this hook is worth.
-window_w, window_h = 800, 450
-if (spec = ENV["BURL_UI_WINDOW"]?) && !spec.empty?
+#
+# **When it is set at all -- even to the empty string -- the size burl
+# remembers is neither read nor written for this run (#331).** The
+# harness sets it on every scenario's environment, empty for the ones
+# that do not pin a size, so this one condition is what makes it
+# impossible for a stored window size to move a golden: not "the
+# harness gives each scenario a fresh settings.json" (it does, and that
+# is real isolation), but "no run under this variable consults the
+# stored size in the first place". The write half of the same rule is
+# `App#remember_window_size!`.
+window_override = ENV["BURL_UI_WINDOW"]?
+# The size the last session was closed at, or `DEFAULT_WINDOW_*` on a
+# first run (#331). Read off `app.settings` rather than a second
+# `Settings.load`, for the reason `App#settings`' own comment gives: a
+# second load is a second answer, free to disagree with the panel the
+# user is looking at. This is why `App.new` is above `InitWindow` --
+# the app exists, and its preferences are open, before the window it
+# will draw into does.
+window_w, window_h = Burl::UI::Settings::DEFAULT_WINDOW_WIDTH, Burl::UI::Settings::DEFAULT_WINDOW_HEIGHT
+window_w, window_h = app.settings.window_size unless window_override
+if (spec = window_override) && !spec.empty?
   if m = spec.match(/\A(\d+)x(\d+)\z/)
     window_w, window_h = m[1].to_i, m[2].to_i
   else
@@ -371,7 +390,53 @@ Raylib.set_target_fps(60)
 # against -- panes/rows would start overlapping well before this, but
 # nothing has tried to find the exact point they do, so this is a
 # conservative rather than a measured minimum.
-Raylib.set_window_min_size(500, 300)
+Raylib.set_window_min_size(Burl::UI::Settings::MIN_WINDOW_WIDTH, Burl::UI::Settings::MIN_WINDOW_HEIGHT)
+
+# #331's clamp, and the answer to the ordering problem it comes with:
+# the monitor is not knowable until a window exists, and a window
+# cannot be created without a size. So the stored size opens the
+# window, and the display corrects it here -- after `InitWindow`, after
+# the `window_ready?` guard that makes any raylib call safe at all, and
+# still before the first frame is drawn. Nothing is ever *presented* at
+# a size the display cannot hold, which is the only part of this a
+# person could see.
+#
+# `SetWindowSize` after `InitWindow` is precisely what `BURL_UI_WINDOW`'s
+# note above goes out of its way to avoid, because a resize is a request
+# to X that comes back as a ConfigureNotify whenever the server feels
+# like it, and a scenario photographing frame 4 cannot wait for it. That
+# objection is answered rather than ignored, twice over: this is skipped
+# entirely when `BURL_UI_WINDOW` is present, so no scenario ever reaches
+# it, and it fires only when the stored size genuinely exceeds the
+# monitor, so a session reopened on the display it was saved on does not
+# either. For the case it does exist for -- 2560x1440 saved at a desk,
+# reopened on a 1366x768 laptop -- a ConfigureNotify a frame or two late
+# is not a trade worth having a window larger than the screen to avoid.
+#
+# The floor beats the ceiling by ordering: `set_window_min_size` is
+# already installed above, and the clamp below will not ask for less
+# than it in any case. A monitor narrower than 500px does not exist, but
+# the arithmetic should not be the thing depending on that.
+#
+# `get_monitor_width`/`_height` report the monitor, not the work area:
+# maximising on this machine's 1920x1200 display gives a 1920x1170
+# window, the panel's 30px removed. So this ceiling is deliberately the
+# generous one -- it exists to stop a window that cannot fit on the
+# screen at all, not to second-guess a window manager about its own
+# furniture.
+unless window_override
+  monitor = Raylib.get_current_monitor
+  monitor_w = Raylib.get_monitor_width(monitor)
+  monitor_h = Raylib.get_monitor_height(monitor)
+  # A zero from either is raylib saying it could not identify a monitor
+  # rather than saying the monitor is zero pixels wide; clamping to it
+  # would be worse than not clamping at all.
+  if monitor_w > 0 && monitor_h > 0 && (window_w > monitor_w || window_h > monitor_h)
+    clamped_w = Math.max(Math.min(window_w, monitor_w), Burl::UI::Settings::MIN_WINDOW_WIDTH)
+    clamped_h = Math.max(Math.min(window_h, monitor_h), Burl::UI::Settings::MIN_WINDOW_HEIGHT)
+    Raylib.set_window_size(clamped_w, clamped_h)
+  end
+end
 
 # raylib's default exit key is Escape (`SetExitKey` is never called
 # otherwise) -- silently fighting docs/design/0003-ui-patterns.md's
