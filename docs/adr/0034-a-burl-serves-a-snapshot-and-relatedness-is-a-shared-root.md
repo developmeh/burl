@@ -174,6 +174,15 @@ path a network handoff *falls back to* into the path a network handoff
   requires that what burl knows be materialisable from the text. This is
   the same decision arrived at from a fourth direction.
 
+**What this does not do is delete a column.** `published_copies` and
+`is_copy` stay exactly where they are, and `#publish_copy_to` keeps
+stamping: a *local* copy-out is a moment somebody chose, with somebody
+present to pay for the pin it leaves behind, and the stamped fast path
+through `Import.read_source` is a real saving there. What changes is that
+nothing over the network mints one, nothing over the network reads one,
+and no future transport may reintroduce "which side am I" as a thing a
+file asserts. The scope of this decision is the wire.
+
 ### 3. A fetch writes **nothing** to the served database
 
 Follows directly from §2, and it is the largest practical consequence of
