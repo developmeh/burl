@@ -110,14 +110,15 @@ module Burl
   # `Import.report_on` and `#record_consumption_on_copy`,
   # `Conflicts#resolve!`, `Shaders#delete`, and four in
   # `mcp/tools.cr` -- none of them in #322's three files and none of
-  # them fixed here. Several want an argument rather than a wrapper:
-  # `.apply_schema_to` writes to a database no second process can have
-  # opened yet, and `Import.report_on` writes to a mirror it made for
-  # itself. So this ships as an assertion a spec points at named paths,
-  # not as a suite-wide gate, and the gate is one ticket of decisions
-  # away rather than one line of code away. `write_audit_spec.cr` says
-  # which paths are asserted, and `.watching`'s block is the only thing
-  # that says it -- there is no allowlist, on #205's reasoning.
+  # them fixed here: they are ticket #341. Several want an argument
+  # rather than a wrapper -- `.apply_schema_to` writes to a database no
+  # second process can have opened yet, and `Import.report_on` writes to
+  # a mirror it made for itself with `VACUUM INTO`. So this ships as an
+  # assertion a spec points at named paths, not as a suite-wide gate,
+  # and the gate is one ticket of decisions away rather than one line of
+  # code away. `write_audit_spec.cr` says which paths are asserted, and
+  # `.watching`'s block is the only thing that says it -- there is no
+  # allowlist, on #205's reasoning.
   module WriteAudit
     # A violation, named by the frame that issued the write rather than
     # by the twenty frames of SQLite and crystal-db between.
