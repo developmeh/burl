@@ -22,11 +22,20 @@ view matrix
 # against a fixture this ticket did not write.
 body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
 
-# Four headers reading zero, four `(none)` rows, and the blank row
-# carrying the band rule. Five laid-out rows against `todotxt-view`'s
-# eight -- the same note, none of its tasks drawn.
-body_drawn DO 0SCHEDULE 0\n(none)(none)\n\nDELEGATE 0DROP 0\n(none)(none)
-body_lines 5
+# Four headers reading zero, four `(none)` rows, and the row carrying
+# the horizontal rule -- the same note, none of its tasks drawn.
+#
+# **This is the frame that says an empty quadrant owning a whole cell
+# is still an answer** (#332), and it was worth looking at rather than
+# assuming. Before the cells were fixed, `(none)` sat in a box one row
+# tall and the grid closed up around it; the ticket's open question was
+# whether a `(none)` alone at the top of a 176-pixel cell reads as a
+# renderer that gave up. It does not -- the header, the count and the
+# cell's own rules bound it, and "you have nothing to delegate" is
+# exactly as true in a big box as in a small one.
+body_drawn DO 0SCHEDULE 0\n(none)(none)\n\n\n\n\n\n\n\n\nDELEGATE 0DROP 0\n(none)(none)\n\n\n\n\n\n\n
+body_lines 19
+matrix_scroll do 0
 
 # Three open and one done, from `Burl::Tasks` reading the same note the
 # grid just declined to draw anything out of. The two numbers disagreeing

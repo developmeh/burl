@@ -206,6 +206,32 @@ module Burl
           end
           return
         end
+        # "matrix-wheel:x:y:notches" -- #332's wheel, turned `notches`
+        # times at (x, y). Positive scrolls down, which is the sign a
+        # reader means by "scroll down" and the opposite of raylib's --
+        # `Raylib.get_mouse_wheel_move` reports +1 for a push *away*
+        # from you, which every consumer in this codebase immediately
+        # negates. A scenario should not have to know that, so the
+        # negation is here and `matrix-wheel:...:1` moves the cell's
+        # contents up by `MATRIX_WHEEL_ROWS`.
+        #
+        # Through `#handle_matrix_wheel` -- the same method a real wheel
+        # reaches, resolving the quadrant with the same
+        # `#matrix_scroll_quadrant_at` -- so a step cannot scroll a cell
+        # the pointer could not, and a step over the gutter, a rule or a
+        # header scrolls nothing here exactly as it does there.
+        #
+        # **What this cannot see is raylib's polling**, the sentence
+        # every gesture step in this file carries: `#run_script` replays
+        # its steps before the first frame exists, so it never touches
+        # `Raylib.get_mouse_wheel_move` at all. A wheel over a specific
+        # quadrant is the same class of gesture as #325's drag and
+        # landed with the same xdotool pass against the real binary.
+        if step.starts_with?("matrix-wheel:")
+          x_s, y_s, n_s = step[13..].split(':')
+          handle_matrix_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+          return
+        end
         # "split-drag:x" -- moves the tree/body divider to x, the way a
         # real mouse moves it: press near the divider where it currently
         # is, move to x while held, release. Three calls to

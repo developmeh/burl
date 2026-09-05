@@ -1,0 +1,49 @@
+# The other half of "the wheel drives the quadrant under the pointer":
+# three notches turned over the three places in this pane that are not a
+# cell, and nothing scrolled.
+#
+# **This frame is a photograph of nothing happening**, which is exactly
+# why it needs rules rather than only a golden. A wheel that scrolled
+# nothing and a wheel step that was never delivered produce the same
+# PNG, so a golden here asserts that the app did not crash and no more.
+# `matrix_scroll` is the assertion.
+#
+# The three points, and each of them is a decision:
+#
+#   - **(505, 41) is the vertical rule**, in the 14px gutter that
+#     straddles the pane's midpoint. The two cells of a band do not
+#     touch, and the strip between them belongs to neither.
+#   - **(430, 19) is DO's header row.** The header is inside the
+#     rectangle a *drop* targets and outside the one the wheel answers
+#     in -- the same `MatrixQuadrant` read two ways, which is why those
+#     two answers cannot drift apart. A header that scrolled the cell
+#     under it would be defensible; it is simply not what "under the
+#     pointer" says, and the point of writing the rule down is that it
+#     is not decided again by whoever touches this next.
+#   - **(430, 217) is the horizontal rule**, the row `matrix-drag-into-
+#     the-gap` releases over. It is the one row of this grid that is in
+#     no quadrant at all, and both gestures agree about that.
+#
+# Scrolling *nothing* rather than falling back to whichever cell moved
+# last is the whole of Paul's decision. A fallback would make one
+# gesture do two different things depending on history, and there would
+# be a piece of state to keep, to show and to get wrong.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view matrix
+
+body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie ike:do\n(A) 2026-08-23 Delta ike:do\n(A) 2026-08-23 Echo ike:do\n(A) 2026-08-23 Foxtrot ike:do\n(A) 2026-08-23 Golf ike:do\n(C) 2026-08-23 Zulu ike:drop
+
+# Byte for byte `matrix-tall`'s -- the unscrolled grid, after three
+# wheel notches.
+body_drawn DO 7SCHEDULE 0\n[ ] (A) Alpha(none)\nike:do\n[ ] (A) Bravo\nike:do\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n\n
+body_lines 19
+
+# DO is the only cell with anywhere to go, so it is the only one whose
+# zero can fail. The other three are pinned by `body_drawn` above.
+matrix_scroll do 0
+
+task_counts 8 open - 0 done
+completed_tasks

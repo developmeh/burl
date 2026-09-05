@@ -2612,6 +2612,11 @@ module Burl
         # starts at its top, but a note whose text changed underneath the
         # reader should not yank them back to the top of it.
         @body_scroll.scroll_to(0)
+        # #332's four, on exactly the same terms and in the same breath,
+        # because they are the same fact about a different pane: a
+        # quadrant's offset is a place in *this* note's DO column and
+        # means nothing in the next note's.
+        reset_matrix_scroll!
       end
 
       # --- D7: following a link ------------------------------------------
@@ -4198,9 +4203,21 @@ module Burl
         # files, and that is precisely why #211 fixed this one and left
         # the editor's copy reading an unbounded x-band until #217 found
         # it again.
+        #
+        # #332's matrix gets first refusal, and only in this mode: the
+        # body pane holds four independently scrolled cells there, so
+        # "the body pane" is not one scrollable thing and
+        # `PressRoute.wheel_scrolls_body?`'s single answer is the wrong
+        # shape. `#handle_matrix_wheel` returns false whenever the
+        # matrix is not the thing on screen -- including all of
+        # `EditBody`, which is why `#update_edit_body`'s copy of these
+        # two lines is deliberately *not* given the same arm rather than
+        # given a dead one.
         wheel = Raylib.get_mouse_wheel_move
-        if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
-          @body_scroll.scroll(-(wheel * 3).to_i)
+        unless handle_matrix_wheel(mx, my, wheel)
+          if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
+            @body_scroll.scroll(-(wheel * 3).to_i)
+          end
         end
 
         # #213: the focused cell already answered this frame's keys, and

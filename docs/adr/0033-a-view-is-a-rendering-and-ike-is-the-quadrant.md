@@ -4,6 +4,20 @@
 
 Accepted — 2026-09-03.
 
+**Amended — 2026-09-04 (#332), because the grid's geometry was never
+decided and the default it fell into was wrong.** This ADR settled what
+a view *is*; it said nothing about how the four quadrants are arranged,
+so they were arranged the way `#matrix_lines`' first draft happened to
+work: two columns built independently and zipped into shared rows, with
+a band as tall as its taller column. That makes the cross a function of
+the content — two tasks in DO and twenty in DELEGATE puts the
+horizontal rule near the ceiling. #332 pins both arms of the cross to
+the pane and gives each cell its own scroll, which is one decision and
+not two. Nothing in the seven parts below changes: the key, the
+lossiness, the caret-scoped assignment, the file never moving and the
+stored view are all untouched, and a scroll still writes nothing. See
+**Part 8** at the end of the Decision.
+
 Filed as #325 out of a design conversation the same day, and settled
 there rather than during the build: the key, the four values, the
 lossiness, the persistence and the drag surface were all decided before
@@ -193,6 +207,66 @@ merge could resolve, and every answer to that non-conflict is somebody
 else's screen changing under them. For the same reason, toggling a view
 does not move `updated_at`: reading a note differently is not editing
 it.
+
+### 8. The grid is the pane, and the cells scroll (#332, 2026-09-04)
+
+**Both arms of the cross are fixed to the body pane, the four cells are
+fixed rectangles, and each one scrolls independently.** Added by
+amendment because the original decision was silent here and silence
+picked a default: the two columns of a band were built independently
+and zipped into shared rows, so a band was as tall as its taller
+column, so the horizontal rule sat wherever the content put it.
+
+The two halves cannot be separated, which is why they are one part and
+were one ticket. Pinning the rule to the pane's vertical midpoint means
+a cell with more rows than half the pane has to *scroll* rather than
+push the rule down; and per-cell scrolling is pointless without fixed
+geometry, since a cell that can grow never runs out of room. Fixed
+geometry requires scrolling and scrolling requires fixed geometry.
+
+Four things follow, and each was a decision rather than an outcome.
+
+**The vertical rule is `@body_pane_width // 2` and the columns are
+derived from it**, rather than the reverse. The gutter straddles the
+rule, so the two columns are equal to within the odd pixel of an
+odd-width pane.
+
+**Below `MATRIX_MIN_COL_PX` the view refuses rather than degrading.**
+That constant used to floor the column width, which kept two readable
+columns and let the right one overflow the pane — and moved the rule
+off the midpoint, which is exactly what this part forbids. The trade no
+longer exists: you can have the minimum or you can have the cross. The
+other answer, columns that shrink with the pane, fills the frame with
+`..` at every position, which is the "rendering that gave up" this ADR
+already refuses to ship in `MATRIX_EMPTY_LABEL`. So a pane narrower
+than `MATRIX_MIN_COL_PX * 2 + MATRIX_GUTTER_PX` draws two words saying
+so, keeps `notes.view` untouched, and comes back the moment the divider
+moves.
+
+**The wheel drives the quadrant under the pointer**, decided by Paul on
+the ticket. Positional rather than focus-following, so there is no
+"active quadrant" to keep, to show or to get wrong, and it settles the
+drag by analogy: both gestures resolve against where the pointer is
+rather than against what was last touched. The corollary is deliberate
+and is implemented as a reading rather than as a fallback — a pointer
+in the gutter, on either rule, or on a header is over no cell and
+scrolls nothing.
+
+**The offsets are applied when a row is laid out, not when it is
+drawn.** `#matrix_layout` emits one `StyledLine` per *visible* grid row
+and takes each row from its quadrant at that quadrant's offset, so the
+matrix is the one producer here that hands the layout engine a viewport
+rather than a document. That is what keeps the click addressing honest:
+`#structured_hit_at` and `#matrix_cell_at` resolve against the rows the
+draw chose, so there is nowhere to put a second subtraction and get it
+wrong. #296 and #327 are the same trap in two other panes.
+
+**None of this is stored.** A scroll offset is not a fact about the
+note — it is where a reader currently is — so it lives in four
+`RaylibWidgets::Scrollbar`s in the app, resets when the selection moves
+to another note, and survives a toggle out to the list and back. It
+writes no column and no byte of text, which keeps part 6's promise
+exactly as the drag does.
 
 ## Consequences
 

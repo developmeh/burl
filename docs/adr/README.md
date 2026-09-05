@@ -46,7 +46,7 @@ way it is plain text parsing, no display and no network needed.
 | [0030](0030-links-mint-identity-content-mints-notes.md) | Links mint identity; content mints notes | **Accepted** — resolves Q13 of the memory-store round; nothing built yet |
 | [0031](0031-burl-retains-a-creation-date-on-every-task-it-writes.md) | burl retains a creation date on every task it writes | **Accepted** — burl policy on top of a format that makes it optional (#287, #288); implemented by #289 |
 | [0032](0032-indentation-is-the-nesting-and-burl-reports-it.md) | Indentation is the nesting, and burl reports it rather than enforcing it | **Accepted** — inherits 0016's derived-never-stored rule (#291), with the MCP surface in #300 |
-| [0033](0033-a-view-is-a-rendering-and-ike-is-the-quadrant.md) | A view is a rendering, and `ike:` is the quadrant | **Accepted** — "I Like Ike": the Eisenhower matrix over a todo.txt note (#325), stored in `notes.view` by `#to_v14` |
+| [0033](0033-a-view-is-a-rendering-and-ike-is-the-quadrant.md) | A view is a rendering, and `ike:` is the quadrant | **Accepted** — "I Like Ike": the Eisenhower matrix over a todo.txt note (#325), stored in `notes.view` by `#to_v14`; amended 2026-09-04 (#332) with part 8, which fixes the cross to the pane and scrolls the four cells |
 
 **0023 is Accepted and ships dormant; 0024 stays Proposed with one
 section built.** Both files opened "Nothing is built" for a fortnight

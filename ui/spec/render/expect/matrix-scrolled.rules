@@ -1,0 +1,57 @@
+# #332's after frame: one wheel notch over DO, and DO alone has moved.
+#
+# `matrix-tall` is this scenario's script minus its last step. Compare
+# the two files and the ticket reads itself -- same `body_text`, same
+# `body_lines`, same SCHEDULE, DELEGATE and DROP, same cross, and a DO
+# cell showing rows 3 to 10 of its own fourteen instead of 0 to 7.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view matrix
+
+# Byte for byte `matrix-tall`'s, and this is the assertion rather than a
+# copy for symmetry. **A scroll is not an edit.** Nothing in this view
+# writes, and a wheel that had helpfully reordered, grouped or re-tagged
+# anything on its way past would show up here and in no golden, because
+# a picture of a scrolled grid looks like a picture of a scrolled grid.
+body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie ike:do\n(A) 2026-08-23 Delta ike:do\n(A) 2026-08-23 Echo ike:do\n(A) 2026-08-23 Foxtrot ike:do\n(A) 2026-08-23 Golf ike:do\n(C) 2026-08-23 Zulu ike:drop
+
+# Three things are being said here and only the first is obvious.
+#
+#   - **DO starts on a bare `ike:do`.** That is Bravo's second row,
+#     arrived at from above: the offset is three rows and a task takes
+#     two, so the top of the cell lands in the middle of one. A view
+#     that scrolled by *task* rather than by row would have started on
+#     `[ ] (A) Charlie` and been subtly lying about how far it had
+#     moved. Rows are what the wheel moves everywhere else in burl and
+#     they are what it moves here.
+#   - **Nothing else moved.** `SCHEDULE 0`, `DELEGATE 0` and their
+#     `(none)` rows, `DROP 1` and Zulu, and every empty row after them,
+#     are identical to `matrix-tall`'s. The wheel drives the quadrant
+#     under the pointer -- (430, 41) is inside DO -- and exactly that
+#     one.
+#   - **`DO 7` still says seven** with four rows of it on screen and
+#     three lines of it above the fold. The count is the whole
+#     affordance: there is no thumb drawn beside a cell, so this number
+#     and the text starting mid-task are the two things that say the
+#     cell is scrolled.
+body_drawn DO 7SCHEDULE 0\nike:do(none)\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n[ ] (A) Echo\nike:do\n[ ] (A) Foxtrot\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n\n
+
+# Unchanged, which is the geometry half of the same claim: a cell
+# scrolls *inside* itself and the grid it sits in does not move a pixel.
+body_lines 19
+
+# Three rows, which is `MATRIX_WHEEL_ROWS` -- the same `-(wheel * 3)`
+# the tree, the body pane, the find panel, the file browser and the
+# merge editor all turn a notch into. Deliberately not clamped: DO wants
+# fourteen rows in eight, so `max_offset` is six and a three is a real
+# position rather than the end of the track, which is what makes this
+# assert the notch size as well as the direction.
+#
+# The other three are named nowhere in this file and are asserted by
+# `body_drawn` above: their rows are `matrix-tall`'s.
+matrix_scroll do 3
+
+task_counts 8 open - 0 done
+completed_tasks

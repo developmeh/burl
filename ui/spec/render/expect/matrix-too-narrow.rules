@@ -1,0 +1,60 @@
+# The narrow end of #332, and the decision the ticket asked for rather
+# than one inherited from a clamp.
+#
+# The divider at 490 leaves a 100px body pane. Half of that less the
+# gutter is 43px, under `MATRIX_MIN_COL_PX`, and the two possible
+# answers are not both available any more:
+#
+#   - **Keep the minimum.** That is what the code did before #332 --
+#     `col_w` was floored at `MATRIX_MIN_COL_PX * 2` and the right
+#     column ran off the pane's edge. It also derived the vertical rule
+#     *from the columns*, so below this width the cross stopped being
+#     the middle of the pane, which is the entire subject of this
+#     ticket.
+#   - **Keep the cross.** Then the columns are 43px, `#matrix_clamp`
+#     truncates every task, every header and every count to `..`, and
+#     the pane fills with four boxes of dots -- silently, while
+#     somebody is still dragging the divider. `MATRIX_EMPTY_LABEL`'s
+#     own comment is about not shipping a frame that reads as a
+#     renderer which gave up, and that frame is one.
+#
+# So it refuses and says so, which is `#draw_tasks_section` declining to
+# draw when its own height will not fit, one column over. Two words
+# because 109px is the widest pane that can ever be in this state, and a
+# sentence would be truncated to `Pane too n..` in every frame that
+# could contain it -- a message that has thrown away the half saying
+# what to do.
+rows 6
+selected 5
+mode Tree
+format todotxt
+
+# **Still `matrix`**, which is the half of this that could most easily
+# have been got wrong. Refusing to draw the grid is not leaving the
+# view: the note's `notes.view` is untouched, so widening the pane
+# brings the matrix straight back with no toggle and nothing to
+# remember. A refusal that had cleared the column would have been a
+# window resize quietly editing the database.
+view matrix
+
+body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie ike:do\n(A) 2026-08-23 Delta ike:do\n(A) 2026-08-23 Echo ike:do\n(A) 2026-08-23 Foxtrot ike:do\n(A) 2026-08-23 Golf ike:do\n(C) 2026-08-23 Zulu ike:drop
+
+# One row, one sentence, no grid. There are no quadrants in this layout
+# at all, which is what makes the drag and the wheel inert here without
+# either of them having to ask whether the grid was drawn -- both
+# resolve against a list of cells and the list is empty.
+body_drawn Too narrow
+body_lines 1
+
+# Untouched by the refusal. Somebody who scrolls DELEGATE, drags the
+# divider too far and drags it back finds DELEGATE where they left it.
+matrix_scroll delegate 0
+
+# The counts are `Burl::Tasks`' and have never heard of a view, let
+# alone of how wide the pane is. Eight tasks are still in the note, and
+# the CONTEXT column still says so on the frame where the grid declined
+# to draw any of them -- which is the same relationship
+# `matrix-unassigned` asserts between the counts and four empty
+# quadrants.
+task_counts 8 open - 0 done
+completed_tasks
