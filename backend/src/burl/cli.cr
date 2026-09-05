@@ -5,6 +5,10 @@ require "./conflicts"
 require "./notes"
 require "./tasks"
 require "./stats"
+# The one place the serve tree is pulled in. `src/burl.cr` -- what `ui/`
+# links -- deliberately does not, so the listening socket exists in
+# `burl-backend` and in no other binary (ADR-0034 §6).
+require "./serve"
 
 module Burl
   # The command surface of `burl-backend` — reintegration (#149) driven
@@ -154,9 +158,16 @@ module Burl
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
                                      [--source=todotxt|markdown]
              burl-backend export PATH NOTE [--depth=N|--depth=all]
+             burl-backend serve PATH [--bind=ADDRESS] [--port=N]
+             burl-backend roots URL --code=NNNNNN
+             burl-backend fetch URL DESTINATION --code=NNNNNN
 
       NOTE is a note id or a 32-character stable id.
       stats, tasks and export write one JSON object per line to stdout.
+
+      serve listens until interrupted and prints the code a client needs.
+      It binds 127.0.0.1 unless --bind names something else -- reaching
+      the LAN is a second, explicit decision (ADR-0034).
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -205,6 +216,15 @@ module Burl
         tasks(rest, stdout, stderr)
       when "export"
         export(rest, stdout, stderr)
+        # The network verbs, for the same reason the read verbs take
+        # `rest` whole: their arity is only knowable after the flags are
+        # lifted out.
+      when "serve"
+        serve(rest, stdout, stderr)
+      when "roots"
+        peer_roots(rest, stdout, stderr)
+      when "fetch"
+        fetch(rest, stdout, stderr)
       else
         usage(stderr)
       end
@@ -228,8 +248,18 @@ module Burl
       # backtrace would say neither, and it is reachable from every
       # verb here that ends in a save.
 
+      #
+      # `Serve::Client::Error` joins them on the same grounds: a host
+      # that answered 401, or bytes whose digest does not match what the
+      # host claimed, is a fact about the world. Its message already
+      # carries the host's own sentence, which is the half a person acts
+      # on. `Socket::BindError` is the same shape on the other end --
+      # a port already taken, or one under 1024 without the privilege to
+      # take it, is the single most likely way `serve` fails and it is
+      # nothing to do with burl.
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | BadArgument
+
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Socket::BindError | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED
     end
@@ -771,6 +801,106 @@ module Burl
 
     private def self.note_at(notes : Notes, id : Int64) : Note
       notes.find(id) || raise BadArgument.new("no note #{id} in this database")
+    end
+
+    # --- over the network (ADR-0034, ticket #323) ---
+
+    # Listen, and print the code a client needs.
+    #
+    # **This verb is the whole of "nothing listens by default".** There is
+    # no setting, no environment variable and no daemon: a socket exists
+    # while somebody is running this and not otherwise, and the bind
+    # address defaults to loopback so that even running it does not reach
+    # the network until a second flag says so. ADR-0034 §6 argues why that
+    # is stronger than a switch — a switch is a thing a mistyped
+    # environment can flip, and this is the first listening socket burl
+    # has ever had.
+    #
+    # Blocks until interrupted, which is what makes the code on screen
+    # mean something: the pairing lives exactly as long as the process,
+    # the secret is in memory and never in the `.burl`, and stopping the
+    # server ends it.
+    private def self.serve(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[bind port])
+      return usage(stderr) unless positional.size == 1
+
+      bind = flags["bind"]? || Serve::Host::DEFAULT_BIND
+      port = (flags["port"]? || Serve::Host::DEFAULT_PORT.to_s).to_i?
+      raise BadArgument.new("--port takes a number, not #{flags["port"]?.inspect}") unless port
+
+      with_database(positional[0]) do |db|
+        gate = Serve::Gate.new
+        host = Serve::Host.new(db, gate)
+        address = host.bind(bind, port)
+
+        stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"
+        unless loopback?(address.address)
+          # Said out loud rather than left to be inferred. ADR-0034's
+          # security section is a set of bounded claims and this is the
+          # moment every one of them starts applying: the channel is not
+          # encrypted, the code authenticates the client to this host and
+          # not this host to the client, and anyone who can see this
+          # screen can fetch the whole database.
+          stdout.puts "this is reachable from the network; the transfer is not encrypted"
+        end
+        stdout.puts "routes #{Serve::Host::ROUTES.join(", ")} -- nothing here writes to #{positional[0]}"
+        stdout.flush
+
+        spawn { host.listen }
+        loop do
+          stdout.puts "code #{gate.code}  (#{gate.seconds_remaining}s)"
+          stdout.flush
+          sleep gate.seconds_remaining.seconds
+        end
+      end
+      OK
+    end
+
+    # What a host names, without moving the database.
+    #
+    # ADR-0034 §2: two `.burl` files are reintegrable iff their
+    # `merkle_roots` sets intersect on a non-trivial tree, and the newest
+    # shared tree is the merge base. This is the cheap half of that
+    # question, and asking it before a transfer is the point of the route
+    # existing.
+    private def self.peer_roots(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[code])
+      return usage(stderr) unless positional.size == 1
+      code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+
+      answer = Serve::Client.roots(positional[0], code)
+      stdout.puts "live #{short(answer.live)}"
+      answer.roots.each do |root|
+        stdout.puts "  #{root.kind.ljust(10)}  #{short(root.hash)}  #{root.created_at}  #{root.name}"
+      end
+      stdout.puts "#{answer.roots.size} root(s)"
+      OK
+    end
+
+    # Fetch a host's snapshot, verifying before keeping it.
+    #
+    # The destination is a path that must not exist. `Serve::Client` does
+    # the refusing, for `Database#save_copy_to`'s reason: a fetched
+    # database landing on one somebody has been editing is the worst
+    # thing this could do and there is no undo for it.
+    private def self.fetch(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[code])
+      return usage(stderr) unless positional.size == 2
+      code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+
+      path = Serve::Client.fetch(positional[0], code, positional[1])
+      stdout.puts "#{path}: #{File.size(path)} bytes, sha256 verified"
+      OK
+    end
+
+    # Whether an address the kernel bound is one only this machine can
+    # reach. Asked of the *bound* address rather than the flag, so
+    # `--bind=localhost` and `--bind=127.0.0.1` get the same answer and a
+    # resolver that surprises us cannot make the warning wrong.
+    private def self.loopback?(address : String) : Bool
+      Socket::IPAddress.new(address, 0).loopback?
+    rescue
+      false
     end
 
     # --- options ---

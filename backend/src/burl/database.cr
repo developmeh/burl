@@ -1159,30 +1159,93 @@ module Burl
     # of its own fork pin, which the drain reads back as ordinary
     # theirs-side changes — consistent, just not simultaneous.
     def publish_copy_to(path : String) : String
-      if File.expand_path(path) == File.expand_path(@path)
-        raise ArgumentError.new("#{path} is this database; publish elsewhere")
-      end
-
-      temp = File.join(File.dirname(path),
-        ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
+      refuse_publishing_onto_self!(path)
       # The rollback that used to live here — unpin, delete the row — is
       # `#stamp_fork!`'s now, because a failed publish and a failed
       # *Save a copy...* leave home wrong in exactly the same way: it
       # claims a copy that never existed, holding a pin nothing can ever
       # retire.
-      stamp_fork!(path) do |copy_id|
-        begin
-          write_polyglot_copy(temp, mark_copy: copy_id)
-          File.rename(temp, path)
-        rescue ex
-          # Narrower than it looks since #223: `#write_polyglot_copy`
-          # removes its own partial output now, whichever path it was
-          # given, so what is left for this line is the window between a
-          # *complete* temporary and the rename that was supposed to
-          # consume it.
-          File.delete(temp) if File.exists?(temp)
-          raise ex
-        end
+      stamp_fork!(path) { |copy_id| publish_atomically(path, mark_copy: copy_id) }
+    end
+
+    # The same complete `.burl`, published the same atomic way, and
+    # **stamping nothing** (ADR-0034 §1 and §3, ticket #323).
+    #
+    # This is what a LAN client is handed. Everything `#publish_copy_to`
+    # guarantees about the bytes holds here unchanged — `VACUUM INTO` from
+    # a read transaction on the live connection, so committed WAL content
+    # is included with no checkpoint and `@path`, the pool and the running
+    # app are untouched; the same lean tail; `fsync`; `rename(2)`, so an
+    # observer sees a whole file that then stops changing.
+    #
+    # What it does not do is mint a lineage, and that is the decision
+    # rather than an omission. `#publish_copy_to` writes a
+    # `published_copies` row *here* and pins `fork:<copy_id>` in
+    # `merkle_roots`, and a pin is a GC root: it holds its whole tree
+    # through every `#compact!` until somebody runs `#forget_copy!`. Doing
+    # that per network request would make an authenticated fetch a durable
+    # write to somebody else's database with unbounded retention — a
+    # hundred fetches, a hundred pinned trees. **A fetch writes nothing.**
+    #
+    # The copy is still drainable, because what makes two `.burl` files
+    # reintegrable is not a stamp: it is that their `merkle_roots` sets
+    # intersect, and the newest tree both files *name* is the base
+    # (`Import.discover_base`, #195). A snapshot is a `VACUUM INTO` of
+    # this database, so it carries every root this file names — the live
+    # one, every retained `checkpoint`, every `history` row — and the
+    # intersection is non-empty by construction at the moment it is taken.
+    # It stays non-empty for as long as this file keeps naming one of
+    # them, which is `Merkle#prune_checkpoints!`'s three tiers and
+    # therefore, since ADR-0034, a networking parameter.
+    #
+    # A stamp would only have bought the *fast path* through
+    # `Import.read_source`, and ADR-0026 says what that is worth in its
+    # own words: an older base "costs a bigger diff and more conflicts,
+    # never a wrong merge", and the ordering is "a *quality* choice, not a
+    # correctness one". A permanent GC root per fetch is the wrong price
+    # for it.
+    #
+    # Returns the path, so a caller that generated the name does not have
+    # to hold on to two things.
+    def publish_snapshot_to(path : String) : String
+      refuse_publishing_onto_self!(path)
+      publish_atomically(path, mark_copy: nil)
+      path
+    end
+
+    # Publishing onto the live `.burl` would swap the inode under an open
+    # SQLite handle whose `-wal`/`-shm` are named from the path — the trap
+    # ADR-0017 rejects write-and-rename over. Both publication verbs ask,
+    # because both of them rename.
+    private def refuse_publishing_onto_self!(path : String) : Nil
+      return unless File.expand_path(path) == File.expand_path(@path)
+      raise ArgumentError.new("#{path} is this database; publish elsewhere")
+    end
+
+    # The temporary-then-`rename(2)` half both publication verbs share, so
+    # that "burl published this file" means one sequence of operations on
+    # disk no matter which verb produced it — the same argument
+    # `#write_polyglot_copy` makes one level down about a backup and a
+    # published copy not drifting into two different documents.
+    #
+    # The temporary is a sibling so the rename stays inside one filesystem
+    # (across filesystems it is a copy, and not atomic), and dot-prefixed
+    # because the directory being published into is by assumption one
+    # something else is watching.
+    private def publish_atomically(path : String, mark_copy : String?) : Nil
+      temp = File.join(File.dirname(path),
+        ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
+      begin
+        write_polyglot_copy(temp, mark_copy: mark_copy)
+        File.rename(temp, path)
+      rescue ex
+        # Narrower than it looks since #223: `#write_polyglot_copy`
+        # removes its own partial output now, whichever path it was
+        # given, so what is left for this line is the window between a
+        # *complete* temporary and the rename that was supposed to
+        # consume it.
+        File.delete(temp) if File.exists?(temp)
+        raise ex
       end
     end
 
