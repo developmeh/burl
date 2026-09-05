@@ -1,48 +1,64 @@
-# The settings panel at 500x300 -- `ui.cr`'s minimum window, and the
-# size #256 is entirely about.
+# The settings panel at 500x300 -- `ui.cr`'s minimum window, the size
+# #256 was entirely about, and the size #330 had to answer next.
 #
-# Eight form rows of 26 plus the two-row popup under them is 252px,
-# against the 280px this window leaves above the footer: 28px of slack,
-# which is one more `SETTINGS_ROW_H`. What did not fit was 60 + 252 =
-# 312: the panel was anchored 60px down come what may, so its last rows
-# were painted over the footer's own text. Six of those pixels arrived
-# with #166 and twenty-six more with #187, and both were measured by
-# hand, correctly, and shipped -- because the overhang is cosmetic and
-# because nothing in this suite could say so.
+# ## What this file used to say, and what happened to it
 #
-# `#settings_panel_y` decides now: `SETTINGS_PANEL_Y` is where the
-# panel would rather start, `Overlay::Budget#top_for` slides it up
-# until it fits, and here that is **y=28**.
+# #256's version of this comment did the arithmetic: eight form rows of
+# 26 plus the two-row popup is 252px against the 280px this window
+# leaves above the footer, so 28px of slack, one more `SETTINGS_ROW_H`.
+# What did not fit was 60 + 252 = 312, because the panel was anchored
+# 60px down come what may and painted its last rows over the footer.
+# `#settings_panel_y` fixed that by sliding, and this frame sat at y=28.
 #
-# **It was y=2 for one branch's worth of history, and the two pixels
-# are the whole story of this file.** ADR-0023's shader-trust row
-# (#128) made the form nine rows and 278px, which fits in 280 and fits
-# by two -- so the 26 the row cost came straight out of the 28 the
-# slide had left. That feature ships dormant
-# (`ui/src/burl_ui/shader_feature.cr`), the row is not drawn, and the
-# slack is back. Whoever turns it on gets those two pixels again and
-# should read the next paragraph before deciding that is acceptable.
+# That slack is spent. #326 added `composite_frames` and `idle_fps`,
+# #330 gave them rows, and ten rows is 260 + 44 = 304 against 280.
+# **There is no y at which 304 fits in 280**, so sliding has nothing
+# left to offer and the panel scrolls.
 #
-# **This is the frame that fails first.** #187's comment in
-# `app_settings.cr` says a tenth row will not fit however it is placed,
-# and this is where that becomes an assertion rather than a prediction:
-# `rules.cr`'s overlay invariant fails the frame whose panel leaves the
-# content area. At eight rows there is exactly one row of room left, and
-# ADR-0023's is the row that would claim it.
+# ## The frame
+#
+# Nine of the ten rows, 234 + 44 = 278px of panel, slid to y=2 -- so it
+# still ends flush with the footer, and it is still `Overlay::Budget`
+# that decides where it goes. A scroll bar sits in the ten pixels the
+# form already left between the control column (which ends at x=330) and
+# the panel's border (at 340), so no control in this frame is anywhere
+# other than where the same control is in `settings-open`.
+#
+# `settings_scroll 0 9 10` is the assertion the golden cannot make: this
+# picture is what a panel showing rows 0..8 looks like, and it is also
+# exactly what a panel that had lost rows 9 and 10 would look like. See
+# `settings-small-window-scrolled` for the other half -- the two frames
+# are one claim and neither is worth much alone.
+#
+# ## Still the frame that fails first
+#
+# #187's comment predicted a tenth row that would not fit however it was
+# placed, and it was right. What changed is what "fit" means, not
+# whether anything checks it: `rules.cr`'s overlay invariant is
+# untouched and still refuses any frame whose panel leaves the content
+# area. That is what would catch a `#settings_visible_rows` made
+# generous by one, and it is why the way to make room here is never to
+# loosen it.
 #
 # `#top_for` returns 60 at every window with room for 60, which is every
-# other settings scenario in this file -- so their panels do not *move*,
-# and `settings-open.rules`' `region settings_panel 39 59 302 254` is
-# the same panel with 32 more pixels of window under it.
+# other settings scenario in the suite -- so their panels do not *move*,
+# and `settings-open.rules`' `region settings_panel 39 59 302 306` is
+# the same panel with all ten of its rows and 126 more pixels of window
+# under it.
 mode Settings
-region settings_panel 39 27 302 254
+region settings_panel 39 1 302 280
+settings_scroll 0 9 10
 
 # The rows themselves, at their shipped defaults, exactly as
 # `settings-open.rules` pins them at the larger window. Restated rather
-# than assumed: the point of this frame is that the panel *moved*, and a
-# panel that moved and also lost a row would be a different bug wearing
-# this one's clothes. Eight values, eight preference rows, 26px apart,
-# and 28px short of the footer.
+# than assumed: the point of this frame is that the panel *moved and
+# scrolled*, and a panel that did both and also lost a value would be a
+# different bug wearing this one's clothes.
+#
+# All ten values, including the one whose row is off screen. That is not
+# an oversight -- it is the distinction #330 rests on. A row that is not
+# drawn is not a preference that stopped existing, and `idle_fps` is
+# still 15 in the file this frame was drawn from.
 theme burl
 setting font_size 18
 setting autosave_interval_seconds 30
@@ -51,3 +67,5 @@ setting wrap_at window
 setting attachment_link_threshold_mb 50
 setting spellcheck true
 setting tab_size 4
+setting composite_frames true
+setting idle_fps 15

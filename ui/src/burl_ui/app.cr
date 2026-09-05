@@ -907,6 +907,14 @@ module Burl
         # handed *its* `editMode` every frame, and an index would have
         # to be unpacked back into two booleans at both call sites.
         @theme_dropdown_open = false
+        # The settings form's scroll offset (#330) -- the *wanted* one.
+        # `App#settings_scroll` clamps it against a `Overlay::Scroll`
+        # derived from the live window every time it is read, so this
+        # ivar is a request rather than a state and a resize can never
+        # strand it out of range. Written only by `#update_settings`,
+        # which is what makes the offset a frame uses fixed before that
+        # frame is drawn -- see `Overlay::Scroll` for why that matters.
+        @settings_scroll_row = 0
         # The theme editor's two pieces of state (#166): which of the
         # sixteen slots is selected, and what is in the hex field.
         #

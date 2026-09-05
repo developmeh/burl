@@ -129,6 +129,7 @@ row 2 rendered_as occluded  # how the row was drawn (see below)
 region tree 0 0 200 430     # one declared region, by name and rectangle
 hint Double-click, Enter or Open to choose, Esc to cancel
 setting font_size 20        # one row of the settings panel, as a value
+settings_scroll 1 9 10      # which form rows the panel had on screen
 body_lines 2                # how many wrapped lines the body pane drew
 body_drawn [x] Call Mom     # the text the read-only view laid out, `\n` per line
 body_image_size a.png 88 176 # the size an inline image was drawn at
@@ -137,12 +138,24 @@ body_image_size a.png 88 176 # the size an inline image was drawn at
 `setting` names any row of the settings panel — `font_size`,
 `autosave_interval_seconds`, `save_on_close`, `wrap_at`,
 `attachment_link_threshold_mb`, `tab_size`, `image_scale_percent`,
-`spellcheck` — compared as text, so `setting save_on_close false` and
-`setting wrap_at 60` are one rule.
+`spellcheck`, `composite_frames`, `idle_fps` — compared as text, so
+`setting save_on_close false` and `setting wrap_at 60` are one rule.
 `image_scale_percent` (#261) is the one of those with no row in the
 panel yet, which makes it the only way to say what scale a frame was
 drawn at; `body_image_size` below is the other half of that pair, and
-says what came out.
+says what came out. `composite_frames` (#324/#326) is the sharpest case
+of the same thing from the other direction: it changes how the frame was
+produced and not what it holds, so the picture is identical either way
+and only this can say which path drew it.
+
+`settings_scroll <offset> <visible> <total>` says which form rows the
+panel had on screen (#330), and takes all three every time. Only in
+`Mode::Settings`; anywhere else the manifest omits the field and the
+rule fails rather than passing vacuously. It is the one thing that can
+tell a panel showing rows 1..9 from one showing 0..8 — the same nine
+controls in the same nine places — so a scroll offset that had stopped
+moving, or a form that had lost its last row, is visible here and
+nowhere else.
 It exists because a changed preference moves exactly one control:
 `settings-autosave-interval` and `settings-attachment-threshold` each
 differ from `settings-open` by **87 pixels in an 8x12 box**, one digit

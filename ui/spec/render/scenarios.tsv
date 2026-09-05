@@ -340,6 +340,23 @@ settings-attachment-threshold	settings,attachment-threshold-increase
 # ships anyway.
 settings-tab-size	settings,tab-size-increase
 
+# #330's two rows: #324's frame gates, which #326 put in `settings.json`
+# and nothing put on screen. The panel grew two rows, so every settings
+# golden above was re-recorded with these -- the same sentence #187's
+# tab row and D5's attachment row each wrote before it, and the last
+# time it will be true for this reason: the panel scrolls now, so the
+# row after these costs one golden rather than all of them.
+#
+# `composite_frames` is the reason both of these need a `setting` rule
+# rather than a picture. Compositing changes *how the frame was
+# produced* and deliberately not what it contains -- #326 measured 241
+# of 255 scenarios byte-identical with it on and off, and the other 14
+# inside the harness's fuzz -- so the golden for this scenario is,
+# correctly, the golden for `settings-open` with one checkbox cleared.
+# The manifest is the only thing that can say the gate moved.
+settings-composite-off	settings,composite-frames-toggle
+settings-idle-fps	settings,idle-fps-increase
+
 # The open dropdown, which is the one piece of per-row state raygui
 # expects the caller to keep between frames (`App#wrap_dropdown_open` --
 # `GuiDropdownBox` takes `editMode` as an argument and returns "flip
@@ -3269,13 +3286,39 @@ file-menu-small-window	file-menu	4	500x300
 # thing a person could not reach at a 300px window was the way out.
 file-menu-small-window-more	file-menu,file-menu-more	4	500x300
 
-# The settings panel at the same size (#256). Eight form rows and the
-# two-row popup under them are 252px, which fits in 280 — but only once
-# the panel stops insisting on starting 60px down, which is what
-# `#settings_panel_y` now decides rather than `SETTINGS_PANEL_Y`
-# asserting. It sits at y=28 here and at y=60 in every other settings
-# scenario in this file, which is why none of their goldens moved.
+# The settings panel at the same size (#256, and #330 on top of it).
+#
+# #256's version of this comment said eight form rows and the two-row
+# popup are 252px, which fits in 280 once the panel stops insisting on
+# starting 60px down. #326 added two preferences and #330 gave them
+# rows, which makes it ten rows and 304px, and there is no y at which
+# 304 fits in 280.
+#
+# So this is the frame where the panel scrolls: nine of the ten rows on
+# screen, 278px at y=2, and a scroll bar in the ten-pixel margin the
+# form already left between the control column and the border. It is
+# still the frame that fails first if any of that is wrong --
+# `rules.cr`'s overlay invariant is untouched and still refuses a panel
+# that leaves the content area, and it is what would catch a
+# `#settings_visible_rows` that had been made generous.
 settings-small-window	settings	4	500x300
+
+# ...and the same panel scrolled by one, which is the *other* half of
+# #330 and the half no other frame in this suite can show.
+#
+# `settings-small-window` above photographs rows 0..8 -- which is what a
+# panel whose scroll offset was quietly pinned at 0 would also
+# photograph, and what a panel that had simply dropped its last two rows
+# would photograph too. This one photographs rows 1..9: "Font size" is
+# gone off the top, "Slow when idle" and "Idle fps" are on screen, and
+# the thumb is at the bottom of its track. The two frames together are
+# the assertion; either alone is not.
+#
+# `settings-scroll-down` twice rather than once, deliberately: the
+# offset clamps at `max_offset`, which is 1 here, so the second step is
+# what proves the clamp is the same one the bar and the wheel get
+# rather than a fourth opinion about where the end of the form is.
+settings-small-window-scrolled	settings,settings-scroll-down,settings-scroll-down	4	500x300
 # --- #261: the thumbnail scale is a setting ------------------------------
 #
 # The same note and the same fixture as `body-image-inline`, drawn at

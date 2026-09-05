@@ -29,4 +29,4 @@
 mode Settings
 region tree 0 0 200 430
 region body 220 0 390 430
-region settings_panel 39 59 302 254
+region settings_panel 39 59 302 306

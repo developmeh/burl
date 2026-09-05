@@ -1,0 +1,63 @@
+# The settings panel at 500x300, scrolled to its last row (#330).
+#
+# ## Why there are two of these frames
+#
+# `settings-small-window` photographs rows 0..8 of ten. That is also
+# what a panel whose scroll offset had quietly stopped moving would
+# photograph, and what a panel that had simply dropped rows 9 and 10
+# would photograph, and neither of those is a picture anybody would
+# look at twice. This frame is rows 1..9: "Font size" has gone off the
+# top, "Slow when idle" and "Idle fps" are on screen, and the thumb is
+# at the bottom of its track.
+#
+# The pair is the assertion. One says the panel starts where it should;
+# the other says it can be moved, that moving it reaches the row that
+# could not otherwise be seen, and that the row which left the top is
+# the one that was above the fold rather than an arbitrary one.
+#
+# ## `settings-scroll-down` twice, and the second one matters
+#
+# `max_offset` is 1 here -- ten rows, nine visible -- so the second step
+# does nothing, and *that* is what it is for. The wheel, the bar's drag
+# and this action all go through `App#scroll_settings!` and therefore
+# through the one clamp in `Overlay::Scroll.fit`; an action that stepped
+# the raw offset would be a fourth opinion about where the end of the
+# form is, and it would show up here as `settings_scroll 2 9 10` or as a
+# panel with a blank row at the bottom.
+#
+# ## Where the four sites are checked
+#
+# - The **drawing** is the golden.
+# - The **hit test** is not checked here and structurally cannot be:
+#   `BURL_UI_SCRIPT` dispatches into `App#build_actions` and never
+#   touches raylib's mouse pipeline, which is the standing warning in
+#   CLAUDE.md. What makes it safe is that there is nothing to check --
+#   an immediate-mode control is one call that draws and hit-tests the
+#   same rectangle, so a row that is drawn here is hit-tested here, and
+#   a row that is not drawn is not hit-tested at all. `overlay_spec.cr`
+#   asserts the property that makes that true (a row is visible if and
+#   only if its slot is inside the drawn block), and a live xdotool pass
+#   is what confirmed it against the real pointer.
+# - The **dropdown arithmetic and the panel bounds** are the `region`
+#   line: the panel is the same 278px it is unscrolled, because the
+#   number of rows on screen did not change.
+# - The **manifest** is `settings_scroll`.
+mode Settings
+region settings_panel 39 1 302 280
+settings_scroll 1 9 10
+
+# Unchanged by scrolling, all ten of them, which is the point of saying
+# so: scrolling is a change to what is on screen and to nothing else.
+# A build that committed a value as a row went past -- the shape of bug
+# a spinner read back through a stale pointer would produce -- would
+# show up on this line and nowhere else in the suite.
+theme burl
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true
+setting tab_size 4
+setting composite_frames true
+setting idle_fps 15
