@@ -126,6 +126,64 @@ and a socket whose peer is gone is a stale file cleaned by whoever next
 fails to connect to it.
 
 
+### The producer is a commit hook, and it must stay cheap
+
+#322 landed `Burl::WriteAudit`, which installs `sqlite3_update_hook`
+alongside `sqlite3_get_autocommit` to catch writes made outside a
+declared window. That is the trigger this ADR needs, and it removes an
+earlier mistake in this document's reasoning: SQLite's hooks are
+same-connection, which makes them useless for *detecting somebody
+else's* write -- `PRAGMA data_version` exists for that -- but exactly
+right for the **producer**, where a writer announcing its own commit is
+the entire job.
+
+Two constraints on using it, both measured by somebody else first.
+
+**Announce per commit, not per row.** `update_hook` fires once per row
+written, so a 500-row import would emit 500 messages -- worse than the
+poll this replaces. The shape is `update_hook` *accumulating* which
+tables and rowids moved, and `sqlite3_commit_hook` firing one
+announcement with the accumulated set.
+
+**Never capture a stack inside the hook.** `WriteAudit` is env-gated
+for a reason that is not tidiness: recording unconditionally called
+`caller` per violation and took `concurrency_spec`'s torn-read poller
+from **40 generations to 9**, failing #314 on *time* rather than
+behaviour -- a load-sensitive spec failing in a way that looks like a
+flake. The hook itself is cheap and may be installed always; anything
+that walks a stack in it is not. The announcer therefore installs the
+hook and records ids, never provenance.
+
+`WriteAudit`'s own gating stays as it is: `.enabled=` installs,
+`.watching{}` records, production installs nothing. The announcer
+factors the installation, it does not switch the audit on.
+
+Two of its gotchas carry over unchanged: `VACUUM` is not a false
+positive, and FTS5's `notes_fts_data` flush arrives during `COMMIT`
+with autocommit already reset -- which for an announcer means shadow
+tables must not be mistaken for note writes.
+
+### `db` means "the same file", and can never mean "a related file"
+
+The `db` field is the identity the socket path derives from. A
+listener uses it to reject a message about a file it does not have
+open. That is all it may ever mean.
+
+**Relatedness is a different question and this field cannot answer
+it.** ADR-0034 settles it as *root intersection*: two `.burl` files are
+reintegrable iff their `merkle_roots` intersect on a non-trivial tree,
+which is what `Import.discover_base` computes. An identity hash gets
+that wrong in both directions -- a copy forked last month has a
+different identity and *is* related, while two databases built
+independently from nothing share only the empty forest and are *not*,
+which is why `discover_base` skips it explicitly.
+
+Recorded here because the failure is a reader seeing a plausible field
+and matching on it. On this local socket the distinction does not
+arise: both ends have the same file open. It arises the moment anything
+advertises across hosts, and the answer there is that a client asks for
+roots and computes the intersection, rather than trusting a claim.
+
 ### The poll stays, and becomes rare
 
 **This does not delete `detect_external_change!`, and any plan that
