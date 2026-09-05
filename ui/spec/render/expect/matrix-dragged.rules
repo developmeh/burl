@@ -38,9 +38,13 @@ body_text (A) Ship the release due:2026-09-04 ike:delegate\n(A) 2026-08-23 Write
 # `(none)` under `DO 0` is the same deliberate answer `matrix-unassigned`
 # asserts four of -- an empty quadrant is a fact worth reading, not a
 # blank box.
-body_drawn DO 0SCHEDULE 1\n(none)[ ] (A) Write\nthe ADR\nike:schedule\n\nDELEGATE 2DROP 1\n[ ] (A) Ship[ ] (C) Tidy\nthe releasethe bench dir\ndue:2026-0..ike:drop\nike:delegate\n[ ] (C) Answer\nthe survey\nike:delegate
+body_drawn DO 0SCHEDULE 1\n(none)[ ] (A) Write\nthe ADR\nike:schedule\n\n\n\n\n\n\nDELEGATE 2DROP 1\n[ ] (A) Ship[ ] (C) Tidy\nthe releasethe bench dir\ndue:2026-0..ike:drop\nike:delegate\n[ ] (C) Answer\nthe survey\nike:delegate\n
 
-# Thirteen laid-out rows against the ten before the drag: DO shrank to
-# one `(none)` row and DELEGATE grew by four, which is the grid re-flowed
-# rather than redrawn in place.
-body_lines 13
+# Nineteen, and **the same nineteen as before the drag** (#332) --
+# which is the fourth thing this file says and the newest. It read
+# `13` against `matrix-grid`'s `10` when the grid was sized by its
+# content, so a drag changed the pane's row count and therefore every
+# y coordinate below the moved task. Now a drag moves text between two
+# cells and moves no geometry at all: DO's rows go empty, DELEGATE's
+# fill, and the cross does not budge.
+body_lines 19

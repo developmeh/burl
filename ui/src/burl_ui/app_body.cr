@@ -522,7 +522,25 @@ module Burl
       #     it here the Matrix/List button would appear to be broken
       #     rather than slow: the memo would keep serving the previous
       #     layout until something else in this tuple moved.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?}
+      #   - **how many body rows are on screen, and the matrix's four
+      #     scroll offsets** (#332) -- the same sentence one more time,
+      #     in its sharpest reading yet. Every other producer here lays
+      #     out a whole document and lets `#place_structured` virtualise
+      #     it, so how tall the pane is and where it is scrolled to are
+      #     questions this pass does not ask. `#matrix_layout` lays out
+      #     the *viewport*: one line per visible grid row, each row
+      #     taken from a quadrant at that quadrant's own offset. So a
+      #     wheel notch changes the answer with the buffer, the note,
+      #     the format, the width and the view all unchanged, and
+      #     without this field the memo would serve the pre-scroll grid
+      #     until something else in this tuple moved -- a wheel that
+      #     appears to be broken rather than slow.
+      #
+      #     `body_visible_rows` covers the half a wheel does not: a
+      #     window resized *vertically* changes how many rows each cell
+      #     has without changing `@body_pane_width`, and nothing else in
+      #     this key can see that.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32)}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -2792,11 +2810,17 @@ module Burl
         # not a substitute (the format is `todotxt` either way) and
         # `@body_note_id` is not either (the view moves while the id
         # stands still).
+        # #332's two are last, and they are the first entries here that
+        # describe the *viewport* rather than the document. Only
+        # `#matrix_layout` reads either -- it emits one line per visible
+        # grid row and takes each row from a quadrant at that quadrant's
+        # own offset -- and both move without the buffer moving: a wheel
+        # notch, and a window dragged taller. See the declaration.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links, Palette.generation,
                @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
                @settings.image_scale_percent_clamped, hide_completed_tasks?,
-               @body_view}
+               @body_view, body_visible_rows, matrix_scroll_offsets}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has

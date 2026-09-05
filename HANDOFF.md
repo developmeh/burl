@@ -322,6 +322,38 @@ entries it was written in.
   instead. Labels drawn by burl itself remain ASCII by style, not by
   necessity.
 
+- **The matrix draws no scrollbar beside a cell, and that is a decision
+  rather than an omission** (2026-09-04, #332). Each of the four
+  quadrants scrolls independently now, and the only thing on screen
+  saying a cell has more in it is the count beside its name -- `DO 7`
+  with four tasks showing. `#matrix_header_text` was written for exactly
+  that and says so, and #332's ticket names the counts as the answer.
+  `RaylibWidgets::Scrollbar` has `#thumb` and
+  `#offset_for_thumb_position` ready, so drawing four thumbs is a small
+  change and a real question -- four more rectangles inside a 98px
+  column, plus a thumb drag with a hit test of its own. Deliberately out
+  of scope, and **not a ticket** on CLAUDE.md's rule: an open one would
+  claim it was owed.
+
+- **A wheel repaints under default compositing, measured rather than
+  reasoned** (2026-09-04, #332). `Composite#mouse_active?` already
+  returns true for a non-zero `get_mouse_wheel_move_v`, so the gate #326
+  turned on by default does not eat a scroll. That was checked with a
+  real wheel rather than read off the source, because a scroll that does
+  not repaint is precisely the failure this default makes possible. On a
+  private Xvfb, with the pointer *parked* before the capture so the pair
+  differs by the wheel and not by pointer motion: two notches over DO
+  moved 7803 and then 7669 pixels, while a notch over the gutter, over a
+  header, and over a cell with nothing to scroll each moved 0.
+
+  The trap that cost that run its first attempt: **`xdotool mousemove`
+  takes root coordinates and a scenario's coordinates are window ones.**
+  With no window manager, raylib's 800x450 window is centred on the
+  1280x1024 root -- at +240+287 here -- so every documented scenario
+  coordinate lands in the black margin, and the run reports "0 pixels
+  differ" five times in a row, which reads exactly like the feature not
+  working. Ask `xdotool getwindowgeometry --shell` and add the origin.
+
 ## Gotchas that survive
 
 - **Nix flakes only see git-tracked files.** `git add` before any

@@ -1,6 +1,12 @@
-# The same pickup, released over the blank row between the two bands --
-# the one place in this view where a release lands on no quadrant at
+# The same pickup, released over the row carrying the horizontal rule
+# -- the one place in this view where a release lands on no quadrant at
 # all.
+#
+# Since #332 that row is the middle of the pane rather than wherever
+# the taller of DO and SCHEDULE happened to end, which makes this the
+# one coordinate in the family a reader can work out without running
+# anything. It is also the one place the wheel scrolls nothing, which
+# `matrix-wheel-off-the-cells` asserts from the other side.
 #
 # **It writes nothing**, and every assertion here is that sentence from
 # a different side: no drag is in flight, the text is untouched, and
@@ -20,5 +26,5 @@ format todotxt
 view matrix
 matrix_drag none
 body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
-body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop
-body_lines 10
+body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\n\n\n\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop\n\n\n\n\n
+body_lines 19

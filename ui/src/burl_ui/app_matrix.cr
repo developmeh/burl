@@ -100,11 +100,43 @@ module Burl
       # and the gap between them has to be real pixels rather than
       # spaces.
       MATRIX_GUTTER_PX = 14
-      # A column narrower than this is not worth drawing a task in, so
-      # a very narrow window overflows the pane rather than shrinking
-      # both columns to nothing -- `TABLE_MIN_COL_PX`'s call, made for
-      # the same reason one level up.
+      # A column narrower than this is not worth drawing a task in.
+      #
+      # **It stopped being a clamp in #332 and became a refusal**, and
+      # the change is forced rather than chosen. It used to floor
+      # `col_w`, so a pane below `MATRIX_MIN_COL_PX * 2 +
+      # MATRIX_GUTTER_PX` kept two readable columns and let the right
+      # one overflow the pane's edge -- which also moved the vertical
+      # rule off the pane's midpoint, because the rule was derived from
+      # the columns. #332 reverses that derivation: the rule *is* the
+      # midpoint and the columns follow it. You can have the minimum or
+      # you can have the cross; you cannot have both, and the cross is
+      # what the ticket is.
+      #
+      # So the other side of the trade is stated rather than clamped.
+      # Half of a 60px pane is a 23px column, in which `#matrix_clamp`
+      # truncates every task, every count and every header to `..` --
+      # four boxes of dots, which is precisely the "rendering that gave
+      # up" `MATRIX_EMPTY_LABEL` exists to avoid, and it would arrive
+      # silently while somebody was still dragging the divider.
+      # `#matrix_narrow_layout` draws a sentence instead.
+      # `#draw_tasks_section` refusing to draw at all when its own
+      # height will not fit is the same call one column over.
       MATRIX_MIN_COL_PX = 48
+
+      # What the pane says when it cannot hold the grid. Words rather
+      # than a blank pane: the remedy is the divider a few pixels to the
+      # left, and a pane that simply went empty would read as the view
+      # having broken.
+      #
+      # **Two words, because the widest pane that can ever show this is
+      # 109 pixels** -- one less than `MATRIX_MIN_COL_PX * 2 +
+      # MATRIX_GUTTER_PX`, by the refusal's own arithmetic. A sentence
+      # here would be truncated to `Pane too n..` in every frame that
+      # could contain it, which is a message that has thrown away the
+      # half that said what to do. `Footer.truncate` still guards the
+      # narrower end, where nothing legible is possible either way.
+      MATRIX_NARROW_LABEL = "Too narrow"
 
       # The rules. Both are filled rectangles, never `draw_line` or
       # `draw_rectangle_lines`: HANDOFF.md records those primitives
@@ -334,6 +366,13 @@ module Burl
         # `#set_selected_extension!` makes to `@body_extension`, and for
         # the same reason -- the pane reads the ivar, not the row.
         @body_view = view if id == @body_note_id
+        # After `@body_view` moves, because it is what `#matrix_view?`
+        # reads: entering the matrix from a body somebody had scrolled
+        # would otherwise leave `@body_scroll` holding an offset that
+        # `#place_structured` applies to a grid whose rows *are* the
+        # viewport -- a matrix drawn with its top rows cut off, and hit
+        # tested as though they were not. See `#matrix_cell_at`.
+        pin_body_scroll_for_matrix!
         @tail_autosaver.edited
       end
 
@@ -361,13 +400,53 @@ module Burl
       # comment exists to forbid one level down.
       #
       # `cells` is indexed `[row][side]`, side 0 left and 1 right, and
-      # is `nil` where the grid has no quadrant at all (the blank row
-      # between the two bands). `split_x` is the pane-relative x that
-      # divides the two columns.
+      # is `nil` where the grid has no quadrant at all (the row carrying
+      # the horizontal arm of the cross). `split_x` is the pane-relative
+      # x that divides the two columns.
+      #
+      # **`lines` is the viewport, not the document (#332).** Every
+      # other producer here hands `#place_structured` a full document
+      # and lets it virtualise; this one hands it exactly the rows the
+      # pane can show, because the four cells scroll independently and
+      # there is no single document order that could express that. Each
+      # cell's own offset is applied *here*, when the row is chosen --
+      # which is what makes `#matrix_cell_at` correct for free rather
+      # than by remembering to subtract the same number twice. See
+      # `#matrix_layout`.
       record MatrixLayout,
         lines : Array(StyledLine),
         cells : Array(Array(MatrixCell?)),
-        split_x : Int32
+        split_x : Int32,
+        quadrants : Array(MatrixQuadrant)
+
+      # One quadrant's fixed cell (#332): where it is, how many grid
+      # rows it has, how many it wants, and which slice of them it is
+      # showing.
+      #
+      # `header_row` is the grid row carrying the quadrant's name and
+      # count, and the cell's content is the `rows` grid rows directly
+      # under it -- so `header_row + 1 .. header_row + rows` is the band
+      # the wheel answers in and `header_row .. header_row + rows` is
+      # the rectangle a drop target is outlined at. Two readings of one
+      # record rather than two rectangles, for `MatrixLayout`'s reason:
+      # the wheel deliberately does *nothing* over a header (#332's
+      # decided answer) and a drop deliberately lands in the quadrant
+      # whose header you released over, and those two facts must not be
+      # able to disagree about where the header is.
+      #
+      # `total` is how many rows the quadrant's tasks actually occupy,
+      # which is `Scrollbar#total` and is also what makes the header's
+      # count load-bearing: `total > rows` is exactly the state in which
+      # the number beside the name is the only thing on screen saying
+      # there is more.
+      record MatrixQuadrant,
+        quadrant : String,
+        x : Int32,
+        w : Int32,
+        header_row : Int32,
+        rows : Int32,
+        total : Int32,
+        offset : Int32
 
       # The matrix as `Array(StyledLine)` -- what
       # `#structured_body_lines` asks for.
@@ -387,6 +466,40 @@ module Burl
       # what a checkbox's action name is built from and what
       # `#todo_row_at` walks the *buffer* to resolve, and the buffer
       # knows nothing about this filter and must not have to.
+      #
+      # ## What #332 changed, and why it had to be this and not less
+      #
+      # The grid used to be **content-sized in both axes**: `col_w` was
+      # floored at `MATRIX_MIN_COL_PX * 2` and a band was as tall as its
+      # taller column, because the two columns were built independently
+      # and then *zipped* into shared rows. Two tasks in DO and twenty
+      # in DELEGATE put the horizontal rule near the ceiling, which is
+      # the complaint the ticket opens with.
+      #
+      # Now both arms of the cross are fixed and the content follows
+      # them: the vertical rule is `@body_pane_width // 2` and the
+      # horizontal one is the row nearest the pane's vertical middle,
+      # whatever is in the four cells. **That is only possible with
+      # per-cell scrolling**, which is the other half of the same
+      # ticket: a cell that cannot grow has to be able to scroll, or
+      # the rows past its bottom edge would simply not exist.
+      #
+      # So the zip is gone and this emits **one line per visible grid
+      # row**, taking each side's row from its own quadrant's offset.
+      # `#place_structured` still virtualises, and now has nothing to
+      # virtualise away -- which is the point. The offsets are applied
+      # once, here, at the moment a row is chosen, so
+      # `#matrix_cell_at`'s `cells[row]` is the row the pixel is over by
+      # identity. An offset applied to the draw and subtracted again in
+      # the hit test is #296's click-addressing bug, and this shape has
+      # nowhere to put the second subtraction.
+      #
+      # `Scrollbar#update` is called from inside a layout pass, which
+      # looks like a side effect and is one on purpose: it is a *clamp*,
+      # it is idempotent, and running it before the offsets are read is
+      # what makes a cell that just got shorter -- a window resize, a
+      # task deleted out from under it -- draw a valid slice on the
+      # first frame rather than on the second.
       private def matrix_layout(source : String) : MatrixLayout
         size = @settings.font_size
         hide = hide_completed_tasks?
@@ -406,13 +519,40 @@ module Burl
           buckets[quadrant] << {index, todo}
         end
 
-        col_w = ({@body_pane_width - MATRIX_GUTTER_PX, MATRIX_MIN_COL_PX * 2}.max) // 2
-        col_x = [0, col_w + MATRIX_GUTTER_PX]
-        split_x = col_x[1] - MATRIX_GUTTER_PX // 2
-        full_w = col_x[1] + col_w
+        # The vertical arm of the cross, and the columns derived from
+        # it rather than the other way round. The gutter straddles the
+        # rule, so the two columns are the same width to within the odd
+        # pixel a pane of odd width has left over.
+        #
+        # At the goldens' 210px pane this is arithmetically the same
+        # 98/112/105 the clamped expression produced, which is why the
+        # column wrap and every truncation in it are unmoved by #332.
+        split_x = @body_pane_width // 2
+        col_x = [0, split_x + MATRIX_GUTTER_PX - MATRIX_GUTTER_PX // 2]
+        col_w = [split_x - MATRIX_GUTTER_PX // 2, @body_pane_width - col_x[1]]
+        return matrix_narrow_layout(size, split_x) if col_w.min < MATRIX_MIN_COL_PX
+
+        # The horizontal arm, expressed as which grid row carries it.
+        #
+        # Three of the pane's rows are chrome -- a header for each band
+        # and this rule -- and the rest are split between the two bands.
+        # The odd row goes to the *top* band, which puts the rule
+        # exactly on the pane's midpoint when the row count is odd and
+        # half a row below it when it is even; DO and SCHEDULE are the
+        # half of this picture people look at, so they get the extra
+        # row rather than DELEGATE and DROP.
+        #
+        # The floor of one content row per band is an overflow rather
+        # than a refusal, on `#matrix_narrow_layout`'s opposite
+        # reasoning: it needs a body pane under five rows tall, which
+        # `Raylib.set_window_min_size(500, 300)` does not permit, so
+        # nobody can reach it to be told anything.
+        avail = {body_visible_rows - 3, 2}.max
+        band_rows = [(avail + 1) // 2]
+        band_rows << {avail - band_rows[0], 1}.max
 
         # The rule between the columns, one row tall, emitted on every
-        # row of a band so the pieces tile into a continuous line
+        # row of the grid so the pieces tile into a continuous line
         # without anything having to know how many rows a band has.
         # `#append_table` does the identical thing with its column
         # rules, and for the identical reason: ASCII has no vertical
@@ -422,50 +562,77 @@ module Burl
 
         lines = [] of StyledLine
         cells = [] of Array(MatrixCell?)
+        quadrants = [] of MatrixQuadrant
 
         App.matrix_bands.each_with_index do |band, band_index|
-          # A rule across the whole grid between the two bands, on its
-          # own row. Above the second band's headers rather than under
-          # the first band's last task, because a band's task rows are
-          # as many as its longest column and a rule hung off the end of
-          # them would sit at a different height on either side.
+          # The horizontal arm, across the whole pane on its own row.
+          # It carries the column rule too, which it did not before
+          # #332: the vertical rule used to break for this row, leaving
+          # a 22px gap at the exact point the two rules meet. That was
+          # invisible while the meeting point wandered with the content
+          # and is the first thing you look at once it is pinned to the
+          # middle of the pane, so the cross is now a cross.
           if band_index > 0
             lines << StyledLine.new([
+              column_rule,
               StyledSpan.new("", MATRIX_RULE, size,
-                x: 0, box: SpanBox.new(dy: ROW_HEIGHT // 2, w: full_w, h: 1)),
+                x: 0, box: SpanBox.new(dy: ROW_HEIGHT // 2, w: @body_pane_width, h: 1)),
             ], 0)
             cells << [nil, nil] of MatrixCell?
+          end
+
+          # Each column's rows in full, and then the slice of them this
+          # cell is showing. `#matrix_column_rows` lays out the whole
+          # quadrant rather than the visible part because a task wraps
+          # to a number of rows only its own layout knows, so "how many
+          # rows does DO want" has no cheaper answer -- and it is what
+          # `Scrollbar#total` has to be told.
+          rows_in_cell = band_rows[band_index]
+          columns = band.map_with_index do |quadrant, side|
+            matrix_column_rows(buckets[quadrant]?, size, col_w[side])
+          end
+          offsets = band.map_with_index do |quadrant, side|
+            bar = @matrix_scroll[quadrant]
+            bar.update(columns[side].size, rows_in_cell)
+            bar.offset
           end
 
           # The header row: each quadrant's name and how many tasks are
           # in it, with a rule under both. The count is drawn beside the
           # label rather than left to be counted off the rows, because a
-          # quadrant taller than the pane is scrolled and the number is
+          # quadrant taller than its cell is scrolled and the number is
           # then the only honest thing on screen.
+          header_row = lines.size
           header = [] of StyledSpan
           header << column_rule
           band.each_with_index do |quadrant, side|
             header << StyledSpan.new(
-              matrix_header_text(quadrant, buckets[quadrant]?.try(&.size) || 0, size, col_w),
+              matrix_header_text(quadrant, buckets[quadrant]?.try(&.size) || 0, size, col_w[side]),
               Palette.heading, size, x: col_x[side])
             header << StyledSpan.new("", MATRIX_RULE, size,
-              x: col_x[side], box: SpanBox.new(dy: ROW_HEIGHT - 2, w: col_w, h: 1))
+              x: col_x[side], box: SpanBox.new(dy: ROW_HEIGHT - 2, w: col_w[side], h: 1))
           end
           lines << StyledLine.new(header, 0)
           cells << band.map { |quadrant| MatrixCell.new(quadrant, nil).as(MatrixCell?) }
 
-          # Each column's rows, built independently and then zipped:
-          # a task that wraps takes as many grid rows as it needs, and
-          # the two columns are under no obligation to agree about how
-          # many that is.
-          columns = band.map { |quadrant| matrix_column_rows(buckets[quadrant]?, size, col_w) }
-          height = {columns.max_of(&.size), 1}.max
-          height.times do |row|
+          band.each_with_index do |quadrant, side|
+            quadrants << MatrixQuadrant.new(
+              quadrant: quadrant, x: col_x[side], w: col_w[side],
+              header_row: header_row, rows: rows_in_cell,
+              total: columns[side].size, offset: offsets[side])
+          end
+
+          rows_in_cell.times do |row|
             spans = [] of StyledSpan
             spans << column_rule
             row_cells = [] of MatrixCell?
             band.each_with_index do |quadrant, side|
-              entry = columns[side][row]?
+              # The one place a quadrant's scroll offset is read. Past
+              # the end of a cell's content the row is empty and the
+              # *cell* is still the quadrant's, so releasing a drag on
+              # the blank half of a short quadrant drops into it --
+              # which is what it looks like it would do.
+              entry = columns[side][offsets[side] + row]?
               row_cells << MatrixCell.new(quadrant, entry ? entry[0] : nil)
               next unless entry
               # **Only the first span of a cell row carries an `x`**,
@@ -483,7 +650,25 @@ module Burl
           end
         end
 
-        MatrixLayout.new(lines, cells, split_x)
+        MatrixLayout.new(lines, cells, split_x, quadrants)
+      end
+
+      # The whole view, when half the pane will not hold a column.
+      #
+      # One row, one sentence, no grid and no quadrants -- so
+      # `#matrix_cell_at` finds nothing, `#matrix_scroll_quadrant_at`
+      # finds nothing, and the drag and the wheel are inert here without
+      # either of them having to ask whether the grid was drawn.
+      # `MATRIX_MIN_COL_PX` argues for the refusal itself.
+      private def matrix_narrow_layout(size : Int32, split_x : Int32) : MatrixLayout
+        label = Footer.truncate(MATRIX_NARROW_LABEL, @body_pane_width) do |s|
+          measure_text(s, size)
+        end
+        MatrixLayout.new(
+          [StyledLine.new([StyledSpan.new(label, Palette.muted, size)], 0)],
+          [[nil, nil] of MatrixCell?],
+          split_x,
+          [] of MatrixQuadrant)
       end
 
       # A quadrant's header: its name, and how many tasks are in it when
@@ -583,14 +768,15 @@ module Burl
       end
 
       # Which quadrant is under this point, or `nil` for a point outside
-      # the grid -- the blank row between the bands, a row past the end
-      # of the matrix, or anywhere that is not the body pane.
+      # the grid -- the row carrying the horizontal rule, a row past the
+      # bottom of the grid, or anywhere that is not the body pane.
       #
       # Reads the placement `#matrix_layout` recorded rather than
-      # dividing the pane into four rectangles, because the bands are
-      # sized by their content: a matrix with nine things to do and one
-      # to drop is not two equal halves, and a hit test that assumed it
-      # was would drop tasks into the quadrant next door.
+      # dividing the pane into four rectangles. The bands are no longer
+      # sized by their content (#332), so the arithmetic would now
+      # *agree* -- and it stays a read of the walk anyway, because the
+      # thing it must agree with is which task each row is showing, and
+      # that is a function of four scroll offsets no rectangle knows.
       def matrix_quadrant_at(px : Int32, py : Int32) : String?
         matrix_cell_at(px, py).try(&.quadrant)
       end
@@ -601,44 +787,157 @@ module Burl
         matrix_cell_at(px, py).try(&.task)
       end
 
+      # **No `@body_scroll.offset` here since #332**, and its absence is
+      # the load-bearing part rather than a tidy-up. `#matrix_layout`
+      # hands back the *viewport* -- row 0 of `cells` is the row drawn
+      # at `body_text_top`, always -- so adding the body scroll's offset
+      # would be counting a scroll this view does not have. The four
+      # scrolls it does have were already spent choosing what is in each
+      # row. `#pin_body_scroll_for_matrix!` is why the pane's own
+      # scrollbar cannot move underneath this.
       private def matrix_cell_at(px : Int32, py : Int32) : MatrixCell?
         return nil unless matrix_view?
         return nil unless in_body_pane?(px, py)
         return nil if py < body_text_top
         layout = matrix_layout(body_text)
-        row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
+        row = (py - body_text_top) // ROW_HEIGHT
         return nil unless line = layout.cells[row]?
         side = px - @body_pane_x < layout.split_x ? 0 : 1
         line[side]?
       end
 
-      # The on-screen band a quadrant occupies right now, or `nil` when
-      # none of it is scrolled into view.
+      # The rectangle a quadrant occupies -- its header row and the
+      # content rows under it -- or `nil` for a quadrant this frame did
+      # not draw (only `#matrix_narrow_layout`'s frame, now that the
+      # cells are fixed).
       #
-      # Read off the same `cells` the drawing walk produced, for
-      # `#matrix_cell_at`'s reason: the bands are sized by their content,
-      # so a rectangle derived from "the pane, quartered" would be the
-      # right shape and the wrong pixels the moment one quadrant held
-      # more than another.
+      # The header is inside it because this is the *drop target*
+      # outline and a release over a header lands in that quadrant;
+      # `#matrix_scroll_quadrant_at` reads the same record and excludes
+      # the header, because the wheel deliberately does not. Both come
+      # off one `MatrixQuadrant` so those two answers cannot drift into
+      # disagreeing about where the header is.
       def matrix_quadrant_bounds(quadrant : String) : Tuple(Int32, Int32, Int32, Int32)?
         layout = matrix_layout(body_text)
-        offset = @body_scroll.offset
-        top = nil.as(Int32?)
-        bottom = 0
-        side = 0
-        layout.cells.each_with_index do |line, row|
-          next if row < offset || row >= offset + body_visible_rows
-          hit = line.index { |cell| cell.try(&.quadrant) == quadrant }
-          next unless hit
-          side = hit
-          y = (row - offset) * ROW_HEIGHT + body_text_top
-          top ||= y
-          bottom = y + ROW_HEIGHT
+        return nil unless cell = layout.quadrants.find { |q| q.quadrant == quadrant }
+        {@body_pane_x + cell.x,
+         cell.header_row * ROW_HEIGHT + body_text_top,
+         cell.w,
+         (cell.rows + 1) * ROW_HEIGHT}
+      end
+
+      # --- the wheel (ticket #332) -----------------------------------------
+      #
+      # **Decided by Paul: the wheel drives the quadrant under the
+      # pointer.** Positional rather than focus-following, so there is
+      # no "active quadrant" to keep, to show, or to get wrong -- and
+      # the drag resolves the same way, against where the pointer is
+      # rather than against what was last touched.
+      #
+      # The corollary is deliberate and is implemented as a *reading*
+      # rather than as a fallback: a pointer in the gutter, on either
+      # rule, or on a header is over no cell, so it scrolls nothing.
+      # Falling back to a last-used quadrant would be the same gesture
+      # doing two different things depending on history, which is the
+      # thing "under the pointer" is chosen instead of.
+
+      # One scrollbar per quadrant, keyed by `Ike::QUADRANTS` rather
+      # than four named ivars, for `App.matrix_bands`' reason: the list
+      # of quadrants exists once and everything that iterates it reads
+      # that list, so a fifth value could never arrive with three of its
+      # five consumers updated.
+      #
+      # `RaylibWidgets::Scrollbar` unchanged and with nothing added to
+      # it -- `#update`, `#scroll` and `#offset` are the whole of what
+      # this needs, and it is the same widget behind `app_tasks.cr`,
+      # `app_find.cr`, `app_link_picker.cr`, `app_draw.cr` and the
+      # shard's own file browser. Notably *not* `#follow`: there is no
+      # caret in a quadrant to chase, which is `#draw_structured`'s
+      # observation about the body pane one file over.
+      #
+      # An ivar with a class-body initializer, so it needs no line in
+      # `App#initialize` -- the allowance `@matrix_view_button` and the
+      # drag's three ivars already take in this file.
+      @matrix_scroll : Hash(String, RaylibWidgets::Scrollbar) = Ike::QUADRANTS.to_h { |q| {q, RaylibWidgets::Scrollbar.new} }
+
+      # How far one notch of the wheel moves a cell.
+      # `-(wheel * 3).to_i` is what the tree, the body, the find panel,
+      # the file browser and the merge editor all use; a matrix cell
+      # that scrolled at its own rate would be the only surface in burl
+      # with its own wheel speed.
+      MATRIX_WHEEL_ROWS = 3
+
+      # Which quadrant's *content* holds this pixel, or `nil`.
+      #
+      # Not `#matrix_cell_at`: that answers for the header row too,
+      # which is right for a drop and wrong for the wheel. This is the
+      # rectangle the rows are drawn in and nothing else.
+      def matrix_scroll_quadrant_at(px : Int32, py : Int32) : String?
+        return nil unless matrix_view?
+        return nil unless in_body_pane?(px, py)
+        return nil if py < body_text_top
+        row = (py - body_text_top) // ROW_HEIGHT
+        x = px - @body_pane_x
+        cell = matrix_layout(body_text).quadrants.find do |q|
+          row > q.header_row && row <= q.header_row + q.rows &&
+            x >= q.x && x < q.x + q.w
         end
-        return nil unless y0 = top
-        x = @body_pane_x + (side.zero? ? 0 : layout.split_x)
-        w = side.zero? ? layout.split_x : @body_pane_width - layout.split_x
-        {x, y0, w, bottom - y0}
+        cell.try(&.quadrant)
+      end
+
+      # One frame's wheel over the matrix. True when the matrix owns it,
+      # so `#update` can carry on routing when it does not.
+      #
+      # **True even when nothing scrolled**, and that is the point: over
+      # the grid, the matrix is the answer to "who does this wheel
+      # belong to" whether or not the pixel is inside a cell. Handing it
+      # on to `@body_scroll` would work today only because that
+      # scrollbar is pinned (`#pin_body_scroll_for_matrix!`), which is a
+      # coincidence of two mechanisms rather than a decision.
+      def handle_matrix_wheel(mx : Int32, my : Int32, wheel : Float32) : Bool
+        return false unless matrix_view?
+        # The matrix is not drawn while the body is being edited
+        # (`#structured_body_lines` returns nil there), so the editor's
+        # own wheel is the right one in that mode and this is not.
+        return false if editing_body?
+        return false if wheel == 0
+        return false unless in_body_pane?(mx, my)
+        if quadrant = matrix_scroll_quadrant_at(mx, my)
+          @matrix_scroll[quadrant].scroll(-(wheel * MATRIX_WHEEL_ROWS).to_i)
+        end
+        true
+      end
+
+      # The four offsets, in `Ike::QUADRANTS` order -- `StructuredKey`'s
+      # field (app_body.cr) and the manifest's `matrix_scroll`.
+      def matrix_scroll_offsets : Array(Int32)
+        Ike::QUADRANTS.map { |q| @matrix_scroll[q].offset }
+      end
+
+      # Back to the top of all four. A selection *move* only, on
+      # `@body_scroll.scroll_to(0)`'s reasoning beside it: arriving at a
+      # different note starts at the top of it, and a note whose text
+      # changed under the reader should not yank them anywhere.
+      #
+      # Not on a view toggle. Somebody who scrolls DELEGATE, glances at
+      # the list and comes back has not asked to lose their place, and
+      # the body pane's own scrollbar makes the same call.
+      def reset_matrix_scroll! : Nil
+        @matrix_scroll.each_value(&.scroll_to(0))
+      end
+
+      # The body pane's own scrollbar, held at zero for as long as the
+      # matrix is drawn.
+      #
+      # `#draw_structured` will do this on its own -- it calls
+      # `update(lines.size, body_visible_rows)` and the matrix's lines
+      # *are* the visible rows, so `max_offset` is zero and the clamp
+      # bites. This says so out loud, and at the one moment the
+      # inference does not hold: entering the matrix from a body that
+      # was scrolled, before any frame has drawn, with `#matrix_cell_at`
+      # already answering clicks.
+      private def pin_body_scroll_for_matrix! : Nil
+        @body_scroll.scroll_to(0) if matrix_view?
       end
 
       # --- the drag (ticket #325) ------------------------------------------

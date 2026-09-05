@@ -993,10 +993,20 @@ matrix-unassigned	expand-all,down,down,down,down,down,toggle-matrix-view
 # Three frames of one gesture. The pixels are `#place_structured`'s:
 # the body pane is 210px wide at x 400, `body_text_top` is 8 and
 # `ROW_HEIGHT` 22, so (430, 41) is inside the first task of DO and
-# (430, 173) is inside DELEGATE's band -- the same arithmetic
+# (430, 261) is inside DELEGATE's cell -- the same arithmetic
 # `todotxt-task-ticked` states for its own two clicks, over a grid
 # instead of a list. The columns split at the pane's midpoint, which is
-# why (560, 173) is DROP rather than DELEGATE.
+# why (560, 261) is DROP rather than DELEGATE.
+#
+# **The y values moved once, in #332, and now cannot move again.** They
+# used to be 173 and 129, which were wherever this fixture's four tasks
+# happened to put the second band -- the grid was sized by its content,
+# so a fifth task in DO would have slid every coordinate below it. The
+# cells are fixed now: at 19 body rows the top band's content is rows
+# 1-8, the horizontal rule is row 9 and the bottom band's content is
+# rows 11-18, whatever is in them. So 261 is row 11 and 217 is row 9
+# for as long as the window is 800x450, and a coordinate here is a fact
+# about the geometry rather than about the fixture.
 #
 # **All three go through the same two methods a mouse does** --
 # `#matrix_task_at` to pick up, `#matrix_quadrant_at` to resolve the
@@ -1004,20 +1014,100 @@ matrix-unassigned	expand-all,down,down,down,down,down,toggle-matrix-view
 # What none of them can see is raylib's own polling, which
 # `BURL_UI_SCRIPT` never touches; that half was driven with xdotool
 # against the real binary, and HANDOFF says why it has to be.
-matrix-drag-hover	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag-hover:430:41:430:173
+matrix-drag-hover	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag-hover:430:41:430:261
 
 # The commit. `ike:do` becomes `ike:delegate` on the line it was on,
 # and the task moves across the grid because that pair is the only
 # thing that decides where it is drawn.
-matrix-dragged	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag:430:41:430:173
+matrix-dragged	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag:430:41:430:261
 
 # The gap between the two bands, which is the only place in this view a
-# release can land on no quadrant at all -- (430, 129) is the blank row
+# release can land on no quadrant at all -- (430, 217) is the row
 # carrying the band rule. It writes nothing, which is the assertion:
 # the withdrawn unsorted tray is what would have made this a fifth
 # region with a meaning, and there is deliberately no answer here for
 # "what happens if you drop it in the gap" beyond "nothing does".
-matrix-drag-into-the-gap	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag:430:41:430:129
+matrix-drag-into-the-gap	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view,matrix-drag:430:41:430:217
+
+# --- #332: the cross is fixed, so the four cells scroll --------------
+#
+# Five scenarios and, like #325's four above them, they are one
+# argument. The claim is that the cross does not move -- so no single
+# frame can make it, because a picture of a centred cross is a picture
+# of a centred cross whatever is behind it. What says it is
+# `matrix-tall` / `matrix-scrolled`: the same fixture with seven tasks
+# in DO and one in DROP, one wheel notch apart, with a different
+# `body_drawn` and *identical* geometry either side of it.
+#
+# The fixture is deliberately not the four-task one above. Seven short
+# tasks wrap to fourteen grid rows in a 98px column and DO's cell holds
+# eight, so this is the first fixture here that is taller than the
+# thing drawing it -- which is the only state in which any of this is
+# observable at all. It stays one task per line and one word per task
+# so that `body_drawn` reads as a list of which rows are on screen.
+matrix-tall	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view
+
+# One notch of the wheel over DO, which is `MATRIX_WHEEL_ROWS` and so
+# three rows rather than one -- the same `-(wheel * 3).to_i` the tree,
+# the body, the find panel and the file browser all use.
+#
+# Three things are asserted here and only the first is obvious:
+#
+#   - **DO's cell shows rows 3 to 10 instead of 0 to 7.** The first
+#     line of `body_drawn` under the headers is a bare `ike:do` --
+#     Bravo's second row, arrived at from above -- which is the honest
+#     picture of a cell scrolled into the middle of a wrapped task.
+#   - **Nothing else moved.** SCHEDULE, DELEGATE and DROP are
+#     byte-identical to `matrix-tall`'s, and so is `body_lines`. The
+#     wheel drives the quadrant under the pointer and only that one.
+#   - **`DO 7` still says seven** while four are on screen. The count
+#     was drawn for exactly this and it is load-bearing now rather than
+#     a consolation: it is the only thing in the frame that says there
+#     is more below the fold.
+matrix-scrolled	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:430:41:1
+
+# The other half of "the quadrant under the pointer", and the half that
+# needs a rule because it is invisible: three notches turned over the
+# three places in this pane that are *not* a cell -- the vertical rule
+# at x 505, a header at y 19, and the horizontal rule at y 217 -- and
+# all four offsets still zero.
+#
+# A frame where the wheel did nothing and a frame where the step was
+# never delivered are the same photograph, which is why `matrix_scroll`
+# exists as a manifest field. Written as three steps in one scenario
+# rather than three scenarios: they assert one decision, and it is the
+# decision that a pointer outside the four cells scrolls *nothing*
+# rather than falling back to whichever cell was scrolled last.
+matrix-wheel-off-the-cells	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:505:41:1,matrix-wheel:430:19:1,matrix-wheel:430:217:1
+
+# A drag out of a scrolled cell, which is the trap #332 shares with
+# #296 and #327: the offset is applied when the row is laid out, so a
+# hit test that re-derived the row from the pointer would pick up the
+# task three rows above the one under the cursor.
+#
+# (430, 63) is the *second* content row of DO, which after the notch
+# above is Charlie -- the third line of the file, and a task that is
+# nowhere near the top of its own quadrant. It lands in DROP at
+# (560, 261).
+#
+# The assertion `matrix-dragged` makes is the one that has to keep
+# holding here: **the grid re-reads the file's order rather than the
+# drop's.** Charlie is drawn above Zulu in DROP because it is line 3
+# and Zulu is line 8, not because it was dropped there second. The
+# other half is that DO's header falls to 6 while its offset stays at
+# 3 -- the cell scrolled by a person is not re-homed by an edit.
+matrix-drag-across-a-scroll	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:430:41:1,matrix-drag:430:63:560:261
+
+# The narrow end, and the decision #332 had to make rather than inherit
+# (`MATRIX_MIN_COL_PX`). The divider at 490 leaves a 100px body pane,
+# whose half is 43px -- under the minimum a column is worth drawing a
+# task in. The old clamp kept two 48px columns and pushed the vertical
+# rule off the pane's midpoint, which is a trade that no longer exists
+# now that the rule *is* the midpoint.
+#
+# So it refuses, and says so. Two words rather than a sentence because
+# 109px is the widest pane that can ever be in this state.
+matrix-too-narrow	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,split-drag:490
 
 # Rich text (this item). "Another one" (id 5, row 4 after expand-all) is
 # the richtext fixture -- again an existing, previously-empty note given

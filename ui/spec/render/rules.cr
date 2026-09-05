@@ -252,6 +252,10 @@ class Manifest
   # string when no drag is in progress -- and for any manifest that
   # predates the field.
   getter matrix_drag : String
+  # Where each of #332's four quadrants is scrolled to, exactly as the
+  # manifest spells it -- `"do 0 schedule 0 delegate 3 drop 0"`. Empty
+  # for a manifest that predates the field.
+  getter matrix_scroll : String
   # `notes.rich_spans` as the app would write it (ticket #62). Empty for
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
@@ -447,6 +451,7 @@ class Manifest
     @extension = j["extension"]?.try(&.as_s) || ""
     @view = j["view"]?.try(&.as_s) || ""
     @matrix_drag = j["matrix_drag"]?.try(&.as_s) || ""
+    @matrix_scroll = j["matrix_scroll"]?.try(&.as_s) || ""
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
@@ -1135,6 +1140,7 @@ class Rules
   #   format todotxt
   #   view matrix
   #   matrix_drag delegate
+  #   matrix_scroll do 3
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
@@ -1482,6 +1488,31 @@ class Rules
         check "expected matrix_drag #{want_drag.inspect}, " \
               "got #{@manifest.matrix_drag.inspect}" do
           @manifest.matrix_drag == want_drag
+        end
+      when "matrix_scroll"
+        # `matrix_scroll <quadrant> <rows>` -- how far one of #332's
+        # four cells is scrolled. Named one quadrant at a time rather
+        # than as the whole string, because a scenario is nearly always
+        # about *one* of them and a rule naming all four would have to
+        # be rewritten every time an unrelated cell moved.
+        #
+        # It is the only way to assert that a wheel did nothing. A
+        # gutter, a rule and a header all scroll nothing by decision,
+        # and "nothing happened" and "the step was never delivered" are
+        # the same photograph -- so `matrix_scroll do 0` after a wheel
+        # over the gutter is an assertion and the golden beside it is
+        # not.
+        #
+        # It is also the other half of the header counts. Once a cell is
+        # taller than the pane the count beside its name is the only
+        # thing on screen saying there is more; this says the app agrees
+        # about where in that "more" the reader currently is.
+        want_offset = "#{parts[1]} #{parts[2]}"
+        check "expected matrix_scroll #{want_offset.inspect}, " \
+              "got #{@manifest.matrix_scroll.inspect}" do
+          @manifest.matrix_scroll.split(' ').each_slice(2).any? do |pair|
+            pair.join(' ') == want_offset
+          end
         end
       when "theme"
         # `theme <id>` -- which scheme the frame drew in (ticket #164),

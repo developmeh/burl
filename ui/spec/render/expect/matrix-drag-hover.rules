@@ -19,6 +19,12 @@ view matrix
 # which is a picture that looks entirely plausible.
 matrix_drag delegate
 
+# The outline in the golden is DELEGATE's whole cell since #332 --
+# its header row and the eight rows under it -- rather than the band
+# its one task happened to occupy. It is the same record the wheel
+# reads (`MatrixQuadrant`), which is what stops "where is DELEGATE" and
+# "where does DELEGATE answer a wheel" becoming two answers; the wheel
+# excludes the header and this deliberately does not.
 body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
-body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop
-body_lines 10
+body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\n\n\n\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop\n\n\n\n\n
+body_lines 19

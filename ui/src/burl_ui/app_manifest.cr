@@ -832,6 +832,28 @@ module Burl
             # the difference between a hit test that works and one that
             # is a row out and marking the neighbour.
             j.field "matrix_drag", matrix_drag_summary
+            # Where each of #332's four quadrants is scrolled to, in
+            # `Ike::QUADRANTS` order, as `"do 0 schedule 0 delegate 3
+            # drop 0"`.
+            #
+            # A field rather than something read off `body_drawn`,
+            # because the two say different things and the difference is
+            # the bug this is here to catch. `body_drawn` says which
+            # rows were drawn; this says which offset the model thinks
+            # each cell is at -- and a wheel that moved the drawing
+            # without moving the state, or the reverse, is exactly the
+            # class of failure #296's click-addressing bug was. It is
+            # also the only way a scenario can assert that a wheel over
+            # the gutter, a rule or a header scrolled *nothing*: a frame
+            # where nothing happened and a frame where the wheel was
+            # never delivered are the same picture.
+            #
+            # Always the four, even outside the matrix, on `view`'s
+            # convention two fields up: a rule naming this fails on the
+            # value rather than on a missing key.
+            j.field "matrix_scroll",
+              Ike::QUADRANTS.zip(matrix_scroll_offsets)
+                .map { |(q, n)| "#{q} #{n}" }.join(' ')
             # The rich-text spans the app is *holding*, serialised the
             # way `#flush_body!` would write them into
             # `notes.rich_spans` -- so this is the stored offsets, not

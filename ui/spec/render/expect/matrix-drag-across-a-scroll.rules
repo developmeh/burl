@@ -1,0 +1,54 @@
+# A task picked up out of a *scrolled* cell and dropped into another
+# one, which is the trap #332 shares with #296 and #327: the offset is
+# applied when the row is laid out, so anything that resolved a click by
+# re-deriving the row from the pointer would pick up whatever is three
+# rows away.
+#
+# (430, 63) is the second content row of DO. Unscrolled that is Alpha's
+# second row and carries no task at all; after the notch it is Charlie,
+# the third line of the file -- so a hit test that had ignored the
+# offset would have dropped *nothing*, and one that had applied it twice
+# would have moved Echo. `#matrix_cell_at` reads the rows
+# `#matrix_layout` chose rather than re-deriving them, which is what
+# makes this correct by identity instead of by two arithmetics agreeing.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view matrix
+
+# The gesture is over, so there is no target to mark.
+matrix_drag none
+
+# One token, in place, on line 3. `ike:do` became `ike:drop` and
+# everything else on that line -- the priority, the creation date, the
+# word -- is where it was, and no other line moved. `matrix-dragged`
+# says the same three things about an unscrolled cell; this says a
+# scroll changes none of them.
+body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie ike:drop\n(A) 2026-08-23 Delta ike:do\n(A) 2026-08-23 Echo ike:do\n(A) 2026-08-23 Foxtrot ike:do\n(A) 2026-08-23 Golf ike:do\n(C) 2026-08-23 Zulu ike:drop
+
+# **`DROP 2` holds Charlie above Zulu**, and that is the assertion
+# `matrix-dragged` already makes which had to keep holding here: the
+# grid re-reads the file's order rather than remembering the gesture.
+# Charlie is line 3 and Zulu is line 8, so Charlie is drawn first --
+# a view that had inserted the dragged task where the pointer let go
+# would put it second, and would look entirely reasonable doing it.
+#
+# Two more things fall out of the same string:
+#
+#   - **`DO 6`.** The header followed the file down from seven while
+#     the cell stayed where the reader put it.
+#   - **DO still starts on a bare `ike:do`** -- still offset three,
+#     still mid-Bravo. An edit is not a reason to re-home a cell
+#     somebody scrolled, which is `@body_scroll`'s own rule next door:
+#     arriving at a different note starts at the top, a note that
+#     changed under the reader does not.
+body_drawn DO 6SCHEDULE 0\nike:do(none)\n[ ] (A) Delta\nike:do\n[ ] (A) Echo\nike:do\n[ ] (A) Foxtrot\nike:do\n[ ] (A) Golf\n\nDELEGATE 0DROP 2\n(none)[ ] (A) Charlie\nike:drop\n[ ] (C) Zulu\nike:drop\n\n\n\n
+
+body_lines 19
+
+# Unmoved by the drag, which is the sentence above stated as a number.
+matrix_scroll do 3
+
+task_counts 8 open - 0 done
+completed_tasks

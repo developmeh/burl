@@ -1,0 +1,56 @@
+# #332's before frame: a quadrant with more in it than its cell can
+# show, and nothing scrolled yet.
+#
+# `matrix-scrolled` is this scenario's script plus one wheel notch, and
+# the pair is the assertion the whole ticket rests on -- the same way
+# `matrix-list`/`matrix-grid` is #325's. Compare the two files: the
+# `body_text` is identical, `body_lines` is identical, every cell but DO
+# is byte-identical, and DO shows different rows. That is a wheel that
+# scrolled one quadrant and moved no geometry.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view matrix
+
+# Seven short tasks in DO and one in DROP. Chosen so DO is *taller than
+# its cell* -- seven tasks wrap to fourteen grid rows in a 98px column
+# and the cell holds eight -- because that is the only state in which
+# any of #332 is observable. One word per task so `body_drawn` reads as
+# a list of which rows are on screen.
+#
+# The dates are `BURL_UI_TODAY`'s: `#paste` goes through the editor and
+# burl stamps a creation date on a task it writes. The first line has
+# none, exactly as `matrix-grid`'s does not, because `#paste` leaves the
+# first line of a paste alone.
+body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie ike:do\n(A) 2026-08-23 Delta ike:do\n(A) 2026-08-23 Echo ike:do\n(A) 2026-08-23 Foxtrot ike:do\n(A) 2026-08-23 Golf ike:do\n(C) 2026-08-23 Zulu ike:drop
+
+# Alpha through Delta, and nothing after them. Echo, Foxtrot and Golf
+# are in the note, in the count, and below the fold -- which is the
+# first time this view has ever had a below the fold, and the reason
+# `DO 7` beside the name stopped being a courtesy.
+#
+# **`DO 7` is the assertion, not the four tasks under it.** With eight
+# rows in the cell and fourteen wanted, the number in the header is the
+# only thing on the screen that says there is more. `#matrix_header_text`
+# already said this was what the count was drawn for; before #332 it was
+# a claim about a hypothetical, because nothing could be taller than the
+# grid.
+body_drawn DO 7SCHEDULE 0\n[ ] (A) Alpha(none)\nike:do\n[ ] (A) Bravo\nike:do\n[ ] (A) Charlie\nike:do\n[ ] (A) Delta\nike:do\n\nDELEGATE 0DROP 1\n(none)[ ] (C) Zulu\nike:drop\n\n\n\n\n\n
+
+# The same nineteen every other matrix frame draws, and that is the
+# point of asserting it on the tall fixture specifically: a note with
+# fourteen rows of DO in it lays out to exactly the same number of rows
+# as a note with four, because the cells are the pane rather than the
+# content.
+body_lines 19
+
+# Nothing scrolled. The frame that makes `matrix-scrolled`'s `do 3`
+# mean something.
+matrix_scroll do 0
+
+# Eight open, none done, from `Burl::Tasks` reading the whole note --
+# which is a different code path from `body_drawn` and does not know
+# what a cell is. Seven of them are in DO and four of those are drawn.
+task_counts 8 open - 0 done
+completed_tasks
