@@ -1,0 +1,504 @@
+# 0034. A `.burl` serves a snapshot over the LAN, and relatedness is a shared root
+
+## Status
+
+Accepted — 2026-09-04. Phase 1 is built: a `serve` verb, a `fetch` verb,
+RFC 6238 codes, and a snapshot that is published rather than read off the
+live file. Phases 2 and 3 are described here and **not** built, which is
+the point of writing this first — phase 1 should not have to be undone.
+
+Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
+new observer rather than changing its rule, and amends
+[0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) in the
+direction its own `.discover_base` was already going: **relatedness is
+computed from shared roots, not claimed by a stored side.**
+
+## Context
+
+[#323](https://todo.sr.ht/~ninjapanzer/burl/323) asks for a host that
+advertises itself, shows a code, and hands a `.burl` to a machine on the
+same network — then, later, for the reverse direction, and then for a
+phone. This is the **first network surface burl has ever had**. Before it,
+nothing in `backend/src` or `ui/src` opened a socket of any kind: no
+`HTTP::Server`, no `TCPServer`, no `UDPSocket`, no `require "socket"`, and
+none of the three shard dependencies (`sqlite3`, `cmark`, `todotxt`) is a
+network library. [0012](0012-single-process-data-library.md) constrained
+the headless binary in one sentence — it "never listens on a socket" — and
+[0015](0015-mcp-server-and-two-writer-burl.md) kept that true by choosing
+MCP's stdio transport, where "the server exists only while a client is
+holding its pipes."
+
+So this decision has to be made carefully in three places at once, and the
+project has been careful about each of them separately and never about all
+three together:
+
+- **the file format's central promise** — that a `.burl` at rest carries
+  everything ([0011](0011-sqlite-lean-tail-polyglot.md), and #320's
+  correction to it);
+- **the reintegration model's central ambiguity** — which of two files is
+  home ([0026](0026-merkle-roots-are-named-roots-with-lifecycles.md), and
+  the four bugs #195/#218/#219/#224 that came out of answering it with a
+  stored flag);
+- **a listening socket**, which nothing here has ever had to reason about.
+
+### The transfer unit already exists, and that is why phase 1 is small
+
+[0011](0011-sqlite-lean-tail-polyglot.md) makes a `.burl` a single
+self-contained polyglot: a SQLite database with a derived ZIP tail,
+attachments included. There is nothing to package, no manifest to invent,
+no directory to walk. Phase 1 is genuinely "serve one file" — which is why
+almost everything below is about *which* file, and almost nothing is about
+framing.
+
+### Phase 2's engine exists too
+
+`burl-backend` already exposes `report`, `merge`, `conflicts`, `resolve`,
+`copies` and `forget` over `Import` and `Conflicts`;
+[0016](0016-sync-stable-ids-and-content-blocks.md) gives content-addressed
+blocks and a merkle forest; `play.cr` has driven `fork`/`merge` by hand for
+months. Phase 2 adds transport over a merge engine that is already written,
+which is a reason to be *more* careful about what phase 1 hands it, not
+less.
+
+### The thing that has to stop being asserted
+
+`published_copies.is_copy` was meant to answer "which side is this": `0` is
+"I published this copy", `1` is "I am this copy". It has been the root of
+four reintegration bugs, and the last of them
+([#224](https://todo.sr.ht/~ninjapanzer/burl/224)) is the one that decides
+this ADR:
+
+> Whatever home stamps into a file is copied along with the file. So the
+> obvious repair, giving a copy an identity of its own, is not a repair:
+> the identity would be inherited too. **Two byte-identical `.burl` files
+> are the same file, and `cp` makes two of them.**
+
+A network handoff makes that worse rather than better. Two machines can
+each hold a file claiming to be home for a lineage, and the wrong answer
+inverts a merge silently. Adding a pairing identity to the transport does
+not help, for exactly the reason above: anything the transport writes into
+the bytes is inherited by every copy of those bytes, and anything it keeps
+outside the bytes is a second, unhashed truth about a file that may not be
+the file that shows up later.
+
+**But the engine already contains the answer, and has since #195.**
+`Import.discover_base` takes "the newest tree this database and theirs
+**both name**" — `merkle_roots` intersected with `theirs.merkle_roots`,
+root hashes and nothing else — and 0026 says of it, in its own words, that
+"since #195 that is the general mechanism and not a fallback of last
+resort." Its comment argues the two subtleties that make it sound:
+
+- **named, not merely present in `objects`.** A store holds a root object
+  for every state it passed *through*, so presence-in-`objects` would let a
+  file's own live root be chosen as the base — measured on a four-note
+  fixture, where that would have read a deletion as "nothing to do" and
+  dropped it silently.
+- **the empty forest is skipped.** Every `.burl` passes through it and its
+  hash is identical in every file that ever existed, so two strangers share
+  it; taking it as a base would union two unrelated databases without a
+  word.
+
+That is a complete, already-implemented, already-argued definition of
+"related", and it cannot disagree with itself the way a flag on each side
+can.
+
+## Decision
+
+### 1. What is served is a **snapshot**, published to a fresh inode — never the live `.burl`
+
+[0017](0017-atomic-publication-not-an-atomic-save.md) settled this for
+every outside observer and the reasoning transfers without amendment; a LAN
+client is simply the newest observer, and the worst-behaved one, because it
+reads the whole file over a network while the owner is still typing into
+it. 0017 measured a real `cp` against a live `.burl` under a save loop:
+**roughly one copy in three was torn** (31/102, 30/99, 26/102), improving
+only to about one in five after the save path was reordered. Its conclusion
+is the one that matters here:
+
+> Writer-side atomicity is not sufficient for a whole-file reader; what a
+> whole-file reader needs is a file that **stops changing**, which on POSIX
+> means an inode nobody will write to again.
+
+So the server never reads `@path`. It asks the live connection for a
+snapshot, streams that, and deletes it.
+
+**This corrects the ticket's framing, and the correction is load-bearing.**
+#323 says the constraint is that "serving the file while the WAL holds
+committed pages ships a copy that silently lacks them", and that
+`Burl::Database::CheckpointBusy` is "exactly the signal that says which".
+That is true of *copying the bytes* and false of *publishing*. A
+publication is `VACUUM INTO`, which — verified by copying without
+checkpointing and reading the copy's rows back, and recorded in
+`HANDOFF.md` — "writes a fresh copy of a live SQLite database from a read
+transaction on the current connection, sees committed WAL content with no
+checkpoint required first, and touches nothing about the connection, its
+pool, or `@path`".
+
+Publishing therefore never checkpoints, so it can never be busy, so
+`CheckpointBusy` is not the server's signal at all — it is `#save`'s, and
+the server does not save. "Serve a drained file or refuse" is answered by
+something stronger than a check that might fail: **a snapshot is complete
+by construction.** The failure #323 rightly says this epic must not ship is
+reachable only from the design this section rejects.
+
+`Database#publish_snapshot_to(path)` is the method: the temporary-plus-
+`rename(2)` sequence `#publish_copy_to` already uses, factored out, without
+the fork stamp. See §3 for why the stamp is gone.
+
+### 2. Relatedness is a shared root, computed on both sides, claimed by neither
+
+**Two `.burl` files are reintegrable if and only if their `merkle_roots`
+sets intersect on a non-trivial tree, and the newest such tree is the merge
+base.** That is it. No side, no flag, no "which one is home", nothing a
+file asserts about itself.
+
+This is not new machinery — it is `Import.discover_base`, promoted from the
+path a network handoff *falls back to* into the path a network handoff
+*takes*. Three properties come with it:
+
+- **It cannot disagree with itself.** A flag is a claim each side stores
+  independently, so two files can both be right in their own terms and
+  wrong together; #224's `P → publish → C`, `cp C S` sequence is exactly
+  that, and it ended with "S's work GONE. No refusal, no conflict queued,
+  nothing in the UI to notice." An intersection is one predicate over two
+  sets, evaluated where the answer is used.
+- **It is symmetric,** which is what a network needs and a lineage never
+  had. Either end can ask the question about the other, and get the same
+  answer, without either of them having published anything.
+- **It is derived, which is this repository's standing answer.** #291
+  derives task nesting per scan and stores nothing;
+  [0033](0033-a-view-is-a-rendering-and-ike-is-the-quadrant.md) makes the
+  `ike:` pair the truth rather than an override of something derived, on
+  the explicit grounds that "two encodings that can disagree is the failure
+  #291 was careful to avoid"; [0031](0031-burl-retains-a-creation-date-on-every-task-it-writes.md)
+  requires that what burl knows be materialisable from the text. This is
+  the same decision arrived at from a fourth direction.
+
+### 3. A fetch writes **nothing** to the served database
+
+Follows directly from §2, and it is the largest practical consequence of
+it. `#publish_copy_to` mints a lineage — a `published_copies` row and a
+`fork:<copy_id>` pin in `merkle_roots` — and a pin is a **GC root**: it
+keeps its whole tree reachable through every `compact!` until somebody runs
+`forget_copy!`. Had serving gone through it, an authenticated request would
+have been a durable write to somebody else's database, with unbounded
+retention, driven from the network. A hundred fetches would be a hundred
+pinned trees.
+
+`#publish_snapshot_to` mints nothing. A fetch reads through a read
+transaction, writes a file into a spool directory, streams it, and unlinks
+it. **The served database is not modified by any request**, which is the
+strongest thing a first network surface can say about itself, and §2 is
+what made it affordable to say.
+
+### 4. An empty intersection is refused, never downgraded
+
+Root history is collectable. `Merkle#prune_checkpoints!` thins `kind =
+'checkpoint'` into three tiers — everything inside `CHECKPOINT_DENSE_HOURS`
+(48), then one per day for `CHECKPOINT_DAILY_KEEP_DAYS` (365), then one per
+month for `CHECKPOINT_MONTHLY_KEEP_DAYS` (3650) — and `gc!` inside
+`compact!` frees what no root names.
+
+So **"no shared root" has at least two meanings**: never related, or
+related and the tree you parted at has since been pruned. Nothing
+distinguishes them, and guessing between them is how a merge picks a base
+neither side stood at. `Import` already refuses in both, in three separate
+sentences that say which situation the reader is in (`discover_base`'s two,
+and `require_base!`'s "is not in this store"), and this ADR adopts that
+without softening it. A refusal is a thing a person can act on — publish
+again while both files are current, or hand the file over by another route.
+A downgraded base is a silent wrong merge.
+
+**The consequence worth naming, because nothing has ever had to say it:
+the retention policy is now a networking parameter.** How long a machine
+can be away and still drain back is `CHECKPOINT_DENSE_HOURS` and its two
+successors. That was previously a question about local undo.
+
+### 5. The transport is HTTP, pull-only, with two routes
+
+Crystal's stdlib has `HTTP::Server`, `HTTP::Client` and `OpenSSL::HMAC`, so
+all of this is **zero new dependencies** — the same bar `raylib-widgets`,
+`todotxt` and the hand-written MCP server were held to, and for the same
+reason 0015 gave when it declined the three abandoned Crystal MCP shards.
+HTTP rather than a bespoke framing because phase 3 is a phone: every
+platform has an HTTP client, `curl` is a debugging tool everyone already
+has, and Range requests are the obvious place resumption goes later.
+
+Two routes, both `GET`, both authenticated:
+
+| route | answer |
+|---|---|
+| `GET /roots` | the snapshot's `merkle_roots` set, as JSON |
+| `GET /burl` | the snapshot's bytes, with its SHA-256 and length |
+
+`/roots` exists because of §2: **the shared-root question must be askable
+before tens of megabytes move.** A client that already holds a related file
+can ask what the host names, intersect it locally, and decide whether the
+transfer is worth making — and phase 2 needs exactly that answer to
+choose a base. Deciding it now is what keeps phase 2 from having to widen
+the surface it inherits.
+
+**There is no route that writes anything, and no route that drains
+anything.** [#149](https://todo.sr.ht/~ninjapanzer/burl/149) made
+reintegration read-only over MCP because "both answers to a conflict
+discard something somebody wrote", and `mcp_spec.cr` asserts no tool name
+matches `resolve|import|drain` so that adding one has to be a decision
+rather than a drift. The same assertion is made here over the route table,
+in the same shape, for the same reason. A new transport is not a reason to
+relax it; it is a reason the rule now has two places to hold.
+
+**Phase 2 is this endpoint pointed the other way, not a second endpoint.**
+The machine that wants to drain fetches a snapshot from the machine that
+has the changes, and runs the local engine on it. That keeps "a remote
+drain" a drain the *fetching* machine chose, at its own screen, with its
+own resolver — and it means burl never needs a push surface, an upload
+route, or a way for one machine to cause a write on another. Anyone
+tempted to add one should read this paragraph as the argument against it.
+
+### 6. Nothing listens by default, and that is established by construction
+
+Not a setting whose default is off; not an environment variable. There is
+no code path from `burl-ui` to a listening socket, because the server is
+not in the library `ui/` links:
+
+- `Burl::Serve` lives in `backend/src/burl/serve/` behind
+  `backend/src/burl/serve.cr`, which **`backend/src/burl.cr` does not
+  require** — the same shape, and the same comment, as
+  `backend/src/burl/mcp.cr`, which is "deliberately not required from
+  `burl.cr`";
+- the only thing that constructs a server is the `serve` verb of
+  `Burl::CLI`, which someone has to type;
+- the bind address defaults to `127.0.0.1`, so even the typed verb does not
+  reach the network until somebody names an address that does. Reaching the
+  LAN is always a second, explicit decision.
+
+That is stricter than [0023](0023-icons-are-shaders-the-burl-carries.md)'s
+dormancy, which is one compile-time constant, and deliberately so: 0023's
+`ShaderFeature::ENABLED = false` argues that a switch belongs at compile
+time rather than in an environment variable because "an environment
+variable that could raise a security prompt would be a security prompt
+somebody can be made to see". A listening socket is the same argument with
+more at stake, and here there is not even a switch to find — the code is
+absent from the binary that would be the interesting target.
+
+A spec asserts the half that a future edit could quietly undo: that
+`src/burl.cr` requires nothing under `serve`.
+
+### 7. Authentication: RFC 6238, and an honest account of what it is
+
+`Burl::Totp` implements RFC 6238 over `OpenSSL::HMAC`: HMAC-SHA1, a 30
+second step, six digits, a ±1 step acceptance window for clock skew, and a
+constant-time comparison. The secret is minted per **serve session** with
+`Random::Secure`, lives in memory, is never written to the `.burl` and
+never to disk, and dies with the process. Starting the server *is* the
+pairing; a new session is a new pairing.
+
+**What this actually is, said plainly: a rotating six-digit passcode, not a
+second factor.** #323 is right that a shared secret has to exist before the
+first code means anything, and right that reading it off the screen is a
+manual pairing — but the secret being read off the screen here is the
+*code*, not the seed, so the client never holds the seed and cannot
+generate the next code. TOTP's rotation is doing all of the work.
+
+That has one consequence, and it is not optional: **a rate limit is
+load-bearing.** Six digits is a 10^6 space with a 30–90 second validity
+window; unlimited guessing on a LAN exhausts it in minutes. The server
+allows `MAX_ATTEMPTS = 3` failures per time step and then burns that step,
+which puts an exhaustive search past 10^6/3 steps — decades — and makes
+the limit, rather than the digit count, the thing that must not be dropped.
+It is asserted by a spec for the same reason `wal_autocheckpoint=0` is
+(0015): with one honest client, removing it changes nothing observable.
+
+### 8. Discovery: the manual address is the product; mDNS is reserved, not chosen against
+
+**mDNS/DNS-SD was never replaced and is still the answer.** Bonjour is
+Apple's *implementation* of it; Avahi is Linux's; Android has
+`NsdManager`. The work is registering a service type and browsing, not
+picking a successor. Three ways to get there, and v1 takes none of them:
+
+- **A hand-rolled responder.** Real work, not a weekend: probing and
+  conflict resolution for the instance name, defending it afterwards,
+  PTR/SRV/TXT/A answers, cache-flush bits and TTL discipline, and
+  coexisting with the Avahi daemon that already owns UDP 5353 on most Linux
+  desktops. And it is **structurally untestable by this project's gate** —
+  measured on this host, 2026-09-04: a `nix` build sandbox has only `lo`,
+  `IP_ADD_MEMBERSHIP` on `224.0.0.251` fails `ENODEV`, and a datagram to
+  the group fails `ENETUNREACH`. TCP loopback works fine in the same
+  sandbox, which is why everything else here *is* tested. A component
+  `just check` cannot see is a component that rots, which is
+  [#205](https://todo.sr.ht/~ninjapanzer/burl/205)'s finding one directory
+  over: every scenario that had no expectations file turned out to be
+  unfinished rather than deliberate.
+- **A shard.** The same survey 0015 ran for MCP shards applies, with the
+  same result: nothing maintained enough to depend on.
+- **`avahi-publish`.** Not on `PATH` on this host; a `nix shell` provides
+  it, which is itself the finding — it would be a runtime dependency
+  across a process boundary, "the one dependency shape this project has
+  never taken" (0015, declining a Node or Python MCP server for exactly
+  this).
+
+**And the manual path is not a consolation prize.** mDNS is frequently
+blocked or rate-limited on guest and enterprise networks, and background
+browsing on a phone is platform-restricted in ways Avahi never was. So
+"type the host's address" is the only path that always works, which makes
+it the one to build first regardless of what discovery eventually ships.
+
+Reserved now so a later responder is additive rather than a renegotiation:
+the service type is **`_burl._tcp`**, and the TXT keys are `v=1` and
+`name=<label>`. Deliberately **not** in TXT: any root hash. A root is
+behind authentication (§5) because it lets its holder test "did you ever
+hold this exact tree", and a multicast announcement is the opposite of
+behind anything.
+
+Until then, a host that wants to be discoverable can say so with the tool
+its own OS already ships, which the how-to documents rather than the tree
+depends on:
+
+    nix shell nixpkgs#avahi -c avahi-publish -s "$(hostname) burl" _burl._tcp 7373
+
+### 9. The client verifies before it keeps
+
+`GET /burl` answers with the snapshot's length and its SHA-256. The client
+writes to a sibling temporary, checks both, and `rename(2)`s into place,
+refusing to overwrite an existing destination — the same discipline
+`#publish_copy_to` and `#save_copy_to` already hold on the other end.
+
+This is not ceremony. A truncated `.burl` is a plausible-looking SQLite
+file with its ZIP tail cut off: `sqlite3` may well open it, and the failure
+surfaces later as missing pages or a tail no `unzip` can find. "The
+transfer did not report an error" is not a check.
+
+## Security, as bounded claims
+
+Stated as limits rather than left to be found. The premise — one trusted
+LAN, a code visible on the host's screen — is a reasonable v1, and these
+are the edges of it:
+
+- **The code authenticates the client to the host, and not the host to the
+  client.** Nothing stops another machine on the LAN answering on an
+  address you typed, or (once discovery exists) advertising itself as your
+  burl. The natural fix is the SSH model — a host key whose fingerprint is
+  shown beside the code, pinned on first use — and the pairing display
+  already has the place to put it. Not built.
+- **The channel is not encrypted.** The `.burl` crosses the network in the
+  clear. TLS was considered and left out of v1 deliberately: with no way
+  for a client to verify a certificate, TLS here would encrypt without
+  authenticating — a real but partial gain that needs key management the
+  trusted-LAN premise does not fund. It becomes worth having at the same
+  moment host authentication does, and should arrive with it.
+- **Anyone who can see the host's screen can fetch the database.** That is
+  what "read the code off the screen" means, and it is the intended
+  property, not a gap.
+- **The code is a passcode, not a factor.** §7.
+- **`/roots` discloses root hashes to an authenticated client.** They carry
+  no content — a root is a SHA-256 over a serialisation — but they let a
+  holder test whether a given tree was ever held here. Behind the same
+  authentication as the file itself, which is the bound.
+- **A snapshot is a whole database.** There is no partial or subtree serve,
+  and a code that reaches the file reaches all of it, attachments included.
+
+## Consequences
+
+- **The retention policy became a networking parameter** (§4). Nothing
+  needed to say that before, because nothing left the machine on its own.
+- **Serving costs a full database copy per fetch** — 0017 measured 35–44 ms
+  on a 39 MB `.burl` — plus that much spool space for the length of the
+  transfer. The snapshot is unlinked as soon as it is open, so a crash
+  leaves nothing behind and a failed transfer cleans itself up.
+- **Two clients fetching between edits get byte-identical files.** 0017
+  made the tail a pure function of the notes, so a `.burl` published twice
+  from one state is the same bytes. Under §2 that is fine and under a
+  lineage model it would have been a puzzle: they are related to the host
+  and to each other because they share every root, and nothing has to
+  decide which of them is "the" copy.
+- **`burl-mcp` is untouched** and reintegration stays read-only there
+  (#149). Nothing in this ADR adds an MCP tool, and §5's route assertion is
+  a second guard of the same rule rather than a relaxation of it.
+- **Nothing in `ui/` calls any of it** — the same sentence 0017 had to
+  write for `#publish_copy_to`, and true for the same reason: the backend
+  surface and its guarantees land here, and a "Serve over the network…"
+  menu entry is separate work with its own UI questions (where the code is
+  shown, what the footer says, how it is stopped).
+- **The server is a second writer in 0015's sense and a very light one.**
+  It opens the database through `Burl::Database` like everything else, so
+  it inherits `busy_timeout`, `wal_autocheckpoint=0` and the `flock`
+  unchanged — but it never calls `#save`, so it never checkpoints, and
+  never enters `#rebuild_lean_tail`'s window at all.
+- **`Database#publish_snapshot_to` is a second publication verb**, and the
+  two share one private writer so a snapshot and a published copy cannot
+  drift into being different documents — the same argument 0017 made when
+  `#save_copy_to` and `#publish_copy_to` were joined.
+
+## Rejected alternatives
+
+### Serving the live `.burl`
+
+Cheaper by exactly one file copy, and it inherits every concurrency
+question #311–#320 spent a day on plus the torn-read window 0017 measured
+at one copy in three. There is no version of "serve the live file" that is
+safe, because the hazard is not a race that can be locked out — it is that
+a reader taking thousands of reads of a file being written assembles a torn
+copy out of untorn writes. 0017's whole point.
+
+### Minting a lineage per fetch, so each client keeps the stamped fast path
+
+`#publish_copy_to` on every request. It would give each fetched file a
+`published_copies` row and a `fork:<copy_id>` pin, so `Import` would take
+its stamped fast path rather than discovery.
+
+Rejected on three counts. It makes an authenticated network request a
+**durable write with unbounded retention** on somebody else's database
+(§3). It puts the network handoff back on the stored-side path this
+decision exists to leave. And what it buys is smaller than it looks: 0026
+says of base selection that "an older one costs a bigger diff and more
+conflicts, never a wrong merge" and that the ordering is "a *quality*
+choice, not a correctness one". Paying a permanent GC root per fetch for a
+quality difference is the wrong trade.
+
+### A pairing identity carried by the transport
+
+#323 suggests the pairing carry enough identity to answer "which side is
+this" before phase 2 needs it. Rejected, and the reason is #224's: anything
+written into the served bytes is inherited by every `cp` of them, so an
+identity minted at handoff time identifies a *lineage of files* and never
+a file. Anything kept outside the bytes — a client-side note of which host
+a file came from — is a second, unhashed truth about a file that may not be
+the file that later shows up. Both are the shape that produced #195, #218,
+#219 and #224.
+
+What a client may reasonably keep is the *address it fetched from*, as a
+convenience for fetching again. That is a fact about the client's own
+history and evidence about nothing.
+
+### TLS in v1
+
+§ Security. It would encrypt without authenticating and needs key
+management the premise does not fund; it should arrive together with host
+authentication, not before it.
+
+### A hand-rolled mDNS responder in v1
+
+§8. Real protocol work, a fight with the Avahi already on the machine, and
+— measured — nothing `nix flake check` can execute.
+
+### An `--enable-network` setting, or a `BURL_SERVE` environment variable
+
+Both were considered as the "nothing listens by default" mechanism and both
+are weaker than absence. A setting is a promise that both values work; an
+environment variable is a path a typo can reach. §6 removes the code from
+the binary that matters instead.
+
+## More information
+
+- Ticket: [#323](https://todo.sr.ht/~ninjapanzer/burl/323).
+- [0017](0017-atomic-publication-not-an-atomic-save.md) owns publication
+  and is why the live file is not served.
+- [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) owns
+  `merkle_roots` and `Import.discover_base`; its 2026-08-24 amendments are
+  the history that made §2 the decision rather than a preference.
+- [0015](0015-mcp-server-and-two-writer-burl.md) owns the two-writer
+  `.burl` and #149's read-only reintegration rule.
+- [0016](0016-sync-stable-ids-and-content-blocks.md) §7 called for "LAN
+  peers first, cloud as a carrier" and listed "discovery, pairing,
+  authentication, framing, resumption" as the transport's cost. This is
+  the first instalment of it, and resumption is still unpaid.
