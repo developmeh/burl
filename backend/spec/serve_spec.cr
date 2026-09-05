@@ -356,6 +356,26 @@ describe Burl::Serve do
       end
     end
 
+    it "turns a port it cannot take into one line, not a backtrace" do
+      # The most likely way `serve` fails, and nothing to do with burl:
+      # a port already taken, or one under 1024 without the privilege.
+      # `Socket::BindError` joins the rescue for `CheckpointBusy`'s
+      # reason -- it is a fact about the world, and its own message
+      # already says what happened.
+      taken = TCPServer.new("127.0.0.1", 0)
+      begin
+        with_test_db do |db|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          Burl::CLI.run(
+            ["serve", db.path, "--port=#{taken.local_address.port}"], stdout, stderr)
+            .should eq(Burl::CLI::REFUSED)
+          stderr.to_s.lines.size.should eq(1)
+        end
+      ensure
+        taken.close
+      end
+    end
+
     it "refuses a flag nobody defined rather than ignoring it" do
       stdout, stderr = IO::Memory.new, IO::Memory.new
       Burl::CLI.run(["serve", "x.burl", "--listen=0.0.0.0"], stdout, stderr)

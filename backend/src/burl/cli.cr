@@ -253,10 +253,12 @@ module Burl
       # that answered 401, or bytes whose digest does not match what the
       # host claimed, is a fact about the world. Its message already
       # carries the host's own sentence, which is the half a person acts
-      # on.
+      # on. `Socket::BindError` is the same shape on the other end --
+      # a port already taken, or one under 1024 without the privilege to
+      # take it, is the single most likely way `serve` fails and it is
+      # nothing to do with burl.
 
-
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | BadArgument
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Socket::BindError | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED
     end
