@@ -159,8 +159,15 @@ module Burl
                                      [--source=todotxt|markdown]
              burl-backend export PATH NOTE [--depth=N|--depth=all]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
-             burl-backend roots URL --code=NNNNNN
+             burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
+                                                [--fingerprint=SHA256:...]
+                                                [--resume=true|false]
+             burl-backend related PATH URL --code=NNNNNN
+                                           [--fingerprint=SHA256:...]
+             burl-backend pull PATH URL DESTINATION --code=NNNNNN
+                                                    [--fingerprint=SHA256:...]
+                                                    [--resume=true|false]
 
       NOTE is a note id or a 32-character stable id.
       stats, tasks and export write one JSON object per line to stdout.
@@ -168,6 +175,19 @@ module Burl
       serve listens until interrupted and prints the code a client needs.
       It binds 127.0.0.1 unless --bind names something else -- reaching
       the LAN is a second, explicit decision (ADR-0034).
+
+      fetch resumes an interrupted transfer from .DESTINATION.part unless
+      --resume=false, which discards it and starts over.
+
+      Every network verb pins the host's fingerprint on first use and
+      refuses if it later changes. --fingerprint compares it against the
+      one on the host's screen, which is the only check covering a first
+      use.
+
+      related asks whether that host is reintegrable with PATH and
+      downloads nothing. pull fetches and reports what a merge would do;
+      it never applies one. Applying is `merge PATH DESTINATION`, a verb
+      that takes a local file and knows nothing about a network.
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -225,6 +245,10 @@ module Burl
         peer_roots(rest, stdout, stderr)
       when "fetch"
         fetch(rest, stdout, stderr)
+      when "related"
+        related(rest, stdout, stderr)
+      when "pull"
+        pull(rest, stdout, stderr)
       else
         usage(stderr)
       end
@@ -259,7 +283,7 @@ module Burl
       # nothing to do with burl.
 
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Socket::BindError | BadArgument
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Socket::BindError | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED
     end
@@ -830,7 +854,12 @@ module Burl
 
       with_database(positional[0]) do |db|
         gate = Serve::Gate.new
-        host = Serve::Host.new(db, gate)
+        # The persistent key, minted on first serve and read back after.
+        # `Serve::Host` defaults to an unsaved one so that constructing a
+        # server is never a side effect on the machine; persistence
+        # belongs here, in the verb somebody typed.
+        host_key = Serve::HostKey.load
+        host = Serve::Host.new(db, gate, host_key: host_key)
         address = host.bind(bind, port)
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"
@@ -847,6 +876,13 @@ module Burl
         stdout.flush
 
         spawn { host.listen }
+        # Printed once, immediately above the first code, which is what
+        # "shown beside the code" has to mean for a value that does not
+        # rotate: repeating 50 characters every 30 seconds would bury the
+        # six that do change. A client compares it on first use and pins
+        # it; after that a change is the client's refusal, not this
+        # screen's.
+        stdout.puts "host #{host_key.fingerprint}"
         loop do
           stdout.puts "code #{gate.code}  (#{gate.seconds_remaining}s)"
           stdout.flush
@@ -864,11 +900,12 @@ module Burl
     # question, and asking it before a transfer is the point of the route
     # existing.
     private def self.peer_roots(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[code])
+      positional, flags = options(argv, %w[code fingerprint])
       return usage(stderr) unless positional.size == 1
       code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
 
-      answer = Serve::Client.roots(positional[0], code)
+      identity = host_identity(positional[0], code, flags, stdout)
+      answer = Serve::Client.roots(positional[0], code, identity)
       stdout.puts "live #{short(answer.live)}"
       answer.roots.each do |root|
         stdout.puts "  #{root.kind.ljust(10)}  #{short(root.hash)}  #{root.created_at}  #{root.name}"
@@ -883,14 +920,166 @@ module Burl
     # the refusing, for `Database#save_copy_to`'s reason: a fetched
     # database landing on one somebody has been editing is the worst
     # thing this could do and there is no undo for it.
+    #
+    # `--resume=false` is the *restart*, and it discards before it asks
+    # for anything: a partial that is being deliberately abandoned should
+    # be gone whether or not the host answers this time.
     private def self.fetch(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[code])
+      positional, flags = options(argv, %w[code resume fingerprint])
+      return usage(stderr) unless positional.size == 2
+      code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+      resume = boolean(flags, "resume")
+      resume = true if resume.nil?
+
+      identity = host_identity(positional[0], code, flags, stdout)
+
+      destination = positional[1]
+      unless resume
+        stdout.puts "discarded a partial fetch of #{destination}" if Serve::Client.discard_partial(destination)
+      end
+      parked = resume ? Serve::Client.parked(destination) : nil
+      if parked
+        stdout.puts "resuming at #{parked[:have]} of #{parked[:length]} bytes"
+      end
+
+      fetched = Serve::Client.fetch(positional[0], code, destination,
+        resume: resume, identity: identity)
+      # The line above is printed before the transfer, because a transfer
+      # takes time and a person watching wants to know it is not starting
+      # from zero. It can turn out to have been wrong: `If-Range` may not
+      # match, in which case the host quite correctly sends the whole file
+      # and the resume became a restart. Saying so is cheaper than a
+      # message that only tells the truth some of the time.
+      if parked && !fetched.resumed?
+        stdout.puts "the host's snapshot had moved, so that partial was discarded"
+      end
+      stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
+      OK
+    end
+
+    # Is that host's `.burl` reintegrable with this one, and at what base?
+    #
+    # **This is the whole of phase 2's first item and it downloads
+    # nothing.** ADR-0034 §5 made `/roots` a route for exactly this: "the
+    # shared-root question must be askable before tens of megabytes
+    # move". A host answers with the trees it names; this database
+    # intersects that locally (§2 -- the caller intersects, never the
+    # host) and `Import.shared_base` applies the same rule
+    # `Import.discover_base` would apply to the file itself.
+    #
+    # A refusal here is the cheapest possible one: it costs two small
+    # requests and says which of the two meanings "no shared root" has.
+    private def self.related(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[code fingerprint])
       return usage(stderr) unless positional.size == 2
       code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
 
-      path = Serve::Client.fetch(positional[0], code, positional[1])
-      stdout.puts "#{path}: #{File.size(path)} bytes, sha256 verified"
+      # The local database first, before a packet moves. A path that
+      # names nothing is the one refusal available for free, and getting
+      # it out of the way keeps a typo from being announced to a host
+      # and from putting a line on stdout ahead of the refusal.
+      with_database(positional[0]) do |db|
+        identity = host_identity(positional[1], code, flags, stdout)
+        answer = Serve::Client.roots(positional[1], code, identity)
+        shared = answer.shared_with(db.merkle.roots.map(&.hash))
+        # Raises `Import::Refused` -- and does so *before* anything is
+        # printed about how much is shared, because a base that turns out
+        # to be only the empty forest is not "one shared root", it is no
+        # shared history at all.
+        base = Import.shared_base(db, answer.roots.map(&.hash))
+
+        stdout.puts "theirs #{short(answer.live)}  mine #{short(db.merkle.root_hash)}"
+        stdout.puts "#{shared.size} shared root(s); a merge would use #{short(base)}"
+        stdout.puts "nothing was fetched -- `burl-backend pull` is the next step"
+      end
       OK
+    end
+
+    # Fetch a host's snapshot and report what draining it **would** do.
+    #
+    # ## Three refusals before a byte moves, then no drain at all
+    #
+    # The order is the design. Relatedness is asked first, off `/roots`,
+    # because a fetch that was never going to be drainable is tens of
+    # megabytes nobody needed. Then the host is verified and the bytes
+    # are checked. Then `Import.report` runs on the file that landed --
+    # and **that is where this verb stops**.
+    #
+    # Applying is `burl-backend merge PATH FETCHED`, which already exists,
+    # takes a local file, and knows nothing about a network. That is not
+    # an accident of sequencing, it is the answer to "a drain is never a
+    # side effect of a fetch": there is **no network verb that applies**,
+    # so a remote drain cannot be reached without typing a second command
+    # naming a file on this disk. #149 kept reintegration read-only over
+    # MCP because "both answers to a conflict discard something somebody
+    # wrote"; ADR-0034 §5 held the same line over the route table; this is
+    # the third place the rule holds, and it holds by there being nothing
+    # here to relax.
+    #
+    # The conflicts the report predicts stay predicted. Nothing here
+    # resolves one, and `merge` does not either -- it queues them for the
+    # resolver, which binds `Enter` to neither answer.
+    private def self.pull(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[code fingerprint resume])
+      return usage(stderr) unless positional.size == 3
+      code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+      resume = boolean(flags, "resume")
+      resume = true if resume.nil?
+
+      path, url, destination = positional[0], positional[1], positional[2]
+
+      # `related`'s ordering, for its reason: the free refusal first.
+      with_database(path) do |db|
+        identity = host_identity(url, code, flags, stdout)
+        answer = Serve::Client.roots(url, code, identity)
+        base = Import.shared_base(db, answer.roots.map(&.hash))
+        stdout.puts "related: a merge would use base #{short(base)}"
+
+        unless resume
+          stdout.puts "discarded a partial fetch of #{destination}" if Serve::Client.discard_partial(destination)
+        end
+        if resume && (parked = Serve::Client.parked(destination))
+          stdout.puts "resuming at #{parked[:have]} of #{parked[:length]} bytes"
+        end
+
+        fetched = Serve::Client.fetch(url, code, destination,
+          resume: resume, identity: identity)
+        stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
+        stdout.puts
+
+        status = render_report(db.import_report(destination), path, destination, stdout)
+        stdout.puts
+        stdout.puts "to apply it: burl-backend merge #{path} #{destination}"
+        return status
+      end
+      OK
+    end
+
+    # Learn which machine answered, refuse if it is not the one the caller
+    # named or the one this machine pinned last time, and say which of
+    # the three things happened.
+    #
+    # Every network verb goes through this, so host verification is not
+    # something a caller can forget to ask for -- which is the difference
+    # between a check and an option. `--fingerprint` only *adds* a
+    # comparison against something read off the host's screen; the pin
+    # store is consulted either way.
+    private def self.host_identity(base_url : String, code : String,
+                                   flags : Hash(String, String),
+                                   stdout : IO) : Serve::Client::Identity
+      identity, verdict = Serve::Client.authenticate(base_url, code, flags["fingerprint"]?)
+      case verdict
+      in Serve::KnownHosts::Verdict::Matched
+        stdout.puts "host #{identity.fingerprint} (pinned)"
+      in Serve::KnownHosts::Verdict::Pinned
+        stdout.puts "host #{identity.fingerprint} (new; pinned in #{Serve::KnownHosts.path})"
+      in Serve::KnownHosts::Verdict::Unpinnable
+        # A URL with no host to key on. Rare, and named rather than
+        # silently skipped: "not pinned" is a weaker guarantee than the
+        # line above it and the reader should be able to tell.
+        stdout.puts "host #{identity.fingerprint} (not pinned: #{base_url} names no host)"
+      end
+      identity
     end
 
     # Whether an address the kernel bound is one only this machine can

@@ -4,8 +4,32 @@
 
 Accepted — 2026-09-04. Phase 1 is built: a `serve` verb, a `fetch` verb,
 RFC 6238 codes, and a snapshot that is published rather than read off the
-live file. Phases 2 and 3 are described here and **not** built, which is
-the point of writing this first — phase 1 should not have to be undone.
+live file. Phase 3 is described here and **not** built, which is the
+point of writing this first — phase 1 should not have to be undone.
+
+Amended 2026-09-05, three times, without reversing a decision:
+
+- **Resumption is built** — §5's "the obvious place resumption goes
+  later". `GET /burl` answers Range requests with a 206, advertises a
+  strong `ETag` that is the snapshot's SHA-256, and honours `If-Range`;
+  the client parks `.<name>.part` beside the destination and continues
+  from it. That validator is strong **only because** the "byte-identical
+  snapshots" consequence below is true, and a spec now asserts it rather
+  than trusting this document. ADR-0016 §7's list of the transport's
+  costs — "discovery, pairing, authentication, framing, resumption" —
+  has one entry left, and it is discovery.
+- **Host authentication is built**, closing the first bullet of
+  § Security with one honest substitution: see §10. `ROUTES` is now
+  three, `/host` joining `/roots` and `/burl` behind the same gate, and
+  §5's route assertion is unchanged. **TLS did not arrive with it.** The
+  security bullet saying the two "should arrive together" is still true
+  and still unpaid, and it is exactly what bounds what §10 buys.
+- **Phase 2 is built** — `related` and `pull`, over the engine that was
+  already here. §5's "phase 2 is this endpoint pointed the other way, not
+  a second endpoint" held: no route, no MCP tool, and no change to the
+  merge engine beyond one method that answers `.discover_base`'s question
+  from a wire. See §11, which also answers what a remote merge records
+  locally — a question only §3's host half had ever been asked.
 
 Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
 new observer rather than changing its rule, and amends
@@ -380,6 +404,149 @@ file with its ZIP tail cut off: `sqlite3` may well open it, and the failure
 surfaces later as missing pages or a tail no `unzip` can find. "The
 transfer did not report an error" is not a check.
 
+### 10. Host authentication: a fingerprint, with a symmetric key behind it
+
+*Added 2026-09-05. Closes the first § Security bullet; does not close the
+second.*
+
+The gap was stated here as a bounded claim: "the code authenticates the
+client to the host, and not the host to the client… the natural fix is
+the SSH model — a host key whose fingerprint is shown beside the code,
+pinned on first use." That is what is built, and one substitution inside
+it has to be named rather than glossed.
+
+**SSH's host key is asymmetric and burl's cannot be.** In SSH the client
+holds only a public half, the server proves possession by signing, and a
+client that has never connected can verify a fingerprint told to it out
+of band while learning nothing secret. Measured on Crystal 1.19.1 rather
+than assumed: the stdlib's `openssl/` directory is `algorithm, bio,
+cipher, digest, error, hmac, lib_crypto, lib_ssl, md5, pkcs5, sha1, ssl,
+x509` — there is **no `EVP_PKEY` binding anywhere in it**, no signing
+primitive and no Ed25519. §5's "zero new dependencies" and 0015's bar for
+taking one both apply, and hand-writing FFI to a signing API is not a
+thing to do in passing.
+
+So the mechanism is symmetric:
+
+- The host holds 32 secret bytes in
+  `${XDG_CONFIG_HOME:-~/.config}/burl/serve_host_key`, mode `0600`,
+  minted on first `serve`. **Outside the `.burl`**, for `DeviceId`'s
+  reason and #224's: a secret a file carries is a secret every copy of
+  that file carries, so a host key inside the database would identify a
+  lineage of files rather than a machine — the failure §2 exists to stop.
+- The fingerprint is `SHA256:<unpadded base64>` over a domain-separated
+  hash of that key: **OpenSSH's own spelling**, so it needs no
+  explaining. `serve` prints it immediately above the first code.
+- `GET /host` hands the key over **behind the gate**, and the client
+  derives the fingerprint from the bytes it received. The host never
+  states its own fingerprint — that would be a claim compared against
+  itself.
+- The client pins `<host> <fingerprint>` in
+  `${XDG_CONFIG_HOME:-~/.config}/burl/known_hosts`, keyed on host and not
+  on port, and a change is a refusal naming both fingerprints and the
+  file. `--fingerprint=` compares against what is on the host's screen,
+  which is the only check that covers a *first* use.
+- Every admitted response carries `X-Burl-Host-Proof`, an HMAC over a
+  nonce the client chose, checked before a byte of a fetch lands. That is
+  what stops a splice — `/host` relayed to the real machine, `/burl`
+  answered by somebody else.
+
+**What it buys.** A machine that is not this one cannot produce bytes
+hashing to this fingerprint, so a mistyped address, or a future
+`_burl._tcp` name somebody squats, is caught before any database moves.
+And it gives trust-on-first-use teeth *across sessions*, which the TOTP
+seed could never do: that seed is minted per serve session (§7), so under
+it every connection is a first connection and a pin would mean nothing.
+
+**What it does not buy, and both are the same sentence.** It does not
+survive an eavesdropper: anybody reading one honest exchange off the
+cleartext LAN learns the key. It does not survive a live relay: an
+attacker in the path forwards the code and echoes the key back. Neither
+is a regression — that eavesdropper already has the whole `.burl` — and
+both are answered by TLS, which § Security already said should arrive
+with host authentication and has not. **Until it does, §10 defends
+against an impostor that is not also in the path.**
+
+**One ordering is deliberate and worth defending.** The code reaches the
+host before the host is verified, because `/host` is gated and something
+must speak first. It costs nothing that was not already spent: the
+channel is cleartext, so the code is on the wire in either ordering. The
+alternative — an ungated `/host` — would hand the key to every stranger
+on the network and make the fingerprint prove nothing at all.
+
+### 11. Phase 2 is two verbs, and neither of them applies
+
+*Added 2026-09-05.*
+
+§5 said "phase 2 is this endpoint pointed the other way, not a second
+endpoint", and that held: no route was added, no MCP tool was added, and
+the merge engine was not touched beyond one method that answers an
+existing question from a wire instead of from an attached database.
+
+    burl-backend related PATH URL --code=…            # downloads nothing
+    burl-backend pull PATH URL DEST --code=…          # fetches, reports, applies nothing
+    burl-backend merge PATH DEST                      # applies -- and predates all of this
+
+**The ordering is the design.** `related` and `pull` both ask `/roots`
+*first* and run `Import.shared_base` on the answer, so an unrelated host
+costs two small requests instead of a snapshot — which is the whole
+reason §5 made `/roots` a route. Then the host is verified (§10) and the
+bytes are checked (§9). Then `Import.report` runs on the file that
+landed, and **that is where `pull` stops.**
+
+**There is no network verb that applies.** Applying is `merge`, which
+takes a local path and cannot name a host if it wanted to, so a remote
+drain requires a second command about a file on this disk. #149 kept
+reintegration read-only over MCP; §5 held the same line over the route
+table; this is the third place the rule holds, and it holds by there
+being nothing here to relax. A conflict `pull` predicts is still not
+queued — nothing has been applied — and a conflict `merge` queues is
+still unanswered, because both answers discard something somebody wrote.
+
+`Import.shared_base` is a second implementation of `.discover_base`'s
+rule, and that is a thing to be nervous about: one intersects an attached
+database in SQL, one intersects a JSON array off a wire, and neither can
+be the other. They are kept honest by a spec that fetches a snapshot,
+predicts the base from `/roots`, previews the real drain, and compares —
+not by the comment saying they agree. Its refusal is deliberately
+*wordier* than `.discover_base`'s, because §4's two meanings ("never
+related" or "the tree you parted at was pruned") are what a person on a
+network needs and `.discover_base`'s sentences are written to a length
+budget for the file browser's hint line, which a render rule enforces.
+
+### What a remote merge records locally
+
+Nothing had to answer this before, because §3 only settled the *host*
+side: a fetch writes nothing to the served database. The client side:
+
+**A remote merge records exactly what a local merge of the same bytes
+records, and not one row more.** An `imports` row, the retained
+pre-import root, the merged root, the queued conflicts. No `source_kind`
+of its own — the engine cannot tell whether the file in front of it
+arrived by `cp`, a USB stick or a socket, and giving it a way to tell
+would put transport knowledge in the merge engine, which is precisely
+what phase 2 was supposed not to need.
+
+**Nothing names the host.** Not the URL, not the fingerprint, nowhere in
+the file — asserted over the bytes rather than over a column list. The
+rejected alternatives below already argued why: anything written into a
+`.burl` is inherited by every `cp` of it, so a note of which machine this
+came from would be a claim every copy made about a machine most of them
+never met. What the client legitimately keeps — the address, and now the
+pin — lives in `known_hosts`, outside the database, where machine state
+belongs.
+
+**One correction, found by driving the real binary rather than the
+specs.** "A remote merge mints no `published_copies` row" is true and is
+not the whole truth: a `published_copies` row lives *inside* the `.burl`,
+so a snapshot of a file this database once published **inherits** one —
+#224's "whatever home stamps into a file is copied along with the file",
+arriving by network instead of by `cp`. The drain then takes the stamped
+fast path and advances that lineage's record, which is correct, because
+it really is that copy's lineage and the transport had no say in it. The
+rule that survives is the narrower one: **the network mints no lineage in
+either direction; it can only carry one that already existed.**
+
 ## Security, as bounded claims
 
 Stated as limits rather than left to be found. The premise — one trusted
@@ -391,7 +558,11 @@ are the edges of it:
   address you typed, or (once discovery exists) advertising itself as your
   burl. The natural fix is the SSH model — a host key whose fingerprint is
   shown beside the code, pinned on first use — and the pairing display
-  already has the place to put it. Not built.
+  already has the place to put it. ~~Not built.~~ **Built 2026-09-05,
+  with a symmetric key rather than a signature; §10 states what that
+  substitution does and does not prove.** The residual claim is narrower
+  and still real: it defends against an impostor that is not also
+  eavesdropping or relaying, and both of those want the next bullet.
 - **The channel is not encrypted.** The `.burl` crosses the network in the
   clear. TLS was considered and left out of v1 deliberately: with no way
   for a client to verify a certificate, TLS here would encrypt without

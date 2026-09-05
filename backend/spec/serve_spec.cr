@@ -41,6 +41,123 @@ private def with_host(&)
   end
 end
 
+# A config directory that is not the person's own.
+#
+# **This is not tidiness, it is a bug that already happened.** `HostKey`
+# and `KnownHosts` live beside `device_id` under
+# `${XDG_CONFIG_HOME:-~/.config}/burl`, and the first run of these specs
+# without this helper wrote a real `serve_host_key` and a real
+# `known_hosts` into the author's home directory -- the `serve` example
+# below reaches `HostKey.load` before it ever reaches the bind it is
+# testing, and every CLI network verb pins what it connected to. Any
+# example that runs a CLI network verb, or `Client.authenticate`, has to
+# be inside one of these.
+private def with_config(&)
+  base = File.tempname("burl-spec-config")
+  Dir.mkdir_p(base)
+  saved = ENV["XDG_CONFIG_HOME"]?
+  ENV["XDG_CONFIG_HOME"] = base
+  begin
+    yield base
+  ensure
+    saved ? (ENV["XDG_CONFIG_HOME"] = saved) : ENV.delete("XDG_CONFIG_HOME")
+    FileUtils.rm_rf(base)
+  end
+end
+
+# A destination plus whatever a half-finished fetch parked beside it.
+# `with_scratch_path` removes the path it names and nothing else, and a
+# resumable fetch deliberately leaves two siblings behind, so a spec that
+# used it alone would leak a `.part` per example into the temporary
+# directory.
+private def with_fetch_path(&)
+  with_scratch_path do |path|
+    begin
+      yield path
+    ensure
+      Burl::Serve::Client.discard_partial(path)
+    end
+  end
+end
+
+# A socket that says exactly what it is told to say, so the client's
+# failure paths can be driven at all.
+#
+# `Burl::Serve::Host` is incapable of the answers below -- a body shorter
+# than its `Content-Length`, a digest that does not match the bytes -- and
+# that is the point: the two branches being tested are the ones that exist
+# because *some other* host, or a network, can do those things. Driving
+# them through the real server would mean adding a way to make it lie.
+private def with_raw_host(head : String, body : Bytes, &)
+  server = TCPServer.new("127.0.0.1", 0)
+  spawn do
+    while (socket = server.accept?)
+      begin
+        # Read the request off the socket before answering: a client that
+        # is still writing its headers into a closed socket gets an
+        # `EPIPE` rather than the response under test.
+        while (line = socket.gets)
+          break if line.strip.empty?
+        end
+        socket << head
+        socket.write(body)
+        socket.flush
+      rescue
+        # A client that hung up first is the case half of these examples
+        # are deliberately creating.
+      ensure
+        socket.close rescue nil
+      end
+    end
+  end
+  Fiber.yield
+  begin
+    yield "http://127.0.0.1:#{server.local_address.port}"
+  ensure
+    server.close
+  end
+end
+
+# Two related databases with one machine serving the second: home, a
+# snapshot of home that then grew a note of its own, and a socket in front
+# of it.
+#
+# `publish_snapshot_to` rather than `publish_copy_to`, deliberately. A
+# published *copy* is stamped -- a `published_copies` row and a `fork:`
+# pin -- and `Import` would then take its stamped fast path, which is
+# exactly the path a network handoff does not take (ADR-0034 §3). A
+# snapshot is unstamped, so everything below goes through
+# `Import.discover_base` the way a real pull does.
+private def with_pair(&)
+  with_test_db do |home|
+    Burl::Notes.new(home.db).create(title: "Shared", body: "before the fork", parent_id: nil)
+    home.save
+
+    with_scratch_path do |theirs_path|
+      home.publish_snapshot_to(theirs_path)
+      theirs = Burl::Database.open(theirs_path)
+      begin
+        Burl::Notes.new(theirs.db).create(
+          title: "Only theirs", body: "written after the fork", parent_id: nil)
+        theirs.save
+
+        gate = Burl::Serve::Gate.new
+        host = Burl::Serve::Host.new(theirs, gate, log: nil)
+        host.bind("127.0.0.1", 0)
+        spawn { host.listen }
+        Fiber.yield
+        begin
+          yield home, theirs, host, gate
+        ensure
+          host.close
+        end
+      ensure
+        theirs.close
+      end
+    end
+  end
+end
+
 describe Burl::Serve do
   describe "the library ui/ links" do
     it "does not require the serve tree" do
@@ -72,7 +189,7 @@ describe Burl::Serve do
       # route that drained or resolved would have to be somebody's
       # decision here rather than a drift -- and phase 2 is this endpoint
       # pointed the other way, not a second one.
-      Burl::Serve::Host::ROUTES.should eq(["/roots", "/burl"])
+      Burl::Serve::Host::ROUTES.should eq(["/host", "/roots", "/burl"])
       Burl::Serve::Host::ROUTES.each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
@@ -181,6 +298,129 @@ describe Burl::Serve do
       end
     end
 
+    it "publishes byte-identical snapshots, which is what makes If-Range sound" do
+      # The assumption resumption rests on, asserted rather than trusted.
+      # `If-Range` is only safe with a **strong** validator, ours is the
+      # snapshot's SHA-256, and a snapshot is republished per request --
+      # so if two publications of one database state differed, a resumed
+      # transfer would splice two files into one that opens and is wrong.
+      #
+      # ADR-0017 made the polyglot tail a pure function of the notes and
+      # ADR-0034's consequences state the result; this is the first thing
+      # that depends on it being true.
+      with_host do |_db, host, gate|
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+        first = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+        second = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+
+        first.headers["ETag"].should eq(second.headers["ETag"])
+        first.headers["ETag"].should eq(%("#{first.headers[Burl::Serve::Host::DIGEST_HEADER]}"))
+        first.body.should eq(second.body)
+        first.headers["Accept-Ranges"].should eq("bytes")
+      end
+    end
+
+    it "answers a byte range with 206 and the slice that was asked for" do
+      with_host do |_db, host, gate|
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+        whole = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+        size = whole.body.bytesize
+        start = size // 3
+
+        ranged = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{
+            Burl::Serve::Host::CODE_HEADER => gate.code,
+            "Range"                        => "bytes=#{start}-",
+          })
+        ranged.status_code.should eq(206)
+        ranged.headers["Content-Range"].should eq("bytes #{start}-#{size - 1}/#{size}")
+        ranged.body.bytesize.should eq(size - start)
+        # Byte slices, not `String#[]`: a `.burl` is binary and string
+        # indices are character indices, which agree with byte offsets
+        # only until the first byte over 0x7f.
+        ranged.body.to_slice.should eq(whole.body.to_slice[start, size - start])
+        # The digest header stays the *whole* snapshot's, because that is
+        # what the client will have to check once it has assembled one.
+        ranged.headers[Burl::Serve::Host::DIGEST_HEADER]
+          .should eq(whole.headers[Burl::Serve::Host::DIGEST_HEADER])
+      end
+    end
+
+    it "answers a closed range and a suffix range" do
+      with_host do |_db, host, gate|
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+        whole = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+        size = whole.body.bytesize
+
+        closed = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{
+            Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => "bytes=10-19",
+          })
+        closed.status_code.should eq(206)
+        closed.headers["Content-Range"].should eq("bytes 10-19/#{size}")
+        closed.body.bytesize.should eq(10)
+        closed.body.to_slice.should eq(whole.body.to_slice[10, 10])
+
+        suffix = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{
+            Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => "bytes=-64",
+          })
+        suffix.status_code.should eq(206)
+        suffix.headers["Content-Range"].should eq("bytes #{size - 64}-#{size - 1}/#{size}")
+        suffix.body.to_slice.should eq(whole.body.to_slice[size - 64, 64])
+      end
+    end
+
+    it "refuses a range past the end with 416, and says how long the file is" do
+      with_host do |_db, host, gate|
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+        size = HTTP::Client.get("#{host.base_url}/burl", headers: headers).body.bytesize
+
+        response = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{
+            Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => "bytes=#{size + 1}-",
+          })
+        response.status_code.should eq(416)
+        response.headers["Content-Range"].should eq("bytes */#{size}")
+      end
+    end
+
+    it "sends the whole file when If-Range does not match" do
+      # RFC 9110 §13.1.5, and the direction this design is allowed to
+      # fail in: a validator that changed when it should not have costs a
+      # restart, and a validator that stayed the same when the bytes
+      # changed would splice. Only the first is reachable here.
+      with_host do |_db, host, gate|
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+        whole = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+
+        response = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{
+            Burl::Serve::Host::CODE_HEADER => gate.code,
+            "Range"                        => "bytes=100-",
+            "If-Range"                     => %("#{"0" * 64}"),
+          })
+        response.status_code.should eq(200)
+        response.body.bytesize.should eq(whole.body.bytesize)
+      end
+    end
+
+    it "ignores a Range it does not understand rather than failing on it" do
+      with_host do |_db, host, gate|
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+        size = HTTP::Client.get("#{host.base_url}/burl", headers: headers).body.bytesize
+
+        {"pages=1-2", "bytes=0-1,4-5", "bytes=zero-", "bytes=-"}.each do |spec|
+          response = HTTP::Client.get("#{host.base_url}/burl",
+            headers: HTTP::Headers{
+              Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => spec,
+            })
+          response.status_code.should eq(200)
+          response.body.bytesize.should eq(size)
+        end
+      end
+    end
+
     it "leaves no snapshot behind in the spool" do
       # Unlinked while open, so a crash mid-transfer cannot leave a
       # second copy of somebody's database in a temporary directory.
@@ -269,11 +509,189 @@ describe Burl::Serve do
     end
   end
 
+  describe Burl::Serve::HostKey do
+    it "renders an OpenSSH fingerprint, and derives it from the key" do
+      # OpenSSH's own spelling rather than one burl invents: somebody
+      # comparing two of these on two screens has done it before.
+      key = Burl::Serve::HostKey.generate
+      key.fingerprint.should match(/\ASHA256:[A-Za-z0-9+\/]{43}\z/)
+      key.fingerprint.should eq(Burl::Serve::HostKey.fingerprint_of(key.key))
+      Burl::Serve::HostKey.generate.fingerprint.should_not eq(key.fingerprint)
+    end
+
+    it "binds a proof to the nonce it was challenged with" do
+      key = Burl::Serve::HostKey.generate
+      key.proof("abc").should eq(Burl::Serve::HostKey.proof_with(key.key, "abc"))
+      key.proof("abc").should_not eq(key.proof("abd"))
+      Burl::Serve::HostKey.generate.proof("abc").should_not eq(key.proof("abc"))
+    end
+
+    it "separates the fingerprint domain from the proof domain" do
+      # Not decoration. Without domain separation a fingerprint over a key
+      # and a proof over the same key are two hashes of overlapping inputs,
+      # and the day one of them is rendered somewhere the other is read
+      # they would be interchangeable.
+      Burl::Serve::HostKey::FINGERPRINT_DOMAIN
+        .should_not eq(Burl::Serve::HostKey::PROOF_DOMAIN)
+    end
+
+    it "persists under XDG_CONFIG_HOME so a pin survives the next serve" do
+      # The property the TOTP seed deliberately does not have. That seed
+      # is minted per session, so under it every connection is a first
+      # connection and a pin would mean nothing; this one persists, which
+      # is what makes "the host you fetched from last week" checkable.
+      with_config do |config|
+        Burl::Serve::HostKey.path.should eq(File.join(config, "burl", "serve_host_key"))
+        first = Burl::Serve::HostKey.load
+        File.exists?(Burl::Serve::HostKey.path).should be_true
+        File.info(Burl::Serve::HostKey.path).permissions.should eq(File::Permissions.new(0o600))
+        Burl::Serve::HostKey.load.fingerprint.should eq(first.fingerprint)
+      end
+    end
+
+    it "refuses rather than falling back when the key cannot be read" do
+      # `DeviceId` shrugs at an unwritable config directory; this must
+      # not. A host key that changed every start would make every client's
+      # pin fail, and teach the person at the other screen that a changed
+      # fingerprint is normal -- which is also what an impostor looks like.
+      with_scratch_path(".key") do |path|
+        File.write(path, "not a host key")
+        expect_raises(ArgumentError, /hex characters/) do
+          Burl::Serve::HostKey.load(path)
+        end
+      end
+    end
+  end
+
+  describe Burl::Serve::KnownHosts do
+    it "pins on first use and matches on the second" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Pinned)
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+      end
+    end
+
+    it "ignores the port, because a machine that moved port is the machine" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:9999", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+      end
+    end
+
+    it "refuses a changed fingerprint, and says both and where the pin is" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+        message = expect_raises(Burl::Serve::KnownHosts::Mismatch) do
+          Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:bbb", path)
+        end.message.not_nil!
+        message.should contain("pinned SHA256:aaa")
+        message.should contain("offered SHA256:bbb")
+        message.should contain("Nothing was fetched")
+        message.should contain(path)
+      end
+    end
+
+    it "holds no secret -- a fingerprint and a host, and nothing else" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+        File.read(path).strip.should eq("10.0.0.5 SHA256:aaa")
+      end
+    end
+  end
+
   describe Burl::Serve::Client do
+    it "learns a host's fingerprint from its key rather than from its word" do
+      # The host answers with the key and never with the fingerprint. A
+      # host that stated its own fingerprint would be asking to be
+      # believed about the one thing the client must derive.
+      with_host do |_db, host, gate|
+        raw = HTTP::Client.get("#{host.base_url}/host",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+        raw.status_code.should eq(200)
+        parsed = JSON.parse(raw.body)
+        parsed["key"].as_s.should eq(host.host_key.hex)
+        parsed["fingerprint"]?.should be_nil
+
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        identity.fingerprint.should eq(host.host_key.fingerprint)
+      end
+    end
+
+    it "requires the code before it says which machine it is" do
+      # `/host` is behind the gate for a reason worth asserting: an
+      # ungated one would hand every stranger on the network the key they
+      # would need to impersonate this host, and the fingerprint would
+      # then prove nothing at all.
+      with_host do |_db, host, _gate|
+        HTTP::Client.get("#{host.base_url}/host").status_code.should eq(401)
+      end
+    end
+
+    it "verifies the proof on the answer it acts on, not only on /host" do
+      with_host do |db, host, gate|
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        answer = Burl::Serve::Client.roots(host.base_url, gate.code, identity)
+        answer.live.should eq(db.merkle.root_hash)
+      end
+    end
+
+    it "refuses an answer whose proof does not match the key it pinned" do
+      # A splice: `/host` relayed to the real machine, `/burl` answered by
+      # somebody else. The nonce is what makes a recorded proof useless in
+      # a second exchange.
+      with_host do |_db, host, gate|
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        impostor = Burl::Serve::Client::Identity.new(
+          Burl::Serve::HostKey.generate.key, identity.fingerprint)
+        expect_raises(Burl::Serve::Client::Unverified, /does not match/) do
+          Burl::Serve::Client.roots(host.base_url, gate.code, impostor)
+        end
+      end
+    end
+
+    it "refuses a host that sends no proof at all, in different words" do
+      # A version problem, not an attack, and a person acts on the two
+      # differently -- so they get different sentences.
+      with_host do |_db, host, gate|
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n"
+        with_raw_host(head, "{}".to_slice) do |url|
+          expect_raises(Burl::Serve::Client::Unverified, /sent no #{Burl::Serve::Host::PROOF_HEADER}/) do
+            Burl::Serve::Client.roots(url, gate.code, identity)
+          end
+        end
+      end
+    end
+
+    it "refuses before a byte lands when a fetch cannot prove its host" do
+      with_host do |_db, host, gate|
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        impostor = Burl::Serve::Client::Identity.new(
+          Burl::Serve::HostKey.generate.key, identity.fingerprint)
+        with_fetch_path do |path|
+          expect_raises(Burl::Serve::Client::Unverified) do
+            Burl::Serve::Client.fetch(host.base_url, gate.code, path, identity: impostor)
+          end
+          File.exists?(path).should be_false
+          File.exists?(Burl::Serve::Client.partial_path(path)).should be_false
+        end
+      end
+    end
+
     it "fetches, verifies and renames into place" do
       with_host do |db, host, gate|
         with_scratch_path do |path|
-          Burl::Serve::Client.fetch(host.base_url, gate.code, path).should eq(path)
+          done = Burl::Serve::Client.fetch(host.base_url, gate.code, path)
+          done.path.should eq(path)
+          done.resumed?.should be_false
+          done.bytes.should eq(File.size(path))
           File.exists?(path).should be_true
           # No leftovers: the download goes to a dot-prefixed sibling and
           # is renamed, so a caller watching the directory sees a whole
@@ -311,6 +729,180 @@ describe Burl::Serve do
             Burl::Serve::Client.fetch(host.base_url, "000000", path)
           end
           File.exists?(path).should be_false
+        end
+      end
+    end
+
+    it "resumes an interrupted transfer rather than starting over" do
+      with_host do |_db, host, gate|
+        whole = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+        bytes = whole.body.to_slice
+        half = bytes.size // 2
+
+        head = String.build do |io|
+          io << "HTTP/1.1 200 OK\r\n"
+          io << "Content-Length: #{bytes.size}\r\n"
+          io << "ETag: #{whole.headers["ETag"]}\r\n"
+          io << "Accept-Ranges: bytes\r\n"
+          io << Burl::Serve::Host::DIGEST_HEADER << ": "
+          io << whole.headers[Burl::Serve::Host::DIGEST_HEADER] << "\r\n\r\n"
+        end
+
+        with_fetch_path do |path|
+          # Half a file, promised as a whole one, then the socket closes.
+          with_raw_host(head, bytes[0, half]) do |url|
+            expect_raises(Burl::Serve::Client::Incomplete, /#{half} of #{bytes.size} bytes/) do
+              Burl::Serve::Client.fetch(url, gate.code, path)
+            end
+          end
+
+          # Kept, and readable as a resume point without opening it.
+          File.exists?(path).should be_false
+          partial = Burl::Serve::Client.partial_path(path)
+          File.size(partial).should eq(half)
+          Burl::Serve::Client.parked(path)
+            .should eq({have: half.to_i64, length: bytes.size.to_i64})
+
+          # And the real host finishes it, over a range.
+          done = Burl::Serve::Client.fetch(host.base_url, gate.code, path)
+          done.resumed?.should be_true
+          done.resumed_from.should eq(half)
+          done.bytes.should eq(bytes.size)
+          File.exists?(partial).should be_false
+          File.exists?("#{partial}.meta").should be_false
+
+          # The digest covers the assembled file, not the half that
+          # arrived second -- which is the one thing a resume can get
+          # subtly, silently wrong.
+          File.open(path, "rb") { |f| f.gets_to_end.to_slice }.should eq(bytes)
+          Burl::Database.open(path).tap(&.close)
+        end
+      end
+    end
+
+    it "starts over when the host's file moved under a resume" do
+      # `If-Range` on a snapshot whose ETag no longer matches: the host
+      # sends 200 with the whole representation and the client must throw
+      # away what it had rather than append to it. Getting this wrong
+      # produces a file that opens and is wrong, which is the failure
+      # ADR-0034 §9 exists to prevent.
+      with_host do |db, host, gate|
+        whole = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+        bytes = whole.body.to_slice
+        half = bytes.size // 2
+
+        head = String.build do |io|
+          io << "HTTP/1.1 200 OK\r\nContent-Length: #{bytes.size}\r\n"
+          io << "ETag: #{whole.headers["ETag"]}\r\n"
+          io << Burl::Serve::Host::DIGEST_HEADER << ": "
+          io << whole.headers[Burl::Serve::Host::DIGEST_HEADER] << "\r\n\r\n"
+        end
+
+        with_fetch_path do |path|
+          with_raw_host(head, bytes[0, half]) do |url|
+            expect_raises(Burl::Serve::Client::Incomplete) do
+              Burl::Serve::Client.fetch(url, gate.code, path)
+            end
+          end
+
+          # Now the served database moves, so the parked ETag is stale.
+          Burl::Notes.new(db.db).create(title: "Later", body: "and more", parent_id: nil)
+          db.save
+
+          done = Burl::Serve::Client.fetch(host.base_url, gate.code, path)
+          done.resumed?.should be_false
+          File.size(path).should eq(done.bytes)
+          opened = Burl::Database.open(path)
+          begin
+            opened.db.scalar("SELECT count(*) FROM notes").as(Int64).should eq(2)
+          ensure
+            opened.close
+          end
+        end
+      end
+    end
+
+    it "discards a partial whose bytes cannot hash correctly" do
+      # The opposite disposal to the one above, and the reason the two
+      # errors are different classes. Bytes that are wrong can never be
+      # resumed into a right answer, so keeping them would make every
+      # later attempt fail identically while looking like a bad network.
+      with_host do |_db, host, gate|
+        whole = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+        bytes = whole.body.to_slice
+        head = String.build do |io|
+          io << "HTTP/1.1 200 OK\r\nContent-Length: #{bytes.size}\r\n"
+          io << "ETag: \"#{"0" * 64}\"\r\n"
+          io << Burl::Serve::Host::DIGEST_HEADER << ": " << "0" * 64 << "\r\n\r\n"
+        end
+
+        with_fetch_path do |path|
+          with_raw_host(head, bytes) do |url|
+            expect_raises(Burl::Serve::Client::Corrupt, /does not match/) do
+              Burl::Serve::Client.fetch(url, gate.code, path)
+            end
+          end
+          File.exists?(Burl::Serve::Client.partial_path(path)).should be_false
+          Burl::Serve::Client.parked(path).should be_nil
+          File.exists?(path).should be_false
+        end
+      end
+    end
+
+    it "leaves an earlier partial alone when the host simply says no" do
+      # A 401 is evidence about this attempt and none at all about bytes
+      # a previous one already verified the length of.
+      with_host do |_db, host, gate|
+        with_fetch_path do |path|
+          partial = Burl::Serve::Client.partial_path(path)
+          File.write(partial, "half a database")
+          File.write("#{partial}.meta", {"etag" => %("x"), "length" => 999}.to_json)
+
+          expect_raises(Burl::Serve::Client::Refused, /401/) do
+            Burl::Serve::Client.fetch(host.base_url, "000000", path)
+          end
+          File.read(partial).should eq("half a database")
+        end
+      end
+    end
+
+    it "refuses to write a partial another fetch is holding" do
+      # A predictable partial name is what makes resuming possible and
+      # what makes two concurrent fetches collide; the `flock` is the
+      # same tool `Database` uses one directory over, and whoever is
+      # second is refused rather than both being half right.
+      with_host do |_db, host, gate|
+        with_fetch_path do |path|
+          partial = Burl::Serve::Client.partial_path(path)
+          holder = File.open(partial, "a+")
+          begin
+            holder.flock_exclusive(blocking: false)
+            expect_raises(Burl::Serve::Client::Refused, /already writing/) do
+              Burl::Serve::Client.fetch(host.base_url, gate.code, path)
+            end
+          ensure
+            holder.close
+          end
+          File.exists?(path).should be_false
+        end
+      end
+    end
+
+    it "starts over on request, discarding what was parked" do
+      with_host do |_db, host, gate|
+        with_fetch_path do |path|
+          partial = Burl::Serve::Client.partial_path(path)
+          File.write(partial, "not this file")
+          File.write("#{partial}.meta", {"etag" => %("x"), "length" => 999}.to_json)
+
+          Burl::Serve::Client.discard_partial(path).should be_true
+          Burl::Serve::Client.parked(path).should be_nil
+
+          done = Burl::Serve::Client.fetch(host.base_url, gate.code, path)
+          done.resumed?.should be_false
         end
       end
     end
@@ -364,12 +956,14 @@ describe Burl::Serve do
       # already says what happened.
       taken = TCPServer.new("127.0.0.1", 0)
       begin
-        with_test_db do |db|
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          Burl::CLI.run(
-            ["serve", db.path, "--port=#{taken.local_address.port}"], stdout, stderr)
-            .should eq(Burl::CLI::REFUSED)
-          stderr.to_s.lines.size.should eq(1)
+        with_config do
+          with_test_db do |db|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(
+              ["serve", db.path, "--port=#{taken.local_address.port}"], stdout, stderr)
+              .should eq(Burl::CLI::REFUSED)
+            stderr.to_s.lines.size.should eq(1)
+          end
         end
       ensure
         taken.close
@@ -383,40 +977,524 @@ describe Burl::Serve do
       stderr.to_s.should contain("unknown option")
     end
 
-    it "fetches a snapshot and says what it verified" do
-      with_host do |_db, host, gate|
-        with_scratch_path do |path|
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          Burl::CLI.run(["fetch", host.base_url, path, "--code=#{gate.code}"], stdout, stderr)
-            .should eq(Burl::CLI::OK)
-          stdout.to_s.should contain("sha256 verified")
-          stderr.to_s.should be_empty
-          File.exists?(path).should be_true
+    it "fetches a snapshot, says what it verified, and pins who it was" do
+      with_config do |config|
+        with_host do |_db, host, gate|
+          with_scratch_path do |path|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["fetch", host.base_url, path, "--code=#{gate.code}"], stdout, stderr)
+              .should eq(Burl::CLI::OK)
+            stdout.to_s.should contain("sha256 verified")
+            stdout.to_s.should contain("host #{host.host_key.fingerprint} (new; pinned")
+            stderr.to_s.should be_empty
+            File.exists?(path).should be_true
+
+            File.read(File.join(config, "burl", "known_hosts"))
+              .should contain("127.0.0.1 #{host.host_key.fingerprint}")
+          end
         end
       end
     end
 
+    it "refuses a fingerprint that is not the one somebody read off the screen" do
+      with_config do
+        with_host do |_db, host, gate|
+          with_scratch_path do |path|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(
+              ["fetch", host.base_url, path, "--code=#{gate.code}",
+               "--fingerprint=SHA256:notthisone"], stdout, stderr)
+              .should eq(Burl::CLI::REFUSED)
+            stderr.to_s.should contain("you named SHA256:notthisone")
+            stdout.to_s.should be_empty
+            File.exists?(path).should be_false
+          end
+        end
+      end
+    end
+
+    it "refuses a second host answering on an address it already pinned" do
+      # The failure ADR-0034 named and left open: "nothing stops another
+      # machine on the LAN answering on an address you typed". Two hosts,
+      # one loopback address, and the second one is refused before a byte
+      # of database moves.
+      with_config do
+        with_host do |_db, first, gate|
+          with_scratch_path do |path|
+            Burl::CLI.run(["fetch", first.base_url, path, "--code=#{gate.code}"],
+              IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+          end
+        end
+
+        with_host do |_db, second, gate|
+          with_scratch_path do |path|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["fetch", second.base_url, path, "--code=#{gate.code}"],
+              stdout, stderr).should eq(Burl::CLI::REFUSED)
+            stderr.to_s.should contain("host key for 127.0.0.1 changed")
+            stderr.to_s.should contain("Nothing was fetched")
+            stderr.to_s.should contain("known_hosts")
+            stdout.to_s.should be_empty
+            File.exists?(path).should be_false
+          end
+        end
+      end
+    end
+
+    it "says it is resuming, and says it is starting over" do
+      with_config do
+        with_host do |_db, host, gate|
+          with_fetch_path do |path|
+            partial = Burl::Serve::Client.partial_path(path)
+            File.write(partial, "not this file")
+            File.write("#{partial}.meta", {"etag" => %("x"), "length" => 999}.to_json)
+
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(
+              ["fetch", host.base_url, path, "--code=#{gate.code}", "--resume=false"],
+              stdout, stderr).should eq(Burl::CLI::OK)
+            stdout.to_s.should contain("discarded a partial fetch")
+            stdout.to_s.should contain("sha256 verified")
+            stderr.to_s.should be_empty
+          end
+        end
+      end
+    end
+
+    it "corrects itself when the resume it announced turned into a restart" do
+      # The "resuming at N of M" line is printed before the transfer,
+      # because a transfer takes time. It can turn out to have been
+      # wrong -- `If-Range` may not match and the host sends the whole
+      # file -- so the verb says so afterwards rather than leaving a
+      # sentence that is true only some of the time.
+      with_config do
+        with_host do |_db, host, gate|
+          with_fetch_path do |path|
+            partial = Burl::Serve::Client.partial_path(path)
+            File.write(partial, "from a host that has since moved")
+            File.write("#{partial}.meta",
+              {"etag" => %("#{"0" * 64}"), "length" => 9_999_999}.to_json)
+
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["fetch", host.base_url, path, "--code=#{gate.code}"],
+              stdout, stderr).should eq(Burl::CLI::OK)
+            stdout.to_s.should contain("resuming at 32 of 9999999 bytes")
+            stdout.to_s.should contain("the host's snapshot had moved")
+            stdout.to_s.should contain("sha256 verified")
+            stderr.to_s.should be_empty
+
+            Burl::Database.open(path).tap(&.close)
+          end
+        end
+      end
+    end
+
+    it "names --resume in its usage, because a parked partial is a file somebody finds" do
+      stderr = IO::Memory.new
+      Burl::CLI.run([] of String, IO::Memory.new, stderr).should eq(Burl::CLI::REFUSED)
+      stderr.to_s.should contain("--resume=true|false")
+      stderr.to_s.should contain(".part")
+    end
+
     it "turns a host's refusal into one line on stderr" do
-      with_host do |_db, host, _gate|
-        with_scratch_path do |path|
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          Burl::CLI.run(["fetch", host.base_url, path, "--code=000000"], stdout, stderr)
-            .should eq(Burl::CLI::REFUSED)
-          stderr.to_s.lines.size.should eq(1)
-          stderr.to_s.should contain("401")
-          stdout.to_s.should be_empty
+      with_config do
+        with_host do |_db, host, _gate|
+          with_scratch_path do |path|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["fetch", host.base_url, path, "--code=000000"], stdout, stderr)
+              .should eq(Burl::CLI::REFUSED)
+            stderr.to_s.lines.size.should eq(1)
+            stderr.to_s.should contain("401")
+            stdout.to_s.should be_empty
+          end
         end
       end
     end
 
     it "lists a host's roots" do
-      with_host do |db, host, gate|
-        stdout, stderr = IO::Memory.new, IO::Memory.new
-        Burl::CLI.run(["roots", host.base_url, "--code=#{gate.code}"], stdout, stderr)
-          .should eq(Burl::CLI::OK)
-        stdout.to_s.should contain(db.merkle.root_hash[0, 12])
-        stdout.to_s.should contain("root(s)")
+      with_config do
+        with_host do |db, host, gate|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          Burl::CLI.run(["roots", host.base_url, "--code=#{gate.code}"], stdout, stderr)
+            .should eq(Burl::CLI::OK)
+          stdout.to_s.should contain(db.merkle.root_hash[0, 12])
+          stdout.to_s.should contain("root(s)")
+          stdout.to_s.should contain("host SHA256:")
+        end
       end
+    end
+  end
+end
+
+# ADR-0034 §5's last sentence: "Phase 2 is this endpoint pointed the other
+# way, not a second endpoint." Nothing below adds a route, a tool or a
+# write surface -- it is `Import`, which has been in the tree since #195,
+# reached over a socket that already existed.
+describe "reintegrating from someone else's server" do
+  describe Burl::Import do
+    it "predicts, from /roots alone, the base the engine will actually choose" do
+      # **The guard against two implementations of one rule drifting.**
+      # `Import.shared_base` intersects a JSON array off a wire;
+      # `Import.discover_base` intersects an attached database in SQL.
+      # They are the same rule and cannot be the same code, so this
+      # example makes the engine answer the question a second way and
+      # compares.
+      with_pair do |home, _theirs, host, gate|
+        answer = Burl::Serve::Client.roots(host.base_url, gate.code)
+        predicted = Burl::Import.shared_base(home, answer.roots.map(&.hash))
+
+        with_fetch_path do |fetched|
+          Burl::Serve::Client.fetch(host.base_url, gate.code, fetched)
+          report = Burl::Import.report(home, fetched)
+          report.base_root.should eq(predicted)
+          # And it really is a discovered base, not a stamped one -- if
+          # this were nil-checked the wrong way round the example above
+          # would be testing the fast path instead.
+          report.copy_id.should be_nil
+        end
+      end
+    end
+
+    it "refuses two strangers, whose only tree in common is the empty one" do
+      # **Measured, and it is why the two refusals both have to exist.**
+      # Two databases built here from nothing do intersect -- on the empty
+      # forest, whose hash is identical in every `.burl` that ever
+      # existed, and which each of them still names. Taking it as a base
+      # would union two strangers' files without a word, so it is skipped
+      # and the refusal says which situation this is rather than claiming
+      # nothing was shared.
+      with_test_db do |mine|
+        Burl::Notes.new(mine.db).create(title: "Mine", body: "alone", parent_id: nil)
+        mine.save
+
+        with_test_db do |stranger|
+          Burl::Notes.new(stranger.db).create(title: "Theirs", body: "alone", parent_id: nil)
+          stranger.save
+
+          shared = mine.merkle.roots.map(&.hash).to_set &
+                   stranger.merkle.roots.map(&.hash).to_set
+          shared.size.should eq(1)
+
+          message = expect_raises(Burl::Import::Refused) do
+            Burl::Import.shared_base(mine, stranger.merkle.roots.map(&.hash))
+          end.message.not_nil!
+          message.should contain("no shared root")
+          message.should contain("the empty one every database passes through")
+          message.should contain("Nothing was fetched")
+        end
+      end
+    end
+
+    it "names both meanings when there is nothing in common at all" do
+      # ADR-0034 §4. "No shared root" is either "never related" or
+      # "related, and the tree you parted at has since been pruned", and
+      # nothing distinguishes them -- so the refusal must not pick one.
+      # This is the branch a machine that has been away too long lands in,
+      # which is what makes the checkpoint retention window a networking
+      # parameter.
+      with_test_db do |mine|
+        Burl::Notes.new(mine.db).create(title: "Mine", body: "alone", parent_id: nil)
+        mine.save
+
+        message = expect_raises(Burl::Import::Refused) do
+          Burl::Import.shared_base(mine, ["0" * 64])
+        end.message.not_nil!
+        message.should contain("no shared root")
+        message.should contain("never related")
+        message.should contain("pruned")
+        message.should contain("nothing distinguishes the two")
+        message.should contain("Nothing was fetched")
+      end
+    end
+  end
+
+  describe Burl::CLI do
+    it "refuses a database that is not there before it says a word to a host" do
+      # The one refusal available for free, taken first: a typo in the
+      # local path should not be announced to a machine on the network,
+      # and should not put a line on stdout ahead of the refusal.
+      with_config do
+        with_host do |_db, host, gate|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          Burl::CLI.run(
+            ["related", "/nowhere/absent.burl", host.base_url, "--code=#{gate.code}"],
+            stdout, stderr).should eq(Burl::CLI::REFUSED)
+          stdout.to_s.should be_empty
+          stderr.to_s.lines.size.should eq(1)
+        end
+      end
+    end
+
+    it "answers relatedness without downloading anything" do
+      with_config do
+        with_pair do |home, _theirs, host, gate|
+          before = File.size(home.path)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          Burl::CLI.run(["related", home.path, host.base_url, "--code=#{gate.code}"],
+            stdout, stderr).should eq(Burl::CLI::OK)
+          stdout.to_s.should contain("shared root(s); a merge would use")
+          stdout.to_s.should contain("nothing was fetched")
+          stderr.to_s.should be_empty
+          File.size(home.path).should eq(before)
+        end
+      end
+    end
+
+    it "refuses an unrelated host before a byte moves" do
+      with_config do
+        with_host do |_db, host, gate|
+          with_test_db do |stranger|
+            Burl::Notes.new(stranger.db).create(title: "Elsewhere", body: "x", parent_id: nil)
+            stranger.save
+
+            with_fetch_path do |fetched|
+              stdout, stderr = IO::Memory.new, IO::Memory.new
+              Burl::CLI.run(
+                ["pull", stranger.path, host.base_url, fetched, "--code=#{gate.code}"],
+                stdout, stderr).should eq(Burl::CLI::REFUSED)
+              stderr.to_s.should contain("no shared root")
+              # The point of asking `/roots` first: the refusal cost two
+              # small requests, and the snapshot was never transferred.
+              File.exists?(fetched).should be_false
+              File.exists?(Burl::Serve::Client.partial_path(fetched)).should be_false
+            end
+          end
+        end
+      end
+    end
+
+    it "pulls, reports what a merge would do, and applies none of it" do
+      # "A drain is never a side effect of a fetch." The assertion is
+      # behavioural rather than a reading of the source: after a pull that
+      # found real work to do, home's live root has not moved and there is
+      # no import row -- which is what applying would leave behind.
+      with_config do
+        with_pair do |home, _theirs, host, gate|
+          root_before = home.merkle.root_hash
+          imports_before = home.db.scalar("SELECT count(*) FROM imports").as(Int64)
+
+          with_fetch_path do |fetched|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(
+              ["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+              stdout, stderr).should eq(Burl::CLI::OK)
+
+            stdout.to_s.should contain("related: a merge would use base")
+            stdout.to_s.should contain("sha256 verified")
+            stdout.to_s.should contain("Only theirs")
+            stdout.to_s.should contain("nothing was written")
+            stdout.to_s.should contain("to apply it: burl-backend merge")
+            stderr.to_s.should be_empty
+
+            File.exists?(fetched).should be_true
+            home.merkle.root_hash.should eq(root_before)
+            home.db.scalar("SELECT count(*) FROM imports").as(Int64).should eq(imports_before)
+            home.db.scalar("SELECT count(*) FROM merge_conflicts").as(Int64).should eq(0)
+            home.db.scalar("SELECT count(*) FROM notes WHERE title = 'Only theirs'")
+              .as(Int64).should eq(0)
+          end
+        end
+      end
+    end
+
+    it "applies only on the second command, which knows nothing about a network" do
+      # The whole shape of phase 2's third item. `merge` predates all of
+      # this, takes a local path, and could not name a host if it wanted
+      # to -- so a remote drain cannot happen without somebody typing a
+      # command about a file on this disk.
+      with_config do
+        with_pair do |home, _theirs, host, gate|
+          with_fetch_path do |fetched|
+            Burl::CLI.run(["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+              IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["merge", home.path, fetched], stdout, stderr)
+              .should eq(Burl::CLI::OK)
+            stderr.to_s.should be_empty
+          end
+
+          # Reopened, because the drain ran on the CLI's own connection.
+          drained = Burl::Database.open(home.path)
+          begin
+            drained.db.scalar("SELECT count(*) FROM notes WHERE title = 'Only theirs'")
+              .as(Int64).should eq(1)
+          ensure
+            drained.close
+          end
+        end
+      end
+    end
+
+    it "records nothing about the host, and mints no lineage" do
+      # ADR-0034 §3 said a *fetch* writes nothing to the served database.
+      # This is the other end of the same question, which nothing had to
+      # answer before: what does a remote merge write to the *fetching*
+      # one? Exactly what a local merge of the same file writes, and not
+      # one row more.
+      #
+      # In particular no `published_copies` row and no `fork:` pin: the
+      # fetched file is unstamped, so the drain goes through discovery and
+      # the network mints no lineage in either direction. And nothing
+      # names the host -- not the URL, not the fingerprint. ADR-0034's
+      # rejected alternatives are why: anything written into a `.burl` is
+      # inherited by every `cp` of it, so a note of which machine this
+      # came from would be a claim every copy made about a machine most of
+      # them never met. The client's own record of where it fetched from
+      # lives in `known_hosts`, outside the database, where machine state
+      # belongs.
+      with_config do
+        with_pair do |home, _theirs, host, gate|
+          with_fetch_path do |fetched|
+            Burl::CLI.run(["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+              IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+            Burl::CLI.run(["merge", home.path, fetched], IO::Memory.new, IO::Memory.new)
+              .should eq(Burl::CLI::OK)
+
+            drained = Burl::Database.open(home.path)
+            begin
+              drained.published_copies.size.should eq(0)
+              drained.merkle.roots.map(&.name).any?(&.starts_with?("fork:")).should be_false
+
+              drained.db.scalar("SELECT count(*) FROM imports").as(Int64).should eq(1)
+              drained.db.scalar("SELECT source_kind FROM imports").as(String).should eq("copy")
+              drained.db.query_one?("SELECT copy_id FROM imports", as: String?).should be_nil
+
+              # Nothing anywhere in the file names the machine it came
+              # from. Asked of the bytes rather than of a column list, so
+              # a future column would have to answer it too.
+              bytes = File.open(drained.path, "rb") { |file| file.gets_to_end }
+              bytes.should_not contain(host.base_url)
+              bytes.should_not contain(host.host_key.fingerprint)
+            ensure
+              drained.close
+            end
+          end
+        end
+      end
+    end
+
+    it "carries a lineage it is served, and still mints none" do
+      # **Found by driving the real binary against `just play`'s pair,
+      # and it corrects the easy version of the answer above.** A
+      # `published_copies` row is inside the `.burl`, so a snapshot of a
+      # file home once published *inherits* it -- #224's "whatever home
+      # stamps into a file is copied along with the file", arriving by
+      # network instead of by `cp`. The drain then takes the stamped fast
+      # path and advances that lineage's row, which is correct: it really
+      # is that copy's lineage, and the transport had no say in it.
+      #
+      # So the honest rule is narrower than "a remote merge records
+      # nothing about copies": **a remote merge records exactly what a
+      # local merge of the same bytes records**, and which path it takes
+      # was decided by what the served file already carried. The network
+      # mints no lineage in either direction (ADR-0034 §3 for the host,
+      # the example above for the client) -- it can only carry one that
+      # already existed.
+      with_config do
+        with_test_db do |home|
+          Burl::Notes.new(home.db).create(title: "Shared", body: "before", parent_id: nil)
+          home.save
+
+          with_scratch_path do |copy_path|
+            copy_id = home.publish_copy_to(copy_path)
+            home.published_copies.size.should eq(1)
+
+            copy = Burl::Database.open(copy_path)
+            begin
+              Burl::Notes.new(copy.db).create(title: "On the road", body: "later", parent_id: nil)
+              copy.save
+
+              gate = Burl::Serve::Gate.new
+              host = Burl::Serve::Host.new(copy, gate, log: nil)
+              host.bind("127.0.0.1", 0)
+              spawn { host.listen }
+              Fiber.yield
+              begin
+                with_fetch_path do |fetched|
+                  Burl::CLI.run(
+                    ["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+                    IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+                  Burl::CLI.run(["merge", home.path, fetched],
+                    IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+                end
+              ensure
+                host.close
+              end
+            ensure
+              copy.close
+            end
+
+            drained = Burl::Database.open(home.path)
+            begin
+              # Still one, the one home minted at publish time. The pull
+              # added none and the merge added none.
+              drained.published_copies.size.should eq(1)
+              drained.published_copies.first.copy_id.should eq(copy_id)
+              drained.published_copies.first.consumed?.should be_true
+            ensure
+              drained.close
+            end
+          end
+        end
+      end
+    end
+
+    it "keeps a conflict a question, over the network as anywhere else" do
+      # #149's rule, third venue. Both answers to a conflict discard
+      # something somebody wrote, which is why burl's own resolver binds
+      # `Enter` to neither -- so a pull may *predict* a conflict, a merge
+      # may *queue* one, and nothing reachable from a socket answers one.
+      with_config do
+        with_pair do |home, theirs, host, gate|
+          # One *block*, edited on both sides -- `import_spec.cr`'s tier 3
+          # shape. Rewriting each side's whole body is not the same thing
+          # and was the first draft of this example: it re-keys the
+          # blocks, so the drain reads deletions and additions and merges
+          # them without a question, and the example passed while
+          # asserting nothing. A conflict is two edits to one stable id.
+          shared = Burl::Notes.new(home.db).all.find { |note| note.title == "Shared" }.not_nil!
+          sid = Burl::Blocks.new(home.db).of(shared.id)[0].stable_id
+          Burl::Blocks.new(home.db).set_text(sid, "mine wrote this line")
+          home.save
+
+          Burl::Blocks.new(theirs.db).set_text(sid, "theirs wrote a different line")
+          theirs.save
+
+          with_fetch_path do |fetched|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = Burl::CLI.run(
+              ["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+              stdout, stderr)
+            status.should eq(Burl::CLI::CONFLICTS)
+            stdout.to_s.should contain("conflict(s)")
+
+            # Predicted, and still not queued: the pull applied nothing,
+            # so there is nothing for anybody to answer yet.
+            home.db.scalar("SELECT count(*) FROM merge_conflicts").as(Int64).should eq(0)
+
+            Burl::CLI.run(["merge", home.path, fetched], IO::Memory.new, IO::Memory.new)
+              .should eq(Burl::CLI::CONFLICTS)
+
+            drained = Burl::Database.open(home.path)
+            begin
+              # Queued, unresolved, and waiting for a person at a screen.
+              drained.db.scalar("SELECT count(*) FROM merge_conflicts WHERE resolved_at IS NULL")
+                .as(Int64).should be > 0
+            ensure
+              drained.close
+            end
+          end
+        end
+      end
+    end
+
+    it "names related and pull in its usage, and says which one applies" do
+      stderr = IO::Memory.new
+      Burl::CLI.run([] of String, IO::Memory.new, stderr).should eq(Burl::CLI::REFUSED)
+      stderr.to_s.should contain("burl-backend related PATH URL")
+      stderr.to_s.should contain("burl-backend pull PATH URL DESTINATION")
+      stderr.to_s.should contain("it never applies one")
     end
   end
 end

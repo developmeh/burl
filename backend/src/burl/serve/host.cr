@@ -4,15 +4,25 @@ require "digest/sha256"
 require "random/secure"
 require "../database"
 require "./gate"
+require "./host_key"
 
 module Burl
   module Serve
     # burl's first listening socket (ADR-0034, ticket #323).
     #
-    # ## Two routes, both GET, and nothing that writes
+    # ## Three routes, all GET, all authenticated, and nothing that writes
     #
+    #     GET /host    this machine's host key, so a client can pin it
     #     GET /roots   the served database's `merkle_roots` set, as JSON
     #     GET /burl    a published snapshot, with its length and SHA-256
+    #
+    # `/host` is the other direction of the code (`HostKey`'s comment
+    # argues it at length): the code says a client may be here, and this
+    # says which machine it reached. It is **behind the same gate as the
+    # other two**, which is not a formality -- the answer is a secret, and
+    # an ungated one would let every stranger on the network hold the key
+    # they would need to impersonate this host, making the fingerprint
+    # prove nothing.
     #
     # `/roots` is not a convenience. ADR-0034 §2 makes relatedness a
     # question about root sets — two `.burl` files are reintegrable iff
@@ -49,7 +59,7 @@ module Burl
     class Host
       # Every path this server answers. Anything else is a 404, including
       # `/`.
-      ROUTES = ["/roots", "/burl"]
+      ROUTES = ["/host", "/roots", "/burl"]
 
       # Loopback, so that the typed `serve` verb still does not reach the
       # network. Exposing a `.burl` to the LAN is a second decision
@@ -82,17 +92,46 @@ module Burl
       # multicast announcement.
       ROOT_HEADER = "X-Burl-Root"
 
+      # A client's challenge, and the host's answer to it. The nonce is
+      # optional -- a client that does not send one gets no proof and is
+      # trusting the address it typed, which is where phase 1 left
+      # everybody.
+      NONCE_HEADER = "X-Burl-Nonce"
+      PROOF_HEADER = "X-Burl-Host-Proof"
+
+      # The only range unit this server understands, and what
+      # `Accept-Ranges` says.
+      RANGE_UNIT = "bytes"
+
+      # One byte range, already checked against the snapshot in hand:
+      # `first` and `last` are inclusive and both are inside the file.
+      record Span, first : Int64, last : Int64 do
+        def length : Int64
+          last - first + 1
+        end
+      end
+
       getter gate : Gate
+      getter host_key : HostKey
       getter address : Socket::IPAddress?
 
       # `spool` is where a snapshot is written before it is streamed. It
       # defaults to the system temporary directory rather than beside the
       # `.burl`, because the directory holding somebody's database is not
       # a directory to drop a second copy of it into unasked.
+      #
+      # `host_key` defaults to a **freshly minted, unsaved** one rather
+      # than to `HostKey.load`. A default that touched the caller's config
+      # directory would make constructing a server a side effect on the
+      # machine, which is the shape a spec suite discovers by rewriting
+      # somebody's real `~/.config/burl`. The `serve` verb passes the
+      # persistent one, which is where persistence belongs: in the thing
+      # somebody typed.
       def initialize(@database : Database,
                      @gate : Gate = Gate.new,
                      @spool : String = Dir.tempdir,
-                     @log : IO? = STDERR)
+                     @log : IO? = STDERR,
+                     @host_key : HostKey = HostKey.generate)
         @address = nil
         @server = HTTP::Server.new { |context| handle(context) }
       end
@@ -138,7 +177,16 @@ module Burl
           # fall through
         end
 
+        # Written before the route runs, because `/burl` streams and a
+        # header set after the first byte of a body is a header nobody
+        # sees. Only when the client asked: a proof nobody challenged for
+        # is a value on the wire with no reader.
+        if nonce = request.headers[NONCE_HEADER]?
+          context.response.headers[PROOF_HEADER] = @host_key.proof(nonce)
+        end
+
         case request.path
+        when "/host"  then serve_host_key(context)
         when "/roots" then serve_roots(context)
         when "/burl"  then serve_snapshot(context)
         else               refuse(context, 404, "no such route; this server answers #{ROUTES.join(" and ")}")
@@ -149,6 +197,25 @@ module Burl
         # host's own stderr.
         log("error #{ex.class}: #{ex.message}")
         refuse(context, 500, "the host could not answer that") rescue nil
+      end
+
+      # The key itself, and **deliberately not the fingerprint**.
+      #
+      # A host that stated its own fingerprint would be asking to be
+      # believed about the one thing the client must check for itself: the
+      # whole mechanism is that the client derives the fingerprint from
+      # bytes it was handed and compares it with what a person read off
+      # this machine's screen. Sending the answer alongside the working
+      # would let a client compare a claim against itself and pass.
+      private def serve_host_key(context : HTTP::Server::Context) : Nil
+        context.response.content_type = "application/json"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "v", 1
+            json.field "key", @host_key.hex
+          end
+        end
+        log("200 /host")
       end
 
       private def serve_roots(context : HTTP::Server::Context) : Nil
@@ -197,21 +264,135 @@ module Burl
           while (read = file.read(buffer)) > 0
             digest.update(buffer[0, read])
           end
-          file.rewind
+          hex = digest.final.hexstring
+          # A strong ETag, and the same value `DIGEST_HEADER` already
+          # carried. Two spellings of one fact, because they answer two
+          # audiences: `X-Burl-Sha256` is burl's own contract ("check the
+          # bytes you kept"), and a quoted strong `ETag` is what an
+          # off-the-shelf HTTP client -- `curl -C -`, a phone's URLSession
+          # -- already knows how to hand back in `If-Range`. Phase 3 is a
+          # phone, so the standard spelling is not decoration.
+          etag = %("#{hex}")
 
           size = file.size
+          request = context.request
           response = context.response
-          response.content_type = "application/octet-stream"
-          response.content_length = size
-          response.headers[DIGEST_HEADER] = digest.final.hexstring
+          response.headers["Accept-Ranges"] = RANGE_UNIT
+          response.headers["ETag"] = etag
+          response.headers[DIGEST_HEADER] = hex
           response.headers[ROOT_HEADER] = @database.merkle.root_hash
           response.headers["Content-Disposition"] =
             %(attachment; filename="#{File.basename(@database.path)}")
-          IO.copy(file, response)
-          log("200 /burl (#{size} bytes)")
+          response.content_type = "application/octet-stream"
+
+          case span = requested_range(request, etag, size)
+          when :unsatisfiable
+            # RFC 9110 §15.5.17. `Content-Range: bytes */size` is the
+            # half that makes it actionable: it tells a client whose
+            # offset ran past the end how long the file actually is, so
+            # its next attempt can be a whole fetch rather than another
+            # guess.
+            response.status_code = 416
+            response.headers["Content-Range"] = "#{RANGE_UNIT} */#{size}"
+            response.headers.delete("Content-Disposition")
+            response.content_type = "text/plain"
+            response.print("that range is outside this snapshot's #{size} bytes\n")
+            log("416 /burl (#{size} bytes)")
+          when Span
+            response.status_code = 206
+            response.headers["Content-Range"] =
+              "#{RANGE_UNIT} #{span.first}-#{span.last}/#{size}"
+            response.content_length = span.length
+            file.seek(span.first)
+            IO.copy(file, response, span.length)
+            log("206 /burl (#{span.first}-#{span.last}/#{size})")
+          else
+            response.content_length = size
+            file.rewind
+            IO.copy(file, response)
+            log("200 /burl (#{size} bytes)")
+          end
         ensure
           file.close
         end
+      end
+
+      # What a `Range` header asked for, or `nil` for "the whole file"
+      # and `:unsatisfiable` for an offset past the end.
+      #
+      # ## Resumption saves the client's network and not the host's disk
+      #
+      # Worth saying out loud, because the shape of this method hides it.
+      # A range request still publishes a whole snapshot and still hashes
+      # every byte of it -- it has to, because the `ETag` is the hash and
+      # the hash is what makes the resume sound. So a resumed fetch costs
+      # the host exactly what a fresh one costs, and saves the client
+      # everything it already has. That is the right trade for the case
+      # this exists for (a slow or flaky link, a 39 MB `.burl`, a phone
+      # walking out of range) and the wrong one for a host being asked
+      # for one byte at a time. Nothing here rate-limits that beyond the
+      # code gate, which is a bound rather than a defence.
+      #
+      # ## Why `If-Range` can be trusted here
+      #
+      # `If-Range` is only sound with a **strong** validator -- one that
+      # changes whenever the bytes do. Ours is the snapshot's SHA-256,
+      # and a snapshot is republished per request, so the question is
+      # whether two publications of one database state produce the same
+      # bytes. ADR-0017 made the polyglot tail a pure function of the
+      # notes for exactly this kind of reason, and ADR-0034's
+      # consequences state the result: "two clients fetching between
+      # edits get byte-identical files". `serve_spec.cr` asserts it
+      # rather than trusting this paragraph.
+      #
+      # And if that ever stopped being true, the failure is benign in one
+      # direction only, which is the direction it falls: a validator that
+      # changed when it should not have makes the host answer 200 with
+      # the whole file, so a resume becomes a restart. A validator that
+      # stayed the same when the bytes changed would splice two files
+      # together, which is why it is asserted and not assumed.
+      private def requested_range(request : HTTP::Request,
+                                  etag : String, size : Int64) : Span | Symbol | Nil
+        header = request.headers["Range"]?
+        return nil unless header
+
+        # A mismatch is not an error: RFC 9110 §13.1.5 says to ignore the
+        # `Range` and send the whole representation, which is precisely
+        # the behaviour a resuming client wants -- it finds out the file
+        # moved by being handed the new one.
+        if_range = request.headers["If-Range"]?
+        return nil if if_range && if_range != etag
+
+        return nil unless header.starts_with?("#{RANGE_UNIT}=")
+        spec = header[(RANGE_UNIT.size + 1)..].strip
+
+        # One range only. A `multipart/byteranges` answer is real work
+        # for a request resumption never makes, and ignoring a `Range`
+        # is always allowed -- so the expensive case degrades into the
+        # correct one rather than into a bug.
+        return nil if spec.includes?(',')
+
+        first_text, _, last_text = spec.partition('-')
+        return nil if first_text.empty? && last_text.empty?
+
+        if first_text.empty?
+          # `bytes=-N`: the last N bytes. Not what this client sends, and
+          # supported because `curl -r -N` does and a half-implemented
+          # `Accept-Ranges: bytes` is worse than none.
+          suffix = last_text.to_i64?
+          return nil unless suffix
+          return :unsatisfiable if suffix.zero? || size.zero?
+          first = suffix >= size ? 0_i64 : size - suffix
+          return Span.new(first, size - 1)
+        end
+
+        first = first_text.to_i64?
+        return nil unless first
+        return :unsatisfiable if first >= size || first < 0
+        last = last_text.empty? ? size - 1 : (last_text.to_i64? || size - 1)
+        last = size - 1 if last >= size
+        return :unsatisfiable if last < first
+        Span.new(first, last)
       end
 
       private def refuse(context : HTTP::Server::Context, status : Int32, message : String) : Nil
