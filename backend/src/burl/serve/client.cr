@@ -3,6 +3,10 @@ require "json"
 require "digest/sha256"
 require "random/secure"
 require "./host"
+require "crypto/subtle"
+require "uri"
+require "./host_key"
+require "./known_hosts"
 
 module Burl
   module Serve
@@ -35,6 +39,20 @@ module Burl
       # is either a wasted download or an unfetchable host.
       class Incomplete < Error; end
 
+      # Something answered, and it did not prove it was the machine whose
+      # screen the code was read off.
+      class Unverified < Error; end
+
+      # A host as this client knows it: the key it handed over and the
+      # fingerprint derived from that key. **Derived here, never taken
+      # from the host** -- a fingerprint the host stated would be a claim
+      # compared against itself.
+      record Identity, key : Bytes, fingerprint : String do
+        def proof(nonce : String) : String
+          HostKey.proof_with(key, nonce)
+        end
+      end
+
       # What a completed fetch did. `resumed_from` is zero for a transfer
       # that started at the beginning, which is what a caller prints a
       # different sentence for.
@@ -62,9 +80,55 @@ module Burl
         end
       end
 
+      # Ask a host who it is, and derive its fingerprint from the answer.
+      #
+      # Behind the gate, so the code goes first -- `HostKey`'s comment
+      # argues why that ordering is the right one and what it costs.
+      def self.identify(base_url : String, code : String) : Identity
+        nonce = Random::Secure.hex(16)
+        response = get(base_url, "/host", code, nonce)
+        parsed = JSON.parse(response.body)
+        hex = parsed["key"]?.try(&.as_s?)
+        raise Unverified.new("#{base_url} answered /host with no key") unless hex
+        key = begin
+          HostKey.from_hex(hex).key
+        rescue ArgumentError
+          raise Unverified.new("#{base_url} answered /host with something that is not a host key")
+        end
+        verify_proof!(base_url, response.headers, key, nonce)
+        Identity.new(key, HostKey.fingerprint_of(key))
+      end
+
+      # The whole SSH model in one call: learn who answered, refuse if it
+      # is not who the caller named, refuse if it is not who this machine
+      # pinned last time, and pin it if this is the first time.
+      #
+      # `expect` is a fingerprint somebody read off the host's screen. It
+      # is checked **before** the pin store, so a first use with a
+      # fingerprint in hand is protected even though `known_hosts` is
+      # empty -- which is precisely the case SSH's own trust-on-first-use
+      # cannot cover and burl's can, because burl's out-of-band channel
+      # (the screen showing the code) is already part of the ritual.
+      def self.authenticate(base_url : String, code : String,
+                            expect : String? = nil,
+                            known_hosts : String = KnownHosts.path) : {Identity, KnownHosts::Verdict}
+        identity = identify(base_url, code)
+        if expect && expect != identity.fingerprint
+          raise Unverified.new(
+            "#{base_url} offered #{identity.fingerprint} and you named #{expect}. " \
+            "Nothing was fetched")
+        end
+        {identity, KnownHosts.check!(base_url, identity.fingerprint, known_hosts)}
+      end
+
       # What a host names. Cheap: no snapshot is taken to answer it.
-      def self.roots(base_url : String, code : String) : Roots
-        response = get(base_url, "/roots", code)
+      def self.roots(base_url : String, code : String,
+                     identity : Identity? = nil) : Roots
+        nonce = identity ? Random::Secure.hex(16) : nil
+        response = get(base_url, "/roots", code, nonce)
+        if identity && nonce
+          verify_proof!(base_url, response.headers, identity.key, nonce)
+        end
         parsed = JSON.parse(response.body)
         Roots.new(
           live: parsed["live"].as_s,
@@ -118,7 +182,7 @@ module Burl
       # A partial with no meta is not resumed -- it is started over. That
       # is the conservative direction of the same rule.
       def self.fetch(base_url : String, code : String, destination : String,
-                     resume : Bool = true) : Fetched
+                     resume : Bool = true, identity : Identity? = nil) : Fetched
         refuse_existing!(destination)
 
         partial = partial_path(destination)
@@ -145,7 +209,8 @@ module Burl
         resumed_from = 0_i64
         interrupted = nil.as(IO::Error?)
 
-        request_headers = headers(code)
+        nonce = identity ? Random::Secure.hex(16) : nil
+        request_headers = headers(code, nonce)
         if start > 0 && (tag = validator)
           request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
           request_headers["If-Range"] = tag
@@ -167,6 +232,12 @@ module Burl
                 ""
               end
               raise refused(response.status_code, response.status.description, detail)
+            end
+
+            # Before a byte is written, so a host that cannot prove
+            # itself never gets to put anything on this disk at all.
+            if identity && nonce
+              verify_proof!(base_url, response.headers, identity.key, nonce)
             end
 
             claimed_digest = response.headers[Host::DIGEST_HEADER]?
@@ -373,15 +444,41 @@ module Burl
         {first: first, last: last, total: total}
       end
 
-      private def self.get(base_url : String, path : String, code : String) : HTTP::Client::Response
+      private def self.get(base_url : String, path : String, code : String,
+                           nonce : String? = nil) : HTTP::Client::Response
         uri = URI.parse(base_url)
-        response = HTTP::Client.new(uri) { |http| http.get(path, headers: headers(code)) }
+        response = HTTP::Client.new(uri) { |http| http.get(path, headers: headers(code, nonce)) }
         raise refusal(response) unless response.success?
         response
       end
 
-      private def self.headers(code : String) : HTTP::Headers
-        HTTP::Headers{Host::CODE_HEADER => code}
+      private def self.headers(code : String, nonce : String? = nil) : HTTP::Headers
+        built = HTTP::Headers{Host::CODE_HEADER => code}
+        built[Host::NONCE_HEADER] = nonce if nonce
+        built
+      end
+
+      # A missing proof and a wrong proof get **different sentences**, and
+      # the difference is worth the extra line: a host that sent nothing
+      # is probably an older burl or something that is not burl at all,
+      # and a host that sent the wrong thing is a machine holding a
+      # different key. The first is a version problem and the second is
+      # the attack this exists for.
+      private def self.verify_proof!(base_url : String, headers : HTTP::Headers,
+                                     key : Bytes, nonce : String) : Nil
+        offered = headers[Host::PROOF_HEADER]?
+        unless offered
+          raise Unverified.new(
+            "#{base_url} sent no #{Host::PROOF_HEADER}, so it did not prove which machine it is")
+        end
+        expected = HostKey.proof_with(key, nonce)
+        # Constant time for the same reason `Totp.valid?` is: the value
+        # being compared is derived from a secret, and there is no reason
+        # to leak how much of it was right.
+        return if Crypto::Subtle.constant_time_compare(expected, offered)
+        raise Unverified.new(
+          "#{base_url} answered with a host proof that does not match its key; " \
+          "something between you and it is answering")
       end
 
       private def self.refusal(response : HTTP::Client::Response) : Refused

@@ -18,6 +18,8 @@
 # future edit could quietly undo — that `src/burl.cr` requires nothing
 # under `serve`.
 require "./totp"
+require "./serve/host_key"
+require "./serve/known_hosts"
 require "./serve/gate"
 require "./serve/host"
 require "./serve/client"

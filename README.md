@@ -197,9 +197,20 @@ drain or answers a conflict — see
 no port and does not contain any of this code, and even the verb binds
 `127.0.0.1` until `--bind` names something else.
 
-    burl-backend serve notes.burl --bind=0.0.0.0       # prints a code every 30s
+    burl-backend serve notes.burl --bind=0.0.0.0       # a fingerprint, then a code every 30s
     burl-backend roots http://host:7373 --code=123456  # what trees it names
-    burl-backend fetch http://host:7373 mine.burl --code=123456
+    burl-backend fetch http://host:7373 mine.burl --code=123456 \
+      --fingerprint=SHA256:...                         # the one on the host's screen
+
+An interrupted `fetch` **resumes**: it parks `.mine.burl.part` beside the
+destination and continues from there next time, over a Range request.
+`--resume=false` throws that away and starts over.
+
+The host prints an **OpenSSH-shaped fingerprint** of a key that lives in
+`~/.config/burl/serve_host_key` and outlives the session; the client pins
+it in `~/.config/burl/known_hosts`, so a different machine answering on
+an address you have used before is refused before anything is downloaded.
+`--fingerprint` is what covers the *first* use, which a pin cannot.
 
 What crosses the wire is a **snapshot**, published to a fresh inode the
 way `#publish_copy_to` publishes — never the live `.burl`, because a
@@ -218,9 +229,11 @@ the checkpoint retention window the thing bounding how long a machine
 can be away and still come back.
 
 The bounded claims, because they are the point rather than the small
-print: the code authenticates the client **to** the host and not the
-host to the client, the channel is not encrypted, and anyone who can see
-the host's screen can fetch the whole database. Discovery is not built —
+print: **the channel is not encrypted**, and anyone who can see the
+host's screen can fetch the whole database. The fingerprint above stops
+an impostor that is not also reading or relaying your traffic — someone
+who can do either learns the host key from one honest exchange, and TLS
+is the answer to both and is not built. Discovery is not built —
 `_burl._tcp` is reserved and the address is typed by hand, which is the
 path that keeps working on the guest and enterprise networks where mDNS
 is blocked.

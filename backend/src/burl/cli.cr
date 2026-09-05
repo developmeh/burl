@@ -159,8 +159,10 @@ module Burl
                                      [--source=todotxt|markdown]
              burl-backend export PATH NOTE [--depth=N|--depth=all]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
-             burl-backend roots URL --code=NNNNNN
-             burl-backend fetch URL DESTINATION --code=NNNNNN [--resume=true|false]
+             burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
+             burl-backend fetch URL DESTINATION --code=NNNNNN
+                                                [--fingerprint=SHA256:...]
+                                                [--resume=true|false]
 
       NOTE is a note id or a 32-character stable id.
       stats, tasks and export write one JSON object per line to stdout.
@@ -171,6 +173,10 @@ module Burl
 
       fetch resumes an interrupted transfer from .DESTINATION.part unless
       --resume=false, which discards it and starts over.
+
+      roots and fetch pin the host's fingerprint on first use and refuse
+      if it later changes. --fingerprint compares it against the one on
+      the host's screen, which is the only check that covers a first use.
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -262,7 +268,7 @@ module Burl
       # nothing to do with burl.
 
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Socket::BindError | BadArgument
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Socket::BindError | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED
     end
@@ -833,7 +839,12 @@ module Burl
 
       with_database(positional[0]) do |db|
         gate = Serve::Gate.new
-        host = Serve::Host.new(db, gate)
+        # The persistent key, minted on first serve and read back after.
+        # `Serve::Host` defaults to an unsaved one so that constructing a
+        # server is never a side effect on the machine; persistence
+        # belongs here, in the verb somebody typed.
+        host_key = Serve::HostKey.load
+        host = Serve::Host.new(db, gate, host_key: host_key)
         address = host.bind(bind, port)
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"
@@ -850,6 +861,13 @@ module Burl
         stdout.flush
 
         spawn { host.listen }
+        # Printed once, immediately above the first code, which is what
+        # "shown beside the code" has to mean for a value that does not
+        # rotate: repeating 50 characters every 30 seconds would bury the
+        # six that do change. A client compares it on first use and pins
+        # it; after that a change is the client's refusal, not this
+        # screen's.
+        stdout.puts "host #{host_key.fingerprint}"
         loop do
           stdout.puts "code #{gate.code}  (#{gate.seconds_remaining}s)"
           stdout.flush
@@ -867,11 +885,12 @@ module Burl
     # question, and asking it before a transfer is the point of the route
     # existing.
     private def self.peer_roots(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[code])
+      positional, flags = options(argv, %w[code fingerprint])
       return usage(stderr) unless positional.size == 1
       code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
 
-      answer = Serve::Client.roots(positional[0], code)
+      identity = host_identity(positional[0], code, flags, stdout)
+      answer = Serve::Client.roots(positional[0], code, identity)
       stdout.puts "live #{short(answer.live)}"
       answer.roots.each do |root|
         stdout.puts "  #{root.kind.ljust(10)}  #{short(root.hash)}  #{root.created_at}  #{root.name}"
@@ -891,11 +910,13 @@ module Burl
     # for anything: a partial that is being deliberately abandoned should
     # be gone whether or not the host answers this time.
     private def self.fetch(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[code resume])
+      positional, flags = options(argv, %w[code resume fingerprint])
       return usage(stderr) unless positional.size == 2
       code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
       resume = boolean(flags, "resume")
       resume = true if resume.nil?
+
+      identity = host_identity(positional[0], code, flags, stdout)
 
       destination = positional[1]
       unless resume
@@ -905,9 +926,37 @@ module Burl
         stdout.puts "resuming at #{parked[:have]} of #{parked[:length]} bytes"
       end
 
-      fetched = Serve::Client.fetch(positional[0], code, destination, resume: resume)
+      fetched = Serve::Client.fetch(positional[0], code, destination,
+        resume: resume, identity: identity)
       stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
       OK
+    end
+
+    # Learn which machine answered, refuse if it is not the one the caller
+    # named or the one this machine pinned last time, and say which of
+    # the three things happened.
+    #
+    # Every network verb goes through this, so host verification is not
+    # something a caller can forget to ask for -- which is the difference
+    # between a check and an option. `--fingerprint` only *adds* a
+    # comparison against something read off the host's screen; the pin
+    # store is consulted either way.
+    private def self.host_identity(base_url : String, code : String,
+                                   flags : Hash(String, String),
+                                   stdout : IO) : Serve::Client::Identity
+      identity, verdict = Serve::Client.authenticate(base_url, code, flags["fingerprint"]?)
+      case verdict
+      in Serve::KnownHosts::Verdict::Matched
+        stdout.puts "host #{identity.fingerprint} (pinned)"
+      in Serve::KnownHosts::Verdict::Pinned
+        stdout.puts "host #{identity.fingerprint} (new; pinned in #{Serve::KnownHosts.path})"
+      in Serve::KnownHosts::Verdict::Unpinnable
+        # A URL with no host to key on. Rare, and named rather than
+        # silently skipped: "not pinned" is a weaker guarantee than the
+        # line above it and the reader should be able to tell.
+        stdout.puts "host #{identity.fingerprint} (not pinned: #{base_url} names no host)"
+      end
+      identity
     end
 
     # Whether an address the kernel bound is one only this machine can

@@ -41,6 +41,30 @@ private def with_host(&)
   end
 end
 
+# A config directory that is not the person's own.
+#
+# **This is not tidiness, it is a bug that already happened.** `HostKey`
+# and `KnownHosts` live beside `device_id` under
+# `${XDG_CONFIG_HOME:-~/.config}/burl`, and the first run of these specs
+# without this helper wrote a real `serve_host_key` and a real
+# `known_hosts` into the author's home directory -- the `serve` example
+# below reaches `HostKey.load` before it ever reaches the bind it is
+# testing, and every CLI network verb pins what it connected to. Any
+# example that runs a CLI network verb, or `Client.authenticate`, has to
+# be inside one of these.
+private def with_config(&)
+  base = File.tempname("burl-spec-config")
+  Dir.mkdir_p(base)
+  saved = ENV["XDG_CONFIG_HOME"]?
+  ENV["XDG_CONFIG_HOME"] = base
+  begin
+    yield base
+  ensure
+    saved ? (ENV["XDG_CONFIG_HOME"] = saved) : ENV.delete("XDG_CONFIG_HOME")
+    FileUtils.rm_rf(base)
+  end
+end
+
 # A destination plus whatever a half-finished fetch parked beside it.
 # `with_scratch_path` removes the path it names and nothing else, and a
 # resumable fetch deliberately leaves two siblings behind, so a spec that
@@ -125,7 +149,7 @@ describe Burl::Serve do
       # route that drained or resolved would have to be somebody's
       # decision here rather than a drift -- and phase 2 is this endpoint
       # pointed the other way, not a second one.
-      Burl::Serve::Host::ROUTES.should eq(["/roots", "/burl"])
+      Burl::Serve::Host::ROUTES.should eq(["/host", "/roots", "/burl"])
       Burl::Serve::Host::ROUTES.each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
@@ -445,7 +469,182 @@ describe Burl::Serve do
     end
   end
 
+  describe Burl::Serve::HostKey do
+    it "renders an OpenSSH fingerprint, and derives it from the key" do
+      # OpenSSH's own spelling rather than one burl invents: somebody
+      # comparing two of these on two screens has done it before.
+      key = Burl::Serve::HostKey.generate
+      key.fingerprint.should match(/\ASHA256:[A-Za-z0-9+\/]{43}\z/)
+      key.fingerprint.should eq(Burl::Serve::HostKey.fingerprint_of(key.key))
+      Burl::Serve::HostKey.generate.fingerprint.should_not eq(key.fingerprint)
+    end
+
+    it "binds a proof to the nonce it was challenged with" do
+      key = Burl::Serve::HostKey.generate
+      key.proof("abc").should eq(Burl::Serve::HostKey.proof_with(key.key, "abc"))
+      key.proof("abc").should_not eq(key.proof("abd"))
+      Burl::Serve::HostKey.generate.proof("abc").should_not eq(key.proof("abc"))
+    end
+
+    it "separates the fingerprint domain from the proof domain" do
+      # Not decoration. Without domain separation a fingerprint over a key
+      # and a proof over the same key are two hashes of overlapping inputs,
+      # and the day one of them is rendered somewhere the other is read
+      # they would be interchangeable.
+      Burl::Serve::HostKey::FINGERPRINT_DOMAIN
+        .should_not eq(Burl::Serve::HostKey::PROOF_DOMAIN)
+    end
+
+    it "persists under XDG_CONFIG_HOME so a pin survives the next serve" do
+      # The property the TOTP seed deliberately does not have. That seed
+      # is minted per session, so under it every connection is a first
+      # connection and a pin would mean nothing; this one persists, which
+      # is what makes "the host you fetched from last week" checkable.
+      with_config do |config|
+        Burl::Serve::HostKey.path.should eq(File.join(config, "burl", "serve_host_key"))
+        first = Burl::Serve::HostKey.load
+        File.exists?(Burl::Serve::HostKey.path).should be_true
+        File.info(Burl::Serve::HostKey.path).permissions.should eq(File::Permissions.new(0o600))
+        Burl::Serve::HostKey.load.fingerprint.should eq(first.fingerprint)
+      end
+    end
+
+    it "refuses rather than falling back when the key cannot be read" do
+      # `DeviceId` shrugs at an unwritable config directory; this must
+      # not. A host key that changed every start would make every client's
+      # pin fail, and teach the person at the other screen that a changed
+      # fingerprint is normal -- which is also what an impostor looks like.
+      with_scratch_path(".key") do |path|
+        File.write(path, "not a host key")
+        expect_raises(ArgumentError, /hex characters/) do
+          Burl::Serve::HostKey.load(path)
+        end
+      end
+    end
+  end
+
+  describe Burl::Serve::KnownHosts do
+    it "pins on first use and matches on the second" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Pinned)
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+      end
+    end
+
+    it "ignores the port, because a machine that moved port is the machine" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:9999", "SHA256:aaa", path)
+          .should eq(Burl::Serve::KnownHosts::Verdict::Matched)
+      end
+    end
+
+    it "refuses a changed fingerprint, and says both and where the pin is" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+        message = expect_raises(Burl::Serve::KnownHosts::Mismatch) do
+          Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:bbb", path)
+        end.message.not_nil!
+        message.should contain("pinned SHA256:aaa")
+        message.should contain("offered SHA256:bbb")
+        message.should contain("Nothing was fetched")
+        message.should contain(path)
+      end
+    end
+
+    it "holds no secret -- a fingerprint and a host, and nothing else" do
+      with_config do |config|
+        path = File.join(config, "known_hosts")
+        Burl::Serve::KnownHosts.check!("http://10.0.0.5:7373", "SHA256:aaa", path)
+        File.read(path).strip.should eq("10.0.0.5 SHA256:aaa")
+      end
+    end
+  end
+
   describe Burl::Serve::Client do
+    it "learns a host's fingerprint from its key rather than from its word" do
+      # The host answers with the key and never with the fingerprint. A
+      # host that stated its own fingerprint would be asking to be
+      # believed about the one thing the client must derive.
+      with_host do |_db, host, gate|
+        raw = HTTP::Client.get("#{host.base_url}/host",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+        raw.status_code.should eq(200)
+        parsed = JSON.parse(raw.body)
+        parsed["key"].as_s.should eq(host.host_key.hex)
+        parsed["fingerprint"]?.should be_nil
+
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        identity.fingerprint.should eq(host.host_key.fingerprint)
+      end
+    end
+
+    it "requires the code before it says which machine it is" do
+      # `/host` is behind the gate for a reason worth asserting: an
+      # ungated one would hand every stranger on the network the key they
+      # would need to impersonate this host, and the fingerprint would
+      # then prove nothing at all.
+      with_host do |_db, host, _gate|
+        HTTP::Client.get("#{host.base_url}/host").status_code.should eq(401)
+      end
+    end
+
+    it "verifies the proof on the answer it acts on, not only on /host" do
+      with_host do |db, host, gate|
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        answer = Burl::Serve::Client.roots(host.base_url, gate.code, identity)
+        answer.live.should eq(db.merkle.root_hash)
+      end
+    end
+
+    it "refuses an answer whose proof does not match the key it pinned" do
+      # A splice: `/host` relayed to the real machine, `/burl` answered by
+      # somebody else. The nonce is what makes a recorded proof useless in
+      # a second exchange.
+      with_host do |_db, host, gate|
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        impostor = Burl::Serve::Client::Identity.new(
+          Burl::Serve::HostKey.generate.key, identity.fingerprint)
+        expect_raises(Burl::Serve::Client::Unverified, /does not match/) do
+          Burl::Serve::Client.roots(host.base_url, gate.code, impostor)
+        end
+      end
+    end
+
+    it "refuses a host that sends no proof at all, in different words" do
+      # A version problem, not an attack, and a person acts on the two
+      # differently -- so they get different sentences.
+      with_host do |_db, host, gate|
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\n\r\n"
+        with_raw_host(head, "{}".to_slice) do |url|
+          expect_raises(Burl::Serve::Client::Unverified, /sent no #{Burl::Serve::Host::PROOF_HEADER}/) do
+            Burl::Serve::Client.roots(url, gate.code, identity)
+          end
+        end
+      end
+    end
+
+    it "refuses before a byte lands when a fetch cannot prove its host" do
+      with_host do |_db, host, gate|
+        identity = Burl::Serve::Client.identify(host.base_url, gate.code)
+        impostor = Burl::Serve::Client::Identity.new(
+          Burl::Serve::HostKey.generate.key, identity.fingerprint)
+        with_fetch_path do |path|
+          expect_raises(Burl::Serve::Client::Unverified) do
+            Burl::Serve::Client.fetch(host.base_url, gate.code, path, identity: impostor)
+          end
+          File.exists?(path).should be_false
+          File.exists?(Burl::Serve::Client.partial_path(path)).should be_false
+        end
+      end
+    end
+
     it "fetches, verifies and renames into place" do
       with_host do |db, host, gate|
         with_scratch_path do |path|
@@ -717,12 +916,14 @@ describe Burl::Serve do
       # already says what happened.
       taken = TCPServer.new("127.0.0.1", 0)
       begin
-        with_test_db do |db|
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          Burl::CLI.run(
-            ["serve", db.path, "--port=#{taken.local_address.port}"], stdout, stderr)
-            .should eq(Burl::CLI::REFUSED)
-          stderr.to_s.lines.size.should eq(1)
+        with_config do
+          with_test_db do |db|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(
+              ["serve", db.path, "--port=#{taken.local_address.port}"], stdout, stderr)
+              .should eq(Burl::CLI::REFUSED)
+            stderr.to_s.lines.size.should eq(1)
+          end
         end
       ensure
         taken.close
@@ -736,33 +937,86 @@ describe Burl::Serve do
       stderr.to_s.should contain("unknown option")
     end
 
-    it "fetches a snapshot and says what it verified" do
-      with_host do |_db, host, gate|
-        with_scratch_path do |path|
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          Burl::CLI.run(["fetch", host.base_url, path, "--code=#{gate.code}"], stdout, stderr)
-            .should eq(Burl::CLI::OK)
-          stdout.to_s.should contain("sha256 verified")
-          stderr.to_s.should be_empty
-          File.exists?(path).should be_true
+    it "fetches a snapshot, says what it verified, and pins who it was" do
+      with_config do |config|
+        with_host do |_db, host, gate|
+          with_scratch_path do |path|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["fetch", host.base_url, path, "--code=#{gate.code}"], stdout, stderr)
+              .should eq(Burl::CLI::OK)
+            stdout.to_s.should contain("sha256 verified")
+            stdout.to_s.should contain("host #{host.host_key.fingerprint} (new; pinned")
+            stderr.to_s.should be_empty
+            File.exists?(path).should be_true
+
+            File.read(File.join(config, "burl", "known_hosts"))
+              .should contain("127.0.0.1 #{host.host_key.fingerprint}")
+          end
+        end
+      end
+    end
+
+    it "refuses a fingerprint that is not the one somebody read off the screen" do
+      with_config do
+        with_host do |_db, host, gate|
+          with_scratch_path do |path|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(
+              ["fetch", host.base_url, path, "--code=#{gate.code}",
+               "--fingerprint=SHA256:notthisone"], stdout, stderr)
+              .should eq(Burl::CLI::REFUSED)
+            stderr.to_s.should contain("you named SHA256:notthisone")
+            stdout.to_s.should be_empty
+            File.exists?(path).should be_false
+          end
+        end
+      end
+    end
+
+    it "refuses a second host answering on an address it already pinned" do
+      # The failure ADR-0034 named and left open: "nothing stops another
+      # machine on the LAN answering on an address you typed". Two hosts,
+      # one loopback address, and the second one is refused before a byte
+      # of database moves.
+      with_config do
+        with_host do |_db, first, gate|
+          with_scratch_path do |path|
+            Burl::CLI.run(["fetch", first.base_url, path, "--code=#{gate.code}"],
+              IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+          end
+        end
+
+        with_host do |_db, second, gate|
+          with_scratch_path do |path|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["fetch", second.base_url, path, "--code=#{gate.code}"],
+              stdout, stderr).should eq(Burl::CLI::REFUSED)
+            stderr.to_s.should contain("host key for 127.0.0.1 changed")
+            stderr.to_s.should contain("Nothing was fetched")
+            stderr.to_s.should contain("known_hosts")
+            stdout.to_s.should be_empty
+            File.exists?(path).should be_false
+          end
         end
       end
     end
 
     it "says it is resuming, and says it is starting over" do
-      with_host do |_db, host, gate|
-        with_fetch_path do |path|
-          partial = Burl::Serve::Client.partial_path(path)
-          File.write(partial, "not this file")
-          File.write("#{partial}.meta", {"etag" => %("x"), "length" => 999}.to_json)
+      with_config do
+        with_host do |_db, host, gate|
+          with_fetch_path do |path|
+            partial = Burl::Serve::Client.partial_path(path)
+            File.write(partial, "not this file")
+            File.write("#{partial}.meta", {"etag" => %("x"), "length" => 999}.to_json)
 
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          Burl::CLI.run(
-            ["fetch", host.base_url, path, "--code=#{gate.code}", "--resume=false"],
-            stdout, stderr).should eq(Burl::CLI::OK)
-          stdout.to_s.should contain("discarded a partial fetch")
-          stdout.to_s.should contain("sha256 verified")
-          stderr.to_s.should be_empty
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(
+              ["fetch", host.base_url, path, "--code=#{gate.code}", "--resume=false"],
+              stdout, stderr).should eq(Burl::CLI::OK)
+            stdout.to_s.should contain("discarded a partial fetch")
+            stdout.to_s.should contain("sha256 verified")
+            stderr.to_s.should be_empty
+          end
         end
       end
     end
@@ -775,25 +1029,30 @@ describe Burl::Serve do
     end
 
     it "turns a host's refusal into one line on stderr" do
-      with_host do |_db, host, _gate|
-        with_scratch_path do |path|
-          stdout, stderr = IO::Memory.new, IO::Memory.new
-          Burl::CLI.run(["fetch", host.base_url, path, "--code=000000"], stdout, stderr)
-            .should eq(Burl::CLI::REFUSED)
-          stderr.to_s.lines.size.should eq(1)
-          stderr.to_s.should contain("401")
-          stdout.to_s.should be_empty
+      with_config do
+        with_host do |_db, host, _gate|
+          with_scratch_path do |path|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["fetch", host.base_url, path, "--code=000000"], stdout, stderr)
+              .should eq(Burl::CLI::REFUSED)
+            stderr.to_s.lines.size.should eq(1)
+            stderr.to_s.should contain("401")
+            stdout.to_s.should be_empty
+          end
         end
       end
     end
 
     it "lists a host's roots" do
-      with_host do |db, host, gate|
-        stdout, stderr = IO::Memory.new, IO::Memory.new
-        Burl::CLI.run(["roots", host.base_url, "--code=#{gate.code}"], stdout, stderr)
-          .should eq(Burl::CLI::OK)
-        stdout.to_s.should contain(db.merkle.root_hash[0, 12])
-        stdout.to_s.should contain("root(s)")
+      with_config do
+        with_host do |db, host, gate|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          Burl::CLI.run(["roots", host.base_url, "--code=#{gate.code}"], stdout, stderr)
+            .should eq(Burl::CLI::OK)
+          stdout.to_s.should contain(db.merkle.root_hash[0, 12])
+          stdout.to_s.should contain("root(s)")
+          stdout.to_s.should contain("host SHA256:")
+        end
       end
     end
   end

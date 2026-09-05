@@ -4,15 +4,25 @@ require "digest/sha256"
 require "random/secure"
 require "../database"
 require "./gate"
+require "./host_key"
 
 module Burl
   module Serve
     # burl's first listening socket (ADR-0034, ticket #323).
     #
-    # ## Two routes, both GET, and nothing that writes
+    # ## Three routes, all GET, all authenticated, and nothing that writes
     #
+    #     GET /host    this machine's host key, so a client can pin it
     #     GET /roots   the served database's `merkle_roots` set, as JSON
     #     GET /burl    a published snapshot, with its length and SHA-256
+    #
+    # `/host` is the other direction of the code (`HostKey`'s comment
+    # argues it at length): the code says a client may be here, and this
+    # says which machine it reached. It is **behind the same gate as the
+    # other two**, which is not a formality -- the answer is a secret, and
+    # an ungated one would let every stranger on the network hold the key
+    # they would need to impersonate this host, making the fingerprint
+    # prove nothing.
     #
     # `/roots` is not a convenience. ADR-0034 §2 makes relatedness a
     # question about root sets — two `.burl` files are reintegrable iff
@@ -49,7 +59,7 @@ module Burl
     class Host
       # Every path this server answers. Anything else is a 404, including
       # `/`.
-      ROUTES = ["/roots", "/burl"]
+      ROUTES = ["/host", "/roots", "/burl"]
 
       # Loopback, so that the typed `serve` verb still does not reach the
       # network. Exposing a `.burl` to the LAN is a second decision
@@ -82,6 +92,13 @@ module Burl
       # multicast announcement.
       ROOT_HEADER = "X-Burl-Root"
 
+      # A client's challenge, and the host's answer to it. The nonce is
+      # optional -- a client that does not send one gets no proof and is
+      # trusting the address it typed, which is where phase 1 left
+      # everybody.
+      NONCE_HEADER = "X-Burl-Nonce"
+      PROOF_HEADER = "X-Burl-Host-Proof"
+
       # The only range unit this server understands, and what
       # `Accept-Ranges` says.
       RANGE_UNIT = "bytes"
@@ -95,16 +112,26 @@ module Burl
       end
 
       getter gate : Gate
+      getter host_key : HostKey
       getter address : Socket::IPAddress?
 
       # `spool` is where a snapshot is written before it is streamed. It
       # defaults to the system temporary directory rather than beside the
       # `.burl`, because the directory holding somebody's database is not
       # a directory to drop a second copy of it into unasked.
+      #
+      # `host_key` defaults to a **freshly minted, unsaved** one rather
+      # than to `HostKey.load`. A default that touched the caller's config
+      # directory would make constructing a server a side effect on the
+      # machine, which is the shape a spec suite discovers by rewriting
+      # somebody's real `~/.config/burl`. The `serve` verb passes the
+      # persistent one, which is where persistence belongs: in the thing
+      # somebody typed.
       def initialize(@database : Database,
                      @gate : Gate = Gate.new,
                      @spool : String = Dir.tempdir,
-                     @log : IO? = STDERR)
+                     @log : IO? = STDERR,
+                     @host_key : HostKey = HostKey.generate)
         @address = nil
         @server = HTTP::Server.new { |context| handle(context) }
       end
@@ -150,7 +177,16 @@ module Burl
           # fall through
         end
 
+        # Written before the route runs, because `/burl` streams and a
+        # header set after the first byte of a body is a header nobody
+        # sees. Only when the client asked: a proof nobody challenged for
+        # is a value on the wire with no reader.
+        if nonce = request.headers[NONCE_HEADER]?
+          context.response.headers[PROOF_HEADER] = @host_key.proof(nonce)
+        end
+
         case request.path
+        when "/host"  then serve_host_key(context)
         when "/roots" then serve_roots(context)
         when "/burl"  then serve_snapshot(context)
         else               refuse(context, 404, "no such route; this server answers #{ROUTES.join(" and ")}")
@@ -161,6 +197,25 @@ module Burl
         # host's own stderr.
         log("error #{ex.class}: #{ex.message}")
         refuse(context, 500, "the host could not answer that") rescue nil
+      end
+
+      # The key itself, and **deliberately not the fingerprint**.
+      #
+      # A host that stated its own fingerprint would be asking to be
+      # believed about the one thing the client must check for itself: the
+      # whole mechanism is that the client derives the fingerprint from
+      # bytes it was handed and compares it with what a person read off
+      # this machine's screen. Sending the answer alongside the working
+      # would let a client compare a claim against itself and pass.
+      private def serve_host_key(context : HTTP::Server::Context) : Nil
+        context.response.content_type = "application/json"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "v", 1
+            json.field "key", @host_key.hex
+          end
+        end
+        log("200 /host")
       end
 
       private def serve_roots(context : HTTP::Server::Context) : Nil
