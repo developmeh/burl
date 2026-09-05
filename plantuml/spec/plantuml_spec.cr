@@ -97,7 +97,7 @@ describe PlantUML do
       b.participants.first.name.should eq "Long Two"
     end
 
-    it "refuses a declaration that quotes both halves of `as`, as the reference implementation does" do
+    it "refuses a declaration that quotes both halves of as, as the reference implementation does" do
       d = parse(%(participant "Foo" as "Foo-Bar"))
       d.unsupported.size.should eq 1
       d.unsupported.first.detail.not_nil!.should contain "names no id"
@@ -273,7 +273,7 @@ describe PlantUML do
       actions[1].color.should eq "#FFBBBB"
     end
 
-    it "reads `return` as its own element rather than as a message" do
+    it "reads return as its own element rather than as a message" do
       d = parse("Alice -> Bob ++ : ask\nreturn answer")
       d.elements.last.as(PlantUML::Return).label.should eq "answer"
     end
@@ -300,7 +300,7 @@ describe PlantUML do
       d.notes[3].participants.should eq ["Alice", "Bob"]
     end
 
-    it "reads a multi-line note terminated by `end note`" do
+    it "reads a multi-line note terminated by end note" do
       d = parse(<<-PUML)
         note over Alice
           first line
@@ -359,7 +359,7 @@ describe PlantUML do
       d.unsupported.should be_empty
     end
 
-    it "refuses `and` as a par separator, because the reference implementation does" do
+    it "refuses and as a par separator, because the reference implementation does" do
       # Mermaid separates `par` branches with `and`; PlantUML rejects the
       # whole diagram for it. Checked: `par ... and ... end` is a syntax
       # error in 1.2026.8 and `par ... else ... end` is not.
@@ -375,7 +375,7 @@ describe PlantUML do
       g.secondary_label.should eq "second label"
     end
 
-    it "accepts `end group` as well as a bare `end`" do
+    it "accepts end group as well as a bare end" do
       d = parse("group L\nend group")
       d.elements.last.should be_a PlantUML::GroupEnd
       d.unsupported.should be_empty
@@ -395,7 +395,7 @@ describe PlantUML do
       spacers.last.text.should eq "five minutes later"
     end
 
-    it "reads ||| and ||45|| as vertical gaps" do
+    it "reads both vertical-gap forms, bare and with a pixel count" do
       d = parse("|||\n||45||")
       spacers = d.elements.map(&.as(PlantUML::Spacer))
       spacers.map(&.kind).should eq [PlantUML::Spacer::Kind::Gap, PlantUML::Spacer::Kind::Gap]
@@ -441,7 +441,7 @@ describe PlantUML do
       d.caption.should eq "My Caption"
     end
 
-    it "reads a multi-line title terminated by `end title`" do
+    it "reads a multi-line title terminated by end title" do
       d = parse("title\n  line one\n  line two\nend title\nAlice -> Bob : x")
       d.title.should eq "line one\nline two"
       d.messages.size.should eq 1
@@ -461,7 +461,7 @@ describe PlantUML do
       d.skinparams.keys.should eq ["sequenceArrowColor", "sequenceParticipantPadding"]
     end
 
-    it "reads `hide footbox`" do
+    it "reads the hide footbox directive" do
       parse("hide footbox").footbox?.should be_false
       parse("Alice -> Bob").footbox?.should be_true
     end
@@ -474,7 +474,7 @@ describe PlantUML do
       d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::OutOfScope
     end
 
-    it "names a `ref` frame as not implemented rather than dropping it" do
+    it "names a ref frame as not implemented rather than dropping it" do
       d = parse("ref over Alice, Bob : see other diagram")
       d.unsupported.map(&.construct).should eq ["ref"]
       d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::NotImplemented
