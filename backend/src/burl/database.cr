@@ -1057,7 +1057,13 @@ module Burl
     # stay behind to be drained into, it *becomes* the file.
     def save_copy_to(path : String) : String?
       raise AlreadyExistsError.new(path) if File.exists?(path)
-      return write_polyglot_copy(path) if in_memory?
+      # `return write_polyglot_copy(path)` until #333 gave that method a
+      # return value: an in-memory database has no lineage to stamp, and
+      # this verb's `String?` is the copy id or nothing.
+      if in_memory?
+        write_polyglot_copy(path)
+        return nil
+      end
       stamp_fork!(path) { |copy_id| write_polyglot_copy(path, mark_copy: copy_id) }
     end
 
@@ -1213,6 +1219,43 @@ module Burl
       path
     end
 
+    # The same snapshot with **every embedded attachment's bytes left
+    # behind**, and a `Burl::Strip::Report` of what that cost (ticket
+    # #333, ADR-0037).
+    #
+    # A third publication verb rather than a flag on the second, and the
+    # reason is ADR-0034 rather than taste: `#publish_snapshot_to` is
+    # what `Burl::Serve` hands a LAN client, its contract is "the whole
+    # database, complete by construction", and a boolean parameter on it
+    # would put a way to serve an incomplete file one typo from the
+    # server's own call site. Nothing about the served snapshot changes
+    # here.
+    #
+    # **The source is not modified.** This is the same sequence
+    # `#publish_snapshot_to` runs -- a `VACUUM INTO` out of a read
+    # transaction on the live connection, into a hidden sibling
+    # temporary, then `rename(2)` -- with one step added *on the
+    # temporary*, before its lean tail is written. `@path` is opened by
+    # nothing here, no statement in `Burl::Strip` names it, and the pool,
+    # the WAL and a running app are as untouched as they are for a
+    # complete snapshot. The owner's phrasing on #333 was explicit that
+    # attachments must not be deleted, and `strip_spec.cr` asserts it the
+    # only way that is worth anything: by hashing the source file before
+    # and after.
+    #
+    # It mints no lineage, for §3's reason, so a stripped copy is
+    # reintegrable on exactly the terms every other copy is -- and it
+    # genuinely is reintegrable, because `Merkle#serialize_note` reads no
+    # attachment table (#60). Stripping moves no hash at all: the two
+    # files name identical roots, which under ADR-0034 §2 is the whole
+    # definition of related. That property is free today and would stop
+    # being free the moment #60 puts attachments in the tree, which is
+    # why ADR-0037 says so and `strip_spec.cr` asserts it.
+    def publish_stripped_snapshot_to(path : String) : Strip::Report
+      refuse_publishing_onto_self!(path)
+      publish_atomically(path, mark_copy: nil, strip_attachments: true).not_nil!
+    end
+
     # Publishing onto the live `.burl` would swap the inode under an open
     # SQLite handle whose `-wal`/`-shm` are named from the path — the trap
     # ADR-0017 rejects write-and-rename over. Both publication verbs ask,
@@ -1232,12 +1275,15 @@ module Burl
     # (across filesystems it is a copy, and not atomic), and dot-prefixed
     # because the directory being published into is by assumption one
     # something else is watching.
-    private def publish_atomically(path : String, mark_copy : String?) : Nil
+    private def publish_atomically(path : String, mark_copy : String?,
+                                   strip_attachments : Bool = false) : Strip::Report?
       temp = File.join(File.dirname(path),
         ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
       begin
-        write_polyglot_copy(temp, mark_copy: mark_copy)
+        report = write_polyglot_copy(temp, mark_copy: mark_copy,
+          strip_attachments: strip_attachments)
         File.rename(temp, path)
+        report
       rescue ex
         # Narrower than it looks since #223: `#write_polyglot_copy`
         # removes its own partial output now, whichever path it was
@@ -1441,12 +1487,35 @@ module Burl
     # partial output — measured, not assumed: with the limit set below
     # the database image, it raises `disk I/O error` and there is no file
     # at `path` afterwards.
-    private def write_polyglot_copy(path : String, mark_copy : String? = nil) : Nil
+    # ## Where a stripped export happens, and why it is here (#333)
+    #
+    # `strip_attachments` runs `Burl::Strip.apply!` on the copy, and its
+    # position in the sequence below is the whole of what makes it safe.
+    # It is **after** the `VACUUM INTO`, so the only read of the live
+    # database is the one that already happened, inside a read
+    # transaction, and nothing this method does afterwards can reach
+    # `@path` at all. It is **before** the lean tail, for the reason the
+    # WAL switch is: a write is what ADR-0011 says invalidates a tail,
+    # and deleting every chunk in the file is emphatically a write.
+    # `Strip.apply!` ends with its own `VACUUM`, which is both the
+    # compaction #333 asks for and what puts the file's size back to
+    # `page_count * page_size` with no freelist slack, which is the
+    # property the append one block down depends on.
+    #
+    # It is also before `.mark_as_copy`, which today only matters for
+    # tidiness -- the stripped verb never marks -- but the ordering that
+    # would be wrong is the interesting one: a `VACUUM` after a stamp is
+    # fine, a stamp after a tail is not, and keeping every write to this
+    # file above the append is the rule that stays true if a fourth one
+    # ever arrives.
+    private def write_polyglot_copy(path : String, mark_copy : String? = nil,
+                                    strip_attachments : Bool = false) : Strip::Report?
       strangers = COPY_ARTIFACTS.map { |suffix| path + suffix }.select { |p| File.exists?(p) }
 
       @db.exec "VACUUM INTO :path", path
 
       begin
+        report = strip_attachments ? Strip.apply!(path) : nil
         Database.mark_as_copy(path, mark_copy) if mark_copy
         Database.enter_wal_mode_on_new_file(path)
         File.open(path, "a") do |f|
@@ -1454,6 +1523,7 @@ module Burl
           f.flush
           f.fsync
         end
+        report
       rescue ex
         discard_partial_copy(path, except: strangers)
         raise ex

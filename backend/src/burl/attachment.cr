@@ -39,6 +39,47 @@ module Burl
       end
     end
 
+    # Whether this attachment's bytes are in the file that listed it.
+    #
+    # The vocabulary is git-annex's and git-lfs's, borrowed rather than
+    # reinvented (#333, ADR-0037): in both of those a pointer travels and
+    # the bytes are fetched on demand and verified by digest, which is
+    # exactly the shape of a stripped `.burl`. Their three words are
+    # **present**, **absent** and **fetched**, and only the first two are
+    # states a row can be in here -- `Fetched` is deliberately not a
+    # member, because a fetched file *is* present and the difference is a
+    # fact about how it arrived rather than about the row. Whatever
+    # builds re-hydration owns that distinction.
+    #
+    # **A named state, not a failed read.** `Attachments::LIST_SQL`
+    # answers it out of the schema, so a caller can draw or report an
+    # absent attachment without touching a blob; `#open_bytes` raises
+    # `Attachments::AbsentError` rather than being the thing that
+    # discovers it.
+    enum Presence
+      # The bytes are in this `.burl` -- or, for a `Shortcut`, nothing
+      # was ever meant to be. A shortcut is `Present` because presence
+      # asks whether something was *stripped*, and a shortcut has nothing
+      # to strip; `#embedded?` stays the question that routes it.
+      Present
+      # A handle with no bytes behind it: a `files` row carrying
+      # `content_hash`, `name_hint`, `mime` and `size_raw`, its
+      # `note_files` row, and no `file_chunks`. Only `Burl::Strip`
+      # produces this, and `Attachments#add_chunked`'s single write
+      # transaction is what makes that true -- see `Strip`'s header.
+      Absent
+
+      # The literals `Attachments::LIST_SQL` and every `RETURNING` clause
+      # spell out, lowercase to match the SQL text.
+      def self.from_sql(value : String) : Presence
+        case value
+        when "present" then Present
+        when "absent"  then Absent
+        else                raise ArgumentError.new("unknown attachment presence #{value.inspect}")
+        end
+      end
+    end
+
     getter kind : Kind
     getter note_id : Int64
     # What to show, and what `sqlite3 -A x` extracts a tier-1 blob to.
@@ -69,15 +110,40 @@ module Burl
     # guarantees it still exists -- that is the tradeoff the tier exists
     # to offer.
     getter external_path : String?
+    # Present unless `Burl::Strip` left this handle behind without its
+    # bytes. Defaulted rather than required so the one caller that builds
+    # an `Attachment` in Crystal rather than from a row
+    # (`Attachments#add_chunked`, on the write it just made) does not have
+    # to state the obvious.
+    getter presence : Presence
 
     def initialize(@kind, @note_id, @filename, @mime, @size, @created_at,
-                   @file_id = nil, @shortcut_id = nil, @external_path = nil)
+                   @file_id = nil, @shortcut_id = nil, @external_path = nil,
+                   @presence : Presence = Presence::Present)
     end
 
     # True when this attachment's bytes are inside the `.burl` file, i.e.
     # when `Attachments#open_bytes` can return them.
+    #
+    # **Not the same question as `#present?`,** and the two are easy to
+    # confuse into one. This one asks which *tier* the attachment is in:
+    # a shortcut's bytes were never in the file and never will be. The
+    # other asks whether this particular file still carries the bytes its
+    # tier says it should. A stripped tier-2 attachment is `embedded?`
+    # and not `present?`; a shortcut is `present?` and not `embedded?`.
     def embedded? : Bool
       kind != Kind::Shortcut
+    end
+
+    # True when the bytes are here -- see `Presence`, and `#embedded?`
+    # for the question this is not.
+    def present? : Bool
+      presence.present?
+    end
+
+    # True when this is a handle whose bytes were left behind (ADR-0037).
+    def absent? : Bool
+      presence.absent?
     end
 
     # A tier-1 blob's `sqlar.name` primary key, derived exactly as
@@ -92,9 +158,10 @@ module Burl
 
     # Reads one row in the column order `Attachments`' `#list` UNION and
     # its `RETURNING` clauses both spell out (kind, note_id, filename,
-    # mime, size, created_at, file_id, shortcut_id, external_path). All of
-    # those move together or none of them do -- the same discipline
-    # `Note.from_result_set` keeps against `notes`' physical column order.
+    # mime, size, created_at, file_id, shortcut_id, external_path,
+    # presence). All of those move together or none of them do -- the
+    # same discipline `Note.from_result_set` keeps against `notes`'
+    # physical column order.
     def self.from_result_set(rs : DB::ResultSet) : Attachment
       Attachment.new(
         kind: Kind.from_sql(rs.read(String)),
@@ -106,6 +173,7 @@ module Burl
         file_id: rs.read(Int64?),
         shortcut_id: rs.read(Int64?),
         external_path: rs.read(String?),
+        presence: Presence.from_sql(rs.read(String)),
       )
     end
   end

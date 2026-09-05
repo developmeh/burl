@@ -597,3 +597,97 @@ describe Burl::CLI do
     end
   end
 end
+
+# The `snapshot` verb (#333, ADR-0037). Its own `describe` rather than
+# lines inside the reintegration ones, because it is the only verb here
+# that *writes a file* and every example is about what landed on disk.
+describe Burl::CLI do
+  describe "snapshot" do
+    it "writes a whole .burl and reports no attachment work when asked for one" do
+      with_scratch_path do |path|
+        with_scratch_path do |destination|
+          db = Burl::Database.create(path)
+          Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+          db.save
+          db.close
+
+          run = cli("snapshot", path, destination)
+          run.status.should eq(Burl::CLI::OK)
+          File.exists?(destination).should be_true
+
+          reported = JSON.parse(run.stdout)
+          reported["snapshot"].as_s.should eq(destination)
+          reported["bytes"].as_i64.should eq(File.size(destination))
+          # Null rather than a report of zeroes: nothing was stripped
+          # because nothing was asked for, and a zeroed report would read
+          # as "there were no attachments".
+          reported["attachments"].raw.should be_nil
+        end
+      end
+    end
+
+    it "leaves the attachment bytes behind and says what that cost" do
+      with_scratch_path do |path|
+        with_scratch_path do |destination|
+          db = Burl::Database.create(path)
+          note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+          # Incompressible on purpose: a highly compressible attachment can
+          # strip to a file that is not measurably smaller, because what
+          # leaves is `length(data)` -- a few hundred bytes -- and the
+          # handle rows it is replaced by cost pages of their own.
+          random = Random.new(99)
+          Burl::Attachments.new(db.db).add(note.id, "blob.bin", Bytes.new(200_000) { random.rand(256).to_u8 })
+          db.save
+          before = File.size(path)
+          db.close
+
+          run = cli("snapshot", path, destination, "--without-attachments=true")
+          run.status.should eq(Burl::CLI::OK)
+
+          reported = JSON.parse(run.stdout)["attachments"]
+          reported["attachments"].as_i.should eq(1)
+          reported["handles"].as_i.should eq(1)
+          reported["collapsed"].as_i.should eq(0)
+          reported["bytes_named"].as_i64.should eq(200_000)
+          reported["bytes_left_behind"].as_i64.should be > 0
+
+          # The source is untouched, which is the promise, and the
+          # snapshot is smaller, which is the point.
+          File.size(path).should eq(before)
+          File.size(destination).should be < before
+        end
+      end
+    end
+
+    it "refuses a destination that already exists, before writing anything" do
+      with_scratch_path do |path|
+        with_scratch_path do |destination|
+          db = Burl::Database.create(path)
+          db.save
+          db.close
+          File.write(destination, "not a burl")
+
+          run = cli("snapshot", path, destination)
+          run.status.should eq(Burl::CLI::REFUSED)
+          run.stderr.should contain("already exists")
+          # `rename(2)` clobbers unconditionally, so the refusal has to
+          # come before the publish rather than out of it.
+          File.read(destination).should eq("not a burl")
+        end
+      end
+    end
+
+    it "refuses a bare switch, because every flag here takes a value" do
+      with_scratch_path do |path|
+        db = Burl::Database.create(path)
+        db.save
+        db.close
+
+        run = cli("snapshot", path, "#{path}.out", "--without-attachments")
+        run.status.should eq(Burl::CLI::REFUSED)
+        run.stderr.should contain("takes a value")
+        File.exists?("#{path}.out").should be_false
+      end
+    end
+  end
+end

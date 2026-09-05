@@ -136,6 +136,23 @@ module Burl
       # which is why it is a word and not a blank: `talk.pdf (link)` is
       # burl saying it kept a path, not a copy.
       CONTEXT_ATTACHMENT_LINK = "link"
+      # What a row says when this `.burl` was exported without its
+      # attachment bytes (#333, ADR-0037): `slides.pdf (2.4 MB absent)`.
+      #
+      # **After the size rather than instead of it**, which is the whole
+      # decision this constant carries. The size is what the file still
+      # knows, and it is what says how much fetching the bytes would
+      # cost -- so a row that dropped it would say *less* about an absent
+      # attachment than about a present one, which is exactly backwards.
+      # It sits at the end of the detail because `Footer.truncate` eats
+      # the tail of the *filename*, never the parenthesis, so the word
+      # survives every width this 170px column ever draws at.
+      #
+      # `absent`, not `missing` and not `stripped`. git-annex and git-lfs
+      # have both called this state absent for years, so the person who
+      # has met either already knows what burl is claiming; `missing`
+      # would say something went wrong, and nothing did.
+      CONTEXT_ATTACHMENT_ABSENT = "absent"
       # The mockup's `＋ add / drop file` row, ASCII and without the half
       # of it that would be a lie (see this file's own header). Drawn in
       # the section colour rather than the row colour, which is the
@@ -290,6 +307,7 @@ module Burl
       private def attachment_label(attachment : Attachment) : String
         size = attachment.size
         detail = size ? Footer.human_size(size) : CONTEXT_ATTACHMENT_LINK
+        detail += " #{CONTEXT_ATTACHMENT_ABSENT}" if attachment.absent?
         "#{CONTEXT_ATTACHMENT_MARKER}#{attachment.filename} (#{detail})"
       end
 
@@ -570,8 +588,31 @@ module Burl
       # of the tier, and copying it to /tmp first would hand the handler
       # a detached duplicate of a file the user expects to be able to
       # edit in place.
+      # An absent attachment is answered here rather than by
+      # `#extract_attachment`, and the two are not the same refusal
+      # (#333, ADR-0037). `Attachments#open_bytes` raises `AbsentError`
+      # and this could have caught it -- but then the app would be
+      # learning what it already knows: the row this method is holding
+      # was drawn a frame ago with `absent` in it, out of the same
+      # `Attachment` that says so. Discovering it from an exception is
+      # the "inferred from a failed read" shape ADR-0037 exists to
+      # avoid, and it would put a `begin`/`rescue` around the write of a
+      # temp file whose *other* failures are real ones.
+      #
+      # It says so out loud rather than doing nothing, on
+      # `app_attachments.cr`'s own precedent -- `could not attach "x"`
+      # was the first gesture in this app to fail with a sentence
+      # instead of silence, and a click that appears to do nothing is
+      # indistinguishable from a click that missed the row.
       private def open_attachment(index : Int32) : Nil
         return unless attachment = @attachments[index]?
+
+        if attachment.absent?
+          @link_status = Footer.attachment_absent(attachment.filename)
+          @link_status_frame = @frame
+          return
+        end
+
         path = if attachment.embedded?
                  extract_attachment(attachment)
                else

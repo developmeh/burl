@@ -207,6 +207,38 @@ describe Burl::UI::Footer do
     end
   end
 
+  # #333, ADR-0037: the acknowledgement for clicking an attachment whose
+  # handle is in this `.burl` and whose bytes are not.
+  describe ".attachment_absent" do
+    it "names the file and says why, because the first half alone reads as damage" do
+      Burl::UI::Footer.attachment_absent("slides.pdf")
+        .should eq(%("slides.pdf" is absent - this copy was exported without attachment bytes))
+    end
+
+    # The whole design of this message. `"slides.pdf" is absent` on its
+    # own says something went wrong; nothing did, and the second clause
+    # is what turns it into a fact about how this copy was made -- as
+    # well as pointing at the file to open instead.
+    it "says the copy was exported that way rather than only that the bytes are gone" do
+      message = Burl::UI::Footer.attachment_absent("slides.pdf")
+      message.should contain("exported")
+      message.should_not contain("missing")
+      message.should_not contain("error")
+    end
+
+    # `.write_refused`'s distinction, arrived at the same way: the cause
+    # is a second *field* of the message rather than a qualifier on a
+    # state, so it takes `SEPARATOR`.
+    it "separates the cause as a field rather than as a qualifier" do
+      Burl::UI::Footer.attachment_absent("a.pdf").should contain(Burl::UI::Footer::SEPARATOR)
+      Burl::UI::Footer.attachment_absent("a.pdf").should_not contain(Burl::UI::Footer::DASH)
+    end
+
+    it "stays inside the font atlas" do
+      Burl::UI::Footer.attachment_absent("slides.pdf").each_char { |c| c.ord.should be < 128 }
+    end
+  end
+
   describe ".chips" do
     it "lights the tree chip and shows src beside it" do
       Burl::UI::Footer.chips(Burl::UI::Footer::NAV)

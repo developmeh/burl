@@ -1311,10 +1311,58 @@ describe Burl::MCP::Tools do
           listed["count"].should eq(1)
           listed["attachments"][0]["filename"].should eq("hello.txt")
 
+          # Present, and said so rather than left to be inferred from
+          # the field being missing (#333, ADR-0037). `content_hash` is
+          # null here for two reasons at once: the bytes are the answer,
+          # and `sqlar` has no content hash to give (#60).
+          listed["attachments"][0]["presence"].should eq("present")
+          listed["attachments"][0]["content_hash"].raw.should be_nil
+
           # The bytes are really in the file, not merely recorded: the
           # adapter's whole job is that `Attachments` did the storing.
           store = Burl::Attachments.new(db.db)
           String.new(store.open_bytes(store.list(note.id).first)).should eq("x" * 64)
+        end
+      end
+    end
+
+    it "reports an absent attachment as absent, with the hash that names its bytes" do
+      # A stripped export read back through the tool surface (#333,
+      # ADR-0037). Built by publishing rather than by writing the rows by
+      # hand: what is under test is that a real stripped file reads
+      # correctly here, and a forged `files` row with no chunks would
+      # prove the SQL and nothing about the export.
+      with_scratch_path do |source_path|
+        with_scratch_path do |light_path|
+          source = Burl::Database.create(source_path)
+          note = Burl::Notes.new(source.db).create(nil, "Has a file")
+          bytes = Bytes.new(64) { 'x'.ord.to_u8 }
+          Burl::Attachments.new(source.db).add(note.id, "hello.txt", bytes, "text/plain")
+          source.save
+          source.publish_stripped_snapshot_to(light_path)
+          source.close
+
+          light = Burl::Database.open(light_path)
+          begin
+            tools = Burl::MCP::Tools.new(Burl::Notes.new(light.db), light)
+            listed = JSON.parse(tools.call("burl_attachment_list",
+              args(%({"note_id":#{note.id}}))))
+            row = listed["attachments"][0]
+
+            # Still an attachment, with its name, mime and real size --
+            # light, not damaged. `embedded` stays true because it is a
+            # claim about the tier and not about these bytes.
+            row["filename"].should eq("hello.txt")
+            row["mime"].should eq("text/plain")
+            row["size"].should eq(64)
+            row["embedded"].should eq(true)
+            row["presence"].should eq("absent")
+            # The handle: what a re-hydrating client would ask a peer for
+            # and what verifies the answer without trusting the peer.
+            row["content_hash"].should eq(Digest::SHA256.hexdigest(bytes))
+          ensure
+            light.close
+          end
         end
       end
     end
