@@ -4,10 +4,10 @@
 
 Accepted — 2026-09-04. Phase 1 is built: a `serve` verb, a `fetch` verb,
 RFC 6238 codes, and a snapshot that is published rather than read off the
-live file. Phases 2 and 3 are described here and **not** built, which is
-the point of writing this first — phase 1 should not have to be undone.
+live file. Phase 3 is described here and **not** built, which is the
+point of writing this first — phase 1 should not have to be undone.
 
-Amended 2026-09-05, twice, without reversing a decision:
+Amended 2026-09-05, three times, without reversing a decision:
 
 - **Resumption is built** — §5's "the obvious place resumption goes
   later". `GET /burl` answers Range requests with a 206, advertises a
@@ -24,6 +24,12 @@ Amended 2026-09-05, twice, without reversing a decision:
   §5's route assertion is unchanged. **TLS did not arrive with it.** The
   security bullet saying the two "should arrive together" is still true
   and still unpaid, and it is exactly what bounds what §10 buys.
+- **Phase 2 is built** — `related` and `pull`, over the engine that was
+  already here. §5's "phase 2 is this endpoint pointed the other way, not
+  a second endpoint" held: no route, no MCP tool, and no change to the
+  merge engine beyond one method that answers `.discover_base`'s question
+  from a wire. See §11, which also answers what a remote merge records
+  locally — a question only §3's host half had ever been asked.
 
 Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
 new observer rather than changing its rule, and amends
@@ -467,6 +473,79 @@ must speak first. It costs nothing that was not already spent: the
 channel is cleartext, so the code is on the wire in either ordering. The
 alternative — an ungated `/host` — would hand the key to every stranger
 on the network and make the fingerprint prove nothing at all.
+
+### 11. Phase 2 is two verbs, and neither of them applies
+
+*Added 2026-09-05.*
+
+§5 said "phase 2 is this endpoint pointed the other way, not a second
+endpoint", and that held: no route was added, no MCP tool was added, and
+the merge engine was not touched beyond one method that answers an
+existing question from a wire instead of from an attached database.
+
+    burl-backend related PATH URL --code=…            # downloads nothing
+    burl-backend pull PATH URL DEST --code=…          # fetches, reports, applies nothing
+    burl-backend merge PATH DEST                      # applies -- and predates all of this
+
+**The ordering is the design.** `related` and `pull` both ask `/roots`
+*first* and run `Import.shared_base` on the answer, so an unrelated host
+costs two small requests instead of a snapshot — which is the whole
+reason §5 made `/roots` a route. Then the host is verified (§10) and the
+bytes are checked (§9). Then `Import.report` runs on the file that
+landed, and **that is where `pull` stops.**
+
+**There is no network verb that applies.** Applying is `merge`, which
+takes a local path and cannot name a host if it wanted to, so a remote
+drain requires a second command about a file on this disk. #149 kept
+reintegration read-only over MCP; §5 held the same line over the route
+table; this is the third place the rule holds, and it holds by there
+being nothing here to relax. A conflict `pull` predicts is still not
+queued — nothing has been applied — and a conflict `merge` queues is
+still unanswered, because both answers discard something somebody wrote.
+
+`Import.shared_base` is a second implementation of `.discover_base`'s
+rule, and that is a thing to be nervous about: one intersects an attached
+database in SQL, one intersects a JSON array off a wire, and neither can
+be the other. They are kept honest by a spec that fetches a snapshot,
+predicts the base from `/roots`, previews the real drain, and compares —
+not by the comment saying they agree. Its refusal is deliberately
+*wordier* than `.discover_base`'s, because §4's two meanings ("never
+related" or "the tree you parted at was pruned") are what a person on a
+network needs and `.discover_base`'s sentences are written to a length
+budget for the file browser's hint line, which a render rule enforces.
+
+### What a remote merge records locally
+
+Nothing had to answer this before, because §3 only settled the *host*
+side: a fetch writes nothing to the served database. The client side:
+
+**A remote merge records exactly what a local merge of the same bytes
+records, and not one row more.** An `imports` row, the retained
+pre-import root, the merged root, the queued conflicts. No `source_kind`
+of its own — the engine cannot tell whether the file in front of it
+arrived by `cp`, a USB stick or a socket, and giving it a way to tell
+would put transport knowledge in the merge engine, which is precisely
+what phase 2 was supposed not to need.
+
+**Nothing names the host.** Not the URL, not the fingerprint, nowhere in
+the file — asserted over the bytes rather than over a column list. The
+rejected alternatives below already argued why: anything written into a
+`.burl` is inherited by every `cp` of it, so a note of which machine this
+came from would be a claim every copy made about a machine most of them
+never met. What the client legitimately keeps — the address, and now the
+pin — lives in `known_hosts`, outside the database, where machine state
+belongs.
+
+**One correction, found by driving the real binary rather than the
+specs.** "A remote merge mints no `published_copies` row" is true and is
+not the whole truth: a `published_copies` row lives *inside* the `.burl`,
+so a snapshot of a file this database once published **inherits** one —
+#224's "whatever home stamps into a file is copied along with the file",
+arriving by network instead of by `cp`. The drain then takes the stamped
+fast path and advances that lineage's record, which is correct, because
+it really is that copy's lineage and the transport had no say in it. The
+rule that survives is the narrower one: **the network mints no lineage in
+either direction; it can only carry one that already existed.**
 
 ## Security, as bounded claims
 

@@ -163,6 +163,11 @@ module Burl
              burl-backend fetch URL DESTINATION --code=NNNNNN
                                                 [--fingerprint=SHA256:...]
                                                 [--resume=true|false]
+             burl-backend related PATH URL --code=NNNNNN
+                                           [--fingerprint=SHA256:...]
+             burl-backend pull PATH URL DESTINATION --code=NNNNNN
+                                                    [--fingerprint=SHA256:...]
+                                                    [--resume=true|false]
 
       NOTE is a note id or a 32-character stable id.
       stats, tasks and export write one JSON object per line to stdout.
@@ -174,9 +179,15 @@ module Burl
       fetch resumes an interrupted transfer from .DESTINATION.part unless
       --resume=false, which discards it and starts over.
 
-      roots and fetch pin the host's fingerprint on first use and refuse
-      if it later changes. --fingerprint compares it against the one on
-      the host's screen, which is the only check that covers a first use.
+      Every network verb pins the host's fingerprint on first use and
+      refuses if it later changes. --fingerprint compares it against the
+      one on the host's screen, which is the only check covering a first
+      use.
+
+      related asks whether that host is reintegrable with PATH and
+      downloads nothing. pull fetches and reports what a merge would do;
+      it never applies one. Applying is `merge PATH DESTINATION`, a verb
+      that takes a local file and knows nothing about a network.
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -234,6 +245,10 @@ module Burl
         peer_roots(rest, stdout, stderr)
       when "fetch"
         fetch(rest, stdout, stderr)
+      when "related"
+        related(rest, stdout, stderr)
+      when "pull"
+        pull(rest, stdout, stderr)
       else
         usage(stderr)
       end
@@ -929,6 +944,104 @@ module Burl
       fetched = Serve::Client.fetch(positional[0], code, destination,
         resume: resume, identity: identity)
       stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
+      OK
+    end
+
+    # Is that host's `.burl` reintegrable with this one, and at what base?
+    #
+    # **This is the whole of phase 2's first item and it downloads
+    # nothing.** ADR-0034 §5 made `/roots` a route for exactly this: "the
+    # shared-root question must be askable before tens of megabytes
+    # move". A host answers with the trees it names; this database
+    # intersects that locally (§2 -- the caller intersects, never the
+    # host) and `Import.shared_base` applies the same rule
+    # `Import.discover_base` would apply to the file itself.
+    #
+    # A refusal here is the cheapest possible one: it costs two small
+    # requests and says which of the two meanings "no shared root" has.
+    private def self.related(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[code fingerprint])
+      return usage(stderr) unless positional.size == 2
+      code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+
+      # The local database first, before a packet moves. A path that
+      # names nothing is the one refusal available for free, and getting
+      # it out of the way keeps a typo from being announced to a host
+      # and from putting a line on stdout ahead of the refusal.
+      with_database(positional[0]) do |db|
+        identity = host_identity(positional[1], code, flags, stdout)
+        answer = Serve::Client.roots(positional[1], code, identity)
+        shared = answer.shared_with(db.merkle.roots.map(&.hash))
+        # Raises `Import::Refused` -- and does so *before* anything is
+        # printed about how much is shared, because a base that turns out
+        # to be only the empty forest is not "one shared root", it is no
+        # shared history at all.
+        base = Import.shared_base(db, answer.roots.map(&.hash))
+
+        stdout.puts "theirs #{short(answer.live)}  mine #{short(db.merkle.root_hash)}"
+        stdout.puts "#{shared.size} shared root(s); a merge would use #{short(base)}"
+        stdout.puts "nothing was fetched -- `burl-backend pull` is the next step"
+      end
+      OK
+    end
+
+    # Fetch a host's snapshot and report what draining it **would** do.
+    #
+    # ## Three refusals before a byte moves, then no drain at all
+    #
+    # The order is the design. Relatedness is asked first, off `/roots`,
+    # because a fetch that was never going to be drainable is tens of
+    # megabytes nobody needed. Then the host is verified and the bytes
+    # are checked. Then `Import.report` runs on the file that landed --
+    # and **that is where this verb stops**.
+    #
+    # Applying is `burl-backend merge PATH FETCHED`, which already exists,
+    # takes a local file, and knows nothing about a network. That is not
+    # an accident of sequencing, it is the answer to "a drain is never a
+    # side effect of a fetch": there is **no network verb that applies**,
+    # so a remote drain cannot be reached without typing a second command
+    # naming a file on this disk. #149 kept reintegration read-only over
+    # MCP because "both answers to a conflict discard something somebody
+    # wrote"; ADR-0034 §5 held the same line over the route table; this is
+    # the third place the rule holds, and it holds by there being nothing
+    # here to relax.
+    #
+    # The conflicts the report predicts stay predicted. Nothing here
+    # resolves one, and `merge` does not either -- it queues them for the
+    # resolver, which binds `Enter` to neither answer.
+    private def self.pull(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[code fingerprint resume])
+      return usage(stderr) unless positional.size == 3
+      code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+      resume = boolean(flags, "resume")
+      resume = true if resume.nil?
+
+      path, url, destination = positional[0], positional[1], positional[2]
+
+      # `related`'s ordering, for its reason: the free refusal first.
+      with_database(path) do |db|
+        identity = host_identity(url, code, flags, stdout)
+        answer = Serve::Client.roots(url, code, identity)
+        base = Import.shared_base(db, answer.roots.map(&.hash))
+        stdout.puts "related: a merge would use base #{short(base)}"
+
+        unless resume
+          stdout.puts "discarded a partial fetch of #{destination}" if Serve::Client.discard_partial(destination)
+        end
+        if resume && (parked = Serve::Client.parked(destination))
+          stdout.puts "resuming at #{parked[:have]} of #{parked[:length]} bytes"
+        end
+
+        fetched = Serve::Client.fetch(url, code, destination,
+          resume: resume, identity: identity)
+        stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
+        stdout.puts
+
+        status = render_report(db.import_report(destination), path, destination, stdout)
+        stdout.puts
+        stdout.puts "to apply it: burl-backend merge #{path} #{destination}"
+        return status
+      end
       OK
     end
 

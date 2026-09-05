@@ -118,6 +118,46 @@ private def with_raw_host(head : String, body : Bytes, &)
   end
 end
 
+# Two related databases with one machine serving the second: home, a
+# snapshot of home that then grew a note of its own, and a socket in front
+# of it.
+#
+# `publish_snapshot_to` rather than `publish_copy_to`, deliberately. A
+# published *copy* is stamped -- a `published_copies` row and a `fork:`
+# pin -- and `Import` would then take its stamped fast path, which is
+# exactly the path a network handoff does not take (ADR-0034 §3). A
+# snapshot is unstamped, so everything below goes through
+# `Import.discover_base` the way a real pull does.
+private def with_pair(&)
+  with_test_db do |home|
+    Burl::Notes.new(home.db).create(title: "Shared", body: "before the fork", parent_id: nil)
+    home.save
+
+    with_scratch_path do |theirs_path|
+      home.publish_snapshot_to(theirs_path)
+      theirs = Burl::Database.open(theirs_path)
+      begin
+        Burl::Notes.new(theirs.db).create(
+          title: "Only theirs", body: "written after the fork", parent_id: nil)
+        theirs.save
+
+        gate = Burl::Serve::Gate.new
+        host = Burl::Serve::Host.new(theirs, gate, log: nil)
+        host.bind("127.0.0.1", 0)
+        spawn { host.listen }
+        Fiber.yield
+        begin
+          yield home, theirs, host, gate
+        ensure
+          host.close
+        end
+      ensure
+        theirs.close
+      end
+    end
+  end
+end
+
 describe Burl::Serve do
   describe "the library ui/ links" do
     it "does not require the serve tree" do
@@ -1054,6 +1094,379 @@ describe Burl::Serve do
           stdout.to_s.should contain("host SHA256:")
         end
       end
+    end
+  end
+end
+
+# ADR-0034 §5's last sentence: "Phase 2 is this endpoint pointed the other
+# way, not a second endpoint." Nothing below adds a route, a tool or a
+# write surface -- it is `Import`, which has been in the tree since #195,
+# reached over a socket that already existed.
+describe "reintegrating from someone else's server" do
+  describe Burl::Import do
+    it "predicts, from /roots alone, the base the engine will actually choose" do
+      # **The guard against two implementations of one rule drifting.**
+      # `Import.shared_base` intersects a JSON array off a wire;
+      # `Import.discover_base` intersects an attached database in SQL.
+      # They are the same rule and cannot be the same code, so this
+      # example makes the engine answer the question a second way and
+      # compares.
+      with_pair do |home, _theirs, host, gate|
+        answer = Burl::Serve::Client.roots(host.base_url, gate.code)
+        predicted = Burl::Import.shared_base(home, answer.roots.map(&.hash))
+
+        with_fetch_path do |fetched|
+          Burl::Serve::Client.fetch(host.base_url, gate.code, fetched)
+          report = Burl::Import.report(home, fetched)
+          report.base_root.should eq(predicted)
+          # And it really is a discovered base, not a stamped one -- if
+          # this were nil-checked the wrong way round the example above
+          # would be testing the fast path instead.
+          report.copy_id.should be_nil
+        end
+      end
+    end
+
+    it "refuses two strangers, whose only tree in common is the empty one" do
+      # **Measured, and it is why the two refusals both have to exist.**
+      # Two databases built here from nothing do intersect -- on the empty
+      # forest, whose hash is identical in every `.burl` that ever
+      # existed, and which each of them still names. Taking it as a base
+      # would union two strangers' files without a word, so it is skipped
+      # and the refusal says which situation this is rather than claiming
+      # nothing was shared.
+      with_test_db do |mine|
+        Burl::Notes.new(mine.db).create(title: "Mine", body: "alone", parent_id: nil)
+        mine.save
+
+        with_test_db do |stranger|
+          Burl::Notes.new(stranger.db).create(title: "Theirs", body: "alone", parent_id: nil)
+          stranger.save
+
+          shared = mine.merkle.roots.map(&.hash).to_set &
+                   stranger.merkle.roots.map(&.hash).to_set
+          shared.size.should eq(1)
+
+          message = expect_raises(Burl::Import::Refused) do
+            Burl::Import.shared_base(mine, stranger.merkle.roots.map(&.hash))
+          end.message.not_nil!
+          message.should contain("no shared root")
+          message.should contain("the empty one every database passes through")
+          message.should contain("Nothing was fetched")
+        end
+      end
+    end
+
+    it "names both meanings when there is nothing in common at all" do
+      # ADR-0034 §4. "No shared root" is either "never related" or
+      # "related, and the tree you parted at has since been pruned", and
+      # nothing distinguishes them -- so the refusal must not pick one.
+      # This is the branch a machine that has been away too long lands in,
+      # which is what makes the checkpoint retention window a networking
+      # parameter.
+      with_test_db do |mine|
+        Burl::Notes.new(mine.db).create(title: "Mine", body: "alone", parent_id: nil)
+        mine.save
+
+        message = expect_raises(Burl::Import::Refused) do
+          Burl::Import.shared_base(mine, ["0" * 64])
+        end.message.not_nil!
+        message.should contain("no shared root")
+        message.should contain("never related")
+        message.should contain("pruned")
+        message.should contain("nothing distinguishes the two")
+        message.should contain("Nothing was fetched")
+      end
+    end
+  end
+
+  describe Burl::CLI do
+    it "refuses a database that is not there before it says a word to a host" do
+      # The one refusal available for free, taken first: a typo in the
+      # local path should not be announced to a machine on the network,
+      # and should not put a line on stdout ahead of the refusal.
+      with_config do
+        with_host do |_db, host, gate|
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          Burl::CLI.run(
+            ["related", "/nowhere/absent.burl", host.base_url, "--code=#{gate.code}"],
+            stdout, stderr).should eq(Burl::CLI::REFUSED)
+          stdout.to_s.should be_empty
+          stderr.to_s.lines.size.should eq(1)
+        end
+      end
+    end
+
+    it "answers relatedness without downloading anything" do
+      with_config do
+        with_pair do |home, _theirs, host, gate|
+          before = File.size(home.path)
+          stdout, stderr = IO::Memory.new, IO::Memory.new
+          Burl::CLI.run(["related", home.path, host.base_url, "--code=#{gate.code}"],
+            stdout, stderr).should eq(Burl::CLI::OK)
+          stdout.to_s.should contain("shared root(s); a merge would use")
+          stdout.to_s.should contain("nothing was fetched")
+          stderr.to_s.should be_empty
+          File.size(home.path).should eq(before)
+        end
+      end
+    end
+
+    it "refuses an unrelated host before a byte moves" do
+      with_config do
+        with_host do |_db, host, gate|
+          with_test_db do |stranger|
+            Burl::Notes.new(stranger.db).create(title: "Elsewhere", body: "x", parent_id: nil)
+            stranger.save
+
+            with_fetch_path do |fetched|
+              stdout, stderr = IO::Memory.new, IO::Memory.new
+              Burl::CLI.run(
+                ["pull", stranger.path, host.base_url, fetched, "--code=#{gate.code}"],
+                stdout, stderr).should eq(Burl::CLI::REFUSED)
+              stderr.to_s.should contain("no shared root")
+              # The point of asking `/roots` first: the refusal cost two
+              # small requests, and the snapshot was never transferred.
+              File.exists?(fetched).should be_false
+              File.exists?(Burl::Serve::Client.partial_path(fetched)).should be_false
+            end
+          end
+        end
+      end
+    end
+
+    it "pulls, reports what a merge would do, and applies none of it" do
+      # "A drain is never a side effect of a fetch." The assertion is
+      # behavioural rather than a reading of the source: after a pull that
+      # found real work to do, home's live root has not moved and there is
+      # no import row -- which is what applying would leave behind.
+      with_config do
+        with_pair do |home, _theirs, host, gate|
+          root_before = home.merkle.root_hash
+          imports_before = home.db.scalar("SELECT count(*) FROM imports").as(Int64)
+
+          with_fetch_path do |fetched|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(
+              ["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+              stdout, stderr).should eq(Burl::CLI::OK)
+
+            stdout.to_s.should contain("related: a merge would use base")
+            stdout.to_s.should contain("sha256 verified")
+            stdout.to_s.should contain("Only theirs")
+            stdout.to_s.should contain("nothing was written")
+            stdout.to_s.should contain("to apply it: burl-backend merge")
+            stderr.to_s.should be_empty
+
+            File.exists?(fetched).should be_true
+            home.merkle.root_hash.should eq(root_before)
+            home.db.scalar("SELECT count(*) FROM imports").as(Int64).should eq(imports_before)
+            home.db.scalar("SELECT count(*) FROM merge_conflicts").as(Int64).should eq(0)
+            home.db.scalar("SELECT count(*) FROM notes WHERE title = 'Only theirs'")
+              .as(Int64).should eq(0)
+          end
+        end
+      end
+    end
+
+    it "applies only on the second command, which knows nothing about a network" do
+      # The whole shape of phase 2's third item. `merge` predates all of
+      # this, takes a local path, and could not name a host if it wanted
+      # to -- so a remote drain cannot happen without somebody typing a
+      # command about a file on this disk.
+      with_config do
+        with_pair do |home, _theirs, host, gate|
+          with_fetch_path do |fetched|
+            Burl::CLI.run(["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+              IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            Burl::CLI.run(["merge", home.path, fetched], stdout, stderr)
+              .should eq(Burl::CLI::OK)
+            stderr.to_s.should be_empty
+          end
+
+          # Reopened, because the drain ran on the CLI's own connection.
+          drained = Burl::Database.open(home.path)
+          begin
+            drained.db.scalar("SELECT count(*) FROM notes WHERE title = 'Only theirs'")
+              .as(Int64).should eq(1)
+          ensure
+            drained.close
+          end
+        end
+      end
+    end
+
+    it "records nothing about the host, and mints no lineage" do
+      # ADR-0034 §3 said a *fetch* writes nothing to the served database.
+      # This is the other end of the same question, which nothing had to
+      # answer before: what does a remote merge write to the *fetching*
+      # one? Exactly what a local merge of the same file writes, and not
+      # one row more.
+      #
+      # In particular no `published_copies` row and no `fork:` pin: the
+      # fetched file is unstamped, so the drain goes through discovery and
+      # the network mints no lineage in either direction. And nothing
+      # names the host -- not the URL, not the fingerprint. ADR-0034's
+      # rejected alternatives are why: anything written into a `.burl` is
+      # inherited by every `cp` of it, so a note of which machine this
+      # came from would be a claim every copy made about a machine most of
+      # them never met. The client's own record of where it fetched from
+      # lives in `known_hosts`, outside the database, where machine state
+      # belongs.
+      with_config do
+        with_pair do |home, _theirs, host, gate|
+          with_fetch_path do |fetched|
+            Burl::CLI.run(["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+              IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+            Burl::CLI.run(["merge", home.path, fetched], IO::Memory.new, IO::Memory.new)
+              .should eq(Burl::CLI::OK)
+
+            drained = Burl::Database.open(home.path)
+            begin
+              drained.published_copies.size.should eq(0)
+              drained.merkle.roots.map(&.name).any?(&.starts_with?("fork:")).should be_false
+
+              drained.db.scalar("SELECT count(*) FROM imports").as(Int64).should eq(1)
+              drained.db.scalar("SELECT source_kind FROM imports").as(String).should eq("copy")
+              drained.db.query_one?("SELECT copy_id FROM imports", as: String?).should be_nil
+
+              # Nothing anywhere in the file names the machine it came
+              # from. Asked of the bytes rather than of a column list, so
+              # a future column would have to answer it too.
+              bytes = File.open(drained.path, "rb") { |file| file.gets_to_end }
+              bytes.should_not contain(host.base_url)
+              bytes.should_not contain(host.host_key.fingerprint)
+            ensure
+              drained.close
+            end
+          end
+        end
+      end
+    end
+
+    it "carries a lineage it is served, and still mints none" do
+      # **Found by driving the real binary against `just play`'s pair,
+      # and it corrects the easy version of the answer above.** A
+      # `published_copies` row is inside the `.burl`, so a snapshot of a
+      # file home once published *inherits* it -- #224's "whatever home
+      # stamps into a file is copied along with the file", arriving by
+      # network instead of by `cp`. The drain then takes the stamped fast
+      # path and advances that lineage's row, which is correct: it really
+      # is that copy's lineage, and the transport had no say in it.
+      #
+      # So the honest rule is narrower than "a remote merge records
+      # nothing about copies": **a remote merge records exactly what a
+      # local merge of the same bytes records**, and which path it takes
+      # was decided by what the served file already carried. The network
+      # mints no lineage in either direction (ADR-0034 §3 for the host,
+      # the example above for the client) -- it can only carry one that
+      # already existed.
+      with_config do
+        with_test_db do |home|
+          Burl::Notes.new(home.db).create(title: "Shared", body: "before", parent_id: nil)
+          home.save
+
+          with_scratch_path do |copy_path|
+            copy_id = home.publish_copy_to(copy_path)
+            home.published_copies.size.should eq(1)
+
+            copy = Burl::Database.open(copy_path)
+            begin
+              Burl::Notes.new(copy.db).create(title: "On the road", body: "later", parent_id: nil)
+              copy.save
+
+              gate = Burl::Serve::Gate.new
+              host = Burl::Serve::Host.new(copy, gate, log: nil)
+              host.bind("127.0.0.1", 0)
+              spawn { host.listen }
+              Fiber.yield
+              begin
+                with_fetch_path do |fetched|
+                  Burl::CLI.run(
+                    ["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+                    IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+                  Burl::CLI.run(["merge", home.path, fetched],
+                    IO::Memory.new, IO::Memory.new).should eq(Burl::CLI::OK)
+                end
+              ensure
+                host.close
+              end
+            ensure
+              copy.close
+            end
+
+            drained = Burl::Database.open(home.path)
+            begin
+              # Still one, the one home minted at publish time. The pull
+              # added none and the merge added none.
+              drained.published_copies.size.should eq(1)
+              drained.published_copies.first.copy_id.should eq(copy_id)
+              drained.published_copies.first.consumed?.should be_true
+            ensure
+              drained.close
+            end
+          end
+        end
+      end
+    end
+
+    it "keeps a conflict a question, over the network as anywhere else" do
+      # #149's rule, third venue. Both answers to a conflict discard
+      # something somebody wrote, which is why burl's own resolver binds
+      # `Enter` to neither -- so a pull may *predict* a conflict, a merge
+      # may *queue* one, and nothing reachable from a socket answers one.
+      with_config do
+        with_pair do |home, theirs, host, gate|
+          # One *block*, edited on both sides -- `import_spec.cr`'s tier 3
+          # shape. Rewriting each side's whole body is not the same thing
+          # and was the first draft of this example: it re-keys the
+          # blocks, so the drain reads deletions and additions and merges
+          # them without a question, and the example passed while
+          # asserting nothing. A conflict is two edits to one stable id.
+          shared = Burl::Notes.new(home.db).all.find { |note| note.title == "Shared" }.not_nil!
+          sid = Burl::Blocks.new(home.db).of(shared.id)[0].stable_id
+          Burl::Blocks.new(home.db).set_text(sid, "mine wrote this line")
+          home.save
+
+          Burl::Blocks.new(theirs.db).set_text(sid, "theirs wrote a different line")
+          theirs.save
+
+          with_fetch_path do |fetched|
+            stdout, stderr = IO::Memory.new, IO::Memory.new
+            status = Burl::CLI.run(
+              ["pull", home.path, host.base_url, fetched, "--code=#{gate.code}"],
+              stdout, stderr)
+            status.should eq(Burl::CLI::CONFLICTS)
+            stdout.to_s.should contain("conflict(s)")
+
+            # Predicted, and still not queued: the pull applied nothing,
+            # so there is nothing for anybody to answer yet.
+            home.db.scalar("SELECT count(*) FROM merge_conflicts").as(Int64).should eq(0)
+
+            Burl::CLI.run(["merge", home.path, fetched], IO::Memory.new, IO::Memory.new)
+              .should eq(Burl::CLI::CONFLICTS)
+
+            drained = Burl::Database.open(home.path)
+            begin
+              # Queued, unresolved, and waiting for a person at a screen.
+              drained.db.scalar("SELECT count(*) FROM merge_conflicts WHERE resolved_at IS NULL")
+                .as(Int64).should be > 0
+            ensure
+              drained.close
+            end
+          end
+        end
+      end
+    end
+
+    it "names related and pull in its usage, and says which one applies" do
+      stderr = IO::Memory.new
+      Burl::CLI.run([] of String, IO::Memory.new, stderr).should eq(Burl::CLI::REFUSED)
+      stderr.to_s.should contain("burl-backend related PATH URL")
+      stderr.to_s.should contain("burl-backend pull PATH URL DESTINATION")
+      stderr.to_s.should contain("it never applies one")
     end
   end
 end

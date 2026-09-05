@@ -228,6 +228,28 @@ at, the drain is refused rather than rebased onto a guess — which makes
 the checkpoint retention window the thing bounding how long a machine
 can be away and still come back.
 
+To reintegrate *from* a host rather than just copy from it:
+
+    burl-backend related notes.burl http://host:7373 --code=123456
+    burl-backend pull    notes.burl http://host:7373 theirs.burl --code=123456
+    burl-backend merge   notes.burl theirs.burl
+
+`related` asks the host which trees it names and **downloads nothing** —
+an unrelated host costs two small requests instead of a snapshot. `pull`
+asks the same question first, fetches only if the answer is yes, and then
+reports what a merge *would* do. It applies none of it: **no network verb
+applies**, so a remote drain needs that third command, which takes a
+local file and knows nothing about a host. A conflict it predicts stays
+predicted, and one `merge` queues stays unanswered — both answers to a
+conflict discard something somebody wrote, which is why burl's resolver
+binds `Enter` to neither.
+
+Nothing in the drained `.burl` names the machine it came from, not the
+address and not the fingerprint: anything written into a `.burl` is
+inherited by every copy of it, so that would be a claim every copy made
+about a machine most of them never met. The pin lives in `known_hosts`
+instead.
+
 The bounded claims, because they are the point rather than the small
 print: **the channel is not encrypted**, and anyone who can see the
 host's screen can fetch the whole database. The fingerprint above stops

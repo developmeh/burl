@@ -651,6 +651,68 @@ module Burl
         notes: notes, blocks: blocks, conflict_count: conflicts.size)
     end
 
+    # The base a drain **would** pick, computed from a *list* of the other
+    # side's named roots instead of from the other side's database.
+    #
+    # ## Why this exists, and why it is not `.discover_base`
+    #
+    # ADR-0034 §5 makes `GET /roots` a route so that "the shared-root
+    # question must be askable before tens of megabytes move". This is the
+    # asking. A machine deciding whether to pull from a server has a JSON
+    # array of root hashes and no file, and `.discover_base` needs the
+    # other database attached as `theirs.` — it does the intersection in
+    # SQL, which is right when there is a second database and impossible
+    # when there is only a wire.
+    #
+    # So there are two implementations of one rule, which is a thing to be
+    # nervous about. The rule is identical in both, argued at length under
+    # `.discover_base` and restated once here: **the newest tree both
+    # sides deliberately *name*, skipping the empty forest every database
+    # passes through.** Named rather than present in `objects`, because a
+    # store holds a root for every state it passed through and taking one
+    # of those would let a file's own live root be chosen as the base.
+    # Newest by *home's* `created_at`, which is what `Merkle#roots` orders
+    # by and what `.discover_base` orders by, because the two files agree
+    # on timestamps only for rows that existed when the bytes were copied.
+    #
+    # The two are kept honest by a spec rather than by this paragraph:
+    # `serve_spec.cr` fetches a snapshot, computes this answer from
+    # `/roots`, previews the drain of the fetched file with `.report`, and
+    # asserts the base predicted here is the base the engine chose.
+    #
+    # ## The refusal says more than `.discover_base`'s, on purpose
+    #
+    # ADR-0034 §4: "no shared root" has at least two meanings — never
+    # related, or related and the tree you parted at has since been pruned
+    # by `Merkle#prune_checkpoints!` — and **nothing distinguishes them**.
+    # Over a network the second is the likelier one, because the point of
+    # a network is that a machine can be away for a while, and §4's
+    # consequence is that the retention policy is now a networking
+    # parameter.
+    #
+    # `.discover_base`'s two sentences do not say that and should not be
+    # changed to: they are drawn in the file browser's hint line, they are
+    # written to a length budget for it, and since #200 a render rule
+    # fails the build when they overrun. This one is only ever read off a
+    # terminal, so it can afford the sentence that matters.
+    def self.shared_base(db : Database, theirs : Enumerable(String)) : String
+      named = theirs.to_set
+      store = db.merkle
+      shared = store.roots.map(&.hash).select { |hash| named.includes?(hash) }
+      if base = shared.find { |hash| !store.root_children(hash).empty? }
+        return base
+      end
+      unless shared.empty?
+        raise Refused.new(
+          "no shared root: the only tree in common is the empty one every database " \
+          "passes through, which is not shared history. Nothing was fetched")
+      end
+      raise Refused.new(
+        "no shared root: this database names no tree that host also names. Either you " \
+        "were never related, or you were and the tree you parted at has been pruned " \
+        "since -- nothing distinguishes the two. Nothing was fetched")
+    end
+
     # ------------------------------------------------------------------
     # Shared between the drain and the dry run
     # ------------------------------------------------------------------
