@@ -654,6 +654,76 @@ describe Burl::UI::Settings do
     end
   end
 
+  # #331. These cover the half of the feature that is a value in a file;
+  # the half that decides *which* size gets written -- the last
+  # non-maximised one -- is a per-frame read of
+  # `Raylib.window_maximized?`, which no spec here can reach and which
+  # the live xdotool/wmctrl pass is the proof of instead.
+  describe "the remembered window size" do
+    it "defaults to 800x450, the pair ui.cr used to hardcode" do
+      with_temp_path do |path|
+        File.exists?(path).should be_false
+        settings = Burl::UI::Settings.load(path)
+        settings.window_size.should eq({800, 450})
+        settings.window_size.should eq({Burl::UI::Settings::DEFAULT_WINDOW_WIDTH,
+                                        Burl::UI::Settings::DEFAULT_WINDOW_HEIGHT})
+      end
+    end
+
+    it "round-trips a size through the file" do
+      with_temp_path do |path|
+        settings = Burl::UI::Settings.new
+        settings.set_window_size!(1280, 800)
+        settings.save(path)
+
+        reloaded = Burl::UI::Settings.load(path)
+        reloaded.window_size.should eq({1280, 800})
+      end
+    end
+
+    it "keeps a size larger than any monitor, because the ceiling is not the file's" do
+      # A size saved on a 4K desk monitor is not wrong when the laptop
+      # reopens it -- it is simply too big for *that* display, which is
+      # `ui.cr`'s problem and is reversible when the desk comes back.
+      settings = Burl::UI::Settings.new
+      settings.set_window_size!(3840, 2160)
+      settings.window_size.should eq({3840, 2160})
+    end
+
+    it "clamps up to the min-size floor on write" do
+      settings = Burl::UI::Settings.new
+      settings.set_window_size!(120, 40)
+      settings.window_size.should eq({Burl::UI::Settings::MIN_WINDOW_WIDTH,
+                                      Burl::UI::Settings::MIN_WINDOW_HEIGHT})
+    end
+
+    it "clamps up to the floor on read too, for a hand-edited file" do
+      # `JSON::Serializable` writes the property directly and never
+      # passes through `#set_window_size!`, and `set_window_min_size`
+      # constrains a window manager rather than `InitWindow`. So the
+      # read is the only thing between this file and a window with no
+      # room for #330's settings panel above the footer.
+      with_temp_path do |path|
+        File.write(path, %({"font_size":18,"window_width":40,"window_height":12}))
+        settings = Burl::UI::Settings.load(path)
+        settings.window_size.should eq({Burl::UI::Settings::MIN_WINDOW_WIDTH,
+                                        Burl::UI::Settings::MIN_WINDOW_HEIGHT})
+      end
+    end
+
+    it "loads a settings.json written before this field existed" do
+      # Every file on disk today. The declaration defaults are what
+      # `JSON::Serializable` falls back to for a missing key; without
+      # them this parse raises and the app loses every other setting too.
+      with_temp_path do |path|
+        File.write(path, %({"font_size":14}))
+        settings = Burl::UI::Settings.load(path)
+        settings.font_size.should eq(14)
+        settings.window_size.should eq({800, 450})
+      end
+    end
+  end
+
   it "BURL_UI_SETTINGS overrides the default path" do
     with_temp_path do |path|
       ENV["BURL_UI_SETTINGS"] = path

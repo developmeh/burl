@@ -382,6 +382,31 @@ module Burl
       # wait. `Pacer` will not go below 1.
       DEFAULT_IDLE_FPS = 15
 
+      # The size burl opens its window at, and the floor a stored size
+      # may never take it below (ticket #331).
+      #
+      # 800x450 is not a new number: it is the pair `ui.cr` hardcoded at
+      # `InitWindow`, moved here so that "the size to open at" has one
+      # name whether it came from a previous session or from a first run
+      # that has none. That is what lets `#remember_window_size!`
+      # (app.cr) treat "keep whatever is stored" and "fall back to the
+      # default" as one sentence rather than two branches.
+      #
+      # The floor is `Raylib.set_window_min_size`'s, which `ui.cr` still
+      # installs -- from these constants now, so there is one source
+      # rather than two literals that agree by luck. It is restated here
+      # because this is the only place a window size can arrive from a
+      # *file*: `set_window_min_size` constrains a window manager, and
+      # constrains nothing at all about a hand-edited
+      # `"window_height": 40` on its way into `InitWindow`. #330's
+      # settings panel is sized against this floor meaning something --
+      # below it the panel goes back over the footer -- so a preferences
+      # file must not be able to undercut it.
+      DEFAULT_WINDOW_WIDTH  = 800
+      DEFAULT_WINDOW_HEIGHT = 450
+      MIN_WINDOW_WIDTH      = 500
+      MIN_WINDOW_HEIGHT     = 300
+
       # How many recently-opened databases are remembered (ticket #11).
       #
       # Bounded on *both* sides of the file, deliberately.
@@ -507,6 +532,27 @@ module Burl
       # for a `settings.json` written before this field existed, which
       # is every one on disk today.
       property recent_paths : Array(String) = [] of String
+      # The size the window was last *closed* at, so the next run can
+      # open at it (ticket #331) -- specifically the last size it was
+      # seen at while it was not maximised, which is a distinction
+      # `App#restored_window_size` owns and this field only stores.
+      #
+      # Here rather than in the `.burl` for this class's founding
+      # reason, and more literally than most of its neighbours: a window
+      # size describes a person and the screen in front of them, not a
+      # document. Two people opening one shared `.burl` on a laptop and
+      # a 4K monitor must not fight over it, and the same person's two
+      # databases should not disagree about how big burl is.
+      #
+      # Deliberately not constructor parameters, on `recent_paths`'
+      # standard directly above: the parameters are values a caller
+      # might reasonably build a `Settings` with, and this is something
+      # the app observes and writes down. It is not a settings-panel row
+      # either, for the same reason -- nobody types their window size
+      # into a form, they drag a corner. `#set_window_size!` is the only
+      # writer that should ever run.
+      property window_width : Int32 = DEFAULT_WINDOW_WIDTH
+      property window_height : Int32 = DEFAULT_WINDOW_HEIGHT
 
       def initialize(@font_size : Int32 = DEFAULT_FONT_SIZE,
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
@@ -900,6 +946,46 @@ module Burl
       # bound #87 refused to make negotiable.
       def image_scale_percent_clamped : Int32
         @image_scale_percent.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
+      end
+
+      # The only writer of the remembered window size (#331), clamped up
+      # to the floor for the reason every setter above is clamped: the
+      # value arrives from outside this class -- a
+      # `Raylib.get_screen_width` taken under whatever the window
+      # manager decided -- so "the value is in range" has to be a
+      # property of the setter rather than of the one caller that
+      # happens to exist today.
+      #
+      # **There is deliberately no upper clamp here.** The ceiling on a
+      # window size is the *display*, and the display a size is saved on
+      # is not necessarily the display it is restored on -- a size
+      # written on a 4K monitor is not wrong, it is simply too big for
+      # the laptop it is next opened on. Baking a ceiling into the file
+      # would make that a permanent loss (dock the laptop again and the
+      # size is still small); applying it at open time, in `ui.cr` where
+      # the monitor is knowable, costs nothing and is reversible. So the
+      # file keeps the size the person actually chose and the ceiling
+      # lives entirely at the point of use.
+      def set_window_size!(width : Int32, height : Int32) : Nil
+        @window_width = Math.max(width, MIN_WINDOW_WIDTH)
+        @window_height = Math.max(height, MIN_WINDOW_HEIGHT)
+      end
+
+      # The size to open at, clamped on read as well as on write, for
+      # `#tab_size_clamped`'s reason exactly: `.load` writes JSON
+      # straight onto the property and never passes through the setter,
+      # so a hand-edited (or future-version) `"window_height": 40` would
+      # otherwise reach `InitWindow` untouched. `set_window_min_size`
+      # would not save it either -- that constrains a *window manager*,
+      # not the size the window is created at.
+      #
+      # A tuple rather than two methods because it has exactly one
+      # caller and it is `window_w, window_h = app.settings.window_size`
+      # -- one read of a pair that must not be allowed to come from two
+      # different reads.
+      def window_size : {Int32, Int32}
+        {Math.max(@window_width, MIN_WINDOW_WIDTH),
+         Math.max(@window_height, MIN_WINDOW_HEIGHT)}
       end
     end
   end
