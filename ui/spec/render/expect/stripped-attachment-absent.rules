@@ -1,0 +1,45 @@
+# An absent attachment row, drawn from inside a stripped `.burl` (#335,
+# ADR-0037). The first frame in this suite that has ever rendered one.
+#
+# The fixture is not seeded: the script exported this file through the
+# File menu and then opened it through "Open database", so every row
+# below was produced by `Burl::Strip` and read back by the same code
+# path a person's own light copy goes through. A hand-written `files`
+# row would have passed while the export was broken.
+rows 2
+selected 1
+mode EditBody
+row 1 title Second root note
+
+# The whole point of the scenario.
+#
+# `outline.md (1.2 KB absent)` -- the size is kept, and `absent` goes
+# after it. ADR-0037 SS6 argues both halves: the size is what the file
+# still knows and what says how much fetching would cost, so a row that
+# dropped it would say *less* about an absent attachment than about a
+# present one.
+#
+# `absent`, not `missing` and not `stripped`. git-annex and git-lfs have
+# both used the word for years (SS5), and `missing` says something went
+# wrong when nothing did.
+#
+# **`talk.pdf (link)` beside it is not filler.** It is what makes this a
+# claim about a row rather than about a file: presence asks whether
+# something was stripped, and a shortcut has nothing to strip, so it
+# stays Present in a database where everything embedded is absent. A
+# column that had started reading presence off the file rather than off
+# the row would say `(link absent)` here and pass every other rule.
+attachments outline.md (1.2 KB absent), talk.pdf (link)
+
+# Nothing links to this note, asserted for `context-attachments`' own
+# reason: a column that had drawn one list twice would otherwise pass.
+backlinks none
+
+# The footer still carries the export's acknowledgement -- 150 frames of
+# `@link_status`, and this scenario is four frames past the write. It
+# is the same standing-acknowledgement state `drop-image-inline`
+# photographs, and here it earns its place twice over: it names the file
+# this frame is looking *at*, and `262.1 KB -> 262.1 KB` is #333's
+# measured finding, that a stripped export of compressible attachments
+# can save nothing at all.
+footer_file wrote scenario-light.burl - 1 attachment left behind (1.2 KB) - 262.1 KB -> 262.1 KB

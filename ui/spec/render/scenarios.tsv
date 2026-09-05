@@ -724,6 +724,86 @@ export-sql-written	export-sql,browse-confirm
 # the menu entry reaches it.
 export-html-written	export-html,browse-confirm
 
+# "Export without attachments..." (#336, ADR-0037), and the two frames
+# it takes rather than one. The panel is where the *wording* lives and
+# the footer is where the *numbers* do, and neither can be photographed
+# in the other's frame -- the panel closes before the report exists, and
+# the report replaces the file zone the panel never touched.
+#
+# The panel first: the title, the `-light` name the field is seeded
+# with, and the two-line hint. `Footer.truncate` is not in play here
+# (`browse_hint_lines` wraps rather than cuts, up to `HINT_MAX_LINES`),
+# so a hint that outgrew the panel would fail the harness's own
+# untruncated-hint invariant rather than quietly losing the half that
+# says "not a backup".
+export-stripped-browser	export-stripped
+
+# ...and the write, which is the frame worth the most here for a reason
+# that has nothing to do with the menu: this demo `.burl` is 262.1 KB
+# before the export and 262.1 KB after it. #333 measured that case and
+# ADR-0037 §3 states it -- what leaves is the *stored* size, and 1.2 KB
+# of markdown compresses to a few hundred bytes while the `files` and
+# `note_files` rows minted in their place cost whole pages. A footer
+# that reported `Strip::Report#bytes` would say "saved 0.9 KB" over a
+# file that got no smaller; this one measures both files and shows the
+# pair, so the scenario fails the day somebody replaces the measurement
+# with an arithmetic claim.
+export-stripped-written	export-stripped,browse-confirm
+
+# #335: what a stripped `.burl` looks like from the inside, which until
+# now nothing here had ever drawn.
+#
+# **The fixture is made by the feature, through the menu.** The script
+# exports a light copy and then opens it with "Open database" -- both
+# verbs a person has, both through the real action table -- rather than
+# teaching `demo_seed.cr` to write `files` rows itself. Two reasons, and
+# the second is the one that decided it:
+#
+#   - `Burl::Strip` is the only thing that mints this state, so a
+#     hand-written fixture would keep passing while the export was
+#     broken. #335 says exactly this.
+#   - The shared seed is the wrong place for a fixture one scenario
+#     needs. The footer draws the open database's size, every scenario
+#     draws the footer, and 27 `.rules` files assert a `N.N KB` -- so a
+#     third attachment in `demo_seed.cr` would have re-recorded **all**
+#     265 goldens to prove one rendering change, and buried the one
+#     frame worth reviewing. `demo_seed.cr`'s own header makes the
+#     narrower version of that argument about a seventh note.
+#
+# `browse-down` then `browse-open` lands on `scenario-light.burl`: the
+# destination browser wrote it beside `scenario.burl`, and "Open
+# database" lists the two in filename order under `..`.
+#
+# The CONTEXT column is the subject. `outline.md (1.2 KB absent)` is
+# ADR-0037's own spelling of the row, and the shortcut beside it is what
+# says the label is per-row rather than a property of the file: a
+# shortcut has no bytes here to leave behind, so it is Present and still
+# draws `(link)`.
+stripped-attachment-absent	export-stripped,browse-confirm,open-database,browse-down,browse-open,down,edit-body
+
+# ...and the frame that is worth more than the label (#335).
+#
+# `App#attachment_image_bytes` is called from inside `#draw`. Before
+# #333 an inline `![](test-card.png)` in a stripped `.burl` raised
+# `Attachments::AbsentError` sixty times a second -- a crash on a file
+# that is not damaged, which is the exact failure the feature exists to
+# prevent. Nothing found that but reading the call sites, and nothing
+# pinned it. This does: it attaches the committed PNG, writes the tag,
+# exports a light copy, opens it, and photographs the note.
+#
+# It is the same note, the same body and the same eleven bytes of tag as
+# `body-image-inline` next door, which is the assertion #309 built
+# `body_drawn` for: `body_text` is identical in both and `body_drawn` is
+# not. The file did not change; the drawing did.
+#
+# It also draws two things the first scenario cannot. The footer says
+# `262.1 KB -> 262.2 KB` -- the light copy is **larger** than what it
+# was stripped from, because a PNG is already compressed so almost
+# nothing leaves, while the `files` and `note_files` rows minted in its
+# place land on new pages. And the CONTEXT row truncates, which is a bug
+# (#343) rather than a decision; see the rules file.
+stripped-image-absent	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape,export-stripped,browse-confirm,open-database,browse-down,browse-open,expand-all,down,down
+
 # Alt+Down: reorder within siblings (mockup rev 2, frame 7), the one new
 # tree mutation in this item. `down` selects "Getting started" (row 1
 # after expand-all) and `reorder-down` swaps it past "Examples" -- past

@@ -24,6 +24,26 @@ module Burl
       Unreadable
       Undecodable
 
+      # A handle whose bytes were left behind by a stripped export
+      # (#335, ADR-0037). Not a failure in the sense the other three
+      # are, and it is in this enum anyway because what the reader sees
+      # is the same shape: the alt text where the picture would have
+      # been, with a reason after it.
+      #
+      # **It exists because the reason was the wrong word.** An absent
+      # attachment reaches `App#attachment_image_bytes`, which returns
+      # nil rather than raising -- that guard is the whole of what #333
+      # fixed, and without it a stripped `.burl` crashed inside `#draw`
+      # sixty times a second. Nil then arrives at `#decode` as a read
+      # that produced nothing, which is `Unreadable`, which says **file
+      # missing**. ADR-0037 SS5 rules that word out by name: git-annex
+      # and git-lfs have called this state absent for years, and
+      # "missing" says something went wrong when nothing did. So the
+      # CONTEXT column said `absent`, the footer said `this copy was
+      # exported without attachment bytes`, and the body pane said the
+      # file was gone.
+      Absent
+
       # ASCII, because `Fonts.load` rasterises raylib's default 95-glyph
       # set and anything outside it draws as tofu (HANDOFF). These
       # strings reach `expect/*.rules` through the manifest's
@@ -34,6 +54,7 @@ module Burl
         in Missing     then "not attached"
         in Unreadable  then "file missing"
         in Undecodable then "not an image"
+        in Absent      then "absent"
         end
       end
     end

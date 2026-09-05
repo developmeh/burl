@@ -1,0 +1,76 @@
+# An inline image whose bytes were left behind (#335, ADR-0037), and the
+# frame that pins the bug #333 fixed by reading its call sites.
+#
+# `App#attachment_image_bytes` runs inside `#draw`. An unguarded
+# `open_bytes` here raised `Attachments::AbsentError` sixty times a
+# second on a stripped `.burl` whose note mentions an image -- a crash
+# on a file that is not damaged. `burl-ui exited nonzero` is how this
+# scenario fails if that guard is ever removed, which is a stronger
+# statement than any rule in this file.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+
+# #309's pair, and the reason this scenario is worth more than the
+# label one next door.
+#
+# `body_text` is the buffer -- the file -- and it is **character for
+# character what `body-image-inline` asserts**, because nothing about
+# this note changed: same note, same tag, same prose. `body_drawn` is
+# what the structural view laid out, and it is completely different.
+# The pair says "the rendering changed and the note did not", which is
+# the distinction #309 added the field for and which no golden can
+# make on its own.
+body_text ![Test card](test-card.png) after the picture
+body_drawn Test card [image absent:\ntest-card.png] after the\npicture
+
+# `absent`, from `ImageFailure#label`, and this line is the regression
+# test for a real bug this scenario found.
+#
+# An absent attachment returns nil bytes; nil reaches `TextureCache#decode`
+# as a read that produced nothing, which is `ImageFailure::Unreadable`,
+# whose label is **"file missing"**. So the CONTEXT column said `absent`,
+# the footer said `this copy was exported without attachment bytes`, and
+# the body pane said the file was gone -- the one word ADR-0037 SS5 rules
+# out by name. `#append_image` asks `Attachment#absent?` before the
+# cache now, on SS4's "a named state, never a failed read".
+#
+# Twice, because the marker wraps: `body_images` records it once per row
+# its glyphs occupy, exactly as `body-image-missing` records its own
+# apology twice. A repeat is a wrap, not a duplicate -- and the count is
+# itself an assertion, since a build that drew the marker on one row and
+# left the second blank would report one.
+body_images test-card.png:absent, test-card.png:absent
+
+# Three, not eight, and the number is the assertion `body-image-missing`
+# makes for its own case: only a *drawn* thumbnail reserves rows under
+# itself. `body-image-inline` reports 8 for this identical body when the
+# bytes are there. A build that reserved height for a picture it could
+# not draw would push the prose past a gap with nothing in it.
+body_lines 3
+
+# **This line is a bug, filed as #343, and it is asserted as it is so
+# that fixing it fails here rather than passing quietly.**
+#
+# The drawn row is `test-card.png (3.1 KB abse..`. ADR-0037 SS6 states
+# the opposite in as many words -- that `absent` goes last because
+# "`Footer.truncate` eats the tail of the filename and never the
+# parenthesis, so the word survives every width the 170px column draws
+# at". It does not: `.truncate` eats the tail of the whole string, so a
+# filename long enough pushes the state itself off the end. `outline.md
+# (1.2 KB absent)` fits and `test-card.png (3.1 KB absent)` does not,
+# which is a 3-character difference in a filename.
+#
+# What that costs is precisely what the state is for: a reader of a
+# light copy sees a row that looks like every other attachment row and
+# has to click it to find out the bytes are gone.
+attachments test-card.png (3.1 KB abse..
+
+# The other half of #333's finding, from the other direction: the light
+# copy is **bigger** than what it was stripped from. A PNG is already
+# compressed, so almost nothing leaves `sqlar`, while the `files` and
+# `note_files` rows minted in its place land on new pages. A footer
+# reporting `Strip::Report#bytes` would have claimed a 3.1 KB saving
+# over a file that grew.
+footer_file wrote scenario-light.burl - 2 attachments left behind (4.2 KB) - 262.1 KB -> 262.2 KB
