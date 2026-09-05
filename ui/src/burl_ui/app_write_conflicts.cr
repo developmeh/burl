@@ -558,10 +558,25 @@ module Burl
         "body-conflict-hover:#{index}"
       end
 
-      # The block a scripted index names: the Nth marked line in the
-      # order the marks were drawn, which is reading order down the pane.
+      # The block a scripted index names: the Nth marked line of the open
+      # note, in reading order down the pane.
+      #
+      # **Off `@body_conflicts` rather than off `@drawn_body_marks`, and
+      # the difference is not a preference.** `BURL_UI_SCRIPT` replays
+      # its whole action list *before the first frame is drawn*, so at
+      # the moment `body-conflict:0` runs nothing has been drawn and the
+      # drawn list is empty -- every scripted index resolved to nil, in
+      # silence, and the scenario photographed the state it was trying to
+      # leave. The model is populated by `#refresh_body_conflicts!`,
+      # which the step that queues the conflict has already called.
+      #
+      # The two orders agree by construction where both exist:
+      # `WriteConflicts.pending_for_note` orders by the block's ordinal
+      # and Crystal's `Hash` keeps insertion order, which is the order
+      # `#draw_body_mark` walks the pane in. The model is simply the one
+      # that is also there before anything has been painted.
       def marked_block(index : Int32) : String?
-        @drawn_body_marks[index]?.try(&.block)
+        @body_conflicts.keys[index]?
       end
 
       # `remote-write:row:text` -- a second writer rewrites one line of
