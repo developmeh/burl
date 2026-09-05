@@ -1,0 +1,35 @@
+# Ticket #327: the top of the column, reached by wheeling up.
+#
+# Three notches up from the 74 `context-scroll-overflow` opens at is
+# more than enough to hit 0, and the clamp is part of the claim: a
+# `Scrollbar` that let the offset go negative would draw the header's
+# rows over the header.
+#
+# **The real assertion is that it stayed here.** The caret is still on a
+# task, so `#follow_context_todo!` would put the TODO form back on
+# screen at 74 on the very next frame if the wheel had not dropped
+# following -- and it would do it *before the frame was presented*, so
+# the golden would look exactly like `context-scroll-overflow` and
+# nothing would report an error. That is #75's bug, and this is the only
+# frame in the suite that can see it.
+rows 6
+selected 5
+mode EditBody
+format todotxt
+context_scroll 0
+# The very top of the column: BACKLINKS' label and its `(none)` row are
+# on screen, and the ATTACHMENTS section under them. This note has no
+# backlinks, so the empty array is what the section says rather than
+# what the scroll hid -- `context_scroll 0` above is what settles which.
+backlinks
+attachments outline.md (1.2 KB), talk.pdf (link)
+# TODO is gone, and its absence is the other half of #327's design
+# rather than a regression: it is a *control* section, so
+# `#todo_section_drawn?` asks `#context_band_inside?` -- wholly inside
+# the viewport, both edges -- because PRIORITY is `Raygui.dropdown_box`
+# and raygui reads the mouse from inside itself, where neither the
+# scissor nor `#handle_context_click`'s guard can reach. At offset 0 the
+# form no longer fits above the footer, so it is not drawn at all rather
+# than drawn half and clickable in the half that is missing.
+todo_labels
+task_counts

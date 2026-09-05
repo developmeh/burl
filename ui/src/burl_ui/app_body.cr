@@ -1927,11 +1927,25 @@ module Burl
         # Over the body *pane* (#217), and through the same predicate
         # `Mode::Tree` asks (#235): the two lines used to be two lines in
         # two files, which is exactly how this one got left behind when
-        # #211 fixed the other. `BURL_UI_SCRIPT` has no wheel step, so
-        # neither copy was ever reachable from a scenario.
+        # #211 fixed the other.
+        #
+        # **#327 is the third thing that had to be added to both**, which
+        # is why this comment now names the sibling rather than only its
+        # history: the CONTEXT column scrolls in `Mode::EditBody` too --
+        # that is where its TODO section lives and where it is longest --
+        # so an arm added only to `#update_tree` would have shipped a
+        # column that scrolls everywhere except while editing. The
+        # scripted `context-wheel:` step (`app_script.cr`) reaches
+        # `#handle_context_wheel` and therefore covers neither of these
+        # two call sites: a step calls the handler directly and never
+        # asks `Raylib.get_mouse_wheel_move`, so *which* of these two
+        # lines exists is a question only a real wheel on a real display
+        # can answer. It was asked that way.
         wheel = Raylib.get_mouse_wheel_move
-        if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
-          @body_scroll.scroll(-(wheel * 3).to_i)
+        unless handle_context_wheel(mx, my, wheel)
+          if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
+            @body_scroll.scroll(-(wheel * 3).to_i)
+          end
         end
 
         if @accel_down.call

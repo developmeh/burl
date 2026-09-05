@@ -340,18 +340,20 @@ module Burl
       # this section has.
       private def draw_attachments_section(x : Int32) : Nil
         top = context_attachments_top
-        # Out of column: a section whose label would land on the footer
-        # is not drawn at all, rather than drawn half over it. The same
-        # test guards every row below, and between them nothing here can
-        # cross `content_h`, which is what a column with no scrollbar
-        # owes the surface underneath it.
-        return if top + ROW_HEIGHT > content_h
+        # Clipped per row at both edges since #327, exactly as
+        # `#draw_context_section` is and for the reason stated there: the
+        # label can be scrolled off the top while its rows are on screen,
+        # so a `return` on the label would delete a section the reader
+        # had scrolled to. `#draw_context_pane`'s scissor holds the
+        # half-rows at either edge.
 
         # A count only where there is something to count, matching the
         # two link sections: `(0)` beside a `(none)` row would be the
         # same fact twice.
         heading = @attachments.empty? ? "ATTACHMENTS" : "ATTACHMENTS (#{@attachments.size})"
-        draw_context_row(x, top, heading, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+        if context_band_visible?(top, ROW_HEIGHT)
+          draw_context_row(x, top, heading, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+        end
 
         if @attachments.empty?
           # Kept even though `+ add file` follows it and would arguably
@@ -361,17 +363,17 @@ module Burl
           # first would make this the one section in the column with no
           # empty state, to save 22px.
           empty_y = attachment_row_y(0)
-          draw_context_row(x, empty_y, CONTEXT_EMPTY, CONTEXT_SECTION) if empty_y + ROW_HEIGHT <= content_h
+          draw_context_row(x, empty_y, CONTEXT_EMPTY, CONTEXT_SECTION) if context_band_visible?(empty_y, ROW_HEIGHT)
         else
           armed = @armed_attachment
           @attachments.each_with_index do |attachment, i|
-            # No scrollbar in this column yet: a note with more
-            # attachments than the window is tall simply stops at the
-            # footer's top edge rather than drawing over it. The hit test
-            # below refuses the same rows on the same test, so a click
-            # can never resolve to one that was not drawn.
+            # Off the bottom ends the loop; off the top skips one row.
+            # The hit test below refuses exactly the rows this skips, on
+            # the same `#context_band_visible?`, so a click can never
+            # resolve to one that was not drawn.
             y = attachment_row_y(i)
-            break if y + ROW_HEIGHT > content_h
+            break if y >= content_h
+            next unless context_band_visible?(y, ROW_HEIGHT)
             is_armed = armed == i
             text = is_armed ? armed_attachment_label(attachment) : attachment_label(attachment)
             color = is_armed ? CONTEXT_ATTACHMENT_ARMED_COLOR : CONTEXT_TEXT
@@ -391,7 +393,7 @@ module Burl
         end
 
         add_y = add_attachment_row_y
-        draw_context_row(x, add_y, CONTEXT_ATTACHMENT_ADD, CONTEXT_SECTION) if add_y + ROW_HEIGHT <= content_h
+        draw_context_row(x, add_y, CONTEXT_ATTACHMENT_ADD, CONTEXT_SECTION) if context_band_visible?(add_y, ROW_HEIGHT)
       end
 
       # --- hit testing --------------------------------------------------
@@ -415,14 +417,14 @@ module Burl
         return nil if py < top
         index = (py - top) // ROW_HEIGHT
         return nil unless index < @attachments.size
-        return nil if attachment_row_y(index) + ROW_HEIGHT > content_h
+        return nil unless context_band_visible?(attachment_row_y(index), ROW_HEIGHT)
         index
       end
 
       private def in_add_attachment_row?(px : Int32, py : Int32) : Bool
         return false unless @panes.context.contains_x?(px)
         y = add_attachment_row_y
-        return false if y + ROW_HEIGHT > content_h
+        return false unless context_band_visible?(y, ROW_HEIGHT)
         py >= y && py < y + ROW_HEIGHT
       end
 
@@ -444,6 +446,18 @@ module Burl
       # an unrelated note was the behaviour that replaced.
       def handle_context_click(px : Int32, py : Int32) : Nil
         return if py >= content_h
+        # #327: the header does not scroll and nothing in it is
+        # clickable, but a control clipped *under* it still has a
+        # rectangle up there, and `Button#hit?` answers for rectangles.
+        # One guard at the column's one click entry point, rather than a
+        # bound on each of the eight things below.
+        return if py < context_view_top
+        # The thumb takes its own press. Without this the drag would also
+        # be routed as an ordinary click, and since `#context_list_row_at`
+        # bands x through `@panes.context.contains_x?` -- which the track
+        # is inside -- grabbing the thumb over a backlink row would
+        # navigate away from the note before the drag began.
+        return if on_context_scrollbar?(px, py)
         # A left-click while something is armed spends itself on
         # disarming. Opening the file under the pointer instead would
         # mean the row that says `remove outline.md?` in red does

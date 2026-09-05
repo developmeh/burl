@@ -3486,6 +3486,21 @@ module Burl
         # column's two other lists.
         refresh_links_out
         refresh_attachments
+        # #327: the column's height is a function of the three lists
+        # immediately above, so its scrollbar is re-clamped here and not
+        # a line earlier -- a `total` computed before them would describe
+        # the note being navigated away from, which is the same argument
+        # `#refresh_backlinks` makes about its own position.
+        #
+        # Inside the `rescue` below with them, deliberately: a torn read
+        # leaves the three lists holding last frame's rows, and clamping
+        # against those is exactly right for a frame that is going to
+        # draw them.
+        update_context_scroll!
+        # The thumb's own press, read here in the update pass so the
+        # offset is one fact for the whole frame -- `#draw_context_pane`
+        # then only draws it.
+        update_context_scroll_drag
       rescue SQLite3::Exception
         # Somebody else is mid-save. `#detect_external_change!` swallows
         # its own, so reaching here means one of the other seven lines --
@@ -4221,10 +4236,24 @@ module Burl
         # `EditBody`, which is why `#update_edit_body`'s copy of these
         # two lines is deliberately *not* given the same arm rather than
         # given a dead one.
+        #
+        # #327's CONTEXT column takes first refusal ahead of both, and
+        # the ordering is the same argument the matrix's makes from the
+        # other side: `PressRoute.wheel_scrolls_body?` deliberately does
+        # *not* reach this column (#211 narrowed it off exactly this
+        # band), so the column and the body cannot both claim a notch --
+        # but the column has to be asked first anyway, because asking it
+        # last would mean a `false` from the matrix arm had already
+        # decided the question. `#handle_context_wheel` returns false
+        # when the column does not scroll, which is what keeps a wheel
+        # over a short column doing what it has always done here:
+        # nothing.
         wheel = Raylib.get_mouse_wheel_move
-        unless handle_matrix_wheel(mx, my, wheel)
-          if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
-            @body_scroll.scroll(-(wheel * 3).to_i)
+        unless handle_context_wheel(mx, my, wheel)
+          unless handle_matrix_wheel(mx, my, wheel)
+            if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
+              @body_scroll.scroll(-(wheel * 3).to_i)
+            end
           end
         end
 

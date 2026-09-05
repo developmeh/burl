@@ -156,11 +156,14 @@ module Burl
 
       def draw_reflow_section(x : Int32) : Nil
         top = context_reflow_top
-        # Same `content_h` bound every other section in this column
-        # keeps, asked before anything is drawn: a section whose label
-        # would land on the footer is not drawn at all rather than drawn
-        # half over it.
-        return if top + context_reflow_height > content_h
+        # Wholly inside the scrolling viewport, both edges (#327). The
+        # lists in this column clip per row now; the *control* sections
+        # do not, and `#context_band_inside?` carries the argument: a
+        # `Button`'s `#hit?` answers for its rectangle and knows nothing
+        # about the scissor, so half a button would still take clicks
+        # through its clipped half. Scrolling one row further brings the
+        # whole section, which is what the scroll bought.
+        return unless context_band_inside?(top, context_reflow_height)
         place_reflow_buttons!
         draw_context_row(x, top, REFLOW_LABEL, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
         draw_reflow_row(@reflow_columns)

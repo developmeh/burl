@@ -1,0 +1,24 @@
+# Ticket #327: a wheel over a column with nothing below the fold.
+#
+# The negative half of the other three, and the one that **cannot be
+# photographed**: a column that did not scroll and a step that was never
+# delivered are the same image. `matrix_scroll`'s comment in rules.cr
+# records that trap costing #332 a run, and this is the same assertion
+# one surface over -- `context_scroll 0` after a real wheel step is a
+# claim, where the golden beside it is only a claim about pixels that
+# were never going to move.
+#
+# 800x450 and the first note in the tree, so the column holds a header,
+# three short sections and nothing else. `#handle_context_wheel` returns
+# false on `#context_scrolls?` here, which is what keeps a wheel over a
+# short CONTEXT column doing what it has always done in burl: nothing.
+# The wheel lands at x=700, inside the column at this width.
+rows 6
+selected 0
+mode Tree
+format markdown
+context_scroll 0
+backlinks
+attachments
+links_out
+task_counts

@@ -366,6 +366,36 @@ entries it was written in.
   of scope, and **not a ticket** on CLAUDE.md's rule: an open one would
   claim it was owed.
 
+- **`#run_script`'s prelude is a copy of `#update`'s, and a gesture step
+  that needs state the prelude does not build silently does nothing**
+  (2026-09-05, #327). `run_script` replays steps *before the first
+  frame*, so it re-does by hand what a real frame would have done first:
+  `recompute_layout!`, `sync_body_to_selection!`, the three CONTEXT
+  refreshes, the link picker, the rich spans — and, since #327, the
+  CONTEXT scrollbar's `#update`. That last one is the lesson rather than
+  the line: before it, `#handle_context_wheel` was asking a `Scrollbar`
+  whose `total` was still 0, correctly concluded the column could not
+  scroll, and refused every `context-wheel:` step. **Two scenarios whose
+  wheel steps differed by seven notches recorded byte-identical
+  goldens**, and both of them passed. The failure has no error, no log
+  line and no visible symptom except two files that happen to match — so
+  when a new gesture step "does nothing", suspect this list before
+  suspecting the handler.
+
+- **The CONTEXT column's right 6 pixels are empty by construction, and
+  that is now load-bearing** (2026-09-05, #327). Every element in that
+  column bounds itself at `@window_w - CONTEXT_PAD`: `#draw_context_row`'s
+  truncation, `#todo_label_w`, `#todo_control_bounds`, the three floating
+  TODO panels, and the REFLOW / EXTENSION / filter / matrix buttons,
+  which are placed from the left at fixed widths. #327's scrollbar is 4px
+  of thumb plus 1px of margin inside that pad, so **no row narrows and no
+  control moves when it appears** — which is why wiring a scrollbar into
+  this column moved **zero** of the 265 committed goldens. A wider track,
+  or one with a gutter of its own, would have re-truncated every row in
+  the column the moment a note grew a scrollbar. Checked against the
+  recorded pixels, not only the source: text ends at x=494 and the track
+  starts at x=495.
+
 - **A wheel repaints under default compositing, measured rather than
   reasoned** (2026-09-04, #332). `Composite#mouse_active?` already
   returns true for a non-zero `get_mouse_wheel_move_v`, so the gate #326

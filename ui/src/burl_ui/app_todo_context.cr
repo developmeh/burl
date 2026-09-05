@@ -1103,19 +1103,37 @@ module Burl
       # "manifest disagrees with the pixels" case that whole file exists
       # to prevent, and #182 gave the manifest something to say about
       # this section for the first time.
+      # Wholly inside the scrolling viewport, both edges (#327).
+      #
+      # This is the section `#context_band_inside?` was written for, and
+      # the strongest case for the rule. The other control sections hold
+      # burl's own `Button`s, whose clicks are routed through
+      # `#handle_context_click` where a guard can reach them. PRIORITY is
+      # `Raygui.dropdown_box`, and raygui reads the mouse **itself**,
+      # from inside the call that draws it -- so a scissor cannot stop it
+      # responding to a press on pixels it never showed, and neither can
+      # anything in this file. Drawing the section only when it fits
+      # whole is what keeps raygui's idea of where it is and the frame's
+      # idea of where it is the same thing.
+      #
+      # The trade is visible and worth stating: on a column long enough
+      # to scroll past this section, it blinks out while its top is under
+      # the header rather than sliding under it. That is one section
+      # briefly absent instead of one control silently mis-aimed, and it
+      # is the same "arrives in one piece" bargain the buttons make.
       def todo_section_drawn? : Bool
         todo_section_visible? &&
-          context_todo_top + context_todo_height <= content_h
+          context_band_inside?(context_todo_top, context_todo_height)
       end
 
       def draw_todo_section(x : Int32) : Nil
         top = context_todo_top
-        # Same `content_h` bound every other section in this column
-        # keeps, asked before anything is drawn: a section whose label
-        # would land on the footer is not drawn at all rather than drawn
-        # half over it. That is also what keeps this column's ink inside
-        # the `context` region `app_manifest.cr` declares -- ink outside
-        # a declared region fails every render scenario at once.
+        # The fit test is `#todo_section_drawn?` below, which since #327
+        # asks `#context_band_inside?` -- both edges of the scrolling
+        # viewport, and containment rather than overlap for the reason
+        # that method states at length. What used to keep this column's
+        # ink inside the `context` region `app_manifest.cr` declares is
+        # now `#draw_context_pane`'s scissor.
         #
         # `#sync_todo_row!` *before* that guard rather than only inside
         # `#place_todo_controls!` (#285). It closes whatever is open
@@ -1975,7 +1993,7 @@ module Burl
 
       private def todo_row_contains?(row : Int32, px : Int32, py : Int32) : Bool
         b = todo_control_bounds(row)
-        return false if b.y.to_i + TODO_CONTROL_H > content_h
+        return false unless context_band_inside?(b.y.to_i, TODO_CONTROL_H)
         px >= b.x.to_i && px < b.x.to_i + b.width.to_i &&
           py >= b.y.to_i && py < b.y.to_i + TODO_CONTROL_H
       end

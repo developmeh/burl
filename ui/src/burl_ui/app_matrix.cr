@@ -307,7 +307,10 @@ module Burl
       private def draw_matrix_view_button : Nil
         place_matrix_view_button!
         b = @matrix_view_button.bounds
-        return if b.y + b.h > content_h
+        # Wholly inside, not merely overlapping -- the rule every
+        # hit-testable control in the CONTEXT column keeps since #327.
+        # See `App#context_band_inside?`.
+        return unless context_band_inside?(b.y, b.h)
         Raylib.draw_rectangle(b.x, b.y, b.w, b.h, REFLOW_BUTTON_BG)
         label = matrix_view_label
         label_w = measure_text(label, CONTEXT_SECTION_FONT_SIZE)

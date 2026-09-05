@@ -378,9 +378,144 @@ module Burl
         ROW_HEIGHT + {rows, 1}.max * ROW_HEIGHT + CONTEXT_SECTION_GAP
       end
 
-      # Under the column header and its rule.
+      # --- #327: the column scrolls, as one surface ----------------------
+      #
+      # ## Why one scrolling surface and not one per section
+      #
+      # Every section top in this column is a pure function of the one
+      # above it, chained off `#context_backlinks_top` -- attachments off
+      # backlinks, links out off attachments, the REFLOW/EXTENSION/TODO
+      # slot off links out, TASKS off that. And the hit tests read those
+      # same functions rather than rectangles a draw wrote down, which is
+      # the call `app_attachments.cr`'s geometry note argues at length
+      # (`#run_script` replays `click:x:y` before the first frame exists,
+      # so a recorded rectangle is nothing a scripted click can resolve
+      # against).
+      #
+      # Both halves of that make the offset nearly free: spend it **once,
+      # here, at the origin of the chain**, and every section moves --
+      # the drawing and the hit testing together, because they are
+      # reading the same arithmetic. There is no second subtraction
+      # anywhere in this column, which is the bug #296 had one pane over
+      # and the shape #332 chose deliberately for the matrix.
+      #
+      # Per-section scrolling would cost exactly that property. Each
+      # section would need an origin independent of the one above it,
+      # which is the chain deleted; it would want four thumbs in a 170px
+      # column; and it would be answering a question this surface does
+      # not ask. #332's four quadrants scroll independently because they
+      # *are* four independent lists side by side. These sections are one
+      # vertical flow -- BACKLINKS above ATTACHMENTS above LINKS OUT is a
+      # reading order, not four panes.
+      #
+      # ## Pixels, not rows
+      #
+      # `RaylibWidgets::Scrollbar` is unit-agnostic integer arithmetic --
+      # "N items, M visible, an offset" over whatever unit the caller
+      # counts in. Counting `ROW_HEIGHT`s here would have been the
+      # obvious reading of "items", and it is the wrong one: this column
+      # is not a row grid. `CONTEXT_SECTION_GAP` puts 6px between
+      # sections, so the content height is never a whole number of rows,
+      # and a row-counted `max_offset` rounds *up* -- leaving up to 21px
+      # of dead space under the last section that the reader can scroll
+      # into and that says nothing.
+      #
+      # In pixels `max_offset` is exact, `#thumb` and
+      # `#offset_for_thumb_position` are exact against a pixel track, and
+      # the scissor in `#draw_context_pane` is what makes a partial row
+      # at either edge look like a partial row instead of a missing one.
+      # The wheel still moves in rows (`CONTEXT_WHEEL_ROWS * ROW_HEIGHT`)
+      # because that is a gesture, not a coordinate.
+
+      # The first pixel below the header's rule -- `#draw_context_header`
+      # draws that rule 1px tall at `ROW_HEIGHT` -- and so the top of
+      # everything that scrolls. The header itself does not: it names the
+      # column, and a heading that scrolled away would leave the column
+      # unlabelled exactly when it is longest.
+      def context_view_top : Int32
+        ROW_HEIGHT + 1
+      end
+
+      # The scrolling viewport's height: header rule to footer.
+      def context_view_h : Int32
+        {content_h - context_view_top, 0}.max
+      end
+
+      # Where the first section sits when nothing is scrolled. The
+      # offset is subtracted from this and from nothing else.
+      CONTEXT_ORIGIN_Y = ROW_HEIGHT + CONTEXT_SECTION_GAP
+
+      # Every pixel the column wants, measured from `#context_view_top`.
+      #
+      # Read off the *last* section's bottom rather than by summing the
+      # sections, so that a section added later is counted without this
+      # method being told: `#context_tasks_top` already knows what is
+      # above it, which is the same chain the drawing walks.
+      #
+      # The subtraction is what makes this offset-independent -- both
+      # tops carry the same `-offset`, so it cancels, and this method can
+      # be called from inside the `Scrollbar#update` that is about to
+      # clamp that offset without the one feeding back into the other.
+      # (#332 makes the same idempotency argument for calling `#update`
+      # from inside a layout pass.)
+      def context_content_h : Int32
+        below_origin = context_tasks_top - context_backlinks_top
+        below_origin += context_tasks_height if tasks_section_visible?
+        (CONTEXT_ORIGIN_Y - context_view_top) + below_origin
+      end
+
+      # Whether there is anything to scroll -- and therefore whether a
+      # thumb is drawn and whether a wheel over this column is ours.
+      def context_scrolls? : Bool
+        @context_scroll.max_offset > 0
+      end
+
+      # Does a band `h` tall starting at `top` reach the viewport at all?
+      #
+      # The one predicate that replaced this column's five copies of
+      # `return if y + ROW_HEIGHT > content_h`. Those were truncation --
+      # a row that would cross the footer was simply not there, and a
+      # section that would cross it took its whole self with it, which is
+      # the all-or-nothing #325 paid for and #327 was filed on. With a
+      # scissor over the viewport there is nothing to refuse: a band that
+      # overlaps the viewport is drawn and clipped, and one that does not
+      # is skipped as pure economy rather than as a rule about ink.
+      #
+      # Deliberately an *overlap* test rather than a containment one, so
+      # a half-visible row at either edge is drawn half. The callers that
+      # want containment instead say so themselves and say why -- see
+      # `#todo_section_drawn?`.
+      def context_band_visible?(top : Int32, h : Int32) : Bool
+        top < content_h && top + h > context_view_top
+      end
+
+      # The containment half of the pair, for the things that must not be
+      # drawn in part: **every hit-testable control in this column.**
+      #
+      # The split is the one distinction #327 had to make, and it is
+      # about hit tests rather than about looks. A clipped *row* is fine
+      # -- it is text, and `#context_list_row_at` resolves a click
+      # against the same band the draw used, so half a row is half a
+      # target and the halves agree. A clipped *control* is not:
+      # `Button#hit?` answers for its rectangle and knows nothing about
+      # the scissor, so its invisible half would still take clicks. Worse
+      # for the one raygui control left in the column -- PRIORITY's
+      # `Raygui.dropdown_box` reads the mouse itself, from inside raygui,
+      # where neither the scissor nor `#handle_context_click`'s guard can
+      # reach it.
+      #
+      # So REFLOW, EXTENSION, TODO and the two TASKS buttons appear only
+      # when they fit whole. They are still *reachable* -- that is what
+      # the scroll bought, and it is the entire complaint #327 was filed
+      # on -- they simply arrive in one piece.
+      def context_band_inside?(top : Int32, h : Int32) : Bool
+        top >= context_view_top && top + h <= content_h
+      end
+
+      # Under the column header and its rule, less however far the
+      # column has been scrolled. **The one place the offset is spent.**
       def context_backlinks_top : Int32
-        ROW_HEIGHT + CONTEXT_SECTION_GAP
+        CONTEXT_ORIGIN_Y - @context_scroll.offset
       end
 
       # ATTACHMENTS' own top is `app_attachments.cr`'s
@@ -388,6 +523,228 @@ module Burl
       # follows both.
       def context_links_out_top : Int32
         context_attachments_top + context_attachments_height
+      end
+
+      # --- #327: the scroll's state, its gestures and its thumb ----------
+
+      # One bar for the whole column, in pixels (see the note above).
+      #
+      # A default here rather than in `App#initialize`, the way
+      # `@matrix_scroll` is declared in `app_matrix.cr`: Crystal rejects
+      # indirect initialization, but a reopened file may still give an
+      # ivar a default, and this one belongs with the geometry it moves.
+      @context_scroll : RaylibWidgets::Scrollbar = RaylibWidgets::Scrollbar.new
+
+      # Where in the thumb the pointer grabbed it, or nil for no drag.
+      @context_scroll_grab : Int32? = nil
+
+      # Three rows a notch, which is what the tree, the body and the
+      # task list all turn.
+      CONTEXT_WHEEL_ROWS = 3
+
+      # 4px of thumb and 1px of margin -- **and no reserved width**,
+      # which is the measurement that kept this change small.
+      #
+      # Every element in this column bounds itself at `@window_w -
+      # CONTEXT_PAD`: `#draw_context_row`'s truncation, `#todo_label_w`,
+      # `#todo_control_bounds`, the three floating TODO panels, and the
+      # REFLOW / EXTENSION / filter / matrix buttons, which are placed
+      # from the left at fixed widths. So the column's last 6 pixels are
+      # empty by construction, a 5px track sits entirely inside them, and
+      # **no row narrows and no control moves when the thumb appears**.
+      # A track wide enough to need its own gutter would have re-truncated
+      # every row in the column the moment a note grew a scrollbar, which
+      # is a golden moving for a reason that has nothing to do with what
+      # the note says.
+      CONTEXT_SCROLLBAR_W      = 4
+      CONTEXT_SCROLLBAR_MARGIN = 1
+
+      # Re-clamped every frame from `App#update`, before anything reads a
+      # section top.
+      #
+      # `#update` rather than `#scroll_to(0)` on a selection change, which
+      # is `Scrollbar`'s own distinction: an edit should not knock the
+      # view back to the top. What *does* reset it is the content
+      # shrinking under it, and `#update`'s clamp is exactly that.
+      def update_context_scroll! : Nil
+        @context_scroll.update(context_content_h, context_view_h)
+        follow_context_todo!
+      end
+
+      # A y in the column's own scrolled coordinates, restated in the
+      # unscrolled ones `Scrollbar` counts in.
+      #
+      # `Scrollbar`'s `total`/`visible`/`offset` are all measured from
+      # `#context_view_top` with nothing scrolled, so anything handed to
+      # `#follow` or `#ensure_visible` has to be too. Adding the offset
+      # back is the inverse of `#context_backlinks_top` subtracting it,
+      # and it is the only place in this file that undoes that -- which
+      # is what keeps "spent once" true.
+      private def context_track_y(top : Int32) : Int32
+        top + @context_scroll.offset - context_view_top
+      end
+
+      # The caret's task line, as last observed, and whether it has ever
+      # been observed at all. See `#follow_context_todo!`.
+      @context_followed_todo_row : Int32? = nil
+      @context_follow_observed : Bool = false
+
+      # Keep the TODO form on screen when the caret moves onto a task.
+      #
+      # ## Why this is `#follow!` and `#ensure_visible` rather than
+      # ## `#follow`
+      #
+      # `Scrollbar#follow(index)` does both halves at once -- re-arm when
+      # the index changed, then scroll that index into view -- and it is
+      # the right shape wherever the thing that moves *is* the thing to
+      # show. In this column it is not. What moves is the **caret's line
+      # number**; what has to be brought on screen is the **TODO
+      # section's pixels**, which sit at the same place no matter which
+      # task the caret is on. Handing `#follow` either one would be
+      # wrong: the line number is not a pixel, and the pixels never
+      # change, so a `#follow` keyed on them could re-arm exactly once in
+      # a session and then never again.
+      #
+      # So the two halves are asked separately, each for its own job:
+      # `#follow!` re-arms on the event ("the caret moved to a different
+      # task"), and `#ensure_visible` does the geometry. That is the
+      # same "the mouse looks, the arrows choose" split `#follow`'s own
+      # comment argues for -- a wheel drops following, and a moved
+      # selection picks it back up -- said in two calls because the
+      # selection and the target are two different quantities here.
+      #
+      # ## The first observation deliberately does not re-arm
+      #
+      # `Scrollbar` starts life following, so the opening frame already
+      # shows the form without anyone asking. Treating the first sight of
+      # a row as a *change* would therefore buy nothing and cost the one
+      # thing that has to work: `#run_script` replays its steps **before
+      # the first frame exists**, so a scripted `context-wheel:` has
+      # already turned following off by the time this method runs for the
+      # first time. Re-arming here would undo it, and the scenario would
+      # photograph a column that had scrolled and snapped back -- which
+      # is #75's bug (the wheel undone by the follow in the same frame,
+      # before anything is presented) arriving one surface later by a
+      # different route. It was found exactly that way: two goldens
+      # recorded identical when the wheel steps differed by seven
+      # notches.
+      #
+      # Only the TODO section, and only while it is showing. The other
+      # sections are read, not operated: nothing in BACKLINKS or LINKS
+      # OUT moves under the keyboard, so there is no selection for a view
+      # to chase, and a column that scrolled itself when an attachment
+      # list grew would be moving under the reader's hands for a reason
+      # they did not cause.
+      private def follow_context_todo! : Nil
+        row = todo_section_visible? ? todo_selected_row : nil
+        if !@context_follow_observed
+          @context_follow_observed = true
+        elsif row != @context_followed_todo_row
+          @context_scroll.follow!
+        end
+        @context_followed_todo_row = row
+        return unless row
+        return unless @context_scroll.following?
+        # Bottom first, then top, which is the minimal move that fits the
+        # band and prefers the top when the band is taller than the
+        # viewport.
+        top = context_track_y(context_todo_top)
+        @context_scroll.ensure_visible(top + context_todo_height - 1)
+        @context_scroll.ensure_visible(top)
+      end
+
+      # A wheel over this column, and true when it was ours.
+      #
+      # False when there is nothing to scroll, so that the caller falls
+      # through exactly as it did before this existed -- which, over this
+      # column, is to scroll nothing at all (#211 narrowed the body's
+      # band off this column for precisely that reason). Turning a wheel
+      # over a column that does not scroll has never done anything here
+      # and still does not.
+      #
+      # `#scroll` rather than `#scroll_to`: a wheel is a human moving the
+      # view, so it drops following, which is the whole of `#75`'s fix
+      # and the reason `#follow_context_todo!` above can be called every
+      # frame without pinning the column.
+      def handle_context_wheel(mx : Int32, my : Int32, wheel : Float32) : Bool
+        return false if wheel == 0
+        return false unless context_scrolls?
+        return false unless @panes.context.contains?(mx, my)
+        @context_scroll.scroll(-(wheel * CONTEXT_WHEEL_ROWS * ROW_HEIGHT).to_i)
+        true
+      end
+
+      # The track, or nothing when the column fits.
+      def context_scrollbar_bounds : Tuple(Int32, Int32, Int32, Int32)?
+        return nil unless context_scrolls?
+        {@window_w - CONTEXT_SCROLLBAR_W - CONTEXT_SCROLLBAR_MARGIN,
+         context_view_top + CONTEXT_SCROLLBAR_MARGIN,
+         CONTEXT_SCROLLBAR_W,
+         {context_view_h - 2 * CONTEXT_SCROLLBAR_MARGIN, 0}.max}
+      end
+
+      # Is this point on the track? Asked by `#handle_context_click`,
+      # which has to let the drag have it.
+      #
+      # Without this, a press on the thumb would *also* be routed as an
+      # ordinary click on the column -- and because `#context_list_row_at`
+      # bands its x through `@panes.context.contains_x?`, which the track
+      # is inside, grabbing the thumb over a backlink row would navigate
+      # away from the note before the drag began.
+      def on_context_scrollbar?(px : Int32, py : Int32) : Bool
+        return false unless track = context_scrollbar_bounds
+        bx, by, bw, bh = track
+        px >= bx && px < bx + bw && py >= by && py < by + bh
+      end
+
+      # Thumb drag and click-to-jump, in one path with one rounding rule
+      # -- `Scrollbar#offset_for_thumb_position`, which is `#thumb`'s
+      # stated inverse. A press on the bare track centres the thumb under
+      # the pointer and continues as a drag from there.
+      #
+      # Modelled on `#update_settings_scroll_drag`, whose comment argues
+      # the shape; the difference is that this one moves through
+      # `#scroll` rather than an absolute setter, because
+      # `Scrollbar#scroll_to`'s own comment says a thumb drag "is the
+      # other kind and wants `#scroll`'s treatment" -- it is a human
+      # moving the view, so it must drop following the same way the wheel
+      # does. Expressed as a delta for that reason alone.
+      def update_context_scroll_drag : Nil
+        track = context_scrollbar_bounds
+        unless track
+          @context_scroll_grab = nil
+          return
+        end
+        bx, by, bw, bh = track
+        thumb_y, thumb_h = @context_scroll.thumb(bh)
+
+        if Raylib::MouseButton::Left.pressed?
+          mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+          return unless mx >= bx && mx < bx + bw && my >= by && my < by + bh
+          local = my - by
+          if local >= thumb_y && local < thumb_y + thumb_h
+            @context_scroll_grab = local - thumb_y
+          else
+            @context_scroll_grab = thumb_h // 2
+            scroll_context_to!(bh, local - thumb_h // 2)
+          end
+        elsif Raylib::MouseButton::Left.down?
+          if grab = @context_scroll_grab
+            scroll_context_to!(bh, Raylib.get_mouse_y - by - grab)
+          end
+        else
+          @context_scroll_grab = nil
+        end
+      end
+
+      private def scroll_context_to!(track_h : Int32, thumb_coord : Int32) : Nil
+        target = @context_scroll.offset_for_thumb_position(track_h, thumb_coord)
+        @context_scroll.scroll(target - @context_scroll.offset)
+      end
+
+      # The offset, for the manifest and for the specs.
+      def context_scroll_offset : Int32
+        @context_scroll.offset
       end
 
       # --- #293: the TASKS counts ----------------------------------------
@@ -910,6 +1267,33 @@ module Burl
           return
         end
 
+        # #327: everything below the header scrolls, and the scissor is
+        # what makes a partial row at either edge legible instead of
+        # missing. It replaces five copies of "refuse to draw anything
+        # that would cross `content_h`" -- see `#context_band_visible?`
+        # for what those were protecting and why nothing needs protecting
+        # any more.
+        #
+        # The rule and the header are drawn *above* this deliberately:
+        # the vrule spans the whole `content_h` and the header does not
+        # scroll, so neither belongs inside the viewport band.
+        #
+        # **The three floating TODO panels need no hoisting out of it**,
+        # which is the measurement that let this be one scissor rather
+        # than a scissor with exceptions. `#todo_calendar_bounds`,
+        # `#todo_tag_panel_bounds` and `#todo_pairs_panel_bounds` all
+        # start at `@context_pane_x + CONTEXT_PAD` and are as wide as the
+        # column's inner width -- they overhang *downwards*, never left --
+        # so this rectangle contains them, and clipping them at the
+        # header when their own row has scrolled under it is right rather
+        # than a compromise.
+        #
+        # Scissors do not nest in raylib (`clay_render.cr` states that
+        # contract at length), and this one does not need to: `#draw`
+        # ends the body pane's before it calls this method.
+        Raylib.begin_scissor_mode(x, context_view_top,
+          {@window_w - x, 0}.max, context_view_h)
+
         # The two sections with a real query behind them first, and the
         # one that still has nothing to ask last. The mockup puts
         # attachments above backlinks; the order between those two is
@@ -959,6 +1343,35 @@ module Burl
         # inside it, unlike the three above, because the predicate reads
         # a memo this call is the only reader of.
         draw_tasks_section(x)
+        Raylib.end_scissor_mode
+        # Outside the scissor, because the track is chrome about the
+        # viewport rather than something inside it -- and because it is
+        # drawn at the viewport's own edges, where a scissor's boundary
+        # is the least comfortable place to be.
+        draw_context_scrollbar
+      end
+
+      # The thumb, or nothing at all when the whole column is on screen
+      # (the same rule `#draw_settings_scrollbar` keeps since #330).
+      #
+      # Drawn rather than hit-tested here: the press that moves it is
+      # read in `#update_context_scroll_drag`, before the frame is drawn,
+      # which is what keeps the offset one fact for the whole frame.
+      #
+      # `#draw_thin_outline` rather than `Raylib.draw_rectangle_lines`,
+      # which is the rule `app_draw.cr` has owned since #326 -- raylib
+      # draws that primitive as four line segments on pixel centres and
+      # OpenGL resolves the shared corner by the framebuffer's y
+      # orientation, so a compositing build and a direct one disagree by
+      # one pixel and the golden means only what the renderer that
+      # recorded it meant.
+      private def draw_context_scrollbar : Nil
+        return unless track = context_scrollbar_bounds
+        x, y, w, h = track
+        thumb_y, thumb_h = @context_scroll.thumb(h)
+        Raylib.draw_rectangle(x, y, w, h, Raylib::LIGHTGRAY)
+        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Raylib::GRAY)
+        draw_thin_outline(x, y, w, h, Raylib::DARKGRAY)
       end
 
       # The TASKS section: `TASKS (7)` over `3 open - 4 done`, and
@@ -970,22 +1383,40 @@ module Burl
       # a second answer to the same question, in 158 pixels of column,
       # with no room for the tags that make a task legible.
       #
-      # Both rows or neither (`context_tasks_height`, not `ROW_HEIGHT`,
-      # in the fit test). A heading alone would be a section that says
-      # only that the note has tasks -- which is the one thing the
-      # column can already be read for -- and every other section here
-      # guards its label and its rows separately because each of its
-      # rows carries its own fact.
+      # **This section is the reason #327 exists**, and the guard it used
+      # to carry is the thing that was wrong.
+      #
+      # It read `return if top + context_tasks_height > content_h` --
+      # both rows or neither -- and the argument for that was real: a
+      # heading alone would say only that the note has tasks, which is
+      # the one thing the column can already be read for. What made it
+      # costly is that it was the *last* section in the column, so it was
+      # the first to run out of room, and its all-or-nothing refusal took
+      # the counts away entirely rather than pushing them half off. #325
+      # measured exactly that on `todo-controls` and `todo-pairs-row`:
+      # adding one control row above emptied `task_counts` on both.
+      #
+      # Per row now, on `#context_band_visible?`, because the reader can
+      # scroll: a heading alone at the bottom edge is no longer a section
+      # that says nothing, it is a section with more of itself below the
+      # fold and a thumb beside it saying so. The two rows are recorded
+      # independently for the same reason -- the manifest may only claim
+      # what the frame actually inked.
       private def draw_tasks_section(x : Int32) : Nil
         return unless tasks_section_visible?
         top = context_tasks_top
-        return if top + context_tasks_height > content_h
+        return unless context_band_visible?(top, context_tasks_height)
 
         open, done = task_counts
-        draw_context_row(x, top, TaskList.context_header(open + done),
-          CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
-        @drawn_task_counts = draw_context_row(x, top + ROW_HEIGHT,
-          TaskList.context_counts(open, done), CONTEXT_TEXT)
+        if context_band_visible?(top, ROW_HEIGHT)
+          draw_context_row(x, top, TaskList.context_header(open + done),
+            CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+        end
+        counts_y = top + ROW_HEIGHT
+        if context_band_visible?(counts_y, ROW_HEIGHT)
+          @drawn_task_counts = draw_context_row(x, counts_y,
+            TaskList.context_counts(open, done), CONTEXT_TEXT)
+        end
         draw_tasks_filter_button if tasks_filter_visible?
         draw_matrix_view_button if matrix_view_visible?
       end
@@ -1015,7 +1446,15 @@ module Burl
       private def draw_tasks_filter_button : Nil
         place_tasks_filter_button!
         b = @tasks_filter_button.bounds
-        return if b.y + b.h > content_h
+        # Wholly inside, not merely overlapping, and this is the rule
+        # every *control* in this column keeps while the lists clip per
+        # row. A button is a hit target: half of one is a target whose
+        # visible half no longer says where the other half is, and
+        # `Button#hit?` answers for the rectangle rather than for the
+        # pixels, so a clipped one would still take a click aimed at
+        # whatever the scissor let through underneath it. The reader
+        # scrolls a row further and gets the whole button.
+        return unless context_band_inside?(b.y, b.h)
         Raylib.draw_rectangle(b.x, b.y, b.w, b.h, REFLOW_BUTTON_BG)
         label = TaskList.filter_label(hide_completed_tasks?)
         label_w = measure_text(label, CONTEXT_SECTION_FONT_SIZE)
@@ -1123,38 +1562,47 @@ module Burl
                                        titles : Array(String), marker : String,
                                        record : Array(String)? = nil,
                                        dimmed_from : Int32? = nil) : Nil
-        # Out of column: a section whose label would land on the footer
-        # is not drawn at all, rather than drawn half over it. Paired
-        # with the same test inside the row loop below -- between them
-        # nothing this method draws can cross `content_h`, which is what
-        # a column with no scrollbar owes the surface underneath it.
-        return if y + ROW_HEIGHT > content_h
-
+        # **Clipped per row now, at both edges** (#327). This used to
+        # return outright when the label would land on the footer, and
+        # that was right for a column that could not scroll: the label
+        # being off the bottom meant every row under it was too. With a
+        # scroll offset the label can be off the *top* while its rows are
+        # perfectly visible, so a `return` here would delete a section
+        # the reader had scrolled to. Each band is asked for itself, and
+        # `#draw_context_pane`'s scissor is what keeps the half-rows at
+        # either edge inside the column.
+        #
         # A count only where there is something to count. The mockup
         # writes `Backlinks (3)`; `(0)` beside a `(none)` row would be
         # the same fact twice.
         heading = titles.empty? ? label : "#{label} (#{titles.size})"
-        draw_context_row(x, y, heading, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+        if context_band_visible?(y, ROW_HEIGHT)
+          draw_context_row(x, y, heading, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+        end
         y += ROW_HEIGHT
 
         if titles.empty?
-          draw_context_row(x, y, CONTEXT_EMPTY, CONTEXT_SECTION) if y + ROW_HEIGHT <= content_h
+          draw_context_row(x, y, CONTEXT_EMPTY, CONTEXT_SECTION) if context_band_visible?(y, ROW_HEIGHT)
           return
         end
 
         titles.each_with_index do |title, index|
-          # No scrollbar in this column yet: a note with more backlinks
-          # than the window is tall simply stops at the footer's top
-          # edge rather than drawing over it (which the render harness's
-          # "no ink outside the declared regions" rule would catch, but
-          # only after it had already looked wrong). `Scrollbar` is
-          # already the widget for this if a real database makes it
-          # worth wiring.
-          break if y + ROW_HEIGHT > content_h
-          dimmed = dimmed_from && index >= dimmed_from
-          drawn = draw_context_row(x, y, "#{marker}#{title}",
-            dimmed ? CONTEXT_SECTION : CONTEXT_TEXT)
-          record << drawn if record
+          # Off the bottom: nothing after this row can be visible either,
+          # so this one stays a `break`. Off the *top* is a `next`, which
+          # is the whole difference a scroll offset makes.
+          break if y >= content_h
+          if context_band_visible?(y, ROW_HEIGHT)
+            dimmed = dimmed_from && index >= dimmed_from
+            drawn = draw_context_row(x, y, "#{marker}#{title}",
+              dimmed ? CONTEXT_SECTION : CONTEXT_TEXT)
+            # `record` therefore holds the rows that were *drawn*, which
+            # is what it has always promised and now means something
+            # narrower: the visible window, not the whole list. That is
+            # the honest reading -- the manifest may not claim ink the
+            # frame does not have -- and it is what lets a scrolled
+            # scenario assert which rows are on screen.
+            record << drawn if record
+          end
           y += ROW_HEIGHT
         end
       end
@@ -1199,11 +1647,16 @@ module Burl
         first = top + ROW_HEIGHT
         index = (py - first) // ROW_HEIGHT
         return nil if index < 0 || index >= count
-        # Rows the draw loop stopped short of are not there to click:
-        # the same `content_h` bound it breaks on, asked from the other
-        # side so the hit test cannot resolve a row that was never
-        # painted.
-        return nil if first + (index + 1) * ROW_HEIGHT > content_h
+        # Rows the draw loop skipped are not there to click: the same
+        # `#context_band_visible?` it draws on, asked from the other side
+        # so the hit test cannot resolve a row that was never painted.
+        #
+        # **Both edges since #327**, and `first` already carries the
+        # offset -- it is computed from `top`, which came from
+        # `#context_backlinks_top`. That is the whole of "the hit tests
+        # follow the scroll": nothing here was told about an offset, and
+        # nothing here subtracts one.
+        return nil unless context_band_visible?(first + index * ROW_HEIGHT, ROW_HEIGHT)
         index
       end
 
