@@ -27,6 +27,32 @@ setting wrap_at window
 setting attachment_link_threshold_mb 50
 setting spellcheck true
 setting tab_size 4
+# #324's two frame gates, given rows in #330. Their defaults are policy
+# in the same sense as the six above: `DEFAULT_COMPOSITE_FRAMES` became
+# true in #326 after three render scenarios turned out to be failing for
+# two unrelated reasons, and `DEFAULT_IDLE_FPS` is 15 because a
+# continuous saving beats 33ms once per resumption -- both arguments are
+# written out where the constants are, and both are the sort of thing
+# that should change here on purpose rather than in a re-recorded
+# golden.
+#
+# These two need this file more than any row above them: compositing
+# changes how the frame was produced and not what it holds, so the
+# picture is identical either way by design.
+setting composite_frames true
+setting idle_fps 15
+
+# Ten rows, all ten on screen, at this window (#330). The panel scrolls
+# only where it has to -- 430px of content minus the 44px popup is room
+# for fourteen rows -- so there is no bar in this golden and no control
+# has moved by a pixel.
+#
+# Stated even though nothing is scrolled, on the same standard the eight
+# `setting` lines above are stated at their defaults: this is the
+# baseline `settings-small-window` and `settings-small-window-scrolled`
+# are read as deltas from, and "nine of ten, offset one" only means
+# something against a frame that says ten of ten, offset zero.
+settings_scroll 0 10 10
 
 # **Eight rows, and the ninth is deliberately absent.** This file used
 # to carry two more directives here:
@@ -58,18 +84,20 @@ setting tab_size 4
 # only the union, so a panel that grew would satisfy it just as well by
 # widening its declaration.
 #
-# **228 -> 254 -> 280 -> 254, and every 26 is one `SETTINGS_ROW_H`.**
-# #187's "Tab size" row took it to eight and 254; ADR-0023's
-# shader-trust row (#128) took it to nine and 280; shipping that
-# feature dormant takes it back to eight and 254. The region comes from
+# **228 -> 254 -> 280 -> 254 -> 306, and every 26 is one
+# `SETTINGS_ROW_H`.** #187's "Tab size" row took it to eight and 254;
+# ADR-0023's shader-trust row (#128) took it to nine and 280; shipping
+# that feature dormant took it back to eight and 254; #330's two frame
+# gates take it to ten and 306. The region comes from
 # `#settings_panel_bounds` rather than from a number written down
-# beside it, so the declaration followed the panel all three times and
-# no code changed at that line.
+# beside it, so the declaration followed the panel all four times and no
+# code changed at that line.
 #
 # **280 was the whole of the 280px of content a 500x300 window has**,
 # which was not a coincidence -- #187's comment in `app_settings.cr`
-# says a ninth row is the last one the slack pays for, and the shader
-# row was that row spending it. At eight the slack is back: see
-# `settings-small-window`, which is where that end is checked, and
-# which is the frame that would fail first if it were not.
-region settings_panel 39 59 302 254
+# says a ninth row is the last one the slack pays for. 306 is past that
+# and the panel does not grow to 306 at 500x300: it shows nine rows and
+# scrolls, which is #330 and is checked in `settings-small-window` and
+# `settings-small-window-scrolled`. This number is what the panel is at
+# a window with room for all ten.
+region settings_panel 39 59 302 306

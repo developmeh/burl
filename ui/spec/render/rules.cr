@@ -432,6 +432,17 @@ class Manifest
   # meant, and which a rule naming a setting then fails on rather than
   # passing vacuously.
   getter settings : Hash(String, String)
+  # Which rows of the settings form the frame had on screen (#330):
+  # `{offset, visible, total}`, or all zeroes for a frame with no panel
+  # up and for a manifest that predates the field. A rules file asking
+  # about it on such a frame therefore fails rather than passing
+  # vacuously -- `total` cannot honestly be 0.
+  #
+  # The assertion the golden cannot make. A panel showing rows 1..9 and
+  # one showing rows 0..8 are the same nine controls in the same nine
+  # places with different values in them, and an offset that had quietly
+  # stopped moving would go on satisfying every other rule in this file.
+  getter settings_scroll : Array(Int32)
 
   def initialize(path : String)
     j = JSON.parse(File.read(path))
@@ -516,6 +527,12 @@ class Manifest
     @theme_hex = theme.try(&.["hex"].as_s) || ""
     @settings = {} of String => String
     j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
+    scroll = j["settings_scroll"]?
+    @settings_scroll = [
+      scroll.try(&.["offset"].as_i) || 0,
+      scroll.try(&.["visible"].as_i) || 0,
+      scroll.try(&.["total"].as_i) || 0,
+    ]
     @rename_text = j["rename_text"]?.try(&.as_s) || ""
     @rename_select_all = j["rename_select_all"]?.try(&.as_bool) || false
     text_field = j["text_field"]?
@@ -1579,6 +1596,27 @@ class Rules
                        "no such setting (have: #{@manifest.settings.keys.join(", ")})"
         check "setting #{setting_key}: expected #{setting_want.inspect}, got #{setting_desc.inspect}" do
           setting_got == setting_want
+        end
+      when "settings_scroll"
+        # `settings_scroll <offset> <visible> <total>` -- which rows of
+        # the settings form the frame had on screen (#330).
+        #
+        # All three, always, rather than an optional tail: a rule that
+        # named only the offset would go on passing through a build that
+        # had lost a row, and one that named only `total` would pass
+        # through a scroll that had stopped moving. The three numbers
+        # are one fact and this is that fact.
+        #
+        # **The assertion neither the golden nor the `overlay` invariant
+        # can make.** The invariant says the panel fits, which a panel
+        # that had silently pinned itself to row 0 and dropped the rest
+        # would also satisfy; the golden says what nine rows look like
+        # and cannot say which nine they were.
+        scroll_want = parts[1..3].map(&.to_i)
+        scroll_got = @manifest.settings_scroll
+        check "expected settings scroll offset/visible/total " \
+              "#{scroll_want.join(' ')}, got #{scroll_got.join(' ')}" do
+          scroll_got == scroll_want
         end
       when "body_drawn"
         # What the read-only structural view actually laid out, one

@@ -1,0 +1,35 @@
+# #324's compositing switch, turned off from the panel (#326, #330).
+#
+# **The clearest case in the suite of a golden that cannot say what
+# changed.** `composite_frames` decides how the frame was *produced* --
+# drawn into a `RenderTexture2D` and presented with `DrawTexturePro`, or
+# drawn straight to the framebuffer -- and deliberately not what it
+# contains. #326 measured that: 241 of 255 scenarios byte-identical
+# between the two paths, the other 14 differing by exactly 1/255 on
+# vertex-colour and texture-coordinate interpolation, none of them
+# reaching the harness's 1% fuzz. So the golden for this frame is the
+# golden for `settings-open` with one checkbox cleared, and the value
+# behind the checkbox is invisible to it.
+#
+# The other reason this file exists is the one every `settings-*`
+# scenario states: a scripted step runs before the first frame, so
+# raygui never sees a scripted click. `composite-frames-toggle` is the
+# same `#set_composite_frames!` the checkbox's read-back calls, so this
+# exercises the value path a click takes without manufacturing the
+# click. The click itself was driven with xdotool.
+mode Settings
+setting composite_frames false
+# Unchanged, and worth saying: the two rows are a pair and the second is
+# the first's parameter, so a toggle that also reset the number would be
+# a plausible bug with no other symptom. Turning the gate off is not
+# forgetting what fps it was running at.
+setting idle_fps 15
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true
+setting tab_size 4
+settings_scroll 0 10 10
+region settings_panel 39 59 302 306

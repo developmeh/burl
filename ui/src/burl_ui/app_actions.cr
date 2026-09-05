@@ -463,6 +463,32 @@ module Burl
           # path gets photographed at all.
           "tab-size-increase" => -> { set_tab_size!(@settings.tab_size_clamped + 1) },
           "tab-size-decrease" => -> { set_tab_size!(@settings.tab_size_clamped - 1) },
+          # #324's two frame gates, given a panel row by #330 and the
+          # same stepping-verb shape as everything above them.
+          #
+          # These are also the answer to the third of the four sites
+          # #330 had to make agree about a scrolled panel -- and the
+          # answer is that this one does not read the offset at all.
+          # An action addresses a setting **by name**; only the mouse
+          # addresses one by coordinate. So a row that has scrolled off
+          # screen is still reachable from here, exactly as it always
+          # was, and no amount of scrolling can make one of these write
+          # a different preference than the one it names.
+          "composite-frames-toggle" => -> { set_composite_frames!(!@settings.composite_frames) },
+          "idle-fps-increase"       => -> { set_idle_fps!(@settings.idle_fps + 1) },
+          "idle-fps-decrease"       => -> { set_idle_fps!(@settings.idle_fps - 1) },
+          # The scroll itself (#330). Here rather than only on the wheel
+          # and the bar for the reason every setting verb above is here:
+          # a render scenario cannot manufacture a drag, so this is how
+          # a *scrolled* panel gets photographed at all -- and it is how
+          # the keyboard reaches a row the window is too short to show.
+          #
+          # Through `#scroll_settings!` rather than the ivar, so all
+          # three inputs meet the same clamp: an action that stepped the
+          # raw offset would be a fourth opinion about where the end of
+          # the form is.
+          "settings-scroll-down" => -> { scroll_settings!(1) },
+          "settings-scroll-up"   => -> { scroll_settings!(-1) },
           # #261's thumbnail scale, in the same stepping-verb shape as
           # every setting above it -- and, for now, the *only* surface
           # it has. The others are here because a render scenario cannot

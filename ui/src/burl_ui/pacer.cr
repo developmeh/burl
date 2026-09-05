@@ -49,7 +49,10 @@ module Burl
     # the penalty is only ever paid by the first keystroke of a session
     # resumed after a pause, where 66ms is at the edge of noticing.
     # Somebody who would rather not pay it at all can set
-    # an `idle_fps` of 30 in settings.json and keep about half the saving.
+    # an `idle_fps` of 30 and keep about half the saving -- in the
+    # settings panel since #330, where it is a spinner beside the switch
+    # that turns the whole of this off, rather than in settings.json
+    # where nobody was ever going to find it.
     class Pacer
       ACTIVE_FPS = 60
 
@@ -62,18 +65,34 @@ module Burl
 
       @idle_since : Float64? = nil
 
-      # `Settings#idle_fps` (#326), with `BURL_UI_IDLE_FPS` overriding
-      # for the benchmark harness, on the same terms as
-      # `Composite.enabled?`.
+      # The `Settings` this was built from, kept so `#apply` can re-ask
+      # it (#330): `idle_fps` has a settings
+      # panel row now, and a number that only took effect on the next
+      # launch would be a spinner wired to nothing -- which is the exact
+      # symptom this class was born measuring, a knob that moved and
+      # changed no CPU.
       #
-      # Clamped at 1 rather than trusted: this number reaches
-      # `SetTargetFPS`, a zero or negative target is a division by zero
-      # inside raylib's frame pacing, and the value arrives from a
-      # hand-editable JSON file. `Settings` validates what its panel
+      # Here rather than pushed from `App` for `Composite`'s reason:
+      # `ui.cr` owns this object, `App` has no reference to it, and a
+      # push would need one plus a second copy of the value.
+      @settings : Settings
+
+      def initialize(@settings : Settings)
+        @idle_fps = Pacer.idle_fps_for(@settings)
+      end
+
+      # The number `SetTargetFPS` may be given, from the file or from
+      # the benchmark harness's override.
+      #
+      # Clamped at 1 rather than trusted, and the clamp stays here even
+      # though `Settings#set_idle_fps!` clamps what the panel writes:
+      # this value reaches raylib's frame pacing, a zero or negative
+      # target is a division by zero inside it, and the file between the
+      # two is hand-editable. `Settings` validates what its panel
       # writes; it cannot validate what somebody types into the file.
-      def initialize(settings : Settings)
+      def self.idle_fps_for(settings : Settings) : Int32
         raw = ENV["BURL_UI_IDLE_FPS"]?.try(&.to_i?) || settings.idle_fps
-        @idle_fps = {raw, 1}.max
+        {raw, 1}.max
       end
 
       # Takes `Composite#input_active?`: real input this frame, which is
@@ -93,6 +112,12 @@ module Burl
       # *active*, so this never leaves `ACTIVE_FPS` and an unflagged
       # burl paces exactly as it always has.
       def apply(active : Bool, elapsed : Float64) : Nil
+        # Re-read every frame (#330), so the settings panel's spinner is
+        # a live control. `#target` only calls `SetTargetFPS` when the
+        # number actually changes, so a window already idling at 15 that
+        # is asked for 30 moves on the next frame and one that is not
+        # idle pays nothing.
+        @idle_fps = Pacer.idle_fps_for(@settings)
         if active
           @idle_since = nil
           target(ACTIVE_FPS)

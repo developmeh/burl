@@ -473,6 +473,47 @@ module Burl
                 # ignored it would satisfy exactly one of the two.
                 j.field "image_scale_percent", @settings.image_scale_percent
                 j.field "spellcheck", @settings.spellcheck
+                # #324's two frame gates, which got their panel rows in
+                # #330. The stored values, like every other row here.
+                #
+                # These two are the reason this object earns its keep
+                # twice over: `composite_frames` changes *how the frame
+                # was produced* -- a render texture presented with
+                # `DrawTexturePro` rather than a direct draw -- and the
+                # goldens are deliberately insensitive to that (#326
+                # measured 241 of 255 byte-identical and the other 14
+                # inside the fuzz). So a scenario asserting compositing
+                # is on or off has nothing but this field to assert it
+                # with.
+                j.field "composite_frames", @settings.composite_frames
+                j.field "idle_fps", @settings.idle_fps
+              end
+            end
+            # Which rows of the settings form are on screen (#330).
+            #
+            # Emitted in `Mode::Settings` alone, on the same contract
+            # `settings_row` above keeps: outside that mode the key is
+            # absent rather than stale, and a rule asserting it against
+            # a frame with no panel fails loudly rather than matching
+            # whatever the panel last did.
+            #
+            # **This is the fourth of the four sites that have to agree
+            # about a scrolled row**, and the only one a scenario can
+            # question directly. The `overlay` field below says the
+            # panel fits; the golden says what it looks like; neither
+            # can say *which nine of ten rows* produced that picture, and
+            # a scroll offset that was quietly stuck at 0 would satisfy
+            # both. `total` rides along with `offset` and `visible`
+            # because a rules file that asserted only the offset would
+            # go on passing if a row were lost.
+            if @mode == Mode::Settings
+              j.field "settings_scroll" do
+                scroll = settings_scroll
+                j.object do
+                  j.field "offset", scroll.offset
+                  j.field "visible", scroll.visible
+                  j.field "total", scroll.total
+                end
               end
             end
             # Find-as-you-type's model-side ground truth. Emitted in

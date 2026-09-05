@@ -266,14 +266,109 @@ module Burl
       # puts it on screen.
       #
       # `SETTINGS_ROW_SHADERS` therefore has no honest value while the
-      # feature is off -- 8 is a row nobody draws -- so it is defined in
-      # terms of the switch alongside the count, and the two move
-      # together by construction. Turning the feature on restores nine
-      # rows and the 2px of headroom described above, which is a fit
-      # rather than a comfortable one; that measurement stands and is
-      # the first thing to re-check.
-      SETTINGS_ROW_SHADERS = 8
-      SETTINGS_FORM_ROWS   = ShaderFeature::ENABLED ? 9 : 8
+      # feature is off, so it is defined in terms of the switch
+      # alongside the count and the two move together by construction.
+      # Turning the feature on restores nine rows and the 2px of
+      # headroom described above, which is a fit rather than a
+      # comfortable one; that measurement stands and is the first thing
+      # to re-check.
+      #
+      # **It says -1 rather than 8 since #330, and the change is not
+      # cosmetic.** "8 is a row nobody draws" was true and safe for as
+      # long as nothing else lived at 8. #330's rows land immediately
+      # after this one, so in a dormant build `SETTINGS_ROW_COMPOSITE`
+      # *is* 8 -- and a `case row` with both names in it would have
+      # dispatched the frame-gate row into the shader arm, silently, in
+      # the shipping configuration and not in the one anybody testing
+      # shaders would be looking at. -1 is a row index no loop over
+      # `0...SETTINGS_FORM_ROWS` can produce, which turns that from a
+      # thing to remember into a thing that cannot happen.
+      SETTINGS_ROW_PAST_PREFS = 8
+      SETTINGS_ROW_SHADERS    = ShaderFeature::ENABLED ? SETTINGS_ROW_PAST_PREFS : -1
+
+      # #324's frame gates, given the panel rows #326 could not give
+      # them (ticket #330). Two rows rather than one, and appended
+      # rather than placed, for the reasons below.
+      #
+      # **They are two rows because rows stopped being scarce in this
+      # commit.** #330 offered a single "Off / 30 fps / 15 fps" control
+      # as a way to spend one row instead of two and make the dependency
+      # between them disappear. It was rejected, and the argument is
+      # arithmetic rather than taste: `idle_fps` is a *number* -- `Pacer`
+      # clamps it at 1 and honours whatever it finds -- so a three-item
+      # list would be a control that cannot say what the file says. A
+      # hand-edited `idle_fps: 20` would run at 20 and the panel would
+      # draw "15 fps", which is precisely the disagreement
+      # `Settings#wrap_at_index` and `#theme_index` are allowed to have
+      # only because the *app* falls back with them. Nothing falls back
+      # here. And the row it would have saved is a row the scrollbar
+      # this ticket built already pays for.
+      #
+      # **The dependency between them is carried by the labels.**
+      # `idle_fps` does nothing while `composite_frames` is off, which
+      # would be a live control beside a dead one under any arrangement.
+      # This panel's answer to a control with nothing to do is to remove
+      # it, not to grey it (`#settings_shader_button` returns nil rather
+      # than a disabled button, and raygui's disabled state is a global
+      # style anyway) -- but a row that comes and goes would renumber
+      # every row below it, which is the one thing the four sites that
+      # agree about these coordinates cannot survive. So the pair is
+      # named instead: "Slow when idle" is the switch and "Idle fps" is
+      # its parameter, and a reader who can see both rows at once can
+      # see which is which.
+      # Stated in terms of the switch rather than as literals, exactly
+      # as `SETTINGS_FORM_ROWS` already was and for the same reason: the
+      # shader row is a row nobody draws in a dormant build, so a pair
+      # that sat at 9 and 10 come what may would leave a blank slot in
+      # the middle of the form. Written this way they move together by
+      # construction and turning the feature on inserts its row rather
+      # than colliding with one.
+      SETTINGS_SHADER_ROWS   = ShaderFeature::ENABLED ? 1 : 0
+      SETTINGS_ROW_COMPOSITE = SETTINGS_ROW_PAST_PREFS + SETTINGS_SHADER_ROWS
+      SETTINGS_ROW_IDLE_FPS  = SETTINGS_ROW_COMPOSITE + 1
+
+      # **This is the count the panel outgrew, and #330 is why that is
+      # no longer the same thing as the count it draws.**
+      #
+      # Ten rows is 260px of form against the 236 a 500x300 window has
+      # left after the popup strip, so the arithmetic every comment
+      # above this one is written in -- how many rows fit -- has a new
+      # answer: nine fit, and `Overlay::Scroll` decides which nine.
+      # `#settings_visible_rows` is what the drawing, the hit test and
+      # the manifest all read; `SETTINGS_FORM_ROWS` is only ever how
+      # many rows *exist*.
+      #
+      # The two are still the same number at every window with room for
+      # them, which is every other render scenario in the suite, so the
+      # scrollbar is absent and no committed golden gains one.
+      SETTINGS_FORM_ROWS = SETTINGS_ROW_IDLE_FPS + 1
+
+      # The scroll bar's width, and the reason it is 8 rather than
+      # anything raygui would have chosen: it has to fit in the margin
+      # the form already leaves, or every control in the panel moves.
+      #
+      # `SETTINGS_PANEL_X + SETTINGS_LABEL_W + SETTINGS_CONTROL_W` is
+      # 330 and the panel's right edge is 340, so there are ten pixels
+      # between the control column and the border. The bar takes eight
+      # of them and leaves one on each side. Nothing in the form moves,
+      # at any window size, whether the bar is there or not -- which is
+      # what keeps "the panel scrolls" from being a change to where
+      # every value in it is.
+      SETTINGS_SCROLLBAR_W = 8
+
+      # raygui has no `GuiScrollBar` to bind -- it is `static` in
+      # raygui.h, used by `GuiScrollPanel` and never exported (checked
+      # in the header, and `raylib-cr`'s binding lists `GuiScrollPanel`
+      # and no bar). `GuiScrollPanel` is the exported control and is the
+      # wrong shape: it owns a scissored viewport and a `Vector2` of its
+      # own, which would put this panel's offset back inside an
+      # immediate-mode control that decides it halfway through the frame
+      # it is drawing.
+      #
+      # So the bar is drawn by hand and hit-tested in `#update_settings`
+      # with everything else -- which is not a workaround, it is the
+      # property the design needs. See `Overlay::Scroll`.
+      SETTINGS_SCROLLBAR_MARGIN = 1
 
       # --- settings: one committing path per value ---------------------
       #
@@ -428,6 +523,45 @@ module Burl
         @settings.save
       end
 
+      # #324's two frame gates (#326, given a row by #330).
+      #
+      # The live half is the point, exactly as it is for the autosave
+      # interval and for spellcheck: a setting that only took effect on
+      # the next launch is indistinguishable from one that does nothing,
+      # and these two were reachable only by hand-editing `settings.json`
+      # precisely because nobody had wired them anywhere a person could
+      # reach them. Shipping the row without the liveness would have
+      # moved that failure rather than fixed it.
+      #
+      # Nothing to push from *here*, though, and that is deliberate.
+      # `Composite` and `Pacer` hold the `Settings` they were built from
+      # and re-read it at the top of the two methods `ui.cr` already
+      # calls every frame -- so the value the gates use is this file's
+      # value by construction, with no second copy for `App` to
+      # remember to update and no reference to two objects `ui.cr` owns
+      # because they own a GL resource and a raylib frame target.
+      private def set_composite_frames!(value : Bool) : Nil
+        return if value == @settings.composite_frames
+        @settings.composite_frames = value
+        @settings.save
+      end
+
+      # The number `Pacer` runs the idle window at. Clamped by
+      # `Settings#set_idle_fps!` on the same standard `MIN_TAB_SIZE`
+      # sets: a spinner cannot leave the range, and a hand-edited file
+      # can, so the clamp belongs to the value rather than to the
+      # control.
+      #
+      # `Pacer` clamps again at 1 and keeps doing so. That is not a
+      # duplicate: this one is what the panel may write, that one is
+      # what a division inside raylib's frame pacing may receive, and
+      # the file between them is hand-editable.
+      private def set_idle_fps!(fps : Int32) : Nil
+        return if fps == @settings.idle_fps
+        @settings.set_idle_fps!(fps)
+        @settings.save
+      end
+
       # --- settings panel geometry -------------------------------------
       #
       # Where one form row's control sits. The single source of truth for
@@ -453,7 +587,9 @@ module Burl
         # The checkbox is square: raygui draws a check inside whatever
         # box it is given, so a 140px-wide one would be a 140px-wide
         # check rather than a wide checkbox.
-        checkbox = row == SETTINGS_ROW_SAVE_ON_CLOSE || row == SETTINGS_ROW_SPELLCHECK
+        checkbox = row == SETTINGS_ROW_SAVE_ON_CLOSE ||
+                   row == SETTINGS_ROW_SPELLCHECK ||
+                   row == SETTINGS_ROW_COMPOSITE
         width = checkbox ? SETTINGS_CONTROL_H : SETTINGS_CONTROL_W
         Raylib::Rectangle.new(
           x: (SETTINGS_PANEL_X + SETTINGS_LABEL_W).to_f32,
@@ -562,25 +698,219 @@ module Burl
           right - w, row.y.to_i, w, SETTINGS_CONTROL_H)
       end
 
+      # --- the scroll offset, as one fact (#330) -----------------------
+      #
+      # This frame's answer to "which rows are on screen and where",
+      # rebuilt from the live window every time it is asked rather than
+      # stored. `Overlay::Scroll` argues both halves of that at length:
+      # why the offset is a value and not an integer somebody adds, and
+      # why it is clamped on read rather than on write.
+      #
+      # `@settings_scroll_row` is only ever the *wanted* first row.
+      # `#update_settings` is the only thing that writes it, before
+      # anything in the frame is drawn, which is what makes every reader
+      # below agree with every other one within a frame.
+      #
+      # Cheap enough to call several times a frame: two integer
+      # divisions and an array of two `PopupMenu::Entry`.
+      def settings_scroll : Overlay::Scroll
+        Overlay::Scroll.fit(overlay_budget, SETTINGS_ROW_H, SETTINGS_FORM_ROWS,
+          reserved: settings_menu_h, want: @settings_scroll_row)
+      end
+
+      # Whether `row` is on screen this frame.
+      #
+      # **The one predicate the drawing and the hit test share**, which
+      # is what stops a scrolled panel misrouting a click. Every raygui
+      # control in this form is drawn and hit-tested by the same call
+      # against the same rectangle, so a row that is drawn cannot be hit
+      # somewhere else; and a row that is *not* drawn is not hit-tested
+      # at all, because an immediate-mode control that is never called
+      # never reads the mouse. So "is it drawn" and "can it be clicked"
+      # are the same question, and this is it.
+      def settings_row_visible?(row : Int32) : Bool
+        settings_scroll.visible?(row)
+      end
+
+      # How many form rows are on screen. `SETTINGS_FORM_ROWS` is how
+      # many exist; the two are equal at every window with room for
+      # them.
+      def settings_visible_rows : Int32
+        settings_scroll.visible
+      end
+
       # A control's own box measured from the panel's top edge rather
       # than from the window's. Everything below is stated this way so
       # that where the panel *is* can be decided once, in
       # `#settings_panel_y`, from a height these offsets are what
       # produce -- an absolute `y` in here would need the answer before
       # it could help compute the question.
+      #
+      # Since #330 the row's index is turned into a slot by
+      # `Overlay::Scroll#top_of` rather than multiplied here. That is
+      # the whole of the scroll from this side: one call, in the one
+      # function every other site reaches a row's coordinates through.
       private def row_offset(row : Int32) : Int32
-        row * SETTINGS_ROW_H + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2
+        settings_scroll.top_of(row) + (SETTINGS_ROW_H - SETTINGS_CONTROL_H) // 2
       end
 
       # The form block as a whole -- everything above the popup menu.
+      # The rows that are *on screen*, since #330, which is what the
+      # panel's box, this file's click-away test and the manifest's
+      # overlay rectangle all have to mean by it.
       private def settings_form_h : Int32
-        SETTINGS_FORM_ROWS * SETTINGS_ROW_H
+        settings_scroll.height
       end
 
       private def in_settings_form?(px : Int32, py : Int32) : Bool
         top = settings_panel_y
         px >= SETTINGS_PANEL_X && px < SETTINGS_PANEL_X + SETTINGS_PANEL_W &&
           py >= top && py < top + settings_form_h
+      end
+
+      # Whether the scroll bar's thumb is being dragged, and how far
+      # down it the pointer grabbed it.
+      #
+      # `nil` for "not dragging" rather than a separate `Bool`, because
+      # the two are one fact -- and the grab offset is what stops the
+      # thumb jumping under the pointer on the first frame of every
+      # drag, which is the difference between dragging a bar and
+      # teleporting it.
+      #
+      # Declared here with a default rather than in `App#initialize`,
+      # the way `@drawn_settings_shader_button` above already is: it is
+      # a nilable this file alone touches, and `initialize` cannot state
+      # a type.
+      @settings_scroll_grab : Int32? = nil
+
+      # **The only writer of `@settings_scroll_row`.**
+      #
+      # Four inputs can move the panel -- the wheel, a drag of the bar,
+      # Up/Down, and the two named `@actions` entries a render scenario
+      # drives -- and all four arrive here, which is what makes "the
+      # offset is one fact" a property of the code rather than a habit.
+      #
+      # Two things happen on every write and neither is optional:
+      #
+      # The offset is clamped, so no input can invent a position the
+      # others cannot reach. A `"settings-scroll-down"` that stepped the
+      # raw ivar would be a fourth opinion about where the end of the
+      # form is, and `settings-small-window-scrolled` steps twice
+      # precisely to prove there is not one.
+      #
+      # And a dropdown whose row has left the view is shut. That is not
+      # cosmetic: `#draw_settings_panel` calls `Raygui.lock` whenever
+      # either flag is set, and the only thing that clears one is a
+      # click the *open list* reports -- so a flag left standing over a
+      # row nobody draws is a panel that has silently stopped accepting
+      # clicks, with nothing on screen to explain why.
+      # `#settings_panel_h` states the same fact from the other side,
+      # and `#draw_wrap_dropdown` from a third.
+      private def set_settings_scroll!(row : Int32) : Nil
+        scroll = settings_scroll
+        @settings_scroll_row = row.clamp(0, scroll.max_offset)
+        moved = Overlay::Scroll.fit(overlay_budget, SETTINGS_ROW_H, SETTINGS_FORM_ROWS,
+          reserved: settings_menu_h, want: @settings_scroll_row)
+        @wrap_dropdown_open = false unless moved.visible?(SETTINGS_ROW_WRAP_AT)
+        @theme_dropdown_open = false unless moved.visible?(SETTINGS_ROW_THEME)
+      end
+
+      # This frame's scroll offset, decided before anything is drawn.
+      #
+      # Note what is deliberately *not* here: a press on the bar is not
+      # excluded from the click-away test afterwards, because it does not
+      # need to be. The bar lives inside `SETTINGS_PANEL_W` and inside
+      # `#settings_form_h`, so `#in_settings_form?` already swallows it
+      # for the same reason it swallows a press on a spinner. One test,
+      # not two that have to agree.
+      private def update_settings_scroll : Nil
+        scroll = settings_scroll
+        unless scroll.scrolls?
+          @settings_scroll_grab = nil
+          @settings_scroll_row = 0
+          return
+        end
+
+        # One row per notch, rather than the `wheel * 3` the tree and the
+        # pickers use. Those are lists hundreds of rows long; this is a
+        # form with one or two rows off screen, and three rows a notch
+        # would mean the wheel could only ever be at one end or the
+        # other.
+        #
+        # Ignored while a dropdown is open, which is the same rule the
+        # rest of this method's frame already follows: an open list
+        # swallows the frame's input wherever it landed.
+        wheel = Raylib.get_mouse_wheel_move
+        if wheel != 0 && !(@wrap_dropdown_open || @theme_dropdown_open) &&
+           in_settings_form?(Raylib.get_mouse_x, Raylib.get_mouse_y)
+          set_settings_scroll!(scroll.offset - wheel.sign)
+        end
+
+        update_settings_scroll_drag(scroll)
+      end
+
+      # The bar itself: press to grab, hold to drag, release to let go.
+      #
+      # Hit-tested here rather than drawn as an immediate-mode control,
+      # which is not a workaround for raygui having no bindable
+      # `GuiScrollBar` (see `SETTINGS_SCROLLBAR_MARGIN`) but the reason
+      # the offset can be a single fact at all: a control that decides
+      # the offset while the frame is being drawn decides it *after*
+      # some of the rows have already been placed.
+      #
+      # A press on the bare track centres the thumb under the pointer
+      # and continues as a drag from there, so click-to-jump and
+      # drag-the-thumb are one code path with one rounding rule --
+      # `Overlay::Scroll#offset_at`, which is `#thumb`'s stated inverse.
+      private def update_settings_scroll_drag(scroll : Overlay::Scroll) : Nil
+        track = settings_scrollbar_bounds
+        unless track
+          @settings_scroll_grab = nil
+          return
+        end
+        bx, by, bw, bh = track
+        thumb_y, thumb_h = scroll.thumb(bh)
+
+        if Raylib::MouseButton::Left.pressed?
+          mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+          return unless mx >= bx && mx < bx + bw && my >= by && my < by + bh
+          local = my - by
+          if local >= thumb_y && local < thumb_y + thumb_h
+            @settings_scroll_grab = local - thumb_y
+          else
+            @settings_scroll_grab = thumb_h // 2
+            set_settings_scroll!(scroll.offset_at(local - thumb_h // 2, bh))
+          end
+        elsif Raylib::MouseButton::Left.down?
+          if grab = @settings_scroll_grab
+            set_settings_scroll!(scroll.offset_at(Raylib.get_mouse_y - by - grab, bh))
+          end
+        else
+          @settings_scroll_grab = nil
+        end
+      end
+
+      # What Up/Down and the two named `@actions` entries call (#330),
+      # through the one writer above so that the keyboard, the wheel and
+      # the bar cannot disagree about where the end of the form is.
+      def scroll_settings!(rows : Int32) : Nil
+        set_settings_scroll!(settings_scroll.offset + rows)
+      end
+
+      # The scroll bar's track, or nil when every row is on screen.
+      #
+      # Nil rather than a zero-width rectangle so that "there is nothing
+      # to scroll" is one answer in one place: the drawing skips it, the
+      # press router skips it, and the manifest reports the panel it
+      # would have had either way. It lives in the ten pixels between
+      # the control column and the panel's border, so no control moves
+      # when it appears -- see `SETTINGS_SCROLLBAR_W`.
+      def settings_scrollbar_bounds : Tuple(Int32, Int32, Int32, Int32)?
+        return nil unless settings_scroll.scrolls?
+        {SETTINGS_PANEL_X + SETTINGS_PANEL_W - SETTINGS_SCROLLBAR_W - SETTINGS_SCROLLBAR_MARGIN,
+         settings_panel_y + SETTINGS_SCROLLBAR_MARGIN,
+         SETTINGS_SCROLLBAR_W,
+         {settings_form_h - 2 * SETTINGS_SCROLLBAR_MARGIN, 0}.max}
       end
 
       # Where the panel actually starts (#256).
@@ -595,15 +925,26 @@ module Burl
       # panel across from #191's File menu, which is why both go through
       # `Overlay::Budget` now rather than getting a fix each.
       #
-      # Sliding rather than scrolling or paging, and the reason is the
+      # Sliding rather than scrolling or paging, and the reason was the
       # shape of the thing: these rows are *values* at coordinates four
       # separate sites agree about (the drawing, the hit test, the
       # dropdown arithmetic, the panel bounds), and a form that hides one
       # of its rows is a settings panel with a setting missing. A list
       # can page because a row it does not show is still a row somebody
       # can ask for; a value that is not on screen is a value that cannot
-      # be changed. #256 names all three answers and this is the one that
-      # suits a fixed grid.
+      # be changed. #256 names all three answers and this was the one
+      # that suits a fixed grid.
+      #
+      # **Both halves of that were answered in #330 rather than
+      # overridden.** The four sites still agree, because the scroll
+      # offset is one value they all read (`Overlay::Scroll`) exactly as
+      # the slide is one number they all read -- and the second half,
+      # that an off-screen value cannot be changed, is why this panel
+      # scrolls with a bar somebody can drag and why every value in it
+      # also has a named `@actions` entry that addresses it by name and
+      # not by coordinate. Sliding did not go away: it still runs first,
+      # so a panel that fits sits where it always has and no committed
+      # golden moves.
       #
       # It returns 60 whenever there is room for 60 -- which is every
       # window size with more than 312px of content, i.e. everything but
@@ -632,10 +973,24 @@ module Burl
       # panel 44px lower than it drew. Asking `#settings_entries` instead
       # answers the same question from the same source `#refresh_settings_menu`
       # opens with, at any point in the frame, open or shut.
+      #
+      # **The two spills are gated on their row being on screen since
+      # #330**, which is one fact stated in two places on purpose: this
+      # one keeps the manifest from claiming an occluded strip below a
+      # list nobody drew, and `#draw_wrap_dropdown`/`#draw_theme_dropdown`
+      # keep the list from being drawn there. `#update_settings` closes
+      # a dropdown whose row scrolls away, so neither should ever fire
+      # -- and a flag that could outlive its row would otherwise leave
+      # `Raygui.lock` held with no list on screen to dismiss it, which
+      # is a panel that has silently stopped taking clicks.
       private def settings_panel_h : Int32
         h = settings_form_h + settings_menu_h
-        h = {h, dropdown_extent(SETTINGS_ROW_WRAP_AT, Settings::WRAP_AT_OPTIONS.size)}.max if @wrap_dropdown_open
-        h = {h, dropdown_extent(SETTINGS_ROW_THEME, Settings::THEME_OPTIONS.size)}.max if @theme_dropdown_open
+        if @wrap_dropdown_open && settings_row_visible?(SETTINGS_ROW_WRAP_AT)
+          h = {h, dropdown_extent(SETTINGS_ROW_WRAP_AT, Settings::WRAP_AT_OPTIONS.size)}.max
+        end
+        if @theme_dropdown_open && settings_row_visible?(SETTINGS_ROW_THEME)
+          h = {h, dropdown_extent(SETTINGS_ROW_THEME, Settings::THEME_OPTIONS.size)}.max
+        end
         h
       end
 
@@ -711,6 +1066,13 @@ module Burl
       # one level down instead, at the `set_*!` committing methods that
       # every one of these actions also calls.
       private def update_settings : Nil
+        # The frame's scroll offset is decided here, first, and nothing
+        # after this line moves it (#330). See `Overlay::Scroll` for why
+        # that is a correctness property rather than tidiness: an offset
+        # that changed partway through a frame would place the rows above
+        # the change by one number and the rows below it by another,
+        # which is exactly the misrouted click this design is about.
+        update_settings_scroll
         # Every frame, not only on the way in (#256). The panel's origin
         # is a function of the window now -- `#settings_panel_y` slides
         # it up to fit -- and `PopupMenu` remembers the origin it was
@@ -737,6 +1099,13 @@ module Burl
         end
         @actions["font-increase"].call if Raylib::KeyboardKey::Equal.pressed?
         @actions["font-decrease"].call if Raylib::KeyboardKey::Minus.pressed?
+        # Up/Down scroll the form (#330), and did nothing in this mode
+        # before. Bound here rather than in the global key table for the
+        # reason every other binding in this method is: the panel is a
+        # mode, and the same two keys move the tree's selection in the
+        # one underneath it.
+        @actions["settings-scroll-down"].call if Raylib::KeyboardKey::Down.pressed?
+        @actions["settings-scroll-up"].call if Raylib::KeyboardKey::Up.pressed?
 
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
@@ -824,78 +1193,13 @@ module Burl
         locked = @wrap_dropdown_open || @theme_dropdown_open
         Raygui.lock if locked
 
-        draw_settings_label("Font size", SETTINGS_ROW_FONT_SIZE)
-        font_size = @settings.font_size
-        Raygui.spinner(settings_control_bounds(SETTINGS_ROW_FONT_SIZE),
-          Pointer(LibC::Char).null, pointerof(font_size),
-          Settings::MIN_FONT_SIZE, Settings::MAX_FONT_SIZE, false)
-        set_font_size!(font_size)
+        draw_settings_form_rows
 
-        draw_settings_label("Autosave (s)", SETTINGS_ROW_AUTOSAVE)
-        interval = @settings.autosave_interval_seconds
-        Raygui.spinner(settings_control_bounds(SETTINGS_ROW_AUTOSAVE),
-          Pointer(LibC::Char).null, pointerof(interval),
-          Settings::MIN_AUTOSAVE_INTERVAL_SECONDS, Settings::MAX_AUTOSAVE_INTERVAL_SECONDS, false)
-        set_autosave_interval!(interval)
-
-        draw_settings_label("Save on close", SETTINGS_ROW_SAVE_ON_CLOSE)
-        save_on_close = @settings.save_on_close
-        # `GuiCheckBox` returns 0 unconditionally in raygui 4.0 and
-        # toggles through the pointer instead (checked in raygui.h, and
-        # it is the sort of thing that would otherwise read as a
-        # dead control) -- so the change is detected by comparing, not by
-        # believing the return value.
-        Raygui.check_box(settings_control_bounds(SETTINGS_ROW_SAVE_ON_CLOSE),
-          Pointer(LibC::Char).null, pointerof(save_on_close))
-        set_save_on_close!(save_on_close)
-
-        draw_settings_label("Wrap at", SETTINGS_ROW_WRAP_AT)
-        draw_settings_label("Theme", SETTINGS_ROW_THEME)
-
-        # The unit rides in the label rather than sitting after the
-        # control the way the mockup draws it ("Link instead above [50]
-        # MB"): this grid has one label column and one control column,
-        # the control ends 10px from the panel's right edge, and there is
-        # no third column to put a trailing "MB" in. `Autosave (s)` above
-        # already made that trade.
-        #
-        # Nothing reads this value yet -- see
-        # `#set_attachment_link_threshold_mb!`. The row ships now so the
-        # number is real, persisted and adjustable before the code that
-        # consumes it exists, rather than that code arriving with a
-        # hardcoded ceiling nobody chose.
-        draw_settings_label("Link above (MB)", SETTINGS_ROW_ATTACH_THRESHOLD)
-        threshold = @settings.attachment_link_threshold_mb
-        Raygui.spinner(settings_control_bounds(SETTINGS_ROW_ATTACH_THRESHOLD),
-          Pointer(LibC::Char).null, pointerof(threshold),
-          Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB, Settings::MAX_ATTACHMENT_LINK_THRESHOLD_MB, false)
-        set_attachment_link_threshold_mb!(threshold)
-
-        # #187's tab width, the fourth spinner in this panel and
-        # deliberately the same five lines as the three above it. "Tab
-        # size" rather than "Indent" because the key is what the user is
-        # looking for, and the unit rides in nothing: it is spaces, which
-        # is the soft-tab decision and is written down in
-        # `Settings::DEFAULT_TAB_SIZE`.
-        draw_settings_label("Tab size", SETTINGS_ROW_TAB_SIZE)
-        tab_size = @settings.tab_size
-        Raygui.spinner(settings_control_bounds(SETTINGS_ROW_TAB_SIZE),
-          Pointer(LibC::Char).null, pointerof(tab_size),
-          Settings::MIN_TAB_SIZE, Settings::MAX_TAB_SIZE, false)
-        set_tab_size!(tab_size)
-
-        # Same read-back-and-compare as "Save on close" above, and for
-        # the same raygui reason: `GuiCheckBox` returns 0 unconditionally
-        # and toggles through the pointer.
-        draw_settings_label("Spellcheck", SETTINGS_ROW_SPELLCHECK)
-        spellcheck = @settings.spellcheck
-        Raygui.check_box(settings_control_bounds(SETTINGS_ROW_SPELLCHECK),
-          Pointer(LibC::Char).null, pointerof(spellcheck))
-        set_spellcheck!(spellcheck)
-
-        # Dormant -- see `SETTINGS_ROW_SHADERS` above. The row is still
-        # written; nothing draws it.
-        draw_settings_shader_row if ShaderFeature::ENABLED
+        # After the rows and before the popup, so the bar is inside the
+        # box that was drawn above it and no row's control can be drawn
+        # over it -- it lives in the margin between the control column
+        # and the border, so nothing overlaps either way.
+        draw_settings_scrollbar
 
         # The menu rows are drawn *before* the dropdown, so an open list
         # covers them instead of being covered by them -- and so is the
@@ -917,6 +1221,169 @@ module Burl
         Raygui.unlock if locked
       end
 
+      # Every row that is on screen, in order (#330).
+      #
+      # **A loop with one gate rather than ten calls each carrying their
+      # own**, and that is the point of the shape rather than a saving.
+      # A row drawn without the gate would be painted outside the panel's
+      # own box *and* hit-tested there, since an immediate-mode control
+      # is one call that does both -- so the failure mode of forgetting
+      # is precisely the misrouted click #330 is about. There is one
+      # place to forget it and it is this line.
+      #
+      # The corollary is the `else` in `#draw_settings_row`: a row index
+      # inside `SETTINGS_FORM_ROWS` that nothing draws is a blank slot
+      # in a form, so it raises rather than drawing nothing. That is
+      # #205's rule -- a scenario that asserts nothing fails -- in the
+      # one place a settings row could go missing.
+      private def draw_settings_form_rows : Nil
+        scroll = settings_scroll
+        (0...SETTINGS_FORM_ROWS).each do |row|
+          draw_settings_row(row) if scroll.visible?(row)
+        end
+      end
+
+      # One row: its label and its control, drawn and hit-tested by the
+      # same raygui call against the same rectangle.
+      #
+      # The values are read out of `@settings` into locals every frame
+      # and committed back through the `set_*!` methods only when they
+      # actually changed -- see `#draw_settings_panel` for why locals
+      # rather than ivars.
+      private def draw_settings_row(row : Int32) : Nil
+        # Before the `case`, because in a dormant build
+        # `SETTINGS_ROW_SHADERS` is -1 and this can never fire, while in
+        # a live one it is 8 and no other arm claims 8. Written as a
+        # guard rather than as a `when` so that reading it does not
+        # require holding both of those in your head at once.
+        if ShaderFeature::ENABLED && row == SETTINGS_ROW_SHADERS
+          draw_settings_shader_row
+          return
+        end
+
+        case row
+        when SETTINGS_ROW_FONT_SIZE
+          draw_settings_label("Font size", row)
+          font_size = @settings.font_size
+          Raygui.spinner(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(font_size),
+            Settings::MIN_FONT_SIZE, Settings::MAX_FONT_SIZE, false)
+          set_font_size!(font_size)
+        when SETTINGS_ROW_AUTOSAVE
+          draw_settings_label("Autosave (s)", row)
+          interval = @settings.autosave_interval_seconds
+          Raygui.spinner(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(interval),
+            Settings::MIN_AUTOSAVE_INTERVAL_SECONDS, Settings::MAX_AUTOSAVE_INTERVAL_SECONDS, false)
+          set_autosave_interval!(interval)
+        when SETTINGS_ROW_THEME
+          # Label only: the list itself is drawn last, after everything
+          # it overhangs. See `#draw_settings_panel`.
+          draw_settings_label("Theme", row)
+        when SETTINGS_ROW_WRAP_AT
+          draw_settings_label("Wrap at", row)
+        when SETTINGS_ROW_SAVE_ON_CLOSE
+          draw_settings_label("Save on close", row)
+          save_on_close = @settings.save_on_close
+          # `GuiCheckBox` returns 0 unconditionally in raygui 4.0 and
+          # toggles through the pointer instead (checked in raygui.h,
+          # and it is the sort of thing that would otherwise read as a
+          # dead control) -- so the change is detected by comparing, not
+          # by believing the return value.
+          Raygui.check_box(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(save_on_close))
+          set_save_on_close!(save_on_close)
+        when SETTINGS_ROW_ATTACH_THRESHOLD
+          # The unit rides in the label rather than sitting after the
+          # control the way the mockup draws it ("Link instead above
+          # [50] MB"): this grid has one label column and one control
+          # column, the control ends 10px from the panel's right edge,
+          # and there is no third column to put a trailing "MB" in.
+          # `Autosave (s)` above already made that trade.
+          #
+          # Nothing reads this value yet -- see
+          # `#set_attachment_link_threshold_mb!`. The row ships so the
+          # number is real, persisted and adjustable before the code
+          # that consumes it exists, rather than that code arriving with
+          # a hardcoded ceiling nobody chose.
+          draw_settings_label("Link above (MB)", row)
+          threshold = @settings.attachment_link_threshold_mb
+          Raygui.spinner(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(threshold),
+            Settings::MIN_ATTACHMENT_LINK_THRESHOLD_MB, Settings::MAX_ATTACHMENT_LINK_THRESHOLD_MB, false)
+          set_attachment_link_threshold_mb!(threshold)
+        when SETTINGS_ROW_SPELLCHECK
+          # Same read-back-and-compare as "Save on close" above, and for
+          # the same raygui reason.
+          draw_settings_label("Spellcheck", row)
+          spellcheck = @settings.spellcheck
+          Raygui.check_box(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(spellcheck))
+          set_spellcheck!(spellcheck)
+        when SETTINGS_ROW_TAB_SIZE
+          # #187's tab width. "Tab size" rather than "Indent" because
+          # the key is what the user is looking for, and the unit rides
+          # in nothing: it is spaces, which is the soft-tab decision and
+          # is written down in `Settings::DEFAULT_TAB_SIZE`.
+          draw_settings_label("Tab size", row)
+          tab_size = @settings.tab_size
+          Raygui.spinner(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(tab_size),
+            Settings::MIN_TAB_SIZE, Settings::MAX_TAB_SIZE, false)
+          set_tab_size!(tab_size)
+        when SETTINGS_ROW_COMPOSITE
+          # #324's frame gates, reachable at last (#326, #330). "Slow
+          # when idle" rather than "Composite frames", because the key
+          # names the mechanism and the row has to name what a person
+          # would go looking for -- and because it is the half of the
+          # sentence the row below it finishes.
+          draw_settings_label("Slow when idle", row)
+          composite = @settings.composite_frames
+          Raygui.check_box(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(composite))
+          set_composite_frames!(composite)
+        when SETTINGS_ROW_IDLE_FPS
+          # The parameter of the row above, and a spinner rather than
+          # half of a three-item dropdown for the reason
+          # `SETTINGS_ROW_COMPOSITE` gives at length: this is a number,
+          # `Pacer` honours whatever number it finds, and a control that
+          # could not show 20 would be a control that lies about a file
+          # somebody edited.
+          draw_settings_label("Idle fps", row)
+          idle_fps = @settings.idle_fps
+          Raygui.spinner(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(idle_fps),
+            Settings::MIN_IDLE_FPS, Settings::MAX_IDLE_FPS, false)
+          set_idle_fps!(idle_fps)
+        else
+          raise "burl: settings form row #{row} has nothing to draw"
+        end
+      end
+
+      # The scroll bar, or nothing at all when every row is on screen
+      # (#330).
+      #
+      # Drawn rather than hit-tested here: the press that moves it is
+      # read in `#update_settings_scroll_drag`, before the frame is
+      # drawn, which is what keeps the offset one fact for the whole
+      # frame. So this method is exactly what its name says, and is the
+      # only method in this file about which that is true.
+      #
+      # `#draw_thin_outline` rather than `Raylib.draw_rectangle_lines`,
+      # which is the rule `app_draw.cr` owns since #326: raylib draws
+      # that as four line segments on pixel centres and OpenGL resolves
+      # the shared corner by the framebuffer's y orientation, so a
+      # compositing build and a direct one disagree by one pixel.
+      private def draw_settings_scrollbar : Nil
+        return unless track = settings_scrollbar_bounds
+        x, y, w, h = track
+        scroll = settings_scroll
+        thumb_y, thumb_h = scroll.thumb(h)
+        Raylib.draw_rectangle(x, y, w, h, Raylib::LIGHTGRAY)
+        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Raylib::GRAY)
+        draw_thin_outline(x, y, w, h, Raylib::DARKGRAY)
+      end
+
       # `Raygui.dropdown_box` takes one `;`-separated string of options
       # and an index into it -- not an array, and not one call per option
       # (checked against `GuiTextSplit(text, ';', ...)` in raygui.h; this
@@ -931,7 +1398,13 @@ module Burl
       # "picked an item" and "clicked away while open", so flipping the
       # flag on it is correct for all three: the first opens, the other
       # two close.
+      #
+      # Gated on the row being on screen since #330, exactly as
+      # `#settings_panel_h`'s matching spill term is: the two are one
+      # fact and both have to hold, or the manifest would claim an
+      # occluded strip below a list nobody drew.
       private def draw_wrap_dropdown : Nil
+        return unless settings_row_visible?(SETTINGS_ROW_WRAP_AT)
         active = @settings.wrap_at_index
         clicked = Raygui.dropdown_box(settings_control_bounds(SETTINGS_ROW_WRAP_AT),
           Settings::WRAP_AT_LABELS.to_unsafe.as(Pointer(LibC::Char)),
@@ -994,6 +1467,7 @@ module Burl
       # deliberately the same six lines -- see that method for what
       # every one of them is doing and why raygui needs the flag.
       private def draw_theme_dropdown : Nil
+        return unless settings_row_visible?(SETTINGS_ROW_THEME)
         active = @settings.theme_index
         clicked = Raygui.dropdown_box(settings_control_bounds(SETTINGS_ROW_THEME),
           Settings::THEME_LABELS.to_unsafe.as(Pointer(LibC::Char)),
