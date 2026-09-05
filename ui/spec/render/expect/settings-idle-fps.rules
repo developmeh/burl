@@ -1,0 +1,29 @@
+# The idle frame rate, stepped by one from the panel (#326, #330).
+#
+# 16 rather than 30, because these verbs are stepping verbs -- every
+# `set_*!` in `app_settings.cr` is reached by a `+1`/`-1` action for the
+# reason `app_actions.cr` gives: a table of zero-argument procs is what
+# makes "clicked the spinner" and "pressed the key" the same code path,
+# and an action that took a value would need a second dispatch
+# mechanism for one caller. What is being asserted is the value path,
+# not a particular number.
+#
+# One digit in a spinner is 87 pixels in an 8x12 box -- the measurement
+# #205 made on `settings-autosave-interval` -- which is why the `setting`
+# line below is the assertion and the golden is the corroboration.
+mode Settings
+setting idle_fps 16
+# The switch above it, untouched. `idle_fps` does nothing while
+# `composite_frames` is off, so a build in which changing one silently
+# changed the other would be the exact confusion the two-row
+# arrangement was chosen to avoid (see `App::SETTINGS_ROW_COMPOSITE`).
+setting composite_frames true
+setting font_size 18
+setting autosave_interval_seconds 30
+setting save_on_close true
+setting wrap_at window
+setting attachment_link_threshold_mb 50
+setting spellcheck true
+setting tab_size 4
+settings_scroll 0 10 10
+region settings_panel 39 59 302 306

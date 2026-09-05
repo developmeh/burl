@@ -380,6 +380,23 @@ module Burl
       # the current slow frame -- ~66ms -- so 30 is the setting for
       # somebody who would rather have half the saving and half the
       # wait. `Pacer` will not go below 1.
+      #
+      # **#330 asked what it should be, having given it a panel row, and
+      # the answer is that it stays 15.** The saving is paid every
+      # second the window is idle; the cost is paid once, by the first
+      # event after half a second of complete stillness
+      # (`Pacer::IDLE_AFTER_SECONDS`), where 66ms is at the edge of
+      # noticing and 33ms is under it. Doubling to 30 halves both, and
+      # halves the second benefit as well -- `pacer.cr`'s note that
+      # idling slower is also what takes `App#update`'s `data_version`
+      # poll from ~120 file-header reads a second to ~30, narrowing the
+      # checkpoint-truncate window a racing `burl-mcp` save can land in.
+      # A default that trades a continuous saving and a narrower race
+      # for 33ms once per resumption is the wrong way round.
+      #
+      # What actually changed the calculus is the row itself: this was
+      # a number nobody could reach without editing JSON, so getting the
+      # default wrong was expensive. It is two clicks now.
       DEFAULT_IDLE_FPS = 15
 
       # The size burl opens its window at, and the floor a stored size
@@ -406,6 +423,19 @@ module Burl
       DEFAULT_WINDOW_HEIGHT = 450
       MIN_WINDOW_WIDTH      = 500
       MIN_WINDOW_HEIGHT     = 300
+      # What the panel's spinner may write (#330).
+      #
+      # The ceiling is `Pacer::ACTIVE_FPS`: an idle target above the
+      # active one is not a faster window, it is a window whose "idle"
+      # state is a different kind of nothing, and raylib would simply be
+      # asked for a frame time it never delivers. The floor is 1 rather
+      # than 0 because 0 is a division inside raylib's frame pacing --
+      # the same bound `Pacer` clamps to and for the same reason, and
+      # the two are deliberately not one bound: this one is what a
+      # control may produce, that one is what a hand-edited file may
+      # not.
+      MIN_IDLE_FPS =  1
+      MAX_IDLE_FPS = 60
 
       # How many recently-opened databases are remembered (ticket #11).
       #
@@ -926,6 +956,23 @@ module Burl
       # get written by mistake.
       def indent_string : String
         " " * tab_size_clamped
+      end
+
+      # #324's idle frame rate, clamped in the setter for the reason
+      # every other number here is: the panel's row is a
+      # `Raygui.spinner` and a spinner hands back whatever was typed
+      # into it.
+      #
+      # No `#idle_fps_clamped` beside it, deliberately, and the absence
+      # is the interesting half. `Pacer#initialize` already clamps what
+      # it reads at 1 and has since #326 -- it is the thing standing
+      # between a hand-edited file and a division by zero, it says so,
+      # and a second read-side clamp here would be a second answer to
+      # the same question that could drift from it. `#tab_size_clamped`
+      # and `#image_scale_percent_clamped` exist because *nothing* on
+      # their read side does this.
+      def set_idle_fps!(fps : Int32) : Nil
+        @idle_fps = fps.clamp(MIN_IDLE_FPS, MAX_IDLE_FPS)
       end
 
       # #261's thumbnail scale, clamped in the setter for the reason

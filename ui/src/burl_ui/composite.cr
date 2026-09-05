@@ -145,7 +145,28 @@ module Burl
         end
       end
 
+      # The settings this was built from, kept so `#idle?` can re-ask
+      # them (#330).
+      #
+      # `composite_frames` has a panel row now, and the settings panel's
+      # standing rule is that a preference which only takes effect on
+      # the next launch is indistinguishable from one that does nothing
+      # -- which is exactly what a `@enabled` read once at construction
+      # would have made this one.
+      #
+      # Held here rather than pushed from `App`, because `ui.cr` owns
+      # this object (it owns a GL resource, which is what that file has
+      # always been for) and `App` has no reference to it. A push would
+      # have meant giving `App` one, or a callback, or a copy of the
+      # flag in a third place -- three ways of arranging for two answers
+      # to a question with one source. Re-reading is one line.
+      #
+      # `nil` for the `Bool` constructor below, which names the state
+      # directly and is what a caller with no `Settings` would use.
+      @settings : Settings? = nil
+
       def initialize(settings : Settings)
+        @settings = settings
         @enabled = Composite.enabled?(settings)
       end
 
@@ -166,6 +187,15 @@ module Burl
       # not a bug: an external change detected during this `#update`
       # sets the hint, and the frame after this one draws it.
       def idle?(app : App) : Bool
+        # The gate, re-read (#330). Turning it off mid-run costs
+        # nothing: `#frame` falls straight through to the four lines it
+        # replaced, and the render texture it already allocated is
+        # simply not used until `#shutdown!` unloads it. Turning it back
+        # on re-allocates on the next frame through `#ensure_target`,
+        # which is the same path a window resize takes.
+        if settings = @settings
+          @enabled = Composite.enabled?(settings)
+        end
         unless @enabled
           # Disabled means the whole of #324 is off, `Pacer` included.
           # Reporting *active* is what keeps it off: `@input_active`
