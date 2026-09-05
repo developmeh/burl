@@ -102,6 +102,43 @@ module Burl
       # saving is still almost every frame.
       FLOOR_SECONDS = ENV["BURL_UI_COMPOSITE_FLOOR"]?.try(&.to_f?) || 0.5
 
+      # How long the window keeps redrawing after the last input.
+      #
+      # **This is the fix for "opening a note has a serious delay, with
+      # no CPU behind it."** The delay was real and this class caused
+      # it: a click changes the selection during frame N's `#update`,
+      # but the body's wrap layout is computed by `#recompute_layout!`
+      # at the *start* of an update, so the correct picture is not ready
+      # until frame N+1. By then the button is up and the pointer is
+      # still, `#input_active?` is false, and the finished frame waits
+      # for `FLOOR_SECONDS`. Half a second, or a whole one if it needed
+      # two ticks -- and no CPU while it waited, because the work was
+      # already done. That last part is what identified it: a slow
+      # layout burns a core, a frame nobody asked to draw burns nothing.
+      #
+      # It explains the shape of the report too. A held arrow key keeps
+      # `#key_down?` true across the settling frames and hides the bug;
+      # a click's press and release are over in two frames and the
+      # window goes quiet immediately underneath the work it just
+      # started.
+      #
+      # A trailing edge rather than a list of "things that should mark
+      # the frame dirty", deliberately. Enumerating them is the "one
+      # call site nobody remembered" shape this codebase keeps finding
+      # by hand -- `Fonts::MeasureCache` and #56's `ContextLinksKey`
+      # both argue it, and both chose a fact already maintained over a
+      # list somebody has to keep. There is no such fact here: nothing
+      # outside `app_repaint.cr` could request a repaint at all, which
+      # is the actual defect. Input is the one thing every settling
+      # change is downstream of, so grace after input covers all of
+      # them without asking anyone to remember anything.
+      #
+      # 250ms is fifteen frames at 60fps and about four at the idle
+      # rate, comfortably past a reload-and-relayout, and it costs
+      # nothing anybody can measure: it only ever runs while somebody
+      # is working the window, which is not when idle CPU matters.
+      GRACE_SECONDS = ENV["BURL_UI_COMPOSITE_GRACE"]?.try(&.to_f?) || 0.25
+
       # `IsKeyDown` is an array index into raylib's key-state table, so
       # sweeping the whole range costs ~350 integer loads -- nothing
       # against the glyph scanning this exists to avoid.
@@ -120,6 +157,7 @@ module Burl
       @target : Raylib::RenderTexture2D?
       @last_redraw_at : Float64? = nil
       @input_active = false
+      @active_until : Float64? = nil
       @width : Int32 = 0
       @height : Int32 = 0
 
@@ -209,7 +247,20 @@ module Burl
           return false
         end
         @input_active = input_active?(app)
-        !(@input_active || floor_due?(app))
+        @active_until = app.elapsed + GRACE_SECONDS if @input_active
+        !(@input_active || within_grace?(app) || floor_due?(app))
+      end
+
+      # Still inside the trailing window after the last input.
+      #
+      # Kept out of `#input_active?` on purpose: `Pacer` keys on that
+      # one, and holding the frame rate at 60 for a quarter second past
+      # every keystroke would undo a measurable part of what #324
+      # bought. This only ever forces a *redraw*, which is the thing
+      # that was missing.
+      private def within_grace?(app : App) : Bool
+        return false unless until_at = @active_until
+        app.elapsed < until_at
       end
 
       # Was there real activity this frame -- input, a resize, or a
