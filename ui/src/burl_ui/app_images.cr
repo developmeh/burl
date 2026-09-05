@@ -204,6 +204,23 @@ module Burl
             ImageFailure::Missing, size, bold, strike)
           return
         end
+        # Asked of the row, before the cache and before any read (#335,
+        # ADR-0037 SS4). An absent attachment has a handle and no bytes,
+        # and every other surface in this app learns that by asking
+        # rather than by trying: the CONTEXT column reads
+        # `Attachment#absent?`, the click does, and so does this.
+        #
+        # Below this line it would be indistinguishable from a read that
+        # failed -- `#attachment_image_bytes` returns nil, `#decode`
+        # turns nil into `Unreadable`, and the body pane would draw
+        # `file missing` over a file nothing is wrong with. It also
+        # keeps the texture cache from taking an entry for a picture
+        # that can never be uploaded.
+        if attachment.absent?
+          spans << unavailable_image_span(alt, attachment.filename,
+            ImageFailure::Absent, size, bold, strike)
+          return
+        end
         entry = @textures.get(attachment) { attachment_image_bytes(attachment) }
         case entry
         in ImageFailure
@@ -314,6 +331,14 @@ module Burl
       # what the reader of a light copy should see. Asked of the row
       # rather than caught off the read, on ADR-0037's "a named state,
       # not a failed read" rule.
+      # `#append_image` now answers the absent case above this method and
+      # never reaches the line below with one, so this guard no longer
+      # decides what a reader sees -- and it stays, because what it
+      # prevents is `Attachments#open_bytes` raising `AbsentError` from
+      # inside `#draw`. That is the crash #333 was written to close, this
+      # is a `Bytes?`-returning method with a `TextureCache` block
+      # between it and its caller, and a guard whose only cost is one
+      # comparison is the wrong thing to trim.
       private def attachment_image_bytes(attachment : Burl::Attachment) : Bytes?
         if attachment.embedded?
           return nil if attachment.absent?

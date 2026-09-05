@@ -279,6 +279,20 @@ Four things worth arguing:
   a present one. It goes at the end because `Footer.truncate` eats the
   tail of the filename and never the parenthesis, so the word survives
   every width the 170px column draws at.
+
+  **Corrected 2026-09-05 (#335, filed as [#343](https://todo.sr.ht/~ninjapanzer/burl/343)).**
+  That last sentence is wrong, and it is wrong about the one thing it
+  was asserting. `Footer.truncate` eats the tail of the *whole string*,
+  not of the filename, so a filename long enough pushes the state itself
+  off the end: `outline.md (1.2 KB absent)` fits the column and
+  `test-card.png (3.1 KB abse..` is what it draws for a name three
+  characters longer. The layout decision stands — the size still belongs
+  in the row, and after it — but the reason given for the *order* does
+  not hold, and until #343 lands a long-named absent attachment draws a
+  row indistinguishable from a present one. `stripped-image-absent`
+  asserts it as it actually draws, so the fix fails that scenario rather
+  than passing quietly. The claim was never measured; the render
+  scenario §4's own vocabulary called for is what measured it.
 - **The footer message says why, not only what.** `"outline.md" is
   absent` alone reads as damage. The second clause turns it into a fact
   about how this copy was made and points at the file to open instead.
@@ -287,6 +301,19 @@ Four things worth arguing:
   `#draw`, so an unguarded `open_bytes` would crash a stripped `.burl`
   sixty times a second on a note whose body mentions an image. Asked of
   the row, per §4, not caught off the read.
+
+  **Amended 2026-09-05 (#335).** "Returns nil" was only half of it. Nil
+  reached `TextureCache#decode` as a read that produced nothing, which
+  is `ImageFailure::Unreadable`, whose label is **"file missing"** — so
+  the body pane said the file was gone while the CONTEXT column said
+  `absent` and the footer said this copy was exported without attachment
+  bytes. §5 rules that word out by name. There is an
+  `ImageFailure::Absent` now, labelled `absent`, and `#append_image`
+  asks `Attachment#absent?` *before* the texture cache rather than after
+  the read — which is §4's rule applied one level further up than §4
+  thought to reach. The guard inside `#attachment_image_bytes` stays:
+  what it prevents is the raise, and that is a different job from what
+  the reader is told.
 - **The MCP server emits `presence` always, not only when absent.** A
   field that appears only in the unusual case teaches a model that its
   absence means nothing rather than that it means present — and
