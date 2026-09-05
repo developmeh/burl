@@ -1,0 +1,115 @@
+@startuml event-bus-in-process-proposed
+' PROPOSED. Nothing in this diagram is built. It draws ADR-0035
+' (docs/adr/0035-activities-are-broadcast-and-repaint-is-a-reaction.md),
+' which is itself Proposed as of 2026-09-05.
+'
+' What IS built today, and is drawn here only where the diagram says so:
+' Composite#input_active? polling raylib, App#repaint_hint?'s four
+' predicates, Composite::FLOOR_SECONDS = 0.5, Pacer::ACTIVE_FPS = 60,
+' and App#detect_external_change! polling PRAGMA data_version per frame.
+
+title Event bus inside one process -- ADR-0035, PROPOSED (nothing is built)
+header PROPOSED -- ADR-0035, 2026-09-05. No code exists for this.
+footer burl -- publishers report facts; the repaint policy reacts. A publisher never asks for a frame.
+
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 320
+skinparam noteBackgroundColor #EEF3FA
+
+box "publishers -- know nothing about rendering" #F7F7F7
+  participant "Selection" as SEL
+  participant "Editor buffer" as ED
+  participant "Import / drain" as IMP
+  participant "data_version poll\n(one publisher among many)" as POLL
+end box
+
+participant "Activity bus\nfixed kinds, a ring, no allocation per event" as BUS
+participant "Repaint policy\na declaration, not a subsystem" as POL
+participant "Composite" as COMP
+participant "Pacer" as PACE
+participant "Frame" as FRAME
+participant "Telemetry" as TEL
+
+note over SEL, TEL
+  ADR-0035's shape: a subsystem publishes what HAPPENED, timestamped,
+  and knows nothing about rendering. It does not ask for a repaint,
+  name a duration, or hold a handle. The policy -- one table, separate
+  from every publisher -- says which activities imply a redraw, for how
+  long, and whether they also hold ACTIVE_FPS.
+end note
+
+== Frame N: several activities, one draw. This is compaction ==
+
+SEL -> BUS : publish selection.changed (t=0.000, monotonic)
+ED -> BUS : publish note.written (t=0.002)
+ED -> BUS : publish note.written (t=0.004)
+IMP -> BUS : publish import.completed (t=0.007)
+POLL -> BUS : publish note.written (t=0.009)
+
+note over BUS
+  Five activities inside one render window. They coalesce into one
+  repaint, because they describe activity rather than intent: no
+  request-based design gets this, since a request is already a
+  decision and by the time you hold five of them the coalescing has
+  to un-decide them.
+end note
+
+COMP -> BUS : drain the window
+BUS --> COMP : one compacted verdict + the earliest timestamp (t=0.000)
+COMP -> POL : what do these activities imply?
+POL --> COMP : draw, and keep drawing for the stated window
+COMP -> PACE : hold ACTIVE_FPS while the policy says so
+COMP -> FRAME : draw ONE frame
+FRAME -> TEL : drawn at t=0.014
+TEL -> TEL : event-to-draw latency = 14ms\n(earliest activity to the frame that shows it)
+note right of TEL
+  Telemetry falls out for free, and it is UI latency measured from the
+  inside, for every kind of activity. It also makes "why is this window
+  awake?" answerable BY NAME, which matters for a feature whose whole
+  purpose is not drawing.
+  Which clock: App#elapsed accumulates the PINNED frame time so the
+  render harness can hold it still, which is exactly wrong here.
+  Telemetry needs a monotonic wall clock alongside it and the two must
+  not be confused.
+end note
+
+== The click delay this makes impossible to write ==
+
+note over SEL, FRAME
+  Today: a click changes the selection during frame N's update, but the
+  wrap layout is computed at the START of an update, so the picture is
+  not ready until N+1. By then the button is up and the pointer still,
+  both of Composite's questions answer no, and the frame waits for the
+  floor -- up to half a second of staleness with NO CPU behind it,
+  which is how it was identified.
+end note
+SEL -> BUS : publish selection.changed
+COMP -> POL : ?
+POL --> COMP : keep drawing for the policy's window after a selection change
+COMP -> FRAME : frame N (layout not ready yet)
+COMP -> FRAME : frame N+1 (the picture the click asked for)
+
+== FLOOR_SECONDS stays, and is what makes this safe rather than redundant ==
+
+note over COMP, FRAME
+  An activity nobody broadcasts costs half a second of staleness
+  instead of a region that never repaints again. A bus without a floor
+  trades a small recurring cost for a rare permanent one. Any plan
+  that deletes the floor is a different design.
+end note
+COMP -> FRAME : forced draw every FLOOR_SECONDS (0.5s), regardless
+
+== The honest limit: cross-process activity is not solved here ==
+
+note over POLL
+  burl-mcp is a SEPARATE process and cannot publish onto this bus, so
+  "API activity is an event" is true within a process and aspirational
+  across one. The PRAGMA data_version poll therefore cannot be deleted;
+  what this design does is demote it from a special case to one
+  publisher among many, and leave an obvious seat for a real
+  notification. ADR-0036 is that notification -- see the two diagrams
+  beside this one. Anyone building this should not claim the poll is
+  gone.
+end note
+
+@enduml

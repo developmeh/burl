@@ -1,0 +1,153 @@
+@startuml concurrent-line-writing-observed
+' OBSERVED. This one diagram is a record of a run that happened, not a
+' design. Every hash, count and outcome below was read off a live
+' session on 2026-09-05 against note 53 in the repo's own burl.burl,
+' with burl-ui open on the same file the whole time. The three sections
+' marked NOT RUN are stated for contrast and are labelled as such.
+'
+' Source of truth for the mechanics: Blocks#merge_buffer
+' (backend/src/burl/blocks.cr), Notes#merge_body and #blocks_at
+' (backend/src/burl/notes.cr), Tools#note_set_body / #note_append and
+' #note_result (backend/src/burl/mcp/tools.cr), ADR-0016 part 6.
+' The defect at the bottom is ticket #338.
+
+title Concurrent line writing, three rounds -- OBSERVED 2026-09-05, note 53 in burl.burl
+header OBSERVED -- a record of a live run. Not a proposal.
+footer burl -- ADR-0015 (two writers), ADR-0016 part 6 (merge), ticket 338 (the missing notification)
+
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 320
+skinparam noteBackgroundColor #FDF6E3
+
+actor Owner as OWNER
+participant "burl-ui\nApp + editor buffer" as UI
+database ".burl\nnote 53: blocks + object store" as DB
+participant "burl-mcp\nTools" as MCP
+actor "Assistant\n(MCP client)" as AI
+
+note over OWNER, AI
+  Two writers, one open file. The owner is typing in burl-ui the whole
+  time; the assistant writes through burl-mcp against the same .burl.
+end note
+
+== Round 1 -- append. Both survive, and no merge is involved ==
+
+OWNER -> UI : holds a key on line 1
+UI -> DB : save block(line 1)
+AI -> MCP : burl_note_append(id=53, text)
+MCP -> DB : Blocks#append_paragraph\ninsert one block after the last one
+note over MCP
+  Append never reads and never rewrites what is above it, so there is
+  nothing to merge and nothing to lose. That is the tool's own
+  guarantee, and it is why it composes with a live editor. No base,
+  no three-way, no conflict count.
+end note
+MCP --> AI : note_result -- merge: null
+UI -> DB : PRAGMA data_version (per frame)
+DB --> UI : bumped
+UI -> DB : reload_from_disk!
+UI -> OWNER : both edits on screen
+note over OWNER, UI : Nothing lost, nothing doubled, nothing to decide.
+
+== Round 2 -- whole-body write, DIFFERENT lines. diverged: true, conflicts: 0 ==
+
+AI -> MCP : burl_note_read(id=53)
+MCP -> DB : read note, Merkle#hash_of(53)
+DB --> MCP : body + hash 3de3977...
+MCP --> AI : hash 3de3977...
+AI -> AI : edits line 1 in its own copy\nline 3 still exactly as read
+
+OWNER -> UI : types 9s into line 3
+UI -> DB : save block(line 3)
+note right of DB
+  The assistant's copy is now hundreds of characters stale: it does
+  not contain the 9s, and it never will, because it was read before
+  they were typed.
+end note
+
+AI -> MCP : burl_note_set_body(id=53, body, base=3de3977...)
+MCP -> DB : Notes#blocks_at(53, "3de3977...")
+DB --> MCP : the block list that hashed to that base
+MCP -> MCP : Blocks#merge_buffer(base, buffer, current)
+note over MCP
+  line 1: only the buffer moved since base, so the buffer wins.
+  line 3: the buffer's text still equals the BASE text and the table
+  has moved, so the live line wins and diverged becomes true. The
+  owner's 9s are restored into a body that never contained them.
+end note
+MCP -> DB : reconcile -> blocks, sync_links!, merkle.touch!
+MCP --> AI : merge { base: 3de3977..., diverged: true, conflicts: 0 }
+UI -> DB : data_version bumped -> reload_from_disk!
+DB --> UI : line 1 the assistant's, line 3 the owner's 9s
+UI -> OWNER : both survive
+
+== NOT RUN -- the same round with no base ==
+
+AI -> MCP : burl_note_set_body(id=53, body) with no base
+MCP -> DB : Notes#set_body -- replace_all, last writer wins
+note over DB
+  With no base there is no block list to compare against, so nothing
+  reads the current rows and nothing can notice the 9s. Round 2 loses
+  them outright; round 3 below loses the owner's line outright. The
+  base parameter is the entire difference between a merge and an
+  overwrite. Stated for contrast, not observed.
+end note
+
+== Round 3 -- whole-body write, the SAME line. diverged: true, conflicts: 1 ==
+
+AI -> MCP : burl_note_read(id=53)
+MCP --> AI : hash 3b8aa80...
+AI -> AI : replaces the very line the owner is typing into
+OWNER -> UI : still typing that same line
+UI -> DB : save block(that line)
+AI -> MCP : burl_note_set_body(id=53, body, base=3b8aa80...)
+MCP -> DB : Notes#blocks_at(53, "3b8aa80...")
+DB --> MCP : the block list that hashed to that base
+MCP -> MCP : Blocks#merge_buffer -- both sides moved since base,\nthe regions overlap, Diff3.merge declines
+note over MCP
+  Kept as a PAIR, choosing neither version:
+  the submitted text keeps the block and its stable id, and the live
+  text survives beside it as the next line, with a fresh id.
+  conflicts = 1.
+  It discards nothing, which is why keep-both is ADR-0016 part 6's
+  default and why the reintegration resolver binds neither answer to
+  Enter. What is wrong is not the resolution.
+end note
+MCP -> DB : both lines written
+MCP --> AI : merge { base: 3b8aa80..., diverged: true, conflicts: 1 }
+
+== The defect: the count goes to the writer, the doubled line goes to the person (ticket 338) ==
+
+MCP --> AI : conflicts: 1
+note right of AI
+  The one party that learns a conflict happened is the party that
+  caused it, and it is a machine.
+end note
+UI -> DB : data_version bumped -> reload_from_disk!
+DB --> UI : the body, now one line longer
+UI -> OWNER : the extra line, drawn like any other text
+note over OWNER
+  No mark, no count, no dialog, no undo. data_version is a counter: a
+  note appended, a body merged and a line left in conflict are one
+  undifferentiated bump, so the app structurally cannot tell "something
+  changed" from "you have a decision to make".
+  Reintegration conflicts get a table that outlives the session, a
+  footer count and a three-way resolver. This path gets none of it, and
+  the doubling is silent and permanent.
+  Ticket 338 is the gutter mark that would fix it; ADR-0036's
+  note.conflicted is the channel that would carry it.
+end note
+
+== NOT RUN -- what ticket 338 proposes instead ==
+
+MCP -[#Gray]-> UI : announce note.conflicted(stable_id, hash)
+UI -[#Gray]-> OWNER : gutter mark on the block, persisting until resolved
+note over UI, OWNER #EFEFEF
+  Proposed, nothing built. Anchored on the block's stable_id and never
+  on a line number, because lines move. Clicking the mark opens a
+  three-way for that one line, in place; a line can carry a numbered
+  list of them, because two remote writers plus the owner is three
+  versions of one line, not two. See ticket 338 and ADR-0036.
+end note
+
+@enduml

@@ -1,0 +1,134 @@
+@startuml announce-mcp-to-ui-proposed
+' PROPOSED. Nothing in this diagram is built. It draws ADR-0036
+' (docs/adr/0036-a-local-socket-announces-a-write.md), which is itself
+' Proposed as of 2026-09-05, and its handover into ADR-0035's bus.
+'
+' What IS built today: App#detect_external_change! polling PRAGMA
+' data_version once per frame (~15/s idle, ~60/s not) and calling
+' reload_from_disk! on any change. That poll survives this design.
+
+title burl-mcp announces, burl-ui looks -- ADR-0036, PROPOSED (nothing is built)
+header PROPOSED -- ADR-0036, 2026-09-05. No socket exists.
+footer burl -- the announcement is advisory. The database is the truth, in every frame of this diagram.
+
+skinparam sequenceMessageAlign left
+skinparam maxMessageSize 320
+skinparam noteBackgroundColor #EEF3FA
+
+actor "Assistant\n(MCP client)" as AI
+participant "burl-mcp\nannounces, never listens" as MCP
+participant "socket directory\nkeyed by listener, under a per-user runtime dir" as SOCK
+participant "burl-ui\nlistener + activity bus (ADR-0035)" as UI
+database ".burl" as DB
+actor "sqlite3 / an editor / rsync\nspeaks no protocol" as DUMB
+
+== Discovery is derivation, not a protocol ==
+
+MCP -> MCP : dir = runtime_dir + hash(absolute path of the .burl)
+UI -> UI : the identical derivation from the identical input
+note over MCP, UI
+  No mDNS, no broadcast, no registry: both binaries compute the same
+  answer from the same input, and discovery is File.exists?.
+  It must be a SHORT hash in a SHORT directory, and that is portability
+  rather than taste: sockaddr_un.sun_path is 108 bytes on glibc and 104
+  on macOS, and ordinary paths on this project's own machines already
+  run past 140 characters. $XDG_RUNTIME_DIR exists on Linux and not on
+  macOS, so the base directory is a per-platform answer -- and it wants
+  the one XDG resolution this tree should have had, not a fifth copy.
+end note
+UI -> SOCK : bind a listener socket in that directory
+MCP -> SOCK : list the listeners (there may be none)
+
+== A write, then an announcement. Never the other way round ==
+
+AI -> MCP : burl_note_set_body(id, body, base)
+MCP -> DB : merge and commit -- the write lands FIRST
+DB --> MCP : merge { diverged: true, conflicts: 0 }, new hash 7c41a92...
+MCP -> SOCK : announce { note.merged, stable_id, hash 7c41a92..., t=1042.118 }
+SOCK -> UI : deliver
+note over MCP, UI
+  Three fields and that is the whole protocol: the BEHAVIOUR
+  (note.appended / note.merged / note.conflicted -- ADR-0035's
+  vocabulary on the wire), the HASH IDS burl already mints (the note's
+  stable_id and the content hash burl_note_read returns and
+  burl_note_set_body takes as base), and a MONOTONIC timestamp.
+  No content ever travels on this socket.
+end note
+
+== Advisory, never authoritative ==
+
+UI -> UI : compare 7c41a92... to the hash it holds -- different
+UI -> DB : LOOK. reload_from_disk!, the same read the poll would have done
+DB --> UI : the rows, which are the only source of truth
+UI -> UI : publish note.merged onto ADR-0035's bus
+UI -> UI : the repaint policy reacts; the frame is drawn
+note right of UI
+  The announcement causes a LOOK AT THE DATABASE and never an apply.
+  That is the load-bearing rule: anything that can connect can at worst
+  cause a redundant reload, so the trust model is trivial and the
+  socket can never become a write path. A listener may use the
+  announced behaviour to decide WHAT TO LOOK AT, never what to believe:
+  if a writer says note.appended and the change was a replacement, a
+  listener that trusted it would be wrong.
+end note
+
+== The staleness drop, which is what removes every delivery guarantee ==
+
+MCP -> SOCK : announce { note.merged, ..., hash 7c41a92..., t=1042.118 }
+SOCK -> UI : deliver again (a duplicate)
+UI -> UI : 7c41a92... is the hash it already holds -- DROP, no reload
+SOCK -> UI : deliver { ..., hash 3b8aa80..., t=1039.004 } (late, out of order)
+UI -> UI : a version it has already moved past -- DROP, no reload
+note over UI
+  One rule does all of it. Duplicates are free: the second announcement
+  of a hash you hold is a comparison and a discard. Order does not
+  matter: a late message about a hash you have moved past fails the
+  same test. A burst collapses: several writers announcing one commit
+  cause one reload. Loss is survivable, because the poll below is still
+  the thing that is always right.
+  So there are no sequence numbers, no acknowledgements and no delivery
+  guarantee to build. The timestamp is a staleness heuristic only --
+  monotonic, never wall-clock, because a wall clock steps backwards on
+  an NTP correction and the first person to sort by it will not find
+  out for months.
+end note
+
+== The poll stays, and merely becomes rare ==
+
+DUMB -> DB : writes the file and announces nothing
+note over DUMB, DB
+  sqlite3, a text editor, rsync, a Drive client and every tool not yet
+  written change the file and speak no protocol. Deleting
+  detect_external_change! would make them invisible, so it is NOT
+  deleted -- any plan that claims otherwise is wrong.
+end note
+UI -> DB : PRAGMA data_version, now every few SECONDS rather than every frame
+DB --> UI : bumped
+UI -> DB : reload_from_disk!
+note right of UI
+  The rate is the only thing that changes. That also narrows ADR-0011's
+  checkpoint-truncate-append window, since Database#save's own comment
+  names this poll as an observer exposed to it -- a race narrowed as a
+  side effect of a feature built for latency.
+end note
+
+== Ticket 338's channel: the one behaviour that needs a person ==
+
+AI -> MCP : burl_note_set_body(id, body, base) -- overlapping edit
+MCP -> DB : keep-both, conflicts: 1
+MCP --> AI : merge { diverged: true, conflicts: 1 }
+MCP -> SOCK : announce { note.conflicted, stable_id, hash, t }
+SOCK -> UI : deliver
+UI -> DB : look
+UI -> UI : note.conflicted is a DIFFERENT fact from note.merged
+note over UI
+  This is what data_version structurally cannot say. A counter bumps
+  identically for a typo fix and for a line left in conflict, which is
+  ticket 338 exactly: a conflict that needs a person is delivered as
+  the same fact as everything else. Three named behaviours, and only
+  the third needs a human.
+  burl-mcp only ever announces and never listens: its stdio transport
+  gives it no lifetime to hold a listener open.
+end note
+
+@enduml

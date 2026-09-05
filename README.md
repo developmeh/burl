@@ -87,7 +87,16 @@ documents the original myBase interface and translates it into what burl
 should build, [UI patterns](docs/design/0003-ui-patterns.md), grounding that
 in IA/interaction-design literature with a companion
 [HTML mockup](docs/design/mockups.html) drawn only in what raygui can
-actually render, and [the schema](docs/design/0002-schema.md).
+actually render, and [the schema](docs/design/0002-schema.md). Two
+subdirectories there hold PlantUML source that nothing renders:
+[`c4/`](docs/design/c4/) for the structural views, and
+[`sequences/`](docs/design/sequences/) for who-talks-to-whom over time —
+one diagram of a concurrent-write conflict that was actually observed, and
+three of the repaint bus and its local socket that are marked PROPOSED
+because [0035](docs/adr/0035-activities-are-broadcast-and-repaint-is-a-reaction.md)
+and [0036](docs/adr/0036-a-local-socket-announces-a-write.md) are.
+That directory's README argues why source-only, and what would change the
+answer.
 
 ## How reintegration works
 
