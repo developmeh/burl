@@ -424,6 +424,38 @@ module Burl
       getter elapsed : Float64 = 0.0
       getter window_w : Int32 = 800
       getter window_h : Int32 = 450
+      # The last size this window was seen at while it was **not**
+      # maximised (#331), or nil if it has been maximised since its
+      # first frame.
+      #
+      # This ivar is the entire reason the size burl remembers is not
+      # simply read at shutdown, and the reason is measurable rather
+      # than theoretical. Driving a raylib window through Mutter with
+      # `wmctrl` and printing both on every change:
+      #
+      #     frame 116: max=false 1100x700
+      #     frame 206: max=true  1920x1170
+      #     frame 325: max=false 1100x700
+      #
+      # `Raylib.get_screen_width`/`_height` report the *maximised* size
+      # while a window is maximised -- correctly; that is the size it
+      # is -- so a shutdown-time read of a maximised window would save
+      # 1920x1170, which is exactly the number the owner said not to
+      # save. The size has to be sampled while it is still true, which
+      # means every frame, which means here.
+      #
+      # That trace is also what confirms `window_maximized?` reports
+      # what its name says on this platform, which was worth checking
+      # rather than assuming: `IsRenderTextureReady` does not even link
+      # here (raylib-cr's bindings are 5.x, the flake links raylib 6.0,
+      # which renamed that family to `IsXxxValid`). `IsWindowMaximized`
+      # *is* exported by the 6.0 this tree links -- `nm -D` on
+      # `libraylib.so` says so -- and the run above says it also tracks
+      # a maximise the **window manager** performed, not only raylib's
+      # own `MaximizeWindow`. Both halves mattered: a user maximises
+      # from the titlebar, and GLFW has to be reading `_NET_WM_STATE`
+      # for that to register.
+      getter restored_window_size : Tuple(Int32, Int32)? = nil
       # The four pane rectangles Clay placed this frame (#211,
       # ADR-0028). The `@tree_pane_width`/`@body_pane_x`/
       # `@body_pane_width`/`@context_pane_x`/`@context_pane_width` below
@@ -1534,6 +1566,15 @@ module Burl
       # a stale tail is a different (and worse) trade than the one this
       # setting offers.
       def shutdown! : Nil
+        # #331, and first rather than last on purpose. This is a
+        # *preferences* write, and a preferences write must never be
+        # able to cost somebody the save of their notes -- so it happens
+        # before the database work, where a failure it does not swallow
+        # would still be a failure of its own and not of `@db.save`.
+        # `#remember_window_size!` swallows them all anyway, which is
+        # `Settings.load`'s tolerance for a broken config file pointed
+        # in the other direction.
+        remember_window_size!
         # `dirty?` rather than the mode, for the reason spelled out on
         # `#open_database!` -- and it is not hypothetical here either:
         # quitting through the menu (Ctrl+E, type, F10, Quit) leaves the
@@ -1591,6 +1632,68 @@ module Burl
         # back" beside "give the file handle back" instead of inventing
         # a second teardown hook for one line.
         @textures.clear
+      end
+
+      # Write down the size the next run should open at (#331).
+      #
+      # ## Why `BURL_UI_WINDOW` switches this off entirely
+      #
+      # It is a test hook, not a preference -- `ui.cr`'s own note beside
+      # it says so, in the same breath as `BURL_UI_SCREENSHOT` -- and
+      # `spec/render/harness.sh` sets it on the environment of every one
+      # of the 257 scenarios, `BURL_UI_WINDOW="${window:-}"`, empty for
+      # the ones that do not pin a size. Two things follow. A person who
+      # exports it once to reproduce a bug has not thereby asked burl to
+      # forget the size they actually work at. And a scenario must not
+      # be able to write one either.
+      #
+      # `ui.cr` declines to *read* the stored size under exactly this
+      # condition too, so a run with that variable present in the
+      # environment neither takes a size from `settings.json` nor puts
+      # one back. That is what makes it structurally impossible for a
+      # stored size to move a golden -- a stronger guarantee than the
+      # harness's per-scenario `$(mktemp -d)/settings.json`, which is
+      # real isolation but is isolation of the *file*, and would still
+      # be the only thing standing between a developer's own window and
+      # 257 goldens if it were ever dropped.
+      #
+      # Note the presence test rather than `!empty?`, which is where
+      # `ui.cr`'s *override* parse differs: an empty value means "the
+      # harness did not pin a size", not "there is no harness".
+      #
+      # ## Why a session spent maximised writes nothing
+      #
+      # `@restored_window_size` is nil in exactly one case: this window
+      # was maximised from its first frame to its last, so there is no
+      # restored size to remember. Leaving the stored value alone is the
+      # answer to both halves of "maximized means nothing and we
+      # remember the last window size not the maximized" -- the
+      # maximised size is not recorded, and the last size the person
+      # actually chose survives a session they happened to spend
+      # maximised, which is the behaviour that makes the feature feel
+      # like it works rather than like it forgets.
+      #
+      # It also makes the first-run case fall out with no branch of its
+      # own: a `settings.json` that has never held a window size loads
+      # `DEFAULT_WINDOW_WIDTH`/`_HEIGHT`, so "keep what is stored" and
+      # "fall back to the default" are the same sentence there.
+      #
+      # A window that was never resized at all needs no case either. It
+      # samples the size it opened at on every frame and would write
+      # that same pair straight back, which the equality test below
+      # turns into no write at all -- so quitting burl repeatedly does
+      # not rewrite `settings.json` for nothing.
+      private def remember_window_size! : Nil
+        return if ENV["BURL_UI_WINDOW"]?
+        return unless size = @restored_window_size
+        return if size == {@settings.window_width, @settings.window_height}
+        @settings.set_window_size!(size[0], size[1])
+        @settings.save
+      rescue
+        # A preferences file that cannot be written costs the remembered
+        # window size and nothing else. See the caller: this runs on the
+        # way out of the process, with a database still to flush behind
+        # it, and there is nobody left to tell either way.
       end
 
       # Is the file behind this session owed a `Database#save` before the
@@ -3090,6 +3193,26 @@ module Burl
       private def recompute_layout! : Nil
         @window_w = Raylib.get_screen_width
         @window_h = Raylib.get_screen_height
+        # #331's sample, taken off the reads the layout is already
+        # doing rather than a second pair of its own: this is the one
+        # place in burl that asks how big it is, so it is the one place
+        # that can answer "how big was it last, not counting maximised".
+        #
+        # The floor test is **not** the clamp `Settings#set_window_size!`
+        # applies, and conflating the two would be wrong. A reported
+        # size below `set_window_min_size`'s 500x300 is not a small
+        # window that wants rounding up; it is the window manager
+        # reporting something that is not a size at all -- an iconified
+        # frame, or a ConfigureNotify caught mid-transition. Clamping
+        # such a sample *up* to the floor would record a size the person
+        # never had and quietly replace the one they did. Dropping it
+        # keeps the last real sample, which is the right answer for
+        # every reading of the anomaly.
+        unless Raylib.window_maximized?
+          if @window_w >= Settings::MIN_WINDOW_WIDTH && @window_h >= Settings::MIN_WINDOW_HEIGHT
+            @restored_window_size = {@window_w, @window_h}
+          end
+        end
         # Before `content_h` is read below, which is the first thing the
         # shader-trust strip's reserved 28 pixels come out of. The strip
         # is the one piece of chrome whose height can change because
