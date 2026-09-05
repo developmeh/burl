@@ -158,6 +158,8 @@ module Burl
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
                                      [--source=todotxt|markdown]
              burl-backend export PATH NOTE [--depth=N|--depth=all]
+             burl-backend snapshot PATH DESTINATION
+                                     [--without-attachments=true|false]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
@@ -170,7 +172,13 @@ module Burl
                                                     [--resume=true|false]
 
       NOTE is a note id or a 32-character stable id.
-      stats, tasks and export write one JSON object per line to stdout.
+      stats, tasks, export and snapshot write one JSON object per line to
+      stdout.
+
+      snapshot writes a whole .burl to DESTINATION, which must not exist,
+      and never modifies PATH. --without-attachments=true leaves every
+      embedded attachment's bytes behind, keeps a handle for each -- name,
+      size and content hash -- and compacts what that frees (ADR-0037).
 
       serve listens until interrupted and prints the code a client needs.
       It binds 127.0.0.1 unless --bind names something else -- reaching
@@ -236,6 +244,8 @@ module Burl
         tasks(rest, stdout, stderr)
       when "export"
         export(rest, stdout, stderr)
+      when "snapshot"
+        snapshot(rest, stdout, stderr)
         # The network verbs, for the same reason the read verbs take
         # `rest` whole: their arity is only knowable after the flags are
         # lifted out.
@@ -1080,6 +1090,88 @@ module Burl
         stdout.puts "host #{identity.fingerprint} (not pinned: #{base_url} names no host)"
       end
       identity
+    end
+
+    # Write a whole `.burl` somewhere else, optionally without the
+    # attachment bytes (ticket #333, ADR-0037).
+    #
+    # ## Why this is not `export --without-attachments`
+    #
+    # #333 proposes that spelling and it is taken. `burl-backend export`
+    # is `export PATH NOTE [--depth]`, which writes a note subtree to
+    # stdout as JSON; it exports *notes*, not a database. Overloading it
+    # would give one verb two incompatible arities and two different
+    # kinds of output, distinguished only by whether the second argument
+    # happened to name a note or a path that did not exist yet -- which
+    # is exactly the "a typo opens the wrong file" failure `.options`
+    # refuses unknown flags to avoid.
+    #
+    # `snapshot` instead, because ADR-0034 already spent a section
+    # establishing the word: a snapshot is a complete copy published to a
+    # fresh inode that mints no lineage, and it is `#publish_snapshot_to`
+    # in the library. A stripped snapshot is that with the bytes left
+    # behind. The verb also fills a real gap -- there was no way to ask
+    # for a snapshot from the command line at all, only over HTTP.
+    #
+    # `--without-attachments=true` rather than a bare `--without-
+    # attachments`, and it is this module's one-rule-instead-of-two: see
+    # its header on why every flag here takes a value.
+    #
+    # **The source is opened read-only in every sense that matters.**
+    # `with_database` runs `Migrate.run`, which is the price of opening
+    # any `.burl` and is paid identically by `burl-backend open`; past
+    # that, publishing is a `VACUUM INTO` out of a read transaction and
+    # the strip happens on the copy. Nothing here can delete an
+    # attachment, which was the owner's explicit requirement.
+    private def self.snapshot(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[without-attachments])
+      return usage(stderr) unless positional.size == 2
+      path, destination = positional
+      without = boolean(flags, "without-attachments") || false
+
+      # Asked here rather than left to `VACUUM INTO`'s own refusal, for
+      # `Database#save_copy_to`'s reason: publishing over a `.burl`
+      # somebody has been editing is the worst thing this could do and
+      # there is no undo. `#publish_stripped_snapshot_to` renames into
+      # place, and `rename(2)` clobbers unconditionally.
+      if File.exists?(destination)
+        raise Import::Refused.new("#{destination} already exists; snapshot never overwrites")
+      end
+
+      with_database(path) do |db|
+        report = without ? db.publish_stripped_snapshot_to(destination) : begin
+          db.publish_snapshot_to(destination)
+          nil
+        end
+        render_snapshot(path, destination, report, stdout)
+      end
+    end
+
+    # Written as a pure function of the report for `.render_stats`'
+    # reason -- a spec can hand it one it built by hand.
+    #
+    # `bytes_left_behind` is the stored size that did not travel and
+    # `bytes_named` the original size the handles still claim; the two
+    # differ by however well the content compressed, and printing only
+    # one of them would make a stripped export of already-compressed
+    # media look like it saved nothing.
+    def self.render_snapshot(path : String, destination : String,
+                             report : Strip::Report?, stdout : IO) : Int32
+      stdout.puts(JSON.build do |json|
+        json.object do
+          json.field "source", path
+          json.field "snapshot", destination
+          json.field "bytes", File.size(destination)
+          json.field "attachments" do
+            if report
+              report.to_json(json)
+            else
+              json.scalar nil
+            end
+          end
+        end
+      end)
+      OK
     end
 
     # Whether an address the kernel bound is one only this machine can

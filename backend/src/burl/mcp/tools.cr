@@ -2788,6 +2788,28 @@ module Burl
           json.field "size", attachment.size
           json.field "created_at", attachment.created_at
           json.field "external_path", attachment.external_path
+          # `present` or `absent` — git-annex's and git-lfs's words for
+          # exactly this state (#333, ADR-0037). Emitted always rather
+          # than only when it is interesting, because a field that shows
+          # up only in the unusual case teaches a model that its absence
+          # means nothing rather than that it means present.
+          #
+          # It matters more here than anywhere else in the tool surface.
+          # `burl_attachment_list` is the *only* way an assistant can see
+          # that a note has attachments at all, and nothing on this side
+          # can read an attachment's bytes — so without this field a
+          # handle with no bytes and a whole file are the same row, and
+          # the only tool that could tell them apart is
+          # `burl_attachment_delete`, which has no undo.
+          json.field "presence", attachment.presence.to_s.downcase
+          # The handle itself, and only when it is the only thing left: a
+          # SHA-256 that names the bytes this file does not carry. It is
+          # what a re-hydrating client would ask a peer for and what
+          # verifies the answer. Null for a present attachment, where the
+          # bytes are the answer, and null for `sqlar`, which has no
+          # content hash at all (#60).
+          json.field "content_hash",
+            attachment.absent? ? @attachments.content_hash(attachment) : nil
         end
       end
 
@@ -3216,7 +3238,12 @@ module Burl
                        "the .burl (embedded is true), or \"shortcut\" when burl only " \
                        "recorded a path to a file elsewhere on disk. Attachments appear " \
                        "nowhere else — not in a body, not in burl_note_read — so this is " \
-                       "the only way to see that a note has any.",
+                       "the only way to see that a note has any. presence is \"present\" " \
+                       "or \"absent\": absent means this .burl was exported without its " \
+                       "attachment bytes and carries only a handle — the name, the size " \
+                       "and content_hash, a SHA-256 naming the bytes. An absent " \
+                       "attachment is intact and light, not damaged; its bytes are in " \
+                       "whichever database it was exported from.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"note_id":{"type":"integer","description":"Note whose attachments to list"}},
@@ -3252,8 +3279,11 @@ module Burl
                        "reports. THIS CANNOT BE UNDONE: unlike burl_note_delete it hands " \
                        "back no bytes to put again, so an embedded attachment is gone from " \
                        "the database for good. Detaching a shortcut deletes only burl's " \
-                       "record of the path — the file itself is left alone. Pass kind only " \
-                       "to choose between two attachments sharing one filename.",
+                       "record of the path — the file itself is left alone. Deleting an " \
+                       "absent attachment throws away the handle, which is the only thing " \
+                       "naming the bytes it stands for; nothing here can put one back. " \
+                       "Pass kind only to choose between two attachments sharing one " \
+                       "filename.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{

@@ -71,6 +71,32 @@ module Burl
       end
     end
 
+    # Raised by `#open_bytes` for an attachment whose bytes were left
+    # behind by `Burl::Strip` (ADR-0037, ticket #333).
+    #
+    # A second nested exception, against the argument the paragraph above
+    # makes for there being only one -- so it owes a reason. The schema
+    # cannot enforce this: absence *is* a legal state of the schema, and
+    # what makes it an error is the request, not the row. And the
+    # distinction it draws is the one that decides whether a stripped
+    # file reads as light or as corrupt. A caller that hits SQLite's own
+    # "no rows" out of `#chunked_bytes` learns that something is broken;
+    # what is actually true is that this file never carried these bytes
+    # and names, in `content_hash`, exactly which bytes they were.
+    #
+    # The message carries the hash for that reason: it is the handle, and
+    # it is what a re-hydrating client would ask a peer for.
+    # `Attachment#absent?` is there for callers that want to ask before
+    # calling, and every surface that draws attachments does.
+    class AbsentError < Exception
+      getter content_hash : String
+
+      def initialize(filename : String, @content_hash : String)
+        super("#{filename} is absent from this .burl: its bytes were left behind by a " \
+              "stripped export, and its content hash is #{@content_hash}")
+      end
+    end
+
     # `sqlar`'s own ceiling, from schema.sql's `CHECK (sz <= 67108864)` --
     # 64 MiB, measured on the *original* bytes (`sz`), not the stored
     # ones. At or below this, a file is one tier-1 blob; above it, tier 2.
@@ -101,11 +127,17 @@ module Burl
     #
     # Same shape and same reason as `Notes::RETURNING_NOTE`: the column
     # list is written once, next to the struct that reads it positionally.
+    #
+    # The tenth column is `Attachment::Presence`, and the literal
+    # `'present'` is honest in both clauses rather than convenient: the
+    # only thing that ever mints an absent handle is `Burl::Strip`, which
+    # runs on a published copy and never on a live database, and which
+    # empties `sqlar` rather than leaving rows in it.
     RETURNING_SQLAR = "RETURNING 'sqlar', note_id, filename, mime_type, sz, created_at, " \
-                      "NULL, NULL, NULL"
+                      "NULL, NULL, NULL, 'present'"
 
     RETURNING_SHORTCUT = "RETURNING 'shortcut', note_id, filename, NULL, NULL, created_at, " \
-                         "NULL, id, external_path"
+                         "NULL, id, external_path, 'present'"
 
     def initialize(@db : DB::Database)
     end
@@ -279,18 +311,49 @@ module Burl
     # of this SQL would keep passing while the real query drifted out of
     # the index's coverage, which is precisely the regression worth
     # catching.
+    # ## The presence column, and why it is a subquery rather than a flag
+    #
+    # `Attachment::Presence` is answered here, in SQL, so that a caller
+    # can draw or report an absent attachment without opening a blob --
+    # the "named state, not a failed read" ADR-0037 asks for.
+    #
+    # **Absent is `files` row, no `file_chunks`,** and that predicate is
+    # sound rather than merely plausible because `#add_chunked` writes
+    # `files` + N chunks + `note_files` inside one `WriteTransaction`.
+    # Its own comment names the reason: "a half-written file (chunks with
+    # no `files` row, or a `files` row with no chunks) is exactly the
+    # state `#open_bytes` could not distinguish from a truncated file".
+    # So the one shape that could have made this ambiguous is the shape
+    # that transaction exists to prevent, and the only thing left that
+    # can produce it is `Burl::Strip`.
+    #
+    # `f.size_raw > 0` is the one exception, and it is a real row rather
+    # than defensive padding: `#chunk` of an empty slice returns no
+    # chunks, so `add_chunked(note, "empty", Bytes.empty)` writes a
+    # `files` row with no `file_chunks` and nothing is missing from it.
+    # `#chunked_bytes` reads it back as the empty slice correctly. It is
+    # unreachable from `#add` (tier 2 starts above 64 MiB) and reachable
+    # from `#add_chunked`, which is public on purpose.
+    #
+    # A stripped row's `size_stored` is also 0, which corroborates this
+    # and is deliberately not what is tested: `size_stored` is a number
+    # somebody could write, and the chunks are the bytes themselves.
     LIST_SQL = <<-SQL
       SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
-             created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path
+             created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path,
+             'present' AS presence
       FROM sqlar WHERE note_id = :note_id
       UNION ALL
       SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
-             nf.created_at, f.id, NULL, NULL
+             nf.created_at, f.id, NULL, NULL,
+             CASE WHEN f.size_raw > 0
+                   AND NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
+                  THEN 'absent' ELSE 'present' END
       FROM note_files nf JOIN files f ON f.id = nf.file_id
       WHERE nf.note_id = :note_id
       UNION ALL
       SELECT 'shortcut', note_id, filename, NULL, NULL,
-             created_at, NULL, id, external_path
+             created_at, NULL, id, external_path, 'present'
       FROM shortcuts WHERE note_id = :note_id
       ORDER BY filename
       SQL
@@ -318,6 +381,11 @@ module Burl
     # that distinction into a nil check at every call site and lose the
     # reason for it; `Attachment#embedded?` is there for callers that want
     # to ask before calling.
+    #
+    # Raises `AbsentError` for a tier-2 handle a stripped export left
+    # without its bytes, for the same reason in the other direction:
+    # absent is a state this file is legitimately in, not damage, and
+    # `Attachment#absent?` answers it without a read (ADR-0037).
     def open_bytes(attachment : Attachment) : Bytes
       case attachment.kind
       in Attachment::Kind::Sqlar    then sqlar_bytes(attachment.sqlar_name)
@@ -356,9 +424,39 @@ module Burl
       data.size == size ? data : inflate(data)
     end
 
+    # The `content_hash` of a tier-2 file, which is the handle a stripped
+    # `.burl` still carries for bytes it does not have (ADR-0037).
+    #
+    # Nil for anything that is not `Chunked`: `sqlar` has no content hash
+    # at all -- the gap #60 names, and the reason `Burl::Strip` has to
+    # mint one on the way out rather than copy one across.
+    def content_hash(attachment : Attachment) : String?
+      return nil unless file_id = attachment.file_id
+      @db.query_one?("SELECT content_hash FROM files WHERE id = :id", file_id, as: String)
+    end
+
+    # The absence test rides the row lookup this method was making
+    # anyway, as `EXISTS`, rather than being a second query after it --
+    # so a present attachment pays nothing for a state it is not in, and
+    # the name and hash the refusal needs are already in hand.
+    #
+    # It is a question asked of the schema rather than a conclusion drawn
+    # from reading nothing back, which is ADR-0037's rule and matters
+    # here specifically: without it a stripped handle would return an
+    # empty slice for a file whose `size_raw` says 4 MiB, and every
+    # caller would meet a truncated file rather than an absent one. The
+    # predicate is `LIST_SQL`'s, spelled the same way, for the caller
+    # that arrived holding an `Attachment` from somewhere else.
     private def chunked_bytes(file_id : Int64) : Bytes
-      codec, size_raw = @db.query_one("SELECT codec, size_raw FROM files WHERE id = :id", file_id,
-        as: {String, Int64})
+      codec, size_raw, content_hash, name_hint, has_chunks = @db.query_one(<<-SQL, file_id,
+        SELECT codec, size_raw, content_hash, name_hint,
+               EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
+        FROM files WHERE id = :id
+        SQL
+        as: {String, Int64, String, String, Int64})
+
+      raise AbsentError.new(name_hint, content_hash) if size_raw > 0 && has_chunks.zero?
+
       out = IO::Memory.new(size_raw)
       @db.query("SELECT data FROM file_chunks WHERE file_id = :file_id ORDER BY seq", file_id) do |rs|
         rs.each do

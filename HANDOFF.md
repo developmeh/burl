@@ -322,6 +322,37 @@ entries it was written in.
   instead. Labels drawn by burl itself remain ASCII by style, not by
   necessity.
 
+- **Almost every attachment is tier 1, and tier 1 has no content hash**
+  (2026-09-05, #333). The schema has three attachment shapes and it is
+  easy to reason confidently about the wrong one. `sqlar` (tier 1) is a
+  single row holding `filename`, `mime_type`, `sz` **and** `data`
+  together, with no hash in it; `files` + `file_chunks` + `note_files`
+  (tier 2) is the content-addressed, deduped one. `Attachments#add`
+  sends everything at or under 64 MiB to tier 1, and `Settings`' link
+  threshold is *capped* at 64, so anything larger is linked rather than
+  embedded -- `App#attach_file!` says it outright: "this flow can only
+  ever produce tier 1 or a shortcut". **The desktop app cannot produce a
+  tier-2 attachment at all.**
+
+  Measured on the author's live `burl.burl`: **2 rows in `sqlar`
+  totalling 75,690 bytes, 0 rows in `files`, 0 in `file_chunks`.** #333
+  was filed describing a stripped export as "copy every table except
+  `file_chunks`", which is right for tier 2 and would have stripped
+  *nothing* from that file while reporting success. One query would have
+  said so, and the ticket's own confidence is what nearly kept it from
+  being run.
+
+  The same asymmetry is the whole of what remains in
+  [#60](https://todo.sr.ht/~ninjapanzer/burl/60), read against the
+  schema as it stands. `files.content_hash` settles attachment identity
+  for tier 2 and #60 says so in its own words; `sqlar` has none and #60
+  says that too -- "content hash is the obvious answer for `files` ...
+  but `sqlar` needs its own". The comment does not predate the schema,
+  and there is no half of it already closed. What #333 leaves it is
+  `Burl::Strip`'s promotion, which mints a tier-1 identity by hashing
+  the *original* bytes -- the same SHA-256 `#add_chunked` computes, so a
+  tier-1 and a tier-2 copy of one file agree on their name.
+
 - **The matrix draws no scrollbar beside a cell, and that is a decision
   rather than an omission** (2026-09-04, #332). Each of the four
   quadrants scrolls independently now, and the only thing on screen

@@ -260,6 +260,46 @@ is the answer to both and is not built. Discovery is not built —
 path that keeps working on the guest and enterprise networks where mDNS
 is blocked.
 
+## Exporting a copy without the attachment bytes
+
+A `.burl` carries its attachments, which is the point of one portable
+file and also how one gets big. `snapshot` writes a whole copy somewhere
+else, and `--without-attachments=true` leaves every embedded
+attachment's **bytes** behind while keeping its **handle** — the
+filename, the mime type, the real size, and a SHA-256 that names the
+bytes
+([ADR-0037](docs/adr/0037-a-stripped-export-keeps-the-handle-and-leaves-the-bytes.md),
+#333):
+
+    burl-backend snapshot notes.burl light.burl --without-attachments=true
+    {"source":"notes.burl","snapshot":"light.burl","bytes":230468,
+     "attachments":{"attachments":4,"handles":3,"collapsed":0,
+                    "bytes_left_behind":43399,"bytes_named":2228000}}
+
+**Nothing is deleted from the source.** This writes a new file — the same
+`VACUUM INTO`, hidden temporary and `rename(2)` a published snapshot uses
+— and the original is only ever read. The space the dropped bytes free is
+reclaimed in the same pass, which is what makes the copy smaller rather
+than merely emptier.
+
+An attachment with no bytes is **absent**, which is git-annex's and
+git-lfs's word for the same state and is borrowed for the same reason:
+the pointer travels, the bytes are fetched on demand, and the digest
+verifies the result without trusting its source. burl draws such a row as
+`outline.md (1.2 KB absent)`, says so when you click it, draws an inline
+image's alt text instead of the picture, and reports
+`"presence":"absent"` with the content hash over MCP. It is **light, not
+damaged** — and nothing has to read a blob to find that out.
+
+A stripped copy is still **reintegrable**: attachments are outside the
+merkle tree, so stripping moves no hash and the light copy names every
+root its source names. Take it somewhere, edit it, drain it back.
+
+Fetching the bytes again is **not built**. A stripped file knows every
+missing hash, and `serve` above is a transport that could answer for them
+verifiably; ADR-0037 §8 says what that would need and what was kept open
+for it.
+
 Pin a release rather than tracking `master`:
 
     nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.5.0'

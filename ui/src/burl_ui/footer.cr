@@ -238,6 +238,28 @@ module Burl
         %(attached "#{filename}" to "#{title}")
       end
 
+      # `"slides.pdf" is absent - this copy was exported without
+      # attachment bytes` (#333, ADR-0037).
+      #
+      # The acknowledgement for clicking an attachment whose handle is
+      # here and whose bytes are not, on `.write_refused`'s precedent:
+      # a gesture the person made and did not get, narrated rather than
+      # swallowed. It rides the same `@link_status` expiry as everything
+      # else in this zone.
+      #
+      # **The second clause is the entire point of the message.** The
+      # first half alone would read as damage, which is the failure
+      # ADR-0037 names -- a stripped file must look light rather than
+      # corrupt. Saying *why* turns it into a fact about how this copy
+      # was made, and points at the thing to do about it: open the file
+      # it was exported from. No content hash: it is the reliable name
+      # for these bytes and it is 64 hex characters, which is not a
+      # footer, and `burl_attachment_list` reports it for the caller who
+      # actually needs it.
+      def self.attachment_absent(filename : String) : String
+        %("#{filename}" is absent#{SEPARATOR}this copy was exported without attachment bytes)
+      end
+
       # `could not save - another program is writing`,
       # `could not resolve - another program is writing` (#313).
       #

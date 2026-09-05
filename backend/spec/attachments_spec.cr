@@ -394,3 +394,52 @@ describe Burl::Attachments do
     end
   end
 end
+
+# `Attachment::Presence` (#333, ADR-0037). The absent half is exercised
+# against real stripped files in `strip_spec.cr`; what belongs here is
+# the other half -- that everything this class writes is present, and
+# that the one row shape which could have been mistaken for a stripped
+# handle is not.
+describe Burl::Attachment::Presence do
+  it "calls every attachment this class writes present, in all three tiers" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      one = attachments.add(note.id, "tier1.txt", compressible_bytes)
+      two = attachments.add_chunked(note.id, "tier2.dat", incompressible_bytes)
+      three = attachments.add_shortcut(note.id, "/tmp/somewhere.pdf", "somewhere.pdf")
+
+      # Off the `RETURNING` clauses, which spell `'present'` as a
+      # literal...
+      {one, two, three}.each(&.presence.should eq(Burl::Attachment::Presence::Present))
+      # ...and off `LIST_SQL`, which computes it. The two have to agree
+      # or a row would change state by being read a second way.
+      attachments.list(note.id).each(&.presence.should eq(Burl::Attachment::Presence::Present))
+    end
+  end
+
+  it "calls a zero-byte tier-2 file present, though it too has no chunks" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+
+      # `#chunk` of an empty slice returns no chunks, so this is a
+      # `files` row with no `file_chunks` -- the exact shape absence is
+      # defined as, arrived at with nothing missing. It is why
+      # `LIST_SQL`'s predicate carries `size_raw > 0`, and it is
+      # reachable only through `#add_chunked`, which is public on
+      # purpose (`#add` sends everything under 64 MiB to tier 1).
+      empty = attachments.add_chunked(note.id, "empty.dat", Bytes.empty)
+      empty.size.should eq(0)
+      db.db.scalar("SELECT COUNT(*) FROM file_chunks").as(Int64).should eq(0)
+
+      listed = attachments.list(note.id).first
+      listed.presence.should eq(Burl::Attachment::Presence::Present)
+      # And it reads back as the empty file it is, rather than raising
+      # `AbsentError` at a caller who asked for nothing and got a
+      # refusal.
+      attachments.open_bytes(listed).size.should eq(0)
+    end
+  end
+end

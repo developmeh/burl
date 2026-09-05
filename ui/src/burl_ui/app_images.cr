@@ -303,8 +303,20 @@ module Burl
       # *sources* does not close that hole and is not pretending to --
       # it closes the ordinary version of it, which is somebody writing
       # `![](video.mov)` and burl trying to decode 900 MB.
+      # An **absent** attachment (#333, ADR-0037) is nil for the same
+      # reason an oversized or a dangling one is, and it is the case this
+      # method most needed to grow. Without it, opening a stripped
+      # `.burl` on a note whose body says `![](outline.png)` would raise
+      # `Attachments::AbsentError` **inside `#draw`, sixty times a
+      # second** -- a crash on a file that is not damaged, which is
+      # exactly the failure this whole feature is arranged to avoid. Nil
+      # puts the alt text where the thumbnail would have gone, which is
+      # what the reader of a light copy should see. Asked of the row
+      # rather than caught off the read, on ADR-0037's "a named state,
+      # not a failed read" rule.
       private def attachment_image_bytes(attachment : Burl::Attachment) : Bytes?
         if attachment.embedded?
+          return nil if attachment.absent?
           size = attachment.size
           return nil if size && size > TextureCache::MAX_SOURCE_BYTES
           @attachment_store.open_bytes(attachment)
