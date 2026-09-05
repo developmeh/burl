@@ -1,0 +1,142 @@
+require "./spec_helper"
+
+# The rule #315, #316, #317, #319 and #320 each re-established by hand,
+# asked as a question something answers (ticket #322).
+#
+# `Burl::WriteAudit`'s header carries the argument for asking SQLite
+# rather than grepping the source, and the measurement that says
+# `backend/` does not satisfy the rule everywhere yet. This file is the
+# part that runs: the guard's own self-test, and then the named paths
+# #317 and #322 put inside a window.
+describe Burl::WriteAudit do
+  # A guard nobody checks is a guard that can stop working silently, and
+  # every assertion below would go on passing if it did -- #205's finding
+  # about a scenario with no expectations, one layer up. So the guard is
+  # made to fire, and made not to.
+  describe "the guard itself" do
+    it "sees a write that no window covers" do
+      with_test_db do |db|
+        violations = Burl::WriteAudit.watching do
+          db.db.exec "INSERT OR IGNORE INTO dictionary (word) VALUES ('bare')"
+        end
+        violations.map(&.table).should eq(["dictionary"])
+      end
+    end
+
+    it "does not see the same write inside one" do
+      with_test_db do |db|
+        violations = Burl::WriteAudit.watching do
+          Burl::WriteTransaction.open(db.db) do |conn|
+            conn.exec "INSERT OR IGNORE INTO dictionary (word) VALUES ('windowed')"
+          end
+        end
+        violations.should be_empty
+      end
+    end
+
+    # The distinction #322 asked for in as many words, and the reason
+    # this is `sqlite3_update_hook` and not a regex over SQL text: a
+    # read is not a thing the hook has to classify, because it never
+    # fires for one. A `PRAGMA` and a `scalar` over a CTE are the two
+    # shapes a grep for `.exec`/`.scalar` gets wrong in both directions.
+    it "does not see reads at all -- query, scalar or PRAGMA" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Something")
+        violations = Burl::WriteAudit.watching do
+          db.db.scalar("SELECT COUNT(*) FROM notes")
+          db.db.scalar("PRAGMA user_version")
+          db.db.query("SELECT id FROM notes") { |rs| rs.each { rs.read(Int64) } }
+          Burl::Merkle.new(db.db).garbage_count
+        end
+        violations.should be_empty
+      end
+    end
+
+    # `Attachments#add_sqlar` and `#add_shortcut` are `INSERT`s issued
+    # through `query_one`, because `RETURNING` makes the inserted row
+    # the result set. #322 counted twenty-one bare writes by searching
+    # for `@db.exec` and saw neither of them. The hook does, which is
+    # the whole difference between the two kinds of guard.
+    it "sees a write issued through query_one, which no search for exec finds" do
+      with_test_db do |db|
+        note = Burl::Notes.new(db.db).create(nil, "Host")
+        violations = Burl::WriteAudit.watching do
+          db.db.query_one(
+            "INSERT INTO shortcuts (note_id, filename, external_path) " \
+            "VALUES (?, 'x.bin', '/tmp/x.bin') RETURNING id", note.id, as: Int64)
+        end
+        violations.map(&.table).should eq(["shortcuts"])
+      end
+    end
+  end
+
+  # The paths this ticket and #317 are about, asserted as one block
+  # rather than one example each: the block *is* the scope statement,
+  # and there is deliberately no way to mark a call inside it as
+  # excused.
+  describe "the mutators #317 and #322 put inside a window" do
+    it "writes nothing outside one" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        blocks = notes.blocks
+        merkle = Burl::Merkle.new(db.db)
+        dictionary = Burl::Dictionary.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+
+        note = notes.create(nil, "Target", body: "one\ntwo\nthree")
+        other = notes.create(nil, "Elsewhere")
+        rows = blocks.of(note.id)
+
+        violations = Burl::WriteAudit.watching do
+          # #317's twelve, so this file fails if one of them is ever
+          # unwrapped -- `concurrency_spec.cr` proves they raise
+          # `WriteRefused`, and this proves the window they raise it
+          # from is still there.
+          blocks.set_text(rows[0].stable_id, "x")
+          blocks.set_rich_spans(rows[0].stable_id, nil)
+          blocks.insert(note.id, "four", after: rows[2].ordinal)
+          blocks.delete(rows[1].stable_id)
+          blocks.reorder(rows[2].stable_id, before: rows[0].ordinal)
+          notes.rename(note.id, "renamed")
+          notes.set_format(note.id, "todotxt")
+          notes.set_icon(note.id, "star")
+          notes.set_extension(note.id, "rb")
+          notes.set_rich_spans(note.id, "[]")
+          notes.set_body(note.id, "a\nb")
+          notes.move(note.id, other.id, "a")
+
+          # #317's own list said "every `Blocks` mutator" and this was
+          # not in it -- the standalone repair form, which nothing but a
+          # spec calls and which the audit found from that spec.
+          blocks.materialise!(note.id)
+
+          # #322's own three files. `Merkle#retain!` was already done;
+          # these are the six public writers that were not.
+          merkle.recompute!(note.id)
+          merkle.update_root!
+          merkle.pin!("t322-pin")
+          merkle.unpin!("t322-pin")
+          merkle.retain!("t322")
+          merkle.prune_history!(keep: 0, max_age_days: 0)
+          merkle.prune_checkpoints!(dense_hours: 0, daily_keep_days: 0, monthly_keep_days: 0)
+          merkle.rebuild!
+          merkle.gc!
+
+          dictionary.learn("t322word")
+          dictionary.forget("t322word")
+
+          sqlar = attachments.add_sqlar(note.id, "small.txt", "hello".to_slice)
+          shortcut = attachments.add_shortcut(note.id, "/tmp/t322-nonexistent.bin")
+          chunked = attachments.add_chunked(note.id, "chunky.bin", Bytes.new(64, 7_u8))
+          attachments.remove(sqlar)
+          attachments.remove(shortcut)
+          attachments.remove(chunked)
+
+          notes.delete(other.id)
+        end
+
+        fail(violations.map(&.to_s).join("\n")) unless violations.empty?
+      end
+    end
+  end
+end

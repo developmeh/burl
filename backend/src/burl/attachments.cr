@@ -307,13 +307,21 @@ module Burl
     # stat'd, and not required to exist, which is what makes this cheap for
     # the multi-gigabyte files it exists for and what makes a shortcut able
     # to dangle later.
+    #
+    # Tier 3, and the second write in this file that a search for
+    # `.exec` cannot see: `RETURNING` makes the row it inserts its own
+    # result set, so it is issued through `query_one` exactly as
+    # `#add_sqlar` is. Both were outside a window and neither was in
+    # #322's count of twenty-one (#322).
     def add_shortcut(note_id : Int64, external_path : String,
                      filename : String = File.basename(external_path)) : Attachment
-      @db.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
-        INSERT INTO shortcuts (note_id, filename, external_path)
-        VALUES (:note_id, :filename, :external_path)
-        #{RETURNING_SHORTCUT}
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
+          INSERT INTO shortcuts (note_id, filename, external_path)
+          VALUES (:note_id, :filename, :external_path)
+          #{RETURNING_SHORTCUT}
+          SQL
+      end
     end
 
     # The query `#list` runs, as a constant so a spec can ask SQLite to

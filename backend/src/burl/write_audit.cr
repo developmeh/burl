@@ -89,29 +89,57 @@ module Burl
   # "inside a window burl opened", and it happens to be the reading FTS
   # needs.
   #
-  # ## Off unless asked
+  # ## Off unless asked, and asked in two steps
   #
-  # `.enabled = true` (or `BURL_WRITE_AUDIT=1`) arms it; nothing arms it
-  # in production. The property is a property of the *code*, so it only
-  # has to be proven where the code runs, and the spec suite runs all of
-  # it. Armed, the cost is a callback and a `Set` probe per row written;
-  # unarmed, no hook is installed at all and SQLite calls nothing.
+  # `.enabled = true` (or `BURL_WRITE_AUDIT=1`) installs the hook;
+  # nothing installs it in production, so production pays nothing at
+  # all. `.watching { }` is what records, and the split is measured
+  # rather than tidy -- see `.watching`.
   #
   # A violation is recorded rather than raised. Raising out of a SQLite
   # callback would unwind a Crystal exception through C frames that are
-  # mid-statement, which is a worse bug than the one being reported;
-  # `spec_helper.cr` reads the list after every example instead, so the
-  # failure lands on the example that caused it with the backtrace of
-  # the write itself.
+  # mid-statement, which is a worse bug than the one being reported. The
+  # caller of `.watching` reads the list it answers with instead.
+  #
+  # ## What this does not claim
+  #
+  # **`backend/` does not satisfy the rule yet, and this measured it.**
+  # Armed over the whole backend suite, sixteen call sites in eight
+  # source files write outside a window -- `Database#publish_copy_to`
+  # and `#save_copy_to`, `#forget_copy!`, `.apply_schema_to`,
+  # `Import.report_on` and `#record_consumption_on_copy`,
+  # `Conflicts#resolve!`, `Shaders#delete`, and four in
+  # `mcp/tools.cr` -- none of them in #322's three files and none of
+  # them fixed here. Several want an argument rather than a wrapper:
+  # `.apply_schema_to` writes to a database no second process can have
+  # opened yet, and `Import.report_on` writes to a mirror it made for
+  # itself. So this ships as an assertion a spec points at named paths,
+  # not as a suite-wide gate, and the gate is one ticket of decisions
+  # away rather than one line of code away. `write_audit_spec.cr` says
+  # which paths are asserted, and `.watching`'s block is the only thing
+  # that says it -- there is no allowlist, on #205's reasoning.
   module WriteAudit
+    # A violation, named by the frame that issued the write rather than
+    # by the twenty frames of SQLite and crystal-db between.
     record Violation, table : String, backtrace : Array(String) do
+      # The first frame inside `backend/src/burl/` that is not this
+      # file, which is the line somebody has to change. Falls back to
+      # the calling spec, and then to whatever is on top: a write from
+      # somewhere unanticipated must still be reported, even badly.
+      def site : String
+        backtrace.find { |line| line.includes?("src/burl/") && !line.includes?("write_audit.cr") } ||
+          backtrace.find { |line| line.includes?("spec/") } ||
+          backtrace.first? || "?"
+      end
+
       def to_s(io : IO) : Nil
         io << "wrote " << table << " outside a Burl::WriteTransaction window"
-        backtrace.each { |line| io << "\n    " << line }
+        io << "\n      at " << site
       end
     end
 
     @@enabled = ENV["BURL_WRITE_AUDIT"]? == "1"
+    @@watching = false
     @@open = Set(UInt64).new
     @@violations = [] of Violation
 
@@ -119,8 +147,39 @@ module Burl
       @@enabled
     end
 
+    # Installs the hook on every connection opened after this. The spec
+    # suite sets it; nothing else does.
     def self.enabled=(value : Bool) : Bool
       @@enabled = value
+    end
+
+    # Records violations for the duration of the block and answers them.
+    #
+    # **Separate from `.enabled=` because the two costs are not
+    # comparable.** Armed but not watching, a row write costs the
+    # callback, one `sqlite3_get_autocommit` and a boolean -- nothing
+    # measurable. Watching, a *violation* additionally costs `caller`,
+    # which unwinds the whole stack, and that is not a per-row price
+    # anything can pay: the first measurement of this guard ran with
+    # recording always on and took `concurrency_spec.cr`'s torn-read
+    # poller from 40 generations to 9, failing it on time rather than on
+    # anything it was testing. 22,149 of the 30,000-odd violations that
+    # run recorded came from that one example, every one of them a spec
+    # writing straight through `db.db.exec`.
+    #
+    # So the block is also the scope statement: what is inside it is
+    # asserted, and there is deliberately no allowlist by which
+    # something inside it can be excused.
+    def self.watching(&) : Array(Violation)
+      previous = @@watching
+      @@watching = true
+      @@violations.clear
+      begin
+        yield
+        @@violations.dup
+      ensure
+        @@watching = previous
+      end
     end
 
     def self.violations : Array(Violation)
@@ -154,11 +213,17 @@ module Burl
     # No closure, because a Crystal proc is only a C function pointer
     # when it captures nothing; everything it needs is on the module.
     HOOK = ->(arg : Void*, _op : Int32, _dbname : UInt8*, table : UInt8*, _rowid : Int64) do
-      handle = arg.as(LibSQLite3::SQLite3)
-      unless LibSQLite3.get_autocommit(handle).zero? || Burl::WriteAudit.open?(handle)
-        Burl::WriteAudit.record(String.new(table), caller)
+      if Burl::WriteAudit.watching?
+        handle = arg.as(LibSQLite3::SQLite3)
+        unless LibSQLite3.get_autocommit(handle).zero? || Burl::WriteAudit.open?(handle)
+          Burl::WriteAudit.record(String.new(table), caller)
+        end
       end
       nil
+    end
+
+    def self.watching? : Bool
+      @@watching
     end
 
     def self.open?(handle : LibSQLite3::SQLite3) : Bool

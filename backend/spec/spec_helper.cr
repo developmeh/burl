@@ -3,34 +3,13 @@ require "file_utils"
 require "../src/burl"
 require "./support/store"
 
-# Every write this suite performs, checked for a `Burl::WriteTransaction`
-# window around it (ticket #322).
-#
-# `Burl::WriteAudit`'s own header carries the argument for asking SQLite
-# rather than grepping the source. What belongs here is why the arming
-# and the assertion are two separate places: the audit records, and this
-# is the only thing that reads. A violation is attributed to the example
-# that caused it, with the backtrace of the write itself, which is the
-# whole difference between "something in `backend/` writes bare" and a
-# file and a line.
-#
-# It cannot see a write path no example exercises, which is the honest
-# cost of a runtime guard against a static one. What makes that a cost
-# rather than a hole is that this suite already reaches every mutator in
-# `backend/src/burl/` -- but nothing enforces that it goes on doing so,
-# and a new writer with no spec is invisible to this in exactly the way
-# #205's scenarios with no `.rules` were invisible.
+# Installs `Burl::WriteAudit`'s hook on every database this suite opens
+# (ticket #322). Installing is not asserting: nothing is recorded until
+# something calls `Burl::WriteAudit.watching`, and `write_audit_spec.cr`
+# is what does. It is here rather than there because the hook goes on a
+# connection when the pool builds it, which is long before the example
+# that wants to watch runs.
 Burl::WriteAudit.enabled = true
-
-Spec.after_each do
-  violations = Burl::WriteAudit.violations
-  unless violations.empty?
-    report = violations.map(&.to_s).join("\n  ")
-    Burl::WriteAudit.clear
-    fail "write outside a Burl::WriteTransaction window (#322):\n  #{report}"
-  end
-  Burl::WriteAudit.clear
-end
 
 # Every spec gets its own throwaway `.burl` file rather than an in-memory
 # SQLite connection -- `Burl::Database.create` is what actually applies

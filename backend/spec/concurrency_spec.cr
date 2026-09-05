@@ -1514,3 +1514,89 @@ describe "a save that cannot drain the WAL (#320)" do
     end
   end
 end
+
+# The same table, for the writes #317 left outside a window (ticket #322).
+#
+# #317 covered `Blocks` and `Notes` and stopped there, deliberately,
+# leaving `Merkle`'s public writers, `Attachments` and `Dictionary`
+# documented rather than done. Every one of them had both of #317's
+# defects and neither had been observed in the wild, which is why this
+# group exists at all: the failure is silent on both sides, so the only
+# way it gets noticed is a spec that arranges it.
+#
+# Kept as a second group rather than folded into #317's so that the two
+# ticket boundaries stay legible in the failure output. What must not
+# drift is the *union*: `write_audit_spec.cr` asserts that every mutator
+# named in either table still writes inside a window, by asking SQLite
+# rather than by reading this file.
+describe "a refused write, on the mutators #317 left (#322)" do
+  it "raises WriteRefused, not a bare SQLite3::Exception" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      merkle = Burl::Merkle.new(db.db)
+      dictionary = Burl::Dictionary.new(db.db)
+      attachments = Burl::Attachments.new(db.db)
+      note = notes.create(nil, "Target", body: "one\ntwo")
+      merkle.pin!("existing")
+      sqlar = attachments.add_sqlar(note.id, "small.txt", "hello".to_slice)
+
+      writes = {
+        "Merkle#recompute!"         => -> { merkle.recompute!(note.id) },
+        "Merkle#update_root!"       => -> { merkle.update_root! },
+        "Merkle#pin!"               => -> { merkle.pin!("blocked") },
+        "Merkle#unpin!"             => -> { merkle.unpin!("existing") },
+        "Merkle#prune_history!"     => -> { merkle.prune_history!(keep: 0, max_age_days: 0); nil },
+        "Merkle#prune_checkpoints!" => -> {
+          merkle.prune_checkpoints!(dense_hours: 0, daily_keep_days: 0, monthly_keep_days: 0)
+          nil
+        },
+        "Merkle#rebuild!"           => -> { merkle.rebuild! },
+        "Merkle#gc!"                => -> { merkle.gc!; nil },
+        "Blocks#materialise!"       => -> { notes.blocks.materialise!(note.id) },
+        "Dictionary#learn"          => -> { dictionary.learn("blocked"); nil },
+        "Dictionary#forget"         => -> { dictionary.forget("blocked"); nil },
+        "Attachments#add_sqlar"     => -> { attachments.add_sqlar(note.id, "b.txt", "b".to_slice); nil },
+        "Attachments#add_shortcut"  => -> { attachments.add_shortcut(note.id, "/tmp/t322.bin"); nil },
+        "Attachments#remove"        => -> { attachments.remove(sqlar) },
+      }
+
+      writes.each do |name, write|
+        holding_the_write_lock(db.path) do
+          expect_raises(Burl::WriteRefused, /./, "#{name} was not refused as WriteRefused") do
+            write.call
+          end
+        end
+      end
+    end
+  end
+
+  # #319's injury, reached through a `Merkle` writer rather than a
+  # `Notes` one -- and `Merkle#gc!` is the one on this list `burl-mcp`
+  # actually reaches, through `burl_database_compact`. No frame loop
+  # there, so nothing repairs `data_version` afterwards; before the
+  # window, a refused sweep left every later read-only tool call
+  # answering out of one frozen snapshot until the process restarted.
+  it "leaves the connection reading the file rather than a frozen snapshot" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      merkle = Burl::Merkle.new(db.db)
+      note = notes.create(nil, "Target", body: "gen0")
+
+      holding_the_write_lock(db.path) do
+        expect_raises(Burl::WriteRefused) { merkle.gc! }
+      end
+      notes.find(note.id) # the read that used to land the pin
+
+      peer = Burl::Database.open(db.path)
+      begin
+        peer_notes = Burl::Notes.new(peer.db)
+        3.times do |i|
+          peer_notes.set_body(note.id, "gen#{i + 1}")
+          notes.find(note.id).not_nil!.body.should eq("gen#{i + 1}")
+        end
+      ensure
+        peer.close
+      end
+    end
+  end
+end
