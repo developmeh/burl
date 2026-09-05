@@ -25,6 +25,29 @@ module Burl
       # The bytes arrived and are not what the host said they were.
       class Corrupt < Error; end
 
+      # The transfer stopped early. **Deliberately not a `Corrupt`**, and
+      # the split is the whole of resumption's safety rule: an incomplete
+      # transfer is bytes that are *right as far as they go*, so they are
+      # kept and the next attempt continues from them; a corrupt one is
+      # bytes that are wrong, so they are deleted, because a partial that
+      # can never hash correctly would poison every retry that resumed
+      # from it. One symptom, two disposals, and choosing the wrong one
+      # is either a wasted download or an unfetchable host.
+      class Incomplete < Error; end
+
+      # What a completed fetch did. `resumed_from` is zero for a transfer
+      # that started at the beginning, which is what a caller prints a
+      # different sentence for.
+      record Fetched,
+        path : String,
+        bytes : Int64,
+        resumed_from : Int64,
+        digest : String do
+        def resumed? : Bool
+          !resumed_from.zero?
+        end
+      end
+
       # One root as `/roots` reports it.
       record Root, name : String, hash : String, kind : String, created_at : String
 
@@ -65,73 +88,289 @@ module Burl
       # **Refuses to overwrite**, like `Database#save_copy_to`: a fetched
       # database landing on top of one somebody has been editing is the
       # single worst thing this could do, and there is no undo for it.
-      def self.fetch(base_url : String, code : String, destination : String) : String
-        if File.exists?(destination)
-          raise Refused.new("#{destination} already exists; fetch somewhere else")
+      #
+      # ## Resumption, and why the partial has a name you can predict
+      #
+      # ADR-0016 §7 listed "discovery, pairing, authentication, framing,
+      # resumption" as the transport's cost and ADR-0034 closed every one
+      # of them but the last, saying only that Range requests were "the
+      # obvious place resumption goes later". This is later.
+      #
+      # The partial is `.<name>.part` beside the destination, which is a
+      # deliberate change from the pid-and-random temporary phase 1 used:
+      # a name only the process that made it can find is a name no second
+      # attempt can resume from. The cost of a predictable name is that
+      # two fetches to one destination would interleave, so it is held
+      # under a non-blocking `flock` -- the same tool `Database` uses one
+      # directory over, for the same reason and with the same failure
+      # (whoever is second is refused, rather than both of them being
+      # half right).
+      #
+      # Beside it, `.<name>.part.meta` holds the `ETag` the bytes came
+      # from and the length they are part of. **Both are needed and
+      # neither is redundant.** Without the ETag a resume cannot say
+      # "only if this is still the same file", and a host whose database
+      # moved between attempts would splice two `.burl`s into one that
+      # opens, has a plausible header, and is silently wrong. Without the
+      # length there is no "N of M" to print and no way to notice a
+      # partial that has already overrun.
+      #
+      # A partial with no meta is not resumed -- it is started over. That
+      # is the conservative direction of the same rule.
+      def self.fetch(base_url : String, code : String, destination : String,
+                     resume : Bool = true) : Fetched
+        refuse_existing!(destination)
+
+        partial = partial_path(destination)
+        meta_path = meta_path_for(destination)
+        start = 0_i64
+        validator = nil.as(String?)
+
+        if resume && File.exists?(partial) && (meta = read_meta(meta_path))
+          have = File.size(partial)
+          # A partial at or past the length it claims to be part of is
+          # not a resume point: either the meta is stale or the last
+          # attempt overran, and both are answered by starting again
+          # rather than by asking for bytes past the end.
+          if have > 0 && have < meta[:length]
+            start = have
+            validator = meta[:etag]
+          end
         end
 
-        temp = File.join(File.dirname(destination),
-          ".#{File.basename(destination)}.fetch-#{Process.pid}-#{Random::Secure.hex(6)}")
         digest = Digest::SHA256.new
-        written = 0_i64
+        streamed = 0_i64
+        total = nil.as(Int64?)
         claimed_digest = nil.as(String?)
-        claimed_length = nil.as(Int64?)
+        resumed_from = 0_i64
+        interrupted = nil.as(IO::Error?)
 
-        begin
-          uri = URI.parse(base_url)
-          HTTP::Client.new(uri) do |http|
-            http.get("/burl", headers: headers(code)) do |response|
-              unless response.success?
-                # A streamed response has no `body`, so the host's own
-                # sentence has to be read off the socket here rather than
-                # by `.refusal`.
-                detail = begin
-                  response.body_io.gets_to_end.strip
-                rescue
-                  ""
-                end
-                raise refused(response.status_code, response.status.description, detail)
+        request_headers = headers(code)
+        if start > 0 && (tag = validator)
+          request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
+          request_headers["If-Range"] = tag
+        end
+
+        uri = URI.parse(base_url)
+        HTTP::Client.new(uri) do |http|
+          http.get("/burl", headers: request_headers) do |response|
+            unless response.success?
+              # A streamed response has no `body`, so the host's own
+              # sentence has to be read off the socket here rather than
+              # by `.refusal`. Nothing on disk is touched: a refusal
+              # leaves a partial from an earlier attempt exactly where it
+              # was, because "the host said no" is no evidence at all
+              # about bytes it handed over yesterday.
+              detail = begin
+                response.body_io.gets_to_end.strip
+              rescue
+                ""
               end
-              claimed_digest = response.headers[Host::DIGEST_HEADER]?
-              claimed_length = response.headers["Content-Length"]?.try(&.to_i64?)
+              raise refused(response.status_code, response.status.description, detail)
+            end
 
-              File.open(temp, "wb") do |file|
+            claimed_digest = response.headers[Host::DIGEST_HEADER]?
+            if response.status_code == 206
+              range = parse_content_range(response.headers["Content-Range"]?)
+              unless range
+                raise Corrupt.new(
+                  "the host answered 206 with no usable Content-Range, so the bytes cannot be placed")
+              end
+              unless range[:first] == start
+                raise Corrupt.new(
+                  "asked to resume at #{start} and the host sent from #{range[:first]}")
+              end
+              total = range[:total]
+              resumed_from = start
+            else
+              # 200: either nothing was asked for, or `If-Range` did not
+              # match and the host is quite correctly handing over the
+              # whole representation instead. Both mean start over.
+              start = 0_i64
+              total = response.headers["Content-Length"]?.try(&.to_i64?)
+            end
+
+            file = File.open(partial, "a+")
+            begin
+              begin
+                file.flock_exclusive(blocking: false)
+              rescue IO::Error
+                raise Refused.new("another fetch is already writing #{partial}")
+              end
+
+              if start.zero?
+                file.truncate(0)
+              else
+                # Re-hash what is already on disk, so the digest at the
+                # end covers the *assembled* file rather than the part
+                # that happened to arrive this time. Without this a
+                # resumed fetch would verify a suffix and keep a whole
+                # file nobody checked.
+                file.rewind
                 buffer = Bytes.new(64 * 1024)
+                while (read = file.read(buffer)) > 0
+                  digest.update(buffer[0, read])
+                end
+              end
+
+              # Written before the stream rather than after it, because
+              # the case it exists for is the one where the stream does
+              # not finish.
+              if (length = total) && (tag = response.headers["ETag"]?)
+                write_meta(meta_path, tag, length)
+              end
+
+              buffer = Bytes.new(64 * 1024)
+              begin
                 while (read = response.body_io.read(buffer)) > 0
                   slice = buffer[0, read]
                   file.write(slice)
                   digest.update(slice)
-                  written += read
+                  streamed += read
                 end
+              rescue ex : IO::Error
+                # A dropped connection, or a body that stopped before its
+                # `Content-Length` said it would. **Measured rather than
+                # assumed**: Crystal's fixed-length body reader raises
+                # `IO::EOFError` on the second case rather than returning
+                # a short read, so a truncated transfer arrives here as
+                # an exception and never as a loop that simply ends.
+                #
+                # Not re-raised, because the bytes already written are
+                # good -- that is the entire premise of resuming. The
+                # length check below is what turns this into the
+                # resumable refusal, and it is the same check a clean
+                # short body would fail.
+                interrupted = ex
               end
+            ensure
+              file.close
             end
           end
-
-          # Both checks, and both refusals name what disagreed. A length
-          # that matches with a digest that does not is a different
-          # problem from a transfer that stopped early, and a person
-          # reading one of these sentences is deciding whether to retry or
-          # to distrust the host.
-          if (expected = claimed_length) && expected != written
-            raise Corrupt.new(
-              "expected #{expected} bytes and received #{written}; the transfer was cut short")
-          end
-          expected = claimed_digest
-          unless expected
-            raise Corrupt.new("the host sent no #{Host::DIGEST_HEADER}, so the bytes cannot be checked")
-          end
-          actual = digest.final.hexstring
-          unless actual == expected
-            raise Corrupt.new(
-              "sha256 #{actual[0, 12]}... does not match the #{expected[0, 12]}... the host claimed")
-          end
-
-          File.rename(temp, destination)
-          destination
-        rescue ex
-          File.delete(temp) if File.exists?(temp)
-          raise ex
         end
+
+        written = start + streamed
+        expected_length = total
+
+        if (length = expected_length) && written < length
+          # Kept, and named as resumable in the sentence itself. This is
+          # the branch phase 1 called `Corrupt` and cut short.
+          raise Incomplete.new(
+            "#{written} of #{length} bytes; the transfer stopped early -- " \
+            "run the same fetch again to resume from #{partial}")
+        end
+        if expected_length.nil? && interrupted
+          # No `Content-Length` to measure against, so the interruption
+          # itself is the only evidence there is. Kept for the same
+          # reason, and the sentence has to carry the underlying error
+          # because nothing else here knows what went wrong.
+          raise Incomplete.new(
+            "#{written} bytes and then #{interrupted.message}; the host sent no length, " \
+            "so run the same fetch again to resume from #{partial}")
+        end
+        if (length = expected_length) && written > length
+          discard(partial, meta_path)
+          raise Corrupt.new(
+            "received #{written} bytes for a #{length} byte file; the partial was discarded")
+        end
+
+        expected = claimed_digest
+        unless expected
+          discard(partial, meta_path)
+          raise Corrupt.new("the host sent no #{Host::DIGEST_HEADER}, so the bytes cannot be checked")
+        end
+        actual = digest.final.hexstring
+        unless actual == expected
+          # **Discarded, not kept.** A partial whose assembled bytes hash
+          # wrong can never be resumed into a right answer, so keeping it
+          # would make every subsequent attempt fail in exactly the same
+          # way while looking like a network problem.
+          discard(partial, meta_path)
+          raise Corrupt.new(
+            "sha256 #{actual[0, 12]}... does not match the #{expected[0, 12]}... " \
+            "the host claimed; the partial was discarded")
+        end
+
+        # Asked again, because the whole transfer happened in between and
+        # the first check is only as fresh as the moment it was made.
+        refuse_existing!(destination)
+        File.rename(partial, destination)
+        File.delete(meta_path) if File.exists?(meta_path)
+        Fetched.new(destination, written, resumed_from, actual)
+      end
+
+      # Throw away a partial and its meta. Only ever called for bytes
+      # that are *wrong*; an interrupted transfer keeps both.
+      def self.discard(partial : String, meta : String) : Nil
+        File.delete(partial) if File.exists?(partial)
+        File.delete(meta) if File.exists?(meta)
+      end
+
+      # Throw away whatever is parked for `destination`, so a caller can
+      # start over on purpose. The verb behind `fetch --restart`.
+      def self.discard_partial(destination : String) : Bool
+        partial = partial_path(destination)
+        existed = File.exists?(partial)
+        discard(partial, meta_path_for(destination))
+        existed
+      end
+
+      # How much of `destination` is already on disk, and out of how
+      # much. `nil` when there is nothing parked.
+      def self.parked(destination : String) : NamedTuple(have: Int64, length: Int64)?
+        partial = partial_path(destination)
+        return nil unless File.exists?(partial)
+        meta = read_meta(meta_path_for(destination))
+        return nil unless meta
+        {have: File.size(partial), length: meta[:length]}
+      end
+
+      def self.partial_path(destination : String) : String
+        File.join(File.dirname(destination), ".#{File.basename(destination)}.part")
+      end
+
+      def self.meta_path_for(destination : String) : String
+        "#{partial_path(destination)}.meta"
+      end
+
+      private def self.refuse_existing!(destination : String) : Nil
+        return unless File.exists?(destination)
+        raise Refused.new("#{destination} already exists; fetch somewhere else")
+      end
+
+      private def self.write_meta(path : String, etag : String, length : Int64) : Nil
+        File.write(path, {"etag" => etag, "length" => length}.to_json)
+      rescue File::Error | IO::Error
+        # An unwritable directory is not a reason to refuse a transfer
+        # that is otherwise about to succeed -- the same call `DeviceId`
+        # makes about its config file. The cost is that this fetch is not
+        # resumable, which is exactly the state everything was in before
+        # this method existed.
+      end
+
+      private def self.read_meta(path : String) : NamedTuple(etag: String, length: Int64)?
+        return nil unless File.exists?(path)
+        parsed = JSON.parse(File.read(path))
+        etag = parsed["etag"]?.try(&.as_s?)
+        length = parsed["length"]?.try(&.as_i64?)
+        return nil unless etag && length
+        {etag: etag, length: length}
+      rescue JSON::ParseException | File::Error | IO::Error
+        nil
+      end
+
+      # `bytes FIRST-LAST/TOTAL`, and nothing else -- a `*` total is
+      # legal on a 416 and meaningless on a 206.
+      private def self.parse_content_range(header : String?)
+        return nil unless header
+        return nil unless header.starts_with?("#{Host::RANGE_UNIT} ")
+        span, _, total_text = header[(Host::RANGE_UNIT.size + 1)..].strip.partition('/')
+        first_text, _, last_text = span.partition('-')
+        first = first_text.to_i64?
+        last = last_text.to_i64?
+        total = total_text.to_i64?
+        return nil unless first && last && total
+        {first: first, last: last, total: total}
       end
 
       private def self.get(base_url : String, path : String, code : String) : HTTP::Client::Response

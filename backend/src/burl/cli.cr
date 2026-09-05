@@ -160,7 +160,7 @@ module Burl
              burl-backend export PATH NOTE [--depth=N|--depth=all]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend roots URL --code=NNNNNN
-             burl-backend fetch URL DESTINATION --code=NNNNNN
+             burl-backend fetch URL DESTINATION --code=NNNNNN [--resume=true|false]
 
       NOTE is a note id or a 32-character stable id.
       stats, tasks and export write one JSON object per line to stdout.
@@ -168,6 +168,9 @@ module Burl
       serve listens until interrupted and prints the code a client needs.
       It binds 127.0.0.1 unless --bind names something else -- reaching
       the LAN is a second, explicit decision (ADR-0034).
+
+      fetch resumes an interrupted transfer from .DESTINATION.part unless
+      --resume=false, which discards it and starts over.
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -883,13 +886,27 @@ module Burl
     # the refusing, for `Database#save_copy_to`'s reason: a fetched
     # database landing on one somebody has been editing is the worst
     # thing this could do and there is no undo for it.
+    #
+    # `--resume=false` is the *restart*, and it discards before it asks
+    # for anything: a partial that is being deliberately abandoned should
+    # be gone whether or not the host answers this time.
     private def self.fetch(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[code])
+      positional, flags = options(argv, %w[code resume])
       return usage(stderr) unless positional.size == 2
       code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+      resume = boolean(flags, "resume")
+      resume = true if resume.nil?
 
-      path = Serve::Client.fetch(positional[0], code, positional[1])
-      stdout.puts "#{path}: #{File.size(path)} bytes, sha256 verified"
+      destination = positional[1]
+      unless resume
+        stdout.puts "discarded a partial fetch of #{destination}" if Serve::Client.discard_partial(destination)
+      end
+      if resume && (parked = Serve::Client.parked(destination))
+        stdout.puts "resuming at #{parked[:have]} of #{parked[:length]} bytes"
+      end
+
+      fetched = Serve::Client.fetch(positional[0], code, destination, resume: resume)
+      stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
       OK
     end
 
