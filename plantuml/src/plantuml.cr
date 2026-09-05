@@ -178,8 +178,12 @@ module PlantUML
     end
 
     # The left and right ends of an arrow, before and after the dashes.
-    LEFT_HEAD  = /[<]{1,2}|[\\\/]{1,2}|[xo*]/
-    RIGHT_HEAD = /[>]{1,2}|[\\\/]{1,2}|[xo*]/
+    #
+    # An end can be two glyphs deep: `->x` is an arrowhead *and* a
+    # terminating cross, and `x->` puts the cross on the source side
+    # instead. That is why these are not a single character class.
+    LEFT_HEAD  = /[xo*]?(?:<{1,2}|\\{1,2}|\/{1,2})|[xo*]/
+    RIGHT_HEAD = /(?:>{1,2}|\\{1,2}|\/{1,2})[xo*]?|[xo*]/
 
     # The whole lexeme. Anchored nowhere, because `Message` uses it to
     # find the arrow inside a line.
@@ -218,23 +222,26 @@ module PlantUML
     end
 
     private def self.head_for(text : String) : Head
+      # The terminator wins over the arrowhead: `->x` draws a cross
+      # where the head would be, so reporting `Open` for it would send a
+      # renderer to the wrong glyph.
+      return Head::Cross if text.includes?('x')
+      return Head::Circle if text.includes?('o')
       case text
-      when ""            then Head::None
-      when "<", ">"      then Head::Open
-      when "<<", ">>"    then Head::Thin
-      when "\\", "\\\\"  then Head::HalfTop
-      when "/", "//"     then Head::HalfBottom
-      when "x"           then Head::Cross
-      when "o"           then Head::Circle
-      else                    Head::Open
+      when ""           then Head::None
+      when "<<", ">>"   then Head::Thin
+      when "<", ">"     then Head::Open
+      when "\\", "\\\\" then Head::HalfTop
+      when "/", "//"    then Head::HalfBottom
+      else                   Head::Open
       end
     end
 
     private def self.direction_for(lead : String, trail : String) : Direction
       # `x` and `o` decorate an end without pointing anywhere, so they
       # are deliberately absent from both tests.
-      left = lead.starts_with?('<') || lead.starts_with?('\\') || lead.starts_with?('/')
-      right = trail.starts_with?('>') || trail.starts_with?('\\') || trail.starts_with?('/')
+      left = lead.matches?(/[<\\\/]/)
+      right = trail.matches?(/[>\\\/]/)
       if left && right
         Direction::Bidirectional
       elsif left
@@ -498,15 +505,27 @@ module PlantUML
                    @footbox, @complete)
     end
 
-    # Columns in the order they are drawn: `order N` first, ascending,
-    # then everything else in the order it was introduced.
+    # Columns in the order they are drawn: **every participant without
+    # an `order` first, in the order it was introduced, and only then
+    # the ordered ones, ascending.**
     #
-    # PlantUML's own rule, and worth stating because it is not "declared
-    # participants first": an undeclared participant mentioned early
-    # takes a column to the left of one declared later.
+    # This is measured behaviour and it is not what the keyword's name
+    # suggests. `order` does not place a participant among the others;
+    # it moves it out of the natural sequence entirely and into a group
+    # that always follows. `participant Big order 99` written as the
+    # *first* line of a diagram still draws last, and `order 1` written
+    # as the last line does not draw first -- both checked against the
+    # reference implementation, both the opposite of the obvious
+    # reading. See `CONFORMANCE.md` for the six cases this was pinned
+    # down with.
+    #
+    # ```
+    # d = PlantUML.parse("participant Big order 99\nZed -> Amy : x")
+    # d.participants.map(&.id) # => ["Zed", "Amy", "Big"]
+    # ```
     def participants : Array(Participant)
       ordered, unordered = @participants.partition { |p| p.order }
-      (ordered.sort_by! { |p| p.order.not_nil! } + unordered)
+      unordered + ordered.sort_by! { |p| p.order.not_nil! }
     end
 
     def participant?(id : String) : Participant?
@@ -581,11 +600,19 @@ module PlantUML
     # could be read as part of an arrow is a name PlantUML rejects.
     BARE_NAME = /[^\s\-<>\\\/:,\[\]"]+/
     NAME      = /"[^"]*"|#{BARE_NAME}/
+    # `[` and `]` are the diagram's own edges -- a found or a lost
+    # message -- and are endpoints without being names.
+    ENDPOINT = /\[|\]|#{NAME}/
+
+    # A message line whose only fault is a hyphen in an unquoted name.
+    # Worth its own pattern because it is the single most confusing
+    # thing the reference implementation does; see `CONFORMANCE.md`.
+    HYPHENATED = /\A[^\s:"]*[A-Za-z0-9_.]-[A-Za-z0-9_.][^\s:"]*\s*(?:#{Arrow::PATTERN})/
 
     MESSAGE = /
-      \A(?<left>#{NAME})[ \t]*
+      \A(?<left>#{ENDPOINT})[ \t]*
       (?<arrow>#{Arrow::PATTERN})[ \t]*
-      (?<right>#{NAME})
+      (?<right>#{ENDPOINT})
       (?<act>(?:[ \t]*(?:\+\+|--|\*\*|!!)(?:[ \t]*\#[A-Za-z0-9]+)?)*)
       [ \t]*(?::(?<label>.*))?\z
     /x
@@ -730,6 +757,12 @@ module PlantUML
         participant_decl(m[1].downcase, m[2].strip, raw, number)
       when MESSAGE.match(text)
         message(text, raw, number)
+      when HYPHENATED.match(text)
+        unsupported(number, raw, text.split(/\s+/).first,
+          Unsupported::Reason::OutOfScope,
+          "an unquoted participant name may not contain a hyphen -- " \
+          "quote it, and the reference implementation stops treating " \
+          "the whole diagram as a sequence diagram if you do not")
       else
         unsupported(number, raw, text.split(/\s+/).first,
           Unsupported::Reason::OutOfScope,
@@ -910,12 +943,21 @@ module PlantUML
       second = m["alias"]?.try { |a| unquote(a) }
       tail = m["tail"]
 
-      # `participant "Long Name" as L` names the box then the id;
-      # `participant L as "Long Name"` names the id then the box. Which
-      # is which is decided by the quoting, exactly as the reference
-      # implementation decides it.
+      # **The id is always the unquoted token.** `participant "Long
+      # Name" as L` and `participant L as "Long Name"` both give a
+      # participant whose id is `L`; the quoted half is only ever the
+      # drawn label. That is one rule rather than two orderings, and it
+      # predicts the case that surprised us: `participant "Foo" as
+      # "Bar"` quotes both halves, leaves no id, and the reference
+      # implementation rejects it.
       if second
         if m["alias"].starts_with?('"')
+          if m["name"].starts_with?('"')
+            unsupported(number, raw, word, Unsupported::Reason::OutOfScope,
+              "both halves of `as` are quoted, so the declaration names " \
+              "no id; the reference implementation rejects this")
+            return
+          end
           name, id = second, first
         else
           name, id = first, second
