@@ -180,6 +180,42 @@ a past drain left, and there is deliberately no tool that performs the
 drain or answers a conflict — see
 [Reintegrate a copy](docs/how-to/reintegrate-a-copy.md).
 
+## Handing a copy to another machine
+
+`burl-backend serve` is burl's only network surface
+([ADR-0034](docs/adr/0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md),
+#323), and **nothing listens unless you type it**: the desktop app opens
+no port and does not contain any of this code, and even the verb binds
+`127.0.0.1` until `--bind` names something else.
+
+    burl-backend serve notes.burl --bind=0.0.0.0       # prints a code every 30s
+    burl-backend roots http://host:7373 --code=123456  # what trees it names
+    burl-backend fetch http://host:7373 mine.burl --code=123456
+
+What crosses the wire is a **snapshot**, published to a fresh inode the
+way `#publish_copy_to` publishes — never the live `.burl`, because a
+reader taking thousands of reads of a file being written assembles a
+torn copy out of untorn writes
+([0017](docs/adr/0017-atomic-publication-not-an-atomic-save.md)). A fetch
+writes nothing at all to the served database.
+
+The copy that arrives is drainable for the same reason any copy is:
+**two `.burl` files are reintegrable exactly when their `merkle_roots`
+sets intersect, and the newest tree both of them name is the merge
+base**. Nothing claims to be home and nothing has to. If the two have
+drifted far enough apart that the host has pruned the tree they parted
+at, the drain is refused rather than rebased onto a guess — which makes
+the checkpoint retention window the thing bounding how long a machine
+can be away and still come back.
+
+The bounded claims, because they are the point rather than the small
+print: the code authenticates the client **to** the host and not the
+host to the client, the channel is not encrypted, and anyone who can see
+the host's screen can fetch the whole database. Discovery is not built —
+`_burl._tcp` is reserved and the address is typed by hand, which is the
+path that keeps working on the guest and enterprise networks where mDNS
+is blocked.
+
 Pin a release rather than tracking `master`:
 
     nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl?ref=refs/tags/v1.5.0'
