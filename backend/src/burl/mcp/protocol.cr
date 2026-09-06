@@ -248,6 +248,14 @@ module Burl
         `depth` and `parent_line`, and `burl_task_create` takes a
         `parent_line` to place a child under its parent.
 
+        The order of a note's lines can carry meaning too — a
+        priority-sorted list is the common one — so it is kept rather
+        than reflowed. `burl_task_create` takes a `before_line` to put a
+        new task in front of an existing one, `burl_task_move`
+        repositions a line that already exists, and a `key:value` pair
+        belongs at the end of a line: pass it as `kv`, never inside the
+        sentence.
+
         Deleting a note deletes its entire subtree. `burl_note_delete`
         returns every deleted row so `burl_note_restore` can put them
         back — that returned payload is the only undo on this side.
