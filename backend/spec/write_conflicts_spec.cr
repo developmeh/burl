@@ -19,6 +19,24 @@ end
 # One collision on the note's first line: the buffer says `mine`, the
 # table already says `theirs`, and neither is the base. Returns the
 # block the collision is anchored to.
+#
+# **The two texts have to disagree in the same place, and that is a
+# constraint on the caller rather than on this helper.** The collision
+# branch is the *last* arm of `#merge_buffer`: `Diff3.merge` is tried
+# first and composes two edits that touch different parts of the line,
+# which is the right answer and queues nothing. So `("mine one",
+# "theirs one")` against a base of `"shared"` conflicts -- both replace
+# the whole line -- while `("mine two", "theirs two")` against a base of
+# `"mine one"` does **not**: one side changed the first word and the
+# other the second, and Diff3 hands back `"theirs two"` with no conflict
+# at all.
+#
+# That is not hypothetical. Three specs in this file were written that
+# way, and each failed as "1 row, expected 2" or "no unresolved write
+# conflict on block ..." -- which reads like the queue being broken and
+# is the merge working exactly as ADR-0016 says it should. The shape
+# that always collides is the one `buffer_merge_spec.cr` uses: a common
+# prefix, and then each side adding something different after it.
 private def collide!(notes : Burl::Notes, id : Int64, mine : String, theirs : String) : String
   base = notes.blocks.of(id)
   buffer = buffer_of(base)
@@ -39,21 +57,26 @@ describe Burl::WriteConflicts do
       with_test_db do |db|
         notes, id = note_with(db, "shared\ntail")
         block = collide!(notes, id, "mine one", "theirs one")
-        # A second writer collides with the line as it now stands.
+        # A second writer collides with the line as it now stands, which
+        # after the first collision is `"mine one"`. Both sides add to
+        # that rather than rewriting it, for the reason `#collide!`
+        # spells out: two edits in different parts of one line are a
+        # composable merge, not a conflict.
         base = notes.blocks.of(id)
         buffer = buffer_of(base)
-        buffer[0] = {buffer[0][0], "mine two"}
-        notes.blocks.set_text(block, "theirs two")
+        buffer[0] = {buffer[0][0], "mine one and mine again"}
+        notes.blocks.set_text(block, "mine one and theirs again")
         notes.merge_body_lines(id, buffer, base)
 
         rows = Burl::WriteConflicts.pending(db)
         rows.size.should eq(2)
         rows.map(&.number).should eq([1, 2])
         rows.map(&.of_line).should eq([2, 2])
-        rows.map(&.theirs_text).should eq(["theirs one", "theirs two"])
+        rows.map(&.theirs_text).should eq(["theirs one", "mine one and theirs again"])
         # Mine is read live, so both rows describe the line as it *is*,
         # not as it was when each was queued.
-        rows.map(&.mine_text).should eq(["mine two", "mine two"])
+        rows.map(&.mine_text).should eq(["mine one and mine again",
+                                         "mine one and mine again"])
         rows.map(&.block_stable_id).uniq.should eq([block])
       end
     end
@@ -193,13 +216,13 @@ describe Burl::WriteConflicts do
         block = collide!(notes, id, "mine one", "theirs one")
         base = notes.blocks.of(id)
         buffer = buffer_of(base)
-        buffer[0] = {buffer[0][0], "mine two"}
-        notes.blocks.set_text(block, "theirs two")
+        buffer[0] = {buffer[0][0], "mine one and mine again"}
+        notes.blocks.set_text(block, "mine one and theirs again")
         notes.merge_body_lines(id, buffer, base)
 
         db.resolve_write_conflict!(block, Burl::WriteConflicts::Resolution::Theirs, version: 2)
 
-        notes.blocks.text_of(id).should eq("theirs two\ntail")
+        notes.blocks.text_of(id).should eq("mine one and theirs again\ntail")
         Burl::WriteConflicts.pending(db).should be_empty
         resolutions = [] of String
         db.db.query("SELECT resolution FROM write_conflicts ORDER BY id") do |rs|
@@ -230,7 +253,9 @@ describe Burl::WriteConflicts do
         notes = Burl::Notes.new(db.db)
         target = notes.create(nil, "Target")
         id = notes.create(nil, "Note", body: "plain\ntail").id
-        block = collide!(notes, id, "still plain", "see [[Target]]")
+        # Both sides add after `"plain"` rather than replacing it, so
+        # the two edits are at the same place -- see `#collide!`.
+        block = collide!(notes, id, "plain and unchanged", "plain, see [[Target]]")
 
         db.resolve_write_conflict!(block, Burl::WriteConflicts::Resolution::Theirs, version: 1)
 
