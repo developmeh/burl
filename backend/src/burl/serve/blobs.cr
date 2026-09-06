@@ -47,6 +47,24 @@ module Burl
     # costs one failed lookup: `#bytes?` reads the row back by name and
     # treats a missing one as a miss, dropping the entry on the way past.
     #
+    # ## Two requests at once, and why there is no lock here
+    #
+    # `HTTP::Server` runs a fiber per connection, and `#index!` yields --
+    # every `sqlar` read is I/O. So two fibers can be inside it at the
+    # same time, and the worst that costs is one blob hashed twice: the
+    # `Hash` and `Set` operations themselves run between yield points, so
+    # neither can observe the other mid-write, and both write the same
+    # answer because the key is a content hash of bytes neither of them
+    # chose. A mutex would serialise two requests behind one archive
+    # scan to prevent a duplicated hash, which is the more expensive of
+    # the two outcomes.
+    #
+    # That reasoning depends on Crystal's scheduler being cooperative,
+    # so it is worth saying out loud rather than leaving to be inferred:
+    # **under `-Dpreview_mt` it does not hold** and this wants a lock.
+    # Nothing here builds with it, and `ADR-0012`'s single-process rule
+    # is why.
+    #
     # ## What this deliberately does not do
     #
     # It does not look in `shortcuts`. A shortcut's bytes were never in

@@ -576,38 +576,28 @@ module Burl
       handles
     end
 
-    # The original bytes of whatever this database holds under
-    # `content_hash`, or nil if it holds nothing under it.
+    # The bytes this database holds under `content_hash` **in tier 2**,
+    # or nil (ticket #337, ADR-0038).
     #
-    # **Both embedded tiers, and tier 1 is the expensive half.** Tier 2
-    # is a `UNIQUE` index lookup, because `files.content_hash` is what
-    # the column is. Tier 1 has no content hash at all (#60), so the only
-    # way to answer for a `sqlar` row is to inflate it and hash it --
-    # which is exactly what `Burl::Strip` does on the way out, and is why
-    # a hash minted by a strip can be answered by the machine the strip
-    # ran on.
+    # Half of "does this host hold these bytes", and the half that costs
+    # nothing: `files.content_hash` is `UNIQUE`, so this is one index
+    # lookup. The other half is tier 1, which has no content hash at all
+    # (#60) and can only be answered by inflating every `sqlar` row and
+    # hashing it -- exactly what `Burl::Strip` did on the way out, which
+    # is why a hash a strip minted can be answered by the machine the
+    # strip ran on.
     #
-    # `sqlar_names` and this method are separate so a caller that will
-    # ask more than once can keep the answers (`Burl::Serve::Blobs`
-    # does); a caller that asks once does not have to.
-    def bytes_for_hash?(hash : String) : Bytes?
-      if bytes = chunked_bytes_for_hash?(hash)
-        return bytes
-      end
+    # **That half is deliberately not a method here.** Doing it once
+    # costs a pass over the whole archive, so the caller that asks more
+    # than once has to keep the answers, and where it keeps them is a
+    # decision with a lifetime attached: `Burl::Serve::Blobs` keeps it in
+    # the process for the life of a serve session, because writing it
+    # down would be a durable write to a database somebody else owns
+    # (ADR-0034 §3). A convenience wrapper here that scanned on every
+    # call would be the version that quietly gets used instead.
+    # `#sqlar_names` and `#sqlar_bytes?` are what it is built from.
+    #
 
-      sqlar_names.each do |name|
-        bytes = sqlar_bytes?(name)
-        next unless bytes
-        return bytes if Digest::SHA256.hexdigest(bytes) == hash
-      end
-      nil
-    end
-
-    # The tier-2 half of `#bytes_for_hash?`, on its own because it is the
-    # half that costs nothing: `files.content_hash` is `UNIQUE`, so this
-    # is one index lookup, and a caller keeping its own tier-1 index
-    # (`Burl::Serve::Blobs`) wants to ask it first every time.
-    #
     # The `EXISTS` is what keeps an **absent** handle from answering: a
     # stripped `.burl` holds a `files` row for every hash it is missing,
     # and a host that answered those with `#chunked_bytes` would raise
