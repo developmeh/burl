@@ -360,6 +360,81 @@ describe Burl::Import do
       end
     end
 
+    # #359, a third bug from the same gap #192 only half-closed:
+    # `SCALAR_FIELDS` and `field_of` both learned `"extension"`, but
+    # theirs-side note *creation* never reads through either of those --
+    # it takes a `TheirNote`, built straight off `read_source`'s own
+    # `SELECT` over `theirs.notes` and a record type it fills in by hand,
+    # neither of which ever named the column. A note theirs created from
+    # nothing therefore lands with every other scalar field carried
+    # (title, format, icon, sort_key, parent) and `extension` silently
+    # nil, no error and no conflict -- the create just never had the
+    # value to write.
+    it "carries the extension of a note created only on the copy" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |_, notes, _|
+          notes.create(nil, "New code", body: "puts 1", format: "code", extension: "cr")
+        end
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        created = note_titled(home, "New code")
+        created.format.should eq("code")
+        created.extension.should eq("cr")
+        expect_coherent(home)
+      end
+    end
+
+    # The question the fix above raises on its own: is `extension` the
+    # *only* member of `SCALAR_FIELDS` a peer-added note can lose, or did
+    # this repo just find the one somebody happened to test? A one-line
+    # diff answers that by inspection today and says nothing about
+    # tomorrow, so this walks `Import::SCALAR_FIELDS` itself over one
+    # note that gives every field a value distinct from its default --
+    # the vocabulary growing a field nobody teaches `Pass#create` to
+    # carry fails this example the day it lands, the way `extension`
+    # should have failed something before #359 was filed.
+    #
+    # `parent` and `sort_key` are asserted differently from the rest,
+    # deliberately: `parent` is not copied verbatim at all -- it arrives
+    # as `TheirNote#parent_stable_id` and is resolved through
+    # `resolve_parent` to a home rowid -- so the honest check is "the
+    # created note is filed under the right home note", not a stable id
+    # nothing outside the engine reads. `sort_key` *is* a plain column,
+    # so it is checked the same verbatim way as `title`/`format`/etc.
+    it "creates a peer-added note with every SCALAR_FIELDS value intact" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, notes, _|
+          parent_id = note_titled(copy, "Parent").id
+          made = notes.create(parent_id, "Every field", body: "x",
+            format: "code", extension: "cr", icon: "flag", sort_key: "zzzzzz")
+          notes.set_rich_spans(made.id, %([{"start":0,"end":1,"kind":"bold"}]))
+        end
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        created = note_titled(home, "Every field")
+
+        Burl::Import::SCALAR_FIELDS.each do |field|
+          case field
+          when "parent"
+            created.parent_id.should eq(note_titled(home, "Parent").id)
+          when "sort_key"
+            created.sort_key.should eq("zzzzzz")
+          when "title"
+            created.title.should eq("Every field")
+          when "format"
+            created.format.should eq("code")
+          when "extension"
+            created.extension.should eq("cr")
+          when "icon"
+            created.icon.should eq("flag")
+          when "rich_spans"
+            created.rich_spans.should eq(%([{"start":0,"end":1,"kind":"bold"}]))
+          else
+            raise "SCALAR_FIELDS grew #{field.inspect} -- teach this spec how a peer-created note should carry it"
+          end
+        end
+        expect_coherent(home)
+      end
+    end
+
     # Two assertions, and the second is the one with teeth: the refusal
     # has to happen *before* anything is written.
     #
