@@ -596,7 +596,7 @@
         # `gnumake` builds clay-cr's `ext/libclay.a` in the sandbox --
         # header-only C, so there is nothing prebuilt to copy. See
         # `buildClayArchive`.
-        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config pkgs.gnumake ]
+        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config pkgs.gnumake pkgs.scdoc ]
           ++ lib.optionals isLinux [ pkgs.librsvg ];
         buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ] ++ hunspellInputs;
         LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
@@ -661,6 +661,14 @@
         # rather than assume.
         installPhase = ''
           mkdir -p $out/bin
+
+          # #350: the man page's own source lives in docs/man/, outside
+          # this module's uiSrc -- interpolated directly the same way
+          # `packages.burl-render-rules` pulls in a single file from
+          # outside its own narrowed src, rather than widening uiSrc for
+          # one file that is not Crystal source.
+          mkdir -p $out/share/man/man1
+          scdoc < ${../docs/man/burl-ui.1.scd} > $out/share/man/man1/burl-ui.1
         '' + lib.optionalString isLinux ''
           cp burl-ui $out/bin/
           wrapProgram $out/bin/burl-ui \

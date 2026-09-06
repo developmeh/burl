@@ -97,7 +97,7 @@
         pname = "burl-mcp";
         version = burlVersion;
         src = narrowSrc backendCode;
-        nativeBuildInputs = [ pkgs.crystal ];
+        nativeBuildInputs = [ pkgs.crystal pkgs.scdoc ];
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
           ${vendorShards}
@@ -111,6 +111,13 @@
         installPhase = ''
           mkdir -p $out/bin
           cp burl-mcp $out/bin/
+
+          # #350: docs/man/ sits outside backendCode's narrowSrc, so this
+          # pulls the one file it needs directly rather than widening the
+          # fileset for a page that is not Crystal source -- the same
+          # move `ui/flake-module.nix`'s burl-ui installPhase makes.
+          mkdir -p $out/share/man/man1
+          scdoc < ${../docs/man/burl-mcp.1.scd} > $out/share/man/man1/burl-mcp.1
         '';
       };
 
@@ -153,7 +160,7 @@
         pname = "burl-backend";
         version = burlVersion;
         src = narrowSrc backendCode;
-        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper ];
+        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.scdoc ];
         buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
         buildPhase = ''
           ${vendorShards}
@@ -162,6 +169,10 @@
         installPhase = ''
           mkdir -p $out/bin
           cp burl-backend $out/bin/
+
+          # #350: see the identical note on packages.burl-mcp above.
+          mkdir -p $out/share/man/man1
+          scdoc < ${../docs/man/burl-backend.1.scd} > $out/share/man/man1/burl-backend.1
         '';
       };
     };
