@@ -71,6 +71,25 @@ private def block_sid(db : Burl::Database, title : String, index : Int32) : Stri
   Burl::Blocks.new(db.db).of(note_titled(db, title).id)[index].stable_id
 end
 
+# Move a note's block from one position to another, through the real
+# verb. `Blocks#reorder` is *handed* the ordinals it mints between, so
+# they are read fresh here and taken from the note minus the block being
+# moved -- the neighbours are the ones it will actually land between.
+private def move_block(db : Burl::Database, title : String,
+                       from : Int32, to : Int32) : Nil
+  blocks = Burl::Blocks.new(db.db)
+  rows = blocks.of(note_titled(db, title).id)
+  moving = rows[from]
+  rest = rows.reject { |row| row.stable_id == moving.stable_id }
+  blocks.reorder(moving.stable_id,
+    after: to.zero? ? nil : rest[to - 1].ordinal,
+    before: rest[to]?.try(&.ordinal))
+end
+
+private def ordinals(db : Burl::Database, title : String) : Array(String)
+  Burl::Blocks.new(db.db).of(note_titled(db, title).id).map(&.ordinal)
+end
+
 # The engine's own honesty checks, asked after every apply: the hashes
 # describe the rows, the bodies describe the blocks, and nothing in the
 # store names bytes that are not there.
@@ -994,6 +1013,203 @@ describe Burl::Import do
         home.db.scalar("SELECT COUNT(*) FROM imports WHERE import_id = :id", import_id)
           .should eq(1)
         note_titled(home, "Alpha").body.should eq("one\nTWO at home\nthree")
+        expect_coherent(home)
+      end
+    end
+  end
+
+  # Ticket #357. A block's *ordinal* is the one thing `#merge_blocks`
+  # used to decide without ever asking the base: mine's ordinal was kept
+  # unconditionally for any block both sides still hold, so a reorder on
+  # the copy racing a text edit at home reported `conflicts=0` and threw
+  # the reorder away. `conflicts=0` has to mean "nothing needed a
+  # decision", never "a change was dropped and nobody was told".
+  #
+  # The base's *ordinals* are not recoverable -- a block object carries
+  # text and spans and no key -- but the base's **order** is: a note
+  # object's block hash list is the sequence. Every case below is decided
+  # against that list.
+  describe "block ordering" do
+    it "357: theirs reordered while mine only edited text, so theirs' order lands" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          move_block(copy, "Alpha", 2, 0) # one two three -> three one two
+        end
+        Burl::Blocks.new(home.db)
+          .set_text(block_sid(home, "Alpha", 0), "original edited at home")
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(0)
+        result.reorders_declined.should eq(0)
+        note_titled(home, "Alpha").body
+          .should eq("three\noriginal edited at home\ntwo")
+        expect_coherent(home)
+      end
+    end
+
+    it "357: the dry run says the same thing before anything is written" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          move_block(copy, "Alpha", 2, 0)
+        end
+        Burl::Blocks.new(home.db)
+          .set_text(block_sid(home, "Alpha", 0), "original edited at home")
+
+        report = home.import_report(copy_path)
+        report.empty?.should be_false
+        report.conflict_count.should eq(0)
+        report.blocks.count { |block| block.kind == "moved" }.should eq(1)
+        report.blocks.count { |block| block.kind == "declined" }.should eq(0)
+        # A preview writes to neither file.
+        note_titled(home, "Alpha").body
+          .should eq("original edited at home\ntwo\nthree")
+      end
+    end
+
+    it "357: mine reordered while theirs only edited text, so mine's order stands" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, blocks|
+          blocks.set_text(block_sid(copy, "Alpha", 0), "one, edited on the road")
+        end
+        move_block(home, "Alpha", 2, 0) # one two three -> three one two
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(0)
+        result.reorders_declined.should eq(0)
+        note_titled(home, "Alpha").body
+          .should eq("three\none, edited on the road\ntwo")
+        expect_coherent(home)
+      end
+    end
+
+    it "357: both sides reordered, so mine's order stands and the drain says so" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          move_block(copy, "Alpha", 2, 0) # three one two
+        end
+        move_block(home, "Alpha", 1, 0) # two one three
+
+        report = home.import_report(copy_path)
+        report.empty?.should be_false
+        report.conflict_count.should eq(0)
+        declined = report.blocks.select { |block| block.kind == "declined" }
+        declined.size.should eq(1)
+        declined.first.note_title.should eq("Alpha")
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(0)
+        result.reorders_declined.should eq(1)
+        note_titled(home, "Alpha").body.should eq("two\none\nthree")
+        expect_coherent(home)
+      end
+    end
+
+    it "357: both sides reordered to the same order, and nothing is declined" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          move_block(copy, "Alpha", 2, 0)
+        end
+        move_block(home, "Alpha", 2, 0)
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(0)
+        # Both sides agree about the sequence; there is nothing to
+        # decline, and a report that said otherwise would be crying wolf.
+        result.reorders_declined.should eq(0)
+        note_titled(home, "Alpha").body.should eq("three\none\ntwo")
+        expect_coherent(home)
+      end
+    end
+
+    it "357: theirs' reorder and theirs' new line both land" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, blocks|
+          move_block(copy, "Alpha", 2, 0) # three one two
+          blocks.append(note_titled(copy, "Alpha").id, "four")
+        end
+        Burl::Blocks.new(home.db)
+          .set_text(block_sid(home, "Alpha", 0), "one, edited at home")
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        note_titled(home, "Alpha").body
+          .should eq("three\none, edited at home\ntwo\nfour")
+        expect_coherent(home)
+      end
+    end
+
+    it "357: theirs' reorder and theirs' deletion both land" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, blocks|
+          move_block(copy, "Alpha", 2, 0)            # three one two
+          blocks.delete(block_sid(copy, "Alpha", 2)) # "two"
+        end
+        Burl::Blocks.new(home.db)
+          .set_text(block_sid(home, "Alpha", 0), "one, edited at home")
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        note_titled(home, "Alpha").body.should eq("three\none, edited at home")
+        expect_coherent(home)
+      end
+    end
+
+    it "357: mine's own new line survives theirs' reorder, and no ordinal collides" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          move_block(copy, "Alpha", 2, 0) # three one two
+        end
+        blocks = Burl::Blocks.new(home.db)
+        blocks.append(note_titled(home, "Alpha").id, "four, at home")
+        blocks.set_text(block_sid(home, "Alpha", 0), "one, edited at home")
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        body = note_titled(home, "Alpha").body
+        body.lines.sort
+          .should eq(["four, at home", "one, edited at home", "three", "two"])
+        body.lines.first.should eq("three")
+        keys = ordinals(home, "Alpha")
+        keys.uniq.size.should eq(keys.size)
+        expect_coherent(home)
+      end
+    end
+
+    it "357: a block deleted at home and reordered on the copy still stays deleted" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          move_block(copy, "Alpha", 2, 0) # three one two
+        end
+        blocks = Burl::Blocks.new(home.db)
+        blocks.delete(block_sid(home, "Alpha", 1)) # "two"
+        blocks.set_text(block_sid(home, "Alpha", 0), "one, edited at home")
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        note_titled(home, "Alpha").body.should eq("three\none, edited at home")
+        expect_coherent(home)
+      end
+    end
+
+    # The other structural axis, and the answer to the ticket's open
+    # question: a *note* move is `parent` plus `sort_key`, both of them
+    # scalar fields, and `#plan_both_modified` has always three-way
+    # tested those against the base. The gap was only ever the block
+    # ordinal, which was the one structural field decided without a base
+    # comparison. (`Blocks#reorder` is intra-note; nothing in burl moves
+    # a block between notes.)
+    it "357: a note reordered among its siblings on theirs survives mine's body edit" do
+      with_fork do |home, copy_path, _|
+        # Beta is seeded second, so this puts it first among its siblings
+        # -- a reorder that is genuinely a change.
+        moved = Burl::SortKey.key_between(nil, note_titled(home, "Alpha").sort_key, DEVICE)
+        with_copy(copy_path) do |copy, notes, _|
+          beta = note_titled(copy, "Beta")
+          notes.move(beta.id, beta.parent_id, moved)
+        end
+        Burl::Blocks.new(home.db).set_text(block_sid(home, "Beta", 0), "(A) task, refined")
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
+        beta = note_titled(home, "Beta")
+        beta.sort_key.should eq(moved)
+        beta.sort_key.should be < note_titled(home, "Alpha").sort_key
+        beta.body.should eq("(A) task, refined")
         expect_coherent(home)
       end
     end
