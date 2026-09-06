@@ -546,6 +546,132 @@ entries it was written in.
   `nix build`/`nix flake check` — including *after* `nix run
   .#update-render-golden`, which writes new goldens straight into the
   working tree.
+- **A golden re-recorded in a worktree and never staged fails as "rules
+  green, pixels red", and that pairing is the signature** (2026-09-06,
+  #343). `3bc1cb3` changed three drawing files -- `app_attachments.cr`,
+  `app_context_pane.cr`, `footer.cr` -- rewrote
+  `ui/spec/render/expect/stripped-image-absent.rules` to assert the new
+  label, and said so in its own message: "It is the only rule and the
+  only golden that moved: 273/273, one golden rewritten, 0 skipped."
+  `git show --stat 3bc1cb3` lists **five files and no PNG**; the
+  golden's previous write was `09ebc7b` (#335). So master failed `just
+  check` at `stripped-image-absent: 131 pixel(s) differ from golden
+  (allowed 0)` **with that scenario's 44 rules passing** -- the rules
+  assert the *text*, which had moved, and only the pixels disagreed.
+  Re-recorded in `4bad61d`.
+
+  Two things make it worth carrying rather than one bad commit. The
+  worktree that produced #343 still held the re-recorded PNG as an
+  unstaged modification, and it was byte-identical -- sha256
+  `d65e8b02...` -- to the recording a different session made two days
+  later. That worktree has since been removed, so it is history rather
+  than something to go and look at, but it says the render is
+  **deterministic across sessions on this host**, and therefore that
+  re-recording is never the risky half of the recovery. And it survived
+  a merge: #337 and #342/#343 were each green alone, both based on
+  `aa7bca2`, and neither branch's own check could see it because each
+  had the PNG sitting in its own working tree. Only a check on master
+  after the merge could, which is the concrete case for running one.
+
+  The pairing is the diagnostic, because the two halves have different
+  owners. Rules red is a claim about the label and needs somebody to
+  decide whether the label is right. Rules green with pixels red is
+  nobody's decision: the source of truth for the text moved and the
+  source of truth for the frame did not, and the whole fix is `just
+  goldens` followed by `git add`.
+- **Nix's closing `error: build of A, B, C failed` lists derivations it
+  *cancelled* beside the one that failed** (2026-09-06). One `just
+  check` run on master closed by naming `burl-ui-render`,
+  `burl-backend-spec` and `burl-coverage`. Only the render check had
+  failed: the log held exactly one `error: Cannot build`, and the other
+  two were still inside `buildPhase` when nix aborted the run and killed
+  them. Reproduced from scratch to be sure it is nix rather than this
+  flake -- three trivial derivations, one exiting 1 after three seconds
+  and two sleeping ninety, built together on nix 2.31.5. The run returns
+  in three seconds, prints one `error: Cannot build` for the one that
+  failed, and closes with all three names. Nothing in that line
+  distinguishes a cancellation from a failure.
+
+  **Count the `Cannot build` lines in the log, not the names on the last
+  line** -- and anchor the count, `grep -c '^error: Cannot build'`,
+  because a build log that itself contains the phrase inflates it: the
+  probe above scored 2 on an unanchored grep for one real failure.
+
+  The consequence to write down is not the miscount. A cancelled
+  derivation produced nothing and is not cached, so a re-run genuinely
+  re-runs it, and the second run usually shows the same single failure
+  with the other two green -- which reads as two of three problems
+  having fixed themselves. Two sessions read one such run and reached
+  different conclusions from it.
+- **`git tag -a` strips every line beginning with `#`; `git commit -F`
+  and `-m` do not** (2026-09-06, #348). `tag -a` defaults to
+  `--cleanup=strip`. `-F` and `-m` on *commit* select
+  `--cleanup=whitespace`, which strips nothing, and only an
+  interactively edited message defaults to `strip`. Measured on git
+  2.55.0 with one message down all three paths, a `#348 ...` paragraph
+  opening and a whole-line `# comment` in it: `git tag -a -F` loses
+  both, `git tag -a -F --cleanup=verbatim` keeps both, `git commit -F`
+  and `git commit -m` keep both. It is line-by-line, so a multi-line
+  paragraph loses only its opener and the rest survives as prose --
+  which is why nothing ever looked broken.
+
+  This project's release notes open paragraphs with a ticket number, so
+  git has been eating them since v1.26.0. `git tag -l
+  --format='%(contents)' v1.26.0` shows one paragraph that now reads, in
+  full, "eight reads; the two writes were left."
+
+  **The damage is larger than #348 counted.** The justfile's `release`
+  comment records 22 openings across six tags -- v1.26.0 (8), v1.27.0
+  (9), v1.29.0 (2), v1.31.0 (1), v1.32.0 (1), v1.34.0 (1). Re-counting
+  every tag reproduces exactly those six numbers and finds **four more
+  in v1.36.0**, cut at 19:50 on 2026-09-05, six hours before the fix
+  landed: 26 across seven. Even that is a lower bound, because an
+  opening whose loss left a capital letter behind is indistinguishable
+  from an intact paragraph. v1.37.0 is clean, and so is everything from
+  v1.24.0 and v1.25.0, whose notes opened paragraphs with `ui:` and
+  `mcp:` rather than a number.
+
+  `just release` writes tags with `--cleanup=verbatim` now. The damaged
+  tags were deliberately left alone: repairing one is a forced tag push
+  over published history and stays the owner's call.
+
+  **The read-back check that flag needed was written byte-exact first,
+  and was wrong.** `git tag -l --format='%(contents)'` appends a newline
+  on top of the one the tag object already ends with -- 106 bytes in,
+  107 bytes out, measured against the tag object itself -- so an exact
+  compare fails on every tag ever written and reports it as "git changed
+  the message". An alarm that always fires is an alarm nobody reads, and
+  this one would have fired in exactly the voice of the bug it was added
+  to catch. It compares with trailing blank lines stripped from both
+  sides now, and nothing else relaxed.
+- **A consistency check between two hand-written copies of one claim
+  cannot catch a claim that was wrong in both** (2026-09-06, #351).
+  `checks.burl-adr-status` (`docs/adr/status-check.sh`) asserts that
+  each ADR's own `## Status` section agrees with the Status column in
+  `docs/adr/README.md`. ADR-0020's read "**Proposed -- 2026-08-16.**
+  Nothing here is built" and the table's row read "**Proposed** --
+  nothing built (#98-#102)", while #99 -- Ctrl+A and
+  double-click-to-select-a-word -- had shipped on 2026-08-19 and was in
+  the body editor the whole time. The check was green for two and a half
+  weeks and was right to be: the two statements agreed. Corrected in
+  `e75fa98`.
+
+  **This is the second sighting and the script's own header records the
+  first**: 0023 and 0024 both opened "Nothing is built" on 2026-09-03
+  with eleven units of the first already in the tree. A check of this
+  shape catches *drift* -- one copy edited, the other not -- and is
+  structurally blind to a shared error, which is the failure two copies
+  are most likely to have when both were written in one sitting by one
+  person.
+
+  Catching it needs a comparison against something that is not a third
+  sentence: the code (does the thing the Status denies exist?) or the
+  tracker (is the ticket it names closed?). Neither is available to a
+  status column here, because what a Status claims is a judgement about
+  whether a decision held rather than something readable off a tree --
+  which is why the honest form is the one already in place. The check
+  says *consistent*, never *true*, and its header says so at length
+  rather than leaving a reader to infer the guarantee from a green run.
 - **`mkShellNoCC` leaks to the host toolchain** — every devShell here uses
   `pkgs.mkShell`; keep it that way for new components.
 - **A single-header C library (like raygui) needs its own compiled
