@@ -13,6 +13,7 @@ require "./notes"
 require "./merkle"
 require "./write_transaction"
 require "./migrate"
+require "./schema_knowledge"
 
 module Burl
   # A `.burl` file, opened or freshly created (ADR-0011: SQLite database +
@@ -183,7 +184,16 @@ module Burl
     def self.open(path : String) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
       database = new(path, connect(path))
-      if Migrate.run(database.db)
+      migrated = Migrate.run(database.db)
+      # Ticket #108, after ADR-0025's amendment: computed once, here,
+      # after the migration ladder has done whatever repair it is going
+      # to do and before this `Database` is handed to any caller that
+      # might write through it. `Burl::WriteTransaction.open` reads the
+      # cached answer rather than asking again -- see
+      # `Burl::SchemaKnowledge`'s header for why the schema is asked
+      # instead of `PRAGMA user_version`.
+      SchemaKnowledge.remember!(database.db)
+      if migrated
         begin
           database.save
         rescue CheckpointBusy
@@ -210,6 +220,12 @@ module Burl
       raise AlreadyExistsError.new(path) if File.exists?(path)
       apply_schema(path)
       database = new(path, connect(path))
+      # Freshly written from `schema.sql` itself, so this is trivially
+      # empty -- computed anyway rather than assumed, for the same reason
+      # `.open` computes it after a migration that turned out to change
+      # nothing: the cost is one comparison against a schema this build
+      # already has to build once for its own reference copy.
+      SchemaKnowledge.remember!(database.db)
       # An empty forest still has a root hash, and a database that has one
       # from its first instant is one `Merkle#consistent?` can be asked
       # about immediately. Without this the honest answer for a brand-new
@@ -271,6 +287,7 @@ module Burl
                    "&checkout_timeout=0.5&retry_attempts=0")
       WriteAudit.install(db) # a no-op unless armed (#322)
       apply_schema_to(db)
+      SchemaKnowledge.remember!(db) # see `.create`'s own call for why this runs anyway
       database = new(path, db, in_memory: true)
       database.merkle.update_root! # see `.create` for why an empty tree still gets one
       database
@@ -306,6 +323,11 @@ module Burl
       WriteTransaction.clear_refusals(@db)
       @db.close
     rescue SQLite3::Exception
+    ensure
+      # Ticket #108: drops the cached schema verdict this pool's identity
+      # keyed, so a process opening many `.burl` files in turn -- or a
+      # spec suite opening thousands -- does not grow that table forever.
+      SchemaKnowledge.forget(@db)
     end
 
     # A counter that moves when **another connection** commits, and stays

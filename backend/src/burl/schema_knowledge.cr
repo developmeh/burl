@@ -1,0 +1,181 @@
+require "db"
+require "sqlite3"
+require "./database"
+
+module Burl
+  # Answers one question about an *open* `.burl`, once, and remembers the
+  # answer: does its live schema contain anything this build's own
+  # `schema.sql` does not declare? Ticket #108's write guard is built on
+  # this rather than on `PRAGMA user_version`, and the reason is ADR-0025,
+  # extended rather than contradicted -- see that ADR's amendment for the
+  # full argument. The short version: this codebase spent #162 proving
+  # that the number is bookkeeping with three uncoordinated allocators
+  # behind it, and a write guard that reads it anyway reopens exactly the
+  # hazard #162 closed, one layer up.
+  #
+  # ## Why the schema and not the number, concretely
+  #
+  # Two files can carry the identical `user_version` above
+  # `Burl::Migrate::CURRENT_VERSION` for opposite reasons. `~/Documents/
+  # untitled.burl` and `~/repos/burl/burl.burl` were stamped 7 by the
+  # shader branch months before it merged (ADR-0025's own context table);
+  # `Burl::Migrate.run`'s schema probes bring a file like that fully
+  # current regardless of what number it carries, so by the time this
+  # asks, its schema is byte-for-byte what a fresh database has. A file
+  # `ticket #108`'s reproduction actually built -- hand-stamped past
+  # `CURRENT_VERSION` with nothing done to its schema -- carries the same
+  # kind of "too high" number while genuinely holding structure this
+  # build has never seen. `WriteTransaction.open` cannot tell those two
+  # apart by reading a header integer, because the integer is identical
+  # either way. It can tell them apart by asking what tables, indexes,
+  # triggers and views are actually there.
+  #
+  # ## The asymmetry, and why it has to be one
+  #
+  # A schema *missing* something this build knows about is not this
+  # module's business -- that is `Burl::Migrate`'s job, and reporting it
+  # here as "unknown" would refuse every `.sql` import on the way in
+  # (`Burl::SqlExport`'s output carries no header pragma at all, so it
+  # arrives looking behind before `Migrate.run` ever sees it) and every
+  # 0.x file mid-migration. Only *extra* structure -- a table, an index,
+  # a trigger, a view, or a column this build's `schema.sql` does not
+  # mention -- is refused. Missing is quietly not this module's concern;
+  # extra is the whole of it.
+  #
+  # ## What "extra" does not mean
+  #
+  # `sqlite_autoindex_*` and any other `sqlite_`-prefixed name are
+  # SQLite's own bookkeeping for a `UNIQUE`/`PRIMARY KEY` constraint
+  # without an explicit index -- deterministic given the constraint, not
+  # an independent fact about the schema, and their exact names are not
+  # something either side of this comparison controls closely enough to
+  # trust. Comparing raw `sql` text the way `migrate_spec.cr`'s
+  # `schema_of` does (correctly, for its own purpose: two databases built
+  # by the *same* code) is not reused here for the same reason --
+  # whitespace and quoting drift between a hand-built reference and a
+  # decades-old file would read as "unknown" for nothing structural at
+  # all. What is compared is a normalised **set**: `(type, name)` pairs
+  # for every object, and column *names* per table.
+  #
+  # ## Cost
+  #
+  # Computed once, right after `Burl::Migrate.run` has done whatever
+  # repair it is going to do, and cached against the `DB::Database`
+  # pool's own identity -- not re-run per connection and never per write.
+  # `Burl::WriteTransaction.open` reads the cached answer, which costs a
+  # hash lookup.
+  module SchemaKnowledge
+    @@unknown = {} of UInt64 => Array(String)
+    @@reference_objects : Set({String, String})? = nil
+    @@reference_columns : Hash(String, Set(String))? = nil
+
+    # Computes and remembers whether `db`'s current schema holds anything
+    # this build's `schema.sql` does not declare. Called once, from
+    # `Burl::Database.open`/`.create`/`.in_memory`, after any migration
+    # has already run -- calling this before that would ask the question
+    # of a schema that is about to change and cache the wrong answer for
+    # the rest of this database's life.
+    def self.remember!(db : DB::Database) : Nil
+      db.using_connection { |conn| @@unknown[db.object_id] = unknown_objects(conn) }
+    end
+
+    # What `#remember!` found, or an empty list if `db` was never asked
+    # (which is itself a bug in a caller, not a reason to refuse -- see
+    # `Burl::WriteTransaction.open`, which is the one caller that matters
+    # and always calls `#remember!` first via `Burl::Database`).
+    def self.unknown_objects_for(db : DB::Database) : Array(String)
+      @@unknown[db.object_id]? || [] of String
+    end
+
+    # Drops the cached answer. `Burl::Database#close` calls this so a
+    # long process opening many `.burl` files in turn -- or a spec suite
+    # opening thousands -- does not grow this table forever.
+    def self.forget(db : DB::Database) : Nil
+      @@unknown.delete(db.object_id)
+    end
+
+    # The `(type, name)` pairs and per-table column names this build's
+    # own `schema.sql` declares, computed once ever (not once per
+    # database) by applying it to a throwaway `:memory:` connection --
+    # the same `sqlite3_exec` bootstrapping `Burl::Database.apply_schema`
+    # uses, for the same reason: `schema.sql`'s triggers hold `;`-
+    # separated statements inside their own `BEGIN..END`, which nothing
+    # that prepares one statement at a time can apply.
+    private def self.reference : {Set({String, String}), Hash(String, Set(String))}
+      cached_objects = @@reference_objects
+      cached_columns = @@reference_columns
+      if cached_objects && cached_columns
+        return {cached_objects, cached_columns}
+      end
+
+      objects = Set({String, String}).new
+      columns = {} of String => Set(String)
+      db = DB.open("sqlite3::memory:")
+      begin
+        db.using_connection do |conn|
+          handle = conn.as(SQLite3::Connection).to_unsafe
+          err = Pointer(UInt8).null
+          code = LibSQLite3.exec(handle, Database::SCHEMA_SQL, nil, nil, pointerof(err))
+          raise SQLite3::Exception.new(handle) unless code.zero?
+          objects = objects_of(conn)
+          columns = columns_of(conn, objects)
+        end
+      ensure
+        db.close
+      end
+      @@reference_objects = objects
+      @@reference_columns = columns
+      {objects, columns}
+    end
+
+    # `(type, name)` for every schema object `conn` holds, excluding
+    # SQLite's own `sqlite_`-prefixed bookkeeping (autoindexes and
+    # `sqlite_sequence`) -- see this module's header for why those are
+    # not independent facts about a schema.
+    private def self.objects_of(conn : DB::Connection) : Set({String, String})
+      result = Set({String, String}).new
+      conn.query("SELECT type, name FROM sqlite_schema " \
+                 "WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\'") do |rs|
+        rs.each { result << {rs.read(String), rs.read(String)} }
+      end
+      result
+    end
+
+    # Column names per table, for every `table` object in `objects`.
+    private def self.columns_of(conn : DB::Connection,
+                                objects : Set({String, String})) : Hash(String, Set(String))
+      result = {} of String => Set(String)
+      objects.each do |(type, name)|
+        next unless type == "table"
+        cols = Set(String).new
+        conn.query("SELECT name FROM pragma_table_info(:name)", name) do |rs|
+          rs.each { cols << rs.read(String) }
+        end
+        result[name] = cols
+      end
+      result
+    end
+
+    # The actual comparison: every live object or column this build's
+    # `schema.sql` does not declare, described for a person to read.
+    # Empty is the answer for a file that is missing things (`Burl::
+    # Migrate`'s job, not this module's) as much as for one that matches
+    # exactly -- see the header's "asymmetry" section.
+    private def self.unknown_objects(conn : DB::Connection) : Array(String)
+      ref_objects, ref_columns = reference
+      live_objects = objects_of(conn)
+      live_columns = columns_of(conn, live_objects)
+
+      found = [] of String
+      (live_objects - ref_objects).each do |(type, name)|
+        found << "#{type} #{name}"
+      end
+      live_columns.each do |table, cols|
+        next unless ref_objects.includes?({"table", table}) # else already reported above
+        known = ref_columns[table]? || Set(String).new
+        (cols - known).each { |col| found << "column #{table}.#{col}" }
+      end
+      found.sort!
+    end
+  end
+end

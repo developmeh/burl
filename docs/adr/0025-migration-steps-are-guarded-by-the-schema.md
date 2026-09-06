@@ -4,6 +4,29 @@
 
 Accepted — 2026-08-23 (ticket #162, generalising #160).
 
+**Amended — 2026-09-06, because a decision this ADR did not name walked
+straight into the hazard it exists to prevent.** Ticket #108 built a
+write guard for `Burl::WriteTransaction.open`: refuse a write when the
+open file's schema is one this build does not understand. Its first
+version read `version > Migrate::CURRENT_VERSION` — not a migration
+*step*, so nothing here technically forbade it — and shipped failing
+three of `migrate_spec.cr`'s own examples, against files this ADR's own
+context table already names as real (`~/Documents/untitled.burl`,
+`~/repos/burl/burl.burl`, both stamped 7 by the shader branch months
+before it merged). Once `Burl::Migrate.run`'s probes bring such a file
+current, its schema is byte-for-byte what a fresh database has — and its
+`user_version` stays elevated forever after (the stamp is forward-only),
+permanently decoupled from what the schema is. A guard reading the
+number cannot tell that file apart from one #108 built by hand, stamped
+forward with nothing done to its schema: the number is identical either
+way. The three failing specs were not wrong; they were this ADR's own
+argument, applied to a caller the Decision below happened not to name.
+**The rule below now reads "any decision about a file's schema", not
+"a migration step"**, and `Burl::SchemaKnowledge` — the schema comparison
+`WriteTransaction.open` now reads a cached verdict from — is that
+decision, built the same way every step already was: by asking what is
+there, never by reading `PRAGMA user_version`.
+
 ## Context
 
 `Burl::Migrate.run` brings a `.burl` up to the current schema when
@@ -65,6 +88,21 @@ creates, and by nothing else.** No step reads `PRAGMA user_version`.
     unless table?(conn, "blocks")
     unless objects_allow_block?(conn)
     if !live_tree_current?(conn)
+
+**Amended 2026-09-06: the rule is not scoped to migration steps.** Any
+decision this codebase makes about whether a file's schema is one it
+understands — a step deciding whether to run, ticket #108's write guard
+deciding whether to refuse, anything added later that asks the same
+question — is a probe for what is actually there, never a read of
+`PRAGMA user_version`. A caller that is not itself a step is not
+exempt; the failure a version check produces is identical regardless of
+which layer commits it. `Burl::SchemaKnowledge` is this rule applied to
+"may this build write here": a normalised set of `(type, name)` pairs
+and per-table column names, compared against what `schema.sql` declares,
+asymmetrically — an object the file has and this build's schema does
+not is refused; an object this build's schema has and the file does not
+is silently `Burl::Migrate`'s job, exactly as it already was for every
+step above.
 
 Four rules follow, and they are the part that is easy to undo by
 accident:
@@ -142,3 +180,13 @@ others can pass against a file that never needed the step.
 stamped 9 runs none of its steps, because every one of *its* steps is
 still guarded on a number. This decision protects files moving forward
 through any lineage, not backwards.
+
+**Reading a file genuinely ahead is still fine; writing to one is not,
+and that gap is now closed rather than merely observed** (ticket #108,
+amended 2026-09-06). "Downgrading is not supported" was always true of
+migration and never made into a rule about writing — nothing stopped an
+old binary's ordinary write path from landing on a schema it did not
+understand, silently, which is what #108 measured. `Burl::
+SchemaKnowledge` is the same probe-not-number rule this ADR already
+states, aimed at that question specifically: a file's *schema*, not its
+stamp, decides whether this build may write to it.
