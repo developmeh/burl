@@ -365,7 +365,18 @@ describe Burl::UI::BodyBlocks do
       end
     end
 
-    it "keeps both texts, user's line first, when the edits overlap" do
+    # This used to be "keeps both texts, user's line first", and both
+    # halves of what it now asserts were the other way round before #338:
+    # the note spelled two lines and the flag said so.
+    #
+    # The **`diverged` false** is the half that matters to this file, and
+    # it is a property of the editor rather than of the merge. A flush
+    # that diverges rebuilds the buffer from the rows, which throws away
+    # the caret's column and the undo stack -- and the old behaviour
+    # forced that on somebody *mid-word*, as the price of a line they did
+    # not ask for. The line the buffer already holds is the line the note
+    # now spells, so the ids stay parallel and nothing is yanked away.
+    it "keeps the typist's line and queues the other, without a reload" do
       with_test_db do |db|
         notes, id = note_with(db, "contested")
         editor, base = Burl::UI::BodyBlocks.load(notes, id, notes.find(id).not_nil!.body)
@@ -375,9 +386,24 @@ describe Burl::UI::BodyBlocks do
         notes.blocks.set_text(base[0].stable_id, "contested by them")
 
         merged = Burl::UI::BodyBlocks.flush!(notes, id, editor, base)
-        merged.diverged.should be_true
+        merged.diverged.should be_false
         merged.conflicts.should eq(1)
-        notes.find(id).not_nil!.body.should eq("contested by me\ncontested by them")
+        notes.find(id).not_nil!.body.should eq("contested by me")
+        # The ids are parallel again, which is the whole of what
+        # `diverged: false` licenses a caller to do.
+        editor.line_ids.should eq(block_ids(notes, id))
+
+        queued = Burl::WriteConflicts.pending(db)
+        queued.size.should eq(1)
+        queued[0].mine_text.should eq("contested by me")
+        queued[0].theirs_text.should eq("contested by them")
+        queued[0].base_text.should eq("contested")
+        # `Stored` and not `Submitted`: on this path the buffer is the
+        # person's and the losing version is what a second writer had
+        # already saved into the file.
+        queued[0].origin.should eq(Burl::WriteConflicts::Origin::Stored)
+        queued[0].block_stable_id.should eq(base[0].stable_id)
+
         notes.blocks.consistent?.should be_true
         notes.merkle.consistent?.should be_true
       end
