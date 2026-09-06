@@ -557,3 +557,6 @@ bugs that only exist there. Drive the real binary on a real display
 
 Set `BURL_UI_SETTINGS` when running the UI from a test or a script:
 otherwise it reads and writes the real `~/.config/burl/settings.json`.
+Every preference, the rest of `~/.config/burl/`, and the other three
+environment overrides are in
+[Configure burl](docs/how-to/configure-burl.md).

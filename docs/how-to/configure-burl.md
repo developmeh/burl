@@ -1,0 +1,121 @@
+# How to configure burl
+
+Where your preferences live, what's in them, and the traps in reaching
+them from outside the settings panel.
+
+## Where it lives
+
+burl-ui keeps one preferences file, outside every `.burl`:
+
+    ~/.config/burl/settings.json
+
+on Linux, or `$XDG_CONFIG_HOME/burl/settings.json` if you've set that.
+It is deliberately **not** stored in the database you have open. Font
+size, theme, autosave interval and the rest describe the person sitting
+at the keyboard, not the notebook — two people opening the same shared
+`.burl` should not fight over one's font size, and the same person's two
+databases should not disagree about how big the window is.
+
+Every write to a preference — moving the font-size spinner, ticking a
+checkbox, picking a theme — lands on disk immediately. There is no
+"Apply" or "Save" step and nothing to lose by closing burl without one.
+
+A missing file (first run) or a corrupt one (hand-edited into something
+that won't parse, or written by a future burl carrying fields this one
+doesn't know) both fall back to defaults rather than refuse to start.
+Losing a remembered font size is an annoyance, not a reason to crash.
+
+## The rest of the directory
+
+`~/.config/burl/` holds more than the one file, and it does not all
+answer to the same override:
+
+| file | written | what it is |
+|---|---|---|
+| `settings.json` | always | the preferences below |
+| `device_id` | always | this machine's stable identity, used where a decision needs to tell one writer from another |
+| `shader_trust.json` | always | which `.burl` files you've agreed to run embedded shaders from (dormant — see below) |
+| `serve_host_key` | first `burl-backend serve` | this host's long-lived key; its fingerprint is what a client pins |
+| `known_hosts` | first successful `fetch`/`pull`/`rehydrate` | the fingerprints you've pinned, one per host you've fetched from |
+
+The last two don't exist on a machine that has never served or fetched
+over the network — they're created on first use, not present by default.
+
+## Every preference, as it actually behaves
+
+| key | default | range / options | what it does |
+|---|---|---|---|
+| `font_size` | 18 | 10–20 | body and tree text size |
+| `autosave_interval_seconds` | 30 | 5–600 | how long continuous editing may run before `Database#save` runs anyway. `#save` rebuilds the whole lean tail (ADR-0011) — it's O(every note), not O(what changed), which is why the floor is 5s rather than 1s |
+| `save_on_close` | true | bool | whether quitting runs a full `#save` for a database with unsaved changes. **Does not gate the edit itself** — the in-memory body always lands in SQLite via a single `UPDATE` on the way out; turning this off costs the *derived* tail's freshness, not any note's text |
+| `wrap_at` | `"window"` | `window`, `60`, `80`, `100` | where the body pane wraps: the pane's own width, or a fixed column count |
+| `theme` | `"burl"` | `burl`, `solarized-light`, `one-light`, `custom` | which palette the text draws in. `custom` is a real, persistent fourth scheme — editing it (via the theme editor) is the only way back to your own colours after trying one of the other three |
+| `fill_columns` | 72 | 20–200 | the reflow width for hard-wrap (ticket #229's fill command), independent of `wrap_at` |
+| `attachment_link_threshold_mb` | 50 | 1–64 | attachments above this size are stored as a link rather than embedded |
+| `tab_size` | 4 | 1–8 | how wide a tab renders |
+| `image_scale_percent` | 100 | 10–100 | inline image display scale |
+| `spellcheck` | true | bool | whether the spellcheck layer runs (ADR-0022) |
+| `composite_frames` | true | bool | **"Slow when idle" in the panel.** Whether idle frames are reused instead of redrawn (#324/#326) — see the trap below |
+| `idle_fps` | 15 | 1–60 | the frame rate while idle. Does nothing while `composite_frames` is off |
+| `custom_theme` / `custom_theme_parent` | — | — | the `custom` scheme's sixteen hex colours, and which shipped scheme it was forked from, for attribution |
+| `recent_paths` | — | — | the *Open recent* list; entries that no longer exist on disk are filtered out when read, not deleted from the file |
+| `window_width` / `window_height` | 800×450 | ≥500×300 | the window's last non-maximised size — see below |
+
+## The trap: "Slow when idle" and "Idle fps" write different keys
+
+Read the panel by what each control **writes**, not by what its label
+suggests. **"Slow when idle" writes `composite_frames`; "Idle fps" is the
+separate spinner below it and writes `idle_fps`.** Turning "Slow when
+idle" off disables frame compositing entirely — the idle-fps number then
+does nothing, because there's no reused frame left to pace.
+
+This has cost real debugging time on this project: with the source open,
+reasoning from the label alone leads to a confident, wrong conclusion
+about what a given checkbox does. If you're changing one of these two
+values and the effect doesn't match what you expected, check which key
+you actually wrote.
+
+## Window size (#331)
+
+burl remembers the window's size — **only its size, deliberately not its
+position** — across sessions, in `window_width`/`window_height`. A
+maximised window records the size it would restore to, not the
+maximised dimensions, so un-maximising doesn't hand you back something
+huge. A stored size is clamped to the current display with a 500×300
+floor on the way back in, so a size recorded on a bigger monitor degrades
+sensibly on a smaller one rather than opening off-screen.
+
+The settings panel itself scrolls now (#330) — it grew past what fits in
+burl's 500×300 minimum window some time ago.
+
+## Environment variable overrides
+
+Four exist, all of them primarily for the test harness and for driving
+burl from a script rather than for everyday configuration — and they do
+not behave alike:
+
+| variable | shape | behaviour |
+|---|---|---|
+| `BURL_UI_SETTINGS` | a path | overrides where `settings.json` alone is read from and written to. **It does not touch `device_id`, `shader_trust.json`, `serve_host_key` or `known_hosts`** — those still resolve under the real `~/.config/burl/`. A test or script that needs full isolation must set `XDG_CONFIG_HOME` instead, or it will read and write your real device id and (once it touches the network) write a real host key into your real home directory |
+| `BURL_UI_COMPOSITE` | `0`/`1`/unset | overrides `composite_frames` **in both directions**: `1` forces compositing on, `0` forces it off, unset reads the file. `=0` is the documented way to rule compositing out when a frame looks stale |
+| `BURL_UI_IDLE_FPS` | a number | overrides `idle_fps` as a value — the number given wins over the file, clamped to at least 1 |
+| `BURL_UI_WINDOW` | `WIDTHxHEIGHT`, or present-but-empty | gates on **presence, not value**. Setting it at all — even to `""` — switches off the *entire* stored-window-size path, both reading and writing #331's remembered size. The render harness sets it empty on every scenario for exactly this reason: a stored size must never leak into a golden. A person who sets this is silently opting out of "reopen at the size I left it" |
+
+## macOS: settings.json is the only way in
+
+None of the above reach a macOS `.app` launched from Finder, the Dock, or
+Spotlight. That launch path inherits **launchd's** environment, not a
+shell's, and the bundle sets no `LSEnvironment` — so `export
+BURL_UI_COMPOSITE=1` in a shell profile never reaches it (#326). This is
+why the settings panel, not an environment variable, is the supported way
+to change any of the above on macOS: `settings.json` is reachable however
+the app was launched, and an environment variable is not.
+
+## Shaders: a table with nothing in it yet
+
+`shader_trust.json` exists and is written, but has nothing to trust
+against today. Icon shaders (ADR-0023) ship with `ShaderFeature::ENABLED
+= false` — the compile cache, the trust boundary, and the icon picker's
+shader rows are all built and specced, and none of it is reachable from a
+running burl. This is not a bug to report; it's a deliberate, named,
+dormant state.
