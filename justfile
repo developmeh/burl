@@ -939,3 +939,113 @@ shots:
       echo "  (nothing -- every shot re-rendered byte-identical)"
     fi
     exit "$status"
+
+# ---------------------------------------------------------------------
+
+# `git tag -a` defaults to `--cleanup=strip`, which deletes every line
+# beginning with `#`. This project's release notes open paragraphs with
+# a ticket number -- `#313 ...`, `#326: ...` -- so git has been quietly
+# eating the first line of those paragraphs since v1.24.0. **22
+# paragraphs across six tags now begin mid-sentence** (#348): v1.26.0
+# (8), v1.27.0 (9), v1.29.0 (2), v1.31.0 (1), v1.32.0 (1), v1.34.0 (1).
+# v1.26.0's account of #313 now reads, in full, "eight reads; the two
+# writes were left."
+#
+# That is not cosmetic here. These tags are the richest prose in the
+# project and are read as the record of why a release happened. The
+# v1.27.0 paragraph that first asked for #347 lost its subject, which is
+# part of why nobody picked it up for a week.
+#
+# Measured rather than assumed, because the ticket proposed a wider fix
+# than the damage needs. With one message through both paths:
+#
+#   git tag -a -F msg          -> both `#` lines gone
+#   git tag -a -F msg --cleanup=verbatim -> both kept
+#   git commit -F msg          -> both kept
+#
+# **Commits were never affected.** `-F` and `-m` select
+# `--cleanup=whitespace`, which strips nothing; only an interactively
+# *edited* message defaults to `strip`, and nothing here writes one that
+# way. So #348's other suggestion -- `core.commentChar = ;` -- is not
+# needed, and would have bought a repo-local setting that no clone
+# inherits and no check enforces.
+#
+# The flag alone is still not the fix, which is the whole lesson of the
+# ticket: a default was wrong and nothing read the result back. So this
+# reads the tag it just wrote and compares it to the file it was given,
+# and deletes the tag and fails if they differ. A future git that
+# changes another default gets caught by the comparison rather than by
+# somebody rereading a tag two months later.
+#
+# It stops at the local tag. Pushing one is publishing, and this repo's
+# rule is that the person doing it decides -- the command is printed
+# rather than run. There is deliberately no check over the *existing*
+# tags: `nix flake check` builds from the source tree, which does not
+# contain them, and a gate that cannot run in the sandbox is a gate that
+# runs nowhere. Whether to repair the six damaged tags is a forced tag
+# push over published history, and stays the owner's call (#348).
+
+# Cut an annotated tag whose body survives git's own cleanup, then verify it did.
+release version notes:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    tag="v{{ version }}"
+    notes="{{ notes }}"
+
+    if [ ! -f "$notes" ]; then
+      echo "no such release-notes file: $notes" >&2
+      exit 1
+    fi
+
+    # Same gate as `check`, and for the same reason: a tag names a
+    # commit, and a dirty tree means the thing you are naming is not the
+    # thing you have been testing.
+    if [ -n "$(git status --porcelain)" ]; then
+      echo "working tree is not clean -- a tag would name a commit that is not what you have:" >&2
+      git status --short | sed 's/^/  /' >&2
+      exit 1
+    fi
+
+    file_version="$(cat VERSION)"
+    if [ "$file_version" != "{{ version }}" ]; then
+      echo "VERSION says $file_version, you asked for {{ version }} -- bump the file first, in a commit." >&2
+      exit 1
+    fi
+
+    if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+      echo "$tag already exists. Moving a published tag is a forced push; delete it deliberately if that is what you mean." >&2
+      exit 1
+    fi
+
+    git tag -a --cleanup=verbatim -F "$notes" "$tag" || exit 1
+
+    # The point of the recipe. `--cleanup=verbatim` is a promise, and an
+    # unread promise is how the 22 paragraphs went missing.
+    written="$(mktemp -t burl-release-XXXXXXXX.txt)"
+    git tag -l --format='%(contents)' "$tag" > "$written"
+
+    # Compared with trailing blank lines removed from both sides, which
+    # is what `"$(cat ...)"` does. That is the reader's artefact, not
+    # git's: `%(contents)` appends a newline on top of the one the tag
+    # object already ends with, so a byte-exact comparison fails on
+    # every tag ever written and reports it as "git changed the
+    # message" -- an alarm that always fires is one nobody reads. It
+    # was written byte-exact first and this is what it caught, which is
+    # the argument for testing the failure arm and not only the happy
+    # one. Everything else is compared exactly: interior blank lines,
+    # trailing spaces on a line, and every `#`.
+    if [ "$(cat "$notes")" != "$(cat "$written")" ]; then
+      echo "$tag does NOT match $notes -- git changed the message. Tag deleted." >&2
+      echo >&2
+      diff -u <(printf '%s\n' "$(cat "$notes")") <(printf '%s\n' "$(cat "$written")") | sed 's/^/  /' >&2
+      git tag -d "$tag" >/dev/null
+      exit 1
+    fi
+
+    lines="$(wc -l < "$written")"
+    echo "$tag written and read back byte-identical to $notes ($lines lines, $(git rev-parse --short HEAD))."
+    echo
+    echo "not pushed. When you mean to publish it:"
+    echo "  git push origin $tag"
