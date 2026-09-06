@@ -19,3 +19,6 @@ write_conflict_version 1 submitted theirs on the train
 write_conflict_version 2 submitted theirs on the bus
 write_conflict_mine mine again
 body_text mine again
+# One row taller than the single-version panel, at the same anchor:
+# the list grows downward from the line, it does not re-centre.
+region line_conflict_panel 401 29 208 138

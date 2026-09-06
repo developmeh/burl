@@ -17,3 +17,7 @@ write_conflict_mine mine at the desk
 # inferred from which side kept the block's id -- the owner was explicit
 # that id ownership means nothing here.
 body_text mine at the desk
+# x=401 is inside the body pane's band (the `body` region starts at
+# 400), not at the window's margin the way `merge_editor_panel` is at
+# 15. That is the "in context" property, asserted rather than trusted.
+region line_conflict_panel 401 29 208 118
