@@ -945,11 +945,24 @@ shots:
 # `git tag -a` defaults to `--cleanup=strip`, which deletes every line
 # beginning with `#`. This project's release notes open paragraphs with
 # a ticket number -- `#313 ...`, `#326: ...` -- so git has been quietly
-# eating the first line of those paragraphs since v1.24.0. **22
-# paragraphs across six tags now begin mid-sentence** (#348): v1.26.0
-# (8), v1.27.0 (9), v1.29.0 (2), v1.31.0 (1), v1.32.0 (1), v1.34.0 (1).
-# v1.26.0's account of #313 now reads, in full, "eight reads; the two
-# writes were left."
+# eating the first line of those paragraphs since v1.26.0. **26
+# paragraphs across seven tags now begin mid-sentence**: v1.26.0 (8),
+# v1.27.0 (9), v1.29.0 (2), v1.31.0 (1), v1.32.0 (1), v1.34.0 (1),
+# v1.36.0 (4). v1.26.0's account of #313 now reads, in full, "eight
+# reads; the two writes were left."
+#
+# #348 said 22 across six, starting at v1.24.0, and both halves were
+# wrong. v1.24.0 and v1.25.0 are clean -- their paragraphs open `ui:` /
+# `mcp:` / `todo.txt:` rather than with a ticket number -- and **v1.36.0
+# was missed**, tagged 2026-09-05 19:50, six hours before this recipe
+# landed, so it was in scope and counted as out of it. 26 is still a
+# lower bound: an opener whose loss left a capital letter behind cannot
+# be found by reading for a lowercase first word.
+#
+# Which is this recipe's own lesson landing on the paragraph that
+# introduces it. The count came from a review, went into a ticket, and
+# into this comment, and was re-derived for the first time when somebody
+# was told to verify rather than transcribe.
 #
 # That is not cosmetic here. These tags are the richest prose in the
 # project and are read as the record of why a release happened. The
