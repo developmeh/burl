@@ -445,17 +445,23 @@ module Burl
       # (#326).
       #
       # **Not `Raylib.get_time`, and that distinction is the whole
-      # reason this exists.** `FRAME_TIME_OVERRIDE`'s comment says it
-      # outright: `BURL_UI_FRAME_TIME` pins `get_frame_time` and
-      # *nothing else*, so the absolute clock still runs real inside the
-      # render harness. A floor read off `get_time` therefore redraws or
-      # does not depending on how fast the machine got from frame 1 to
-      # frame 2 -- which made three scenarios fail, and would have made
-      # them fail differently on a busier machine. Accumulating the
-      # pinned per-frame delta is the same measurement in a clock the
-      # harness can hold still, and it stays correct when `Pacer` lowers
-      # the frame rate, because a slower frame contributes a
-      # proportionally larger delta.
+      # reason this exists.** `BURL_UI_FRAME_TIME` pins `get_frame_time`
+      # and nothing reaches the absolute clock, so a floor read off
+      # `get_time` redraws or does not depending on how fast the machine
+      # got from frame 1 to frame 2 -- which made three scenarios fail,
+      # and would have made them fail differently on a busier machine.
+      # Accumulating the pinned per-frame delta is the same measurement
+      # in a clock the harness can hold still, and it stays correct when
+      # `Pacer` lowers the frame rate, because a slower frame contributes
+      # a proportionally larger delta.
+      #
+      # #326 built this for `Composite` and `Pacer`. #268 made it the
+      # app's only absolute clock: the link picker's debounce, the key
+      # repeat timer and the icon shaders' `u_time` all read it now,
+      # because each of them was the same bug one file over. So this is
+      # no longer a compositing detail with a comment about clocks
+      # attached -- it *is* the clock, and a new reader of absolute time
+      # anywhere in `App` should reach for this rather than for raylib.
       getter elapsed : Float64 = 0.0
       getter window_w : Int32 = 800
       getter window_h : Int32 = 450
@@ -1859,16 +1865,29 @@ module Burl
       # harness sets, and a silently-ignored value would restore the
       # flake while looking fixed.
       #
-      # **This is `get_frame_time` and nothing else, and the difference
-      # matters** -- do not read it as "the app's clocks are pinned".
-      # `Raylib.get_time`, the absolute one, still runs real and still
-      # reaches ink: `#flush_link_picker_query!` will not re-run a query
-      # until `LINK_PICKER_DEBOUNCE_SECONDS` of *wall* time have passed,
-      # so which rows the link picker has on screen at capture is a race
-      # of the same family as this one, in a different clock and over a
-      # different set of scenarios. `#update`'s key-repeat timer is the
-      # second site. Neither was measured here and neither is covered by
-      # this constant; #268 is where that lives.
+      # **This is `get_frame_time`, and since #268 that is no longer a
+      # gap** -- but it is still not the same sentence as "the app's
+      # clocks are pinned", and the difference is where the bugs live.
+      # `Raylib.get_time`, the absolute one, is not pinned and cannot be:
+      # nothing in this process owns it. What changed is that no reader
+      # of it is left in the render path. The three that were --
+      # `#flush_link_picker_query!`'s debounce, `#tick_key_repeat!` and
+      # `#key_repeated?`, and `#draw_queued_icons`' `u_time` uniform --
+      # all read `#elapsed` now, which is this constant accumulated one
+      # frame at a time. So there is **one** clock a scenario controls
+      # and not two, which is the property #268 is actually about; a
+      # second override would have been a second thing to remember to
+      # set.
+      #
+      # `#elapsed` is the seam rather than a `Raylib.get_time` wrapper
+      # for a reason worth keeping: a wrapper would have to decide what
+      # to return when the override is absent, and "real absolute time,
+      # except in the harness" is exactly the two-behaviour clock that
+      # makes a scenario's meaning depend on how it was run. Accumulating
+      # is one behaviour in both, and #326 had already built it.
+      #
+      # `grep -rn 'Raylib\.get_time' ui/src` is the guard, and it should
+      # come back with comments only.
       FRAME_TIME_OVERRIDE = ENV["BURL_UI_FRAME_TIME"]?.try do |raw|
         raw.to_f64? || raise ArgumentError.new(
           "BURL_UI_FRAME_TIME is #{raw.inspect}, which is not a number of seconds")
@@ -4074,7 +4093,12 @@ module Burl
           @repeat_key = nil
           return
         end
-        now = Raylib.get_time
+        # `#elapsed` rather than `Raylib.get_time` (#268): one clock, and
+        # the one `BURL_UI_FRAME_TIME` can hold still. Nothing here reads
+        # differently in production -- `#elapsed` is `get_frame_time`
+        # accumulated, and both sides of this comparison are stamped from
+        # it, so only the difference matters and the offset cancels.
+        now = @elapsed
         return if now < @repeat_next_at
         @repeat_fires = true
         # `now +`, not `@repeat_next_at +`: a frame that ran long should
@@ -4089,7 +4113,7 @@ module Burl
       private def key_repeated?(key : Raylib::KeyboardKey) : Bool
         if key.pressed?
           @repeat_key = key.to_i
-          @repeat_next_at = Raylib.get_time + KEY_REPEAT_DELAY_SECONDS
+          @repeat_next_at = @elapsed + KEY_REPEAT_DELAY_SECONDS
           return true
         end
         @repeat_fires && @repeat_key == key.to_i

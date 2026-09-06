@@ -1,0 +1,34 @@
+# The wikilink dropdown's debounce, caught suppressing (#268).
+#
+# Two `type:` steps against one `[[`: the first opened the picker on
+# `no` and ran that query immediately (leading edge), the second made
+# `note` pending. Four frames is 0.0667s of pinned frame time, under
+# `LINK_PICKER_DEBOUNCE_SECONDS`' 0.12, so the pending query has not run
+# and the list is still the one `no` produced.
+mode EditBody
+
+# The buffer is `link-picker-open`'s buffer, character for character.
+# That is the point of the pair: the difference between these frames is
+# not what was typed, it is how far behind the typing the list is
+# allowed to be.
+body_text see [[noteStart here.
+footer_chip src
+
+link_picker_open true
+
+# `no`, not `note`, and this is the whole assertion. It says the results
+# on screen were computed from an *older* query than the buffer holds --
+# which is what a debounce is, and which nothing else in this suite says
+# out loud.
+link_picker_query no
+
+# Four rows against the elapsed frame's three: `Another one` matches
+# `no` and does not match `note`, so the suppressed list is visibly
+# longer as well as differently filtered. A picker whose debounce was
+# deleted rather than pinned would draw the three-row list here.
+link_picker_rows A nested note - Welcome / Examples, Another one - Welcome / Examples, Second root note, Create note "no"
+link_picker_selected 0
+
+# The tree is untouched, as it is for every frame the picker is up.
+rows 6
+selected 0
