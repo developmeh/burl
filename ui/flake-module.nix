@@ -1172,6 +1172,50 @@
           touch $out
         '';
 
+        # `checks.burl-gl-primitives`: no raylib primitive whose pixel
+        # coverage is decided by a device-space tie-break, outside a
+        # named allowlist (#349).
+        #
+        # The failure this closes cost three tickets to learn the same
+        # thing. `GL_LINES` resolves endpoints with the diamond-exit
+        # rule and a filled triangle resolves edges with the top-left
+        # fill rule; both are decided in device space, and both flip
+        # when Mesa gives a window framebuffer and an FBO opposite y
+        # orientations. Compositing draws into an FBO, so such a
+        # primitive renders differently composited than not -- and a
+        # golden only ever sees one of the two. #324 found it by hand on
+        # the footer rule, #326 generalised the fix into
+        # `App#draw_thin_outline`, #329 removed the last one, and
+        # nothing failed at any point while the drift was live.
+        #
+        # Same shape as `burl-help-keys` above, and for the same reason:
+        # the property is readable off the text, and the alternative --
+        # rendering every scenario twice, composited and not, and
+        # diffing -- is the three-minute check this one is a
+        # milliseconds-long substitute for. It also catches the primitive
+        # *before* it can differ rather than after, which is the half a
+        # pixel diff can never do.
+        #
+        # Both source roots, because both shards can put a pixel on the
+        # screen. `raylib-widgets/src` is Raylib-free by design today and
+        # is in scope anyway: the day that stops being true is exactly
+        # the day nobody remembers this rule. The script argues its own
+        # scope decisions -- why `ui/bench` is out, why
+        # `draw_rectangle_pro` is a known gap, and why the allowlist
+        # carries a count rather than just a name.
+        #
+        # coreutils and awk over two source trees, so this costs nothing
+        # next to the Crystal build below, and it needs no display --
+        # a darwin `nix flake check` refuses a new `draw_line` too.
+        burl-gl-primitives = pkgs.runCommand "burl-gl-primitives" { } ''
+          mkdir -p ui raylib-widgets
+          cp -r ${./src} ui/src
+          cp -r ${../raylib-widgets/src} raylib-widgets/src
+          cp ${./gl-primitive-check.sh} gl-primitive-check.sh
+          bash gl-primitive-check.sh ui/src raylib-widgets/src
+          touch $out
+        '';
+
         # The scenario census (#205): every scenario in scenarios.tsv has
         # an `expect/*.rules` beside it with at least one rule in it, and
         # no `.rules` or golden is left over from a scenario that no

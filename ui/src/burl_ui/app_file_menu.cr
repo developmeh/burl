@@ -1781,6 +1781,14 @@ module Burl
       # golden, which HANDOFF.md already says and this shape makes
       # slightly easier to trip over.
       #
+      # It is also the **only** exemption in
+      # `ui/gl-primitive-check.sh`'s allowlist (#349), which refuses
+      # every other primitive whose coverage a device-space tie-break
+      # decides. That allowlist counts rather than only names, so a
+      # second triangle in this file fails the check instead of
+      # inheriting this paragraph -- the argument above is about this
+      # mark, and nothing else gets it for free by being next to it.
+      #
       # ## The vocabulary
       #
       #   * `..`     -- an up triangle. It is the way out, not a place.
