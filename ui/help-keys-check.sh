@@ -32,11 +32,16 @@ ui_cr="src/ui.cr"
 app_cr="src/burl_ui/app.cr"
 rc=0
 
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
 keys_line="$(grep '^[[:space:]]*Keys:' "$ui_cr")"
 if [ -z "$keys_line" ]; then
   echo "help-keys-check: no 'Keys:' line found in $ui_cr" >&2
   exit 1
 fi
+keys_line_file="$work/keys_line"
+printf '%s\n' "$keys_line" >"$keys_line_file"
 
 # The global keyboard chain: `#update_tree`'s `if @accel_down.call
 # ... else`, not the rename field's own (unrelated) `if @accel_down.call
@@ -57,6 +62,21 @@ if [ -z "$accel_block" ]; then
   exit 1
 fi
 
+# Read off a file, never off a pipe (#247): `grep -q` exits the instant
+# it matches, and under `pipefail` (set above) the writer's still-open
+# end then dies of SIGPIPE, whose exit status becomes the *pipeline's*
+# reported status -- so a successful match can report as failure. This
+# is the exact shape that cost months on the Xvfb GLX probe (#233,
+# fixed the same way in ui/flake-module.nix). It has never fired here:
+# $accel_block is 642 bytes today, well inside a pipe buffer, so
+# `printf` always finishes before `grep` is even scheduled. But that's
+# a property of the payload, not of the code -- $accel_block is an
+# awk-extracted region of app.cr's chord chain and grows whenever that
+# chain does, and nothing here checked the assumption. Writing it to a
+# file removes the dependency on staying small.
+accel_block_file="$work/accel_block"
+printf '%s' "$accel_block" >"$accel_block_file"
+
 # Every "<ACCEL>-X" chord --help names, one per line: X is whatever
 # single character follows the interpolated ACCEL and the dash, letter
 # or comma alike.
@@ -68,15 +88,18 @@ while IFS= read -r ch; do
     ,) key_name="Comma" ;;
     *) key_name="$ch" ;;
   esac
-  if ! printf '%s' "$accel_block" | grep -q "Raylib::KeyboardKey::${key_name}\.pressed?"; then
+  if ! grep -q "Raylib::KeyboardKey::${key_name}\.pressed?" "$accel_block_file"; then
     echo "help-keys-check: --help advertises <accel>-${ch}, but app.cr's" \
       "global keyboard chain has no Raylib::KeyboardKey::${key_name}.pressed? guard" >&2
     rc=1
   fi
 done <<<"$chords"
 
-# The one bare (non-accel) key --help names.
-if printf '%s\n' "$keys_line" | grep -q 'F10'; then
+# The one bare (non-accel) key --help names. Same file-not-pipe reasoning
+# as above; $keys_line is one short line so this one was never at real
+# risk, but the point of #247 was that "small enough" is not a rule
+# anyone should have to keep re-verifying by eye.
+if grep -q 'F10' "$keys_line_file"; then
   if ! grep -q 'Raylib::KeyboardKey::F10\.pressed?' "$app_cr"; then
     echo "help-keys-check: --help advertises F10, but app.cr has no" \
       "Raylib::KeyboardKey::F10.pressed? guard" >&2
