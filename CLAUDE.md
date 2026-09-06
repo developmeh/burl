@@ -187,16 +187,36 @@ first and hit anyway:
   is a bug every time and a severity never.
 - **#233's real lesson is wider than SIGPIPE: load produces failures that
   do not look like load.** The Xvfb probe is one instance of it that got
-  mistaken for the whole rule. Here is another. Parallel builds across
-  worktrees are limited by **memory, not cores** — each `crystal` peaks
-  near 2.4 GB, and with seven worktrees compiling at once this box sat at
-  ~25% iowait with the CPUs **65–70% idle** and 5.8 GB in swap, turning a
-  9:51 build into 25+ minutes. Load average looked healthy throughout, at
-  11 of 14. The CLAUDE.md line above about several worktrees running
-  `nix flake check` at once by design is not a licence to run seven.
-  Worse than slow is an **OOM kill, which surfaces as a confusing
+  mistaken for the whole rule. Here is another, **and the first answer to
+  it was wrong in a way worth keeping written down.** With seven
+  worktrees compiling at once this box sat at ~25% iowait with the CPUs
+  **65–70% idle** and 5.8 GB in swap, load average a healthy-looking 11
+  of 14, and a 9:51 build stretched past 25 minutes. Each `crystal` peaks
+  near 2.4 GB, so "memory, not cores" was the obvious reading and it is
+  what this paragraph used to say.
+
+  **It was correlational and #379 measured it properly.** A controlled
+  run — same tree, same compiler, only `TMPDIR` moved from the sandbox's
+  ext4 `/build` to a tmpfs — took `checks.burl-backend-spec` from
+  **19:17 to 4:05**, with memory untouched. Of that 19 minutes, **17.3 s
+  is compiling**; `/usr/bin/time -v` reports the job got **9% of a CPU**,
+  and 20 `/proc/<pid>/wchan` samples landed 13 in `jbd2_log_wait_commit`,
+  5 in `folio_wait_bit_common`, 2 in `submit_bio_wait` — every one in the
+  kernel, none in userspace. 361 backend examples each build their own
+  `.burl`, and `Burl::Database` sets no `synchronous` pragma, so SQLite
+  fsyncs the WAL on every commit. **Concurrent worktrees serialise on one
+  ext4 journal, not on cores and not on RAM.** The swap was real and was
+  not the mechanism; capping parallelism helped by accident.
+
+  The lesson is the one this file already states two bullets down and
+  which I failed to apply to my own measurement: seeing swap *and*
+  iowait, and attributing the iowait to the swap, is a comparison that
+  cannot tell those two apart. Isolating one variable beat it.
+
+  Still true and unchanged: **an OOM kill surfaces as a confusing
   compiler or linker error** in a diff that is fine, and gets debugged as
-  a code problem — check `dmesg` before the diff. Put heavy builds
+  a code problem — check `dmesg` before the diff. And still worth using,
+  though for the journal rather than for RAM: put heavy builds
   through `~/.claude/burl-buildslot.sh` (two `flock` slots, shared across
   sessions and agents, waits rather than fails, passes the exit code
   through so it does not break the rule above).
