@@ -31,6 +31,20 @@ Amended 2026-09-05, three times, without reversing a decision:
   from a wire. See §11, which also answers what a remote merge records
   locally — a question only §3's host half had ever been asked.
 
+Amended again 2026-09-06 by
+[0038](0038-re-hydration-is-a-fetch-by-content-hash.md) (#337), which
+adds **the fourth route**, `GET /file/<sha256>`. §5's assertion is the
+thing that made that an argument rather than an edit: a by-hash fetch is
+a read, it moves bytes in the direction the other three move them, and it
+discloses strictly less than `/burl` already does behind the same gate.
+`ROUTES` is four and the pattern over it is unchanged. §3 also survives
+intact and it took work to keep — a host answering by hash has to hash
+its own `sqlar` archive, since tier 1 carries no content hash, and the
+obvious cure is a write to the served database; 0038 §5 keeps that index
+in the process instead. §1 is untouched for the reason 0038 §5 gives:
+a blob is a *row*, read through SQLite's own read transaction, and §1's
+rule is about whole-file reads.
+
 Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
 new observer rather than changing its rule, and amends
 [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) in the
@@ -257,12 +271,13 @@ HTTP rather than a bespoke framing because phase 3 is a phone: every
 platform has an HTTP client, `curl` is a debugging tool everyone already
 has, and Range requests are the obvious place resumption goes later.
 
-Two routes, both `GET`, both authenticated:
+Three routes at phase 1, four since 0038, all `GET`, all authenticated:
 
 | route | answer |
 |---|---|
 | `GET /roots` | the snapshot's `merkle_roots` set, as JSON |
 | `GET /burl` | the snapshot's bytes, with its SHA-256 and length |
+| `GET /file/<sha256>` | one attachment's bytes, named by their own hash (added 2026-09-06, [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)) |
 
 `/roots` exists because of §2: **the shared-root question must be askable
 before tens of megabytes move.** A client that already holds a related file

@@ -1,4 +1,4 @@
-# 0035. A stripped export keeps the handle and leaves the bytes, and absence is a named state
+# 0037. A stripped export keeps the handle and leaves the bytes, and absence is a named state
 
 ## Status
 
@@ -8,6 +8,22 @@ the MCP server say about an absent attachment. Re-hydration is described
 here and **not** built, deliberately — the same shape
 [0034](0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md)
 used for its own phases 2 and 3.
+
+Amended 2026-09-06, without reversing a decision. **Re-hydration is
+built**, in [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)
+(#337), and §8's two open questions are answered there: a re-hydration
+writes no `note_files` row, so `role` is not its question (0038 §2), and
+the bytes land in tier 2 because a stripped file cannot know which tier
+they left — §2's one-absent-shape property is exactly why (0038 §3).
+§8's three "what this decision owes the future" all held. The one that
+turned out to matter most is not on that list: **the handle is
+computable by a stranger**, which §2 bought by minting it with a hash
+rather than inventing an identity, and which is the entire reason a
+fetched answer can be verified without trusting the host.
+
+*(The heading above read "0035" from this file's first commit — a
+transcription slip, corrected on the same date. `status-check.sh` reads
+`## Status` and never the heading, so nothing was checking it.)*
 
 Extends [0011](0011-sqlite-lean-tail-polyglot.md) with a second, lighter
 thing a `.burl` can be, without changing what a `.burl` is; inherits
@@ -360,6 +376,26 @@ Two things a re-hydration will have to decide and this ADR does not: what
 `role` a re-hydrated `note_files` row carries when a peer holds several,
 and whether the bytes go back to the tier they came from. Neither is
 blocked by anything above.
+
+**Built 2026-09-06 as [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)
+(#337), and both questions were answered by the same sentence being
+false.** A re-hydration writes **no** `note_files` row — the rows are
+already there, the strip preserved them, and filling chunks touches
+`file_chunks` and two columns of `files` and nothing else — so there is
+no row for a role to be chosen for, and a blob attached under several
+roles is one fetch that presents all of them (0038 §2). And "whether"
+was the wrong word for the second: §2's decision to give absence one
+shape means a light copy **cannot tell** a promoted tier-1 handle from a
+native tier-2 one, so the tier the bytes left from is not a fact it
+holds. Tier 2 it is, and putting a small file back in `sqlar` would have
+been a guess from its size that lost dedup and per-note filenames on the
+way (0038 §3).
+
+One thing this section did not think to list turned out to be the load
+bearing one: **the handle is computable by a stranger.** §2 bought that
+by minting it with a hash of the original bytes rather than by inventing
+an identity, and it is what lets a client verify an answer without
+trusting the host for anything but availability.
 
 ## Consequences
 
