@@ -259,8 +259,25 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
 
   # Region rules first: when both fail, "row 3 has no visible ink" is a
   # better opening line than "412 pixels differ".
+  #
+  # A missing or empty manifest is treated the same as "no screenshot
+  # produced" above, not as "nothing to check" (#362). burl-ui exiting
+  # zero and leaving a real screenshot behind proves nothing about the
+  # manifest-writing path in particular -- a crash confined to it, or a
+  # code change that silently stops emitting it, would otherwise fall
+  # through to pixel-diff-only with no record that region rules -- the
+  # one check that verifies semantic correctness rather than pixels --
+  # never ran. Whenever RENDER_RULES is configured (i.e. region rules
+  # verification was actually asked for), the harness demands a manifest
+  # to check them against and fails outright without one, exactly as it
+  # already does for a missing screenshot.
   scenario_failed=0
-  if [ -n "${RENDER_RULES:-}" ] && [ -s "$manifest" ]; then
+  if [ -n "${RENDER_RULES:-}" ]; then
+    if [ ! -s "$manifest" ]; then
+      echo "FAIL $name: no manifest produced -- region rules cannot run"
+      failed=$((failed + 1))
+      continue
+    fi
     # PPM is just a decode step for the rule checker (Crystal's stdlib
     # has no PNG reader), so it goes to scratch rather than the output
     # directory — 1MB per scenario of nothing anyone would look at.
