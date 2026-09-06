@@ -51,6 +51,38 @@ module Burl
   # timestamps this export is trying to preserve exactly. Deferring every
   # trigger until after the last `INSERT` is the same thing the sqlite3
   # shell does, for the same reason.
+  #
+  # ## The one thing `sqlite_schema` cannot tell you (#55)
+  #
+  # `PRAGMA user_version` lives in the database *header*, not in
+  # `sqlite_schema` -- so a dump built by walking that table (this one,
+  # and the sqlite3 shell's own `.dump`, which omits it for the same
+  # reason) reproduces the schema exactly and says nothing at all about
+  # the stamp. Replaying one produced a file reading 0 while holding
+  # whatever schema it was handed. This emits the stamp, inside the same
+  # transaction as the rows, so a replay is atomic in the number as well
+  # as in the data: `PRAGMA user_version` is journalled, and a `ROLLBACK`
+  # takes it back with everything else. Checked against sqlite rather
+  # than assumed, because a header write that ignored the transaction
+  # would leave a half-restored file claiming to be current.
+  #
+  # **The source file's own number, never `Migrate::CURRENT_VERSION`**,
+  # and that is ADR-0025 rather than fastidiousness. The stamp is
+  # bookkeeping with three uncoordinated allocators behind it -- a file
+  # another lineage carried past this build's constant keeps its number
+  # -- so substituting the constant here would invent a fact about
+  # somebody else's file. Reproducing what is there is the whole job.
+  #
+  # None of this makes the restore *depend* on the number, which is the
+  # property that had to survive the fix. No migration step reads
+  # `PRAGMA user_version` (ADR-0025) and neither does
+  # `Burl::SchemaKnowledge` (#108), so `Burl::Migrate.run`'s existence
+  # guards -- `#stable_id_column?`, `#table?`, `#column?`,
+  # `#live_tree_current?` -- run on a restored dump identically whether
+  # it arrives stamped 0 or stamped current. The only line in `.run` the
+  # number reaches is the forward-only stamp at the bottom, which a
+  # correct dump simply leaves with nothing to do. The guards are not
+  # retired by this and cannot be: they never see the number.
   module SqlExport
     # Objects the export skips outright: SQLite's own internal ones
     # (`sqlite_sequence`, `sqlite_autoindex_*`, ...), which the engine
@@ -74,6 +106,13 @@ module Burl
       # by whatever opens the result afterwards.
       io << "PRAGMA foreign_keys=OFF;\n"
       io << "BEGIN TRANSACTION;\n"
+      # Inside the transaction, so a replay that dies half way through
+      # leaves neither the rows nor a stamp describing them. Emitted
+      # unconditionally, `= 0` included: a 0.x file's dump saying so out
+      # loud is the honest answer and a no-op on the way into a blank
+      # database, and an export with no branch in it has no branch to get
+      # wrong.
+      io << "PRAGMA user_version = " << user_version(db) << ";\n"
 
       objects.each do |object|
         next unless object.type == "table"
@@ -95,6 +134,15 @@ module Burl
       end
 
       io << "COMMIT;\n"
+    end
+
+    # The stamp the source file actually carries -- see the header for
+    # why this is read off the database rather than taken from
+    # `Burl::Migrate::CURRENT_VERSION`. `PRAGMA user_version` is a header
+    # integer and can be nothing else, but `DB::Any` does not know that,
+    # so it is narrowed here rather than at the call site.
+    private def self.user_version(db : DB::Database) : Int64
+      db.scalar("PRAGMA user_version").as(Int64)
     end
 
     # Every named object in the schema, in creation order (`sqlite_master`

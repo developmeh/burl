@@ -294,11 +294,12 @@ module Burl
             # -- reads as "probe-guarded", but the `&&` means the *number*
             # still decides. The probe only narrows: it stops a step
             # running on a file whose schema already has the thing under
-            # a version that says otherwise, which is what a
-            # `Burl::SqlExport` restore produces (current schema, no
-            # `user_version`, because a `sqlite_schema` dump carries no
-            # header pragma). It does nothing at all for the opposite
-            # disagreement.
+            # a version that says otherwise, which is what every
+            # `Burl::SqlExport` restore produced until #55 and what any
+            # `.sql` file written before it still produces (current
+            # schema, stamp 0, because a `sqlite_schema` dump carries no
+            # header pragma and the export emitted none of its own). It
+            # does nothing at all for the opposite disagreement.
             #
             # And the opposite disagreement is this ticket's whole
             # subject. Two unpushed lineages have allocated numbers off
@@ -502,11 +503,40 @@ module Burl
     end
 
     # A database restored from `Burl::SqlExport`'s output has the current
-    # *schema* but no `user_version`: the export dumps `sqlite_schema`,
-    # which does not carry a header pragma. Without this check the
-    # migration below would happily try to add a `stable_id` column to a
-    # table that already has one, and the failure would land on a file
-    # somebody had just recovered.
+    # *schema* under a stamp that need not describe it. Without this
+    # check the migration below would happily try to add a `stable_id`
+    # column to a table that already has one, and the failure would land
+    # on a file somebody had just recovered.
+    #
+    # ## What ticket #55 changed here, and what it deliberately did not
+    #
+    # Until #55 the export emitted **no** `PRAGMA user_version` at all --
+    # it dumps `sqlite_schema`, and the stamp lives in the file header,
+    # which that table does not describe -- so every restore arrived
+    # reading 0 while holding a modern schema. That is the case this
+    # guard and the four below it were written for, and it is the example
+    # each of their comments reaches for. `Burl::SqlExport` now carries
+    # the source file's own number, so a *newly written* dump restores to
+    # the stamp it came from.
+    #
+    # **Not one of these guards may be relaxed on the strength of that,
+    # and none of them changes behaviour because of it.** Three reasons,
+    # in increasing order of how much they matter:
+    #
+    #   - Every `.sql` file written before #55 still exists and still
+    #     restores to 0. An export is a file somebody keeps.
+    #   - A hand-edited database, a dropped table, a lineage collision
+    #     and an interrupted migration all produce the same disagreement
+    #     with no export involved (ADR-0025: "migration became repair").
+    #   - The decisive one: **no step reads the number**, so there is no
+    #     mechanism by which a correct stamp could switch a guard off.
+    #     The probes below run identically at 0 and at `CURRENT_VERSION`;
+    #     the only line in `.run` that reads `version` is the forward-only
+    #     stamp at the bottom, and #55 gives that line nothing to do
+    #     rather than giving it something new to decide.
+    #     `sql_export_spec.cr` asserts a restored dump still takes every
+    #     guard, by replaying one and comparing its schema to a fresh
+    #     database's.
     private def self.stable_id_column?(conn : DB::Connection) : Bool
       conn.scalar("SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name = 'stable_id'")
         .as(Int64) > 0
@@ -514,9 +544,11 @@ module Burl
 
     # Same guard as `stable_id_column?` above, for a step that adds whole
     # tables rather than a column: a database recovered from
-    # `Burl::SqlExport` carries the current schema with no `user_version`
-    # behind it, and `CREATE TABLE objects` against a file that already
-    # has one would fail on somebody's freshly recovered notes.
+    # `Burl::SqlExport` carries the current schema whatever its stamp
+    # says (see that method for what #55 changed about the stamp and why
+    # it changes nothing here), and `CREATE TABLE objects` against a file
+    # that already has one would fail on somebody's freshly recovered
+    # notes.
     private def self.table?(conn : DB::Connection, name : String) : Bool
       conn.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = :name", name)
         .as(Int64) > 0
@@ -953,8 +985,9 @@ module Burl
     # Splitting the guard rather than merely widening it is `#to_v5`'s
     # argument arriving here: one guard over several creations reads the
     # first answer and skips the rest, and these five genuinely do arrive
-    # independently. A `Burl::SqlExport` restore has all of them and no
-    # `user_version`. `merkle_spec.cr`'s migration example drops exactly
+    # independently. A `Burl::SqlExport` restore has all of them under
+    # whatever stamp it arrived with (`#stable_id_column?` has the whole
+    # of that story). `merkle_spec.cr`'s migration example drops exactly
     # these four tables from a current file and reopens it, which is also
     # what a repair would do. And `objects_size_idx` is dropped and
     # recreated by `#widen_object_kinds` two steps later, so a file
@@ -1128,9 +1161,9 @@ module Burl
     # "migrated forward" and "created current" the same database rather
     # than two that merely behave alike. The guard is needed at all for
     # the case `#stable_id_column?` exists for one step up: a database
-    # restored from `Burl::SqlExport` has the current schema but no
-    # `user_version`, because the export dumps `sqlite_schema` and that
-    # carries no header pragma.
+    # restored from `Burl::SqlExport` has the current schema whatever its
+    # stamp says -- and until #55 said 0, because the export dumps
+    # `sqlite_schema` and that carries no header pragma.
     private def self.to_v4(conn : DB::Connection) : Bool
       return false if index?(conn, "notes_title_nocase_idx")
       conn.exec "CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE)"
@@ -1177,7 +1210,7 @@ module Burl
     # Each piece is separately guarded by a structural check rather than
     # the whole step being guarded by one, and that is not
     # belt-and-braces. They arrive independently: a file restored from
-    # `Burl::SqlExport` has all of them and no `user_version`, and a file
+    # `Burl::SqlExport` has all of them whatever its stamp says, and a file
     # whose object store was dropped and rebuilt (which is exactly what
     # `merkle_spec.cr`'s migration example does, and what a repair would
     # do) has the `blocks` table but a version-3 `objects`. One guard over
@@ -1796,10 +1829,9 @@ module Burl
     # rewritten. Unlike those two it adds a *table*, so the guard is
     # `table?` rather than `index?` -- the same guard `to_v3` and `to_v5`
     # take, and needed for the same reason they need one. A database
-    # recovered from `Burl::SqlExport` carries the current schema with no
-    # `user_version` behind it, and `CREATE TABLE shaders` against a file
-    # that already has one would fail on somebody's freshly recovered
-    # notes.
+    # recovered from `Burl::SqlExport` carries the current schema whatever
+    # its stamp says, and `CREATE TABLE shaders` against a file that
+    # already has one would fail on somebody's freshly recovered notes.
     #
     # **It was `#to_v7` for forty-two commits, then `#to_v12` for one
     # merge, and every rename was somebody else taking the number.**
@@ -1905,9 +1937,9 @@ module Burl
     #
     # Guarded by asking `notes` for the column and by nothing else
     # (#162), which is what makes it right at every `user_version` --
-    # including on a `Burl::SqlExport` restore, which carries the
-    # current schema with no stamp behind it and would fail on a second
-    # `ADD COLUMN`.
+    # including on a `Burl::SqlExport` restore, which carries the current
+    # schema under a stamp that need not describe it (0, for every dump
+    # written before #55) and would fail on a second `ADD COLUMN`.
     #
     # It returns `Nil` rather than `Bool` because its caller does the
     # probing, which is `#to_v9`'s and `#to_v10`'s shape rather than
