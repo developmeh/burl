@@ -1,6 +1,7 @@
 require "cmark"
 require "html"
 require "uri"
+require "./link_identity"
 require "./note"
 require "./wiki_links"
 
@@ -129,15 +130,18 @@ module Burl
   #
   # `Notes#resolve_title` answers "which note in this `.burl` is called
   # that". This module deliberately asks a narrower question: "which
-  # note *in this export* is called that", with the same rule
-  # (case-insensitive, lowest id wins, so the oldest note is the stable
-  # winner). For a whole-tree export the two answers are identical. For
-  # a subtree export they are not, and the narrower one is the correct
-  # one: a link to a note that was not exported has no file to point
-  # at, and an `<a href>` to a page that does not exist is worse than
-  # plain text -- it is a promise the export cannot keep. Same output,
-  # then, for "no such note" and "not part of this export", which is
-  # also what a reader of the exported page would say about both.
+  # note *in this export* is called that", with the same rule -- and
+  # "the same rule" is meant literally: `LinkIdentity.resolution_key`
+  # decides what two titles being the same means here exactly as it
+  # does there, with lowest id winning, so the oldest note is the
+  # stable winner. For a whole-tree export the two answers are
+  # identical. For a subtree export they are not, and the narrower one
+  # is the correct one: a link to a note that was not exported has no
+  # file to point at, and an `<a href>` to a page that does not exist
+  # is worse than plain text -- it is a promise the export cannot keep.
+  # Same output, then, for "no such note" and "not part of this
+  # export", which is also what a reader of the exported page would say
+  # about both.
   #
   # *Which* narrower question gets asked is `Site#resolve`'s business,
   # and it follows the app: a link carrying a stable id is looked up by
@@ -235,7 +239,19 @@ module Burl
         end
 
         notes.each do |note|
-          key = note.title.downcase
+          # `LinkIdentity.resolution_key`, never `String#downcase`
+          # (ticket #278). Crystal's `#downcase` is a Unicode fold and
+          # resolution's is SQLite NOCASE's ASCII-only one, so a
+          # `#downcase` key here was a *second* normalization: it
+          # agreed on every ASCII title and disagreed on the accented
+          # ones, collapsing `École` and `école` into one link target
+          # the app resolves as two, so `[[École]]` anchored at
+          # whichever of the pair had the lower id and `[[école]]`
+          # anchored at `École` when nothing was called `école` at all
+          # -- an `<a href>` to a page the app itself calls dangling.
+          # ADR-0030's "specify them as one function, not two agreeing
+          # ones" governs this call exactly as it governs derivation.
+          key = LinkIdentity.resolution_key(note.title)
           # Lowest id wins, the same tie-break `Notes#resolve_title`
           # makes, and for the same reason: titles are not unique, and a
           # rule that depended on the order rows came back in would move
@@ -291,7 +307,7 @@ module Burl
         id = if stable_id = ref.id
                @by_stable_id[stable_id]?
              else
-               @by_title[ref.target.downcase]?
+               @by_title[LinkIdentity.resolution_key(ref.target)]?
              end
         return nil unless id
         @pages[id]?
