@@ -84,6 +84,10 @@ module Burl
         # which is load-bearing: a real click keeps the button down for
         # several frames, and letting those fall through to `DragExtend`
         # collapses every cursor back onto one in the same gesture.
+        #
+        # #98 is that same sentence about a press on the *toolbar*, and
+        # `toolbar_press` below is its swallow. Three arms here now exist
+        # only because a real press is several frames long.
         AddCursor
         # Shift+click (#232): extend the existing selection to the
         # pointer, keeping its anchor. Above the plain arm on purpose --
@@ -175,15 +179,55 @@ module Burl
       # clear a press performs, which is the order `App` calls these in.
       # It only decides the hold frames: every arm a press can reach is
       # settled above it.
+      #
+      # `toolbar_press` is `@body_toolbar_press`, the same shape one
+      # gesture over: it is true for the frames a press that landed on
+      # the rich-text toolbar is still held down for. `#body_gesture`
+      # answers that press's *first* frame above and returns, so without
+      # this the remaining frames arrive here as an ordinary hold, and
+      # `in_body_pane` says yes to the toolbar strip -- it sits inside
+      # the pane's x range and, from `TEXT_TOP` down, inside its y range
+      # too. So the drag path moved the selection's active end to
+      # wherever the pointer was, and the style the *next* button
+      # applied landed on a different run than the first one did. That
+      # is #98, and nothing on screen showed it: the band stays drawn
+      # and stays the right width.
+      #
+      # How much it costs depends on where the pointer ends up, which is
+      # worth knowing because it is why the ticket's own table reads as
+      # a one-character slip rather than as a disaster.
+      # `App#body_position_at` answers nil above the first text row, so
+      # a pointer that never moves at all, over a body scrolled to its
+      # top, is the harmless case -- and it is the only case a perfectly
+      # still harness can produce. A pointer that drifts a few pixels is
+      # not harmless, and it drifts for a hand, and between two
+      # `xdotool` invocations (HANDOFF says so in as many words).
+      # Measured on the real binary before this line existed: a press on
+      # **B** whose pointer moved into the text before the release
+      # collapsed the selection outright, and the **I** that followed
+      # applied nothing at all -- `[1,14) bold` with `italic:false`,
+      # where the same gesture now stores both.
+      #
+      # It is a latch and not `on_toolbar`, deliberately. Asking where
+      # the pointer *is now* would also swallow a press that began in
+      # the text and swept up onto the strip, freezing a selection
+      # mid-gesture; asking where the press *began* leaves that drag
+      # alone, which is the edge the ticket names.
       def self.body_caret(left_pressed : Bool, left_down : Bool,
                           shift : Bool, accel : Bool,
                           in_body_pane : Bool,
-                          word_selected : Bool) : Caret
+                          word_selected : Bool,
+                          toolbar_press : Bool = false) : Caret
         # A press is not a drag on its own frame -- raylib reports the
         # button as both `pressed?` and `down?` for the frame it goes
         # down, and the two arms mean different things.
         dragging = left_down && !left_pressed
         return Caret::Ignore unless (left_pressed || dragging) && in_body_pane
+        # Above the modifiers rather than beside `word_selected` below,
+        # because it has to hold for every one of them: Ctrl's hold is
+        # already `Ignore`, but Shift's is a plain `DragExtend`, so a
+        # toolbar click with Shift held would still have dragged.
+        return Caret::Ignore if toolbar_press
 
         if accel
           # Ctrl swallows the hold as well as taking the press.

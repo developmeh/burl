@@ -83,10 +83,11 @@ end
 # examples that want a hold say `left_pressed: false, left_down: true`.
 private def caret(left_pressed = false, left_down = left_pressed,
                   shift = false, accel = false,
-                  in_body_pane = true, word_selected = false) : Caret
+                  in_body_pane = true, word_selected = false,
+                  toolbar_press = false) : Caret
   Burl::UI::PressRoute.body_caret(left_pressed: left_pressed, left_down: left_down,
     shift: shift, accel: accel, in_body_pane: in_body_pane,
-    word_selected: word_selected)
+    word_selected: word_selected, toolbar_press: toolbar_press)
 end
 
 describe Burl::UI::PressRoute do
@@ -319,6 +320,58 @@ describe Burl::UI::PressRoute do
       gesture(*IN_BODY, right_pressed: true, in_body_pane: true, on_toolbar: true)
         .should eq(Gesture::RightClickInBody)
     end
+  end
+
+  # --- #98 -----------------------------------------------------------
+
+  describe "the frames a toolbar button is still held down for (#98)" do
+    # The bug, and it is `Caret::AddCursor`'s twin one gesture over.
+    # `#body_gesture` answers a press on the strip and `App` returns --
+    # but that is one frame, because `pressed?` is edge-triggered, and a
+    # real click keeps the button down for several. Every later frame
+    # arrived here as an ordinary hold, `in_body_pane` said yes (the
+    # strip is inside the pane's x range and, from `TEXT_TOP` down, its
+    # y range), and `DragExtend` moved the selection's active end to
+    # wherever the pointer had got to -- so the style the next button
+    # applied landed on a different run than the first one did.
+    #
+    # Measured against the real binary rather than reasoned about,
+    # because nothing on screen shows it: the selection band is still
+    # drawn and still the right width. Select text, press **B** with a
+    # pointer that moves a few pixels before it lifts -- a hand, or two
+    # `xdotool` calls -- then click **I**, and the note comes back with
+    # `[1,14) bold` and `italic:false`: the second style went nowhere,
+    # because the first press had already collapsed the selection.
+    it "swallows the hold instead of dragging the selection onto the button" do
+      caret(left_down: true, toolbar_press: true).should eq(Caret::Ignore)
+    end
+
+    # Above the modifiers, not beside `word_selected`. Ctrl's hold is
+    # already `Ignore` and would have hidden this, but Shift's is a plain
+    # `DragExtend` -- so a toolbar click with Shift held would still have
+    # dragged if the check had gone in with the other latch.
+    it "swallows it with Shift or Ctrl held too" do
+      caret(left_down: true, shift: true, toolbar_press: true).should eq(Caret::Ignore)
+      caret(left_down: true, accel: true, toolbar_press: true).should eq(Caret::Ignore)
+    end
+
+    # The edge the ticket names, and the reason this is a latch on where
+    # the press *began* rather than a hit test on where the pointer is.
+    # A sweep that starts in the text and wanders up onto the strip is
+    # still a drag; swallowing it would freeze the selection mid-gesture,
+    # which is a second bug traded for the first.
+    it "leaves a drag that began in the text alone" do
+      caret(left_down: true).should eq(Caret::DragExtend)
+    end
+
+    # What is *not* asserted here, said out loud because it is the half
+    # that could still rot: `App` owns the latch's lifetime -- set in the
+    # `ToolbarButton` arm, cleared on the next press and on the release
+    # -- and nothing in this module can see whether that clear happens.
+    # A latch left set would read as a caret that has quietly stopped
+    # responding to a drag, and only the real binary can catch it. That
+    # is the same division this file's header draws for the geometry
+    # predicates.
   end
 
   describe "a frame with no mouse press in it" do
