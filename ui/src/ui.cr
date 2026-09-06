@@ -523,6 +523,9 @@ until Raylib.close_window? || app.quit_requested?
   # the report says it is.
   Burl::UI::CrashReport.inject_fault!("frame", app.frame)
 
+  # The third gate #324 built -- an `idle` verdict taken here and passed
+  # into `app.update`, so that a frame `Composite` had decided not to
+  # redraw skipped its layout and its input dispatch too -- is
   # gone (#326).
   #
   # It was worth 0.1-0.2 points of one core against the ~3.4 the other

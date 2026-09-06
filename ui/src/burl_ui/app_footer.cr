@@ -212,12 +212,18 @@ module Burl
       # No expiry, unlike its two neighbours, and that is the same
       # distinction `Footer` draws for the conflict count: those narrate
       # an event and time out because the event recedes, this describes a
-      # state and is only true while it lasts. `@torn_read_frames` goes
-      # back to zero on the first poll that comes back whole, which is
+      # state and is only true while it lasts. `@torn_read_since` goes
+      # back to nil on the first poll that comes back whole, which is
       # what takes it down -- usually a frame or two later, and if it does
       # not, the message is still true.
+      #
+      # Wall clock rather than a frame count since #351: `Pacer` has
+      # dropped an idle window to 15fps by the time a run of torn reads
+      # gets going, so the frame threshold this replaced meant two
+      # seconds only on paper and eight in the window.
       private def unreadable_text : String?
-        return nil if @torn_read_frames < TORN_READ_FRAMES_BEFORE_NOTICE
+        return nil unless since = @torn_read_since
+        return nil if @elapsed - since < TORN_READ_SECONDS_BEFORE_NOTICE
         Footer::UNREADABLE
       end
 

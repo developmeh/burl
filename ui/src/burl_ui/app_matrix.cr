@@ -864,10 +864,19 @@ module Burl
       @matrix_scroll : Hash(String, RaylibWidgets::Scrollbar) = Ike::QUADRANTS.to_h { |q| {q, RaylibWidgets::Scrollbar.new} }
 
       # How far one notch of the wheel moves a cell.
+      #
       # `-(wheel * 3).to_i` is what the tree, the body, the find panel,
-      # the file browser and the merge editor all use; a matrix cell
-      # that scrolled at its own rate would be the only surface in burl
-      # with its own wheel speed.
+      # the file browser and the merge editor all use, and a quadrant is
+      # a list of the same shape, so it uses it too rather than picking a
+      # number of its own.
+      #
+      # It is not quite the only speed in burl, and the exception is the
+      # one that proves what this constant is copying. The settings form
+      # scrolls **one** row a notch and `#update_settings_scroll` argues
+      # for it in place: a form with one or two rows off screen would be
+      # at one end or the other at three. That is an argument about how
+      # short the list is, not a second convention -- every long list
+      # scrolls at three, and a quadrant is a long list.
       MATRIX_WHEEL_ROWS = 3
 
       # Which quadrant's *content* holds this pixel, or `nil`.

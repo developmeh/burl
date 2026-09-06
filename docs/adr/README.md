@@ -33,7 +33,7 @@ way it is plain text parsing, no display and no network needed.
 | [0017](0017-atomic-publication-not-an-atomic-save.md) | An atomic publication, because `#save` cannot be one | **Accepted** |
 | [0018](0018-remove-nuklear-two-toolkits-not-three.md) | Remove Nuklear: two toolkits, not three | **Accepted** — done (#70/#71/#72) |
 | [0019](0019-a-window-layer-inside-one-window.md) | A window layer, inside the one window burl is allowed | **Rejected** — the OS opens the file instead (#87/#93) |
-| [0020](0020-rich-text-is-an-input-mode.md) | Rich text is an input mode, not only an operation on a selection | **Proposed** — nothing built (#98–#102) |
+| [0020](0020-rich-text-is-an-input-mode.md) | Rich text is an input mode, not only an operation on a selection | **Proposed** — one of five units built (#99); #98, #100, #101, #102 open, and the mode itself is #100/#102 |
 | [0021](0021-the-save-lock-moves-off-the-burl.md) | The save lock moves off the `.burl` | **Accepted** — amends 0015 (#110) |
 | [0022](0022-spellcheck-is-a-layer-over-the-buffer.md) | Spellcheck is a layer over the buffer, not a token kind | **Accepted** — four of five built (#116 open) |
 | [0023](0023-icons-are-shaders-the-burl-carries.md) | Icons are shaders the `.burl` carries, and the default is not one | **Accepted** — eleven units built (#120–#125, #128–#130, #132/#134), and the feature ships **dormant**: nothing runs, nothing asks to be trusted |

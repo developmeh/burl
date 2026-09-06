@@ -4,11 +4,11 @@ module Burl
   module UI
     # The one question `Composite` cannot answer from raylib (#324).
     #
-    # `Composite#dirty?` models what the *user* did -- keys, pointer,
-    # resize -- because that is all raylib knows. Everything else that
-    # changes a burl frame originates inside `App`, and this is the
-    # narrow accessor for the part of it that must not wait on
-    # `Composite::FLOOR_FRAMES`.
+    # `Composite#input_active?` models what the *user* did -- keys,
+    # pointer, resize -- because that is all raylib knows. Everything
+    # else that changes a burl frame originates inside `App`, and this is
+    # the narrow accessor for the part of it that must not wait on
+    # `Composite::FLOOR_SECONDS`.
     #
     # It is deliberately a *hint* rather than an invalidation record:
     # a false positive costs one redrawn frame, and the floor catches

@@ -337,7 +337,7 @@ module Burl
         end
         rest = done ? muted : Palette.text
         # `TodoLine#text` keeps its +project/@context tokens in place
-        # (see backend/src/burl/todotxt.cr) and the parsed arrays are
+        # (see todotxt/src/todotxt.cr) and the parsed arrays are
         # an index into it, so membership -- not a bare leading
         # `+`/`@` -- is what makes a token a tag here. That is what
         # keeps "C++" and an email address out of the highlighted set

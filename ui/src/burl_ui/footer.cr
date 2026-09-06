@@ -6,7 +6,8 @@ module Burl
     # (`App#draw_footer`); deciding them is here.
     #
     # Its own raylib-free module, like `rich_text.cr`/`settings.cr` and
-    # the todo.txt parser (`backend/src/burl/todotxt.cr` since #175)
+    # the todo.txt parser (`todotxt/src/todotxt.cr`, its own shard
+    # since #280)
     # before it, and for the same concrete reason:
     # `checks.burl-ui-spec` runs `crystal spec` with no raylib-cr
     # vendored, no GPU and no display, so everything below is covered by
@@ -73,7 +74,7 @@ module Burl
       # ordinary outcome, and this is what stands in its place while the
       # app can see that the file moved and cannot yet read it. Every
       # `burl-mcp` write costs a frame or two of exactly this state and
-      # must show nothing at all; `App::TORN_READ_FRAMES_BEFORE_NOTICE`
+      # must show nothing at all; `App::TORN_READ_SECONDS_BEFORE_NOTICE`
       # argues where the line between "a save" and "something is wrong"
       # is drawn and why it is drawn there.
       #

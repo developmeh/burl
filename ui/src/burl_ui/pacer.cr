@@ -107,10 +107,17 @@ module Burl
       # and `=30` producing identical CPU, both equal to no pacer at
       # all: the shape of a knob wired to nothing.
       #
-      # Needs no enabled-flag of its own. With `BURL_UI_COMPOSITE`
-      # unset `Composite#idle?` reports the window permanently
-      # *active*, so this never leaves `ACTIVE_FPS` and an unflagged
-      # burl paces exactly as it always has.
+      # Needs no enabled-flag of its own, and the reason moved under it
+      # in #326 without changing the conclusion. It used to be that
+      # `BURL_UI_COMPOSITE` unset meant compositing off, and a disabled
+      # `Composite` reports the window permanently *active* -- so this
+      # never left `ACTIVE_FPS`. Unset now means "read the file", whose
+      # default (`Settings::DEFAULT_COMPOSITE_FRAMES`) is on, so the
+      # ordinary window does leave it. What still holds is the
+      # dependency: this class paces nothing that `Composite` is not
+      # already gating, because `#input_active?` is stuck true whenever
+      # `Composite.enabled?` answers false, whether that came from the
+      # variable or from the settings panel.
       def apply(active : Bool, elapsed : Float64) : Nil
         # Re-read every frame (#330), so the settings panel's spinner is
         # a live control. `#target` only calls `SetTargetFPS` when the
