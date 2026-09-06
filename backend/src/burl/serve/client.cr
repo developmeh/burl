@@ -141,6 +141,59 @@ module Burl
           })
       end
 
+      # One attachment's bytes by content hash, or nil if the host holds
+      # nothing under that hash (ticket #337, ADR-0038).
+      #
+      # **Nothing here checks the digest, and that is deliberate.** The
+      # hash these bytes are named by is the handle in the caller's own
+      # `files` row, so the check belongs where the write is --
+      # `Attachments#fill!` raises `DigestMismatch` before it opens a
+      # write window, which is the one door bytes can enter a database
+      # through. A second check here would be a check somebody could
+      # later be tempted to call sufficient.
+      #
+      # A 404 is an answer rather than a failure: a light copy carried
+      # between machines will meet hosts that hold some of its bytes and
+      # not others, and "not this one" is a fact to report per handle. It
+      # is separated from a refusal *after* the status test below so that
+      # a 401 or a 429 -- neither of which carries a host proof, since
+      # both are decided before the gate lets a request that far -- still
+      # arrives as the host's own sentence.
+      def self.blob?(base_url : String, code : String, hash : String,
+                     identity : Identity? = nil) : Bytes?
+        nonce = identity ? Random::Secure.hex(16) : nil
+        uri = URI.parse(base_url)
+        bytes = nil.as(Bytes?)
+
+        HTTP::Client.new(uri) do |http|
+          http.get("#{Host::FILE_PREFIX}#{hash}", headers: headers(code, nonce)) do |response|
+            unless response.success? || response.status_code == 404
+              detail = begin
+                response.body_io.gets_to_end.strip
+              rescue
+                ""
+              end
+              raise refused(response.status_code, response.status.description, detail)
+            end
+
+            # Before the body is read, for `#fetch`'s reason one step
+            # earlier: a machine that cannot prove which one it is does
+            # not get to hand this process any bytes at all.
+            if identity && nonce
+              verify_proof!(base_url, response.headers, identity.key, nonce)
+            end
+
+            next if response.status_code == 404
+
+            buffer = IO::Memory.new
+            IO.copy(response.body_io, buffer)
+            bytes = buffer.to_slice
+          end
+        end
+
+        bytes
+      end
+
       # Fetch the host's snapshot to `destination`, verifying before
       # keeping.
       #

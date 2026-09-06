@@ -3,6 +3,7 @@ require "json"
 require "digest/sha256"
 require "random/secure"
 require "../database"
+require "./blobs"
 require "./gate"
 require "./host_key"
 
@@ -10,11 +11,12 @@ module Burl
   module Serve
     # burl's first listening socket (ADR-0034, ticket #323).
     #
-    # ## Three routes, all GET, all authenticated, and nothing that writes
+    # ## Four routes, all GET, all authenticated, and nothing that writes
     #
-    #     GET /host    this machine's host key, so a client can pin it
-    #     GET /roots   the served database's `merkle_roots` set, as JSON
-    #     GET /burl    a published snapshot, with its length and SHA-256
+    #     GET /host          this machine's host key, so a client can pin it
+    #     GET /roots         the served database's `merkle_roots` set, as JSON
+    #     GET /burl          a published snapshot, with its length and SHA-256
+    #     GET /file/<sha256> one attachment's bytes, named by their own hash
     #
     # `/host` is the other direction of the code (`HostKey`'s comment
     # argues it at length): the code says a client may be here, and this
@@ -31,6 +33,16 @@ module Burl
     # tens of megabytes move. It is also exactly what phase 2 needs to
     # choose a base, which is why it is decided here rather than bolted
     # on later.
+    #
+    # `/file` is re-hydration's half of ADR-0037 (ticket #337, ADR-0038),
+    # and it is a **read** in the strongest sense the route table has:
+    # the client already holds the handle, names the bytes by their own
+    # SHA-256, and checks the answer against that hash before keeping it
+    # -- so the host is trusted for availability and for nothing else. It
+    # discloses strictly less than `/burl` behind the same gate, which
+    # already hands over every attachment in the database. There is still
+    # no route that writes: the bytes move in the same direction the
+    # other three do.
     #
     # **`ROUTES` is the whole surface, and a spec asserts it.** #149 made
     # reintegration read-only over MCP because both answers to a conflict
@@ -59,7 +71,21 @@ module Burl
     class Host
       # Every path this server answers. Anything else is a 404, including
       # `/`.
-      ROUTES = ["/host", "/roots", "/burl"]
+      #
+      # The fourth entry is a shape rather than a literal, because the
+      # resource it names *is* its hash and there is one per attachment.
+      # It is written the way the sentence a 404 prints wants to read,
+      # and the spec that asserts this table asserts the shape --  what
+      # that assertion is for is that a verb which resolved, drained or
+      # uploaded would have to be typed into this array by somebody
+      # (#149, ADR-0034 SS5), and a `:hash` placeholder hides nothing
+      # from that.
+      ROUTES = ["/host", "/roots", "/burl", "/file/:hash"]
+
+      # What a by-hash request's path starts with. Split out because
+      # `/file/<hash>` is matched by prefix where the other three are
+      # matched whole.
+      FILE_PREFIX = "/file/"
 
       # Loopback, so that the typed `serve` verb still does not reach the
       # network. Exposing a `.burl` to the LAN is a second decision
@@ -133,6 +159,10 @@ module Burl
                      @log : IO? = STDERR,
                      @host_key : HostKey = HostKey.generate)
         @address = nil
+        # One per server, because its tier-1 index is what stops a
+        # re-hydration of N handles costing N full passes over the
+        # archive; see `Blobs`.
+        @blobs = Blobs.new(@database)
         @server = HTTP::Server.new { |context| handle(context) }
       end
 
@@ -185,11 +215,13 @@ module Burl
           context.response.headers[PROOF_HEADER] = @host_key.proof(nonce)
         end
 
-        case request.path
-        when "/host"  then serve_host_key(context)
-        when "/roots" then serve_roots(context)
-        when "/burl"  then serve_snapshot(context)
-        else               refuse(context, 404, "no such route; this server answers #{ROUTES.join(" and ")}")
+        path = request.path
+        case
+        when path == "/host"           then serve_host_key(context)
+        when path == "/roots"          then serve_roots(context)
+        when path == "/burl"           then serve_snapshot(context)
+        when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
+        else                                     refuse(context, 404, "no such route; this server answers #{ROUTES.join(" and ")}")
         end
       rescue ex
         # A handler that raises past this leaks a Crystal backtrace onto
@@ -240,6 +272,66 @@ module Burl
           end
         end
         log("200 /roots (#{roots.size} roots)")
+      end
+
+      # One attachment's original bytes, named by their own SHA-256
+      # (ticket #337, ADR-0038).
+      #
+      # ## This one reads the live database, and that is not a breach of
+      # ADR-0034 SS1
+      #
+      # SS1's rule is that the *file* is never served: a whole-file read
+      # of a live `.burl` assembles a torn copy out of untorn writes,
+      # which ADR-0017 measured at roughly one copy in three. That is a
+      # property of reading bytes off a path with `read(2)` while
+      # somebody writes pages into it. An attachment is a **row**, read
+      # through SQLite's own read transaction on the pooled connection --
+      # the same way `/roots` already reads `merkle_roots` -- so it is
+      # consistent by the engine rather than by a fresh inode. Publishing
+      # a whole snapshot to hand over one 1 KB blob would cost a full
+      # database copy per attachment and buy nothing SQLite was not
+      # already giving.
+      #
+      # ## No `X-Burl-Sha256`, deliberately
+      #
+      # `/burl` sends one because its bytes have no name until the host
+      # gives them one. These bytes arrive with their name already in the
+      # request, and the client checks them against the handle in its own
+      # `files` row -- so a digest header here would be the host stating
+      # the answer to the question it is being asked, which is exactly
+      # what `/host` refuses to do with the fingerprint. `ETag` carries
+      # the hash instead: quoted and strong, because for a
+      # content-addressed resource it is strong by construction, and an
+      # off-the-shelf cache reading it learns something true.
+      #
+      # A hash this database holds nothing under is a 404 and not an
+      # error. It is the ordinary answer to "have you got this" -- a
+      # light copy carried between three machines will meet hosts that
+      # have some of its bytes and not others, and that is a fact to
+      # report per handle rather than a failed transfer.
+      private def serve_blob(context : HTTP::Server::Context, hash : String) : Nil
+        # Lowercase hex of a SHA-256 and nothing else, checked before the
+        # database is asked. Not defensive: `Blobs#bytes?` answers a miss
+        # by inflating and hashing every tier-1 row it has not seen, so
+        # an unfiltered path segment is a way to make a stranger with the
+        # code spend the host's CPU on request after request that could
+        # never have matched anything.
+        unless hash.size == 64 && hash.each_char.all? { |c| c.ascii_number? || ('a'..'f').includes?(c) }
+          return refuse(context, 400, "#{FILE_PREFIX}<hash> takes a lowercase hex sha256")
+        end
+
+        bytes = @blobs.bytes?(hash)
+        unless bytes
+          return refuse(context, 404, "this database holds nothing under #{hash[0, 12]}...")
+        end
+
+        response = context.response
+        response.headers["ETag"] = %("#{hash}")
+        response.headers["Content-Disposition"] = %(attachment; filename="#{hash}")
+        response.content_type = "application/octet-stream"
+        response.content_length = bytes.size
+        response.write(bytes)
+        log("200 #{FILE_PREFIX}#{hash[0, 12]}... (#{bytes.size} bytes)")
       end
 
       private def serve_snapshot(context : HTTP::Server::Context) : Nil
