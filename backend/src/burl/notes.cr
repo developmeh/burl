@@ -28,6 +28,45 @@ module Burl
       end
     end
 
+    # The largest note count a `.burl` can hold (ticket #106).
+    #
+    # `Database#save`/`#compact!`/`#save_copy_to` all rebuild the lean
+    # tail as one ZIP entry per note plus a fixed `README.txt` entry
+    # (`#tail_entries`), and the classic (non-ZIP64) EOCD record this
+    # codebase writes declares its entry count as a `UInt16`
+    # (`ZipWriter.build`, `zip_writer.cr`). `UInt16::MAX` (65,535) is
+    # therefore the ceiling on *entries*, and the README always claims
+    # one of them, so the ceiling on *notes* is one less. Deliberately
+    # ZIP64-free: see the ADR note on `ZipWriter` for why full ZIP64
+    # support was rejected in favour of this hard limit, decided and
+    # recorded on #106 rather than left implicit in a crash.
+    #
+    # Measured, not assumed: `backend/db/note_count_bench.cr` reaches
+    # this exact ceiling, and `backend/spec/notes_capacity_spec.cr`
+    # proves a database sitting at it still saves, compacts and copies
+    # normally, and that the *next* note is refused here rather than
+    # letting `ZipWriter.build` raise a bare `OverflowError` at save
+    # time, or worse, at the forced save `Database.open` runs after any
+    # pending migration (`database.cr`, ticket #65's interaction).
+    MAX_NOTES = UInt16::MAX.to_i32 - 1 # 65_534
+
+    # Raised by `#create` instead of letting a `.burl` grow past
+    # `MAX_NOTES` and only discover it as a bare `OverflowError` out of
+    # `ZipWriter.build`, possibly not until the next save or the next
+    # migration-forced open (#65). Raised here, at note-creation time,
+    # so the ceiling is met while there is still something to do about
+    # it -- delete a note and try again -- rather than after a session's
+    # worth of edits refuses to save at all.
+    class TooManyNotesError < Exception
+      getter count : Int32
+
+      def initialize(@count : Int32)
+        super("cannot create note: this .burl already holds #{@count} notes, " \
+              "the most the lean-tail ZIP format's UInt16 entry count can " \
+              "address (ticket #106) -- delete a note before creating another")
+      end
+    end
+
     # The Merkle tree over this database (ADR-0016 part 5, ticket #45).
     #
     # Every mutation below ends in a `@merkle.touch!`, and that is the
@@ -152,6 +191,8 @@ module Burl
     def create(parent_id : Int64?, title : String, body : String = "",
                icon : String? = nil, sort_key : String? = nil,
                format : String = "markdown", extension : String? = nil) : Note
+      current = count
+      raise TooManyNotesError.new(current.to_i32) if current >= MAX_NOTES
       key = sort_key || next_sort_key(parent_id)
       stable_id = Notes.new_stable_id
       note = @db.query_one(<<-SQL, parent_id, key, title, body, icon, format, stable_id, extension) { |rs| Note.from_result_set(rs) }
