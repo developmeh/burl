@@ -1,0 +1,171 @@
+burl-backend(1)
+
+# NAME
+
+burl-backend - headless CLI against a .burl notes database
+
+# SYNOPSIS
+
+*burl-backend* (*create*|*open*) _PATH_++
+*burl-backend* (*report*|*merge*) _PATH_ _COPY_++
+*burl-backend* *conflicts* _PATH_++
+*burl-backend* *resolve* _PATH_ _ID_ (*mine*|*theirs*)++
+*burl-backend* *copies* _PATH_++
+*burl-backend* *forget* _PATH_ _COPY_ID_++
+*burl-backend* *stats* _PATH_++
+*burl-backend* *tasks* _PATH_ [_FILTER_...]++
+*burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
+*burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
+*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_]++
+*burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
+*burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
+*burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
+*burl-backend* *pull* _PATH_ _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
+*burl-backend* *absent* _PATH_++
+*burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]
+
+# DESCRIPTION
+
+*burl-backend* is the second of two convenience binaries over burl's
+data library (ADR-0012) -- headless access to a *.burl* notes database
+for scripting, tests, and anything that does not want the raylib UI.
+It never listens on a socket except for *serve*, and *serve* itself only
+binds 127.0.0.1 unless told otherwise; there is no other daemon and no
+other lifecycle.
+
+_NOTE_ arguments accept either a note's integer id or its 32-character
+stable id. *stats*, *tasks*, *export*, *snapshot* and *absent* write one
+JSON object per line to stdout rather than a table, so their output
+composes with *jq*(1) or a script.
+
+# COMMANDS
+
+*create* _PATH_, *open* _PATH_
+	Create a new, empty database at _PATH_, or open an existing one.
+	Both fail if the file is not the shape expected.
+
+*report* _PATH_ _COPY_
+	Ask what merging _COPY_ into _PATH_ would do, without writing
+	anything. Prints the counts of changed notes and blocks, and
+	whether the merge would be clean.
+
+*merge* _PATH_ _COPY_
+	Apply the merge *report* described. A block both sides changed in
+	a way that cannot compose is queued rather than blocking the
+	merge; see *conflicts* and *resolve*. Exits *CONFLICTS* (2) when
+	anything was queued, even though the merge itself succeeded.
+
+*conflicts* _PATH_
+	List the reintegration conflicts a past *merge* left queued: base,
+	mine and theirs for each, as three full texts.
+
+*resolve* _PATH_ _ID_ (*mine*|*theirs*)
+	Answer one queued conflict. *mine* writes nothing and discards the
+	incoming side; *theirs* writes the incoming text over the block.
+	There is no way to keep both -- see *burl-mcp*(1)'s note on why
+	that is not an oversight.
+
+*copies* _PATH_
+	List the copies _PATH_ knows about and has reintegrated with
+	before, each with the last merge's counts.
+
+*forget* _PATH_ _COPY_ID_
+	Drop a copy from _PATH_'s history of past merges. Does not touch
+	the copy itself, and does not undo anything a past merge wrote.
+
+*stats* _PATH_
+	Print note and attachment counts, database size, and schema
+	version, as one JSON object.
+
+*tasks* _PATH_ [_FILTER_...]
+	List tasks (every non-blank todotxt line, every markdown checkbox
+	item) across the database. Filters: *--note=*_ID_,
+	*--project=*_NAME_, *--context=*_NAME_,
+	*--done=*(*true*|*false*), *--due-before=*_YYYY-MM-DD_,
+	*--source=*(*todotxt*|*markdown*). Every flag takes a value;
+	there are no bare switches, including the boolean ones.
+
+*export* _PATH_ _NOTE_ [*--depth=*_N_|*--depth=all*]
+	Write _NOTE_ and, if *--depth* is given, its descendants that many
+	levels deep (or all of them), one JSON object per note, to
+	stdout.
+
+*snapshot* _PATH_ _DESTINATION_ [*--without-attachments=*(*true*|*false*)]
+	Write a whole *.burl* to _DESTINATION_, which must not already
+	exist. Never modifies _PATH_. *--without-attachments=true* leaves
+	every embedded attachment's bytes behind, keeping a handle for
+	each -- name, size and content hash -- and compacts what that
+	frees (ADR-0037). Use *absent* and *rehydrate* on the result.
+
+*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_]
+	Listen until interrupted and print the six-digit code a client
+	needs to reach this database (ADR-0034). Binds 127.0.0.1 unless
+	*--bind* names something else -- reaching the LAN is a second,
+	explicit decision. The host's key lives in
+	*~/.config/burl/serve_host_key* and outlives the session; its
+	fingerprint is what a client pins on first use.
+
+*roots* _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
+	Ask a running *serve* what it is related to, without downloading
+	anything.
+
+*fetch* _URL_ _DESTINATION_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._] [*--resume=*(*true*|*false*)]
+	Download a full copy from a running *serve* to _DESTINATION_.
+	Resumes an interrupted transfer from _DESTINATION_*.part* unless
+	*--resume=false*, which discards it and starts over.
+
+*related* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
+	Ask whether the host at _URL_ is reintegrable with _PATH_.
+	Downloads nothing.
+
+*pull* _PATH_ _URL_ _DESTINATION_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._] [*--resume=*(*true*|*false*)]
+	Fetch from _URL_ to _DESTINATION_ and report what a merge would
+	do. Never applies one; that is *merge* _PATH_ _DESTINATION_, a
+	verb that takes a local file and knows nothing about a network.
+
+*absent* _PATH_
+	List the attachments a stripped export (*snapshot*
+	*--without-attachments=true*) left handles for. Contacts nothing.
+
+*rehydrate* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
+	Ask the host at _URL_ for each hash *absent* would list, and write
+	back only bytes that hash to the handle already in _PATH_
+	(ADR-0038). Needs no shared root, deletes nothing, and leaves any
+	handle the host does not have exactly as absent as it was.
+
+# NETWORKING
+
+Every network verb (*roots*, *fetch*, *related*, *pull*, *rehydrate*)
+pins the serving host's fingerprint the first time it is used, in
+*~/.config/burl/known_hosts*, and refuses if it later changes.
+*--fingerprint* compares the value given against the one on the host's
+own screen -- the only check that covers a first use, before a
+fingerprint has been pinned.
+
+# EXIT STATUS
+
+*0*
+	Nothing was waiting; the command did what it was asked.
+*1*
+	Refused: a precondition failed and nothing was written.
+*2*
+	Succeeded, and reintegration conflicts are waiting for a person
+	(*merge* only).
+
+# FILES
+
+*~/.config/burl/serve_host_key*
+	This host's long-lived key, written on first *serve*.
+*~/.config/burl/known_hosts*
+	Fingerprints pinned on first successful *fetch*/*pull*/*rehydrate*,
+	one per host.
+
+# SEE ALSO
+
+*burl-ui*(1), *burl-mcp*(1)
+
+Fuller worked examples for reintegration live in
+*docs/how-to/reintegrate-a-copy.md*, and for *snapshot*/*serve*/*fetch*/
+*rehydrate* in *README.md*'s "Handing a copy to another machine",
+"Exporting a copy without the attachment bytes" and "Fetching those
+bytes back" sections, both in the burl source tree.
