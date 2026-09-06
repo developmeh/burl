@@ -198,6 +198,7 @@ check:
     echo
     echo "counts, read out of each check's own build log (nix log), not remembered:"
 
+    unreadable=0
     total_examples=0
     total_failures=0
     for name in $names; do
@@ -210,6 +211,7 @@ check:
       # below.
       if ! body="$(nix log ".#checks.$system.$name" 2>/dev/null)"; then
         printf '  %-22s  no build log in this store -- substituted, or collected\n' "$name"
+        unreadable=$(( unreadable + 1 ))
         continue
       fi
       # burl-coverage (#305) re-runs four suites this loop has already
@@ -251,9 +253,30 @@ check:
     done
 
     echo
-    echo "  total: $total_examples examples, $total_failures failures"
-    echo
-    echo "Those are the numbers to put in a commit message.  Nothing else is."
+    # A partial sum presented as a total is worse than no total. `nix
+    # log` has no log to give when a check's output was substituted from
+    # a cache or when the log was collected, and this loop already says
+    # so per check -- but it used to add up whatever it could read and
+    # print the result under "put these in a commit message", which is
+    # how a real run reported 850 for a tree whose true count was 1123.
+    # The verdict is unaffected: flake check exited 0, so every check
+    # passed. What went missing is the counts, not the result.
+    if [ "$unreadable" -gt 0 ]; then
+      echo "  total: $total_examples examples, $total_failures failures   <-- INCOMPLETE"
+      echo
+      echo "$unreadable check(s) above had no readable build log, so that total is a"
+      echo "PARTIAL SUM.  Do not quote it, and do not put it in a commit message."
+      echo
+      echo "nix flake check still exited 0, so every check genuinely passed -- a"
+      echo "missing log says something about this store, not about the tree."
+      echo "To get real numbers, make the suites run here rather than be reused:"
+      echo
+      echo "    nix build --rebuild .#checks.$system.burl-backend-spec"
+    else
+      echo "  total: $total_examples examples, $total_failures failures"
+      echo
+      echo "Those are the numbers to put in a commit message.  Nothing else is."
+    fi
 
 # ---------------------------------------------------------------------
 # The local Crystal loop: `just spec [todotxt|plantuml|raylib-widgets|backend|ui] [args]`.
