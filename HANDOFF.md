@@ -47,14 +47,19 @@ entries it was written in.
   happened.
 
   **The table is load-bearing and that was accepted rather than
-  overlooked.** `Conflicts` stores hashes because `Import` pinned all
-  three sides into the object store first; nothing pinned this side,
-  because the write that lost was never applied and there is no object
-  to name. So `write_conflicts.theirs_text` is the only copy of that
-  text in this database. It is not lost from the world — the writer that
-  sent it got `conflicts: 1` back and still holds its own copy — but
-  losing the table loses it from here, which is a thing to know rather
-  than to discover.
+  overlooked.** `Conflicts` stores hashes because a drain's three sides
+  are already in the object store, and an unresolved `merge_conflicts`
+  row keeps them there by being a GC root in its own right (#361 — this
+  paragraph used to say `Import` "pinned all three sides", which was
+  true of base and theirs and never of mine). Nothing of the sort
+  applies to a live-write conflict: the write that lost was never
+  applied and there is no object to name. So
+  `write_conflicts.theirs_text` is the only copy of that text in this
+  database. It is not lost from the world — the writer that sent it got
+  `conflicts: 1` back and still holds its own copy — but losing the
+  table loses it from here, which is a thing to know rather than to
+  discover. The consolation is that a `TEXT` column has no #361 to
+  have: `compact!` cannot collect it.
 - **ADR-0023's shader feature is in the tree and switched off**
   (2026-09-03). Roughly 3,600 lines across eleven files — the `shaders`
   table, the compile cache, the uniform contract and the diamond, the

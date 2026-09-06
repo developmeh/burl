@@ -17,9 +17,22 @@ module Burl
   # across a second drain: the block in `blocks` goes on being edited
   # while the row sits there, and text copied into the row at queue time
   # would slowly stop describing anything. The hashes name immutable
-  # objects, and `Import` pins all three sides (`import:<id>:base`,
-  # `import:<id>:theirs`, plus the `history` root the apply retains) so
-  # the store cannot collect them out from under a pending row.
+  # objects, and **an unresolved row is itself a garbage-collection
+  # root** — `Merkle::REACHABLE_CTE` walks `base_hash`, `mine_hash` and
+  # `theirs_hash` off every row whose `resolved_at` is still null, so the
+  # store cannot collect them out from under a pending row.
+  #
+  # That last sentence used to say `Import` pinned all three sides, and
+  # it was never true of mine (#361). `Import` pins base and theirs;
+  # mine was covered only by the live tree until the block was edited
+  # again, and after that only by the `history` root the apply retained,
+  # which `Database#compact!` prunes by policy. Two ordinary actions —
+  # edit the block, let retention expire — and reading the queue raised
+  # `no object <hash>`. The walk reads the table because the table is
+  # the only thing that knows, and `resolved_at` is then the retirement:
+  # a row stops holding its objects at the instant it stops being
+  # answerable. `Merkle`'s own comment carries the argument against the
+  # fourth pin that was the alternative.
   #
   # The cost is that reading a conflict means resolving three hashes
   # through `Merkle`, which is what `#pending` does, and it is why
@@ -220,11 +233,19 @@ module Burl
     end
 
     # The two pins an import writes only when it queued something
-    # (`import:<id>:base`, `import:<id>:theirs`) exist to keep a pending
-    # row's sides reachable. Once the last row of that import is
-    # resolved, nothing needs them and they would otherwise pin two whole
-    # trees against `Merkle#gc!` forever — the engine's module comment
-    # says a resolution surface retires them, and this is it.
+    # (`import:<id>:base`, `import:<id>:theirs`). Once the last row of
+    # that import is resolved, nothing needs them and they would
+    # otherwise pin two whole trees against `Merkle#gc!` forever — the
+    # engine's module comment says a resolution surface retires them,
+    # and this is it.
+    #
+    # **Exactly these two, and no third (#361).** What keeps a pending
+    # row's own three hashes reachable is the row, through
+    # `Merkle::REACHABLE_CTE`; nothing here has to release that, because
+    # the `resolved_at` stamp written just above already did. A pin
+    # added for mine would have to be retired here too, and the day
+    # somebody forgets is an unbounded leak wearing a crash's clothes —
+    # which is most of why the walk reads the table instead.
     #
     # The `history` root the apply retained is deliberately *not*
     # retired here: that one is what makes the import revertible

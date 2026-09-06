@@ -49,14 +49,24 @@ module Burl
   # body's own text is version 0 and is not a row -- see below.
   #
   # **`theirs_text` is text, and this table is the only copy of it.**
-  # `Conflicts` stores hashes because `Import` pinned all three sides
-  # into the content-addressed store before it queued anything. Nothing
-  # pinned this side: the write that lost was never applied, so there is
-  # no object to name. #338 accepts that deliberately -- the writer that
-  # sent it got `conflicts: 1` back and still holds its own copy, so the
-  # text is not lost from the world -- but it does mean losing this table
-  # loses that text from this database, which is a thing to know rather
-  # than to discover.
+  # `Conflicts` stores hashes because an import's three sides are already
+  # *in* the content-addressed store when it queues -- and because an
+  # unresolved `merge_conflicts` row is a garbage-collection root in its
+  # own right, which is what keeps them there (#361; that sentence used
+  # to say "`Import` pinned all three sides", which was never true of
+  # mine). Nothing of the sort applies here: the write that lost was
+  # never applied, so there is no object to name and nothing for a walk
+  # to reach. #338 accepts that deliberately -- the writer that sent it
+  # got `conflicts: 1` back and still holds its own copy, so the text is
+  # not lost from the world -- but it does mean losing this table loses
+  # that text from this database, which is a thing to know rather than to
+  # discover.
+  #
+  # The cheerful half of that: because the text is a column and not a
+  # hash, this table has no #361 to have. `compact!` cannot collect a
+  # `TEXT` value, so a row here is readable across arbitrarily many
+  # compactions with nothing arranged to make it so. Do not "improve"
+  # this into hashes without a root for them.
   #
   # ## Why `mine` is read live instead of stored
   #

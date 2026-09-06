@@ -96,13 +96,14 @@ module Burl
 
     # Reverting to the tree an import replaced is also *unwinding* that
     # import (#149, ADR-0026): its queued conflicts describe text this
-    # checkout just removed, so they go; the import-tied pins that kept
-    # the queue's three sides reachable go with them; the fork pin
-    # rewinds to the base the import diffed from, so the next drain of
-    # that copy re-diffs from the state this database has actually
-    # returned to; and the home-side consumed record rewinds the same
-    # way — to nothing when the import was the lineage's first drain,
-    # else to the previous drain's root. The `imports` row itself stays:
+    # checkout just removed, so they go; the import-tied pins that held
+    # the base and theirs trees go with them (they never held the
+    # queue's three sides — an unresolved row is its own GC root, #361);
+    # the fork pin rewinds to the base the import diffed from, so the
+    # next drain of that copy re-diffs from the state this database has
+    # actually returned to; and the home-side consumed record rewinds
+    # the same way — to nothing when the import was the lineage's first
+    # drain, else to the previous drain's root. The `imports` row stays:
     # it is provenance of something that happened, not state.
     #
     # Idempotent on purpose. Two imports can legitimately share a

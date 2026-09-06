@@ -1271,9 +1271,51 @@ module Burl
     # Garbage collection
     # ------------------------------------------------------------------
     #
-    # An object is live if some row in `merkle_roots` reaches it. Nothing
-    # else counts — not `note_hashes`, which is reachable from `'live'` by
-    # construction, and not age.
+    # An object is live if a **root** reaches it, and there are exactly
+    # two kinds of root: a row in `merkle_roots`, whatever its kind, and
+    # an *unresolved* row in `merge_conflicts`. Nothing else counts — not
+    # `note_hashes`, which is reachable from `'live'` by construction,
+    # and not age.
+    #
+    # ## Why the conflict queue is a root and not a pin (#361)
+    #
+    # `merge_conflicts` stores three object hashes per row rather than
+    # three copies of the text, and `Conflicts#pending` resolves them
+    # through this store every time somebody opens the resolver. So a
+    # queued row is a *reference into the object graph held outside the
+    # graph*, and until #361 nothing said so: `Import` pinned base and
+    # theirs under `import:<id>:…`, and **mine was covered only by
+    # accident** — by the live tree while the block was untouched, and
+    # after that by the `history` root the apply retained, which
+    # `Database#compact!` prunes on a policy clock that has never heard
+    # of a pending conflict. Edit the block again, wait out retention,
+    # compact: `no object <hash>`, from two ordinary actions.
+    #
+    # A fourth pin (`import:<id>:mine`) was the other candidate and is
+    # the worse one on three counts. It would have to name the whole
+    # pre-import tree, because mine has no single object the way theirs
+    # has a root — so it retains far more than the rows need. It has to
+    # be retired by hand in `Conflicts.retire_pins_if_drained`, and a
+    # retirement somebody forgets is an unbounded leak that looks like
+    # nothing. And it cannot express a row whose `mine_hash` is null
+    # (mine deleted the block, theirs edited it) or whose `base_hash` is
+    # null (new on both sides) except by pinning something those rows do
+    # not reference.
+    #
+    # Reading the table instead makes the queue's own `resolved_at`
+    # column the retirement: a row stops holding its three objects at
+    # the instant it stops being answerable, with no second bookkeeping
+    # to drift. The `import:<id>:base` and `import:<id>:theirs` pins stay
+    # exactly as they are — they carry `Checkout.unwind_imports` and
+    # #195's discovery record, which are not this — and they are simply
+    # no longer the only thing standing between a pending row and a
+    # crash.
+    #
+    # `IS NOT NULL` twice rather than a `COALESCE`: a null side is a
+    # thing a row genuinely says (see `Conflicts::Pending`), and a null
+    # in the root set would compare against nothing and mask nothing —
+    # but it would also make this read as though the queue always names
+    # three objects, which it does not.
     #
     # `UNION`, not `UNION ALL`: the store is a DAG rather than a tree,
     # because identical subtrees on two branches dedupe to one object, so
@@ -1284,10 +1326,23 @@ module Burl
     # entire reason that table exists: GC must keep working across a
     # serialisation version bump, and a collector that had to understand
     # `burl-note-v1` to free a `burl-note-v1` object would not.
+    #
+    # The recursive term stays last, which is SQLite's requirement: the
+    # four selects above it are one compound initial-select, and only the
+    # term that names `reachable` may follow them.
 
     REACHABLE_CTE = <<-SQL
       WITH RECURSIVE reachable(hash) AS (
           SELECT hash FROM merkle_roots
+          UNION
+          SELECT base_hash FROM merge_conflicts
+          WHERE resolved_at IS NULL AND base_hash IS NOT NULL
+          UNION
+          SELECT mine_hash FROM merge_conflicts
+          WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
+          UNION
+          SELECT theirs_hash FROM merge_conflicts
+          WHERE resolved_at IS NULL
           UNION
           SELECT e.child_hash
           FROM object_edges e

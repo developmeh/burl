@@ -853,7 +853,12 @@ CREATE TABLE note_hashes (
 -- Garbage collection deliberately knows none of this: `REACHABLE_CTE`
 -- walks from every row whatever its kind, because an object nothing
 -- names is garbage by definition and that definition must not grow
--- cases. `reason` is a human-facing annotation for 'history' rows
+-- cases. What it *did* have to grow is a second table of roots: an
+-- unresolved `merge_conflicts` row names three objects from outside the
+-- graph, and this table was never holding `mine_hash` (ticket #361), so
+-- the walk starts from those rows too. Still a root set rather than a
+-- special case -- the rows are read the same way whatever they mean.
+-- `reason` is a human-facing annotation for 'history' rows
 -- ("delete <stable id>", "revert to <name>"); it binds nothing.
 --
 -- The foreign key is a safety net with teeth: it makes deleting an
@@ -861,7 +866,11 @@ CREATE TABLE note_hashes (
 -- root hash with nothing under it. The provenance tables below carry
 -- root hashes too and deliberately do *not* get this foreign key --
 -- they record what happened, and must not stop `gc!` freeing a tree
--- whose pin was legitimately retired.
+-- whose pin was legitimately retired. `merge_conflicts` keeps that
+-- freedom and needs it: a *resolved* row's hashes must be collectable,
+-- which is exactly what makes `resolved_at` the queue's retirement
+-- (ticket #361). Its unresolved rows are roots by being walked, not by
+-- being referenced.
 -- `kind = 'checkpoint'` (ADR-0026's proposed fourth kind, ticket #195):
 -- named on every save that moves the live root, unlike `'pin'` and
 -- `'history'` which are opt-in to an action (copy-out, a destructive
@@ -930,8 +939,11 @@ CREATE TABLE imports (
 ) STRICT;
 
 -- The conflict queue: a conflict never blocks a merge (ADR-0016 §6) --
--- it lands here, both sides stay reachable through the import's pins,
--- and burl resolves it later.
+-- it lands here, every side stays reachable because an unresolved row
+-- here is itself a garbage-collection root (ticket #361), and burl
+-- resolves it later. This line used to credit "the import's pins", which
+-- covered base and theirs and left `mine_hash` alive by accident until
+-- retention expired.
 --
 -- Keyed on (import, block) and never UNIQUE on the block alone: a
 -- second import while conflicts are pending simply queues more, and two
@@ -959,7 +971,8 @@ CREATE TABLE merge_conflicts (
 --
 -- The *other* kind of conflict, and it is deliberately not the table
 -- above. `merge_conflicts` is drain-shaped: every row names an import to
--- reference and three hashes that import pinned into the object store. A
+-- reference and three hashes already in the object store, which that row
+-- then keeps there by being a GC root while it is unresolved (#361). A
 -- collision between two people writing this file at the same moment --
 -- somebody typing while ADR-0015's assistant writes the same line -- has
 -- none of those. `Blocks#merge_buffer` said exactly that in a comment
