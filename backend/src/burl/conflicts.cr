@@ -316,6 +316,46 @@ module Burl
       theirs = db.merkle.note_object(theirs_hash)
       fields = differing_fields(mine_hash.try { |h| db.merkle.note_object(h) }, theirs)
 
+      # The move is settled *before* any field is written, because it is
+      # the one thing on this path that can be impossible rather than
+      # merely contested (#358).
+      #
+      # A cycle row is queued when mine moved an ancestor under this
+      # note while theirs moved this note under that ancestor. Mine's
+      # move stood, so applying theirs' parent would make the note its
+      # own ancestor -- and a cycle is not a lost edit: `Notes#subtree`'s
+      # recursive CTE and `Merkle#touch!`'s walk up the parents both stop
+      # terminating, and nothing in the schema forbids it.
+      #
+      # Refused rather than widened. The only reading of "theirs" that
+      # *could* be applied is theirs' whole arrangement, which means
+      # undoing mine's move of the other note -- an uncontested change to
+      # a note this row does not name and no one queued a question
+      # about. So the honest answers are Mine, or move the other note out
+      # first and take theirs then; this is checked here rather than left
+      # to `Notes#move`'s own `CycleError` so that the refusal lands
+      # before a title or an icon has already been half-applied.
+      #
+      # **The one row where the three objects do not record the
+      # disagreement.** On every other scalar row the contest is visible
+      # in the values: base, mine and theirs are three answers to the
+      # same field. On a cycle row base and mine *agree* about `parent`
+      # -- mine never moved this note -- and what mine did was move a
+      # different note, which no hash on this row names. So "base equals
+      # mine, therefore theirs is uncontested" is true of the values and
+      # false of the world here, and anything that narrows this method by
+      # comparing against base has to keep `parent` on a cycle row
+      # contested. This check is the backstop if it does not.
+      parent_id = if fields.includes?("parent") || fields.includes?("sort_key")
+                    theirs.parent_stable_id.try { |sid| notes.resolve_stable_id(sid) }
+                  end
+      if parent_id && notes.would_cycle?(note_id, parent_id)
+        raise Error.new("conflict #{row.id} cannot be resolved as theirs: theirs " \
+                        "files this note under one of its own descendants, which no " \
+                        "tree can hold. Move that descendant out first, or resolve as " \
+                        "mine to keep the arrangement you have.")
+      end
+
       fields.each do |field|
         case field
         when "title"     then notes.rename(note_id, theirs.title)
@@ -329,9 +369,9 @@ module Burl
       # sort key is only meaningful among one parent's children, so
       # applying either without the other drops the note into an order
       # computed for a list it is no longer in. Either field differing
-      # moves it, and both values are read off theirs.
+      # moves it, and both values are read off theirs. The destination
+      # was resolved (and cleared of cycles) above.
       if fields.includes?("parent") || fields.includes?("sort_key")
-        parent_id = theirs.parent_stable_id.try { |sid| notes.resolve_stable_id(sid) }
         notes.move(note_id, parent_id, theirs.sort_key)
       end
 

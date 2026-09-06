@@ -1652,6 +1652,18 @@ module Burl
       @delete_set = Set(String).new
       # sid -> the full block row set the note ends up with.
       @rewrites = {} of String => Array(BlockRow)
+      # sid -> the two note objects a scalar plan was computed from:
+      # base's (nil only when both sides created the same id, which has
+      # no common ancestor) and theirs'.
+      #
+      # Recorded by the two planners that write `@updates`, and read by
+      # exactly one caller: `#update`'s cycle branch (#358). That branch
+      # queues a row from inside the *apply*, where the
+      # `Merkle::Diff::Change` the plan came from is long out of scope --
+      # and a queued row's hashes have to be note objects, because
+      # `Conflicts` reads a row whose two stable ids are equal by handing
+      # all three to `Merkle#note_object`.
+      @scalar_sides = {} of String => Tuple(String?, String)
 
       def initialize(@conn : DB::Connection, @store : Merkle, @source : Source,
                      @device : String, @import_id : String,
@@ -1714,6 +1726,7 @@ module Burl
       private def take_theirs(sid : String, change : Merkle::Diff::Change) : Nil
         fields = @updates[sid] ||= {} of String => String?
         theirs_obj = change.other.not_nil!
+        @scalar_sides[sid] = {change.base.try(&.hash), theirs_obj.hash}
         change.fields.each do |field|
           next if field == "body"
           fields[field] = field_of(theirs_obj, field)
@@ -1728,6 +1741,7 @@ module Burl
                                      mine_obj : Merkle::NoteObject,
                                      theirs_obj : Merkle::NoteObject) : Nil
         fields = @updates[sid] ||= {} of String => String?
+        @scalar_sides[sid] = {base_obj.try(&.hash), theirs_obj.hash}
         colliding = [] of String
         SCALAR_FIELDS.each do |field|
           mine_v = field_of(mine_obj, field)
@@ -2051,10 +2065,30 @@ module Burl
               # Mine moved an ancestor under this note while theirs
               # moved this note under that ancestor: no tree holds both.
               # Mine's move stands and theirs queues, exactly as any
-              # other scalar collision does; theirs' root stands in for
-              # the note object hash no diff change carries on this
-              # path.
-              queue(sid, sid, nil, @store.hash_of(id), @source.theirs_root, "parent")
+              # other scalar collision does -- and in exactly the same
+              # *row shape*, which is what #358 is about.
+              #
+              # This used to park `@source.theirs_root` in `theirs_hash`
+              # for want of a note object on this path. A row whose two
+              # stable ids are equal is a note-scalar row, so
+              # `Conflicts.pending` read that root back through
+              # `Merkle#note_object` and raised `is not a burl-note-v3
+              # object (tag "burl-tree-v1")` -- on the panel the app
+              # opens on the very next line after a conflicted drain.
+              # The row was malformed at queue time, not misread at read
+              # time.
+              #
+              # So the planners record what they merged from and this
+              # names theirs' *note*: base is the fork point's object,
+              # mine is the live one this apply has not rehashed yet
+              # (`Merkle#rebuild!` runs after the whole pass), theirs is
+              # the object whose `parent` could not be applied. All
+              # three stay reachable -- base and theirs under the two
+              # `import:<id>:` pins a conflicted drain writes, mine
+              # under the `history:` root the apply retains.
+              base_hash, theirs_hash = @scalar_sides[sid]? ||
+                                       raise Error.new("no planned note objects for #{sid}")
+              queue(sid, sid, base_hash, @store.hash_of(id), theirs_hash, "parent")
             else
               @conn.exec "UPDATE notes SET parent_id = :parent_id WHERE id = :id", parent_id, id
             end

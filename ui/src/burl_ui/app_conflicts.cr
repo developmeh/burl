@@ -213,10 +213,21 @@ module Burl
         # failed, so the queue bookkeeping has to run anyway -- see
         # `#reload_after_resolution!` for why that one can be left to
         # #311's machinery rather than retried here.
+        #
+        # `Burl::Conflicts::Error` joins `SQLite3::Exception` here
+        # because it lands in exactly the same place (#358): a
+        # tree-cycle row's "Take theirs" is *refused* -- theirs files the
+        # note under one of its own descendants and no tree can hold
+        # that -- and a refusal is a resolution that did not land, which
+        # is the sentence this branch already exists to answer. Nothing
+        # was written, the row stays queued, the panel holds still. What
+        # is lost is the refusal's own sentence, which `refuse_write!`
+        # has nowhere to put; the footer's acknowledgement zone carrying
+        # a reason is its own piece of work.
         begin
           flush_body! if @body_autosaver.dirty?
           @db.resolve_conflict!(conflict.id, resolution, edited_text)
-        rescue SQLite3::Exception
+        rescue SQLite3::Exception | Burl::Conflicts::Error
           refuse_write!("resolve")
           return
         end
