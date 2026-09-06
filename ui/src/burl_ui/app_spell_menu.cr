@@ -256,13 +256,41 @@ module Burl
       # word is in the file with no occurrence left to right-click. A
       # verb reachable only from an instance of the thing it removes is
       # the gap in the paragraph above, moved one step along.
+      # ## The refusal (#347)
+      #
+      # `Dictionary#learn` is a write and a write can be refused --
+      # `burl-mcp` holding this file's write lock past `busy_timeout` is
+      # the ordinary way. Until this rescue existed that refusal went up
+      # through `App#update` into `ui.cr`, which has no rescue around its
+      # loop deliberately, so clicking "Learn word" while an assistant
+      # happened to be writing killed the window with a crash report.
+      # That is #313's failure shape on a path #313 did not cover.
+      #
+      # Routing `#learn` through `Burl::WriteTransaction` does not help
+      # here and it is worth being clear about why, because #347's ticket
+      # had it backwards: `Burl::WriteRefused` **subclasses**
+      # `SQLite3::Exception` on purpose (see its header), so a window
+      # turns a poisoned connection into a clean refusal and changes
+      # nothing at all about whether an unrescued call site survives one.
+      # Two independent bugs; this is the other one.
+      #
+      # The order is kept as it was. `Checker#learn` is in-memory and is
+      # what stops the squiggle this frame, so the word still reads as
+      # accepted even when the row does not land, and the footer says the
+      # durable half did not happen. Silence would be the worst of the
+      # three: the squiggle would go now and come back at the next
+      # `#reopen_speller!` with nothing to explain it.
       def learn_spell_word! : Nil
         target = @spell_target
         close_spell_menu if @mode == Mode::SpellMenu
         return unless target
         word = target.word.text
         @speller.try(&.learn(word))
-        @tail_autosaver.edited if @dictionary.learn(word)
+        begin
+          @tail_autosaver.edited if @dictionary.learn(word)
+        rescue SQLite3::Exception
+          refuse_write!("learn word")
+        end
       end
 
       # The edit itself, in the buffer's own coordinates.

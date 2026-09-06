@@ -785,9 +785,29 @@ module Burl
       # is already gone. Making the state right at the point of change is
       # also what lets the arm below be cleared against a list that has
       # already shrunk.
+      # Rescued since #347. `Attachments#remove` deletes rows -- and for a
+      # chunked attachment, rows that `note_files_gc_delete` then follows
+      # -- so it is refusable like every other write, and this was the
+      # third UI call site that had no rescue at all. `ui.cr` has none
+      # around its loop by design, so the refusal reached the top and the
+      # window died with a crash report (#313's shape, on a path #313 did
+      # not cover).
+      #
+      # **Nothing after the write runs when it is refused, and that is
+      # the point of putting only the call inside the `begin`.**
+      # `@tail_autosaver.edited` would claim an edit that did not happen,
+      # `#disarm_attachment!` would throw away a confirmation the person
+      # gave for a deletion that did not occur, and `#refresh_attachments`
+      # would re-read a list that has not changed. The row is still there,
+      # the arm is still set, and pressing again retries.
       private def remove_attachment(index : Int32) : Nil
         return unless attachment = @attachments[index]?
-        @attachment_store.remove(attachment)
+        begin
+          @attachment_store.remove(attachment)
+        rescue SQLite3::Exception
+          refuse_write!("remove attachment")
+          return
+        end
         # Removing rows is a change to the `.burl` like any other, so the
         # tail autosaver hears about it -- otherwise a session whose only
         # edit was deleting an attachment would never rebuild the lean

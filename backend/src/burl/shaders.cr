@@ -1,4 +1,5 @@
 require "./shader"
+require "./write_transaction"
 
 module Burl
   # Store/list/read/remove over schema.sql's `shaders` table (ADR-0023 §1,
@@ -80,11 +81,26 @@ module Burl
     # Returns the full row via `RETURNING`, so `created_at`/`updated_at`
     # come from the schema's own defaults rather than being recomputed
     # here against a clock that might not be SQLite's.
+    #
+    # ## Why a `RETURNING` write still needs a window (#347)
+    #
+    # This does not look like a write, and that is the whole trouble
+    # with it. `query_one` reads a row back; the row it reads back is
+    # the one this statement just inserted, so the statement is a write
+    # and everything `Burl::WriteTransaction` exists for applies to it
+    # unchanged. A `#347` sweep that greps for `exec` finds `#delete`
+    # below and walks straight past these two -- which is how they
+    # outlived #322's pass over `Dictionary`, `Attachments` and
+    # `Merkle`. `Burl::WriteAudit` sees them, because it asks SQLite
+    # which rows were written rather than asking the source which
+    # methods look like writers.
     def create(name : String, source : String) : Shader
-      @db.query_one(<<-SQL, name, source) { |rs| Shader.from_result_set(rs) }
-        INSERT INTO shaders (name, source) VALUES (:name, :source)
-        #{RETURNING_SHADER}
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.query_one(<<-SQL, name, source) { |rs| Shader.from_result_set(rs) }
+          INSERT INTO shaders (name, source) VALUES (:name, :source)
+          #{RETURNING_SHADER}
+          SQL
+      end
     end
 
     # Replaces a shader's source, returning the updated row, or nil if no
@@ -100,11 +116,16 @@ module Burl
     # the honest reading of "somebody saved this shader". The *cache* has
     # nothing to invalidate — `Shader#content_hash` is over the source, so
     # identical bytes are identical keys and the compiled program stands.
+    # In a window since #347, for the reason `#create` spells out: an
+    # `UPDATE ... RETURNING` read back with `query_one?` is a write with
+    # a reader's spelling.
     def set_source(name : String, source : String) : Shader?
-      @db.query_one?(<<-SQL, source, name) { |rs| Shader.from_result_set(rs) }
-        UPDATE shaders SET source = :source WHERE name = :name
-        #{RETURNING_SHADER}
-        SQL
+      WriteTransaction.open(@db) do |conn|
+        conn.query_one?(<<-SQL, source, name) { |rs| Shader.from_result_set(rs) }
+          UPDATE shaders SET source = :source WHERE name = :name
+          #{RETURNING_SHADER}
+          SQL
+      end
     end
 
     # Removes a shader, returning whether there was one to remove.
@@ -117,7 +138,9 @@ module Burl
     # text marker, and putting the shader back under its old name brings
     # every one of those notes back with it.
     def delete(name : String) : Bool
-      @db.exec("DELETE FROM shaders WHERE name = :name", name).rows_affected > 0
+      WriteTransaction.open(@db) do |conn|
+        conn.exec("DELETE FROM shaders WHERE name = :name", name).rows_affected > 0
+      end
     end
 
     def exists?(name : String) : Bool

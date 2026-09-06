@@ -139,4 +139,120 @@ describe Burl::WriteAudit do
       end
     end
   end
+
+  # #347's five, in the same shape and for the same reason. Kept as a
+  # second block rather than folded into the one above because these
+  # need a database with a *file* behind them -- `#publish_copy_to` and
+  # `#save_copy_to` write bytes to a second path -- and because the
+  # ticket they answer is a different one, which is what somebody
+  # bisecting this file will want to see.
+  describe "the writers #347 put inside a window" do
+    it "writes nothing outside one" do
+      with_test_db do |db|
+        shaders = Burl::Shaders.new(db.db)
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Something to have a tree")
+
+        dir = File.tempname("burl-347", "")
+        Dir.mkdir_p(dir)
+        begin
+          violations = Burl::WriteAudit.watching do
+            # `Shaders`. `#create` and `#set_source` are `RETURNING`
+            # writes read back with `query_one`/`query_one?`, so a
+            # search for `exec` finds neither -- which is exactly how
+            # they outlived #322's pass. Only `#delete` was in the
+            # sixteen the audit's header reports.
+            shaders.create("t347", "void main() {}")
+            shaders.set_source("t347", "void main() { /* two */ }")
+            shaders.delete("t347")
+
+            # `Database#stamp_fork!`'s pair, through both verbs that
+            # reach it. Each was a `published_copies` INSERT plus a
+            # `merkle_roots` pin in a transaction of its own, so a
+            # refusal in the gap left a fork row with no GC root.
+            copy_id = db.save_copy_to(File.join(dir, "saved.burl"))
+            db.publish_copy_to(File.join(dir, "published.burl"))
+
+            # And the pair that removes them, which had the same hole
+            # in the mirror image: the unpin went first, so a refused
+            # delete left home claiming a copy whose tree nothing was
+            # keeping reachable.
+            db.forget_copy!(copy_id.not_nil!)
+          end
+
+          fail(violations.map(&.to_s).join("\n")) unless violations.empty?
+        ensure
+          FileUtils.rm_rf(dir)
+        end
+      end
+    end
+
+    # The trap that shaped the fix, asserted rather than described.
+    #
+    # `Merkle#transactional` is reentrant within `Merkle`, and has no
+    # way to be reentrant across classes: `Database` and its `@merkle`
+    # hold two references to one `DB::Database`, so a `#pin!` called
+    # from inside a `Database` window sees a `DB::Database`, concludes
+    # nobody owns a transaction, and opens one.
+    #
+    # `Merkle#on_connection` is the way out, and this is the example
+    # that would fail if somebody replaced it with the obvious thing.
+    it "puts a pin inside a caller's window without opening a second one" do
+      with_test_db do |db|
+        merkle = Burl::Merkle.new(db.db)
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "A tree to pin")
+
+        violations = Burl::WriteAudit.watching do
+          Burl::WriteTransaction.open(db.db) do |conn|
+            merkle.on_connection(conn) { merkle.pin!("t347-nested") }
+            conn.exec "INSERT OR IGNORE INTO dictionary (word) VALUES ('t347')"
+          end
+        end
+
+        violations.should be_empty
+        # The pin is really there, so this cannot pass by the window
+        # having done nothing at all.
+        merkle.root_hash_named("t347-nested").should_not be_nil
+      end
+    end
+
+    # And the other half of that: the obvious spelling, measured rather
+    # than predicted -- the first prediction was wrong, which is why this
+    # is an example and not a sentence.
+    #
+    # The guess was `DB::PoolTimeout`: `Database.in_memory` builds its
+    # pool with `max_pool_size=1`, so a nested checkout there waits
+    # `checkout_timeout=0.5` for a connection the caller is holding and
+    # gives up. But `Database.open` -- the file-backed path every one of
+    # these writers actually runs on -- sets no pool size at all, so the
+    # pool hands over a second connection without complaint.
+    #
+    # What happens instead is a **self-deadlock on SQLite's write lock**,
+    # broken only by the timeout: the nested `BEGIN IMMEDIATE` asks for
+    # the lock the outer window holds, on the same file in the same
+    # process, and nothing can release it because the fiber holding it is
+    # the one waiting. Five seconds later (`Database::BUSY_TIMEOUT_MS`)
+    # it raises `Burl::WriteRefused` -- "database is locked", which
+    # burl-ui's footer renders as `another program is writing` when the
+    # other program is this one.
+    #
+    # That is the more misleading of the two failures and the one this
+    # code can actually meet, so it is the one asserted here.
+    it "self-deadlocks on the write lock if the pin opens its own window" do
+      with_test_db do |db|
+        merkle = Burl::Merkle.new(db.db)
+        Burl::Notes.new(db.db).create(nil, "A tree to pin")
+
+        expect_raises(Burl::WriteRefused, /database is locked/) do
+          Burl::WriteTransaction.open(db.db) do |conn|
+            conn.exec "INSERT OR IGNORE INTO dictionary (word) VALUES ('t347')"
+            merkle.pin!("t347-naive")
+          end
+        end
+
+        merkle.root_hash_named("t347-naive").should be_nil
+      end
+    end
+  end
 end

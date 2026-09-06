@@ -105,12 +105,21 @@ module Burl
   #
   # **`backend/` does not satisfy the rule yet, and this measured it.**
   # Armed over the whole backend suite, sixteen call sites in eight
-  # source files write outside a window -- `Database#publish_copy_to`
-  # and `#save_copy_to`, `#forget_copy!`, `.apply_schema_to`,
-  # `Import.report_on` and `#record_consumption_on_copy`,
-  # `Conflicts#resolve!`, `Shaders#delete`, and four in
-  # `mcp/tools.cr` -- none of them in #322's three files and none of
-  # them fixed here: they are ticket #341. Several want an argument
+  # source files wrote outside a window when #322 shipped.
+  #
+  # #347 has closed four of those -- `Database#publish_copy_to` and
+  # `#save_copy_to` (one site between them, `#stamp_fork!`'s pair),
+  # `#forget_copy!`, and `Shaders#delete` -- and two more this list
+  # never had. `Shaders#create` and `#set_source` are `RETURNING` writes
+  # read back with `query_one`, so the search that produced the sixteen
+  # walked past them exactly as an earlier one had walked past
+  # `Attachments#add_sqlar`; the hook sees them, a grep does not.
+  # Measured on the paths `write_audit_spec.cr` now names: **seven
+  # violations before, none after.**
+  #
+  # What is left is ticket #341 -- `.apply_schema_to`, `Import.report_on`
+  # and `#record_consumption_on_copy`, `Conflicts#resolve!`, and four in
+  # `mcp/tools.cr`. Several want an argument
   # rather than a wrapper -- `.apply_schema_to` writes to a database no
   # second process can have opened yet, and `Import.report_on` writes to
   # a mirror it made for itself with `VACUUM INTO`. So this ships as an
