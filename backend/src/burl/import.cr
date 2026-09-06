@@ -445,6 +445,103 @@ module Burl
 
     NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
+    # `objects.kind` to the tag that kind spells inside the body, for
+    # error messages only: the failure this names was *read* as a tag
+    # mismatch (`is not a burl-note-v3 object (tag "burl-tree-v1")`), and
+    # a guard that reported it in a different vocabulary than the crash
+    # it prevents would not be recognised as the same thing.
+    private CONFLICT_HASH_TAGS = {
+      "note"  => Merkle::NOTE_TAG,
+      "block" => Merkle::BLOCK_TAG,
+      "root"  => Merkle::ROOT_TAG,
+    }
+
+    # Refuse to queue a `merge_conflicts` row whose hashes are not the
+    # kind of object its reader is going to hand them to (#377).
+    #
+    # ## Why this table needs a guard no other hash in this store does
+    #
+    # Every other reader here -- `Checkout`, `Merkle::Diff`, this
+    # engine's own block pass -- takes a hash *from the graph*, where the
+    # kind is settled by where the hash was found: a note object's
+    # `blocks` list holds block hashes because that is what that list is,
+    # and there is no way to put the wrong sort of thing in it.
+    # `merge_conflicts` is the one place in this store where a hash
+    # crosses into a column whose kind is settled by **convention**
+    # instead. `Conflicts.pending` reads all three hashes of a row
+    # through `Merkle#note_object` when `block_stable_id` equals
+    # `note_stable_id`, and through `Merkle#block_object` otherwise --
+    # and a convention is a thing a caller can get wrong in silence.
+    #
+    # #358 was exactly that. `Pass#update`'s cycle branch parked
+    # `@source.theirs_root`, a `burl-tree-v1`, in `theirs_hash` on a row
+    # it also made scalar. Nothing objected at queue time, nothing
+    # objected at commit, and the first read of the queue afterwards --
+    # `pending_conflicts`, which the app calls on the line after a
+    # conflicted drain -- raised `is not a burl-note-v3 object (tag
+    # "burl-tree-v1")` from a file that had done nothing wrong. The row
+    # was malformed at queue time and misdiagnosed at read time, in a
+    # different file, on a different call.
+    #
+    # All three call sites are right today; they were audited during
+    # #358. This is for the fourth one somebody adds later, where the
+    # bug is invisible at the call site and invisible in review.
+    #
+    # ## A hash the store does not hold fails here too
+    #
+    # Not scope creep -- the same defect one step earlier. The schema's
+    # own comment says a row names "three hashes already in the object
+    # store"; `Conflicts.pending` raises `no object <hash>` on one that
+    # is not, and #361 is the ticket where a row's hash going missing
+    # actually happened. Queue time is where that is still cheap to say
+    # and still has the planner that composed the hash on the stack.
+    #
+    # ## Always on
+    #
+    # Through `Merkle#object_kind`, which is one index lookup of a
+    # five-byte column, up to three per queued row -- against a
+    # `#insert_conflicts` that already does an INSERT per row into a
+    # table with a UNIQUE index and a foreign key, inside a transaction
+    # that ends in a whole `Merkle#rebuild!`. The guard is not the reason
+    # any drain is slow, which is why it is not fenced behind a debug
+    # build or left to the specs: a check the shipped binary does not run
+    # is a check the fourth call site does not have.
+    #
+    # A nil hash is skipped, and the two of them are nilable for the
+    # reasons `Conflicts::Pending` documents: no common ancestor for
+    # `base_hash`, mine deleted the block for `mine_hash`. Neither
+    # interacts with the kind question -- there is no object to be the
+    # wrong kind. `theirs_hash` is not nilable at all, because a row
+    # exists precisely to carry an incoming side.
+    def self.assert_conflict_kinds!(store : Merkle, note_stable_id : String,
+                                    block_stable_id : String, base_hash : String?,
+                                    mine_hash : String?, theirs_hash : String) : Nil
+      scalar = block_stable_id == note_stable_id
+      want = scalar ? "note" : "block"
+      shape = if scalar
+                "note-scalar (its block_stable_id is its note_stable_id)"
+              else
+                "a block conflict (its block_stable_id names a block)"
+              end
+      [{"base", base_hash}, {"mine", mine_hash}, {"theirs", theirs_hash}].each do |side, hash|
+        next unless hash
+        kind = store.object_kind(hash)
+        unless kind
+          raise Error.new("conflict queued for note #{note_stable_id} names #{hash} as " \
+                          "#{side}_hash and the object store does not hold it. A queued " \
+                          "row's three hashes have to outlive the drain that wrote them " \
+                          "(#361); reading this one back would raise `no object #{hash}`.")
+        end
+        next if kind == want
+        raise Error.new("conflict queued for note #{note_stable_id} is #{shape}, so " \
+                        "`Conflicts.pending` reads its #{side}_hash as a #{want} object " \
+                        "(#{CONFLICT_HASH_TAGS[want]}), and #{hash} is a #{kind} object " \
+                        "(#{CONFLICT_HASH_TAGS[kind]? || kind}). This is #358's shape: the " \
+                        "row is malformed at queue time and would not fail until the queue " \
+                        "was next read, in another file.")
+      end
+    end
+
     # Drain `source_path` into `db`. Raises `Refused` when a
     # precondition fails (nothing written), returns a `nothing_to_do`
     # result when the copy is already consumed at this exact state, and
@@ -1995,9 +2092,25 @@ module Burl
           theirs.text)
       end
 
+      # Every row this pass queues, from all three call sites: the scalar
+      # collision in `#plan_both_modified`, the two block tiers through
+      # `#queue_block`, and `#update`'s cycle branch.
+      #
+      # The guard fires **here** rather than in `#insert_conflicts`, and
+      # the two were a real choice (#377). Both see every row -- nothing
+      # reaches the table except through this method -- and the batch
+      # buys nothing, because each row's kinds are decided independently
+      # of its neighbours. What only this one has is the planner that
+      # composed the hashes still on the stack, so the exception names
+      # which branch authored the bad row instead of naming the loop that
+      # was writing it out. That backtrace is the entire value of the
+      # guard for the case it exists for: a call site added later, whose
+      # mistake is invisible where it is made.
       private def queue(note_sid : String, key_sid : String, base_hash : String?,
                         mine_hash : String?, theirs_hash : String,
                         preview : String) : Nil
+        Import.assert_conflict_kinds!(@store, note_sid, key_sid, base_hash,
+          mine_hash, theirs_hash)
         conflicts << Conflict.new(note_sid, key_sid, base_hash, mine_hash,
           theirs_hash, preview)
       end

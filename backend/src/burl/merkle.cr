@@ -449,6 +449,37 @@ module Burl
       @db.query_one?("SELECT body FROM objects WHERE hash = :hash", hash, as: String)
     end
 
+    # What the store has catalogued `hash` as -- `"note"`, `"root"` or
+    # `"block"` -- or nil when the store does not hold it at all.
+    #
+    # Deliberately not `#object` plus a tag read, and the difference is
+    # the whole reason this exists (#377). The tag is the first netstring
+    # *inside* the body, so asking for it through `#object` costs the
+    # entire object: for a block that is the whole block, for a note the
+    # whole list of hashes under it. `objects.kind` is a
+    # `CHECK (kind IN ('note', 'root', 'block'))` column sitting beside
+    # the primary key, so this is one index lookup returning five bytes.
+    # A caller that only needs to know *what a hash is* -- and
+    # `Import.assert_conflict_kinds!` is that caller, on every hash of
+    # every row a drain queues -- must not pay for bytes it will not
+    # parse.
+    #
+    # It is the same fact either way: `kind` is written from the same
+    # `Blob` whose `text` carries the tag (`#block_blob` and
+    # `#recompute_now!` mint both together), so the two cannot disagree
+    # for anything this store or a peer's store wrote. The exact-tag
+    # check `.parse_note` and `.parse_block` do stays where it is as the
+    # deeper backstop.
+    #
+    # `@objects_read` is deliberately **not** bumped. That counter backs
+    # the "descend only where the hashes differ" claim `merkle_spec` and
+    # `merkle_diff_spec` bound, and this reads the catalogue rather than
+    # an object -- counting it would move a number that is measuring
+    # something else.
+    def object_kind(hash : String) : String?
+      @db.query_one?("SELECT kind FROM objects WHERE hash = :hash", hash, as: String)
+    end
+
     def note_object(hash : String) : NoteObject
       text = object(hash) || raise Error.new("no object #{hash}")
       Merkle.parse_note(hash, text)

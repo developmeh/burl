@@ -49,6 +49,17 @@ module Burl
   # note objects. `Pending#scalar?` is that distinction, computed the way
   # `Import` writes it: the two ids being equal.
   #
+  # That convention is the one place in this store where a hash's object
+  # kind is settled by a pair of stable ids being equal rather than by
+  # where in the graph the hash was found, so it is the one place a
+  # writer can get it wrong in silence — #358, where a `burl-tree-v1`
+  # went into `theirs_hash` on a scalar row and *this file* raised about
+  # it, a call later and a file away. `Import.assert_conflict_kinds!` is
+  # the writer's half of the same sentence and fires at
+  # `Import::Pass#queue` (#377); what is below is the reader it exists to
+  # protect. Changing `Pending#scalar?`'s rule means changing that guard
+  # in the same commit.
+  #
   # A scalar row's text is *rendered* rather than stored — the differing
   # fields, one per line — because there is no single string a note
   # object corresponds to. Resolving one applies exactly those fields,
