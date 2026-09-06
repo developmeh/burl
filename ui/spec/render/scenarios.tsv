@@ -3313,6 +3313,45 @@ body-image-missing	expand-all,down,down,edit-body,type:![A diagram](nowhere.png)
 # (see #87's own last comment).
 body-image-undecodable	expand-all,down,down,attach:%ATTACH%,edit-body,type:![The outline](attach-me.txt) and prose after it,escape
 
+# ...and the failure that has the *right* bytes behind it and draws the
+# apology anyway (#344): the file arrives while the note is already on
+# screen.
+#
+# The two surfaces of one frame contradict each other here, which is
+# what makes this scenario worth a golden. `attachments test-card.png
+# (3.1 KB)` and `body_images test-card.png:drawn` are both asserted
+# below, and before the fix the manifest carried the first and
+# `test-card.png:not attached` twice for the second -- the CONTEXT
+# column had the file and the body pane, three centimetres to its left,
+# was still apologising for not having it. `#append_image` reads
+# `@attachments` and `App::StructuredKey` did not name it, so the memo
+# went on serving the layout it built while the reference resolved to
+# nothing.
+#
+# **The `click:445:12,escape` pair is the whole mechanism, and it is
+# here for a structural reason rather than as an incantation.**
+# `#run_script` replays every step *before the first frame*, so a memo
+# that is only ever primed by a draw would be primed after the attach
+# and this scenario would pass on a broken build. The click is the one
+# scripted gesture that reaches `#structured_body_lines` on its way
+# somewhere else -- `#body_interaction_at` asks which renderer it is
+# hit-testing before the click falls through to placing a caret -- so
+# it lays the body out with the reference unresolved, exactly as the
+# frame a person was reading did. `escape` then leaves the editing view
+# it lands in, because the editing view draws no thumbnails at all.
+#
+# The ticket's own case is `burl-backend rehydrate` (#337, ADR-0038)
+# filling a stripped handle under a running app, and there is no script
+# step for that: it is a second process writing to the open file. This
+# is the same change to `@attachments` reached by the one route a
+# scenario can drive, and it is also the older half of the bug -- an
+# out-of-process `burl_attachment_add` has had this shape since #87.
+#
+# Same fixture, same body and same eight reserved rows as
+# `body-image-inline`, deliberately: the two frames are the same
+# picture arrived at in opposite orders, and that is the assertion.
+body-image-attached-while-viewed	expand-all,down,down,edit-body,type:![Test card](test-card.png) after the picture,escape,click:445:12,escape,attach:%IMAGE%
+
 # The personal dictionary's word list (#252), and the whole loop that
 # #116 shipped only half of: teach the file a word, then take it back
 # out without going to `sqlite3`.

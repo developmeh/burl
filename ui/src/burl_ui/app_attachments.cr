@@ -236,6 +236,19 @@ module Burl
       # the index does not carry, the walk comes back. Nothing here ever
       # touches a blob; that is `#open_bytes`, which only a click calls.
       #
+      # **Its result is named in `App::StructuredKey`** (app_body.cr,
+      # #344), which is the one thing about this method that is not
+      # local to this file. `#append_image` resolves an inline
+      # `![](x.png)` against `@attachments` and asks
+      # `Attachment#absent?` before it asks the texture cache, so the
+      # list this method replaces every frame is an input to the body
+      # pane's memoised layout as well as to the CONTEXT column. Before
+      # #344 it was named in neither the key nor a `forget!` call, and
+      # a `burl-backend rehydrate` (#337) filling a stripped handle left
+      # the two surfaces disagreeing about one file: this list had the
+      # bytes and the thumbnail beside it went on drawing
+      # `[image absent: x.png]`.
+      #
       # It lives in this file rather than beside `#refresh_backlinks`
       # because it is now the front of this file's own pipeline (query,
       # label, draw, hit-test, act) rather than one of a pair of
