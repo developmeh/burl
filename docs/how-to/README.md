@@ -18,6 +18,8 @@ and when, release by release.
 | | |
 |---|---|
 | [Reintegrate a copy](reintegrate-a-copy.md) | Publish a `.burl`, work on it elsewhere, drain it back — and answer what could not be merged (#149) |
+| [Resolve a write conflict](resolve-a-write-conflict.md) | The gutter mark a concurrent writer leaves on a line you have open, and how to answer it (#338) |
+| [Configure burl](configure-burl.md) | Every preference in `~/.config/burl/settings.json`, the rest of that directory, and the environment overrides that only some of them answer to |
 | [Rebase a long-lived branch](rebase-a-long-lived-branch.md) | Bringing a branch across releases: allocated schema and ADR numbers, moved code, and 169 goldens |
 
 ## Screenshots

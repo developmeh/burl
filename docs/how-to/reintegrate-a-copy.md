@@ -159,6 +159,11 @@ Arrow keys move, `Enter` or **Import** confirms, `..` goes up a level.
 
 ## 4. Answer whatever could not be merged
 
+This is a *reintegration* conflict, one of two things burl calls a
+conflict — see [Resolve a write conflict](resolve-a-write-conflict.md#this-is-not-the-same-conflict-as-reintegration)
+for the other, which arrives as a mark in the gutter rather than this
+modal.
+
 Most of a drain is silent. A block only one side changed takes that
 side; a block both sides changed is merged character-region by
 character-region within the line, so `(A) task` against `(A) task +tag`

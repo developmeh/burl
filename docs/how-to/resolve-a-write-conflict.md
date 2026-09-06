@@ -1,0 +1,76 @@
+# How to resolve a write conflict
+
+What it means when a mark appears in the gutter beside a line you're
+editing, and how to answer it. Ticket #338.
+
+## This is not the same "conflict" as reintegration
+
+burl has two conflict queues, and they answer to different words in the
+footer on purpose:
+
+|  | reintegration conflicts | write conflicts |
+|---|---|---|
+| footer field | `N conflicts` | `N marked lines` |
+| when it arrives | draining a copy you published elsewhere ([Reintegrate a copy](reintegrate-a-copy.md)) | another writer — `burl-mcp`, a peer over the LAN, a second burl — changes a line while you have it open |
+| where you answer it | a modal reached from the system menu, one row at a time | a mark in the gutter of the note itself |
+| how many sides | three: base, mine, theirs | two or more incoming versions, plus yours |
+
+If a page uses the word "conflict" for both without saying which, it will
+confuse you faster than either feature does on its own. This page is
+about the second kind.
+
+## What it is for
+
+burl can have more than one writer on the same `.burl` at once: an
+assistant through `burl-mcp`, a peer over the LAN, a second burl-ui — all
+while you have the file open in front of you. Before #338, if one of
+them changed a line you were also editing, burl kept **both** versions,
+one after the other, silently. You'd find a doubled line later with no
+idea why.
+
+## What happens now
+
+Your note keeps **your** version of the line — nothing of yours is ever
+replaced automatically. A mark appears in the gutter beside it, and the
+footer's `N marked lines` field goes up by one. Nothing has been decided
+yet.
+
+- **Hover the mark** to see both versions — yours and the one that
+  arrived — without committing to anything.
+- **Click the mark** to open a resolver anchored to that single line,
+  rather than a dialog over the whole note.
+- If more than one writer touched the same line before you got to it,
+  the incoming versions are **numbered**, oldest first. Answering the
+  line retires all of them at once — they were never separate decisions.
+- The mark **stays until you answer it**. It survives closing and
+  reopening the note, and closing and reopening burl.
+
+The gutter itself only takes up space when there's something in it: a
+note with no unresolved lines has its body text starting exactly where
+it always has, pixel for pixel.
+
+## Answering one
+
+**Keep mine** writes nothing — your text stands, and the incoming
+version is discarded from burl's conflict table. **Take theirs** writes
+the incoming text over your line.
+
+The one thing worth knowing before you pick: **the incoming version
+lives only in burl's conflict table.** Your text is safe in the note
+either way, but if you take mine, the other writer's version isn't filed
+anywhere for later — it's gone, on the reasoning that the writer who sent
+it still has its own copy. Deciding between two versions is deciding
+which one to keep track of.
+
+## Driving it without the UI
+
+Nothing over MCP resolves one, and nothing lists the marked lines
+themselves — that's a narrower boundary than reintegration conflicts
+get, which at least have a read-only `burl_conflict_list` (see
+[Reintegrate a copy](reintegrate-a-copy.md#from-an-assistant)). The only
+signal here is a count: writing through `burl_note_set_body` with a
+`base` hash three-way merges against whatever landed since, and if that
+merge collides, the response's `merge.awaiting_resolution` comes back
+true with `merge.conflicts` saying how many lines were queued — not
+which ones, or what they say. The decision, and the only view of the
+incoming text, stays with whoever is looking at the note.
