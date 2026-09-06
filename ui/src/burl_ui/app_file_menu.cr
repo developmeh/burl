@@ -1509,28 +1509,18 @@ module Burl
       # Capped at `HINT_MAX_LINES`, and the last line still truncates.
       # An unbounded hint would be a message that can eat the list it is
       # describing -- and the refusals worth reading are two lines.
+      #
+      # The wrap itself moved to `Footer.wrap` with #378, unchanged: the
+      # conflict resolver's refusal is the second panel here with a
+      # sentence that has to be read whole, and the greedy loop this used
+      # to hold inline is the thing both of them need. The cap, the
+      # width and the font stay this panel's decisions.
       private def browse_hint_lines : Array(String)
         _, _, w, _ = file_browser_bounds
         avail = w - 2 * FILE_BROWSER_PAD
-        wrapped = [] of String
-        current = ""
-        browse_hint.split(' ').each do |word|
-          candidate = current.empty? ? word : "#{current} #{word}"
-          if current.empty? || measure_text(candidate, MENU_FONT_SIZE) <= avail
-            current = candidate
-          else
-            wrapped << current
-            current = word
-          end
-        end
-        wrapped << current
-        return wrapped if wrapped.size <= HINT_MAX_LINES
-
-        kept = wrapped[0, HINT_MAX_LINES - 1]
-        kept << Footer.truncate(wrapped[(HINT_MAX_LINES - 1)..].join(' '), avail) do |s|
+        Footer.wrap(browse_hint, avail, HINT_MAX_LINES) do |s|
           measure_text(s, MENU_FONT_SIZE)
         end
-        kept
       end
 
       # How many rows fit. Recomputed per frame rather than fixed: the

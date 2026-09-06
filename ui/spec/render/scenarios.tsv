@@ -3255,6 +3255,61 @@ file-menu-conflict-queued	edit-body,select-all,clipboard:hello,paste,escape,save
 # the resolver's copy of it.
 conflict-resolved-from-menu	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,escape,file-menu,resolve-conflicts,conflict-take-theirs
 
+# --- #378: the resolver's refusal, and the first pictures of Mode::Conflicts
+#
+# Two frames of one row, and the pair is the assertion: the panel with
+# its three sides, and the same panel after "Take theirs" was turned
+# down. Between them they say the refusal replaced the sides rather than
+# being squeezed in beside them, and that the sentence arrived whole.
+#
+# **These are the first scenarios to photograph `Mode::Conflicts` at
+# all**, and `conflict-resolved-from-menu` above says why there were
+# none: the panel is 520x330 centred in 800x450's 430px of content, which
+# leaves the pane divider's region 0.188 ink against the built-in
+# invariant's 0.25 floor. That invariant is measuring a two-pane claim on
+# a frame whose middle is a modal, and it is still not relaxed here --
+# these ask for a **1000x700** window instead, where 350 of the divider's
+# 680px are uncovered and the claim is true again. A third window size in
+# a suite that has had two, and the alternative was widening a shared
+# invariant so that one scenario could pass, which is the trade that
+# comment declined to make.
+#
+# ## How a tree-cycle row is built out of nothing but the seed
+#
+# `backend/spec/conflicts_spec.cr`'s `with_queued_cycle_conflict` in UI
+# verbs, on the two root notes the fixture already has. Mine moves
+# `Second root note` under `Welcome`; theirs moves `Welcome` under
+# `Second root note`. Neither side edited a word and there is no
+# arrangement holding both, so the drain queues one note-scalar row on
+# `Welcome` whose `parent` cannot be taken: applying theirs' parent while
+# mine's move stands would make `Welcome` its own ancestor.
+#
+# `indent` is the whole trick. It reparents the selected note under its
+# *previous sibling*, so `down,indent` in home files the second root
+# under the first, and `reorder-down,indent` in the copy does the mirror
+# image -- no drag, no coordinates, and both moves are the real
+# `EditController` verb the Tab key dispatches.
+#
+# The `browse-down` counts are `merge-editor-open`'s, unchanged and for
+# its reason: the browser lists `scenario-2.burl` before `scenario.burl`
+# (alphabetical, `-` before `.`) whichever of the two is open.
+#
+# The refusal frame stops on the refusal rather than pressing anything
+# after it, because that *is* the state under test -- the row is still
+# queued, the panel is still on it, and pressing again would only refuse
+# again. `conflicts_queued 1` in both files is what says nothing was
+# retired on the way through.
+conflict-cycle-row	save-as,browse-confirm,reorder-down,indent,open-database,browse-down,browse-down,browse-open,down,indent,import-copy,browse-down,browse-open	4	1000x700
+
+# ...and the same row after "Take theirs". `Conflicts::Refused` is
+# rescued in its own arm of `App#resolve_current!` (#378) and its reason
+# goes on the panel; the three sides above give up their room for it,
+# which is the difference between these two goldens. The built-in
+# refusal invariant in `rules.cr` compares the drawn lines against the
+# whole sentence, so this frame also fails if the wrap ever eats the half
+# that says what to do.
+conflict-cycle-refused	save-as,browse-confirm,reorder-down,indent,open-database,browse-down,browse-down,browse-open,down,indent,import-copy,browse-down,browse-open,conflict-take-theirs	4	1000x700
+
 # --- #87: inline images -------------------------------------------------
 #
 # `expand-all,down,down` selects `Examples` (id 3), which is the only

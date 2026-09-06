@@ -1,0 +1,26 @@
+# ...and the same row after "Take theirs" (#378). `conflict-cycle-row`
+# is the frame before this one; the difference between the two goldens
+# is the whole of what this ticket changed on screen.
+mode Conflicts
+
+# Nothing was retired and nothing was written. A refusal that had left
+# the queue one shorter, or had answered the row on its way out, would
+# read `conflicts_queued 0` here and close the panel -- which is the
+# property `App#resolve_current!`'s rescue exists to guarantee, stated
+# where it can actually be observed rather than only argued in a
+# comment.
+conflicts_queued 1
+conflict_index 0
+conflict_note Welcome
+conflict_scalar true
+
+# The sentence, in full and unquoted to end of line. Asserted here as
+# the *reason the panel is refusing*; whether all of it survived being
+# wrapped and drawn is the built-in invariant in `rules.cr`, which runs
+# on this frame whether or not this line is here.
+#
+# It is the engine's own words. `Burl::Conflicts::Refused#reason` is
+# authored once in `backend/src/burl/conflicts.cr` and carried through
+# `#message` to the CLI unchanged, so this line failing means the app
+# and `burl resolve` have started saying different things.
+conflict_refusal theirs files this note under one of its own descendants, which no tree can hold. Move that descendant out first, or resolve as mine to keep the arrangement you have.

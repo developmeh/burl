@@ -76,6 +76,39 @@ module Burl
     class Error < Exception
     end
 
+    # A resolution this row cannot be given, refused before anything was
+    # written — `Import::Refused`'s shape one module over, and a subclass
+    # rather than a flag on `Error` for that one's reason.
+    #
+    # **The distinction is who the message is addressed to** (#378).
+    # Every other `Error` raised here is a machine reason: `no note
+    # <stable id>`, `unknown scalar field "..."`, `Edited resolution for
+    # conflict 12 needs edited_text`. Each names a broken caller or a
+    # broken row, and a person reading one on a screen learns nothing
+    # they can act on. This one is the opposite — it says what is wrong
+    # with the *tree* and names two recoveries — so a surface that drops
+    # it drops the only sentence worth reading.
+    #
+    # A caller cannot tell those two apart by looking at a string, and
+    # #378 is what happened when one tried not to: `App#resolve_current!`
+    # rescued `SQLite3::Exception | Conflicts::Error` in a single arm and
+    # showed the fixed `could not resolve` acknowledgement for all of
+    # them, so #358's sentence reached the CLI and nothing else. The type
+    # is what lets a surface show this one and not the others.
+    #
+    # `#reason` is the half addressed to the person; `#message` keeps the
+    # `conflict <id> cannot be resolved as theirs:` preamble, which is
+    # what a terminal needs and what a panel already titled with the row
+    # would only repeat. One authored sentence behind both, so the CLI
+    # and the app cannot drift into saying different things.
+    class Refused < Error
+      getter reason : String
+
+      def initialize(conflict_id : Int64, @reason : String)
+        super("conflict #{conflict_id} cannot be resolved as theirs: #{@reason}")
+      end
+    end
+
     # Which side wins, or — since #215 — the text the person actually
     # wrote. `Mine` and `Theirs` are what the original two-member version
     # of this enum argued for: "keep both" is a text merge somebody has
@@ -435,10 +468,16 @@ module Burl
                     theirs.parent_stable_id.try { |sid| notes.resolve_stable_id(sid) }
                   end
       if parent_id && notes.would_cycle?(note_id, parent_id)
-        raise Error.new("conflict #{row.id} cannot be resolved as theirs: theirs " \
-                        "files this note under one of its own descendants, which no " \
-                        "tree can hold. Move that descendant out first, or resolve as " \
-                        "mine to keep the arrangement you have.")
+        # `Refused` rather than `Error` since #378, and the preamble is
+        # composed by the class rather than written here so that the
+        # sentence a person reads exists once. The message is
+        # byte-for-byte what it was: the CLI prints `#message` and is
+        # unchanged; a screen prints `#reason` and drops the id it is
+        # already showing in its own title bar.
+        raise Refused.new(row.id,
+          "theirs files this note under one of its own descendants, which no " \
+          "tree can hold. Move that descendant out first, or resolve as " \
+          "mine to keep the arrangement you have.")
       end
 
       fields.each do |field|

@@ -359,6 +359,12 @@ class Manifest
   getter conflict_base : String
   getter conflict_mine : String
   getter conflict_theirs : String
+  # The refusal the panel is showing, whole and as drawn (#378) -- the
+  # `hint_full`/`hint_lines` pair above, one panel over and for its
+  # reason: the wrap caps and then truncates, so only the two together
+  # can say whether the sentence on screen is the sentence.
+  getter conflict_refusal : String
+  getter conflict_refusal_lines : Array(String)
   # The *other* conflict queue (#338), and the fields say why it needs
   # its own vocabulary rather than more values on the ones above.
   # `conflicts_queued` counts drain-shaped rows waiting on
@@ -531,6 +537,12 @@ class Manifest
     @conflict_base = conflicts.try(&.["base"]?.try(&.as_s)) || ""
     @conflict_mine = conflicts.try(&.["mine"]?.try(&.as_s)) || ""
     @conflict_theirs = conflicts.try(&.["theirs"]?.try(&.as_s)) || ""
+    # Absent unless the row on screen refused a resolution (#378), which
+    # is every frame recorded before it existed -- so this reads as "no
+    # refusal" for all of them and the invariant below stays off.
+    @conflict_refusal = conflicts.try(&.["refusal"]?.try(&.as_s)) || ""
+    @conflict_refusal_lines =
+      conflicts.try(&.["refusal_lines"]?.try(&.as_a.map(&.as_s))) || [] of String
     # Absent in every manifest written before #338, which read as "no
     # marked lines" -- which is what those frames meant, and what makes
     # this addition invisible to the 265 goldens already recorded.
@@ -1102,6 +1114,37 @@ class Rules
       end
     end
 
+    # #378, and the invariant above wearing a different panel. The
+    # conflict resolver's refusal is the second string in this app whose
+    # entire job is to be read: it is the app saying one of the two
+    # answers on screen cannot be given, and the half that says what to
+    # do instead is at the *end* of the sentence, which is precisely
+    # what a wrap that caps and truncates takes off.
+    #
+    # An invariant rather than a rule for the file browser's reason,
+    # stated there at length and true here for one more: the sentence
+    # lives in `backend/src/burl/conflicts.cr`, three files and one
+    # shard away from the panel that has to fit it, so the edit that
+    # breaks this is an edit nobody would think to re-render for.
+    # #195 did exactly that to the browser's hint three commits after
+    # #197 fixed it.
+    #
+    # Whitespace-normalised on both sides, because `Footer.wrap` splits
+    # on spaces and rejoins on single ones -- a fact about the wrap, not
+    # a thing worth failing a frame over. Frames with no refusal report
+    # none and skip it, which is every frame recorded before #378.
+    unless m.conflict_refusal_lines.empty?
+      refusal_drawn = m.conflict_refusal_lines.join(" ").split.join(" ")
+      refusal_whole = m.conflict_refusal.split.join(" ")
+      check "conflict refusal is drawn in full -- " \
+            "#{m.conflict_refusal_lines.size} line(s) hold #{refusal_drawn.size} " \
+            "of #{refusal_whole.size} characters, ending " \
+            "#{m.conflict_refusal_lines.last.inspect}; the refusal is " \
+            "#{refusal_whole.inspect}" do
+        refusal_drawn == refusal_whole
+      end
+    end
+
     # The footer is drawn on every frame in every mode, so it is always
     # assertable -- and it is the one surface whose entire content is
     # text, which makes "did anything reach the framebuffer" the exact
@@ -1392,6 +1435,23 @@ class Rules
                             end
         check "#{parts[0]}: expected #{conflict_text_want.inspect}, got #{conflict_text_got.inspect}" do
           conflict_text_got == conflict_text_want
+        end
+      when "conflict_refusal"
+        # `conflict_refusal <the whole sentence>` (#378): the resolver
+        # turned this row's "Take theirs" down, and this is what it
+        # said. Rest of line, unquoted, for the reason the four above
+        # give.
+        #
+        # It asserts the *untruncated* reason, not the drawn lines --
+        # whether those hold all of it is the built-in invariant, which
+        # runs whether or not a scenario remembers this rule. The two
+        # are asking different questions: this one says the panel is
+        # refusing for the reason the engine gave, that one says the
+        # reason survived being drawn.
+        conflict_refusal_want = line.split(' ', 2)[1]? || ""
+        check "conflict_refusal: expected #{conflict_refusal_want.inspect}, " \
+              "got #{@manifest.conflict_refusal.inspect}" do
+          @manifest.conflict_refusal == conflict_refusal_want
         end
       when "region"
         # `region <name> <x> <y> <w> <h>` -- one declared region, by

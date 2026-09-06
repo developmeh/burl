@@ -502,6 +502,55 @@ module Burl
         ""
       end
 
+      # `text` broken across as many lines of `max_width` as it needs,
+      # up to `max_lines`, with everything past the cap folded into the
+      # last line and `.truncate`d there.
+      #
+      # Greedy on whitespace and measured with the caller's own block,
+      # for `.truncate`'s reason: the UI font is proportional, so a
+      # characters-per-line budget is the flat px-per-character guess
+      # this codebase has already had to find by hand once.
+      #
+      # **This is the file browser's hint wrap, lifted rather than
+      # copied** (#197, #200, #378). It had been the one wrapping
+      # algorithm in the app and it lived inside `#browse_hint_lines`,
+      # private to the panel that needed it; the conflict resolver's
+      # refusal (#378) is the second panel with a sentence whose whole
+      # job is to be read, and a second greedy wrapper beside the first
+      # is precisely the duplicate this module's comments exist to
+      # delete. The behaviour is unchanged in both directions — same
+      # split, same cap, same `Footer.truncate` on the folded tail — so
+      # the file browser's goldens are the regression test for the
+      # extraction.
+      #
+      # The cap matters and is not a safety valve: an unbounded wrap is
+      # a message that can eat the list or the three sides it is drawn
+      # over. What it costs is that the tail can still be cut, which is
+      # invisible in a well-formed array of lines — so both callers
+      # report the untruncated string beside the drawn lines and the
+      # render harness compares them (`rules.cr`'s hint invariant, and
+      # the conflict-refusal one beside it).
+      def self.wrap(text : String, max_width : Int32, max_lines : Int32,
+                    & : String -> Int32) : Array(String)
+        wrapped = [] of String
+        current = ""
+        text.split(' ').each do |word|
+          candidate = current.empty? ? word : "#{current} #{word}"
+          if current.empty? || yield(candidate) <= max_width
+            current = candidate
+          else
+            wrapped << current
+            current = word
+          end
+        end
+        wrapped << current
+        return wrapped if wrapped.size <= max_lines
+
+        kept = wrapped[0, max_lines - 1]
+        kept << truncate(wrapped[(max_lines - 1)..].join(' '), max_width) { |s| yield s }
+        kept
+      end
+
       # `prefix + elastic + suffix` shortened to `max_width` by eating
       # the tail of **`elastic` only**, so the two fixed parts arrive
       # whole or not at all (#343).

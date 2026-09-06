@@ -572,6 +572,83 @@ describe Burl::Conflicts do
     end
   end
 
+  # #378: the refusal is a `Conflicts::Refused`, and the type is the
+  # whole of what a screen has to go on.
+  #
+  # `Conflicts::Error` covers three other raises in this module -- `no
+  # note <stable id>`, `unknown scalar field`, `Edited resolution ...
+  # needs edited_text` -- and every one of them is a machine reason
+  # nobody at a keyboard can act on. A caller that rescued the base
+  # class and showed `#message` would put one of those in front of a
+  # person the first time a row went wrong, which is why `App` matches
+  # on this subclass and falls back to its fixed acknowledgement for the
+  # rest.
+  #
+  # The base class is asserted too, and not as decoration: `cli.cr`
+  # catches `Conflicts::Error` and every existing caller of this path
+  # rescues it, so a subclass that broke that relationship would turn
+  # one crash into another somewhere nobody is looking.
+  it "raises the refusal as a Refused, which is still a Conflicts::Error" do
+    with_queued_cycle_conflict do |home, _, _alpha, _beta|
+      row = home.pending_conflicts.first
+      raised = expect_raises(Burl::Conflicts::Refused) do
+        home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+      end
+      raised.should be_a(Burl::Conflicts::Error)
+
+      # The half addressed to a person: what is wrong and both
+      # recoveries, and no `conflict <id>` preamble -- a panel titled
+      # with the row it is showing would only be repeating itself.
+      raised.reason.should start_with("theirs files this note under one of its own")
+      raised.reason.should contain("Move that descendant out first")
+      raised.reason.should contain("resolve as mine")
+      raised.reason.should_not contain("conflict #{row.id}")
+
+      # ...and the terminal's spelling, unchanged by #378 so that the
+      # CLI prints exactly the sentence it printed before.
+      raised.message.should eq(
+        "conflict #{row.id} cannot be resolved as theirs: #{raised.reason}")
+    end
+  end
+
+  # The property the app's rescue branch exists to guarantee, asserted
+  # against the refusal that now takes a different arm of it (#378).
+  #
+  # Deliberately overlapping the example three above rather than trusting
+  # it: that one is about the engine refusing, this one is about the
+  # refusal being *repeatable*, which is the thing a panel that holds
+  # still depends on. Press "Take theirs" again and the same row raises
+  # the same sentence over an unchanged tree -- so a person who has read
+  # the message and not yet acted on it has lost nothing, and a person
+  # who pressed twice has not half-applied theirs.
+  it "leaves the row queued and the tree untouched however often theirs is pressed" do
+    with_queued_cycle_conflict do |home, _, alpha, beta|
+      row = home.pending_conflicts.first
+      3.times do
+        expect_raises(Burl::Conflicts::Refused, /no tree can hold/) do
+          home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+        end
+      end
+
+      notes = Burl::Notes.new(home.db)
+      notes.find(alpha.id).not_nil!.parent_id.should be_nil
+      notes.find(beta.id).not_nil!.parent_id.should eq(alpha.id)
+      # Every scalar theirs would have written, still mine's. `title` is
+      # the one an apply that ran the fields loop before the cycle check
+      # would have moved, which is the ordering #358 put the check ahead
+      # of and this is the standing guard on.
+      notes.find(alpha.id).not_nil!.title.should eq("Alpha")
+
+      # The row is still a row: same id, still unresolved, still
+      # readable -- which is what makes the panel's "press again" a
+      # retry rather than a click into nothing.
+      still = home.pending_conflicts
+      still.size.should eq(1)
+      still.first.id.should eq(row.id)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
   # ...and it is a refusal, not a verdict. Move the descendant out and
   # the same row takes theirs, which is exactly the recovery the message
   # names — and the reason `#differing_fields` is recomputed at resolve

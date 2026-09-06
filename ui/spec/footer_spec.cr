@@ -363,4 +363,58 @@ describe Burl::UI::Footer do
       Burl::UI::Footer.truncate("abcdef", 1) { |s| measure.call(s) }.should eq("")
     end
   end
+
+  # #378 lifted this out of `App#browse_hint_lines`, where it had been
+  # the app's only word wrap, so that the conflict resolver's refusal
+  # could use it rather than grow a second copy beside it. Specced here
+  # for the first time as a result: it had never been reachable without
+  # a window.
+  describe ".wrap" do
+    # `.truncate`'s stand-in, unchanged, so the two read as one
+    # measuring convention: six pixels a character and two for an 'i'.
+    measure = ->(s : String) { s.chars.sum { |c| c == 'i' ? 2 : 6 } }
+
+    it "returns one line when the whole string fits" do
+      Burl::UI::Footer.wrap("one two", 100, 3) { |s| measure.call(s) }
+        .should eq(["one two"])
+    end
+
+    it "breaks on spaces at the last word that fits" do
+      # 30px is five characters, so "one two" (42) does not fit and
+      # "one" (18) does.
+      Burl::UI::Footer.wrap("one two three", 30, 5) { |s| measure.call(s) }
+        .should eq(["one", "two", "three"])
+    end
+
+    # The property both callers depend on and neither states out loud: a
+    # word wider than the whole column goes on a line of its own rather
+    # than costing an empty line above it or looping forever. That is
+    # what the `current.empty?` arm is for, and a 32-hex stable id in a
+    # narrow panel is a real caller of it.
+    it "keeps a word too wide for the column on its own line" do
+      Burl::UI::Footer.wrap("a wwwwwwwwww b", 20, 5) { |s| measure.call(s) }
+        .should eq(["a", "wwwwwwwwww", "b"])
+    end
+
+    # The cap, and the reason both callers report the whole string
+    # beside the drawn lines: everything past it is folded into the last
+    # line and cut there, which is invisible in a well-formed array.
+    it "folds everything past the cap into the last line and truncates it" do
+      lines = Burl::UI::Footer.wrap("one two three four five", 30, 2) { |s| measure.call(s) }
+      lines.size.should eq(2)
+      lines.first.should eq("one")
+      lines.last.should end_with("..")
+      # ...and the fold is what makes the loss detectable at all: the
+      # drawn text is a strict prefix-with-a-tail of the sentence, so
+      # rejoining the lines cannot reproduce it. This is exactly the
+      # comparison `rules.cr` makes for the file browser's hint and for
+      # the conflict refusal.
+      lines.join(" ").should_not eq("one two three four five")
+    end
+
+    it "does not touch a string that fits inside the cap" do
+      Burl::UI::Footer.wrap("one two", 30, 2) { |s| measure.call(s) }
+        .should eq(["one", "two"])
+    end
+  end
 end

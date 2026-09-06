@@ -245,6 +245,13 @@ Never restate these in an expectations file:
   rule that has to be remembered fails the same way on the next panel
   somebody adds. There is nothing to waive either — unlike a filename in
   a narrow list, which is *meant* to clip, a hint that does not fit lies
+- on any frame where the conflict resolver refused a resolution: the
+  refusal lines it drew, rejoined, are the untruncated reason (#378).
+  The rule above, one panel over — "the next panel somebody adds" turned
+  out to be this one. Sharper here in one way: the sentence lives in
+  `backend/src/burl/conflicts.cr`, three files and a shard away from the
+  panel that has to fit it, so the edit that breaks it is an edit nobody
+  would think to re-render for
 - **nothing is drawn outside the declared regions**, reported with
   coordinates
 - **the frame's floating panel fits above the footer** (#191, #256).
