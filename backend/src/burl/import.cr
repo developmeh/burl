@@ -132,7 +132,23 @@ module Burl
   # character regions within the line, and an overlap — or a rich-spans
   # carve-out, where either side carries formatting whose spans no text
   # merge could reposition — queues the block with **mine kept in
-  # place**. A conflict never blocks the drain: the queue is the
+  # place**.
+  #
+  # A block's *order* is a separate change from its text, and since #357
+  # it is decided separately. Ordinals are fractional sort keys that the
+  # base objects deliberately do not carry, but a note object's block
+  # hash list **is** a sequence, so the base's ordering is knowable and
+  # the same three-way test the scalars get applies: theirs' ordinals are
+  # taken when theirs reordered the note and mine did not, mine's stand
+  # otherwise. A note both sides reordered keeps mine's order and is
+  # *reported* rather than queued — `merge_conflicts` stores objects,
+  # block objects carry no key, and a row for an ordinal-only divergence
+  # would show a person the same string twice and resolve to nothing.
+  # `Pass#adopt_theirs_order?` argues that at length. Before #357 mine's
+  # ordinal simply won, always, and a reorder on theirs racing any edit
+  # at home was discarded with `conflicts=0`.
+  #
+  # A conflict never blocks the drain: the queue is the
   # resolution surface, and a second import while conflicts are pending
   # simply queues more rows under its own import id (`UNIQUE (import_id,
   # block_stable_id)` is why the queue is keyed on both).
@@ -208,12 +224,23 @@ module Burl
     # What a drain did. `nothing_to_do` is the friendly non-event — the
     # copy is already consumed at exactly this state — and `detail` then
     # names the import that consumed it.
+    #
+    # `reorders_declined` counts the notes whose theirs-side block
+    # ordering the drain did not take, because mine had reordered the
+    # same note too (#357). It is deliberately *not* folded into
+    # `conflict_count`: nothing was queued and there is nothing for
+    # anybody to resolve, and a count that moved would make
+    # `conflict_count.zero?` — which every caller reads as "clean" —
+    # start meaning something else. It is here so that "a change was
+    # dropped" is a thing the drain says out loud rather than a thing a
+    # person discovers later. See `Pass#adopt_theirs_order?`.
     record Result,
       import_id : String?,
       merged_root : String?,
       conflict_count : Int32,
       nothing_to_do : Bool = false,
-      detail : String? = nil
+      detail : String? = nil,
+      reorders_declined : Int32 = 0
 
     # One note a drain would touch, in the vocabulary of the tree rather
     # than of the merge — this is read by a person deciding whether to
@@ -251,8 +278,16 @@ module Burl
     #
     # `kind` is one of `"added"`, `"removed"`, `"merged"` (the block ends
     # up with text neither side had, or with theirs' text taken cleanly —
-    # either way nobody has to answer anything), and `"conflict"` (the
+    # either way nobody has to answer anything), `"moved"` (its place
+    # among the note's surviving lines changes, because theirs reordered
+    # them and mine did not — #357), `"declined"` (theirs reordered a
+    # note mine had reordered too, so *this* order stands and theirs' is
+    # dropped; one row per note, not per block), and `"conflict"` (the
     # drain would keep mine in place and park theirs in the queue).
+    #
+    # A block can be both `"merged"` and `"moved"`, and gets a row for
+    # each, for `NoteChange`'s reason: the kinds are facts about the
+    # block rather than a classification of it.
     #
     # A `"conflict"` row is deliberately *not* also a `"merged"` row: the
     # engine leaves mine's text exactly where it was, so as far as the
@@ -263,7 +298,9 @@ module Burl
     # note-scalar conflict, which has nowhere block-shaped to point at
     # and so parks the *note's* stable id there (see `Conflicts`). Such a
     # row's `preview` names the fields that disagree rather than quoting
-    # text, because there is no block text to quote.
+    # text, because there is no block text to quote. A `"declined"` row
+    # uses the same convention for the same reason: an ordering is a
+    # property of the note, not of any one line in it.
     record BlockChange,
       note_stable_id : String,
       note_title : String,
@@ -299,6 +336,13 @@ module Burl
       # copy is not "already consumed") while every change on it is one
       # home already has or one mine's deletion outranks, and then there
       # is genuinely nothing to apply.
+      #
+      # A `"declined"` block row (#357) makes this false even though home
+      # ends up byte-identical, and deliberately: `render_report` stops
+      # at "nothing would change" and prints no lists, which would hide
+      # the one line saying a reordering of theirs is being dropped.
+      # "Nothing would change" and "nothing is worth saying" are not the
+      # same claim, and this is the one place they come apart.
       def empty? : Bool
         notes.empty? && blocks.empty? && conflict_count.zero?
       end
@@ -405,6 +449,7 @@ module Burl
 
       import_id = UUID.random.hexstring
       conflicts = [] of Conflict
+      declined = [] of String
       merged_root = ""
 
       db.db.using_connection do |conn|
@@ -423,6 +468,7 @@ module Burl
           pass = plan(conn, store, source, base, home_live, device, import_id)
           pass.apply!
           conflicts = pass.conflicts
+          declined = pass.declined_reorders
 
           merged_root = store.rebuild!
           conn.exec(<<-SQL, merged_root, import_id)
@@ -496,7 +542,8 @@ module Burl
         record_consumption_on_copy(source_path, copy_id, source.theirs_root)
       end
 
-      Result.new(import_id, merged_root, conflicts.size)
+      Result.new(import_id, merged_root, conflicts.size,
+        reorders_declined: declined.size)
     end
 
     # What draining `source_path` into `home` **would** do, having
@@ -577,6 +624,7 @@ module Burl
       notes = [] of NoteChange
       blocks = [] of BlockChange
       conflicts = [] of Conflict
+      declined = [] of String
       after_notes = {} of String => NoteState
 
       import_id = UUID.random.hexstring
@@ -629,6 +677,19 @@ module Burl
         blocks = describe_blocks(after_notes, before_blocks,
           block_snapshot(conn, rewritten))
         conflicts = pass.conflicts
+        declined = pass.declined_reorders
+      end
+
+      # A theirs-side reordering the drain would not take, because mine
+      # reordered the same note too (#357). Plan-derived like the
+      # conflicts below and for the same reason: it is a thing that would
+      # *not* happen, and a report that only observes cannot see one.
+      # The note's own stable id sits in `block_stable_id`, which is
+      # `Import`'s documented convention for a row with nowhere
+      # block-shaped to point at.
+      declined.each do |sid|
+        blocks << BlockChange.new(sid, after_notes[sid]?.try(&.title) || "",
+          sid, "declined", "the copy reordered these lines; this order stands")
       end
 
       # Conflicts last, after the blocks that would simply change: a
@@ -961,10 +1022,19 @@ module Burl
       changes
     end
 
-    # Block rows, by identity rather than by position: a block that moved
+    # Block rows, by identity rather than by ordinal: a block that moved
     # up the note because the one above it went away is not a change to
     # *it*, and ordinals are not something a reader of this report has
     # ever seen.
+    #
+    # Since #357 that objection is answered rather than contradicted by
+    # also reporting `"moved"`. What is compared is a block's position
+    # **among the blocks that are here both before and after**, so a row
+    # that rose because its neighbour was deleted still holds its place
+    # in that sequence and says nothing. What is left is a genuine
+    # reorder — theirs', adopted by `Pass#adopt_theirs_order?` — which
+    # before this was the one change a drain could make that the preview
+    # of that drain did not mention.
     private def self.describe_blocks(after_notes : Hash(String, NoteState),
                                      before : Hash(String, Array(BlockRow)),
                                      after : Hash(String, Array(BlockRow))) : Array(BlockChange)
@@ -978,11 +1048,27 @@ module Burl
         was_by = was_rows.index_by(&.stable_id)
         now_by = now_rows.index_by(&.stable_id)
 
+        # The survivors, in each snapshot's own order. A block's place in
+        # *this* sequence is what "moved" is about — the rows that came
+        # or went are reported as themselves below and must not drag
+        # their neighbours into a move.
+        moved = reordered(
+          was_rows.map(&.stable_id).select { |id| now_by.has_key?(id) },
+          now_rows.map(&.stable_id).select { |id| was_by.has_key?(id) })
+
         now_rows.each do |row|
           if old = was_by[row.stable_id]?
-            next if old.text == row.text && old.rich_spans == row.rich_spans
-            changes << BlockChange.new(sid, note.title, row.stable_id,
-              "merged", excerpt(row.text))
+            if old.text != row.text || old.rich_spans != row.rich_spans
+              changes << BlockChange.new(sid, note.title, row.stable_id,
+                "merged", excerpt(row.text))
+            end
+            # A block can both change text and change place, and gets a
+            # row for each: the kinds are facts about the block, the same
+            # way `NoteChange`'s are facts about the note.
+            if moved.includes?(row.stable_id)
+              changes << BlockChange.new(sid, note.title, row.stable_id,
+                "moved", excerpt(row.text))
+            end
           else
             changes << BlockChange.new(sid, note.title, row.stable_id,
               "added", excerpt(row.text))
@@ -995,6 +1081,60 @@ module Burl
         end
       end
       changes
+    end
+
+    # Which of two orderings of the same rows actually moved — and no
+    # more than that.
+    #
+    # `was` and `now` are permutations of one set (the caller restricts
+    # both to the blocks present in both snapshots), so the rows that
+    # *stayed* are a subsequence common to the two and the rows that
+    # moved are what is left. Taking the complement of any common
+    # subsequence would be sound; taking the **longest** is what stops
+    # one line dragged to the top from being reported as every other line
+    # dragged down, which is the only version of this a person would
+    # recognise as what they did.
+    #
+    # A longest increasing subsequence over each row's old index, by
+    # patience sorting: `tails[k]` holds the index into `now` of the
+    # smallest tail among increasing runs of length `k + 1`, and `back`
+    # links each row to its predecessor so the run can be walked back
+    # out. `O(n log n)`, and it only runs at all when the two orderings
+    # differ.
+    private def self.reordered(was : Array(String), now : Array(String)) : Set(String)
+      return Set(String).new if was == now
+      was_at = {} of String => Int32
+      was.each_with_index { |id, index| was_at[id] = index }
+
+      tails = [] of Int32
+      back = Array(Int32).new(now.size, -1)
+      now.each_with_index do |id, index|
+        value = was_at[id]
+        low = 0
+        high = tails.size
+        while low < high
+          mid = (low + high) // 2
+          if was_at[now[tails[mid]]] < value
+            low = mid + 1
+          else
+            high = mid
+          end
+        end
+        back[index] = low.zero? ? -1 : tails[low - 1]
+        if low == tails.size
+          tails << index
+        else
+          tails[low] = index
+        end
+      end
+
+      stayed = Set(String).new
+      cursor = tails.empty? ? -1 : tails[-1]
+      while cursor >= 0
+        stayed << now[cursor]
+        cursor = back[cursor]
+      end
+      now.reject { |id| stayed.includes?(id) }.to_set
     end
 
     # How much of a line a preview shows. Long enough that the todo.txt
@@ -1474,6 +1614,15 @@ module Burl
     private class Pass
       getter conflicts = [] of Conflict
 
+      # Notes whose theirs-side reordering this drain declined, because
+      # mine had reordered the same note too (#357). Not conflicts —
+      # nothing queues and nothing needs resolving — but not nothing
+      # either: theirs' ordering is being dropped, and the whole of #357
+      # is that a drop nobody is told about is worse than a question.
+      # `#adopt_theirs_order?` argues why this is a rule rather than a
+      # row in `merge_conflicts`.
+      getter declined_reorders = [] of String
+
       # stable id -> rowid for every home note, kept current as creates
       # mint rows.
       @ids = {} of String => Int64
@@ -1595,17 +1744,26 @@ module Burl
         end
       end
 
-      # The block tiers, over one note both sides edited. Kept-mine and
-      # merged blocks keep mine's ordinals, theirs-new blocks arrive
-      # with theirs' — device-suffixed fractional keys interleave
-      # deterministically, and the one same-device collision that can
-      # still happen is re-keyed below rather than left to the UNIQUE
-      # constraint to veto.
+      # The block tiers, over one note both sides edited. Theirs-new
+      # blocks arrive with theirs' ordinals — device-suffixed fractional
+      # keys interleave deterministically, and the one same-device
+      # collision that can still happen is re-keyed below rather than
+      # left to the UNIQUE constraint to veto.
+      #
+      # A block **both sides still hold** keeps the ordinal
+      # `#adopt_theirs_order?` picks. That used to be mine's,
+      # unconditionally, and #357 is what that cost: a reorder on theirs
+      # racing a text edit at home reported `conflicts=0` and was thrown
+      # away. Text and order are now decided separately here, because
+      # they are separate changes — the branches below are the text, the
+      # `here` they all write is the order.
       private def merge_blocks(sid : String, base_obj : Merkle::NoteObject?) : Nil
         base_by = {} of String => Merkle::BlockObject
+        base_order = [] of String
         base_obj.try &.blocks.each do |hash|
           block = @store.block_object(hash)
           base_by[block.stable_id] = block
+          base_order << block.stable_id
         end
         mine_rows = [] of BlockRow
         if id = @ids[sid]?
@@ -1623,26 +1781,34 @@ module Burl
         theirs_by = their_rows.index_by(&.stable_id)
         mine_by = mine_rows.index_by(&.stable_id)
 
+        adopt = adopt_theirs_order?(sid, base_order, mine_rows, their_rows)
+
         kept = [] of BlockRow
         mine_rows.each do |mine|
           base = base_by[mine.stable_id]?
           if theirs = theirs_by[mine.stable_id]?
+            # Where this row sits, decided once for the whole note and
+            # applied to every text tier below. `mine.ordinal` in every
+            # branch is what #357 was.
+            here = adopt ? theirs.ordinal : mine.ordinal
             if mine.text == theirs.text && mine.rich_spans == theirs.rich_spans
-              kept << mine
+              kept << mine.copy_with(ordinal: here)
             elsif base && base.text == mine.text && base.rich_spans == mine.rich_spans
-              kept << BlockRow.new(mine.stable_id, mine.ordinal, theirs.text, theirs.rich_spans)
+              kept << BlockRow.new(mine.stable_id, here, theirs.text, theirs.rich_spans)
             elsif base && base.text == theirs.text && base.rich_spans == theirs.rich_spans
-              kept << mine
+              kept << mine.copy_with(ordinal: here)
             elsif mine.rich_spans || theirs.rich_spans
               # The carve-out: formatting on either side skips the text
               # merge entirely — no span survives a merge it cannot see.
+              # The *ordinal* is unaffected by that: a sort key is not an
+              # offset into anything.
               queue_block(sid, mine.stable_id, base, mine, theirs)
-              kept << mine
+              kept << mine.copy_with(ordinal: here)
             elsif base && (merged = Diff3.merge(base.text, mine.text, theirs.text))
-              kept << BlockRow.new(mine.stable_id, mine.ordinal, merged, nil)
+              kept << BlockRow.new(mine.stable_id, here, merged, nil)
             else
               queue_block(sid, mine.stable_id, base, mine, theirs)
-              kept << mine
+              kept << mine.copy_with(ordinal: here)
             end
           elsif base.nil?
             kept << mine # mine added it, theirs never saw it
@@ -1661,6 +1827,102 @@ module Burl
           end
         end
         @rewrites[sid] = rekey_collisions(kept)
+      end
+
+      # Whose ordering the blocks both sides still hold end up with —
+      # the same three-way question `#plan_both_modified` asks of a
+      # scalar, asked of the one structural field that was never asking
+      # it (#357).
+      #
+      # ## The base has no ordinals, and does not need to
+      #
+      # A `Merkle::BlockObject` is a stable id, text and spans:
+      # deliberately no sort key, so there is no `base.ordinal` to
+      # compare mine's and theirs' against. What the base *does* carry is
+      # the **order** — a note object's block hash list is a sequence,
+      # which is exactly why a pure reorder changes the note's hash at
+      # all and how this drain came to be running. A sequence is enough,
+      # because the question is not "what key did this block have" but
+      # "did this side move anything".
+      #
+      # Restricted to the ids all three sides still hold. A block one
+      # side added or deleted moves every id after it in that side's
+      # sequence without anybody having reordered anything, and comparing
+      # the unrestricted sequences would read every insertion as a
+      # reorder.
+      #
+      # ## The four answers
+      #
+      # - **theirs' order matches base** — theirs did not reorder, so
+      #   there is nothing to adopt and mine's keys stand. Every drain
+      #   that predates #357 lands here, which is why this fix moves no
+      #   existing behaviour.
+      # - **theirs moved, mine did not** — theirs' ordinals, whole. The
+      #   ticket's case, and safe to take wholesale: mine never touched
+      #   the order, so mine's key for a block theirs did *not* move is
+      #   the base key, which is the key theirs has too.
+      # - **both moved, to the same order** — mine's keys stand and
+      #   nothing is declined, because nothing is lost: the two sides
+      #   agree about the sequence and only the fractional values differ.
+      #   Reporting this one would be crying wolf, which costs the report
+      #   the thing it is for.
+      # - **both moved, differently** — mine's order stands, and `sid`
+      #   goes on `#declined_reorders` so the drain can say what it
+      #   declined.
+      #
+      # ## Why the last one is a rule and not a queued row
+      #
+      # It would have to be a lie. A `merge_conflicts` row's three sides
+      # are *objects*: a block object carries text and spans and no key,
+      # so a row queued for an ordinal-only divergence resolves to the
+      # same string on both sides and would show a person two identical
+      # paragraphs to choose between. Nor could either answer act:
+      # `Conflicts.resolve!`'s `Theirs` branch writes text through
+      # `Blocks#set_text` and never an ordinal, so resolving it either
+      # way would change nothing. The honest options were a deterministic
+      # rule or a new conflict shape carried through the table, the
+      # resolver, the MCP surface and ADR-0027's pane — and that is a
+      # ticket, not a line in this method.
+      #
+      # So: mine's order stands, which is what every other collision in
+      # this engine does (colliding scalars keep mine, an unmergeable
+      # block keeps mine), and the drain **reports** it rather than
+      # dropping it silently — `Result#reorders_declined` and a
+      # `"declined"` row in the dry run. #357's bar is that a change is
+      # applied or flagged, never quietly discarded, and a rule nobody is
+      # told about would fail it just as the old behaviour did.
+      #
+      # ## Why the note and not the block
+      #
+      # An ordering is a statement about a sequence, not about a row.
+      # Deciding per block would mean naming which blocks "moved", and
+      # nothing distinguishes moving one line up from moving every other
+      # line down — any per-block answer is an LCS heuristic that can
+      # interleave two orderings into a third neither side wrote. The
+      # note-wide test asks the one question with a definite answer.
+      #
+      # `Import.reordered` does run exactly such a heuristic, and the
+      # difference is the point: it *describes* a move that has already
+      # happened, for somebody reading a preview, where a wrong guess
+      # costs a confusing line. Choosing one would cost somebody's text.
+      private def adopt_theirs_order?(sid : String, base_order : Array(String),
+                                      mine_rows : Array(BlockRow),
+                                      their_rows : Array(TheirBlock)) : Bool
+        return false if base_order.empty?
+        shared = base_order.to_set & mine_rows.map(&.stable_id).to_set &
+                 their_rows.map(&.stable_id).to_set
+        return false if shared.size < 2 # nothing two rows can disagree about
+
+        base_seq = base_order.select { |id| shared.includes?(id) }
+        theirs_seq = their_rows.map(&.stable_id).select { |id| shared.includes?(id) }
+        return false if theirs_seq == base_seq
+
+        mine_seq = mine_rows.map(&.stable_id).select { |id| shared.includes?(id) }
+        return true if mine_seq == base_seq
+        return false if mine_seq == theirs_seq
+
+        @declined_reorders << sid
+        false
       end
 
       private def theirs_rows(sid : String) : Array(BlockRow)

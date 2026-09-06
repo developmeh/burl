@@ -462,6 +462,15 @@ module Burl
         stdout.puts "merged #{copy} into #{path}"
         stdout.puts "import #{result.import_id}"
         stdout.puts "root   #{short(result.merged_root)}"
+        # Before the conflict line and separately from it (#357). A
+        # declined reordering queues nothing, so it is not a conflict and
+        # must not be counted as one — but it is a change of theirs that
+        # did not land, and the whole of #357 is that such a thing is
+        # never dropped in silence.
+        if result.reorders_declined > 0
+          stdout.puts "#{result.reorders_declined} note(s) reordered on both " \
+                      "sides — this file's order kept"
+        end
         if result.conflict_count.zero?
           stdout.puts "no conflicts"
           OK
