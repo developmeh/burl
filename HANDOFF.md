@@ -417,6 +417,24 @@ entries it was written in.
 
 ## Gotchas that survive
 
+- **A hyphen in an unquoted PlantUML participant name changes the
+  diagram's *type*** (#339). Every sequence arrow contains at least one
+  `-`, so `Foo-Bar -> Baz` is indistinguishable from `Foo` linked to
+  `Bar`, and the reference implementation does not report a bad line --
+  it reclassifies the whole block into a Graphviz family and dies with a
+  Java stack trace about `dot`. `participant Foo-Bar` is a plain syntax
+  error; declaring it *quoted* still does not make the bare form
+  addressable. An earlier attempt at #339 recorded this as "the
+  hyphenated-name case produced nothing", which is what it looks like
+  from outside. `plantuml/CONFORMANCE.md` has the three transcripts.
+- **Driving the PlantUML oracle needs `-tutxt`, not `-tsvg`.** The SVG
+  and `--check-syntax` paths initialise AWT and die with `Fontconfig
+  head is null` on a machine with no `/etc/fonts` — which looks exactly
+  like a parse failure and is not one. The ASCII backend also cannot
+  *draw* notes, dividers, delays or `ref` frames and throws
+  `UnsupportedOperationException` from `AsciiBlock` for them; reading
+  that as a syntax verdict marks five correct constructs invalid. A real
+  parse failure is exit 200 with a `Syntax Error?` banner.
 - **Nix flakes only see git-tracked files.** `git add` before any
   `nix build`/`nix flake check` — including *after* `nix run
   .#update-render-golden`, which writes new goldens straight into the

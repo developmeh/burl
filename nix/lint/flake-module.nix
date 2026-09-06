@@ -39,6 +39,7 @@
           ../../.ameba.yml
           ../../backend/src
           ../../todotxt/src
+          ../../plantuml/src
           ../../raylib-widgets/src
           ../../ui/src
           ../../play.cr

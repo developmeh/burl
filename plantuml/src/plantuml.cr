@@ -755,8 +755,8 @@ module PlantUML
         return reference(m[1].strip, raw, number, lines, index)
       when m = /\A(#{PARTICIPANT_KEYWORDS.keys.join("|")})\s+(.+)\z/i.match(text)
         participant_decl(m[1].downcase, m[2].strip, raw, number)
-      when MESSAGE.match(text)
-        message(text, raw, number)
+      when m = MESSAGE.match(text)
+        message(m, raw, number)
       when HYPHENATED.match(text)
         unsupported(number, raw, text.split(/\s+/).first,
           Unsupported::Reason::OutOfScope,
@@ -984,8 +984,7 @@ module PlantUML
       @elements << ParticipantDecl.new(number, raw, participant)
     end
 
-    private def message(text, raw, number)
-      m = MESSAGE.match(text).not_nil!
+    private def message(m : Regex::MatchData, raw, number)
       arrow = Arrow.parse(m["arrow"])
       unless arrow
         unsupported(number, raw, m["arrow"], Unsupported::Reason::OutOfScope,

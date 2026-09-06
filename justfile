@@ -252,7 +252,7 @@ check:
     echo "Those are the numbers to put in a commit message.  Nothing else is."
 
 # ---------------------------------------------------------------------
-# The local Crystal loop: `just spec [todotxt|raylib-widgets|backend|ui] [args]`.
+# The local Crystal loop: `just spec [todotxt|plantuml|raylib-widgets|backend|ui] [args]`.
 #
 # Not a substitute for `just check` -- it runs against this checkout's
 # `lib/`, which is a hand-vendored symlink farm rather than the pinned
@@ -260,10 +260,10 @@ check:
 # loop you use between edits, which is worth having because
 # `nix flake check` is minutes and this is seconds-to-two-minutes.
 #
-# `todotxt` and `raylib-widgets` have no dependencies at all -- 88 and
-# 517 examples, milliseconds each once compiled -- so they run on
-# whatever `crystal` is on PATH and fall back to the dev shell only if
-# there is none. `backend` and `ui` cannot: both reach
+# `todotxt`, `plantuml` and `raylib-widgets` have no dependencies at all
+# -- milliseconds each once compiled -- so they run on whatever
+# `crystal` is on PATH and fall back to the dev shell only if there is
+# none. `backend` and `ui` cannot: both reach
 # `require "cmark"`, whose shard `postinstall` git-clones and
 # cmake-builds cmark-gfm, `cmake` is not on this host, and a bare
 # checkout therefore fails to *compile* rather than to pass. Those two
@@ -276,19 +276,19 @@ check:
 # rather than a list of the fast ones: a new zero-dependency shard
 # should get the fast path by default rather than by being remembered.
 
-# The local Crystal loop -- one shard or all four, seconds instead of minutes.
+# The local Crystal loop -- one shard or all five, seconds instead of minutes.
 spec *ARGS:
     #!/usr/bin/env bash
     set -uo pipefail
     cd "{{ justfile_directory() }}"
     set -- {{ ARGS }}
 
-    shards=(todotxt raylib-widgets backend ui)
+    shards=(todotxt plantuml raylib-widgets backend ui)
     case "${1:-}" in
-      todotxt|raylib-widgets|backend|ui) shards=("$1"); shift ;;
+      todotxt|plantuml|raylib-widgets|backend|ui) shards=("$1"); shift ;;
       "") ;;
       -*) ;;
-      *) echo "unknown shard ${1:?}; expected todotxt, raylib-widgets, backend or ui" >&2; exit 2 ;;
+      *) echo "unknown shard ${1:?}; expected todotxt, plantuml, raylib-widgets, backend or ui" >&2; exit 2 ;;
     esac
 
     rc=0
@@ -456,10 +456,10 @@ format:
     set -uo pipefail
     cd "{{ justfile_directory() }}"
 
-    # The same six paths `checks.burl-format` covers, in the same order.
+    # The same seven paths `checks.burl-format` covers, in the same order.
     # Two lists that must agree, and the check is the one that decides;
-    # if a seventh path is ever added there, it belongs here too.
-    paths=(backend todotxt raylib-widgets ui play.cr seed_playground.cr)
+    # if an eighth path is ever added there, it belongs here too.
+    paths=(backend todotxt plantuml raylib-widgets ui play.cr seed_playground.cr)
 
     # `just spec`'s rule: use the `crystal` on PATH if there is one, and
     # fall back to the dev shell only if there is not. The formatter
