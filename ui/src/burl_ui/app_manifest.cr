@@ -238,7 +238,7 @@ module Burl
                 j.field "hover", body_conflict_hover ? true : false
                 j.field "versions" do
                   j.array do
-                    line_conflict_rows.each do |row|
+                    visible_conflict_versions.each do |row|
                       j.object do
                         j.field "n", row.number
                         j.field "origin", row.origin.to_column

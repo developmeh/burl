@@ -11,5 +11,11 @@ mode EditBody
 write_conflicts_queued 1
 write_conflicts_marked 1
 write_conflict_hover true
+# Both sides, from the popup rather than from a resolver -- which is
+# exactly the property the ticket asked for: "shows both, mine and
+# theirs, without entering a resolver". `mode` is still `EditBody`
+# above, so nothing was entered.
+write_conflict_versions 1
+write_conflict_version 1 submitted theirs on the train
 write_conflict_mine mine at the desk
 body_text mine at the desk

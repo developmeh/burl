@@ -211,6 +211,26 @@ module Burl
         @line_conflict_rows
       end
 
+      # The versions this frame is **showing**, whichever surface is
+      # showing them: the resolver's line when it is open, the hovered
+      # line when only the popup is up, and nothing when the gutter is
+      # merely marked.
+      #
+      # One field rather than two because that is what the manifest is
+      # for. A reader that had to know which of two surfaces drew a
+      # version in order to find it would be describing burl's
+      # implementation rather than the frame -- and the two surfaces
+      # answer the same question here, since #338's hover exists
+      # precisely so you can see both sides *without* entering the
+      # resolver.
+      def visible_conflict_versions : Array(Burl::WriteConflicts::Pending)
+        return @line_conflict_rows if @mode == Mode::LineConflict
+        if block = @body_conflict_hover
+          return @body_conflicts[block]? || [] of Burl::WriteConflicts::Pending
+        end
+        [] of Burl::WriteConflicts::Pending
+      end
+
       # --- the mark -----------------------------------------------------
 
       # Draws the mark for one visible row, if that row's line carries
