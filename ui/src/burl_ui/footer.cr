@@ -498,6 +498,72 @@ module Burl
         end
         ""
       end
+
+      # `prefix + elastic + suffix` shortened to `max_width` by eating
+      # the tail of **`elastic` only**, so the two fixed parts arrive
+      # whole or not at all (#343).
+      #
+      # ## Why this is a second method and not a flag on the first
+      #
+      # `.truncate` above eats the tail of whatever it is handed, which
+      # is right for a row that is one thing -- a note title, a
+      # conflict's subject line, a theme's attribution. It is wrong for
+      # a row that is a *name plus a fact about it*, because the name is
+      # the recoverable half and the fact is not.
+      #
+      # ADR-0037 SS6 put `absent` at the end of an attachment row and
+      # gave this method's behaviour as the reason: "`Footer.truncate`
+      # eats the tail of the filename and never the parenthesis, so the
+      # word survives every width the 170px column draws at." It does
+      # not, it never did, and the claim was never measured.
+      # `outline.md (1.2 KB absent)` fits the CONTEXT column and
+      # `test-card.png (3.1 KB absent)` does not -- three characters of
+      # filename -- so a light copy drew `test-card.png (3.1 KB abse..`
+      # and a stripped attachment became indistinguishable from a whole
+      # one. That is the exact failure ADR-0037 SS4 exists to prevent: a
+      # stripped file has to read as *light*, not as complete and not as
+      # corrupt.
+      #
+      # A flag on `.truncate` was the obvious shape and is the wrong
+      # one. Every one of its eleven other call sites hands it a single
+      # string with no elastic part in it, and would have to pass the
+      # flag saying so; and the fallback below -- what happens when the
+      # fixed parts alone do not fit -- is a different decision from
+      # "cut the tail", not a parameter of it. `.truncate` is unchanged
+      # and untouched, which is also what keeps this ticket off those
+      # eleven callers.
+      #
+      # ## What is sacrificed, and in which order
+      #
+      # The name, first and as far as it goes: `test-c.. (3.1 KB
+      # absent)`. The state is the load-bearing half of the row -- it is
+      # the only thing on screen saying the bytes are gone until
+      # somebody clicks the row -- and the filename is recoverable, from
+      # the footer message on that click and from
+      # `burl_attachment_list`. A row that has lost characters off its
+      # name still says which *kind* of thing it is; a row that has lost
+      # `absent` is a lie.
+      #
+      # When even `prefix + ".." + suffix` will not fit there is no
+      # arrangement that keeps the fixed parts whole, and the honest
+      # answer is the old one: fall back to `.truncate` of the whole
+      # row. That is a worse row, and it is reached only by a column
+      # narrow enough that nothing would have fitted -- but it is
+      # reached silently, so a caller that must not degrade this way
+      # should compare the result against its own input rather than
+      # trust the width.
+      def self.truncate_keeping(prefix : String, elastic : String, suffix : String,
+                                max_width : Int32, & : String -> Int32) : String
+        whole = "#{prefix}#{elastic}#{suffix}"
+        return whole if yield(whole) <= max_width
+        n = elastic.size - 1
+        while n > 0
+          candidate = "#{prefix}#{elastic[0, n]}..#{suffix}"
+          return candidate if yield(candidate) <= max_width
+          n -= 1
+        end
+        truncate(whole, max_width) { |s| yield s }
+      end
     end
   end
 end

@@ -1672,10 +1672,28 @@ module Burl
       private def draw_context_row(x : Int32, y : Int32, text : String,
                                    color : Raylib::Color,
                                    size : Int32 = CONTEXT_FONT_SIZE) : String
-        max_w = @window_w - CONTEXT_PAD - (x + CONTEXT_PAD)
-        drawn = Footer.truncate(text, max_w) { |s| measure_text(s, size) }
+        drawn = Footer.truncate(text, context_row_width(x)) { |s| measure_text(s, size) }
         draw_text(drawn, x + CONTEXT_PAD, y + (ROW_HEIGHT - size) // 2, size, color)
         drawn
+      end
+
+      # How much room a row of this column gives its text, at the column
+      # origin `x` the caller is drawing at.
+      #
+      # Extracted from `#draw_context_row` above for #343, and the
+      # extraction is the whole reason that ticket does not introduce a
+      # second copy of this arithmetic. The attachment rows have to
+      # *build* their text against this width -- the filename is the
+      # elastic part of `outline.md (1.2 KB absent)` and only the caller
+      # knows which part that is -- so they need the number before
+      # `#draw_context_row` would have computed it. The alternative was
+      # `app_attachments.cr` restating `@window_w - CONTEXT_PAD - (x +
+      # CONTEXT_PAD)`, which is exactly the shape that drifts: the row
+      # would still be drawn by the method below, still be truncated by
+      # it, and would silently start being cut twice the day one of the
+      # two copies changed.
+      private def context_row_width(x : Int32) : Int32
+        @window_w - CONTEXT_PAD - (x + CONTEXT_PAD)
       end
     end
   end

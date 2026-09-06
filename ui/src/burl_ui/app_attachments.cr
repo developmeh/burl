@@ -144,9 +144,15 @@ module Burl
       # knows, and it is what says how much fetching the bytes would
       # cost -- so a row that dropped it would say *less* about an absent
       # attachment than about a present one, which is exactly backwards.
-      # It sits at the end of the detail because `Footer.truncate` eats
-      # the tail of the *filename*, never the parenthesis, so the word
-      # survives every width this 170px column ever draws at.
+      # It sits at the end of the detail, and the reason first given for
+      # that was false (#343): `Footer.truncate` eats the tail of the
+      # *whole string*, never only the filename, so `absent` was the
+      # first thing off the end of any row whose name ran three
+      # characters past `outline.md`'s. The position is still right --
+      # the size is what says how much fetching would cost, so it has to
+      # come before the state rather than be displaced by it -- but what
+      # makes the word survive is `#attachment_label` fitting the row
+      # with `Footer.truncate_keeping`, not where the word sits.
       #
       # `absent`, not `missing` and not `stripped`. git-annex and git-lfs
       # have both called this state absent for years, so the person who
@@ -304,11 +310,67 @@ module Burl
       # units `Attachments#add_file`'s link threshold compares against,
       # so a file this column calls `3.0 MB` is the same 3.0 MB the
       # setting decides about.
-      private def attachment_label(attachment : Attachment) : String
+      # ## Fitted here rather than by the column (#343)
+      #
+      # Both methods below take the row's width and hand it to
+      # `Footer.truncate_keeping`, so what comes back already fits.
+      # `#draw_context_row` still truncates whatever it is given and
+      # still reports what it drew -- that is the belt this is the brace
+      # to, and it is what the manifest reads -- but for these two rows
+      # it now has nothing left to cut.
+      #
+      # It has to happen here because *which part is elastic* is a fact
+      # about the sentence, and the column draws six kinds of row. A
+      # backlink is a note title and is one thing; an attachment row is
+      # a name plus a fact about the name, and only the code that built
+      # it knows which is which. `#context_row_width` is asked for the
+      # number so there is still exactly one copy of it.
+      #
+      # ADR-0037 SS6 believed this was already happening -- it put
+      # `absent` at the end of the row *because* `Footer.truncate` "eats
+      # the tail of the filename and never the parenthesis". It does
+      # not; it eats the tail of the whole string. The layout decision
+      # was right and the reason given for it was wrong, and the wrong
+      # reason is what this restores.
+
+      # One attachment as one row: `outline.md (1.2 KB)`,
+      # `talk.pdf (link)` for a shortcut, or `slides.pdf (2.4 MB absent)`
+      # for one whose bytes were left behind.
+      #
+      # `Footer.human_size`, not a second size formatter. It is already
+      # the answer to "how does burl write a byte count for a human" (it
+      # is what the footer's own file zone prints), it is raylib-free and
+      # specced, and -- the part that actually matters -- it is the same
+      # units `Attachments#add_file`'s link threshold compares against,
+      # so a file this column calls `3.0 MB` is the same 3.0 MB the
+      # setting decides about.
+      #
+      # **The parenthesis is the fixed part and the filename is the
+      # elastic one**, which is #343. `test-card.png (3.1 KB absent)`
+      # does not fit a 170px column and used to draw
+      # `test-card.png (3.1 KB abse..` -- a light copy's stripped
+      # attachment rendered indistinguishable from a whole one, three
+      # characters of filename away from the demo fixture's own
+      # `outline.md` that had made it look correct. It now draws
+      # `test-c.. (3.1 KB absent)`.
+      #
+      # The name is what gets sacrificed, on which half is recoverable.
+      # A reader who has lost characters off a filename can get them
+      # back by clicking the row (the footer names the file in full) or
+      # from `burl_attachment_list`; a reader who has lost `absent` has
+      # no way to find out at all short of clicking a row that looks
+      # like it does not need clicking. The same argument applies, less
+      # sharply, to `(link)` and to a plain `(3.1 KB)`: a row that lost
+      # its size still says the file is there, so those two were never
+      # the bug -- but they are the same sentence and there is no reason
+      # to fit them by a different rule.
+      private def attachment_label(attachment : Attachment, max_w : Int32) : String
         size = attachment.size
         detail = size ? Footer.human_size(size) : CONTEXT_ATTACHMENT_LINK
         detail += " #{CONTEXT_ATTACHMENT_ABSENT}" if attachment.absent?
-        "#{CONTEXT_ATTACHMENT_MARKER}#{attachment.filename} (#{detail})"
+        Footer.truncate_keeping(
+          CONTEXT_ATTACHMENT_MARKER, attachment.filename, " (#{detail})", max_w
+        ) { |s| measure_text(s, CONTEXT_FONT_SIZE) }
       end
 
       # The armed row's text. The verb goes *first* so that truncation --
@@ -318,8 +380,20 @@ module Burl
       # with the verb cut off would not. The size is dropped for the same
       # reason: an armed row is a question, and how big the file is is
       # not part of it.
-      private def armed_attachment_label(attachment : Attachment) : String
-        "remove #{attachment.filename}?"
+      #
+      # #343 gave it the same treatment as the row it replaces, which
+      # the ticket asks for by name: the `?` is now kept as well as the
+      # verb, so a long name draws `remove some-very-long-n..?` rather
+      # than `remove some-very-long-na..`. The question mark is small
+      # and it is the punctuation that makes this a question rather than
+      # a statement about what just happened, which is the one reading
+      # an armed row must not invite. Nothing shipped changes: `remove
+      # outline.md?` fits, and `attachment-arm-remove` still asserts it
+      # unaltered.
+      private def armed_attachment_label(attachment : Attachment, max_w : Int32) : String
+        Footer.truncate_keeping("remove ", attachment.filename, "?", max_w) do |s|
+          measure_text(s, CONTEXT_FONT_SIZE)
+        end
       end
 
       # --- drawing ------------------------------------------------------
@@ -375,7 +449,12 @@ module Burl
             break if y >= content_h
             next unless context_band_visible?(y, ROW_HEIGHT)
             is_armed = armed == i
-            text = is_armed ? armed_attachment_label(attachment) : attachment_label(attachment)
+            # Both labels are fitted to the row before it is drawn (see
+            # the block above `#attachment_label`), against the width
+            # `#draw_context_row` would have truncated them at -- asked
+            # for rather than restated, so there is one copy of it.
+            row_w = context_row_width(x)
+            text = is_armed ? armed_attachment_label(attachment, row_w) : attachment_label(attachment, row_w)
             color = is_armed ? CONTEXT_ATTACHMENT_ARMED_COLOR : CONTEXT_TEXT
             drawn = draw_context_row(x, y, text, color)
             # The row grid is a pure function of the layout (see the

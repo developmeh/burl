@@ -50,22 +50,35 @@ body_images test-card.png:absent, test-card.png:absent
 # not draw would push the prose past a gap with nothing in it.
 body_lines 3
 
-# **This line is a bug, filed as #343, and it is asserted as it is so
-# that fixing it fails here rather than passing quietly.**
+# **This line was the bug and is now the fix (#343).** It is the one
+# assertion in the suite that had to move, and it moved in the
+# direction the ticket predicted -- which is exactly what the old line
+# was written to force.
 #
-# The drawn row is `test-card.png (3.1 KB abse..`. ADR-0037 SS6 states
-# the opposite in as many words -- that `absent` goes last because
-# "`Footer.truncate` eats the tail of the filename and never the
-# parenthesis, so the word survives every width the 170px column draws
-# at". It does not: `.truncate` eats the tail of the whole string, so a
-# filename long enough pushes the state itself off the end. `outline.md
-# (1.2 KB absent)` fits and `test-card.png (3.1 KB absent)` does not,
-# which is a 3-character difference in a filename.
+# It read `test-card.png (3.1 KB abse..`, and said so deliberately.
+# ADR-0037 SS6 claimed the opposite in as many words: that `absent` goes
+# last because "`Footer.truncate` eats the tail of the filename and
+# never the parenthesis, so the word survives every width the 170px
+# column draws at". It does not. `.truncate` eats the tail of the whole
+# string, so a filename long enough pushed the state itself off the
+# end -- `outline.md (1.2 KB absent)` fits and `test-card.png (3.1 KB
+# absent)` does not, a 3-character difference in a filename. Next door
+# in `stripped-attachment-absent.rules` the demo fixture's own
+# `outline.md` drew correctly the entire time, which is why nothing was
+# suspicious until a second file with an ordinary name went into the
+# same column.
 #
-# What that costs is precisely what the state is for: a reader of a
-# light copy sees a row that looks like every other attachment row and
-# has to click it to find out the bytes are gone.
-attachments test-card.png (3.1 KB abse..
+# What it cost is precisely what the state is for: a reader of a light
+# copy saw a row that looked like every other attachment row, and had to
+# click it to find out the bytes were gone.
+#
+# `App#attachment_label` fits the row with `Footer.truncate_keeping`
+# now -- the filename elastic, ` (3.1 KB absent)` fixed -- so the
+# **name** is what a narrow column eats. This scenario is the record of
+# that trade, and it goes this way because the name is recoverable
+# (click the row: the footer names the file in full, and so does
+# `burl_attachment_list`) and the state is not.
+attachments test-card.p.. (3.1 KB absent)
 
 # The other half of #333's finding, from the other direction: the light
 # copy is **bigger** than what it was stripped from. A PNG is already
