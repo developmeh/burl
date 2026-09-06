@@ -228,6 +228,15 @@ module Burl
           cx, cy, cw, ch = conflict_panel_bounds
           emit.call("conflict_panel", cx - 1, cy - 1, cw + 2, ch + 2)
         end
+        # #352, on the same terms as `Settings`/`ThemeEditor` above: the
+        # bounds come from the method that actually draws it, so the
+        # region grows or shrinks with the panel rather than a second
+        # guess beside it, and it is dismissed by clicking away like
+        # every other modal here.
+        if @mode == Mode::Help
+          hx, hy, hw, hh = help_panel_bounds
+          emit.call("help_panel", hx - 1, hy - 1, hw + 2, hh + 2)
+        end
         # ADR-0027 (#215): same "bounds from the method that actually
         # draws it" reasoning as every arm above.
         if @mode == Mode::MergeEditor

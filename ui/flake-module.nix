@@ -596,7 +596,7 @@
         # `gnumake` builds clay-cr's `ext/libclay.a` in the sandbox --
         # header-only C, so there is nothing prebuilt to copy. See
         # `buildClayArchive`.
-        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config pkgs.gnumake pkgs.scdoc ]
+        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc pkgs.util-linux ]
           ++ lib.optionals isLinux [ pkgs.librsvg ];
         buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ] ++ hunspellInputs;
         LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
@@ -626,6 +626,17 @@
           # nil for an empty path and burl runs with no spellcheck rather
           # than refusing to start.
           export BURL_UI_DICT_PATH=${hunspellDictPath}
+          # #352: `App::HELP_TEXT`'s `{{ read_file(...) }}` needs this
+          # file to exist before `crystal build` runs -- it is generated
+          # here rather than committed, so the in-app viewer and
+          # `docs/man/burl-ui.1.scd` (#350) can never drift, and so a
+          # sandboxed runtime binary never needs `mandoc`/`col` itself.
+          # `mandoc -T utf8 | col -bx` rather than `-T ascii`: measured,
+          # `-T utf8` piped to a file emits plain bytes with no overstrike
+          # or escape sequences either way, and `col -bx` is cheap
+          # insurance against ever piping this to a real terminal by hand.
+          mkdir -p generated
+          scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 | col -bx > generated/burl-ui-help.txt
           crystal build src/ui.cr -o burl-ui --release
         '';
         # `--prefix`, not `--set`, for LD_LIBRARY_PATH: on NixOS the

@@ -340,6 +340,16 @@ module Burl
             refresh_settings_menu
             nil
           },
+          # burl-ui(1) (#352), reset to the top every time it opens
+          # rather than remembering where a previous visit scrolled to --
+          # nothing here is a place scroll position should survive a
+          # close the way, say, the tree's own scroll does, because
+          # reopening the panel is not resuming a task in it.
+          "help" => -> {
+            @mode = Mode::Help
+            @help_scroll = RaylibWidgets::Scrollbar.new
+            nil
+          },
           # The keyboard's (and a scenario's) way to every value the
           # panel's raygui controls can set with the mouse. They are not
           # a parallel implementation of those controls: each one calls

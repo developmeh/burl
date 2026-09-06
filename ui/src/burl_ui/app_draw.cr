@@ -411,6 +411,11 @@ module Burl
         # shader, no scenario dispatches `"icon"`, and this line is
         # unreached in every one of them.
         draw_icon_picker if @mode == Mode::IconPicker
+        # #352's viewer, same gating. Drawn last of this group for the
+        # "list order matches when each mode was added" reason above --
+        # it is opened from the File menu, which every other overlay
+        # here can close first, so ordering against them is arbitrary.
+        draw_help_panel if @mode == Mode::Help
 
         # Clipped to its own pane, which it never was before there was
         # anything to its right: the wrap column count is an *average*
@@ -943,6 +948,10 @@ module Burl
           # dropdown in this panel -- so unlike the settings arm above
           # it needs no open-list arithmetic.
           {"theme_editor", theme_panel_bounds}
+        when Mode::Help
+          # :ditto: -- a fixed box, no dropdown, no anchoring
+          # arithmetic. #352.
+          {"help_panel", help_panel_bounds}
         end
       end
 

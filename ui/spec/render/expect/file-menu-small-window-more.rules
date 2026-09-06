@@ -1,7 +1,12 @@
 # Page two: what `More >` leads to (#191).
 #
-# Two rows, because thirteen entries into eleven visible slots leaves
-# two. They are the two the first page could not show, in the order they
+# Four rows, because fifteen entries into eleven visible slots leaves
+# four -- fourteen fixed rows (thirteen plus "Help", #352) plus "Open
+# recent >" for this fixture. **This comment said "two" until #352 went
+# looking, and had already been wrong since "Without attachments..."
+# (#336/#337) made it three** -- the same drift `app_file_menu.cr`'s
+# "Tasks" row comment had, from the same cause, caught at the same time.
+# They are the rows the first page could not show, in the order they
 # were in -- the paging keeps the menu's order rather than reflowing it,
 # so a person who knows "Quit is at the bottom" is still right.
 #
@@ -19,7 +24,7 @@
 # scrolling menu is a new input path, and `BURL_UI_SCRIPT` is
 # structurally blind to input paths.
 mode FileMenu
-menu Export HTML..., Without attachments..., Quit
+menu Export HTML..., Without attachments..., Help, Quit
 
 # Unchanged underneath, as on page one.
 rows 2

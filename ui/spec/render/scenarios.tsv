@@ -3354,10 +3354,13 @@ file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,f
 # the fix, `settings-small-window` failed it at 312px into 280 and
 # `file-menu-small-window` at 286 into 280.
 #
-# The File menu is thirteen rows here — twelve fixed plus "Open recent
+# The File menu is fifteen rows here — fourteen fixed (thirteen plus
+# "Help", #352 -- see `app_file_menu.cr`'s "Tasks" row comment for why
+# it was already thirteen, not twelve, before Help) plus "Open recent
 # >", which is present because the harness's own launch recorded this
 # `.burl` as a recent (see file-menu-open.rules) — against the twelve
-# that fit. So it pages: eleven rows and `More >`.
+# that fit at this window's height. So it pages: eleven rows and
+# `More >`.
 file-menu-small-window	file-menu	4	500x300
 
 # ...and what `More >` leads to, which is the two rows the first page
@@ -3755,3 +3758,16 @@ write-conflict-two-versions	expand-all,edit-body,select-all,clipboard:base line,
 # mark is not permanent. The pane's text goes back to the pane's left
 # edge in the same frame, because `body_gutter_w` is zero again.
 write-conflict-resolved	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict:0,line-conflict-take:1
+
+# burl-ui(1) (#352) has no golden here, on `conflict-resolved-from-menu`'s
+# own precedent a few hundred lines up: the panel is 560x380 centred in
+# the same 430px-tall content area, which puts it over the pane divider
+# and drops that region's ink ratio under the built-in invariant's 0.25
+# floor -- measured at 0.224. Narrowing the panel to fit one side would
+# mean re-wrapping `docs/man/burl-ui.1.scd`'s already-80-column text to
+# whatever that side's budget is, which is a real change to what the
+# panel shows rather than a workaround for photographing it. Verified
+# instead the way the mouse wheel it also needs is verified -- driving
+# the real binary under xdotool on a real display, not a golden -- for
+# opening from the menu, scrolling, a click inside staying open, a
+# click away closing it, and Escape closing it.
