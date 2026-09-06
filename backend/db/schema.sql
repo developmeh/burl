@@ -955,6 +955,103 @@ CREATE TABLE merge_conflicts (
     UNIQUE (import_id, block_stable_id)
 ) STRICT;
 
+-- ------------------------------------------ live-write conflicts (#338)
+--
+-- The *other* kind of conflict, and it is deliberately not the table
+-- above. `merge_conflicts` is drain-shaped: every row names an import to
+-- reference and three hashes that import pinned into the object store. A
+-- collision between two people writing this file at the same moment --
+-- somebody typing while ADR-0015's assistant writes the same line -- has
+-- none of those. `Blocks#merge_buffer` said exactly that in a comment
+-- for two releases and resolved such a collision by writing *both*
+-- versions of the line into the body, silently and permanently, which is
+-- what #338 was filed about.
+--
+-- One row per incoming version a merge could not take.
+--
+-- **`mine` is not a column.** It is `blocks.text` under
+-- `block_stable_id`, read live, for the reason the queue above stores
+-- hashes rather than text: the line goes on being edited while the row
+-- sits here, and a copy taken at queue time would slowly stop describing
+-- anything. What *is* stored as text is `theirs`, and that is the cost
+-- #338 accepts out loud rather than overlooking. The incoming version
+-- was never in the object store to begin with -- the merge that rejected
+-- it wrote nothing and pinned nothing -- so this table is the only place
+-- in this database that text exists. Losing the table loses it from this
+-- file. These rows want the durability care the notes themselves get.
+--
+-- **Anchored on `block_stable_id`, never on a line number.** A row here
+-- outlives the session that made it and will certainly outlive some
+-- insertion above it; a `{note_id, line}` address goes stale the moment
+-- that happens, silently, which burl already learned on the task path.
+-- `Blocks` keeps the anchor true through a re-mint -- `#replace_all`
+-- gives a changed line a new identity in the same slot, and the anchor
+-- follows it -- and every read here INNER JOINs `blocks`, so a row whose
+-- line has genuinely been deleted stops being pending: the question it
+-- was asking is about a line that no longer exists.
+-- `Burl::WriteConflicts.sweep!` stamps those `'stranded'` rather than
+-- leaving them to accumulate unanswerable.
+--
+-- **No UNIQUE on the block, and that is the N-way generalisation.** Two
+-- assistants and the owner is *three* versions of one line, not two, and
+-- "keep mine / keep theirs" has no meaning against three theirs. So a
+-- line carries a numbered *list*: every unresolved row sharing a
+-- `block_stable_id`, ordered by `id`, is version 1..N beside the body's
+-- own version 0. Resolving is per line rather than per row -- the chosen
+-- row is stamped with what was done to it and its siblings are stamped
+-- `'superseded'`, because one decision answered all of them and a queue
+-- that re-asked the others would be asking about a line that has since
+-- moved.
+--
+-- No `import_id`, and no foreign key to `notes` or `blocks` -- matching
+-- `merge_conflicts.block_stable_id`, which has none either. A cascade
+-- would be wrong twice over: `Blocks#reconcile` deletes and re-inserts a
+-- demoted block under the *same* stable id, so `ON DELETE CASCADE` would
+-- silently take the rows with it, and silent loss of somebody's text is
+-- the exact failure this table exists to end.
+--
+-- **`origin` is the attribution, and it is a column on purpose.** The
+-- owner's requirement on #338 is "as long as I know who is mine and what
+-- is theirs I don't care who keeps the id" -- so which side owns a
+-- block's `stable_id` after a collision is explicitly *not* the record
+-- of who wrote what, and nothing here reads it as one. ADR-0016's
+-- identity rule stands untouched; provenance is written down instead.
+--
+-- Two values, because there are two ways a version arrives at a
+-- collision and a person can act on the difference:
+--
+--   * `'submitted'` -- it came in on the write being merged. Somebody
+--     else is holding this note right now (ADR-0015's assistant, the
+--     CLI, another burl) and sent this line while the owner had their
+--     own version on screen.
+--   * `'stored'` -- it was already in `blocks` when the owner's own
+--     editor flushed over it. Somebody else's work, saved into this file
+--     earlier, that the flush would otherwise have overwritten.
+--
+-- Both are "theirs" to the person deciding; `blocks.text` is always
+-- mine, which is what the body holding the screen's version buys. What
+-- the column adds is *when and how* theirs got here, which is most of
+-- what makes an unfamiliar line explicable rather than alarming.
+CREATE TABLE write_conflicts (
+    id              INTEGER PRIMARY KEY,
+    note_stable_id  TEXT NOT NULL,
+    block_stable_id TEXT NOT NULL,
+    base_text       TEXT,
+    theirs_text     TEXT NOT NULL,
+    origin          TEXT NOT NULL DEFAULT 'submitted'
+                    CHECK (origin IN ('submitted', 'stored')),
+    resolved_at     TEXT,
+    resolution      TEXT,
+    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+-- The gutter asks "does this line carry a conflict" for every visible
+-- line of the open note, every frame, and the footer asks "how many are
+-- there in this file" every frame. Both are answered out of this partial
+-- index without ever touching a resolved row.
+CREATE INDEX write_conflicts_unresolved
+    ON write_conflicts (block_stable_id, id) WHERE resolved_at IS NULL;
+
 -- --------------------------------------------- the personal dictionary
 --
 -- The words this file's prose is allowed to use (ADR-0022, ticket #116).
@@ -1087,4 +1184,17 @@ CREATE TABLE dictionary (
 -- ADR-0023 merged to master first, so by the time this step was written
 -- there was one lineage again and 14 was simply free. Nothing here
 -- solved that; the branch landing did.
-PRAGMA user_version = 14;
+--
+-- **15 is `write_conflicts`** (ticket #338): the queue a concurrent
+-- write leaves behind, which until now was not queued anywhere -- the
+-- merge wrote both versions into the body and told nobody. Uneventful
+-- for 14's reason, which is now simply the normal state: one lineage,
+-- the next number free. Two things about this step are worth knowing
+-- when the next one is written. It adds a table *and* an index, so
+-- `Burl::Migrate#to_v15` probes for both rather than treating one as
+-- proof of the other -- a file that met a build between the two
+-- statements is a file with the table and no index. And it writes no
+-- rows and moves no hash: `write_conflicts` is local bookkeeping about
+-- a merge, not content, so `Merkle.serialize_note` neither sees it nor
+-- should, and a migration of a busy file costs two DDL statements.
+PRAGMA user_version = 15;

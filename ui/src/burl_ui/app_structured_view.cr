@@ -405,7 +405,16 @@ module Burl
           above = i < offset
           next if above && !image_reaches_view?(line, i)
           y = (i - offset) * ROW_HEIGHT + body_text_top
-          left = @body_pane_x + line.indent
+          # `#body_text_x` (#338). The rendered views draw **no** marks
+          # -- a `StyledLine` carries spans and an indent and has no way
+          # back to the block it came from, so there is nothing to anchor
+          # one to -- but they must still *reserve* the gutter, and that
+          # is not tidiness. Clicking in a rendered view switches to
+          # `Mode::EditBody` and positions the caret from the same
+          # pointer, so a column that appeared on the way in would land
+          # the caret two characters left of where the person clicked:
+          # `#rich_toolbar_reserved?`'s bug rotated ninety degrees.
+          left = body_text_x + line.indent
           x = left
           line.spans.each do |span|
             # The whole of the layout model ticket #84 added, in two
@@ -571,7 +580,7 @@ module Burl
         # nothing, because a cell's height is `#append_table`'s to
         # decide and an image inside one is a case #84 did not open.
         reserve_image_rows(
-          wrap_rows(spans, @body_pane_width - indent).map { |row| StyledLine.new(row, indent) })
+          wrap_rows(spans, body_text_width - indent).map { |row| StyledLine.new(row, indent) })
       end
 
       # `#wrapped_spans` without the `StyledLine`, and with the width

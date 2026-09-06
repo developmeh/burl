@@ -111,7 +111,7 @@ module Burl
         visual_row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
         return nil if visual_row < 0
         return nil unless wl = wrapped[visual_row]?
-        col = wl.start_col + visual_column_for_pixel(wl, px - @body_pane_x)
+        col = wl.start_col + visual_column_for_pixel(wl, px - body_text_x)
         rich = @body_format == "richtext"
         misspellings = body_misspellings(body_layout, rich)
         return nil unless line = misspellings[wl.logical_row]?

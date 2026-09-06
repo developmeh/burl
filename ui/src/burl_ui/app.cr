@@ -198,6 +198,30 @@ module Burl
         # `app_dictionary.cr` argues the shape out against the three
         # smaller surfaces #252 names.
         Dictionary
+        # Ticket #338: the three-way for **one line**, opened by clicking
+        # that line's mark in the body editor's gutter.
+        #
+        # An overlay like `Conflicts` and unlike `Dictionary` -- it gets
+        # a `#modal_overlay_bounds` arm -- but it is not centred on the
+        # window and that is the whole design. A live-write conflict
+        # happens in the note somebody is typing in, about a line that is
+        # on screen, so the panel is anchored under its own mark and the
+        # surrounding text stays visible. Lifting the person out of that
+        # into a modal would throw away the context that makes the
+        # decision easy.
+        #
+        # `#editing_body?` **does** get an arm, and it is `SpellMenu`'s
+        # rather than `Conflicts`': this panel is opened from inside the
+        # buffer and floats over it, so the caret has not gone anywhere
+        # and neither has the editor's rendering. Leaving that arm out
+        # was a real bug for one build -- the pane flipped to the
+        # rendered view under the panel, which draws no marks, so the
+        # panel lost the very anchor it is attached to.
+        #
+        # It leaves back to whichever mode opened it -- `EditBody` if the
+        # caret was in the body, `Tree` otherwise -- because answering
+        # one line is not leaving the note. See `app_write_conflicts.cr`.
+        LineConflict
       end
 
       ROW_HEIGHT = 22
@@ -1974,6 +1998,14 @@ module Burl
           # flush and conflict with itself.
           @body_base = @notes.blocks.of(id)
         end
+        # #338. A collision on *this* flush queues a row and, on the
+        # `Side::Mine` path the editor takes, deliberately does not
+        # diverge -- the body keeps the line the buffer already holds,
+        # so the caret is not yanked out from under somebody mid-word.
+        # That is the good outcome and it is also why neither branch
+        # above can be trusted to notice: the mark has to be asked for
+        # off the count the merge returned.
+        refresh_body_conflicts! if merge.conflicts > 0
         # The flush is what turned the typed text into `links` rows
         # (`Notes#set_body` -> `#sync_links!`), so it is also when the
         # links that resolved to *nothing* can have changed. Recomputed
@@ -2154,6 +2186,15 @@ module Burl
         # title came from two different moments.
         shaders_moved = refresh_shader_trust_if_changed!
         notes_moved = reload_from_disk!
+        # #338, and it has to be here rather than inside
+        # `#reload_from_disk!` -- which is the whole point of the line.
+        # A concurrent write that collides on a line leaves the body
+        # holding what the person at the screen already had, so `Notes`
+        # compares *equal*, that method takes its early return, and the
+        # only thing that moved is a row in `write_conflicts`. Refreshed
+        # off the version bump instead, which is the fact that is
+        # actually true: something wrote to this file.
+        refresh_body_conflicts!
         # Both only once the read came back whole. `@reload_incomplete`
         # is cleared inside `#reload_from_disk!`, at the end of the run
         # that finished.
@@ -2373,6 +2414,12 @@ module Burl
         # `#flush_body!` after each save, it can never describe a buffer
         # other than the one beside it.
         @body_editor, @body_base = BodyBlocks.load(@notes, @body_note_id, row.try(&.item.body) || "")
+        # #338's marks belong to the note this buffer now holds, and
+        # they decide the pane's own geometry (`#body_gutter_w`), so
+        # they are re-asked here rather than left to the draw pass. This
+        # method is the selection load *and* the reload, so once covers
+        # both -- the same sentence the block ids above are seeded under.
+        refresh_body_conflicts!
         # The **entry snapshot**: block id to the text that block held
         # when this buffer was built (#292). It looks like `@body_base`
         # under another name, and the difference is the whole of why it
@@ -2823,7 +2870,17 @@ module Burl
           # answer yes to both and swapping these two lines would change
           # nothing. Everything else in the pane still falls through to
           # the click this has always been.
-          unless trigger_body_action_at?(px, py) || follow_body_link_at?(px, py)
+          # #338 adds the third arm, and it goes *first* rather than
+          # third in the chain below because unlike those two it is not
+          # a question about a span: the gutter is a column reserved to
+          # the left of every line, no text is drawn in it, and a click
+          # landing there can mean nothing else. Asking it last would
+          # work today and would stop working the day something else
+          # wants the column, which is precisely how the two below came
+          # to need the paragraph above.
+          if block = body_mark_at(px, py)
+            open_line_conflict!(block)
+          elsif !(trigger_body_action_at?(px, py) || follow_body_link_at?(px, py))
             # Safe to switch mode before positioning only because the body
             # pane's origin does not depend on the mode -- see
             # `App#rich_toolbar_reserved?` (app_rich_text.cr) for the bug
@@ -3286,8 +3343,15 @@ module Burl
                        # not an optimisation but the difference between
                        # affordable and not.
                        tokens = @body_format == "richtext" ? NO_LINE_TOKENS : body_line_tokens(body_layout)
+                       # `#body_text_width`, not `@body_pane_width`: a
+                       # note with an unresolved write conflict reserves
+                       # a gutter (#338), and a wrap computed against the
+                       # full pane would run the last column of every
+                       # line past the right margin `body_right_margin`
+                       # asserts. Zero-width gutter for every other note,
+                       # so this is the same number it always was.
                        RaylibWidgets::TextEditor::WrapWidth.pixels(
-                         @body_pane_width, body_wrap_key(tokens), body_measure_with(tokens))
+                         body_text_width, body_wrap_key(tokens), body_measure_with(tokens))
                      end
       end
 
@@ -3577,6 +3641,8 @@ module Burl
             update_tasks
           when Mode::Dictionary
             update_dictionary
+          when Mode::LineConflict
+            update_line_conflict
           else
             update_tree
           end
@@ -3590,6 +3656,11 @@ module Burl
         # does not follow. See `#update_body_link_cursor`
         # (app_body.cr).
         update_body_link_cursor
+        # Beside it and for its reason (#338): whether the pointer is on
+        # a conflict mark is a property of the pointer, not of a mode,
+        # and computing it inside one mode's arm would make the hover
+        # wink out the moment the person did anything.
+        update_body_conflict_hover
 
         # Everything this frame writes to the database, in one place and
         # under one rescue and one backoff (#313) -- the twin of the

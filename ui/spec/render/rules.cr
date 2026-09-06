@@ -353,6 +353,24 @@ class Manifest
   getter conflict_base : String
   getter conflict_mine : String
   getter conflict_theirs : String
+  # The *other* conflict queue (#338), and the fields say why it needs
+  # its own vocabulary rather than more values on the ones above.
+  # `conflicts_queued` counts drain-shaped rows waiting on
+  # `Mode::Conflicts`; `write_conflicts_queued` counts **lines** carrying
+  # a mark in the body's gutter, which is a different number about a
+  # different event with a different resolver. `marked` is that count
+  # narrowed to the open note, so a rule can say "the gutter has two
+  # marks in it" without knowing what else the file holds.
+  #
+  # `write_conflict_versions` is the numbered list the open resolver is
+  # showing, one entry per incoming version as `"<n> <origin> <theirs>"`
+  # -- the N-way part, and the part a golden cannot assert, because at
+  # 800x450 three versions of one line look like three lines of grey.
+  getter write_conflicts_queued : Int32
+  getter write_conflicts_marked : Int32
+  getter write_conflict_hover : Bool
+  getter write_conflict_versions : Array(String)
+  getter write_conflict_mine : String
   # The top-level task list's model side (ticket #180): which chip is
   # lit, how many tasks that chip selected, and the tag vocabulary the
   # chips were derived from. A manifest that predates it reads as "no
@@ -506,6 +524,22 @@ class Manifest
     @conflict_base = conflicts.try(&.["base"]?.try(&.as_s)) || ""
     @conflict_mine = conflicts.try(&.["mine"]?.try(&.as_s)) || ""
     @conflict_theirs = conflicts.try(&.["theirs"]?.try(&.as_s)) || ""
+    # Absent in every manifest written before #338, which read as "no
+    # marked lines" -- which is what those frames meant, and what makes
+    # this addition invisible to the 265 goldens already recorded.
+    write_conflicts = j["write_conflicts"]?
+    @write_conflicts_queued = write_conflicts.try(&.["queued"].as_i) || 0
+    @write_conflicts_marked = write_conflicts.try(&.["marked"].as_i) || 0
+    @write_conflict_hover = write_conflicts.try(&.["hover"]?.try(&.as_bool)) || false
+    versions = write_conflicts.try(&.["versions"]?.try(&.as_a)) || [] of JSON::Any
+    @write_conflict_versions = versions.map do |v|
+      "#{v["n"].as_i} #{v["origin"].as_s} #{v["theirs"].as_s}"
+    end
+    # One value rather than one per row: `mine` is `blocks.text` read
+    # through the JOIN, so every row of a line reports the same string
+    # by construction, and a rule per row would be asserting that a
+    # SELECT returned the same column twice.
+    @write_conflict_mine = versions.first?.try(&.["mine"].as_s) || ""
     tasks = j["tasks"]?
     @tasks_filter = tasks.try(&.["filter"].as_s) || "all"
     @tasks_count = tasks.try(&.["count"].as_i) || 0
@@ -1235,6 +1269,59 @@ class Rules
         conflict_n_got = parts[0] == "conflicts_queued" ? @manifest.conflicts_queued : @manifest.conflict_index
         check "#{parts[0]}: expected #{conflict_n_want}, got #{conflict_n_got}" do
           conflict_n_got == conflict_n_want
+        end
+      when "write_conflicts_queued", "write_conflicts_marked"
+        # #338's counts, and they are two numbers on purpose. The first
+        # is file-wide and is what the footer prints; the second is the
+        # open note's, and is what the gutter draws. A scenario that
+        # asserted only the first would pass with the marks on a note
+        # nobody is looking at.
+        write_n_want = parts[1].to_i
+        write_n_got = parts[0] == "write_conflicts_queued" ? @manifest.write_conflicts_queued : @manifest.write_conflicts_marked
+        check "#{parts[0]}: expected #{write_n_want}, got #{write_n_got}" do
+          write_n_got == write_n_want
+        end
+      when "write_conflict_hover"
+        # Whether the pointer is resting on a mark. A script cannot move
+        # a pointer (`BURL_UI_SCRIPT` never touches raylib's mouse
+        # pipeline), so the frame this asserts is reached through
+        # `body-conflict-hover:N` -- which photographs the hover and
+        # says nothing at all about whether hovering *works*. That took
+        # a real pointer; see the commit.
+        hover_want = parts[1] == "true"
+        check "write_conflict_hover: expected #{hover_want}, got #{@manifest.write_conflict_hover}" do
+          @manifest.write_conflict_hover == hover_want
+        end
+      when "write_conflict_version"
+        # "write_conflict_version 2 submitted the assistant's line" --
+        # the number, how that version arrived, and what it says, as one
+        # rule per version. Rest of line unquoted for `conflict_theirs`'
+        # reason: it is somebody's prose and has spaces in it.
+        #
+        # The number is the whole point of asserting it this way. #338's
+        # answer to "two writers plus the owner is three versions" is a
+        # numbered list, and a rule that only counted rows would pass on
+        # a resolver that had numbered them 1, 1, 1.
+        want_version = "#{parts[1]} #{parts[2]} #{parts[3..].join(' ')}"
+        check "write_conflict_version: expected #{want_version.inspect} among " \
+              "#{@manifest.write_conflict_versions.inspect}" do
+          @manifest.write_conflict_versions.includes?(want_version)
+        end
+      when "write_conflict_versions"
+        versions_want = parts[1].to_i
+        check "write_conflict_versions: expected #{versions_want}, " \
+              "got #{@manifest.write_conflict_versions.size}" do
+          @manifest.write_conflict_versions.size == versions_want
+        end
+      when "write_conflict_mine"
+        # The line the body kept, which is #338's decided behaviour and
+        # the one assertion that catches the merge picking the wrong
+        # side: this must be the person's text on the editor's own flush
+        # and on a second writer's arrival alike.
+        mine_want = parts[1..].join(' ')
+        check "write_conflict_mine: expected #{mine_want.inspect}, " \
+              "got #{@manifest.write_conflict_mine.inspect}" do
+          @manifest.write_conflict_mine == mine_want
         end
       when "conflict_scalar"
         conflict_scalar_want = parts[1] == "true"

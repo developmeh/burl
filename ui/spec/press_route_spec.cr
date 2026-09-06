@@ -70,11 +70,11 @@ private FOOTER_Y   = 710
 private def gesture(x : Int32, y : Int32,
                     left_pressed = false, right_pressed = false,
                     in_body_pane = false, on_toolbar = false,
-                    in_context_controls = false) : Gesture
+                    in_context_controls = false, on_gutter = false) : Gesture
   Burl::UI::PressRoute.body_gesture(x, y,
     left_pressed: left_pressed, right_pressed: right_pressed, panes: PANES,
     in_body_pane: in_body_pane, on_toolbar: on_toolbar,
-    in_context_controls: in_context_controls)
+    in_context_controls: in_context_controls, on_gutter: on_gutter)
 end
 
 # `left_down` defaults to `left_pressed` because that is what raylib
@@ -90,6 +90,49 @@ private def caret(left_pressed = false, left_down = left_pressed,
 end
 
 describe Burl::UI::PressRoute do
+  # --- #338 ----------------------------------------------------------
+
+  describe "the body's conflict-mark gutter (#338)" do
+    # The bug this arm closes was found with xdotool against the running
+    # binary and could not have been found any other way, which is this
+    # module's whole reason for existing said once more. The mark's
+    # click was wired into `App#handle_click` -- where a scripted
+    # `click:x:y` lands, and where every press in `Mode::Tree` lands --
+    # so a render scenario would have photographed it working. A press
+    # inside the body pane while the editor has the caret never reaches
+    # that method at all: it arrives here, and fell straight through to
+    # the caret block.
+    it "answers a press on the mark before the caret sees it" do
+      gesture(*IN_BODY, left_pressed: true, in_body_pane: true, on_gutter: true)
+        .should eq(Gesture::ClickBodyGutter)
+    end
+
+    # A press one column right of the gutter is text, and text is the
+    # caret's. `Ignore` is this table saying "not mine" -- the caret
+    # block below is what answers it.
+    it "leaves a press on the text alone" do
+      gesture(*IN_BODY, left_pressed: true, in_body_pane: true)
+        .should eq(Gesture::Ignore)
+    end
+
+    # The right button keeps meaning what it meant. A gutter has no
+    # context menu, and stealing the right-click would take the
+    # spellchecker (#115) away from the line beside it.
+    it "does not take a right-click" do
+      gesture(*IN_BODY, right_pressed: true, in_body_pane: true, on_gutter: true)
+        .should eq(Gesture::RightClickInBody)
+    end
+
+    # The toolbar is asked first. The two cannot overlap in practice --
+    # that strip is above the first line, this column is left of every
+    # line -- so this pins the order rather than a behaviour anybody
+    # can reach, which is what every other ordering example here does.
+    it "does not outrank the rich-text toolbar" do
+      gesture(*IN_BODY, left_pressed: true, in_body_pane: true,
+        on_toolbar: true, on_gutter: true).should eq(Gesture::ToolbarButton)
+    end
+  end
+
   # --- #231 ----------------------------------------------------------
 
   describe "the second press of a double-click in the body (#231)" do

@@ -168,7 +168,21 @@ module Burl
     # It is also the first step here that is a bare `ALTER TABLE ADD
     # COLUMN` -- see `#to_v14` for why this one does not need `#to_v9`'s
     # whole-table rebuild for a job that looks identical.
-    CURRENT_VERSION = 14
+    #
+    # **15 is `write_conflicts`** (ticket #338): where a concurrent-write
+    # collision goes now that it is a queued, resolvable thing rather
+    # than two versions of a line silently written into the body. Free
+    # for 14's reason and with 14's lack of drama, which is what one
+    # lineage buys.
+    #
+    # `#to_v15` is the first step here that creates a table **and** an
+    # index, and it probes for each separately rather than treating
+    # either as proof of the other. That is #162's "a step that does
+    # several things needs a probe per thing" taken literally: the two
+    # statements are not one atom to any file that met a build between
+    # them, and one guard over both would leave such a file with the
+    # table, no index, and nothing saying so.
+    CURRENT_VERSION = 15
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -418,6 +432,21 @@ module Burl
               to_v14(conn)
               migrated = true
             end
+            # v15 (ticket #338): `write_conflicts`, where a
+            # concurrent-write collision is queued instead of being
+            # written into the body twice.
+            #
+            # `#to_v13`'s shape rather than `#to_v14`'s -- the step owns
+            # its own probes and reports whether it wrote -- because
+            # there are two things to probe for and one call site cannot
+            # hold both guards without the `&&` #162 exists to delete.
+            # Above the rehash for `#to_v12`'s reason: it touches the
+            # schema, and the tree is built last. It could sit anywhere;
+            # `write_conflicts` is outside the Merkle tree by
+            # construction (it records what a merge decided, not what a
+            # note says), so `Merkle` neither reads it nor is disturbed
+            # by it arriving.
+            migrated = true if to_v15(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -1886,6 +1915,52 @@ module Burl
     # guard visible at the call site, where the ordering argument is.
     private def self.to_v14(conn : DB::Connection) : Nil
       conn.exec "ALTER TABLE notes ADD COLUMN view TEXT"
+    end
+
+    # 14 -> 15: `write_conflicts` (ticket #338), the queue a concurrent
+    # write leaves behind. schema.sql carries the argument for the shape
+    # of the table; this only has to create it on a file that predates
+    # it.
+    #
+    # **Two probes for two statements**, which is #162's rule taken at
+    # its word rather than nearly. A file that met a build between the
+    # `CREATE TABLE` and the `CREATE INDEX` -- a crash, a full disk, an
+    # older build of this branch -- has the table and no index, and one
+    # guard over both would read "table exists" and leave it that way
+    # permanently. The index is not decoration: it is what makes the
+    # gutter's per-line question and the footer's per-frame count free,
+    # and its absence is invisible until the file is large.
+    #
+    # Returns whether it wrote anything, `#to_v13`'s shape, because its
+    # caller cannot hold two guards in one condition without the `&&`
+    # that #160 got wrong.
+    private def self.to_v15(conn : DB::Connection) : Bool
+      wrote = false
+      unless table?(conn, "write_conflicts")
+        conn.exec <<-SQL
+          CREATE TABLE write_conflicts (
+              id              INTEGER PRIMARY KEY,
+              note_stable_id  TEXT NOT NULL,
+              block_stable_id TEXT NOT NULL,
+              base_text       TEXT,
+              theirs_text     TEXT NOT NULL,
+              origin          TEXT NOT NULL DEFAULT 'submitted'
+                              CHECK (origin IN ('submitted', 'stored')),
+              resolved_at     TEXT,
+              resolution      TEXT,
+              created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+          ) STRICT
+          SQL
+        wrote = true
+      end
+      unless index?(conn, "write_conflicts_unresolved")
+        conn.exec <<-SQL
+          CREATE INDEX write_conflicts_unresolved
+              ON write_conflicts (block_stable_id, id) WHERE resolved_at IS NULL
+          SQL
+        wrote = true
+      end
+      wrote
     end
 
     private def self.index?(conn : DB::Connection, name : String) : Bool

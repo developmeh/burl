@@ -25,6 +25,36 @@ in the archive above are what changed. Everything here outlived the
 entries it was written in.
 ## Verified facts to carry forward (don't re-derive)
 
+- **A concurrent-write conflict is now a mark in the body's gutter, and
+  the whole cycle was driven live rather than asserted** (#338,
+  2026-09-05). Two real processes on one `.burl`, on a real display, with
+  a real pointer: burl-ui open on note 1, somebody types into the line
+  and it autosaves, `burl-mcp` writes back with the base hash it read
+  before that, and the merge queues the assistant's version into
+  `write_conflicts` instead of writing it into the note. The MCP response
+  carries `conflicts: 1` **and `awaiting_resolution: true`**, which is
+  #338's answer to "does the writer learn a human owes a decision" — a
+  well-behaved client stops there rather than writing again.
+
+  What the person sees, verified through raylib's real mouse pipeline
+  and not through `BURL_UI_SCRIPT`: a mark appears in a gutter that is
+  zero pixels wide until a note has one, the footer says `1 marked
+  line`, hovering shows both versions without entering anything, and
+  clicking opens a three-way anchored *under that line* rather than a
+  modal over the note. Taking a version writes it into the block and
+  retires every row on the line; the row keeps `resolution='theirs'` and
+  a `resolved_at` rather than being deleted, so the file records what
+  happened.
+
+  **The table is load-bearing and that was accepted rather than
+  overlooked.** `Conflicts` stores hashes because `Import` pinned all
+  three sides into the object store first; nothing pinned this side,
+  because the write that lost was never applied and there is no object
+  to name. So `write_conflicts.theirs_text` is the only copy of that
+  text in this database. It is not lost from the world — the writer that
+  sent it got `conflicts: 1` back and still holds its own copy — but
+  losing the table loses it from here, which is a thing to know rather
+  than to discover.
 - **ADR-0023's shader feature is in the tree and switched off**
   (2026-09-03). Roughly 3,600 lines across eleven files — the `shaders`
   table, the compile cache, the uniform contract and the diamond, the
@@ -435,6 +465,36 @@ entries it was written in.
   `UnsupportedOperationException` from `AsciiBlock` for them; reading
   that as a syntax verdict marks five correct constructs invalid. A real
   parse failure is exit 200 with a `Syntax Error?` banner.
+- **`BURL_UI_SCRIPT` replays before the first frame is drawn** (#338), so
+  anything a scripted action reads out of *last frame's* drawing is empty
+  when it runs, and reads back nil in silence. Two bugs in one feature
+  came from this and neither said anything: an action that set a hover
+  flag had it cleared by the per-frame hit test that runs after the
+  script, and an action indexed by "the Nth thing drawn" resolved every
+  index to nil because nothing had been drawn. Both photographed the
+  state the scenario was trying to leave, and both were found by *running*
+  the scenario rather than by reading it. A scripted action must read the
+  model, and a scripted display state needs a pin the per-frame update
+  respects.
+- **A "collision" in a spec may not collide.** `Blocks#merge_buffer` tries
+  `Diff3.merge` first and only queues a conflict when that fails, so two
+  edits touching *different parts* of one line compose and queue nothing
+  — which is correct, and which reads as the conflict queue being broken
+  when a spec was counting on a row. `("mine two", "theirs two")` against
+  a base of `"mine one"` is one such pair: one side changed the first
+  word and the other the second. Three specs in
+  `backend/spec/write_conflicts_spec.cr` were written that way and all
+  three failed as "expected 2, got 1" or "no unresolved write conflict".
+  The shape that always collides is a common prefix with each side adding
+  something different after it.
+- **Adding a table to `schema.sql` re-records every render golden.** The
+  footer prints the open file's size in every frame, so two pages of
+  empty B-tree move all 270 images and a dozen `footer_file` rules with
+  them. This has now happened three times (#116, ADR-0023, #338) and
+  `ui/spec/render/expect/collapsed.rules` keeps the running record, each
+  entry with the page count *measured* on a fresh `sqlite3` database
+  built from schema.sql rather than inferred from the footer it is about
+  to assert.
 - **Nix flakes only see git-tracked files.** `git add` before any
   `nix build`/`nix flake check` — including *after* `nix run
   .#update-render-golden`, which writes new goldens straight into the

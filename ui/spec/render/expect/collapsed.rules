@@ -39,7 +39,23 @@ row 1 marker none
 # table with a TEXT primary key costs a root page and an autoindex and
 # the trigger's DDL then pushes `sqlite_schema` onto a second page of
 # its own.
-footer_file scenario.burl - 262.1 KB - 6 notes
+#
+# 262.1 -> 270.1 KB with ticket #338, and every golden in the suite
+# moved again for the third time, for the reason the first entry above
+# gives: this string is drawn in every frame. Eight kilobytes is two
+# pages, which is `write_conflicts` and the partial index beside it --
+# the table's root page and the index's. Measured the same way as its
+# two predecessors and not inferred from the footer it is asserting:
+# a fresh `sqlite3` database built from schema.sql is 56 pages at
+# 019d3db and 58 with the table added, page_size 4096 in both.
+#
+# Cheaper than it looks, and worth saying because the churn is what
+# somebody reviewing this will see first. Two pages of empty B-tree is
+# the whole cost of the durable state #338 needed, and the alternative
+# it replaces -- resolving a live collision by writing both versions of
+# the line into the note -- cost nothing in the file and everything in
+# the prose.
+footer_file scenario.burl - 270.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

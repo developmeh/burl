@@ -866,8 +866,8 @@ describe Burl::MCP::Tools do
         end
       end
 
-      it "keeps both lines when the two edits genuinely collide" do
-        with_tools do |tools, notes|
+      it "leaves the owner's line alone and queues this write's version when the two edits collide" do
+        with_tools do |tools, notes, db|
           note = notes.create(nil, "Line", body: "alpha")
           base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
 
@@ -875,15 +875,32 @@ describe Burl::MCP::Tools do
           result = JSON.parse(tools.call("burl_note_set_body",
             args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}}))))
 
-          # `Blocks#merge_buffer`'s decision, not a new one: keeping both
-          # lines destroys nothing and is visible in the reloaded buffer.
-          # It also proves the successor map found the foreign edit --
-          # `Notes#set_body` re-mints a line's id in the same slot, and
-          # the base blocks a hash reconstructs have no ordinals of their
-          # own to match it by.
-          notes.find(note.id).not_nil!.body.should eq("alpha one\nalpha two")
+          # Ticket #338. This example used to assert
+          # `"alpha one\nalpha two"` -- both lines, the caller's on top
+          # -- and the assertion was right about the code and wrong
+          # about the product: the doubling was silent, permanent, and
+          # decided *against* the person at the screen, who got an extra
+          # line they did not write and no way to be rid of it.
+          #
+          # The body now holds only what the owner last saved. This
+          # write's version is not lost, it is queued against that
+          # block for them to answer, and this side is told so in as
+          # many words rather than being left to infer it from a count.
+          notes.find(note.id).not_nil!.body.should eq("alpha two")
           result["merge"]["conflicts"].should eq(1)
           result["merge"]["diverged"].should be_true
+          result["merge"]["awaiting_resolution"].should be_true
+
+          # It also still proves the successor map found the foreign
+          # edit -- `Notes#set_body` re-mints a line's id in the same
+          # slot, and the base blocks a hash reconstructs have no
+          # ordinals of their own to match it by. The queued row is
+          # anchored to the *live* id, which is the re-minted one.
+          queued = Burl::WriteConflicts.pending(db)
+          queued.size.should eq(1)
+          queued[0].mine_text.should eq("alpha two")
+          queued[0].theirs_text.should eq("alpha one")
+          queued[0].base_text.should eq("alpha")
         end
       end
 

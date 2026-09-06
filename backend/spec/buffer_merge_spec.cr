@@ -96,11 +96,19 @@ describe Burl::Blocks do
       end
     end
 
-    it "keeps both texts as adjacent lines when the two edits genuinely overlap" do
-      # The no-queue stand-in: the user's text keeps the line, the
-      # foreign text survives right under it, and the count says so.
-      # Nothing anybody wrote is discarded, which is the property the
-      # conflict queue exists for.
+    it "keeps the editor's line and queues the foreign text when the two edits genuinely overlap" do
+      # Ticket #338, and this example is where its behaviour changed.
+      # It used to assert the doubling -- both texts as adjacent lines,
+      # `diverged` true -- on the grounds that keeping both destroys
+      # nothing. It destroyed nothing and told nobody, permanently, and
+      # the count went over the wire to the *other* writer.
+      #
+      # Now: the buffer's line stands, the foreign text is queued
+      # against the block's `stable_id` for the person to answer, and
+      # `diverged` is **false** -- the note spells exactly what the
+      # buffer holds, so the editor keeps its ids and its caret. The
+      # reload the old shape forced was the cost of the inserted line,
+      # not of the collision.
       with_test_db do |db|
         notes, id = note_with(db, "shared line\ntail")
         base = notes.blocks.of(id)
@@ -110,9 +118,18 @@ describe Burl::Blocks do
         notes.blocks.set_text(base[0].stable_id, "shared line theirs")
 
         merged = notes.merge_body_lines(id, buffer, base)
-        merged.diverged.should be_true
+        merged.diverged.should be_false
         merged.conflicts.should eq(1)
-        merged_and_sane(notes, id).should eq("shared line mine\nshared line theirs\ntail")
+        merged_and_sane(notes, id).should eq("shared line mine\ntail")
+
+        queued = Burl::WriteConflicts.pending(db)
+        queued.size.should eq(1)
+        queued[0].block_stable_id.should eq(base[0].stable_id)
+        queued[0].base_text.should eq("shared line")
+        queued[0].mine_text.should eq("shared line mine")
+        queued[0].theirs_text.should eq("shared line theirs")
+        queued[0].number.should eq(1)
+        queued[0].of_line.should eq(1)
       end
     end
 

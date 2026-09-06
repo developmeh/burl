@@ -1,0 +1,24 @@
+# **Two writers plus the owner is three versions of one line.**
+#
+# This is the frame the whole N-way generalisation exists for, and the
+# one that would have been impossible to draw under the old model.
+# `Conflicts::Resolution` is mine-or-theirs, which has nothing to mean
+# against two theirs; the numbered list is the owner's answer and this
+# asserts that the numbers are real -- 1 and 2, oldest first, each with
+# its own text.
+#
+# Note `write_conflicts_queued 1` beside `write_conflict_versions 2`.
+# The count is of *lines*, not rows: one mark, one decision, whatever it
+# carries. A count of rows would print 2 over a gutter showing one mark
+# and would be describing bookkeeping rather than work.
+mode LineConflict
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_versions 2
+write_conflict_version 1 submitted theirs on the train
+write_conflict_version 2 submitted theirs on the bus
+write_conflict_mine mine again
+body_text mine again
+# One row taller than the single-version panel, at the same anchor:
+# the list grows downward from the line, it does not re-centre.
+region line_conflict_panel 401 29 208 138

@@ -55,6 +55,10 @@ module Burl
         # x range but above its text -- so it has to be answered before
         # anything that asks `in_body_pane?`.
         ToolbarButton
+        # #338: the conflict mark in the body's left gutter, which is
+        # inside the body pane and is not text. Opens the resolver for
+        # that line without moving the caret.
+        ClickBodyGutter
         # #115/#210: a right-click in the body offers spelling
         # suggestions, and the caret stays where it is.
         RightClickInBody
@@ -122,8 +126,28 @@ module Burl
                             panes : Layout::Panes,
                             in_body_pane : Bool,
                             on_toolbar : Bool,
-                            in_context_controls : Bool) : Gesture
+                            in_context_controls : Bool,
+                            on_gutter : Bool = false) : Gesture
         return Gesture::ToolbarButton if left_pressed && on_toolbar
+        # #338's conflict mark, and it is second for the reason the
+        # toolbar is first: it is inside the body pane's rectangle, so
+        # `in_body_pane` says yes to it, and everything below would
+        # answer a press there as a press on text. It cannot collide
+        # with the toolbar (that strip is above the first line, this
+        # column is to the left of every line), so the order between the
+        # two is arbitrary and this just picks one.
+        #
+        # **This arm is why #338 needed a live pass.** The mark's click
+        # was written into `App#handle_click`, which is where a scripted
+        # `click:x:y` lands and where every mouse press in `Mode::Tree`
+        # lands -- so a render scenario would have photographed it
+        # working. In `Mode::EditBody` a press inside the body pane
+        # never reaches that method at all; it is routed here, and
+        # without this line it fell through to the caret block and put
+        # the cursor at column 0 of the marked line. Four bugs already
+        # lived in this exact region for the identical reason (#115,
+        # #210, #231, #217); this is the fifth, found the same way.
+        return Gesture::ClickBodyGutter if left_pressed && on_gutter
         return Gesture::RightClickInBody if right_pressed && in_body_pane
         # The panes, not their x-bands (#217).
         if right_pressed && (panes.tree.contains?(x, y) || panes.context.contains?(x, y))

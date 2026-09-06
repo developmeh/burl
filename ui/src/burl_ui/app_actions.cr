@@ -1305,6 +1305,45 @@ module Burl
         # a sixth arm firing only in `Tree` and only when a cell happens
         # to be focused would put a table's business inside the one
         # action every mode leaves by.
+        # #338's gutter, on the same indexed-family pattern a fifth
+        # time. Three families rather than one because they answer three
+        # different questions and a script needs all three:
+        #
+        #   * `body-conflict:N` opens the resolver on the Nth marked
+        #     line, in the order the marks were drawn down the pane. A
+        #     clicked mark resolves this same name, so a scripted step
+        #     and a real mouse press are one code path -- the rule every
+        #     family above keeps.
+        #   * `line-conflict-take:N` answers the open line with version
+        #     N, `0` being mine. `MAX_LINE_CONFLICT_TAKES` is one more
+        #     than the versions a panel lists, because mine is not one
+        #     of them.
+        #   * `body-conflict-hover:N` puts the hover on a mark without a
+        #     pointer, which is the only way a render scenario can
+        #     photograph the hover at all -- `BURL_UI_SCRIPT` dispatches
+        #     into this table and never touches raylib's mouse pipeline.
+        #     It photographs the hover; it cannot test that hovering
+        #     works, and the commit that added it says what driving a
+        #     real pointer found instead.
+        MAX_BODY_CONFLICT_MARKS.times do |i|
+          actions[App.body_conflict_action(i)] = -> {
+            marked_block(i).try { |block| open_line_conflict!(block) }
+            nil
+          }
+          actions[App.body_conflict_hover_action(i)] = -> {
+            # Both, and the pin is the one that survives: the script runs
+            # before the first frame and `#update_body_conflict_hover`
+            # would clear the plain field on that frame. See the pin's
+            # own comment for how that failed silently.
+            @body_conflict_hover = marked_block(i)
+            @body_conflict_hover_pinned = marked_block(i)
+            nil
+          }
+        end
+        MAX_LINE_CONFLICT_TAKES.times do |i|
+          actions[App.line_conflict_take_action(i)] = -> { resolve_line_conflict!(i); nil }
+        end
+
         actions["table-cell-commit"] = -> { commit_table_cell!; nil }
         actions["table-cell-cancel"] = -> { cancel_table_cell!; nil }
         actions["table-cell-next"] = -> { step_table_cell!(1); nil }

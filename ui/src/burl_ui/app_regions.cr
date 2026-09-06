@@ -234,6 +234,19 @@ module Burl
           mx, my, mw, mh = merge_editor_panel_bounds
           emit.call("merge_editor_panel", mx - 1, my - 1, mw + 2, mh + 2)
         end
+        # #338's line resolver, on the same terms as every arm above --
+        # and it is the one whose *position* is the feature. The three
+        # panels before it are centred on the window, because what they
+        # are about is the file. This one is anchored under the mark it
+        # was opened from, inside the body pane, because what it is about
+        # is one line of one note and the ticket asked for it "in
+        # context, not a modal over the whole note". A region declared
+        # here is what lets a rule assert that rather than trust it: an x
+        # inside the body pane's band, not at the window's margin.
+        if @mode == Mode::LineConflict
+          lx, ly, lw, lh = line_conflict_panel_bounds
+          emit.call("line_conflict_panel", lx - 1, ly - 1, lw + 2, lh + 2)
+        end
         # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
         # declared on exactly the condition `#draw_shader_offer` paints on
         # -- the same "declaring the region without drawing into it (or

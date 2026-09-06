@@ -3702,3 +3702,56 @@ context-scroll-overflow	expand-all,down,down,down,down,down,edit-body	4	500x300
 context-scroll-to-top	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:-3	4	500x300
 context-scroll-to-tasks	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:9	4	500x300
 context-scroll-nothing-to-scroll	expand-all,context-wheel:700:150:3	4	800x450
+# --------------------------------------- the write-conflict gutter (#338)
+#
+# The other conflict, and the one that had no picture at all. `#230`'s
+# queue is a drain's leftovers and is photographed above by
+# `merge-editor-open` and its two siblings; this one happens while
+# somebody is typing, and until #338 it resolved itself by writing both
+# versions of the line into the body and telling nobody.
+#
+# Every scenario here reaches it through `remote-write:` -- the real
+# `Notes#merge_body`, from a genuinely stale base, which is exactly
+# `burl_note_set_body`'s path. `app_script.cr` argues at length why that
+# rather than an insert into `write_conflicts`, and the short version is
+# #205: a fixture row would photograph a shape the merge might have
+# stopped producing, and it is the merge's decision this ticket changed.
+#
+# The `select-all,clipboard:...,paste,escape` prologue is
+# `merge-editor-open`'s idiom and is there to *mint the blocks*. The
+# seeded demo notes are INSERTed with a `body` and the materialisation
+# runs blocks -> body, never the other way, so note 1 has no rows until
+# something flushes -- and with no base there is nothing for a merge to
+# be three-way about.
+
+# One collision, marked and unresolved: the state the ticket was filed
+# about, except that now you can see it. The body holds "mine at the
+# desk" -- the person's -- and the gutter carries a mark with a 1 beside
+# it. `write_conflicts_marked` is what the gutter drew; the pane's text
+# starts 16px further right than it does in every other body frame,
+# because the gutter is zero-width until a note has a mark in it.
+write-conflict-mark	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train
+
+# The hover, which is #338's "shows both without entering a resolver".
+# Reached with `body-conflict-hover:0` because a script cannot move a
+# pointer -- see that action's comment, and the commit for what a real
+# pointer found.
+write-conflict-hover	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict-hover:0
+
+# The resolver, opened on the marked line: one version, numbered 1,
+# anchored under the mark rather than centred over the note.
+write-conflict-resolver	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict:0
+
+# **The N-way frame, and the reason this ticket needed a numbered list
+# at all.** Two writers plus the owner is three versions of one line, so
+# "keep mine / keep theirs" has nothing to mean. The person edits again
+# between the two remote writes, which is what makes the second one a
+# collision rather than an ordinary foreign edit -- without it the
+# second write finds only its own side moved and simply wins.
+write-conflict-two-versions	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,select-all,clipboard:mine again,paste,remote-write:0:theirs on the bus,body-conflict:0
+
+# Answered: version 1 taken, the line now holds the remote writer's
+# text, and the gutter is empty -- which is also the assertion that the
+# mark is not permanent. The pane's text goes back to the pane's left
+# edge in the same frame, because `body_gutter_w` is zero again.
+write-conflict-resolved	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict:0,line-conflict-take:1

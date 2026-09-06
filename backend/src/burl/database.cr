@@ -966,6 +966,43 @@ module Burl
       Conflicts.resolve!(self, id, resolution, edited_text)
     end
 
+    # The *other* conflict queue and its one verb (#338).
+    #
+    # Here beside the three above for their reason -- a caller holding a
+    # `Database` should not have to know which module implements a verb
+    # -- and separate from them because they are separate mechanisms
+    # answering separate questions. `Burl::WriteConflicts`' module
+    # comment is where the difference is argued; the short version is
+    # that these rows are queued by a *live* merge between two writers on
+    # this open file, are anchored to a block rather than to an import,
+    # and are answered one line at a time in the body editor's gutter
+    # rather than in a modal.
+    #
+    # `#write_conflict_count` is a COUNT and `#write_conflicts` is not,
+    # `#pending_conflict_count`'s reason exactly: the footer asks how
+    # many every frame and must not pay for anybody's text to render one
+    # number. `#write_conflicts_for_note` is the third shape because the
+    # gutter's question is per note, and asking it file-wide would make
+    # opening a small note cost the size of the whole queue.
+    def write_conflicts : Array(WriteConflicts::Pending)
+      WriteConflicts.pending(self)
+    end
+
+    def write_conflicts_for_note(note_id : Int64) : Array(WriteConflicts::Pending)
+      WriteConflicts.pending_for_note(self, note_id)
+    end
+
+    def write_conflict_count : Int32
+      WriteConflicts.pending_count(self)
+    end
+
+    def resolve_write_conflict!(block_stable_id : String,
+                                resolution : WriteConflicts::Resolution,
+                                version : Int32? = nil,
+                                edited_text : String? = nil) : Nil
+      WriteConflicts.resolve_line!(self, block_stable_id, resolution, version, edited_text)
+    end
+
     # Writes the whole database out to a second path, leaving this one
     # open, connected and unchanged -- the "Save a copy..." menu entry.
     #
