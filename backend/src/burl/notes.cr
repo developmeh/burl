@@ -880,8 +880,57 @@ module Burl
       @merkle.touch!(id)
     end
 
-    def find(id : Int64) : Note?
-      rows("SELECT * FROM notes WHERE id = :id", id).first?
+    def find(id : Int64, on : Merkle::Session = @db) : Note?
+      rows("SELECT * FROM notes WHERE id = :id", id, on: on).first?
+    end
+
+    # A note **and the hash of the same revision of it**, read together
+    # (ticket #355).
+    #
+    # ## Why this is not `#find` plus `Merkle#hash_of`
+    #
+    # That is what `burl-mcp`'s `#note_result` did, and the two reads
+    # went out on two pooled connections at two different instants. A
+    # peer writing in between -- the person typing in burl, or a second
+    # assistant, which ADR-0015 says is the normal case rather than the
+    # edge one -- left the caller holding a stale `body` beside a `hash`
+    # naming the *newer* version. That pair is worse than either read
+    # alone: `#blocks_at` resolves the hash to the peer's blocks, so a
+    # later `#merge_body` takes the peer's lines as its own base, finds
+    # nothing diverged, and writes them away with `conflicts == 0`.
+    #
+    # ## One deferred `BEGIN`, not `WriteTransaction`
+    #
+    # A read snapshot is all this needs, and SQLite's WAL gives one for
+    # free: crystal-db's bare `BEGIN` is `DEFERRED`, the first statement
+    # pins a snapshot, and every read after it on that connection sees
+    # the same database. Nothing here writes, so none of
+    # `WriteTransaction`'s reasons apply -- there is no upgrade to be
+    # refused with `SQLITE_BUSY_SNAPSHOT`, and taking the write lock for
+    # a read would serialise `burl_note_read` against the owner's typing
+    # for no gain.
+    #
+    # ## The inequality that survives, and why it is the safe one
+    #
+    # Every mutator here commits its rows and *then* calls
+    # `Merkle#touch!` in a second transaction, so a snapshot taken
+    # between the two sees a body newer than its hash. That is the
+    # direction this can still be wrong in, and it costs nothing: a base
+    # older than the body makes the next merge treat the intervening
+    # lines as a divergence, which keeps them. It is the opposite pairing
+    # -- a hash newer than the body -- that discards, and that is the one
+    # this method makes impossible.
+    #
+    # Nil only when the note is gone, the same answer `#find` gives.
+    def find_with_hash(id : Int64) : {Note, String?}?
+      found = nil.as({Note, String?}?)
+      @db.transaction do |tx|
+        conn = tx.connection
+        if note = find(id, on: conn)
+          found = {note, @merkle.hash_of(id, on: conn)}
+        end
+      end
+      found
     end
 
     # Direct children of `parent_id` (nil for root notes), sibling order --
@@ -1678,9 +1727,12 @@ module Burl
       results
     end
 
-    private def rows(sql : String, *args) : Array(Note)
+    # `on` defaults to the pool and is passed a single connection by the
+    # one caller that needs its reads to share a snapshot -- see
+    # `#find_with_hash`.
+    private def rows(sql : String, *args, on : Merkle::Session = @db) : Array(Note)
       notes = [] of Note
-      @db.query(sql, *args) { |rs| rs.each { notes << Note.from_result_set(rs) } }
+      on.query(sql, *args) { |rs| rs.each { notes << Note.from_result_set(rs) } }
       notes
     end
   end

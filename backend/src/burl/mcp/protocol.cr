@@ -227,13 +227,19 @@ module Burl
         before replacing its text. When you do replace one, pass the hash
         `burl_note_read` gave you as `burl_note_set_body`'s `base`: the
         write is then merged with whatever landed in between instead of
-        overwriting it.
+        overwriting it. That read also reports `write_conflicts` — how
+        many lines of the note are already waiting on the owner's
+        decision. A non-zero count means somebody owes an answer about
+        text in it: say so rather than writing the note again.
 
         Every non-blank line of a `todotxt` note is a task, as is every
         checkbox item of a `markdown` note. Tick one with
         `burl_task_complete` rather than appending a second line saying
-        it is done. A task's `{note_id, line}` address goes stale the
-        moment a line is inserted above it, silently.
+        it is done. The task tools merge against the version they read,
+        the way `base` does, so a tick or an edit keeps what landed
+        underneath it and says so in `merge`. A task's `{note_id, line}`
+        address goes stale the moment a line is inserted above it,
+        silently.
 
         A task indented under another is its subtask, in both grammars.
         Keep leading whitespace exactly as you found it — it is the only

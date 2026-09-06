@@ -233,17 +233,19 @@ module Burl
         "burl_note_delete", "burl_note_restore",
         "burl_attachment_add", "burl_attachment_delete",
         # Completing a task is a body write and nothing else — it goes
-        # through `Notes#set_body`, the same call `burl_note_set_body`
-        # makes — so it owes the file the same save every other body
-        # write does. Creating a task and editing one are body writes the
-        # same way: a task is a line of a note, and both tools end in the
-        # same `#set_body` call.
+        # through `Notes#merge_body`, the same call `burl_note_set_body`
+        # makes with a `base` — so it owes the file the same save every
+        # other body write does. Creating a task and editing one are body
+        # writes the same way: a task is a line of a note, and all three
+        # end in the same `#merge_task_body` (#356; before that all three
+        # ended in the unmerged `#set_body`, which is what the ticket was
+        # about and not what the list is).
         #
         # Deleting one is a body write too, and the only task tool that
-        # goes through `Notes#set_body_lines` rather than `#set_body` --
-        # a difference in which block rows move, argued in
-        # `#task_delete`'s header, and no difference at all to what the
-        # file owes afterwards.
+        # goes through `Notes#set_body_lines` -- a difference in which
+        # block rows move, argued in `#task_delete`'s header, and no
+        # difference at all to what the file owes afterwards. It is also
+        # the one this fix did not reach: see #373.
         "burl_task_complete", "burl_task_create", "burl_task_edit",
         "burl_task_delete",
         # The two shader writers (ADR-0023). They write the `shaders`
@@ -1264,7 +1266,7 @@ module Burl
         # note could do to make this call succeed.
         pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
 
-        note = task_note(note_id)
+        note, base = task_note_with_hash(note_id)
         lines = Blocks.split(note.body)
         task = task_at(note, line)
 
@@ -1375,7 +1377,7 @@ module Burl
           end
         end
         changed = state_changed || appended
-        @notes.set_body(note_id, Blocks.join(lines)) if changed
+        merge = changed ? merge_task_body(note_id, base, Blocks.join(lines)) : nil
 
         JSON.build do |json|
           json.object do
@@ -1384,6 +1386,7 @@ module Burl
             # has the bytes rather than a reconstruction of them.
             json.field "before", before
             json.field("task") { write_task(json, task) }
+            write_merge_field(json, base, merge)
           end
         end
       end
@@ -1524,7 +1527,7 @@ module Burl
             "line, or drop parent_line and indent text yourself")
         end
 
-        note = todotxt_note(note_id)
+        note, base = todotxt_note_with_hash(note_id)
 
         todo = Todotxt.parse_line(text)
         if pairs
@@ -1560,7 +1563,7 @@ module Burl
           end
 
         body = Blocks.join(lines)
-        @notes.set_body(note_id, body)
+        merge = merge_task_body(note_id, base, body)
 
         # Re-read rather than reconstructed, for the reason
         # `#task_complete`'s markdown half gives and one more of its own:
@@ -1571,8 +1574,19 @@ module Burl
         # memory, against a wrong answer in every reply.
         created = Tasks.of_body(note.id, note.title, body, note.format)
           .find { |found| found.line == index }
-        JSON.build { |json| write_task(json, created || Tasks::Task.new(
-          note_id: note.id, note_title: note.title, line: index, todo: todo)) }
+        # An object rather than the bare task since #356: this write
+        # merges, so the reply owes the caller the `merge` object every
+        # other merging tool answers with. The task itself keeps the key
+        # it always had.
+        JSON.build do |json|
+          json.object do
+            json.field("task") do
+              write_task(json, created || Tasks::Task.new(
+                note_id: note.id, note_title: note.title, line: index, todo: todo))
+            end
+            write_merge_field(json, base, merge)
+          end
+        end
       end
 
       # Where a new child of the task on `parent` goes, and what it is
@@ -1773,7 +1787,7 @@ module Burl
           check_due(due)
         end
 
-        note = todotxt_note(note_id)
+        note, base = todotxt_note_with_hash(note_id)
         lines = Blocks.split(note.body)
         task = task_at(note, line)
         before = lines[line]
@@ -1794,9 +1808,10 @@ module Burl
         end
 
         changed = todo.to_line != before
+        merge = nil.as(Blocks::BufferMerge?)
         if changed
           lines[line] = todo.to_line
-          @notes.set_body(note_id, Blocks.join(lines))
+          merge = merge_task_body(note_id, base, Blocks.join(lines))
         end
 
         JSON.build do |json|
@@ -1808,6 +1823,7 @@ module Burl
                 note_id: task.note_id, note_title: task.note_title,
                 line: task.line, todo: todo, nesting: task.nesting))
             end
+            write_merge_field(json, base, merge)
           end
         end
       end
@@ -2810,6 +2826,15 @@ module Burl
         @notes.find(id) || raise ToolFailure.new("No note with id #{id}")
       end
 
+      # `#fetch`, plus the hash of the *same* revision it returned
+      # (tickets #355, #356). Two reads would be two revisions — see
+      # `Notes#find_with_hash` — and the hash is what every task tool now
+      # merges its rewritten line against, so a hash naming a version the
+      # body does not have is exactly the base that discards a peer.
+      private def fetch_with_hash(id : Int64) : {Note, String?}
+        @notes.find_with_hash(id) || raise ToolFailure.new("No note with id #{id}")
+      end
+
       # `#fetch`, plus the one thing a task address needs that a note id
       # cannot carry: that the note's format is one the task reader has
       # a grammar for — todotxt, or markdown since #273.
@@ -2826,9 +2851,24 @@ module Burl
       # would look like and this one has none.
       private def task_note(id : Int64) : Note
         note = fetch(id)
-        return note if Tasks.reads?(note.format)
+        check_task_format(note)
+        note
+      end
+
+      # `#task_note` for the writers, which need the version they read
+      # named so they can merge against it (#356). The format check is
+      # the same one, shared rather than restated: a second copy of that
+      # message is a second place for it to go out of date.
+      private def task_note_with_hash(id : Int64) : {Note, String?}
+        pair = fetch_with_hash(id)
+        check_task_format(pair[0])
+        pair
+      end
+
+      private def check_task_format(note : Note) : Nil
+        return if Tasks.reads?(note.format)
         raise ToolFailure.new(
-          "Note #{id} has format #{note.format.inspect}, so it holds no tasks. Only " \
+          "Note #{note.id} has format #{note.format.inspect}, so it holds no tasks. Only " \
           "#{Tasks::FORMAT} notes and #{Tasks::MARKDOWN_FORMAT} notes do — " \
           "burl_note_set_format can change it.")
       end
@@ -2841,12 +2881,94 @@ module Burl
       # and the message points at the one task tool that does take it.
       private def todotxt_note(id : Int64) : Note
         note = fetch(id)
-        return note if note.format == Tasks::FORMAT
+        check_todotxt_format(note)
+        note
+      end
+
+      # `#todotxt_note` with the read's hash, `#task_note_with_hash`'s
+      # reason exactly (#356).
+      private def todotxt_note_with_hash(id : Int64) : {Note, String?}
+        pair = fetch_with_hash(id)
+        check_todotxt_format(pair[0])
+        pair
+      end
+
+      private def check_todotxt_format(note : Note) : Nil
+        return if note.format == Tasks::FORMAT
         raise ToolFailure.new(
-          "Note #{id} has format #{note.format.inspect}, not #{Tasks::FORMAT.inspect}, so " \
+          "Note #{note.id} has format #{note.format.inspect}, not #{Tasks::FORMAT.inspect}, so " \
           "burl_task_create and burl_task_edit cannot address it: both write todo.txt fields " \
           "a #{Tasks::MARKDOWN_FORMAT} item has no slot for. burl_note_set_format can change " \
           "the format; burl_task_complete ticks a markdown checkbox as it is.")
+      end
+
+      # Every task tool's write, since ticket #356.
+      #
+      # ## What was wrong
+      #
+      # `burl_task_complete`, `burl_task_create` and `burl_task_edit` all
+      # read a note's body, rewrote one line of the array they split it
+      # into, and handed the whole thing to `Notes#set_body` — a
+      # read-modify-write with no base and no check, which is
+      # `Blocks#replace_all` and therefore last-writer-wins. A peer
+      # writing inside that window was overwritten with no signal to
+      # either side. #297 had already answered this for
+      # `burl_note_set_body` and the task tools were simply never given
+      # the same discipline, which is why the failure is the same one and
+      # the fix is not: these tools take no `base` from the caller, so
+      # the base is the version *they* read, and `#fetch_with_hash` is
+      # what makes that version nameable.
+      #
+      # ## Merged rather than refused
+      #
+      # `Notes#merge_body`'s argument, one layer up. A refusal tells a
+      # caller that ticked a box to try again because somebody edited a
+      # different line, which is worse than the three-way merge already
+      # sitting behind `Blocks#merge_buffer` — and `Side::Theirs` puts
+      # the collision where #338 decided it goes: the person at the
+      # screen keeps their line and this side's version is queued for
+      # them to answer. The caller learns which happened from the `merge`
+      # object, the same one `burl_note_set_body` answers with.
+      #
+      # ## Where the base blocks come from, and its one soft edge
+      #
+      # `Notes#blocks_at` aligns base blocks to body lines **by index**,
+      # so a tool that rewrites a line in place (`#task_complete`,
+      # `#task_edit`) lines up exactly, and one that appends
+      # (`#task_create` without `parent_line`) gets a `nil` id for the
+      # new last line, which is right. `#task_create` *with*
+      # `parent_line` inserts, so every line below the insert is one slot
+      # off its base — the coarse case `#blocks_at` describes at length.
+      # It is coarse and not lossy: a line that no longer aligns is a
+      # collision, and a collision keeps both versions. That is strictly
+      # what `burl_note_set_body` has done with an inserted line since
+      # #297, so it is an accepted property of the merge rather than a
+      # new one this introduces.
+      #
+      # ## Nil base
+      #
+      # A note with no hash at all — nothing has ever hashed this
+      # database — falls back to the write these tools did before, which
+      # is what "no base" has always meant. It is deliberately not
+      # `#note_set_body`'s refusal: that one is refusing a base the
+      # *caller* chose and can re-derive, and there is no caller here to
+      # tell.
+      private def merge_task_body(note_id : Int64, base : String?,
+                                  body : String) : Blocks::BufferMerge?
+        blocks =
+          if base
+            begin
+              @notes.blocks_at(note_id, base)
+            rescue Notes::BaseMismatch
+              nil
+            end
+          end
+        if blocks
+          @notes.merge_body(note_id, body, blocks)
+        else
+          @notes.set_body(note_id, body)
+          nil
+        end
       end
 
       # One task, address first.
@@ -2976,6 +3098,37 @@ module Burl
       # back field by field, and a hash naming a version of a note that
       # no longer exists is a string with nothing to do.
       #
+      # **The body and the hash come from one read** (ticket #355). They
+      # used to be two: `body` off the `Note` the caller already had,
+      # `hash` off a fresh `note_hashes` lookup taken here. A peer
+      # writing between the two — the person typing in burl, which
+      # ADR-0015's whole premise is that there is one — made this answer
+      # a stale body carrying a hash that named the peer's newer version,
+      # and handing *that* back as `burl_note_set_body`'s `base` resolved
+      # to the peer's blocks, so the merge found nothing diverged and
+      # wrote their edit away with `conflicts: 0`. It defeated the exact
+      # mechanism #297 added. `Notes#find_with_hash` takes both inside
+      # one read snapshot and argues the case; the `note` this is handed
+      # is now only the *address* to re-read, and it stands in only for a
+      # note a peer deleted in the meantime, where there is no newer
+      # version to report and no hash to name one.
+      #
+      # `write_conflicts` is #365's cheaper half: how many of this note's
+      # lines are already waiting on a person's decision, which is the
+      # question a client has *before* it writes rather than after.
+      # Counted per **line** and not per row, which is
+      # `WriteConflicts.pending_count`'s rule and the reason it gives: a
+      # line carrying three incoming versions is one decision, not three,
+      # and one mark in the owner's gutter. A number that disagreed with
+      # the marks would be describing bookkeeping. #338
+      # tells a client that queued one to stop and say so rather than
+      # write again, and that advice is only followable inside the
+      # session that received it — every later session reads a note with
+      # nothing on it that says a decision is owed. Counted after the
+      # snapshot, deliberately: a row queued in that gap is reported and
+      # a row *resolved* in it is not, so the number can only ever be
+      # stale in the direction that makes a client stop.
+      #
       # `merge` is null unless this write actually merged — see
       # `#note_set_body`. Present and null rather than absent, on
       # `extension`'s rule above: a key that comes and goes makes "this
@@ -2983,41 +3136,59 @@ module Burl
       # observation.
       private def note_result(note : Note, base : String? = nil,
                               merge : Blocks::BufferMerge? = nil) : String
+        hash = nil.as(String?)
+        if snapshot = @notes.find_with_hash(note.id)
+          note, hash = snapshot
+        end
+        conflicts = @db.write_conflicts_for_note(note.id).map(&.block_stable_id).uniq!.size
+
         JSON.build do |json|
           json.object do
             write_note_fields(json, note, body: true)
-            json.field "hash", @notes.merkle.hash_of(note.id)
-            if merge && base
-              json.field "merge" do
-                json.object do
-                  json.field "base", base
-                  # The one field a caller has to branch on. True means
-                  # the note now spells lines this write's body does not
-                  # — a concurrent line kept, a concurrent edit adopted,
-                  # or a collision kept as a pair — so the body above is
-                  # the answer and the caller's own text is not.
-                  json.field "diverged", merge.diverged
-                  json.field "conflicts", merge.conflicts
-                  # #338's answer to "does the writer learn that a human
-                  # owes a decision?", and it is a separate field from
-                  # `conflicts` rather than a bigger number because it
-                  # changes what a well-behaved client does next: not
-                  # "retry", not "this is fine", but stop and say so.
-                  #
-                  # What it means concretely, and the part worth writing
-                  # into a response rather than only into a schema: this
-                  # write's version of those lines is **not** in the
-                  # body. The body holds what the person at the screen
-                  # has, and this side's text is parked in the file's
-                  # `write_conflicts` queue with a mark in their editor's
-                  # gutter until they answer it. Overwriting the note now
-                  # is how that decision gets taken away from them.
-                  json.field "awaiting_resolution", merge.conflicts > 0
-                end
-              end
-            else
-              json.field "merge", nil
-            end
+            json.field "hash", hash
+            json.field "write_conflicts", conflicts
+            write_merge_field(json, base, merge)
+          end
+        end
+      end
+
+      # The `merge` object, written by every tool that merges rather than
+      # overwrites: `#note_set_body` since #297, and every task-mutating
+      # tool since #356. One writer rather than two copies, because the
+      # fields are a contract a client branches on and a second copy is
+      # how the two surfaces come to disagree about what
+      # `awaiting_resolution` means.
+      private def write_merge_field(json : JSON::Builder, base : String?,
+                                    merge : Blocks::BufferMerge?) : Nil
+        unless merge && base
+          json.field "merge", nil
+          return
+        end
+        json.field "merge" do
+          json.object do
+            json.field "base", base
+            # The one field a caller has to branch on. True means the
+            # note now spells lines this write's body does not — a
+            # concurrent line kept, a concurrent edit adopted, or a
+            # collision kept as a pair — so the body above is the answer
+            # and the caller's own text is not.
+            json.field "diverged", merge.diverged
+            json.field "conflicts", merge.conflicts
+            # #338's answer to "does the writer learn that a human owes a
+            # decision?", and it is a separate field from `conflicts`
+            # rather than a bigger number because it changes what a
+            # well-behaved client does next: not "retry", not "this is
+            # fine", but stop and say so.
+            #
+            # What it means concretely, and the part worth writing into a
+            # response rather than only into a schema: this write's
+            # version of those lines is **not** in the body. The body
+            # holds what the person at the screen has, and this side's
+            # text is parked in the file's `write_conflicts` queue with a
+            # mark in their editor's gutter until they answer it.
+            # Overwriting the note now is how that decision gets taken
+            # away from them.
+            json.field "awaiting_resolution", merge.conflicts > 0
           end
         end
       end
@@ -3161,7 +3332,11 @@ module Burl
           description: "Read one note in full, including its body text. The hash it " \
                        "returns names the exact version you read: pass it back as " \
                        "burl_note_set_body's base and your rewrite is merged with " \
-                       "anything written in between instead of replacing it.",
+                       "anything written in between instead of replacing it. " \
+                       "write_conflicts counts the lines of this note already waiting " \
+                       "on the owner's decision; a non-zero count means somebody is " \
+                       "owed an answer about text in it, so say so rather than writing " \
+                       "the note again.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"id":{"type":"integer","description":"Note id"}},
@@ -3536,7 +3711,12 @@ module Burl
                        "#{Tasks::MARKDOWN_FORMAT} task refuses kv, having no key:value " \
                        "vocabulary. Calling this twice is harmless: a task already in the " \
                        "state asked for is left alone, keeping the date (or the [X] capital) " \
-                       "it already had, and comes back with changed false.",
+                       "it already had, and comes back with changed false. " \
+                       "The write is merged against the version this call read, so anything " \
+                       "written to the note in between survives: merge.diverged says the note " \
+                       "now spells lines this edit did not, and merge.awaiting_resolution says " \
+                       "a line collided and the owner owes a decision -- stop and tell them " \
+                       "rather than writing the note again.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -3578,7 +3758,13 @@ module Burl
                        "since nothing can recover it afterwards. " \
                        "#{Tasks::MARKDOWN_FORMAT} and other non-#{Tasks::FORMAT} " \
                        "notes are refused -- a checkbox item has no slot for these fields, and " \
-                       "a task appended to prose is just prose.",
+                       "a task appended to prose is just prose. " \
+                       "The reply is an object holding task, the line as written, and merge: " \
+                       "the write is merged against the version this call read, so anything " \
+                       "written to the note in between survives, merge.diverged says the note " \
+                       "now spells lines this edit did not, and merge.awaiting_resolution says " \
+                       "a line collided and the owner owes a decision -- stop and tell them " \
+                       "rather than writing the note again.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -3611,7 +3797,12 @@ module Burl
                        "does, stamping today's date; reopen true clears the completion marker " \
                        "and date. done and reopen are affirmative-only and refused together. " \
                        "changed false means the line came back byte-identical and nothing was " \
-                       "written.",
+                       "written. " \
+                       "The write is merged against the version this call read, so anything " \
+                       "written to the note in between survives: merge.diverged says the note " \
+                       "now spells lines this edit did not, and merge.awaiting_resolution says " \
+                       "a line collided and the owner owes a decision -- stop and tell them " \
+                       "rather than writing the note again.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
