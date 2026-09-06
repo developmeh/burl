@@ -174,6 +174,126 @@ describe Burl::SqlExport do
       end
     end
   end
+
+  # Ticket #55. `PRAGMA user_version` lives in the database *header*, and
+  # this export is built by walking `sqlite_schema`, which does not
+  # describe the header -- so a replay used to produce a file reading 0
+  # while holding a perfectly modern schema.
+  #
+  # The read has to happen **before** `Burl::Database.open` touches the
+  # file. `Burl::Migrate.run` stamps forward on the way in, so opening
+  # first would hide the entire bug behind the repair for it; what this
+  # asserts is the number a stock `sqlite3` sees on the restored file.
+  it "carries the source file's schema stamp through a replay (#55)" do
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(nil, "Stamped", body: "some body text")
+      source_version = db.db.scalar("PRAGMA user_version").as(Int64)
+      source_version.should eq(Burl::Migrate::CURRENT_VERSION)
+
+      sql = String.build { |io| Burl::SqlExport.write(db.db, io) }
+      sql.should contain("PRAGMA user_version = #{source_version};\n")
+      # Inside the transaction, so a replay that dies half way leaves
+      # neither the rows nor a stamp claiming to describe them.
+      stamp = sql.index("PRAGMA user_version").not_nil!
+      sql.index("BEGIN TRANSACTION;").not_nil!.should be < stamp
+      stamp.should be < sql.index("COMMIT;").not_nil!
+
+      with_scratch_path do |scratch|
+        replay_sql_script(sql, into: scratch)
+        raw_user_version(scratch).should eq(source_version)
+      end
+    end
+  end
+
+  # ADR-0025's rule applied to the export: the stamp is bookkeeping with
+  # three uncoordinated allocators behind it, and "a file another lineage
+  # carried to 12 keeps 12". So the export reproduces the number the file
+  # carries -- substituting `Migrate::CURRENT_VERSION` would be inventing
+  # a fact about somebody else's file, and would read as correct on every
+  # database this build itself wrote.
+  it "emits the file's own number, not this build's constant (#55)" do
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(nil, "From another lineage")
+      foreign = Burl::Migrate::CURRENT_VERSION + 7
+      db.db.exec "PRAGMA user_version = #{foreign}"
+
+      sql = String.build { |io| Burl::SqlExport.write(db.db, io) }
+      sql.should contain("PRAGMA user_version = #{foreign};\n")
+      sql.should_not contain("PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION};\n")
+
+      with_scratch_path do |scratch|
+        replay_sql_script(sql, into: scratch)
+        raw_user_version(scratch).should eq(foreign)
+      end
+    end
+  end
+
+  # The hazard #55 had to not create: "the restore is correctly stamped"
+  # quietly becoming "the migration guards stop being exercised".
+  #
+  # It cannot, and the reason is structural rather than careful --
+  # ADR-0025 removed the number from every step, so `#stable_id_column?`,
+  # `#table?`, `#column?` and `#live_tree_current?` are answered by the
+  # schema and see no stamp at all. This asserts that instead of trusting
+  # it, by putting the *same* modern schema through `Migrate.run` twice:
+  # once stamped, once with the pragma line stripped back out, which is
+  # exactly what every `.sql` file written before #55 still is and what
+  # every one already on somebody's disk still restores to. Both answers
+  # have to be identical, and both have to be "nothing to do".
+  it "still runs the guards, stamped or not, and repairs neither (ADR-0025)" do
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(nil, "Kept", body: "survives a restore")
+
+      stamped = String.build { |io| Burl::SqlExport.write(db.db, io) }
+      pre_55 = stamped.gsub(/PRAGMA user_version = \d+;\n/, "")
+      pre_55.should_not contain("PRAGMA user_version")
+
+      cases = [
+        {stamped, Burl::Migrate::CURRENT_VERSION.to_i64},
+        {pre_55, 0_i64},
+      ]
+      cases.each do |(script, expected)|
+        with_scratch_path do |scratch|
+          replay_sql_script(script, into: scratch)
+          raw_user_version(scratch).should eq(expected)
+
+          # On the raw file, before `Database.open` can migrate it for us:
+          # every probe finds what it looks for, so no step runs and
+          # nothing is rewritten -- at 0 exactly as at `CURRENT_VERSION`.
+          # This is also what refutes #55's own cost claim: the tree comes
+          # back in the dump like any other rows, so a restore pays no
+          # rehash and never did.
+          with_raw_sql_db(scratch) { |raw| Burl::Migrate.run(raw).should be_false }
+
+          reopened = Burl::Database.open(scratch)
+          begin
+            Burl::Notes.new(reopened.db).all.map(&.title).should eq(["Kept"])
+            # Forward-only, and it lands on the same number from either
+            # side: the stamp is the migration's output, not its input.
+            reopened.db.scalar("PRAGMA user_version").as(Int64)
+              .should eq(Burl::Migrate::CURRENT_VERSION)
+          ensure
+            reopened.close
+          end
+        end
+      end
+    end
+  end
+end
+
+# The stamp a stock `sqlite3` would read off `path`, opened raw so that
+# nothing migrates it on the way past.
+private def raw_user_version(path : String) : Int64
+  with_raw_sql_db(path) { |raw| raw.scalar("PRAGMA user_version").as(Int64) }
+end
+
+private def with_raw_sql_db(path : String, &)
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    yield raw
+  ensure
+    raw.close
+  end
 end
 
 describe Burl::Database do

@@ -34,9 +34,11 @@ module Burl
   #
   # A schema *missing* something this build knows about is not this
   # module's business -- that is `Burl::Migrate`'s job, and reporting it
-  # here as "unknown" would refuse every `.sql` import on the way in
-  # (`Burl::SqlExport`'s output carries no header pragma at all, so it
-  # arrives looking behind before `Migrate.run` ever sees it) and every
+  # here as "unknown" would refuse every `.sql` import on the way in (a
+  # dump is replayed into a blank file and reaches this before
+  # `Migrate.run` has repaired anything, so a dump of an older schema
+  # arrives genuinely behind; before ticket #55 it also arrived stamped
+  # 0, which is a separate fact this module has never read) and every
   # 0.x file mid-migration. Only *extra* structure -- a table, an index,
   # a trigger, a view, or a column this build's `schema.sql` does not
   # mention -- is refused. Missing is quietly not this module's concern;

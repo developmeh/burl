@@ -304,8 +304,8 @@ module Burl
       # `UnknownSchemaRefused`'s for why the schema is asked rather than
       # `PRAGMA user_version`, and why "missing something known" is
       # deliberately not this check's business (`Burl::Migrate`'s job,
-      # not this guard's -- it is what keeps a `.sql` import, which
-      # carries no `user_version` at all, writing normally).
+      # not this guard's -- it is what keeps a `.sql` import of an older
+      # schema writing normally, whatever stamp the dump arrived with).
       unless (unknown = SchemaKnowledge.unknown_objects_for(session)).empty?
         raise UnknownSchemaRefused.new(unknown)
       end
