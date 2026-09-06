@@ -2,12 +2,31 @@
 
 ## Status
 
-**Proposed — 2026-08-16.** Nothing here is built. Filed as #98
+**Proposed — 2026-08-16.** One of the five units is built. Filed as #98
 (the bug underneath), #99 (Ctrl+A and double-click), #100 (a `Button`
 widget), #101 (clearing a colour) and #102 (the sticky modes
 themselves) — those are the landable units, and this is the argument
 they share. The composed editor widget is **not** filed, on purpose:
 §4 defers it, and an open ticket would claim it is pending.
+
+**#99 shipped on 2026-08-19; the other four have not** (recorded
+2026-09-06, #351). Ctrl+A and double-click-to-select-a-word are both in
+the body editor — `select-all` in `app_actions.cr`, the word select in
+`press_route.cr`, which also had to learn that Shift+double-click must
+*not* word-select. It is the unit §4 calls wiring rather than an
+algorithm, and it landed alone precisely because it needed none of the
+rest of this argument: it improves the editor burl already has, whether
+or not rich text ever becomes a mode.
+
+The decision therefore stays **Proposed** rather than partly accepted.
+What this ADR is named for turns on #100 and #102, and neither has
+started; #98, the bug that motivated the whole of it, is still open.
+
+This section read "Nothing here is built" for two and a half weeks
+after #99 closed, which is exactly the failure `docs/adr/README.md`
+records against 0023 and 0024 — `checks.burl-adr-status` asks whether
+the table and the file agree, not whether either is true, and it was
+green throughout.
 
 ## Context
 

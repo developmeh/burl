@@ -22,7 +22,8 @@ module Burl
     # keeps this ticket's footprint in `app_context_pane.cr` down to one
     # call in `#draw_context_pane` and one in `#handle_context_click`.
     #
-    # Nothing here parses or writes todo.txt. `backend/src/burl/todotxt.cr`
+    # Nothing here parses or writes todo.txt. The `todotxt` shard
+    # (`todotxt/src/todotxt.cr`, extracted out of burl by #280)
     # does all of it, has never heard of raylib, and is specced over a
     # corpus without a window; this file knows what a pixel is and which
     # line the caret is on.

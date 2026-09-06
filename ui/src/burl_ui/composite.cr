@@ -68,8 +68,8 @@ module Burl
     #
     # ## The honest limitation
     #
-    # `#dirty?` asks raylib what the *user* did. It cannot see a change
-    # that originates anywhere else, and the two that matter --
+    # `#input_active?` asks raylib what the *user* did. It cannot see
+    # a change that originates anywhere else, and the two that matter --
     # `App`'s external-reload poll and the autosave/footer state that
     # ticks on a timer -- are covered by `App#repaint_hint?` and by
     # `FLOOR_SECONDS` respectively.
@@ -82,11 +82,6 @@ module Burl
     # work, and until it exists the floor is what makes the prototype
     # safe to leave running.
     class Composite
-      # How long a frame may be reused before it is redrawn regardless.
-      # 30 frames at the 60fps target is ~500ms, i.e. a 2Hz worst case
-      # for anything `#dirty?` does not model. Low enough that a missed
-      # invalidation reads as sluggishness rather than breakage, high
-      # enough that the saving is still 29 frames out of 30.
       # How long a frame may be reused before it is redrawn regardless.
       #
       # **Seconds, not frames, and that is load-bearing since `Pacer`
@@ -161,7 +156,8 @@ module Burl
       @width : Int32 = 0
       @height : Int32 = 0
 
-      # Off unless `settings.json` says otherwise (#326), with
+      # On unless `settings.json` says otherwise (#326) --
+      # `Settings::DEFAULT_COMPOSITE_FRAMES` is `true` -- with
       # `BURL_UI_COMPOSITE` overriding in **both** directions.
       #
       # The environment variable is kept, and kept as an override rather
@@ -211,19 +207,23 @@ module Burl
       def initialize(@enabled : Bool)
       end
 
-      # This frame's verdict, asked once by `ui.cr` and handed to both
-      # consumers -- `App#update`, which skips layout and input
-      # dispatch, and `#frame` below, which skips the drawing (#324).
+      # This frame's verdict, asked once by `ui.cr` and handed to
+      # `#frame` below, which skips the drawing (#324).
       #
-      # One call rather than two because the two must not disagree: an
-      # `App` that skipped its layout while `Composite` decided to
-      # redraw would photograph last frame's numbers, and the 348-key
-      # sweep in `#key_active?` is not free enough to want twice.
+      # **One consumer since #326, not two.** `App#update` was the other
+      # one and skipped layout and input dispatch on an idle frame;
+      # `ui.cr` and `App#update` both carry why that gate is gone. The
+      # "one call, because two verdicts must not disagree" argument
+      # outlives the consumer that motivated it -- there is nothing left
+      # to disagree with -- and the 348-key sweep in `#key_active?` is
+      # still asked once rather than twice.
       #
-      # Asked *before* `App#update`, so `#repaint_hint?` reads the
-      # previous frame's answer. That is a deliberate one-frame lag and
-      # not a bug: an external change detected during this `#update`
-      # sets the hint, and the frame after this one draws it.
+      # Asked *after* `App#update` rather than before it, which is the
+      # same change seen from this side. `#repaint_hint?` therefore reads
+      # this frame's answer rather than last frame's: an external change
+      # detected during this `#update` is drawn by this frame, and the
+      # deliberate one-frame lag that used to be documented here is gone
+      # with the gate that needed it.
       def idle?(app : App) : Bool
         # The gate, re-read (#330). Turning it off mid-run costs
         # nothing: `#frame` falls straight through to the four lines it
@@ -341,9 +341,9 @@ module Burl
       #
       # The counters go to **stderr**, which for burl-ui is a diagnostic
       # channel a person reads on purpose. They are the only way to tell
-      # a compositor that is working from one whose `#dirty?` is simply
-      # always true -- both look identical on screen, and only one of
-      # them is faster.
+      # a compositor that is working from one whose `#input_active?` is
+      # simply always true -- both look identical on screen, and only one
+      # of them is faster.
       #
       # Must be called while the window still exists: `ui.cr`'s closing
       # comment records that `UnloadTexture` after `close_window` does
@@ -371,7 +371,7 @@ module Burl
         end
 
         # A resize reallocates. `Raylib.window_resized?` also forces a
-        # redraw in `#dirty?`, but the size check is what actually
+        # redraw in `#input_active?`, but the size check is what actually
         # guarantees it -- a texture of the old size presented into a
         # new-sized window would letterbox or stretch, and that is a
         # visible wrong answer rather than a stale one.
@@ -398,7 +398,7 @@ module Burl
         @target = created
         @width = w
         @height = h
-        # A freshly allocated texture holds nothing. Whatever `#dirty?`
+        # A freshly allocated texture holds nothing. Whatever `#idle?`
         # would have said, this frame has to draw.
         @last_redraw_at = nil
         created

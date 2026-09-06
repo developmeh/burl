@@ -635,10 +635,18 @@ module Burl
       getter? saving : Bool
       @save_announced_frame : Int32
 
+      # When the current unbroken run of unreadable frames began, on
+      # `#elapsed`'s clock, or nil while reads are coming back whole
+      # (#311). A moment rather than a count of frames since #351, for
+      # the reason `TORN_READ_SECONDS_BEFORE_NOTICE` gives: the threshold
+      # is two seconds, and two seconds is not a fixed number of frames
+      # in a window `Pacer` slows down.
+      @torn_read_since : Float64?
+
       # How many consecutive frames the `.burl` has refused a write, and
       # the frame before which `#write_to_database!` will not try another
       # (#313). The counter is not a display value the way
-      # `@torn_read_frames` is -- nothing reads it but the backoff, for
+      # `@torn_read_since` is -- nothing reads it but the backoff, for
       # the reason `WRITE_RETRY_FRAMES_MIN` gives at length.
       @write_refusals : Int32
       @write_retry_frame : Int32
@@ -1076,15 +1084,14 @@ module Burl
         # different database has an unrelated counter.
         @db_data_version = 0_i64
         @external_change_frame = -EXTERNAL_CHANGE_FRAMES
-        # #311: how many consecutive frames the database has come back
-        # unreadable, which frame the last of those was (so that a frame
-        # in which two separate reads fail still counts once -- see
-        # `#note_torn_read!`), and whether a reload got part-way through
-        # before one did. All three are reset by `#reset_to!` for the same
-        # reason `@db_data_version` is: they describe a file this app has
-        # stopped looking at.
-        @torn_read_frames = 0
-        @torn_read_frame = -1
+        # #311: when the current run of unreadable frames began (nil
+        # while the file is readable -- `#note_torn_read!` sets it on the
+        # first failure of a run, so a frame in which two separate reads
+        # fail still starts one run), and whether a reload got part-way
+        # through before one did. Both are reset by `#reset_to!` for the
+        # same reason `@db_data_version` is: they describe a file this
+        # app has stopped looking at.
+        @torn_read_since = nil
         @reload_incomplete = false
         @saving = false
         @save_announced_frame = 0
@@ -1302,8 +1309,7 @@ module Burl
         # the worse of the two -- it would make the first frame on the new
         # database re-run a reload the new tree has no business being
         # given.
-        @torn_read_frames = 0
-        @torn_read_frame = -1
+        @torn_read_since = nil
         @reload_incomplete = false
         # ...and #313's write-side pair, on exactly those terms: a
         # backoff carried across a swap would make the new database's
@@ -2022,8 +2028,24 @@ module Burl
       # assistant is not a permanently-lit status line.
       EXTERNAL_CHANGE_FRAMES = 150
 
-      # How many consecutive unreadable frames before the footer says so
-      # (#311). Two seconds at 60fps.
+      # How long the database must go on being unreadable before the
+      # footer says so (#311).
+      #
+      # **Seconds, not frames, and this is `Composite::FLOOR_SECONDS`'s
+      # argument arriving one file late (#351).** It was
+      # `TORN_READ_FRAMES_BEFORE_NOTICE = 120`, commented "two seconds at
+      # 60fps", and 60fps is exactly what the window is not while this
+      # counter runs. A torn read against a clean buffer *is* the idle
+      # case: nothing in `#repaint_hint?` is true of it -- `@saving` is
+      # down, both autosavers are clean, and `@external_change_frame` is
+      # only advanced by a reload that *succeeded* -- so no input for
+      # `Pacer::IDLE_AFTER_SECONDS` and the window is already at
+      # `Settings::DEFAULT_IDLE_FPS`, 15. 120 frames at 15fps is **eight
+      # seconds**, so the one frame constant in this file the pacer could
+      # stretch is the one it stretched; the other three sit behind
+      # `#repaint_hint?` and are held at 60fps by it. `#elapsed` does not
+      # care what the frame rate is, and unlike `Raylib.get_time` it is
+      # the clock the render harness can hold still.
       #
       # The number is chosen against what the failure it is reporting
       # actually looks like. A save's window is milliseconds -- ADR-0011's
@@ -2036,7 +2058,7 @@ module Burl
       # has stopped being a database, and either way the person is looking
       # at contents that are no longer what is on disk and deserves to be
       # told rather than left to find out.
-      TORN_READ_FRAMES_BEFORE_NOTICE = 120
+      TORN_READ_SECONDS_BEFORE_NOTICE = 2.0
 
       # ...and, on the write side, how long the frame waits before trying
       # a refused write again -- the first wait and the longest one
@@ -2145,8 +2167,8 @@ module Burl
       # read onward the connection answers every query -- this poll
       # included -- out of one frozen snapshot. `#data_version` returns
       # the same integer for the rest of the session, `#reload_from_disk!`
-      # is never called because nothing looks changed, `@torn_read_frames`
-      # stays at zero so `Footer::UNREADABLE` never lights, and the app
+      # is never called because nothing looks changed, `@torn_read_since`
+      # stays nil so `Footer::UNREADABLE` never lights, and the app
       # goes on drawing content it believes is current. Live: 2h15m of
       # it, two writes out of date, `body unsaved: no`.
       #
@@ -2166,7 +2188,7 @@ module Burl
       private def detect_external_change! : Nil
         version = @db.data_version
         if version == @db_data_version && !@reload_incomplete
-          @torn_read_frames = 0
+          @torn_read_since = nil
           return
         end
 
@@ -2199,7 +2221,7 @@ module Burl
         # is cleared inside `#reload_from_disk!`, at the end of the run
         # that finished.
         @db_data_version = version
-        @torn_read_frames = 0
+        @torn_read_since = nil
 
         # Only once one of the two found a real difference. Announcing a
         # change that did not reach the screen would be noise.
@@ -2221,21 +2243,22 @@ module Burl
         note_torn_read!
       end
 
-      # One frame in which the database could not be read, counted once
-      # however many of the frame's reads failed in it (#311).
+      # A frame in which the database could not be read, opening a run if
+      # one is not already open (#311).
       #
-      # Both rescues call this, and without the frame guard they would
-      # sometimes both fire in one frame -- this method swallows its own
-      # exception rather than re-raising, so a failure here does not stop
-      # `#refresh_from_database!` going on to try the five reads below it
-      # and failing again. Counting that as two unreadable frames would
-      # put the footer's notice up in half the time on exactly the frames
-      # where the most had gone wrong, which is a threshold that means
-      # something different depending on how the file broke.
+      # **`||=` is the whole of what used to be a frame guard**, and
+      # #351's move to a clock is what retired it. Both rescues call
+      # this, and they can both fire in one frame -- this method swallows
+      # its own exception rather than re-raising, so a failure here does
+      # not stop `#refresh_from_database!` going on to try the five reads
+      # below it and failing again. While this incremented a counter that
+      # had to be caught: two increments in one frame put the footer's
+      # notice up in half the time on exactly the frames where the most
+      # had gone wrong. A run's *start* cannot be reached twice -- the
+      # second call finds it already set and leaves it -- so the guarantee
+      # is the same one with nothing left to keep in sync.
       private def note_torn_read! : Nil
-        return if @torn_read_frame == @frame
-        @torn_read_frame = @frame
-        @torn_read_frames += 1
+        @torn_read_since ||= @elapsed
       end
 
       # Adopt whatever is in the database now, keeping the user where
@@ -3800,11 +3823,17 @@ module Burl
       # ~66 ms, long enough that the two are no longer stepping on each
       # other and short enough to be invisible.
       #
-      # The ceiling is `TORN_READ_FRAMES_BEFORE_NOTICE`'s two seconds,
-      # deliberately the same number: #311 chose it as the point where a
-      # peer's save stops being a plausible explanation, and that
+      # The ceiling is `TORN_READ_SECONDS_BEFORE_NOTICE`'s two seconds,
+      # deliberately the same interval: #311 chose it as the point where
+      # a peer's save stops being a plausible explanation, and that
       # judgement is about the file rather than about which side of it
-      # you are on. Waiting longer than that would also be slower than
+      # you are on. Still counted in frames on this side, and it stays
+      # two seconds rather than becoming eight the way the read side's
+      # 120 quietly had (#351), because a backoff only ever runs while
+      # there are unsaved edits -- `@body_autosaver.dirty?` or
+      # `@tail_autosaver.dirty?` is true throughout, `#repaint_hint?`
+      # answers yes, and the window is held at `Pacer::ACTIVE_FPS`.
+      # Waiting longer than that would also be slower than
       # simply forgetting -- the tail autosaver's own debounce is five
       # seconds, so a backoff past it would have the app deciding a save
       # was due less often than it decides one is due.
