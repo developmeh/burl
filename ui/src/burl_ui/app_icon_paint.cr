@@ -308,7 +308,18 @@ module Burl
         return if @icon_queue.empty?
         tex = icon_quad_texture
         frame = @frame.to_f32
-        time = Raylib.get_time.to_f32
+        # `#elapsed`, not `Raylib.get_time` (#268). `u_time` is the uniform
+        # an animated icon spins on, so this is the most literal "a wall
+        # clock reaches ink" in the app -- more literal than the footer
+        # digit #263 was about. Nothing photographs it today only because
+        # `ShaderFeature::ENABLED` is false; that module lists "an
+        # animated icon read off the frame clock cannot be photographed"
+        # as one of the four things to answer before the flag flips, and
+        # this line is that item answered. `#elapsed` is the same seconds
+        # in production and a function of the frame count under
+        # `BURL_UI_FRAME_TIME`, which is what "the clock has to be
+        # something the harness can pin" was asking for.
+        time = @elapsed.to_f32
 
         @icon_programs.clear
         @icon_queue.each do |pending|

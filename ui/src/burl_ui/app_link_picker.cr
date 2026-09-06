@@ -122,6 +122,8 @@ module Burl
       # because that difference is the debounce.
       @link_picker_query : String = ""
       @link_picker_pending : String? = nil
+      # Stamped from `App#elapsed`, so it is a count of frame time and
+      # not a wall clock (#268).
       @link_picker_ran_at : Float64 = 0.0
       @link_picker_results : LinkPicker::Results = LinkPicker::EMPTY
       @link_picker_selected : Int32 = 0
@@ -209,16 +211,27 @@ module Burl
       # `#refresh_link_picker!` (the keystroke that made it pending) and
       # again from the top of `#update_link_picker` (the frames after it,
       # where no keystroke arrives but the list still has to catch up).
+      #
+      # `#elapsed`, not `Raylib.get_time`, and this line is the whole of
+      # #268. The two clocks are the same clock in production -- `#elapsed`
+      # is `get_frame_time` accumulated -- and they are not the same clock
+      # under the render harness, where `BURL_UI_FRAME_TIME` pins the one
+      # and cannot reach the other. Read off `get_time` this comparison
+      # asks how long the frames before the capture happened to take,
+      # which is a question about how busy the machine was, and it does
+      # not answer it with a digit in the footer the way #263 did: it
+      # answers it with **which rows the picker is showing**. See
+      # `App::FRAME_TIME_OVERRIDE`.
       private def flush_link_picker_query! : Nil
         return unless pending = @link_picker_pending
-        return if Raylib.get_time - @link_picker_ran_at < LINK_PICKER_DEBOUNCE_SECONDS
+        return if @elapsed - @link_picker_ran_at < LINK_PICKER_DEBOUNCE_SECONDS
         run_link_picker_query!(pending)
       end
 
       private def run_link_picker_query!(query : String) : Nil
         @link_picker_query = query
         @link_picker_pending = nil
-        @link_picker_ran_at = Raylib.get_time
+        @link_picker_ran_at = @elapsed
         # `@tree.items` rather than a fresh `Notes#all`: the app already
         # holds every note, refreshed on every structural edit and by
         # `#detect_external_change!`, and a second full read per query

@@ -77,18 +77,27 @@ module Burl
     #   than behind `BURL_UI_COMPOSITE=1`. When this was written the
     #   collision was theoretical for anyone who had not opted in; it
     #   is now the ordinary case, and `IconShaders::DIAMOND` -- which
-    #   spins on `Raylib.get_time` -- will redraw at
+    #   spins on `u_time`, whatever clock that is -- will redraw at
     #   `Composite::FLOOR_SECONDS`, i.e. twice a second, for everybody.
     #   `App#repaint_hint?` is still the only seam an "something is
     #   moving" answer could use, and a hint true on every frame of an
     #   animation is compositing switched off for its duration. This is
     #   the item on this list that got *harder* while shaders were
     #   dormant, and it has to be answered before `ENABLED` flips.
-    # - An animated icon read off the frame clock cannot be
-    #   photographed. The render harness compares pixels across 245
-    #   scenarios; wall-clock time makes every scenario carrying one
-    #   non-deterministic. `TODAY_OVERRIDE` is the precedent -- the
-    #   clock has to be something the harness can pin.
+    # - ~~An animated icon read off the frame clock cannot be
+    #   photographed.~~ **Answered by #268.** It was true when this list
+    #   was written: `#draw_queued_icons` pushed `u_time` from
+    #   `Raylib.get_time`, so any scenario carrying an animated icon
+    #   would have photographed a wall clock, and `TODAY_OVERRIDE` was
+    #   named here as the precedent for what to do about it.
+    #   `App#elapsed` is that precedent applied -- the same seconds in
+    #   production, a function of the frame count under
+    #   `BURL_UI_FRAME_TIME` -- and `u_time` reads it now. A scenario
+    #   wearing a shader icon is a picture of a frame number, which is
+    #   the thing a golden is allowed to be. What this does *not* retire
+    #   is the item above it: a shader that animates still has to answer
+    #   `#repaint_hint?`, and pinning the clock does not tell
+    #   `Composite` anything about whether the frame changed.
     module ShaderFeature
       # False, deliberately. See this module's comment for the three
       # places that read it and for what flipping it costs.

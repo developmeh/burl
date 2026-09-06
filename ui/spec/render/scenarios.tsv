@@ -1842,6 +1842,52 @@ link-picker-open	expand-all,edit-body,type:see [[note
 # Enter a keyboard sends, through the same table entries
 # `#update_link_picker` dispatches.
 link-picker-accepted	expand-all,edit-body,type:see [[note,link-picker-down,link-picker-accept
+
+# --- #268: the debounce, photographed from both sides ----------------
+#
+# The two scenarios above look like they exercise the wikilink
+# dropdown's debounce and do not, which is worth knowing before writing
+# a third one. `type:see [[note` is **one step**, and `#run_script` runs
+# `#sync_link_picker!` once per step -- so the picker is opened by that
+# single sync with `note` already in the buffer, and
+# `#open_link_picker!` runs its query immediately by design. The
+# leading-edge debounce never engages, and `link_picker_query note` is
+# true of those frames however long they took.
+#
+# Two `type:` steps against the same `[[` is what reaches it: the first
+# opens the picker on `no` and stamps the clock, the second makes `note`
+# *pending*, and `#flush_link_picker_query!` refuses to run it until
+# `LINK_PICKER_DEBOUNCE_SECONDS` -- 0.12 -- has passed. The buffer is
+# identical to `link-picker-open`'s in both frames below; what differs
+# is how far behind it the list is allowed to be.
+#
+# Which makes the frames column the assertion. At the harness's pinned
+# 1/60 the debounce crosses between frame 7 (0.1167) and frame 8
+# (0.1333), so **4 is the suppressed side and 8 is the elapsed side**,
+# and that is a fact about the frame count rather than about the
+# machine only because #268 moved this clock off `Raylib.get_time` and
+# onto `App#elapsed`. Measured on the tree before that change, same
+# script, same frame count, `frames 8`: **0 of 20 runs had flushed on an
+# idle machine and 15 of 15 had under load**. Same picture, opposite
+# answers, chosen by `uptime`. After it: 35 of 35 flushed, both
+# machines. `frames 6` is on the other side of the boundary and stayed
+# there in every arm, which is the honest way to say that the
+# suppressed frame below is a *guard* rather than the evidence -- what
+# it catches is a future change that deletes the debounce instead of
+# pinning it, since a picker with no debounce draws the elapsed list at
+# frame 4 too.
+#
+# The delta is four rows against three -- `Another one` is in the `no`
+# list and not in the `note` one -- so this is not the 11-pixel digit
+# #263 was about. A dropdown row is 20-odd pixels tall and the box
+# around it grows with the list.
+link-picker-debounce-pending	expand-all,edit-body,type:see [[no,type:te	4
+
+# ...and eight frames in, where the pending query has run. Nothing was
+# typed in between: the only thing that happened is that time passed,
+# which is the whole of what a debounce is.
+link-picker-debounce-elapsed	expand-all,edit-body,type:see [[no,type:te	8
+
 # Ticket #42: the id is in the file and never on screen.
 #
 # The link is *typed*, id and all, because that is the only way a

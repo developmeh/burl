@@ -81,20 +81,30 @@ and #125's per-row batch-flush measurement are what would have to be
 rediscovered rather than retyped.
 
 **Two things to re-check before turning it on**, both of which arrived
-after this document was written:
+after this document was written — one of them retired since, and struck
+through below rather than deleted, because a list that quietly shortens
+reads as a list nobody kept:
 
 - **#324 idles the window and reuses a composited frame**, and §2's
-  diamond spins on `Raylib.get_time`. `Composite` is `BURL_UI_COMPOSITE=1`
+  diamond spins on `u_time`, whatever clock that is — see the item
+  below. `Composite` is `BURL_UI_COMPOSITE=1`
   and reports the window permanently active when unset, so nothing is
   broken today — but an animated icon and a composited window are a
   design question rather than a merge. `App#repaint_hint?` is the only
   seam an "something is moving" answer could use, and a hint that is
   true every frame an animation runs is compositing switched off for the
   duration.
-- **An animated icon cannot be photographed off the frame clock.** The
-  render harness compares pixels across 245 scenarios; wall-clock time
-  makes every scenario carrying one non-deterministic. `TODAY_OVERRIDE`
-  is the precedent — the clock has to be something the harness can pin.
+- ~~**An animated icon cannot be photographed off the frame clock.**~~
+  **Retired 2026-09-06 by #268.** It was true as written: §2's `u_time`
+  came from `Raylib.get_time`, so a golden carrying an animated icon
+  would have been a photograph of a wall clock, and this item named
+  `TODAY_OVERRIDE` as the precedent for what to do about it.
+  `App#elapsed` is that precedent applied — `get_frame_time`
+  accumulated, which `BURL_UI_FRAME_TIME` pins — and
+  `#draw_queued_icons` pushes `u_time` from it. A frame carrying a
+  spinning diamond is a function of the frame count now, which is a
+  thing a golden is allowed to be. The item above is untouched: pinning
+  a clock says nothing about whether `Composite` should redraw.
 
 **Amended — 2026-09-03: the icon cell is no longer reserved on a row
 that has no icon (#328).** §4 below spends every row's title x on the
