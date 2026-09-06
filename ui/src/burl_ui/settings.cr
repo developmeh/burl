@@ -471,8 +471,25 @@ module Burl
       # can hold at `MENU_FONT_SIZE` (16px) -- "Export Markdown..." is
       # 18 characters and is the widest label the system menu already
       # draws, so it is the measured budget rather than a guess.
-      # `draw_popup_entries` (app_draw.cr) does not clip, so a longer
-      # name would paint straight out of the menu's own box.
+      #
+      # **The sentence that used to follow is no longer true, and was
+      # the whole of #342.** It said `draw_popup_entries` (app_draw.cr)
+      # does not clip, so a longer name would paint straight out of the
+      # menu's own box -- which was correct, and made this constant the
+      # only thing in the app that knew a menu row had a width at all.
+      # It knew it for one of the fifteen rows. Every label the menu
+      # itself builds went past it unmeasured, and ADR-0037's
+      # "Export without attachments..." duly painted 36px of itself on
+      # the tree pane. `#draw_popup_entries` truncates against
+      # `PopupMenu#width` now, and the render suite fails any frame
+      # where it had to.
+      #
+      # So this stays as a *policy* rather than as the clip it was
+      # standing in for: 18 characters is where a remembered filename
+      # stops being readable, and cutting it here keeps the head (see
+      # `.truncate_recent` -- file names differ at the front), where the
+      # drawing's own fallback would cut it in whatever place the pixels
+      # ran out. Raylib-free and specced, which the drawing is not.
       RECENT_LABEL_MAX_CHARS = 18
 
       # Databases this burl has had open, most recent first, absolute,

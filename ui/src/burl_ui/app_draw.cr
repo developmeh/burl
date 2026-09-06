@@ -280,6 +280,11 @@ module Burl
         # kind of bug that shows as "the footer is only decoratable in
         # Find mode".
         clear_drawn_regions
+        # Same per-frame contract, same reason, one line over (#342):
+        # any of the four popup consumers can contribute to it, so it is
+        # cleared where the frame starts rather than where one of them
+        # draws.
+        @menu_overflow.clear
 
         # The outline column has exactly four possible contents, and
         # this is where that is decided: the tree; while `Mode::Find` is
@@ -1099,6 +1104,43 @@ module Burl
         measure_text(field.prefix(n), font_size)
       end
 
+      # The left inset a popup row draws its label at. Was the literal
+      # `6` inside `#draw_popup_entries`; named because that method now
+      # subtracts it as well as adding it, and a padding that is added
+      # in one expression and subtracted in another is exactly the pair
+      # that drifts.
+      MENU_LABEL_PAD = 6
+
+      # The labels this frame's popups could not draw in full, in the
+      # order they were drawn, untruncated (#342).
+      #
+      # Empty on every healthy frame, which is what lets `rules.cr` make
+      # it an unconditional invariant rather than an opt-in expectation:
+      # there is no per-scenario string to keep up to date, and a rules
+      # file that says nothing about menus still fails if one spills.
+      #
+      # The *untruncated* label, because the truncated one is not the
+      # evidence. `Export without attachm..` says a label was cut and
+      # not which one somebody has to shorten, and a manifest that
+      # carried only what reached the framebuffer is the manifest #200
+      # already found could not see its own bug.
+      #
+      # A frame-level list rather than one per menu: two popups are
+      # never up at once (they are four different modes), and a list
+      # that named its menu would have to be keyed by something the
+      # widget does not have -- a `PopupMenu` has no name, deliberately.
+      # Cleared in `#draw`, beside `clear_drawn_regions`, for that same
+      # reason: it is contributed by whichever pass in the frame drew a
+      # popup, so a clear inside any one of them would discard another's
+      # depending on draw order.
+      #
+      # Declared here with a default rather than in `app.cr`'s
+      # `initialize`, on `app_attachments.cr`'s standing precedent:
+      # Crystal accepts a declaration-with-default from any file
+      # reopening the class, and this state belongs beside the loop that
+      # fills it.
+      @menu_overflow = [] of String
+
       private def draw_popup_menu(menu : RaylibWidgets::PopupMenu) : Nil
         bounds = menu.menu_bounds
         Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, Palette.background)
@@ -1118,11 +1160,62 @@ module Burl
       # to withhold: every row is text on the panel's one background.
       # Without it a header would be indistinguishable from a verb that
       # happens to do nothing when clicked.
+      #
+      # ## Labels are truncated here, and the ones that had to be are
+      # reported (#342)
+      #
+      # This method used to draw `entry.label` whole at a fixed inset,
+      # with nothing anywhere asking whether it fitted. A label wider
+      # than the menu drew the rest of itself onto whatever was behind
+      # the menu, *outside its own bordered box* -- and the render suite
+      # could not see it, because all three popups are drawn inside
+      # regions that were already licensed to hold ink (the File menu's
+      # is `tree`), so "nothing is drawn outside the declared regions"
+      # was satisfied just as well by the spill as by a label that fits.
+      # ADR-0037's own spelling of a menu row, "Export without
+      # attachments...", measured 196px against a 160px menu and put
+      # 36px of itself on the tree pane; the golden recorded it and 267
+      # scenarios passed.
+      #
+      # Both halves below are the fix, and neither is sufficient alone:
+      #
+      #   * **`Footer.truncate` against `menu.width`** is what makes the
+      #     failure visible instead of invisible. A shortened
+      #     `Export without attachm..` is a bad row; a row painted over
+      #     the pane behind it is a bug nobody can localise. It is one
+      #     place for all four consumers -- File menu, context menu,
+      #     spell menu, settings strip -- each of which built its
+      #     `PopupMenu` with a different width, so the widget is asked
+      #     rather than a constant restated. Nothing shipped today is
+      #     shortened by it.
+      #
+      #   * **`@menu_overflow`** is what makes it *fail*. Truncating and
+      #     saying nothing is #200's bug exactly -- a string whose whole
+      #     job is to be read, silently shortened, with the golden of it
+      #     looking perfectly plausible -- and #200's answer is the one
+      #     taken here: record what was drawn *and* the fact that it
+      #     could not be drawn in full, so something structural can see
+      #     the difference. `rules.cr` fails any frame with a non-empty
+      #     `menu_overflow`, unconditionally and with no rules file
+      #     opting in, on #205's argument: a scenario that has to
+      #     remember to ask is a scenario the next one inherits not
+      #     asking from.
+      #
+      # The inset is 6px on the left and the box's own 1px border on the
+      # right, which is the measured constraint rather than a symmetric
+      # one: the thing that went wrong was ink *past the border*, and a
+      # 6px right margin would shorten the label that ships today for a
+      # reason nobody has. 22 characters is what 160px holds; the number
+      # is not written down anywhere here on purpose, because it is a
+      # property of the font and the width and this measures both.
       private def draw_popup_entries(menu : RaylibWidgets::PopupMenu) : Nil
+        avail = menu.width - MENU_LABEL_PAD - 1
         menu.entries.each_with_index do |entry, i|
           b = menu.bounds_for(i)
           colour = entry.clickable ? Raylib::BLACK : Raylib::DARKGRAY
-          draw_text(entry.label, b.x + 6, b.y + 3, MENU_FONT_SIZE, colour)
+          drawn = Footer.truncate(entry.label, avail) { |s| measure_text(s, MENU_FONT_SIZE) }
+          @menu_overflow << entry.label unless drawn == entry.label
+          draw_text(drawn, b.x + MENU_LABEL_PAD, b.y + 3, MENU_FONT_SIZE, colour)
         end
       end
     end

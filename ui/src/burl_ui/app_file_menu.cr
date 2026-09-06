@@ -558,16 +558,15 @@ module Burl
           #
           # ADR-0037 names the missing entry as *File > Export without
           # attachments...* and that was the label here first. It does
-          # not fit. `FILE_MENU_WIDTH` is 160px, nothing in
-          # `PopupMenu#draw` truncates a label, and "Export without
-          # attachments..." measures 196px at `MENU_FONT_SIZE` -- so it
-          # drew 36px of itself onto the tree pane, outside its own
-          # bordered box. The render harness could not see it: the menu
-          # is inside the `tree` region either way, so "nothing is drawn
-          # outside the declared regions" is satisfied by the spill.
-          # Measured off the golden, not eyeballed. "Export no
-          # attachments..." is 24 characters and still two pixels over;
-          # 22 is the budget.
+          # not fit. `FILE_MENU_WIDTH` is 160px, nothing anywhere
+          # truncated a menu label, and "Export without attachments..."
+          # measures 196px at `MENU_FONT_SIZE` -- so it drew 36px of
+          # itself onto the tree pane, outside its own bordered box. The
+          # render harness could not see it: the menu is inside the
+          # `tree` region either way, so "nothing is drawn outside the
+          # declared regions" is satisfied by the spill. Measured off
+          # the golden, not eyeballed. "Export no attachments..." is 24
+          # characters and still two pixels over; 22 is the budget.
           #
           # So the choice was between shortening this row and widening
           # the menu, and the widening is a real change with its own
@@ -577,6 +576,37 @@ module Burl
           # (filed), not smuggled in under a menu row, which is the
           # argument this file's own header makes about the "File" label
           # costing a row of the tree pane.
+          #
+          # **#342 fixed the half of that which was not about this row.**
+          # `App#draw_popup_entries` truncates against `PopupMenu#width`
+          # now, so a label that outgrows its menu is shortened rather
+          # than painted over the pane behind it, and the manifest's
+          # `menu_overflow` fails the render suite on any frame where it
+          # had to.
+          #
+          # **The ticket the paragraph above says is filed was #342, and
+          # it is closed by this.** Widening was one of the three answers
+          # it listed and is the one not taken -- not deferred to some
+          # other ticket, so do not go looking for one. The ticket's own
+          # verdict is "not urgent, the menu fits today", and what made
+          # it urgent-sounding was that nothing would have noticed if it
+          # stopped fitting. Something notices now. If the menu really
+          # does outgrow 160 the way #191 found it had outgrown its
+          # height, that is a fresh question with `Settings.recent_labels`
+          # and the 200px splitter attached to it, and it should be filed
+          # then rather than kept open on spec.
+          #
+          # It also corrects "22 is the budget" three paragraphs up,
+          # which is a **character count standing in for a pixel one**
+          # and is wrong in both directions on a proportional font.
+          # Measured against the new check rather than argued:
+          # "Withoutt attachments..." is 23 characters and fits;
+          # "Export no attachments..." is 24 and does not. The budget is
+          # 153px -- `FILE_MENU_WIDTH` less the 6px label inset and the
+          # box's own 1px border -- and no label anywhere needs to know
+          # that, which is the point of measuring it. Do not restore a
+          # character count here: it is the thing that was written down
+          # twice, in two files, and believed.
           #
           # Of the labels that fit, this one and "Export light copy..."
           # were the finalists, and the tie went the way it did because

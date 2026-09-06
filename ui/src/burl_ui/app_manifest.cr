@@ -740,6 +740,31 @@ module Burl
             j.field "menu" do
               j.array { @file_menu.entries.each { |e| j.string e.label } }
             end
+            # The labels any popup this frame drew could not draw in
+            # full (#342), untruncated. Empty on every healthy frame.
+            #
+            # Not part of `menu` above, and the difference is the whole
+            # point of having it. `menu` is the File menu's rows *as the
+            # menu holds them* -- the model side, which is what makes it
+            # an assertion about which files "Open recent >" listed
+            # rather than about pixels. That contract is why it cannot
+            # also carry this: a field reporting the drawn strings would
+            # make `file-menu-open.rules` fail with a diff of fifteen
+            # labels when one of them got three characters too long, and
+            # would still say nothing about *why*.
+            #
+            # It also covers all four popups rather than the File menu
+            # alone, for the reason the `overlay` field above covers the
+            # three that declare no region: the context and spell menus
+            # are in `tree` and `body` respectively, so a label spilling
+            # out of either is ink in a place something was already
+            # allowed to draw.
+            #
+            # `rules.cr` fails any frame where this is non-empty, with
+            # no rules file opting in.
+            j.field "menu_overflow" do
+              j.array { @menu_overflow.each { |label| j.string label } }
+            end
             # The file browser's hint line (ticket #200): the message in
             # full, the lines it was actually drawn as, and the band
             # they went into.

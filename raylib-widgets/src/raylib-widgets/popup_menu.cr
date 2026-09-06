@@ -61,6 +61,20 @@ module RaylibWidgets
     # instead, rather than keeping a second copy of "a row is 22px".
     getter row_height : Int32
 
+    # Readable for the same reason `row_height` is, one axis over: a
+    # consumer that *draws* the labels needs to know how much room a row
+    # gives one before it draws it. This widget deliberately owns no
+    # font and no measuring, so it cannot shorten a label itself -- but
+    # the number a shortener has to be handed is this one, and without a
+    # getter every consumer keeps its own copy of the width it
+    # constructed the menu with. burl had exactly that copy
+    # (`Settings::RECENT_LABEL_MAX_CHARS`, 18 characters derived by hand
+    # from 160px) and the two drifted in the only direction that
+    # matters: the copy knew about the limit and the drawing did not, so
+    # a label nothing had pre-shortened painted straight out of the box
+    # (#342).
+    getter width : Int32
+
     def initialize(@row_height : Int32 = 22, @width : Int32 = 160)
       @entries = [] of Entry
       @x = 0
