@@ -1361,7 +1361,7 @@
               (lib.fileset.unions (uiCode ++ [ ./spec ]))
               ./spec/render;
           };
-          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake ]
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc pkgs.util-linux ]
             ++ hunspellInputs;
           buildPhase = ''
             export HOME=$TMPDIR
@@ -1372,6 +1372,15 @@
             # actually exercises the binding rather than only the
             # word-splitting around it.
             export BURL_UI_DICT_PATH=${hunspellDictPath}
+            # #352: `help_text_spec.cr` requires `HelpText::TEXT` to be
+            # the real embedded page, not the empty-string degradation
+            # `read_file?` falls back to when this file is absent --
+            # otherwise the spec would be asserting an empty string
+            # contains no un-drawable codepoints, which is true and
+            # proves nothing. Same generation line `packages.burl-ui`
+            # runs, so both derivations test the one thing that ships.
+            mkdir -p generated
+            scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 | col -bx > generated/burl-ui-help.txt
             crystal spec --no-color
           '';
           installPhase = "touch $out";

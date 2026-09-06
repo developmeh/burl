@@ -1,5 +1,6 @@
 require "./app"
 require "./browser_mark"
+require "./help_text"
 
 module Burl
   module UI
@@ -683,18 +684,29 @@ module Burl
           # every golden showing this menu open needed re-recording for
           # the row it added.
           RaylibWidgets::PopupMenu::Entry.new("Without attachments...", "export-stripped"),
-          # Bare, on "Find"/"Tasks"/"Settings"'s argument: it leaves this
-          # menu for a mode (`Mode::Help`) that Escape returns from, and
-          # every `...` here means "opens the file browser" while every
-          # `>` means "this menu with other rows in it" -- this is
-          # neither. Last of the modes-that-Escape-returns-from rather
-          # than beside "Settings", because it is about the app rather
-          # than the file open in it, which is also why it is the one
-          # row here that opens the same panel however many files this
-          # session has open. See `app_help.cr`.
-          RaylibWidgets::PopupMenu::Entry.new("Help", "help"),
-          RaylibWidgets::PopupMenu::Entry.new("Quit", "quit"),
         ])
+        # Absent-when-empty like "Dictionary (N)" and "Resolve conflicts
+        # (N)" above, on this menu's own standing policy -- a row that
+        # opens a panel with nothing in it is a claim this build cannot
+        # keep. `HelpText.available?` is false only when a build's
+        # `generated/burl-ui-help.txt` went missing (`app_help.cr`), on
+        # `fonts.cr`'s "degrade, don't crash" terms; every packaged build
+        # anyone actually runs has it.
+        #
+        # Bare, on "Find"/"Tasks"/"Settings"'s argument: it leaves this
+        # menu for a mode (`Mode::Help`) that Escape returns from, and
+        # every `...` here means "opens the file browser" while every
+        # `>` means "this menu with other rows in it" -- this is
+        # neither. Last of the modes-that-Escape-returns-from rather
+        # than beside "Settings", because it is about the app rather
+        # than the file open in it, which is also why it is the one
+        # row here that opens the same panel however many files this
+        # session has open. See `app_help.cr`.
+        if HelpText.available?
+          entries << RaylibWidgets::PopupMenu::Entry.new("Help", "help")
+        end
+        entries << RaylibWidgets::PopupMenu::Entry.new("Quit", "quit")
+        entries
       end
 
       # --- "Open recent" (ticket #11) ----------------------------------
