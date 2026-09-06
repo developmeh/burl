@@ -1540,6 +1540,25 @@ module Burl
       # narrower rule this replaces — a key named by both `text` and
       # `kv` — is subsumed rather than dropped, since `text` can now
       # carry no key at all.
+      #
+      # ## A priority will not break a level that is in order (#390)
+      #
+      # The rule #363 gave `#task_edit`, held by the tool that could
+      # otherwise produce the identical note in one call:
+      # `#check_placed_priority_order` reads the body this call is about
+      # to write and refuses a new lettered line that lands out of its
+      # own level's order, where that level is already sorted. It
+      # applies to **all three placements** — the append form, whose
+      # end-of-note landing is what #390 was filed about; `before_line`,
+      # which can name a slot just as wrong; and `parent_line`, which
+      # the ticket wanted exempted and which measurably produces the
+      # same wrong note one level down. The argument against that
+      # exemption is at the check itself.
+      #
+      # The refusal names `before_line` rather than `burl_task_move`,
+      # and that is the whole difference from the edit's: the line does
+      # not exist yet, so the fix is placing it correctly in *this* call
+      # rather than repairing it in a second one.
       private def task_create(args : JSON::Any) : String
         note_id = arg_i64(args, "note_id")
         text = arg_s(args, "text")
@@ -1616,7 +1635,6 @@ module Burl
           end
 
         body = Blocks.join(lines)
-        merge = merge_task_body(note_id, base, body)
 
         # Re-read rather than reconstructed, for the reason
         # `#task_complete`'s markdown half gives and one more of its own:
@@ -1625,8 +1643,16 @@ module Burl
         # hand-built `Task` would report a root with no children however
         # deep the new line actually sits. One parse of a body already in
         # memory, against a wrong answer in every reply.
-        created = Tasks.of_body(note.id, note.title, body, note.format)
-          .find { |found| found.line == index }
+        #
+        # Since #390 that parse is also what the order check reads, and
+        # it moved above the write for that: the refusal has to be the
+        # thing that stops the write, not a report about one that already
+        # happened (#205's shape, and #363 already ruled on it).
+        written = Tasks.of_body(note.id, note.title, body, note.format)
+        check_placed_priority_order(note, written, index)
+
+        merge = merge_task_body(note_id, base, body)
+        created = written.find { |found| found.line == index }
         # An object rather than the bare task since #356: this write
         # merges, so the reply owes the caller the `merge` object every
         # other merging tool answers with. The task itself keeps the key
@@ -2395,12 +2421,10 @@ module Burl
         siblings = Tasks.of_body(note.id, note.title, note.body, note.format)
           .select { |found| found.parent_line == task.parent_line }
         before = siblings.compact_map(&.todo!.priority)
-        return if before.size < 2
-        return unless sorted?(before)
         after = siblings.compact_map do |found|
           found.line == task.line ? priority : found.todo!.priority
         end
-        return if sorted?(after)
+        return unless breaks_order?(before, after)
 
         setting = priority ? "#{priority} on line #{task.line}" : "line #{task.line}'s priority"
         raise ToolFailure.new(
@@ -2411,6 +2435,93 @@ module Burl
           "priority: the move leaves the level out of order, so this refusal does not fire " \
           "on the second call. burl only defends an order the note already has; a level " \
           "that was never sorted is never argued with")
+      end
+
+      # A *new* line whose priority would break the level it lands in,
+      # refused (ticket #390).
+      #
+      # ## Why this is not `#check_priority_order` with a wider argument
+      #
+      # #363 gave the rule to `burl_task_edit` and only to
+      # `burl_task_edit`, and #390 is the hole that left: `task_create`
+      # appends at the end, so on an `(A) (B) (C)` level it writes an
+      # `(A)` under the `C` block in one call — the identical wrong note
+      # the edit now refuses, from the tool next door. Two tools
+      # disagreeing about whether burl defends an order is worse than
+      # either answer alone, because a caller that meets the refusal,
+      # follows it, and then adds a *new* task the same session is told
+      # nothing.
+      #
+      # The rule is the same rule, and it is deliberately checked
+      # against the **body this call is about to write** rather than
+      # against a hand-built address. A create has no `Tasks::Task` yet,
+      # and the three placements reach their level three different ways:
+      # `parent_line` lands one level in, `before_line` takes its
+      # reference's indent, and a bare append lands wherever `text`'s
+      # own leading whitespace puts it — which can be a subtask level,
+      # since the append form writes that whitespace verbatim. Parsing
+      # the result answers all three with one question and no line-number
+      # arithmetic across the insert: the new line's siblings *after* the
+      # insert, minus the new line itself, are exactly its siblings
+      # before it.
+      #
+      # ## `parent_line` is held to it too, against the ticket
+      #
+      # #390 asked for the append form and `before_line` and explicitly
+      # exempted `parent_line`, on the grounds that its placement is
+      # "already fully determined". So is the append form's — that is
+      # what the ticket is about. Measured against the merged binary,
+      # `parent_line` on a parent whose children run `(A) (B) (C)`
+      # appends an `(A)` under the `C` exactly as the append form does,
+      # one level down, and `burl_task_edit` refuses that same level
+      # (levels are read separately, and `#check_priority_order`'s own
+      # spec asserts it). Exempting it would rebuild #390 inside the fix
+      # for #390.
+      #
+      # The exemption would only have been justified if there were no
+      # way out of it, and there is the same one: `before_line` naming a
+      # sibling copies that task's indent, so it places a child under
+      # the same parent at the right point in the order. One call, and
+      # the refusal names it.
+      #
+      # ## Only a new line that carries a priority
+      #
+      # A create with no priority cannot break a priority order — the
+      # unlettered tasks are skipped by the rule, at both ends of it.
+      private def check_placed_priority_order(note : Note, tasks : Array(Tasks::Task),
+                                              index : Int32) : Nil
+        created = tasks.find { |found| found.line == index }
+        return unless created
+        priority = created.todo!.priority
+        return unless priority
+        level = tasks.select { |found| found.parent_line == created.parent_line }
+        after = level.compact_map(&.todo!.priority)
+        before = level.reject { |found| found.line == index }.compact_map(&.todo!.priority)
+        return unless breaks_order?(before, after)
+
+        raise ToolFailure.new(
+          "the tasks at this level of note #{note.id} are in priority order " \
+          "(#{before.join(" before ")}), and the new task would land at line #{index} " \
+          "carrying #{priority}, out of that order — a line written where its priority does " \
+          "not belong reads as a mistake to everybody but the caller. Pass before_line " \
+          "naming the task this one belongs in front of: the new line takes that task's own " \
+          "indent, so it lands at this same level, in order, in this one call. burl only " \
+          "defends an order the note already has; a level that was never sorted is never " \
+          "argued with")
+      end
+
+      # The conditional half of both refusals, in one place so the two
+      # cannot drift: an order is defended only where it is **visible**
+      # — two lettered tasks at the level at least, already sorted.
+      # One is sorted the way a one-element list is sorted, and the
+      # floor is what stops the first priority anybody sets from making
+      # a level "ordered" so the second is refused on a note nobody
+      # sorted (it broke an existing spec the first time #363 tried it
+      # without one).
+      private def breaks_order?(before : Array(Char), after : Array(Char)) : Bool
+        return false if before.size < 2
+        return false unless sorted?(before)
+        !sorted?(after)
       end
 
       private def sorted?(priorities : Array(Char)) : Bool
@@ -4236,6 +4347,16 @@ module Burl
                        "below the insert moves down by one, so any index held from an earlier " \
                        "burl_task_list is stale and usually still names a task, just the " \
                        "wrong one -- list again before addressing a line. " \
+                       "A NEW TASK WILL NOT BE WRITTEN OUT OF A PRIORITY ORDER THAT IS " \
+                       "ALREADY THERE: if the level the line would land in already holds " \
+                       "two or more lettered tasks in order, and the new one's priority " \
+                       "would break that order where it lands, the call is refused and the " \
+                       "note is untouched -- pass before_line naming the task it belongs in " \
+                       "front of, which places it at that task's level in the same call. " \
+                       "This holds for all three placements, parent_line included, since a " \
+                       "subtask level is a level: the tasks compared are the new line's own " \
+                       "siblings, never its parent's. A level that is not already sorted is " \
+                       "never argued with, and burl never imposes an order. " \
                        "text is the task's sentence, written to the line verbatim: a " \
                        "leading \"(A)\" is a priority and a leading \"x \" makes a completed " \
                        "task, both by the format's own rule. It may NOT carry a key:value " \
