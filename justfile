@@ -169,10 +169,14 @@ check:
 
     # No pipe. The status below is nix's; with `| tee` it would be
     # tee's, which is 0 essentially always.
-    nix flake check --print-build-logs >"$log" 2>&1
+    nix flake check --keep-going --print-build-logs >"$log" 2>&1
     status=$?
 
     if [ "$status" -ne 0 ]; then
+      echo "--- every check that failed (--keep-going, so this is all of them) ---"
+      grep -oE "builder for ./nix/store/[a-z0-9]+-[^']+\.drv. failed" "$log" \
+        | sed -E "s|.*/nix/store/[a-z0-9]+-||; s|\.drv.* failed||; s|^|    |" | sort -u
+      echo
       echo "--- last 40 lines of $log ---"
       tail -n 40 "$log"
       echo
