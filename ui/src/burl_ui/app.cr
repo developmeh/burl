@@ -863,6 +863,22 @@ module Burl
         # whatever else owns it.
         @body_word_selected = false
 
+        # ...and did it land on the rich-text toolbar (#98)? The same
+        # latch one gesture over, and here for the same declaration
+        # reason. A press on the strip is answered and returned in
+        # `#update_edit_body`'s routing block, but a real click stays
+        # down for several frames after it, and those frames reach the
+        # caret block with the pointer over a strip `#in_body_pane?`
+        # says yes to -- so the drag path moved the selection's active
+        # end to wherever the pointer had got to, and `B` then `I`
+        # styled different characters.
+        #
+        # Written on the press and cleared when the button comes back
+        # up, so it answers "did this gesture start on the toolbar",
+        # not "is the pointer over the toolbar" -- a sweep that starts
+        # in the text and wanders up onto the strip is still a drag.
+        @body_toolbar_press = false
+
         # App-level preferences (currently just font size) -- loaded once
         # at startup and saved back immediately on every change (a JSON
         # file this small doesn't need the body editor's debounce), not

@@ -1613,6 +1613,22 @@ module Burl
           # user was not pointing. Dispatched through `@actions` by name,
           # the same way the settings panel and the File menu route their
           # entries.
+          #
+          # The latch is what makes this arm swallow the *press* rather
+          # than only its first frame (#98). This block sees exactly one
+          # frame of a real click -- `pressed?` is edge-triggered -- and
+          # the several frames the button stays down for afterwards fall
+          # past it to the caret block, where `#in_body_pane?` says yes
+          # to the strip (it starts at `TEXT_TOP - 2` and that predicate
+          # starts at `TEXT_TOP`) and the drag path moves the
+          # selection's active end to wherever the pointer has got to.
+          # Nothing on screen changes -- the band is still drawn and
+          # still the right width -- so the only symptom is that
+          # pressing B and then I styles two different runs, which is
+          # also why no golden could have caught it. `press_route.cr`
+          # carries the measurement and the reason the damage ranges
+          # from one character to the whole selection.
+          @body_toolbar_press = true
           if button = toolbar_button
             unless act = @actions[button.action]?
               raise "burl: toolbar button #{button.action.inspect} has no matching action"
@@ -1878,15 +1894,24 @@ module Burl
         # into a mode. Cleared *before* the table is asked, which is the
         # order it documents.
         @body_word_selected = false if clicking
+        # The toolbar latch (#98) is cleared on the same terms and on one
+        # more: when the button comes back up. A press on the strip is
+        # answered in the routing block above, which returns before this
+        # line, so the frames that reach here holding it are exactly the
+        # ones to swallow -- and the release frame is where the gesture
+        # ends, whether or not another press ever follows it.
+        @body_toolbar_press = false if clicking || !held
         case PressRoute.body_caret(left_pressed: clicking, left_down: held,
           shift: extending, accel: @accel_down.call,
           in_body_pane: in_body_pane?(mx, my),
-          word_selected: @body_word_selected)
+          word_selected: @body_word_selected,
+          toolbar_press: @body_toolbar_press)
         in PressRoute::Caret::Ignore
           # Either the mouse is doing nothing in here, or the button is
           # still down after a gesture that has already had its answer --
-          # Ctrl+click's added caret, or a word a double-click has just
-          # selected. Both of those holds are swallowed on purpose; see
+          # Ctrl+click's added caret, a word a double-click has just
+          # selected, or a toolbar button somebody is still pressing
+          # (#98). All three of those holds are swallowed on purpose; see
           # `PressRoute::Caret` for why letting them through undoes the
           # press in the same gesture.
         in PressRoute::Caret::AddCursor
