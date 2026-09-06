@@ -157,12 +157,32 @@ entries it was written in.
   outline boxes rasterised ~122 pixels differently between the two,
   caught by `nix flake check` failing after a golden recorded with a real
   `DISPLAY` set (hardware GL, via `nix run .#update-render-golden`) was
-  compared hermetically (llvmpipe, no `DISPLAY`). Fix: record goldens for
-  any scenario using thin-line drawing with `env -u DISPLAY nix run
-  .#update-render-golden` so the recording renderer matches
-  `checks.burl-ui-render`'s — the existing divider line already worked
-  around the same class of issue by asserting a 2px-wide region rather
-  than an exact line position, not by relying on pixel-identical goldens.
+  compared hermetically (llvmpipe, no `DISPLAY`). The existing divider
+  line already worked around the same class of issue by asserting a
+  2px-wide region rather than an exact line position, not by relying on
+  pixel-identical goldens.
+
+  **The instruction that used to close this bullet — record such goldens
+  with `env -u DISPLAY nix run .#update-render-golden` "so the recording
+  renderer matches" — is retired, and stripping `DISPLAY` no longer
+  chooses a renderer at all** (#204). `e79b224` ("Pin software GL in all
+  three render entry points", 2026-08-16) took the Xvfb out of `if [ -z
+  "$DISPLAY" ]`, so `update-render-golden` exports
+  `LIBGL_ALWAYS_SOFTWARE=1` and starts its own `-displayfd` Xvfb
+  whatever `DISPLAY` says. `softwareGlPreamble` in `ui/flake-module.nix`
+  gives that app no way to ask for anything else, on purpose — a golden
+  nobody can reproduce is not a reference — and the one remaining door
+  to host GL is `BURL_RENDER_HOST_GL=1`, which `verify-render` alone
+  offers. So the *measurement* above still stands and the recipe under
+  it does not: record with `just goldens`, and the recording renderer
+  already matches `checks.burl-ui-render`'s.
+
+  Stripping the environment around an Xvfb is still right for a
+  different reason, so do not read this as "the strip was pointless":
+  `DISPLAY` **together with** a host GL stack on `LD_LIBRARY_PATH` is
+  the combination that fails, neither variable alone does, and that is
+  why every justfile recipe strips unconditionally rather than testing
+  for one of them.
 - **The renderer was never the only axis that primitive was unstable
   on — the *framebuffer* is the other one (#326).** raylib 6.0 draws
   `DrawRectangleLines` as four `RL_LINES` segments on pixel centres
@@ -551,6 +571,19 @@ entries it was written in.
   `nix build`/`nix flake check` — including *after* `nix run
   .#update-render-golden`, which writes new goldens straight into the
   working tree.
+- **The recorder refuses a golden its `.rules` already reject, and it
+  exits 1 while doing so** (#204). `.rules` still go first — that half
+  was always right — but the reason is not that the refusal is silent.
+  `harness.sh` increments `failed` on that branch and returns nonzero,
+  and has since the file was written. This document used to say the
+  refusal happened "while still exiting 0", which sent sessions looking
+  for a missing exit code that was never missing. What actually exits 0
+  is `nix run .#update-render-golden | tail`, reporting `tail`'s status
+  — the same symptom from the other trap in the same list, which is why
+  the two shared one sighting for weeks and fixing either alone would
+  have changed nothing observable. Read nix's status off a file, never
+  off a pipe; `just goldens` pipes nothing and reprints the refusals
+  under everything else.
 - **A golden re-recorded in a worktree and never staged fails as "rules
   green, pixels red", and that pairing is the signature** (2026-09-06,
   #343). `3bc1cb3` changed three drawing files -- `app_attachments.cr`,
