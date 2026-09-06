@@ -2,12 +2,13 @@
 
 ## Status
 
-**Proposed — 2026-09-05.** Nothing is built. Amends
+**Accepted — 2026-09-06.** Amends
 [0034](0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md)
 by adding a local sibling to its network case, and supplies the
 transport
 [0035](0035-activities-are-broadcast-and-repaint-is-a-reaction.md)
-needs to make API activity an event rather than a poll.
+needs to make API activity an event rather than a poll. Tracked as
+[#367](https://todo.sr.ht/~ninjapanzer/burl/367).
 
 ## Context
 

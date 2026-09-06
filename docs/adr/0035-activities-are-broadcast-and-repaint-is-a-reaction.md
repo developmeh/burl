@@ -2,10 +2,11 @@
 
 ## Status
 
-**Proposed — 2026-09-05.** Nothing is built. Raised by the owner as "a
-bus to decouple repaint from activities", and corrected by them from a
-first draft that had subsystems *requesting repaints*: repaint is a
-**reaction** to broadcast activity, not something a publisher asks for.
+**Accepted — 2026-09-06.** Raised by the owner as "a bus to decouple
+repaint from activities", and corrected by them from a first draft that
+had subsystems *requesting repaints*: repaint is a **reaction** to
+broadcast activity, not something a publisher asks for. Tracked as
+[#366](https://todo.sr.ht/~ninjapanzer/burl/366).
 
 ## Context
 
