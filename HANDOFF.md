@@ -16,6 +16,13 @@ One further entry is archived beside it:
 [docs/handoff/2026-08-24-shader-branch-merge.md](docs/handoff/2026-08-24-shader-branch-merge.md),
 written on `adr-0023-shaders-local` and never on master, which is why
 the retirement above did not sweep it up.
+
+Entries are newest-first, in this file and in every archive, and since
+#203 that is checked rather than remembered: `docs/handoff/order-check.sh`
+runs inside `nix flake check` as `checks.burl-handoff-order` and fails
+on an entry whose date does not descend, or whose heading carries no
+date at all. A rebase moves code and not prose, which is exactly how the
+order broke the one time anybody caught it.
 -->
 
 # Standing facts
