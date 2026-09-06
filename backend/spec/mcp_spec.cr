@@ -1224,6 +1224,72 @@ describe Burl::MCP::Tools do
           body.should contain("task two renamed")
         end
       end
+
+      # #373, and the reason it is its own ticket rather than a fourth
+      # line in #356: this tool does not end in `Notes#merge_body`, and
+      # routing it there would undo the identity argument
+      # `#task_delete`'s header spends a page on. The fix underneath is
+      # `Notes#merge_body_lines` with a `Side` -- a base under the same
+      # `#reconcile` this tool always used -- and the example that
+      # catches it is the one already written for the other three.
+      it "keeps a peer's append when a task is deleted on top of it" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Todo", body: "task one\ntask two", format: "todotxt")
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find { peer.set_body(note.id, "task one\ntask two\nPEER APPEND") }
+
+          result = JSON.parse(tools.call("burl_task_delete",
+            args(%({"note_id":#{note.id},"line":0}))))
+
+          # Before #373 the tool built `kept` from a body read before
+          # the peer's write and handed it to a baseless `#reconcile`,
+          # which deletes the block nothing names -- so one delete
+          # removed two lines, and neither writer was told. With a base,
+          # a block base never held is a foreign insert and is kept.
+          body = notes.find(note.id).not_nil!.body
+          body.should contain("PEER APPEND")
+          body.should_not contain("task one")
+          body.should contain("task two")
+
+          # ...and the reply says the note moved under it, in the same
+          # object the other three answer with -- including `lines`,
+          # which counts the note rather than the caller's own array.
+          result["merge"]["diverged"].should be_true
+          result["merge"]["conflicts"].should eq(0)
+          result["lines"].as_i.should eq(Burl::Blocks.split(body).size)
+        end
+      end
+
+      # The survivors keep their identities *and* the peer's line lives:
+      # the two halves #373 has to hold at once, since the obvious fix
+      # (`#merge_body`) buys the second by giving up the first.
+      it "keeps the survivors' block ids while merging a peer's insert" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Todo", body: "task one\ntask two\ntask three",
+            format: "todotxt")
+          blocks = Burl::Blocks.new(db.db)
+          before = blocks.of(note.id).map(&.stable_id)
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find do
+            peer.set_body(note.id, "task one\ntask two\ntask three\nPEER APPEND")
+          end
+
+          tools.call("burl_task_delete", args(%({"note_id":#{note.id},"line":0})))
+
+          # `task two` and `task three` moved up a slot each and are
+          # still the rows they were -- what `#replace_all` would have
+          # re-minted, and what a person deleting the line in burl's own
+          # editor leaves alone.
+          (blocks.of(note.id).map(&.stable_id) & before).should eq(before[1..])
+          notes.merkle.consistent?.should be_true
+        end
+      end
     end
 
     # Ticket #365's cheaper half. The `merge` object tells the writer
@@ -2390,15 +2456,18 @@ describe Burl::MCP::Tools do
       Burl::MCP::Tools::MUTATING.includes?("burl_task_create").should be_true
       Burl::MCP::Tools::MUTATING.includes?("burl_task_edit").should be_true
       # And deleting one (#295), which is a body write through a
-      # different method — `Notes#set_body_lines` rather than
-      # `#set_body` — and owes the file exactly the same save. That is
+      # different method — `Notes#merge_body_lines` rather than
+      # `#merge_body` — and owes the file exactly the same save. That is
       # the way this membership could have been missed.
       Burl::MCP::Tools::MUTATING.includes?("burl_task_delete").should be_true
+      # And moving one (#363), which is the same write on the same path
+      # -- lines changing slots rather than one line changing text.
+      Burl::MCP::Tools::MUTATING.includes?("burl_task_move").should be_true
       Burl::MCP::Tools::MUTATING.includes?("burl_task_list").should be_false
     end
 
     it "reaches no database but the one the client's config chose" do
-      # ADR-0015's boundary is reach, not authorship, and these five are
+      # ADR-0015's boundary is reach, not authorship, and these six are
       # the newest chance to have broken it. The shape that would take is
       # an argument naming a file, so this looks at the published schemas
       # rather than trusting the implementation -- a property added later
@@ -2406,7 +2475,7 @@ describe Burl::MCP::Tools do
       definitions = Burl::MCP::Tools::DEFINITIONS.select(&.name.starts_with?("burl_task_"))
       definitions.map(&.name).sort.should eq([
         "burl_task_complete", "burl_task_create", "burl_task_delete",
-        "burl_task_edit", "burl_task_list",
+        "burl_task_edit", "burl_task_list", "burl_task_move",
       ])
       definitions.each do |definition|
         JSON.parse(definition.input_schema)["properties"].as_h.each do |name, schema|
@@ -2698,6 +2767,72 @@ describe Burl::MCP::Tools do
       end
     end
 
+    # #363's first half: a note whose *order* means something could be
+    # appended to and nested into and never inserted into, so keeping a
+    # priority-sorted list sorted meant `burl_note_set_body` -- the one
+    # tool with no idea what format the note is in.
+    it "inserts a new task in front of another, at that task's own depth" do
+      with_tools do |tools, notes|
+        today = Time.local.to_s("%Y-%m-%d")
+        note = notes.create(nil, "Backlog",
+          body: "(A) 2026-09-01 First\n(C) 2026-09-01 Third\n",
+          format: Burl::Tasks::FORMAT)
+
+        created = JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{note.id},"text":"(B) Second","before_line":1}))))
+        created["task"]["line"].as_i.should eq(1)
+        notes.find(note.id).not_nil!.body.should eq(
+          "(A) 2026-09-01 First\n(B) #{today} Second\n(C) 2026-09-01 Third\n")
+
+        # The reference task's own indent, so the new line is that
+        # task's sibling rather than a child of whatever precedes the
+        # slot -- an insert that kept a different indent would land at
+        # the asked-for index at a different depth, silently.
+        nested = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan\n\t2026-09-01 Book flights\n2026-09-01 Buy milk\n",
+          format: Burl::Tasks::FORMAT)
+        child = JSON.parse(tools.call("burl_task_create",
+          args(%({"note_id":#{nested.id},"text":"Renew visa","before_line":1}))))
+        child["task"]["line"].as_i.should eq(1)
+        child["task"]["depth"].as_i.should eq(1)
+        child["task"]["parent_line"].as_i.should eq(0)
+        child["task"]["raw"].as_s.should eq("\t#{today} Renew visa")
+        # ...and the task it was placed in front of moved down one,
+        # which is the shift the description warns about.
+        listed(tools, %({"note_id":#{nested.id}})).map(&.["line"].as_i).should eq([0, 1, 2, 3])
+      end
+    end
+
+    it "refuses a placement that says two things at once" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan the trip\n\n2026-09-01 Buy milk\n",
+          format: Burl::Tasks::FORMAT)
+        before = notes.find(note.id).not_nil!.body
+
+        # Under a task and in front of a task are two answers to one
+        # question, and nothing about the call decides which burl should
+        # believe -- the same shape as the indent-and-parent refusal.
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /parent_line is 0 and before_line is 2/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"text":"Book","parent_line":0,"before_line":2})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /text begins with whitespace and before_line is 2/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"text":"    Book","before_line":2})))
+        end
+        # Line 1 is blank, so it names no task -- `#task_at`'s refusal,
+        # the same one every other line-addressed tool gives.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 1/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"text":"Book","before_line":1})))
+        end
+        notes.find(note.id).not_nil!.body.should eq(before)
+      end
+    end
+
     it "refuses to move a task's indent through an edit's text" do
       # An edit replaces the sentence and never the indentation: the
       # line keeps its place in the tree whatever its words become. The
@@ -2792,11 +2927,19 @@ describe Burl::MCP::Tools do
           expect_raises(Burl::MCP::Tools::ToolFailure, /text must be one line/) do
             tools.call("burl_task_create", args(%({"note_id":#{id},"text":"one\\ntwo"})))
           end
-          # A key in both text and kv is one call saying two things about
-          # one key: refused, so text stays verbatim and kv only adds.
-          expect_raises(Burl::MCP::Tools::ToolFailure, /text already carries due:2026-09-01 and kv sets due:2026-10-01/) do
+          # A pair inside text at all, since #363 -- which subsumes the
+          # narrower rule this used to assert (a key named by text *and*
+          # by kv in one call). text can carry no key now, so the two
+          # arguments can no longer disagree, and the refusal names the
+          # argument that does place a pair.
+          expect_raises(Burl::MCP::Tools::ToolFailure,
+            /text carries the key:value pair due:2026-09-01.*through kv/m) do
             tools.call("burl_task_create",
               args(%({"note_id":#{id},"text":"Fly due:2026-09-01","kv":"due:2026-10-01"})))
+          end
+          expect_raises(Burl::MCP::Tools::ToolFailure, /key:value pair tkt:363/) do
+            tools.call("burl_task_create",
+              args(%({"note_id":#{id},"text":"Fix the thing tkt:363 before Friday"})))
           end
           notes.find(id).not_nil!.body.should eq(TASKS_BODY)
         end
@@ -3014,7 +3157,7 @@ describe Burl::MCP::Tools do
         # in place and wrong for a removal: it presents one deletion to
         # every peer and to the merkle tree as the whole tail of the
         # note having been deleted and retyped. `#task_delete` goes
-        # through `Notes#set_body_lines` -> `Blocks#reconcile`, which is
+        # through `Notes#merge_body_lines` -> `Blocks#reconcile`, which is
         # addressed by identity, so the survivors keep theirs -- exactly
         # as they do when a person deletes the line in burl's own
         # editor, which reaches `#reconcile` too.
@@ -3136,6 +3279,229 @@ describe Burl::MCP::Tools do
         # The blank lines the tasks sat between are still there: this
         # removed three lines, not "everything that was not blank".
         notes.find(id).not_nil!.body.should eq("\n\n")
+      end
+    end
+
+    # #363's other half, and the one the ticket was actually filed
+    # from: `burl_task_edit` could promote a `(C)` to `(A)` and leave it
+    # sitting in the `C` block, and nothing in the surface could move it.
+    it "moves a task in front of another, rewriting no line" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Backlog",
+          body: "(A) 2026-09-01 First\n(B) 2026-09-01 Second\n(C) 2026-09-01 Third\n",
+          format: Burl::Tasks::FORMAT)
+
+        result = JSON.parse(tools.call("burl_task_move",
+          args(%({"note_id":#{note.id},"line":2,"before_line":0}))))
+        result["changed"].as_bool.should be_true
+        result["from"].as_i.should eq(2)
+        result["moved_lines"].as_i.should eq(1)
+        result["task"]["line"].as_i.should eq(0)
+
+        # Byte for byte: a move is a reorder and not a rewrite, so the
+        # creation dates, the priorities and the sentences are the ones
+        # that were there.
+        notes.find(note.id).not_nil!.body.should eq(
+          "(C) 2026-09-01 Third\n(A) 2026-09-01 First\n(B) 2026-09-01 Second\n")
+
+        # Moving a task in front of the one already after it is the one
+        # no-op this tool has, and it answers honestly rather than
+        # rewriting the note to the same bytes.
+        again = JSON.parse(tools.call("burl_task_move",
+          args(%({"note_id":#{note.id},"line":0,"before_line":1}))))
+        again["changed"].as_bool.should be_false
+      end
+    end
+
+    it "carries the subtasks with the task, and keeps every moved line's block" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan\n    2026-09-01 Book flights\n" \
+                "        2026-09-01 Check passport\n2026-09-01 Buy milk\n",
+          format: Burl::Tasks::FORMAT)
+        blocks = Burl::Blocks.new(db.db)
+        before = blocks.of(note.id).map(&.stable_id)
+
+        result = JSON.parse(tools.call("burl_task_move",
+          args(%({"note_id":#{note.id},"line":3,"before_line":0}))))
+        result["moved_lines"].as_i.should eq(1)
+
+        # `Buy milk` went in front of `Plan`, and `Plan` brought its two
+        # levels of subtasks with it rather than shedding them onto
+        # whatever ended up above them.
+        notes.find(note.id).not_nil!.body.should eq(
+          "2026-09-01 Buy milk\n2026-09-01 Plan\n    2026-09-01 Book flights\n" \
+          "        2026-09-01 Check passport\n")
+        rows = listed(tools, %({"note_id":#{note.id}}))
+        rows.map(&.["depth"].as_i).should eq([0, 0, 1, 2])
+        rows.map(&.["parent_line"].as_i?).should eq([nil, nil, 1, 2])
+
+        # Every line is the row it always was, in a new order. This is
+        # the property `Notes#merge_body` could not give: `#replace_all`
+        # re-mints by slot, so a reorder through it reads on the wire as
+        # the whole span deleted and retyped.
+        blocks.of(note.id).map(&.stable_id).sort.should eq(before.sort)
+        blocks.of(note.id).map(&.stable_id).should_not eq(before)
+        blocks.of(note.id).first.stable_id.should eq(before[3])
+        notes.merkle.consistent?.should be_true
+      end
+    end
+
+    it "moves a whole subtree when the head has one" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan\n    2026-09-01 Book flights\n2026-09-01 Buy milk\n",
+          format: Burl::Tasks::FORMAT)
+
+        result = JSON.parse(tools.call("burl_task_move",
+          args(%({"note_id":#{note.id},"line":0,"before_line":2}))))
+        # Head plus its one child: the span is contiguous by
+        # construction, which is what lets this be a count rather than a
+        # traversal the caller has to trust.
+        result["moved_lines"].as_i.should eq(2)
+        result["task"]["line"].as_i.should eq(0)
+        # ...which is where it already was, because `Buy milk` is the
+        # line straight after the subtree. Nothing moved, and it says so.
+        result["changed"].as_bool.should be_false
+
+        moved = JSON.parse(tools.call("burl_task_move",
+          args(%({"note_id":#{note.id},"line":2,"before_line":0}))))
+        moved["changed"].as_bool.should be_true
+        notes.find(note.id).not_nil!.body.should eq(
+          "2026-09-01 Buy milk\n2026-09-01 Plan\n    2026-09-01 Book flights\n")
+      end
+    end
+
+    it "refuses a move that would re-parent, or land inside its own subtree" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Trip",
+          body: "2026-09-01 Plan\n    2026-09-01 Book flights\n2026-09-01 Buy milk\n",
+          format: Burl::Tasks::FORMAT)
+        before = notes.find(note.id).not_nil!.body
+
+        # Depths differ, so this is a re-parenting: the indent the moved
+        # subtree should take is not something burl can derive without
+        # restructuring the list, so it refuses rather than guessing.
+        # Nothing in this surface re-parents a task, and the message
+        # says where a caller who means it goes.
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /nested 1 deep and before_line 2 is at the top level/) do
+          tools.call("burl_task_move",
+            args(%({"note_id":#{note.id},"line":1,"before_line":2})))
+        end
+        # In front of its own subtask is in front of itself, one line
+        # later.
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /before_line 1 is inside the task on line 0 \(which runs to line 1/) do
+          tools.call("burl_task_move",
+            args(%({"note_id":#{note.id},"line":0,"before_line":1})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 9/) do
+          tools.call("burl_task_move",
+            args(%({"note_id":#{note.id},"line":0,"before_line":9})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Missing required argument: before_line/) do
+          tools.call("burl_task_move", args(%({"note_id":#{note.id},"line":0})))
+        end
+        notes.find(note.id).not_nil!.body.should eq(before)
+      end
+
+      with_markdown_tasks do |tools, notes, id|
+        # The refusal `burl_task_delete` gives, for its reason: a
+        # markdown item is not one line, so moving the line holding its
+        # checkbox would tear the item in half.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /is not one line/) do
+          tools.call("burl_task_move", args(%({"note_id":#{id},"line":9,"before_line":2})))
+        end
+        notes.find(id).not_nil!.body.should eq(MD_TASKS_BODY)
+      end
+    end
+
+    # The two tools composing, which is the whole of #363's third
+    # recommendation: the refusal is only useful because it names a way
+    # through, and the way through has to actually work.
+    it "refuses a priority that would break a sorted level, and takes it after the move" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Backlog",
+          body: "(A) 2026-09-01 First\n(B) 2026-09-01 Second\n(C) 2026-09-01 Third\n",
+          format: Burl::Tasks::FORMAT)
+
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /in priority order \(A before B before C\), and setting A on line 2 would break it/) do
+          tools.call("burl_task_edit",
+            args(%({"note_id":#{note.id},"line":2,"priority":"A"})))
+        end
+        notes.find(note.id).not_nil!.body.should eq(
+          "(A) 2026-09-01 First\n(B) 2026-09-01 Second\n(C) 2026-09-01 Third\n")
+
+        # Move first, then set: the move leaves the level out of order,
+        # so the refusal does not fire on the second call, and the level
+        # is back in order once it lands. Two calls, in that order, as
+        # the message says.
+        tools.call("burl_task_move", args(%({"note_id":#{note.id},"line":2,"before_line":0})))
+        tools.call("burl_task_edit", args(%({"note_id":#{note.id},"line":0,"priority":"A"})))
+        notes.find(note.id).not_nil!.body.should eq(
+          "(A) 2026-09-01 Third\n(A) 2026-09-01 First\n(B) 2026-09-01 Second\n")
+      end
+    end
+
+    it "argues with no level that was not already in order" do
+      with_tools do |tools, notes|
+        # Out of order to begin with: burl declines to be the thing that
+        # breaks an order, and never imposes one.
+        messy = notes.create(nil, "Messy",
+          body: "(C) 2026-09-01 One\n(A) 2026-09-01 Two\n", format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_edit", args(%({"note_id":#{messy.id},"line":1,"priority":"D"})))
+        notes.find(messy.id).not_nil!.body.should eq(
+          "(C) 2026-09-01 One\n(D) 2026-09-01 Two\n")
+
+        # One lettered task is sorted the way a one-element list is
+        # sorted: trivially, and as evidence of nothing. Without the
+        # floor, the first priority anybody sets would make the level
+        # "ordered" and the second would be refused on a note whose
+        # author never sorted anything.
+        thin = notes.create(nil, "Thin",
+          body: "2026-09-01 One\n(B) 2026-09-01 Two\n", format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_edit", args(%({"note_id":#{thin.id},"line":0,"priority":"C"})))
+        notes.find(thin.id).not_nil!.body.should eq(
+          "(C) 2026-09-01 One\n(B) 2026-09-01 Two\n")
+
+        # And the levels are read separately: a subtask's priority is
+        # compared with its siblings', never with its parent's.
+        nested = notes.create(nil, "Nested",
+          body: "(A) 2026-09-01 Parent\n    (B) 2026-09-01 Kid\n(B) 2026-09-01 Other\n",
+          format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_edit", args(%({"note_id":#{nested.id},"line":1,"priority":"Z"})))
+        notes.find(nested.id).not_nil!.body.should eq(
+          "(A) 2026-09-01 Parent\n    (Z) 2026-09-01 Kid\n(B) 2026-09-01 Other\n")
+      end
+    end
+
+    it "keeps a key:value pair out of a sentence and points at kv" do
+      # #363's fourth recommendation, and the mistake it was filed
+      # from: `tkt:363` embedded mid-sentence parses as a pair, reads
+      # back as one, and sits where nobody looking at the note sees
+      # metadata. `kv` already puts a pair where the format wants it.
+      with_tasks do |tools, notes, id|
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /text carries the key:value pair tkt:363/) do
+          tools.call("burl_task_edit",
+            args(%({"note_id":#{id},"line":0,"text":"Call Mom tkt:363 about it"})))
+        end
+        # The false positive the message names rather than hides: the
+        # format's own rule makes a bare "12:30" a pair, and nothing
+        # here could know it is a time.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /like a 12:30/) do
+          tools.call("burl_task_edit",
+            args(%({"note_id":#{id},"line":0,"text":"Call Mom at 12:30"})))
+        end
+        # A URL is not one, though, since #302 -- a value opening with
+        # the // of a URI authority is prose, and this check is the
+        # shard's reader rather than a second copy of the rule.
+        tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":0,"text":"Read https://example.com","kv":"tkt:363"})))
+        Burl::Blocks.split(notes.find(id).not_nil!.body)[0]
+          .should eq("Read https://example.com tkt:363")
       end
     end
   end

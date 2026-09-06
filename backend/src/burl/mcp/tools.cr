@@ -242,12 +242,16 @@ module Burl
         # about and not what the list is).
         #
         # Deleting one is a body write too, and the only task tool that
-        # goes through `Notes#set_body_lines` -- a difference in which
-        # block rows move, argued in `#task_delete`'s header, and no
-        # difference at all to what the file owes afterwards. It is also
-        # the one this fix did not reach: see #373.
+        # goes through `Notes#merge_body_lines` rather than
+        # `#merge_body` -- a difference in which block rows move, argued
+        # in `#task_delete`'s header, and no difference at all to what
+        # the file owes afterwards. It was also the one #356 did not
+        # reach; #373 gave it the base it was missing, on that path
+        # rather than on #356's. Moving one (#363) is the same write on
+        # the same path -- lines changing slots is the case
+        # `#replace_all`'s identity rule is worst at.
         "burl_task_complete", "burl_task_create", "burl_task_edit",
-        "burl_task_delete",
+        "burl_task_delete", "burl_task_move",
         # The two shader writers (ADR-0023). They write the `shaders`
         # table rather than a note body, which is still the served
         # database changing, so they owe the same save.
@@ -374,6 +378,7 @@ module Burl
         when "burl_task_create"       then task_create(arguments)
         when "burl_task_edit"         then task_edit(arguments)
         when "burl_task_delete"       then task_delete(arguments)
+        when "burl_task_move"         then task_move(arguments)
         when "burl_database_create"   then database_create(arguments)
         when "burl_shader_set"        then shader_set(arguments)
         when "burl_shader_delete"     then shader_delete(arguments)
@@ -1005,7 +1010,8 @@ module Burl
 
       # --- tasks ---
       #
-      # Five tools over one idea (ticket #181, and #295 for the fifth):
+      # Six tools over one idea (ticket #181, #295 for the fifth and
+      # #363 for the sixth):
       # an assistant holding this
       # database can be *asked* what it is meant to be doing, instead of
       # fetching todotxt notes and parsing them itself, badly, every
@@ -1021,17 +1027,20 @@ module Burl
       #
       # Every listed task carries that pair because a task nothing can
       # address is a task nothing can act on — `burl_task_complete`,
-      # `burl_task_edit` and `burl_task_delete` take exactly what
-      # `burl_task_list` reports, and that is the entire contract.
+      # `burl_task_edit`, `burl_task_delete` and `burl_task_move` take
+      # exactly what `burl_task_list` reports, and that is the entire
+      # contract.
       #
-      # `burl_task_delete` is the one tool here that *invalidates* an
-      # address rather than only using one: removing a line renumbers
-      # every line below it, where completing and editing leave the
-      # numbering alone and appending only ever adds past the end. Its
-      # description says so, because a caller that holds a listing and
-      # deletes twice from it would otherwise delete the wrong second
-      # line — quietly, since the stale index almost always still names
-      # *a* task.
+      # Three of them *invalidate* an address rather than only using
+      # one, where completing and editing leave the numbering alone.
+      # `burl_task_delete` removes a line and renumbers every line below
+      # it; `burl_task_create` renumbers from the insert down when it is
+      # given `parent_line` or `before_line` (and from nowhere when it
+      # appends); `burl_task_move` renumbers everything between the two
+      # ends of the move. Each description says so, because a caller
+      # that holds a listing and acts on it twice would otherwise act on
+      # the wrong second line — quietly, since the stale index almost
+      # always still names *a* task.
       #
       # `line` is an index into `Blocks.split(body)`: every line of the
       # note, blank ones counted. It is emphatically *not* a position in
@@ -1481,6 +1490,34 @@ module Burl
       # last line is then a child of whatever sits above it, which is
       # exactly the accident `parent_line` exists to replace.
       #
+      # ## `before_line` places a line *in front of* one (#363)
+      #
+      # `parent_line`'s sibling, and the second half of "nothing in this
+      # surface put a line at an index". A note whose order carries
+      # meaning — a priority-sorted backlog is the case #363 was filed
+      # from — could be appended to and nested into and never *inserted*
+      # into, so keeping it sorted meant `burl_note_set_body`: a whole
+      # body, no format awareness, and #297's racing. One argument
+      # closes that, and `burl_task_move` next door closes the other
+      # half for lines that already exist.
+      #
+      # It is a reference to a line rather than a raw index for
+      # `burl_note_move`'s reason, restated by #363: an absolute
+      # position is stale the moment anything is inserted above it,
+      # which is the same staleness a task address already has, and
+      # naming the neighbour asks the question the caller actually has.
+      #
+      # The new line takes **the reference task's own indent**, so it
+      # lands beside that task rather than under whatever precedes the
+      # slot. That is not a convenience: an insert that kept a different
+      # indent would put the line at the asked-for index at a different
+      # depth, which is the silent reparenting `burl_task_list`'s
+      # description exists to prevent. Leading whitespace in `text` is
+      # refused beside it exactly as beside `parent_line`, and
+      # `parent_line` and `before_line` in one call are refused for the
+      # same reason again — under and in-front-of are two answers to one
+      # question.
+      #
       # **Line numbers below the insert shift**, which the append form
       # never did. `burl_task_delete` carries the same warning for the
       # same reason: an index from an earlier listing usually still
@@ -1497,12 +1534,12 @@ module Burl
       # without the caller choosing either).
       #
       # `kv` pairs go on the end of the sentence, one `TodoLine#with_pair`
-      # each. A key `text` already carries is refused rather than set:
-      # both arguments arrived in one call, so the caller said two things
-      # about one key, and neither "text wins" nor "kv wins" is something
-      # it asked for — the rule `#parse_kv` applies to `id:1 id:2` inside
-      # `kv` itself. Refusing is also what keeps "verbatim" true: `text`
-      # is written as given, and `kv` only ever adds to it.
+      # each, and since #363 they are the **only** way a pair reaches the
+      # line: `#check_no_pairs_in_text` refuses a `key:value` token found
+      # inside `text`, with the whole argument at that method. The
+      # narrower rule this replaces — a key named by both `text` and
+      # `kv` — is subsumed rather than dropped, since `text` can now
+      # carry no key at all.
       private def task_create(args : JSON::Any) : String
         note_id = arg_i64(args, "note_id")
         text = arg_s(args, "text")
@@ -1517,30 +1554,33 @@ module Burl
             "text must be one line — a task is one line of the note, and a newline in it " \
             "would create two lines without the caller choosing what either says")
         end
+        # Refused before the note is read, for `#check_due`'s reason:
+        # nothing a valid note could do would make this call succeed
+        # (#363).
+        check_no_pairs_in_text(text)
         pairs = (kv = arg_s?(args, "kv")) ? parse_kv(kv) : nil
         parent_line = arg_i32?(args, "parent_line")
-        if parent_line && text != text.lstrip
+        before_line = arg_i32?(args, "before_line")
+        if parent_line && before_line
           raise ToolFailure.new(
-            "text begins with whitespace and parent_line is #{parent_line} — the indent and " \
-            "the parent are two spellings of one fact, and burl reads the indentation as the " \
-            "nesting (see depth in burl_task_list). Pass parent_line and let burl indent the " \
-            "line, or drop parent_line and indent text yourself")
+            "parent_line is #{parent_line} and before_line is #{before_line} — one places " \
+            "the new task under a task and the other places it in front of one, and a call " \
+            "carrying both says two things about where the line goes. Pass whichever you " \
+            "mean")
+        end
+        if (placed = parent_line || before_line) && text != text.lstrip
+          raise ToolFailure.new(
+            "text begins with whitespace and #{parent_line ? "parent_line" : "before_line"} " \
+            "is #{placed} — the indent and the placement are two spellings of one fact, and " \
+            "burl reads the indentation as the nesting (see depth in burl_task_list). Name " \
+            "the line and let burl indent to match it, or drop the argument and indent text " \
+            "yourself")
         end
 
         note, base = todotxt_note_with_hash(note_id)
 
         todo = Todotxt.parse_line(text)
-        if pairs
-          clash = pairs.find { |key, _| todo.pairs.has_key?(key) }
-          if clash
-            clash_key, clash_value = clash
-            raise ToolFailure.new(
-              "text already carries #{clash_key}:#{todo.pairs[clash_key]} and kv sets " \
-              "#{clash_key}:#{clash_value} — " \
-              "one call carries one value per key; put the pair in text or in kv, not both")
-          end
-          pairs.each { |key, value| todo = todo.with_pair(key, value) }
-        end
+        pairs.each { |key, value| todo = todo.with_pair(key, value) } if pairs
         todo = TaskDates.stamp(todo, TaskDates.today)
 
         lines = Blocks.split(note.body)
@@ -1550,6 +1590,19 @@ module Burl
             todo = todo.copy_with(layout: todo.layout.copy_with(indent: indent))
             lines.insert(at, todo.to_line)
             at
+          elsif before = before_line
+            # The reference task's own indent, verbatim: "in front of
+            # that line" means beside it, at its level, and a new line
+            # that kept a different indent would land at the asked-for
+            # index under a different parent — the silent reparenting
+            # `burl_task_list`'s own description shouts about. It is the
+            # same rule `#child_placement` uses one level down, sourced
+            # the same way (off the file, never chosen here).
+            reference = task_at(note, before)
+            todo = todo.copy_with(
+              layout: todo.layout.copy_with(indent: reference.todo!.layout.indent))
+            lines.insert(before, todo.to_line)
+            before
           else
             line = todo.to_line
             if lines.size == 1 && lines[0].empty?
@@ -1704,6 +1757,32 @@ module Burl
       # `"next week"` anyway, but with the shard's message rather than
       # one naming the argument, and after the note had been read.
       #
+      # Since #363 a `key:value` token inside `text` is refused outright
+      # and `kv` is the only way a pair reaches the line —
+      # `#check_no_pairs_in_text` carries that argument. It is what
+      # makes "restate the tokens you want to keep" true of `+project`
+      # and `@context` and false of pairs, which is the asymmetry that
+      # keeps a pair trailing the sentence where every reader looks for
+      # one.
+      #
+      # ## `priority` will not break a block that is in order (#363)
+      #
+      # The gap the ticket was filed from: a promotion is a two-step
+      # operation on a sorted note — set the letter, then move the line
+      # — and nothing made the second step's absence visible. Setting
+      # `(A)` on a line in the `C` block left the note claiming an order
+      # it no longer had, silently, and the only tool that could have
+      # repaired it was the format-blind one.
+      #
+      # `#check_priority_order` refuses that at the point of the write,
+      # which is this project's shape rather than a lint that reports
+      # (#205). What it will *not* do is impose an order: it fires only
+      # where the line's own level is already sorted, so a note that
+      # keeps its tasks in some other order is never argued with. That
+      # is also what makes the escape route the message names honest —
+      # move the line first with `burl_task_move`, which leaves the
+      # level unsorted, and the priority then sets without complaint.
+      #
       # ## `done` and `reopen` are affirmative-only
       #
       # `done: true` completes exactly as `burl_task_complete` does
@@ -1776,6 +1855,7 @@ module Burl
               "and keeps this line's own indent across the edit, so leading whitespace " \
               "here would land after the creation date, inside the sentence. Drop it")
           end
+          check_no_pairs_in_text(text)
         end
         if arg_given?(args, "priority") && (priority = arg_s?(args, "priority"))
           unless priority.size == 1 && priority[0].ascii_letter?
@@ -1791,6 +1871,10 @@ module Burl
         lines = Blocks.split(note.body)
         task = task_at(note, line)
         before = lines[line]
+
+        if arg_given?(args, "priority")
+          check_priority_order(note, task, arg_s?(args, "priority").try(&.[0].upcase))
+        end
 
         todo = task.todo!
         todo = todo.with_text(arg_s(args, "text")) if arg_given?(args, "text")
@@ -1846,10 +1930,10 @@ module Burl
       # "safer than burl_note_set_body when somebody may be editing the
       # same note"; this is the same sentence for removal.
       #
-      # ## `Notes#set_body_lines`, not `#set_body` — the identity choice
+      # ## `Notes#merge_body_lines`, not `#merge_body` — the identity choice
       #
-      # Every other task tool ends in `Notes#set_body`, and this one
-      # deliberately does not. `#set_body` goes through
+      # Every other task tool ends in `Notes#merge_body`, and this one
+      # deliberately does not. `#merge_body` goes through
       # `Blocks#replace_all`, which walks the two arrays *by index* and
       # re-mints `stable_id` wherever the text at a slot changed —
       # "a changed line becomes a different block in the same slot",
@@ -1866,8 +1950,9 @@ module Burl
       # `Blocks#reconcile` is addressed by identity instead of by index:
       # given one `{stable_id, text}` per surviving line it keeps those
       # rows, deletes the block nothing named, and touches the hash once.
-      # `Notes#set_body_lines` is its wrapper, and going through the
-      # wrapper rather than `blocks.reconcile` directly is the rule
+      # `Notes#merge_body_lines` is `#merge_buffer` over exactly that
+      # array and ends in the same `#reconcile`, and going through a
+      # `Notes` wrapper rather than `blocks.` directly is the rule
       # `#set_body_lines`' own header states — a body write owes three
       # things (the rows, the links derived from them, the hash over
       # them) and the way that goes wrong is a caller remembering two.
@@ -1877,15 +1962,48 @@ module Burl
       # burl's body editor removes a line through `body_blocks.cr` into
       # `merge_body_lines` → `#reconcile`; a person deleting this same
       # line in burl leaves the surviving blocks alone. Reaching for
-      # `#set_body` here would have made an assistant's delete louder on
-      # the wire than a human's for no reason a user could see.
+      # `#merge_body` here would have made an assistant's delete louder
+      # on the wire than a human's for no reason a user could see.
+      #
+      # ## The base, and why it is a different one from #356's (#373)
+      #
+      # This method used to call `Notes#set_body_lines`, which is
+      # `#reconcile` with **no base** — and `#reconcile`'s own contract
+      # cannot say the one sentence a removal needs: "a block in the
+      # table that the buffer does not name is deleted" is true of the
+      # line the caller asked to remove and false of a line a peer
+      # appended after this tool's read, and without a base the two are
+      # the same observation. So a concurrent write inside the
+      # read-modify-write window was removed along with the caller's
+      # line, silently, on both sides. That is #356's bug in the one
+      # tool #356 did not reach, filed as #373 because #356's answer
+      # does not fit here: `#merge_body` is `#replace_all`'s identity
+      # rule, which is the thing the section above spends a page
+      # refusing.
+      #
+      # `#merge_body_lines` is the fix that keeps both properties. It
+      # takes the same `{stable_id?, text}` array, so the surviving rows
+      # keep their identities, *and* it takes the base blocks — so a
+      # block that base did not hold is a foreign insert and is kept,
+      # while a block base held and this array does not name is the
+      # deletion that was asked for. `Side::Theirs`, for #338's reason
+      # and `#merge_task_body`'s: this side arrived over the wire, so a
+      # line both writers moved stays as the person at the screen has
+      # it and this side's version is queued for them.
       #
       # The pairing is by index but *guarded by text*: a row is only
       # allowed to carry its identity onto a line it already spells.
       # `notes.body` is materialised from these rows so the two agree by
       # construction, and where they somehow do not, `nil` mints a fresh
       # id rather than moving somebody's block identity onto a line it
-      # never held.
+      # never held. Since #373 the rows are the **base** blocks
+      # `#task_base_blocks` reconstructs from the read's own hash rather
+      # than a second live read of `blocks.of`, which is what makes the
+      # ids the buffer names base ids — the thing `#merge_buffer` asks
+      # of every caller — and removes a second read that could itself
+      # race. With no base recoverable it falls back to the live rows
+      # and the unmerged `#set_body_lines`, which is what "no base" has
+      # always meant here (`#merge_task_body`'s last section).
       #
       # ## The payload is the undo, and says how far it goes
       #
@@ -1929,7 +2047,9 @@ module Burl
         # `#task_note` rather than `#todotxt_note`, so a markdown note
         # gets the refusal below — which is about spans, not fields —
         # instead of one about todo.txt slots that would not be true.
-        note = task_note(note_id)
+        # With the hash since #373: this write merges, and the version
+        # it merges against is the one this read returned.
+        note, base = task_note_with_hash(note_id)
         unless note.format == Tasks::FORMAT
           raise ToolFailure.new(
             "Note #{note_id} has format #{note.format.inspect}, and burl_task_delete takes " \
@@ -1947,7 +2067,12 @@ module Burl
 
         lines = Blocks.split(note.body)
         before = lines[line]
-        blocks = @notes.blocks.of(note_id)
+        # The base blocks where they can be reconstructed, the live rows
+        # where they cannot — the pairing rule below is the same either
+        # way, and which array it reads decides whether this write can
+        # merge (#373).
+        base_blocks = task_base_blocks(note_id, base)
+        blocks = base_blocks || @notes.blocks.of(note_id)
 
         kept = Array({String?, String}).new(lines.size)
         lines.each_with_index do |text, index|
@@ -1964,7 +2089,7 @@ module Burl
         # happily make one.
         kept << {nil, ""} if kept.empty?
 
-        @notes.set_body_lines(note_id, kept)
+        merge = merge_task_lines(note_id, base_blocks, kept)
 
         JSON.build do |json|
           json.object do
@@ -1975,9 +2100,321 @@ module Burl
             # the deleted one has moved up by one and a listing held
             # from before this call is stale — the description is where
             # that is said, since a number cannot say it.
-            json.field "lines", kept.size
+            #
+            # Read off the *merged* body rather than off `kept` since
+            # #373: a peer's line kept by the merge is a line of the
+            # note, and answering with the caller's own count would
+            # under-report the note by exactly the lines it is being
+            # told about in `merge.diverged`.
+            json.field "lines", merge ? Blocks.split(merge.body).size : kept.size
+            write_merge_field(json, base, merge)
           end
         end
+      end
+
+      # One task moved to sit in front of another, and nothing about any
+      # line rewritten (ticket #363).
+      #
+      # ## Why a verb at all, when three tools already write these lines
+      #
+      # Because none of them can put a line anywhere. `#task_create`
+      # places a *new* line (at the end, under a `parent_line`, or since
+      # #363 in front of a `before_line`); `#task_edit` changes a line's
+      # fields and its own header says re-indenting "is a move, not an
+      # edit, and it is deliberately not smuggled in here"; `#task_delete`
+      # removes one and its description admits it cannot put one back
+      # where it was. So a note whose *order* means something — the
+      # priority-sorted backlog #363 was filed from — had exactly one
+      # tool for reordering, `burl_note_set_body`, which is the one with
+      # no idea what format the note is in.
+      #
+      # Separate from `#task_edit` rather than another of its fields,
+      # for the reason #363 gives and this server already follows with
+      # `burl_note_move` beside the note editors: repositioning is a
+      # different kind of act from changing what a line says, and each
+      # tool's refusals stay unambiguous only while that is true.
+      #
+      # ## `before_line`, and never an index
+      #
+      # `burl_note_move`'s `after_id` in the task surface. An absolute
+      # destination would be stale the moment anything above it moved —
+      # the staleness a `{note_id, line}` address already carries, and
+      # the reason this tool's own reply reports where the line landed.
+      #
+      # ## The subtree travels
+      #
+      # A task's children are the lines indented under it, and they are
+      # contiguous by construction (`#child_placement` says why). Moving
+      # the head line alone would leave them where they were, re-parented
+      # to whatever less-indented task ends up above them — which is
+      # `burl_task_delete`'s documented behaviour for a *removal*, where
+      # the alternative is deleting lines nobody named, and is the wrong
+      # answer here, where nothing is being destroyed and "move this
+      # task" plainly means the thing and its parts.
+      #
+      # Every moved line keeps its indentation byte for byte, so the
+      # subtree's internal shape is untouched.
+      #
+      # ## It reorders within one level, and says so rather than guessing
+      #
+      # The destination must be a task at **the same depth**. Anything
+      # else is a re-parenting, and a re-parenting has to decide what to
+      # do with an indent this tool has no way to derive — the moved
+      # task's own indent no longer means what it meant, the subtree's
+      # indents are relative to it, and the note's indent unit may be
+      # tabs. `#child_placement` can answer that question for a *new*
+      # line because there is nothing under it yet; there is no honest
+      # answer for a subtree, and a wrong one silently restructures
+      # somebody's list.
+      #
+      # So this refuses, names `burl_note_set_body` as the place a
+      # caller who really means it can see what it is changing, and
+      # leaves the surface with no re-parenting tool. That is a gap
+      # stated rather than a gap papered over, which is the choice #205
+      # is about.
+      #
+      # ## The write is `#task_delete`'s, not the other three's
+      #
+      # A move changes which slot every line between the source and the
+      # destination sits in, and `Blocks#replace_all` — `Notes#merge_body`,
+      # what `#task_complete`, `#task_create` and `#task_edit` end in —
+      # re-mints identity by slot. A reorder through it would present
+      # every line in the moved span as deleted and retyped, to every
+      # peer and to the merkle tree, which is precisely the argument
+      # `#task_delete`'s header makes about a removal. So this goes
+      # through `#merge_task_lines`: identity travels with the line, and
+      # the base under it is the version this call read (#373).
+      private def task_move(args : JSON::Any) : String
+        note_id = arg_i64(args, "note_id")
+        line = arg_i32?(args, "line")
+        raise ToolFailure.new("Missing required argument: line") if line.nil?
+        before_line = arg_i32?(args, "before_line")
+        raise ToolFailure.new("Missing required argument: before_line") if before_line.nil?
+
+        # `#task_note_with_hash` rather than `#todotxt_note_with_hash`,
+        # so a markdown note meets the refusal below — which is about
+        # spans, exactly as `#task_delete`'s is, rather than about
+        # todo.txt fields this tool never writes.
+        note, base = task_note_with_hash(note_id)
+        unless note.format == Tasks::FORMAT
+          raise ToolFailure.new(
+            "Note #{note_id} has format #{note.format.inspect}, and burl_task_move takes " \
+            "#{Tasks::FORMAT} notes only. A #{Tasks::MARKDOWN_FORMAT} task is not one line: " \
+            "an item can wrap onto continuation lines and carry nested items under it, and " \
+            "burl_task_list addresses only the line holding its checkbox — so moving that " \
+            "line would tear the item in half. Reorder a markdown list with " \
+            "burl_note_set_body, where the caller can see what belongs to what.")
+        end
+
+        tasks = Tasks.of_body(note.id, note.title, note.body, note.format)
+        task = task_at(note, line)
+        reference = task_at(note, before_line)
+        last = subtree_end(tasks, task)
+
+        if before_line >= line && before_line <= last
+          raise ToolFailure.new(
+            "before_line #{before_line} is inside the task on line #{line}" \
+            "#{last > line ? " (which runs to line #{last} with its subtasks)" : ""} — " \
+            "a task cannot be moved in front of itself or of its own subtasks. Name a task " \
+            "outside that span")
+        end
+        if reference.depth != task.depth
+          raise ToolFailure.new(
+            "line #{line} is #{depth_phrase(task.depth)} and before_line #{before_line} is " \
+            "#{depth_phrase(reference.depth)} — burl_task_move reorders tasks within one " \
+            "level and never re-parents one, because the indent a re-parented subtree should " \
+            "take is not something burl can derive without restructuring somebody's list. " \
+            "Move it beside a task at its own depth (see depth in burl_task_list), or " \
+            "rewrite the section with burl_note_set_body, where the caller can see what it " \
+            "is changing")
+        end
+
+        lines = Blocks.split(note.body)
+        base_blocks = task_base_blocks(note_id, base)
+        blocks = base_blocks || @notes.blocks.of(note_id)
+        # Paired first and reordered afterwards, so a `stable_id` travels
+        # with the line it names. Reordering the strings and pairing the
+        # result would hand every moved line the identity of whatever
+        # now sits at its index, which is `#replace_all`'s mistake made
+        # by hand. The text guard is `#task_delete`'s, for its reason.
+        paired = Array({String?, String}).new(lines.size)
+        lines.each_with_index do |text, index|
+          block = blocks[index]?
+          stable = block.stable_id if block && block.text == text
+          paired << {stable, text}
+        end
+
+        moved = paired[line..last]
+        rest = paired[0...line] + paired[(last + 1)..]
+        # The destination, re-expressed against the array the moved span
+        # has already been lifted out of: a `before_line` above the span
+        # is unmoved, one below it has shifted up by the span's length.
+        at = before_line < line ? before_line : before_line - moved.size
+        placed = rest[0...at] + moved + rest[at..]
+
+        changed = placed.map(&.[1]) != lines
+        merge = changed ? merge_task_lines(note_id, base_blocks, placed) : nil
+
+        body = Blocks.join(placed.map(&.[1]))
+        # Re-read from the body this call wrote, for `#task_create`'s
+        # reason: `depth`, `parent_line` and the roll-up are facts about
+        # the note at the new position, and a hand-built `Task` would
+        # report the old ones.
+        landed = Tasks.of_body(note.id, note.title, body, note.format)
+          .find { |found| found.line == at }
+
+        JSON.build do |json|
+          json.object do
+            json.field "changed", changed
+            # Where it was, beside where it is: the pair a caller needs
+            # to fix up a listing it is still holding, and the only
+            # number this call invalidates that it can state exactly.
+            json.field "from", line
+            json.field "moved_lines", moved.size
+            json.field("task") do
+              write_task(json, landed || Tasks::Task.new(
+                note_id: note.id, note_title: note.title, line: at, todo: task.todo))
+            end
+            write_merge_field(json, base, merge)
+          end
+        end
+      end
+
+      # "at the top level" or "nested N deep", for the one refusal that
+      # has to compare two depths in a sentence. A bare integer either
+      # side of "and" reads as a line number in a message that is
+      # already full of them.
+      private def depth_phrase(depth : Int32) : String
+        depth.zero? ? "at the top level" : "nested #{depth} deep"
+      end
+
+      # The last line of `task`'s subtree — its own line where nothing is
+      # indented under it.
+      #
+      # Read off `Task#depth` rather than by measuring indents again,
+      # which is #291's rule and the reason `#child_placement` was
+      # written this way first: the subtree is contiguous, because a
+      # task is a child of the nearest shallower task above it, so the
+      # first task back at or above this one's depth is where it stops.
+      private def subtree_end(tasks : Array(Tasks::Task), task : Tasks::Task) : Int32
+        last = task.line
+        tasks.each do |found|
+          next if found.line <= task.line
+          break if found.depth <= task.depth
+          last = found.line
+        end
+        last
+      end
+
+      # A `key:value` token inside free `text`, refused rather than
+      # written (ticket #363).
+      #
+      # ## What it is protecting
+      #
+      # `kv` already puts a pair where the format wants it — trailing
+      # the sentence, after the `+project` and `@context` tags, one
+      # `TodoLine#with_pair` per key — and `#parse_kv` already refuses a
+      # malformed or repeated one before the note is read. None of that
+      # helps a caller that never reaches for `kv`, and writing
+      # `tkt:363` in the middle of a sentence is exactly what an
+      # assistant left to format todo.txt by hand does. It parses, it
+      # reads back as a pair, and it sits in the middle of the words
+      # where nobody looking at the note sees metadata.
+      #
+      # Refusing here rather than reporting afterwards is the same
+      # choice every other refusal in this section makes, and #205 is
+      # why: a check that says "ok" until somebody reads it says "ok"
+      # forever.
+      #
+      # ## The false positives are the price, and they are named
+      #
+      # `Todotxt::KEY_VALUE` is the format's own rule, so `12:30` is a
+      # pair by the letter of it and there is nothing here that could
+      # know it is a time. `#302` already took the one case worth
+      # excluding — a value opening with the `//` of a URI authority, so
+      # `https://example.com` is prose — and a second list of exceptions
+      # would be this file holding an opinion the shard deliberately
+      # does not. So the message says what to do about it rather than
+      # pretending it cannot happen.
+      #
+      # The narrower rule this replaces on `#task_create` — a key named
+      # by `text` and by `kv` in one call — is subsumed: `text` can now
+      # carry no key at all, so the two arguments can no longer
+      # disagree.
+      private def check_no_pairs_in_text(text : String) : Nil
+        pairs = Todotxt.parse_line(text).pairs
+        return if pairs.empty?
+        key, value = pairs.first_key, pairs.first_value
+        raise ToolFailure.new(
+          "text carries the key:value pair #{key}:#{value}, and pairs are written through " \
+          "kv rather than inside text — kv puts each one at the end of the line, which is " \
+          "where todo.txt readers and burl_task_list's pairs look for it, and checks the " \
+          "pair before anything is read. Pass the sentence in text and #{key}:#{value} in " \
+          "kv (burl_task_edit's due argument for a due date). A word that is not metadata " \
+          "but has a colon in it, like a 12:30, is a pair by the format's own rule and has " \
+          "to be spelled another way — \"12.30\", or \"at 1230\"")
+      end
+
+      # A priority change that would break a level already in priority
+      # order, refused (ticket #363).
+      #
+      # ## The rule
+      #
+      # The line's *level* — every task with the same `parent_line`, the
+      # top level included — read in line order, keeping only the tasks
+      # that carry a priority. If that sequence is in order today and
+      # would not be after this change, the call is refused. Anything
+      # else is permitted, which includes every priority change on a
+      # level that was never sorted: burl does not impose an order on
+      # somebody's file, it declines to be the thing that breaks one.
+      #
+      # Unprioritised tasks are skipped rather than sorted last, because
+      # "after the lettered ones" is a convention this file has no
+      # business asserting and a note that puts them first is not wrong.
+      # Skipping asks a question both spellings answer the same way.
+      #
+      # **Two priorities at least, or there is no order to defend.** One
+      # lettered task in a level is sorted the way a one-element list is
+      # sorted — trivially, and as evidence of nothing. Without this
+      # floor the first priority anybody sets makes the level "ordered",
+      # and the second one is refused on a note whose author never
+      # sorted anything. The rule is meant to catch a promotion that
+      # breaks a convention already visible in the file, so it wants the
+      # convention to be visible first.
+      #
+      # ## Why refusing is not a dead end
+      #
+      # The refusal names `burl_task_move`, and the two compose exactly
+      # because this check is conditional: moving the line to where the
+      # new priority belongs leaves the level *out* of order, so the
+      # priority then sets without complaint, and the level comes back
+      # into order as it lands. Promotion is two calls, in that order,
+      # and the message says so.
+      private def check_priority_order(note : Note, task : Tasks::Task,
+                                       priority : Char?) : Nil
+        siblings = Tasks.of_body(note.id, note.title, note.body, note.format)
+          .select { |found| found.parent_line == task.parent_line }
+        before = siblings.compact_map(&.todo!.priority)
+        return if before.size < 2
+        return unless sorted?(before)
+        after = siblings.compact_map do |found|
+          found.line == task.line ? priority : found.todo!.priority
+        end
+        return if sorted?(after)
+
+        setting = priority ? "#{priority} on line #{task.line}" : "line #{task.line}'s priority"
+        raise ToolFailure.new(
+          "the tasks at this level of note #{note.id} are in priority order " \
+          "(#{before.join(" before ")}), and setting #{setting} would break it — a line " \
+          "promoted where it sits reads as a mistake to everybody but the caller. Move it " \
+          "with burl_task_move to where the new priority belongs first, then set the " \
+          "priority: the move leaves the level out of order, so this refusal does not fire " \
+          "on the second call. burl only defends an order the note already has; a level " \
+          "that was never sorted is never argued with")
+      end
+
+      private def sorted?(priorities : Array(Char)) : Bool
+        (1...priorities.size).all? { |i| priorities[i - 1] <= priorities[i] }
       end
 
       # The task on `line` of `note`, or a refusal that says what the
@@ -2955,18 +3392,61 @@ module Burl
       # tell.
       private def merge_task_body(note_id : Int64, base : String?,
                                   body : String) : Blocks::BufferMerge?
-        blocks =
-          if base
-            begin
-              @notes.blocks_at(note_id, base)
-            rescue Notes::BaseMismatch
-              nil
-            end
-          end
+        blocks = task_base_blocks(note_id, base)
         if blocks
           @notes.merge_body(note_id, body, blocks)
         else
           @notes.set_body(note_id, body)
+          nil
+        end
+      end
+
+      # `#merge_task_body` for the two task tools that hand over
+      # `{stable_id?, text}` per line rather than a whole body:
+      # `#task_delete` since #373, and `#task_move`, whose whole
+      # operation is lines changing slots (#363).
+      #
+      # Everything `#merge_task_body`'s header argues holds here, with
+      # one substitution: the write underneath is
+      # `Notes#merge_body_lines` rather than `Notes#merge_body`, so the
+      # identities come from the caller's own array instead of being
+      # matched up by index. `#task_delete`'s header carries that
+      # argument at length — a removal or a reorder moves lines between
+      # slots, and `#replace_all`'s index rule re-mints every one of
+      # them.
+      #
+      # `Side::Theirs` for the same reason `#merge_task_body` passes it:
+      # this is ADR-0015's second writer, and #338 leaves a collided
+      # line as the person at the screen has it.
+      #
+      # `base` is already resolved to blocks here rather than passed as
+      # a hash, because both callers need those blocks *before* the
+      # write — they are what the caller's line ids are read off.
+      private def merge_task_lines(note_id : Int64, base : Array(Blocks::Block)?,
+                                   lines : Array({String?, String})) : Blocks::BufferMerge?
+        if base
+          @notes.merge_body_lines(note_id, lines, base, Blocks::Side::Theirs)
+        else
+          @notes.set_body_lines(note_id, lines)
+          nil
+        end
+      end
+
+      # The blocks a task tool's read named, or nil where they cannot be
+      # had — a base the object store has collected, a hash that is not
+      # this note's own past, or a database that has never hashed at all
+      # (`#fetch_with_hash` answering nil).
+      #
+      # Every caller treats nil the same way and `#merge_task_body`'s
+      # last section argues it: fall back to the unmerged write these
+      # tools did before #356, which is what "no base" has always meant
+      # on this side. It is deliberately not `#note_set_body`'s refusal,
+      # which is about a base the *caller* chose and can re-derive.
+      private def task_base_blocks(note_id : Int64, base : String?) : Array(Blocks::Block)?
+        return nil unless base
+        begin
+          @notes.blocks_at(note_id, base)
+        rescue Notes::BaseMismatch
           nil
         end
       end
@@ -3631,7 +4111,8 @@ module Burl
           name: "burl_task_list",
           title: "List tasks",
           description: "List tasks, each with the note id and line index that address it -- " \
-                       "burl_task_complete, burl_task_edit and burl_task_delete take exactly " \
+                       "burl_task_complete, burl_task_edit, burl_task_delete and " \
+                       "burl_task_move take exactly " \
                        "that pair -- and a " \
                        "source saying which grammar it was read with. Tasks live in two note " \
                        "formats: every non-blank line of a #{Tasks::FORMAT} note, and every GFM " \
@@ -3731,28 +4212,38 @@ module Burl
           name: "burl_task_create",
           title: "Create a task",
           description: "Add one todo.txt task to a note whose format is #{Tasks::FORMAT}. " \
-                       "Without parent_line it is appended as the last line -- the note grows " \
+                       "With neither parent_line nor before_line it is appended as the last " \
+                       "line -- the note grows " \
                        "by exactly one line and nothing else moves, so every line index " \
                        "burl_task_list has already reported stays valid. " \
                        "Pass parent_line to place the task as a SUBTASK of the task on that " \
                        "line instead: burl indents the new line one level in (copying the " \
                        "indent style the note already uses) and inserts it after that task's " \
                        "existing subtasks, which is the only way to nest a task through this " \
-                       "surface. Indentation is how burl records nesting -- see depth in " \
+                       "surface. Pass before_line to insert the task IN FRONT OF the task on " \
+                       "that line, at that task's own indent and therefore at its depth -- " \
+                       "which is how a line is added to a note whose ORDER means something, " \
+                       "a priority-sorted list included; burl_task_move repositions a line " \
+                       "that already exists. parent_line and before_line in one call are " \
+                       "refused: under and in front of are two answers to one question. " \
+                       "Indentation is how burl records nesting -- see depth in " \
                        "burl_task_list -- and it is preserved byte for byte, spaces or tabs. " \
-                       "So text must NOT begin with whitespace when parent_line is given " \
-                       "(the indent and the parent would be two spellings of one fact, and " \
-                       "the call is refused); without parent_line, leading whitespace in text " \
+                       "So text must NOT begin with whitespace when either is given " \
+                       "(the indent and the placement would be two spellings of one fact, and " \
+                       "the call is refused); with neither, leading whitespace in text " \
                        "is written verbatim and makes the new last line a child of whatever " \
-                       "task precedes it. WITH parent_line, LINE NUMBERS SHIFT: every line " \
+                       "task precedes it. WITH EITHER, LINE NUMBERS SHIFT: every line " \
                        "below the insert moves down by one, so any index held from an earlier " \
                        "burl_task_list is stale and usually still names a task, just the " \
                        "wrong one -- list again before addressing a line. " \
                        "text is the task's sentence, written to the line verbatim: a " \
                        "leading \"(A)\" is a priority and a leading \"x \" makes a completed " \
-                       "task, both by the format's own rule. Pass kv to append key:value pairs " \
-                       "(e.g. \"estimate:3h\") to the new line's end; a key text already " \
-                       "carries is refused, since one call carries one value per key. Today's " \
+                       "task, both by the format's own rule. It may NOT carry a key:value " \
+                       "pair: pass pairs in kv, which appends each one to the end of the " \
+                       "line, where todo.txt readers and burl_task_list's pairs look for " \
+                       "them. A pair found inside text is refused, and so is an ordinary " \
+                       "word with a colon in it (a bare \"12:30\" is a pair by the format's " \
+                       "own rule) -- spell that another way. Today's " \
                        "date is stamped as the task's creation date unless text already " \
                        "carries one -- burl keeps a creation date on every task it writes, " \
                        "since nothing can recover it afterwards. " \
@@ -3769,9 +4260,10 @@ module Burl
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"The #{Tasks::FORMAT} note to append the task to, as burl_task_list reports it"},
-               "text":{"type":"string","description":"The task's sentence, one line, written verbatim -- +project/@context tags and key:value pairs are part of it. No leading whitespace when parent_line is given; burl does the indenting"},
+               "text":{"type":"string","description":"The task's sentence, one line, written verbatim -- +project/@context tags are part of it. NO key:value pair: pairs go in kv. No leading whitespace when parent_line or before_line is given; burl does the indenting"},
                "parent_line":{"type":"integer","description":"Make the new task a subtask of the task on this line of the same note, as burl_task_list reports it: indented one level in and inserted after that task's existing subtasks. Omit to append at the end. Line numbers below the insert shift by one"},
-               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the new line, e.g. estimate:3h; no key may repeat, and none may already be in text"}},
+               "before_line":{"type":"integer","description":"Insert the new task immediately in front of the task on this line of the same note, at that task's own indent and depth, as burl_task_list reports it. Omit to append at the end; refused together with parent_line. Line numbers at and below the insert shift by one"},
+               "kv":{"type":"string","description":"Whitespace-delimited key:value pairs appended to the new line, e.g. estimate:3h; no key may repeat, and text may carry none"}},
              "required":["note_id","text"]}
             JSON
         ),
@@ -3786,7 +4278,13 @@ module Burl
                        "they land after the text swap). The line's leading whitespace is NOT " \
                        "part of text: burl reads it as nesting (see depth in burl_task_list) " \
                        "and keeps it across the edit, so text beginning with whitespace is " \
-                       "refused and nothing here re-indents a task. priority is a single " \
+                       "refused and nothing here re-indents or repositions a task -- " \
+                       "burl_task_move does that. text may NOT carry a key:value pair " \
+                       "either: pass pairs in kv (or a due date in due), which put them at " \
+                       "the end of the line where readers look for them. An ordinary word " \
+                       "with a colon in it, a bare \"12:30\", is a pair by the format's own " \
+                       "rule and is refused with them -- spell it another way. " \
+                       "priority is a single " \
                        "letter A-Z, or " \
                        "null to clear it; due replaces the line's due: token in place " \
                        "(appending one if there is none) and null removes it; kv sets each " \
@@ -3798,6 +4296,14 @@ module Burl
                        "and date. done and reopen are affirmative-only and refused together. " \
                        "changed false means the line came back byte-identical and nothing was " \
                        "written. " \
+                       "A priority change that would break an order the note already has is " \
+                       "REFUSED: where two or more tasks at this line's level carry " \
+                       "priorities and those are currently in order, setting one that would " \
+                       "leave them out of order is turned down, " \
+                       "because a line promoted where it sits reads as a mistake to everyone " \
+                       "but you. Move it with burl_task_move to where the new priority " \
+                       "belongs first, then set the priority. A level that is not already " \
+                       "sorted is never argued with. " \
                        "The write is merged against the version this call read, so anything " \
                        "written to the note in between survives: merge.diverged says the note " \
                        "now spells lines this edit did not, and merge.awaiting_resolution says " \
@@ -3808,8 +4314,8 @@ module Burl
              "properties":{
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it"},
-               "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context and key:value tokens included. No leading whitespace: the line keeps the indent it has, and that indent is its nesting"},
-               "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it"},
+               "text":{"type":"string","description":"Replacement sentence -- the whole todo.txt line body, +project/@context tokens included, key:value pairs NOT (pass those in kv or due). No leading whitespace: the line keeps the indent it has, and that indent is its nesting"},
+               "priority":{"type":"string","description":"A single letter A-Z to set the priority, or null to clear it. Refused where this level's tasks are in priority order and the new letter would break it -- move the line with burl_task_move first"},
                "due":{"type":"string","description":"Value for due: -- replaces the line's due: token in place, or appends one; null removes it. One token: no whitespace, no colon, and not opening with the // of a URI authority"},
                "kv":{"type":"string","description":"Whitespace-delimited key:value pairs to set, e.g. estimate:3h -- each named key is set in place or appended, other pairs untouched"},
                "done":{"type":"boolean","description":"true completes the task with today's date, exactly as burl_task_complete does"},
@@ -3832,14 +4338,21 @@ module Burl
                        "burl_task_list again before the next delete. The result carries the " \
                        "removed task and, in before, the deleted line's exact bytes: that is " \
                        "the only record of it, so keep it if there is any chance you want it " \
-                       "back. Putting it back is not automatic -- burl_task_create appends at " \
-                       "the end, or places a child under a parent_line, rather than restoring " \
-                       "an arbitrary position, and only burl_note_set_body can put a line " \
-                       "exactly where it was. Deleting a task does NOT delete the tasks " \
+                       "back. Putting it back is not automatic -- burl_task_create writes a " \
+                       "new line, and although its before_line can place that line where " \
+                       "this one was, the block comes back under a new identity either way. " \
+                       "Deleting a task does NOT delete the tasks " \
                        "indented under it: their lines stay, keep their indentation, and " \
                        "become subtasks of the nearest less-indented task still above them. " \
                        "lines is how many " \
-                       "lines the note has after the delete. #{Tasks::MARKDOWN_FORMAT} notes " \
+                       "lines the note has after the delete. " \
+                       "The removal is merged against the version this call read, so a line " \
+                       "written to the note in between is kept rather than deleted with " \
+                       "yours: merge.diverged says the note now spells lines this call did " \
+                       "not, which is also why lines can be larger than you expected, and " \
+                       "merge.awaiting_resolution says a line collided and the owner owes a " \
+                       "decision -- stop and tell them rather than writing the note again. " \
+                       "#{Tasks::MARKDOWN_FORMAT} notes " \
                        "are refused: a checkbox item can wrap over several lines and carry " \
                        "nested items, burl_task_list addresses only its checkbox line, and " \
                        "deleting that line alone would leave the rest of the item behind.",
@@ -3849,6 +4362,52 @@ module Burl
                "note_id":{"type":"integer","description":"Note holding the task, as burl_task_list reports it"},
                "line":{"type":"integer","description":"Zero-based index of the task's line within that note's body, as burl_task_list reports it; every index below this one changes once the line is gone"}},
              "required":["note_id","line"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_task_move",
+          title: "Move a task",
+          description: "Move one todo.txt task so that it sits immediately IN FRONT OF " \
+                       "another, without changing a word of either; #{Tasks::FORMAT} notes " \
+                       "only, both lines addressed by the note_id and line burl_task_list " \
+                       "reports. This is the tool for a note whose ORDER carries meaning -- " \
+                       "a priority-sorted backlog, a ranked list -- where the alternative is " \
+                       "rewriting the whole body with burl_note_set_body, which knows nothing " \
+                       "about the format and overwrites whatever landed since your read. " \
+                       "THE TASK'S SUBTASKS TRAVEL WITH IT: every line indented under it " \
+                       "moves too, keeping its own indentation, so the subtree arrives intact " \
+                       "-- moved_lines says how many lines moved in total. " \
+                       "IT REORDERS WITHIN ONE LEVEL AND NEVER RE-PARENTS: before_line must " \
+                       "name a task at the SAME depth (see depth in burl_task_list), and a " \
+                       "destination at another depth is refused, because the indent a " \
+                       "re-parented subtree should take is not something burl can derive " \
+                       "without restructuring your list. Nothing here re-parents a task; " \
+                       "burl_note_set_body is where a caller who means it can see what it is " \
+                       "changing. before_line inside the moved task's own span is refused " \
+                       "too -- a task cannot go in front of itself or of its own subtasks. " \
+                       "LINE NUMBERS SHIFT for every line between the old position and the " \
+                       "new one, so any index held from an earlier burl_task_list is stale: " \
+                       "from is where the task was, task.line is where it landed, and " \
+                       "everything else wants a fresh burl_task_list. changed false means the " \
+                       "task was already there and nothing was written. Priorities and text " \
+                       "are untouched -- promote a task with burl_task_edit, which refuses a " \
+                       "priority that would break a sorted level and points back here. " \
+                       "The move is merged against the version this call read, so a line " \
+                       "written to the note in between survives: merge.diverged says the note " \
+                       "now spells lines this call did not, and merge.awaiting_resolution " \
+                       "says a line collided and the owner owes a decision -- stop and tell " \
+                       "them rather than writing the note again. " \
+                       "#{Tasks::MARKDOWN_FORMAT} notes are refused: a checkbox item can " \
+                       "wrap over several lines and carry nested items, burl_task_list " \
+                       "addresses only its checkbox line, and moving that line alone would " \
+                       "tear the item in half.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "note_id":{"type":"integer","description":"Note holding both tasks, as burl_task_list reports it"},
+               "line":{"type":"integer","description":"Zero-based index of the line of the task to move, as burl_task_list reports it; the tasks indented under it move with it"},
+               "before_line":{"type":"integer","description":"Zero-based index of the line this task should end up in front of, as burl_task_list reports it. Must be a task at the same depth, and outside the moved task's own subtree"}},
+             "required":["note_id","line","before_line"]}
             JSON
         ),
         # The reintegration pair (#149), and both are reads. There is

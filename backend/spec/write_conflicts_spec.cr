@@ -42,7 +42,7 @@ private def collide!(notes : Burl::Notes, id : Int64, mine : String, theirs : St
   buffer = buffer_of(base)
   buffer[0] = {buffer[0][0], mine}
   notes.blocks.set_text(base[0].stable_id, theirs)
-  notes.merge_body_lines(id, buffer, base)
+  notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
   base[0].stable_id
 end
 
@@ -66,7 +66,7 @@ describe Burl::WriteConflicts do
         buffer = buffer_of(base)
         buffer[0] = {buffer[0][0], "mine one and mine again"}
         notes.blocks.set_text(block, "mine one and theirs again")
-        notes.merge_body_lines(id, buffer, base)
+        notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
 
         rows = Burl::WriteConflicts.pending(db)
         rows.size.should eq(2)
@@ -139,7 +139,7 @@ describe Burl::WriteConflicts do
         base = notes.blocks.of(id)
         buffer = buffer_of(base)
         buffer.unshift({nil.as(String?), "a new first line"})
-        notes.merge_body_lines(id, buffer, base)
+        notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
 
         rows = Burl::WriteConflicts.pending(db)
         rows.size.should eq(1)
@@ -183,7 +183,7 @@ describe Burl::WriteConflicts do
         Burl::WriteConflicts.pending_count(db).should eq(1)
 
         base = notes.blocks.of(id)
-        notes.merge_body_lines(id, [buffer_of(base)[1]], base)
+        notes.merge_body_lines(id, [buffer_of(base)[1]], base, Burl::Blocks::Side::Mine)
 
         Burl::WriteConflicts.pending(db).should be_empty
         Burl::WriteConflicts.pending_count(db).should eq(0)
@@ -218,7 +218,7 @@ describe Burl::WriteConflicts do
         buffer = buffer_of(base)
         buffer[0] = {buffer[0][0], "mine one and mine again"}
         notes.blocks.set_text(block, "mine one and theirs again")
-        notes.merge_body_lines(id, buffer, base)
+        notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
 
         db.resolve_write_conflict!(block, Burl::WriteConflicts::Resolution::Theirs, version: 2)
 

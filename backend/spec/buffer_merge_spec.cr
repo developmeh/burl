@@ -41,7 +41,7 @@ describe Burl::Blocks do
 
         notes.set_body(id, "alpha\nbeta\n\nappended by mcp")
 
-        merged = notes.merge_body_lines(id, buffer, base)
+        merged = notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_true
         merged.conflicts.should eq(0)
         merged_and_sane(notes, id).should eq("alpha edited\nbeta\n\nappended by mcp")
@@ -59,7 +59,7 @@ describe Burl::Blocks do
 
         notes.set_body(id, "alpha\nbeta rewritten outside")
 
-        merged = notes.merge_body_lines(id, buffer_of(base), base)
+        merged = notes.merge_body_lines(id, buffer_of(base), base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_true
         merged.conflicts.should eq(0)
         merged_and_sane(notes, id).should eq("alpha\nbeta rewritten outside")
@@ -74,7 +74,7 @@ describe Burl::Blocks do
 
         notes.blocks.set_text(base[1].stable_id, "beta from the other burl")
 
-        merged = notes.merge_body_lines(id, buffer_of(base), base)
+        merged = notes.merge_body_lines(id, buffer_of(base), base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_true
         merged_and_sane(notes, id).should eq("alpha\nbeta from the other burl")
       end
@@ -89,7 +89,7 @@ describe Burl::Blocks do
 
         notes.blocks.set_text(base[0].stable_id, "(A) task +tag")
 
-        merged = notes.merge_body_lines(id, [{base[0].stable_id.as(String?), "(B) task"}], base)
+        merged = notes.merge_body_lines(id, [{base[0].stable_id.as(String?), "(B) task"}], base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_true
         merged.conflicts.should eq(0)
         merged_and_sane(notes, id).should eq("(B) task +tag")
@@ -117,7 +117,7 @@ describe Burl::Blocks do
 
         notes.blocks.set_text(base[0].stable_id, "shared line theirs")
 
-        merged = notes.merge_body_lines(id, buffer, base)
+        merged = notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_false
         merged.conflicts.should eq(1)
         merged_and_sane(notes, id).should eq("shared line mine\ntail")
@@ -138,7 +138,7 @@ describe Burl::Blocks do
         notes, id = note_with(db, "keep\ndoomed")
         base = notes.blocks.of(id)
 
-        merged = notes.merge_body_lines(id, [buffer_of(base)[0]], base)
+        merged = notes.merge_body_lines(id, [buffer_of(base)[0]], base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_false
         merged_and_sane(notes, id).should eq("keep")
       end
@@ -153,7 +153,7 @@ describe Burl::Blocks do
 
         notes.blocks.set_text(base[1].stable_id, "contested, edited outside")
 
-        merged = notes.merge_body_lines(id, [buffer_of(base)[0]], base)
+        merged = notes.merge_body_lines(id, [buffer_of(base)[0]], base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_true
         merged_and_sane(notes, id).should eq("keep\ncontested, edited outside")
       end
@@ -168,7 +168,7 @@ describe Burl::Blocks do
 
         notes.set_body(id, "keep\ncontested, rewritten outside")
 
-        merged = notes.merge_body_lines(id, [buffer_of(base)[0]], base)
+        merged = notes.merge_body_lines(id, [buffer_of(base)[0]], base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_true
         merged_and_sane(notes, id).should eq("keep\ncontested, rewritten outside")
       end
@@ -181,7 +181,7 @@ describe Burl::Blocks do
 
         notes.blocks.delete(base[1].stable_id)
 
-        merged = notes.merge_body_lines(id, buffer_of(base), base)
+        merged = notes.merge_body_lines(id, buffer_of(base), base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_true
         merged_and_sane(notes, id).should eq("keep")
       end
@@ -197,7 +197,7 @@ describe Burl::Blocks do
 
         notes.blocks.delete(base[1].stable_id)
 
-        merged = notes.merge_body_lines(id, buffer, base)
+        merged = notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_false
         merged_and_sane(notes, id).should eq("keep\ncontested, edited here")
       end
@@ -210,7 +210,7 @@ describe Burl::Blocks do
         buffer = buffer_of(base)
         buffer[1] = {buffer[1][0], "beta!"}
 
-        merged = notes.merge_body_lines(id, buffer, base)
+        merged = notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
         merged.diverged.should be_false
         merged.conflicts.should eq(0)
         merged.ids.should eq(base.map(&.stable_id))
@@ -229,7 +229,7 @@ describe Burl::Blocks do
 
         notes.set_body(id, "plain line\n\nsee [[Target]]")
 
-        notes.merge_body_lines(id, buffer_of(base), base)
+        notes.merge_body_lines(id, buffer_of(base), base, Burl::Blocks::Side::Mine)
         notes.links_out(id).map(&.id).should contain(target.id)
       end
     end

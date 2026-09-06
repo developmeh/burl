@@ -130,7 +130,12 @@ module Burl
         lines = Array({String?, String}).new(editor.line_count)
         editor.line_count.times { |row| lines << {editor.line_id(row), editor.line(row)} }
 
-        merged = notes.merge_body_lines(note_id, lines, base)
+        # `Side::Mine`: this is the person at the screen, flushing what
+        # they are typing, so a collision keeps *this* line and files
+        # the other writer's for them to answer (#338). Spelled here
+        # since #373, which gave `#merge_body_lines` a caller on the
+        # other side of that mirror.
+        merged = notes.merge_body_lines(note_id, lines, base, Blocks::Side::Mine)
 
         unless merged.diverged
           # The same assertion the whole-buffer flush above makes, for
