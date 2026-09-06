@@ -549,15 +549,31 @@ module Burl
     # `sync_links!` reads the *merged* body off the result rather than
     # joining the caller's lines, because when the merge diverged the
     # caller's lines are precisely what the note no longer spells.
+    #
+    # ## `side` is required, and this wrapper used to answer it (#373)
+    #
+    # It had one caller -- burl's own editor -- and passed
+    # `Blocks::Side::Mine` on its behalf, under a comment reading "named
+    # at the call site rather than defaulted: `Blocks::Side` has no
+    # default precisely so the two mirror-image callers cannot drift
+    # into each other's answer". That was true of `#merge_buffer` and
+    # quietly untrue here, because this method *was* the call site and
+    # it had decided.
+    #
+    # #373 gave it the second caller: `burl_task_delete` removes a line
+    # by identity, which is this path rather than `#merge_body`'s
+    # (`#task_delete`'s own header argues why), and it is a second
+    # writer arriving over the wire rather than the person at the
+    # screen. So the choice moves out to the call sites rather than
+    # acquiring a default. A default could only be `Mine`, and the whole
+    # of #338 is that guessing `Mine` for a remote writer publishes its
+    # text over somebody's open editor -- silently, since the collision
+    # branch is the only one that can tell the two apart.
     def merge_body_lines(id : Int64, lines : Array({String?, String}),
-                         base : Array(Blocks::Block)) : Blocks::BufferMerge
+                         base : Array(Blocks::Block),
+                         side : Blocks::Side) : Blocks::BufferMerge
       merged = @blocks.deferring_hash(id) do
-        # `Side::Mine`: this is burl's own editor flushing what somebody
-        # is typing, so a collision keeps the buffer's line and files the
-        # table's (#338). Named at the call site rather than defaulted --
-        # `Blocks::Side` has no default precisely so the two mirror-image
-        # callers cannot drift into each other's answer.
-        result = @blocks.merge_buffer(id, lines, base, Blocks::Side::Mine)
+        result = @blocks.merge_buffer(id, lines, base, side)
         sync_links!(id, result.body)
         result
       end

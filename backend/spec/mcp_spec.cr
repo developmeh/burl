@@ -1224,6 +1224,72 @@ describe Burl::MCP::Tools do
           body.should contain("task two renamed")
         end
       end
+
+      # #373, and the reason it is its own ticket rather than a fourth
+      # line in #356: this tool does not end in `Notes#merge_body`, and
+      # routing it there would undo the identity argument
+      # `#task_delete`'s header spends a page on. The fix underneath is
+      # `Notes#merge_body_lines` with a `Side` -- a base under the same
+      # `#reconcile` this tool always used -- and the example that
+      # catches it is the one already written for the other three.
+      it "keeps a peer's append when a task is deleted on top of it" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Todo", body: "task one\ntask two", format: "todotxt")
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find { peer.set_body(note.id, "task one\ntask two\nPEER APPEND") }
+
+          result = JSON.parse(tools.call("burl_task_delete",
+            args(%({"note_id":#{note.id},"line":0}))))
+
+          # Before #373 the tool built `kept` from a body read before
+          # the peer's write and handed it to a baseless `#reconcile`,
+          # which deletes the block nothing names -- so one delete
+          # removed two lines, and neither writer was told. With a base,
+          # a block base never held is a foreign insert and is kept.
+          body = notes.find(note.id).not_nil!.body
+          body.should contain("PEER APPEND")
+          body.should_not contain("task one")
+          body.should contain("task two")
+
+          # ...and the reply says the note moved under it, in the same
+          # object the other three answer with -- including `lines`,
+          # which counts the note rather than the caller's own array.
+          result["merge"]["diverged"].should be_true
+          result["merge"]["conflicts"].should eq(0)
+          result["lines"].as_i.should eq(Burl::Blocks.split(body).size)
+        end
+      end
+
+      # The survivors keep their identities *and* the peer's line lives:
+      # the two halves #373 has to hold at once, since the obvious fix
+      # (`#merge_body`) buys the second by giving up the first.
+      it "keeps the survivors' block ids while merging a peer's insert" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Todo", body: "task one\ntask two\ntask three",
+            format: "todotxt")
+          blocks = Burl::Blocks.new(db.db)
+          before = blocks.of(note.id).map(&.stable_id)
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find do
+            peer.set_body(note.id, "task one\ntask two\ntask three\nPEER APPEND")
+          end
+
+          tools.call("burl_task_delete", args(%({"note_id":#{note.id},"line":0})))
+
+          # `task two` and `task three` moved up a slot each and are
+          # still the rows they were -- what `#replace_all` would have
+          # re-minted, and what a person deleting the line in burl's own
+          # editor leaves alone.
+          (blocks.of(note.id).map(&.stable_id) & before).should eq(before[1..])
+          notes.merkle.consistent?.should be_true
+        end
+      end
     end
 
     # Ticket #365's cheaper half. The `merge` object tells the writer
@@ -2390,8 +2456,8 @@ describe Burl::MCP::Tools do
       Burl::MCP::Tools::MUTATING.includes?("burl_task_create").should be_true
       Burl::MCP::Tools::MUTATING.includes?("burl_task_edit").should be_true
       # And deleting one (#295), which is a body write through a
-      # different method — `Notes#set_body_lines` rather than
-      # `#set_body` — and owes the file exactly the same save. That is
+      # different method — `Notes#merge_body_lines` rather than
+      # `#merge_body` — and owes the file exactly the same save. That is
       # the way this membership could have been missed.
       Burl::MCP::Tools::MUTATING.includes?("burl_task_delete").should be_true
       Burl::MCP::Tools::MUTATING.includes?("burl_task_list").should be_false
@@ -3014,7 +3080,7 @@ describe Burl::MCP::Tools do
         # in place and wrong for a removal: it presents one deletion to
         # every peer and to the merkle tree as the whole tail of the
         # note having been deleted and retyped. `#task_delete` goes
-        # through `Notes#set_body_lines` -> `Blocks#reconcile`, which is
+        # through `Notes#merge_body_lines` -> `Blocks#reconcile`, which is
         # addressed by identity, so the survivors keep theirs -- exactly
         # as they do when a person deletes the line in burl's own
         # editor, which reaches `#reconcile` too.

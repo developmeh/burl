@@ -242,10 +242,12 @@ module Burl
         # about and not what the list is).
         #
         # Deleting one is a body write too, and the only task tool that
-        # goes through `Notes#set_body_lines` -- a difference in which
-        # block rows move, argued in `#task_delete`'s header, and no
-        # difference at all to what the file owes afterwards. It is also
-        # the one this fix did not reach: see #373.
+        # goes through `Notes#merge_body_lines` rather than
+        # `#merge_body` -- a difference in which block rows move, argued
+        # in `#task_delete`'s header, and no difference at all to what
+        # the file owes afterwards. It was also the one #356 did not
+        # reach; #373 gave it the base it was missing, on that path
+        # rather than on #356's.
         "burl_task_complete", "burl_task_create", "burl_task_edit",
         "burl_task_delete",
         # The two shader writers (ADR-0023). They write the `shaders`
@@ -1846,10 +1848,10 @@ module Burl
       # "safer than burl_note_set_body when somebody may be editing the
       # same note"; this is the same sentence for removal.
       #
-      # ## `Notes#set_body_lines`, not `#set_body` — the identity choice
+      # ## `Notes#merge_body_lines`, not `#merge_body` — the identity choice
       #
-      # Every other task tool ends in `Notes#set_body`, and this one
-      # deliberately does not. `#set_body` goes through
+      # Every other task tool ends in `Notes#merge_body`, and this one
+      # deliberately does not. `#merge_body` goes through
       # `Blocks#replace_all`, which walks the two arrays *by index* and
       # re-mints `stable_id` wherever the text at a slot changed —
       # "a changed line becomes a different block in the same slot",
@@ -1866,8 +1868,9 @@ module Burl
       # `Blocks#reconcile` is addressed by identity instead of by index:
       # given one `{stable_id, text}` per surviving line it keeps those
       # rows, deletes the block nothing named, and touches the hash once.
-      # `Notes#set_body_lines` is its wrapper, and going through the
-      # wrapper rather than `blocks.reconcile` directly is the rule
+      # `Notes#merge_body_lines` is `#merge_buffer` over exactly that
+      # array and ends in the same `#reconcile`, and going through a
+      # `Notes` wrapper rather than `blocks.` directly is the rule
       # `#set_body_lines`' own header states — a body write owes three
       # things (the rows, the links derived from them, the hash over
       # them) and the way that goes wrong is a caller remembering two.
@@ -1877,15 +1880,48 @@ module Burl
       # burl's body editor removes a line through `body_blocks.cr` into
       # `merge_body_lines` → `#reconcile`; a person deleting this same
       # line in burl leaves the surviving blocks alone. Reaching for
-      # `#set_body` here would have made an assistant's delete louder on
-      # the wire than a human's for no reason a user could see.
+      # `#merge_body` here would have made an assistant's delete louder
+      # on the wire than a human's for no reason a user could see.
+      #
+      # ## The base, and why it is a different one from #356's (#373)
+      #
+      # This method used to call `Notes#set_body_lines`, which is
+      # `#reconcile` with **no base** — and `#reconcile`'s own contract
+      # cannot say the one sentence a removal needs: "a block in the
+      # table that the buffer does not name is deleted" is true of the
+      # line the caller asked to remove and false of a line a peer
+      # appended after this tool's read, and without a base the two are
+      # the same observation. So a concurrent write inside the
+      # read-modify-write window was removed along with the caller's
+      # line, silently, on both sides. That is #356's bug in the one
+      # tool #356 did not reach, filed as #373 because #356's answer
+      # does not fit here: `#merge_body` is `#replace_all`'s identity
+      # rule, which is the thing the section above spends a page
+      # refusing.
+      #
+      # `#merge_body_lines` is the fix that keeps both properties. It
+      # takes the same `{stable_id?, text}` array, so the surviving rows
+      # keep their identities, *and* it takes the base blocks — so a
+      # block that base did not hold is a foreign insert and is kept,
+      # while a block base held and this array does not name is the
+      # deletion that was asked for. `Side::Theirs`, for #338's reason
+      # and `#merge_task_body`'s: this side arrived over the wire, so a
+      # line both writers moved stays as the person at the screen has
+      # it and this side's version is queued for them.
       #
       # The pairing is by index but *guarded by text*: a row is only
       # allowed to carry its identity onto a line it already spells.
       # `notes.body` is materialised from these rows so the two agree by
       # construction, and where they somehow do not, `nil` mints a fresh
       # id rather than moving somebody's block identity onto a line it
-      # never held.
+      # never held. Since #373 the rows are the **base** blocks
+      # `#task_base_blocks` reconstructs from the read's own hash rather
+      # than a second live read of `blocks.of`, which is what makes the
+      # ids the buffer names base ids — the thing `#merge_buffer` asks
+      # of every caller — and removes a second read that could itself
+      # race. With no base recoverable it falls back to the live rows
+      # and the unmerged `#set_body_lines`, which is what "no base" has
+      # always meant here (`#merge_task_body`'s last section).
       #
       # ## The payload is the undo, and says how far it goes
       #
@@ -1929,7 +1965,9 @@ module Burl
         # `#task_note` rather than `#todotxt_note`, so a markdown note
         # gets the refusal below — which is about spans, not fields —
         # instead of one about todo.txt slots that would not be true.
-        note = task_note(note_id)
+        # With the hash since #373: this write merges, and the version
+        # it merges against is the one this read returned.
+        note, base = task_note_with_hash(note_id)
         unless note.format == Tasks::FORMAT
           raise ToolFailure.new(
             "Note #{note_id} has format #{note.format.inspect}, and burl_task_delete takes " \
@@ -1947,7 +1985,12 @@ module Burl
 
         lines = Blocks.split(note.body)
         before = lines[line]
-        blocks = @notes.blocks.of(note_id)
+        # The base blocks where they can be reconstructed, the live rows
+        # where they cannot — the pairing rule below is the same either
+        # way, and which array it reads decides whether this write can
+        # merge (#373).
+        base_blocks = task_base_blocks(note_id, base)
+        blocks = base_blocks || @notes.blocks.of(note_id)
 
         kept = Array({String?, String}).new(lines.size)
         lines.each_with_index do |text, index|
@@ -1964,7 +2007,7 @@ module Burl
         # happily make one.
         kept << {nil, ""} if kept.empty?
 
-        @notes.set_body_lines(note_id, kept)
+        merge = merge_task_lines(note_id, base_blocks, kept)
 
         JSON.build do |json|
           json.object do
@@ -1975,7 +2018,14 @@ module Burl
             # the deleted one has moved up by one and a listing held
             # from before this call is stale — the description is where
             # that is said, since a number cannot say it.
-            json.field "lines", kept.size
+            #
+            # Read off the *merged* body rather than off `kept` since
+            # #373: a peer's line kept by the merge is a line of the
+            # note, and answering with the caller's own count would
+            # under-report the note by exactly the lines it is being
+            # told about in `merge.diverged`.
+            json.field "lines", merge ? Blocks.split(merge.body).size : kept.size
+            write_merge_field(json, base, merge)
           end
         end
       end
@@ -2955,18 +3005,61 @@ module Burl
       # tell.
       private def merge_task_body(note_id : Int64, base : String?,
                                   body : String) : Blocks::BufferMerge?
-        blocks =
-          if base
-            begin
-              @notes.blocks_at(note_id, base)
-            rescue Notes::BaseMismatch
-              nil
-            end
-          end
+        blocks = task_base_blocks(note_id, base)
         if blocks
           @notes.merge_body(note_id, body, blocks)
         else
           @notes.set_body(note_id, body)
+          nil
+        end
+      end
+
+      # `#merge_task_body` for the two task tools that hand over
+      # `{stable_id?, text}` per line rather than a whole body:
+      # `#task_delete` since #373, and `#task_move`, whose whole
+      # operation is lines changing slots (#363).
+      #
+      # Everything `#merge_task_body`'s header argues holds here, with
+      # one substitution: the write underneath is
+      # `Notes#merge_body_lines` rather than `Notes#merge_body`, so the
+      # identities come from the caller's own array instead of being
+      # matched up by index. `#task_delete`'s header carries that
+      # argument at length — a removal or a reorder moves lines between
+      # slots, and `#replace_all`'s index rule re-mints every one of
+      # them.
+      #
+      # `Side::Theirs` for the same reason `#merge_task_body` passes it:
+      # this is ADR-0015's second writer, and #338 leaves a collided
+      # line as the person at the screen has it.
+      #
+      # `base` is already resolved to blocks here rather than passed as
+      # a hash, because both callers need those blocks *before* the
+      # write — they are what the caller's line ids are read off.
+      private def merge_task_lines(note_id : Int64, base : Array(Blocks::Block)?,
+                                   lines : Array({String?, String})) : Blocks::BufferMerge?
+        if base
+          @notes.merge_body_lines(note_id, lines, base, Blocks::Side::Theirs)
+        else
+          @notes.set_body_lines(note_id, lines)
+          nil
+        end
+      end
+
+      # The blocks a task tool's read named, or nil where they cannot be
+      # had — a base the object store has collected, a hash that is not
+      # this note's own past, or a database that has never hashed at all
+      # (`#fetch_with_hash` answering nil).
+      #
+      # Every caller treats nil the same way and `#merge_task_body`'s
+      # last section argues it: fall back to the unmerged write these
+      # tools did before #356, which is what "no base" has always meant
+      # on this side. It is deliberately not `#note_set_body`'s refusal,
+      # which is about a base the *caller* chose and can re-derive.
+      private def task_base_blocks(note_id : Int64, base : String?) : Array(Blocks::Block)?
+        return nil unless base
+        begin
+          @notes.blocks_at(note_id, base)
+        rescue Notes::BaseMismatch
           nil
         end
       end
@@ -3839,7 +3932,14 @@ module Burl
                        "indented under it: their lines stay, keep their indentation, and " \
                        "become subtasks of the nearest less-indented task still above them. " \
                        "lines is how many " \
-                       "lines the note has after the delete. #{Tasks::MARKDOWN_FORMAT} notes " \
+                       "lines the note has after the delete. " \
+                       "The removal is merged against the version this call read, so a line " \
+                       "written to the note in between is kept rather than deleted with " \
+                       "yours: merge.diverged says the note now spells lines this call did " \
+                       "not, which is also why lines can be larger than you expected, and " \
+                       "merge.awaiting_resolution says a line collided and the owner owes a " \
+                       "decision -- stop and tell them rather than writing the note again. " \
+                       "#{Tasks::MARKDOWN_FORMAT} notes " \
                        "are refused: a checkbox item can wrap over several lines and carry " \
                        "nested items, burl_task_list addresses only its checkbox line, and " \
                        "deleting that line alone would leave the rest of the item behind.",
