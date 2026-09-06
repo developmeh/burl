@@ -1,0 +1,20 @@
+# Answered, and therefore gone. The mark persists until somebody
+# resolves it and not one frame longer, which is the other half of
+# "durable state" -- a queue that could not be emptied would be the
+# doubled line again with extra steps.
+#
+# Version 1 was taken, so the body now holds the remote writer's text.
+# That is the one resolution that discards something, which is why
+# nothing binds it to Enter and why it takes a numbered key naming the
+# version it means.
+#
+# `body_text` also carries the assertion that the gutter collapsed:
+# `body_gutter_w` is zero when a note has no marks, so the pane's text
+# is back at its left edge and every other body golden is unaffected by
+# this feature existing.
+mode EditBody
+write_conflicts_queued 0
+write_conflicts_marked 0
+write_conflict_hover false
+body_text theirs on the train
+footer_file scenario.burl - 270.1 KB - 6 notes

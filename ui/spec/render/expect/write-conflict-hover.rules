@@ -1,0 +1,15 @@
+# Hovering the mark shows both sides without entering a resolver
+# (#338's decided behaviour for the body question).
+#
+# `write_conflict_hover` is reached through `body-conflict-hover:0`
+# because `BURL_UI_SCRIPT` never touches raylib's mouse pipeline, so
+# this frame is a *photograph* of the hover and says nothing about
+# whether hovering works. A real pointer did that; the commit says what
+# it found. What the rule does buy is that the popup draws both texts
+# and their labels -- which is the thing that would silently rot.
+mode EditBody
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_hover true
+write_conflict_mine mine at the desk
+body_text mine at the desk

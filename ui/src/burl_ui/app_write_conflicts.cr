@@ -477,11 +477,21 @@ module Burl
 
         title =
           if rows.size == 1
-            "Line conflict - 1 incoming version"
+            "1 incoming version"
           else
-            "Line conflict - #{rows.size} incoming versions"
+            "#{rows.size} incoming versions"
           end
-        draw_text(title, x + LINE_CONFLICT_PAD, y + LINE_CONFLICT_PAD,
+        # Short, and truncated anyway. The panel is anchored to a line
+        # rather than centred on the window, so its width is the *body
+        # pane's* minus a few pixels -- about 240 at 800x450 with a tree
+        # pane open. The title this replaces read "Line conflict - 2
+        # incoming versions" and ran off the right edge in the first
+        # frame it was ever photographed in, losing the number it exists
+        # to say. What it names is obvious from where it is drawn: under
+        # the mark, on the line.
+        draw_text(
+          Footer.truncate(title, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+          x + LINE_CONFLICT_PAD, y + LINE_CONFLICT_PAD,
           MENU_FONT_SIZE, Palette.text)
         row_y = y + LINE_CONFLICT_PAD + LINE_CONFLICT_ROW_H
         draw_conflict_line(x, row_y, text_w, "was", rows[0].base_text || "(none)",

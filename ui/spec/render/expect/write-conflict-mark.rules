@@ -1,0 +1,24 @@
+# One concurrent-write collision, marked and unresolved (#338).
+#
+# The state the ticket was filed about, and the whole of what changed:
+# before this the body held *both* lines and nothing anywhere said so.
+# Now it holds one -- the person's -- and the gutter carries a mark.
+#
+# `write_conflict_mine` is the assertion that matters most here and it
+# is the one a golden cannot make. The frame shows a line of text; only
+# the manifest can say that the line the merge kept is the one belonging
+# to the person at the screen rather than the one that arrived over the
+# wire. Both sides went through the identical `#merge_buffer` collision
+# branch, and `Blocks::Side` is the only thing that decided.
+mode EditBody
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_mine mine at the desk
+body_text mine at the desk
+# The other queue is untouched. Two things called a conflict, and this
+# is the assertion that they stayed apart: a live-save collision must
+# not turn up in the reintegration resolver, which has an import to
+# reference and three pinned store hashes and this has none of them.
+conflicts_queued 0
+conflict_index -1
+footer_file scenario.burl - 270.1 KB - 6 notes - 1 marked line

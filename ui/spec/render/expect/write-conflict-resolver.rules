@@ -1,0 +1,19 @@
+# The resolver, opened on the marked line by clicking its mark.
+#
+# In place rather than modal: `line_conflict_panel` is anchored under
+# the mark inside the body pane, not centred on the window the way
+# `merge_editor_panel` is. That is the ticket's "resolve one line at a
+# time, in context", and the region is how it is asserted -- an x inside
+# the body pane's band rather than at the window's margin.
+mode LineConflict
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_versions 1
+write_conflict_version 1 submitted theirs on the train
+write_conflict_mine mine at the desk
+# `submitted` and not `stored`: this version arrived on the write being
+# merged rather than being what the file already held. The distinction
+# is the attribution #338 asked for, and it is recorded rather than
+# inferred from which side kept the block's id -- the owner was explicit
+# that id ownership means nothing here.
+body_text mine at the desk
