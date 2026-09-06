@@ -482,17 +482,38 @@ module Burl
     # the property becomes a thing every future caller has to remember;
     # put it here and there is one door.
     #
-    # It carries both hashes because the two failures it stands for want
-    # different actions: a host that is answering with somebody else's
-    # bytes is a different problem from a transfer that got mangled, and
-    # the person reading the sentence is the one who can tell.
+    # It carries the handle's hash and, when there was one, the hash the
+    # bytes actually had: a host answering with somebody else's file is
+    # a different problem from a transfer that got mangled, and the
+    # person reading the sentence is the one who can tell them apart.
+    #
+    # `actual` is nil for the length refusal, which fires before the
+    # SHA-256 runs. That is not a hedge -- it is what "refused before it
+    # hashed them" means, and a hash reported there would be a hash
+    # nothing computed.
     class DigestMismatch < Exception
       getter expected : String
-      getter actual : String
+      getter actual : String?
 
-      def initialize(filename : String, @expected : String, @actual : String)
-        super("#{filename} was offered bytes hashing to #{@actual}, and its handle names " \
-              "#{@expected}; nothing was written and the attachment is still absent")
+      # Both messages end the same way on purpose. Whatever went wrong,
+      # the fact the reader needs is that this attachment is in exactly
+      # the state it was in before -- there is no half-written middle for
+      # a re-hydration to leave behind.
+      def self.wrong_bytes(filename : String, expected : String, actual : String) : DigestMismatch
+        new("#{filename} was offered bytes hashing to #{actual}, and its handle names " \
+            "#{expected}; nothing was written and the attachment is still absent",
+          expected, actual)
+      end
+
+      def self.wrong_length(filename : String, expected : String,
+                            offered : Int32, named : Int64) : DigestMismatch
+        new("#{filename} was offered #{offered} bytes rather than the #{named} its handle " \
+            "names; nothing was written and the attachment is still absent",
+          expected, nil)
+      end
+
+      def initialize(message : String, @expected : String, @actual : String?)
+        super(message)
       end
     end
 
@@ -664,12 +685,12 @@ module Burl
     # something the hash does not cover.
     def fill!(handle : Handle, bytes : Bytes) : Bool
       if bytes.size != handle.size_raw
-        raise DigestMismatch.new(handle.name_hint, handle.content_hash,
-          "#{bytes.size} bytes rather than #{handle.size_raw}")
+        raise DigestMismatch.wrong_length(handle.name_hint, handle.content_hash,
+          bytes.size, handle.size_raw)
       end
       actual = Digest::SHA256.hexdigest(bytes)
       unless actual == handle.content_hash
-        raise DigestMismatch.new(handle.name_hint, handle.content_hash, actual)
+        raise DigestMismatch.wrong_bytes(handle.name_hint, handle.content_hash, actual)
       end
 
       filled = false

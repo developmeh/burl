@@ -189,7 +189,14 @@ describe Burl::Serve do
       # route that drained or resolved would have to be somebody's
       # decision here rather than a drift -- and phase 2 is this endpoint
       # pointed the other way, not a second one.
-      Burl::Serve::Host::ROUTES.should eq(["/host", "/roots", "/burl"])
+      #
+      # `/file/:hash` was that decision, made once (#337, ADR-0038): a
+      # by-hash fetch is a read, it moves bytes in the same direction the
+      # other three do, and it discloses strictly less than `/burl`
+      # already does behind the same gate. The list grew by exactly one
+      # entry and the pattern below is unchanged, which is what makes it
+      # an addition somebody argued rather than a relaxation.
+      Burl::Serve::Host::ROUTES.should eq(["/host", "/roots", "/burl", "/file/:hash"])
       Burl::Serve::Host::ROUTES.each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
