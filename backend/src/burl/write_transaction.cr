@@ -1,6 +1,7 @@
 require "db"
 require "sqlite3"
 require "./write_audit"
+require "./schema_knowledge"
 
 # `sqlite3_next_stmt` walks the prepared statements a connection holds,
 # oldest first, and is the only way to reach one crystal-sqlite3 has
@@ -44,6 +45,115 @@ module Burl
     def initialize(cause : SQLite3::Exception)
       @message = cause.message
       @code = cause.code
+    end
+  end
+
+  # A write refused because the file's *schema* -- not its `user_version`
+  # -- holds something this build does not recognise (ticket #108,
+  # rebuilt per ADR-0025's amendment after the first version of this
+  # guard broke three of `migrate_spec.cr`'s own examples; read that
+  # amendment before touching this).
+  #
+  # ## Why this exists at all
+  #
+  # `Burl::Migrate.run` only ever runs a step whose *schema* is missing
+  # (ADR-0025, ticket #162) -- so a file whose schema genuinely holds more
+  # than this build's `schema.sql` declares finds every probe already
+  # satisfied, is read as fully migrated, and reaches `Database.open` with
+  # no error and no warning. That is fine for a read, and ticket #108's
+  # own measured evidence is why: opening such a file and reading through
+  # it, on the binaries that actually exist, produces correct results and
+  # zero bytes on stderr. It is not fine for a write. An old binary's
+  # write path only knows how to keep the schema *it* understands
+  # consistent, and the ticket measured both ends of what "not fine"
+  # means -- an additive schema (an extra empty table, an index) survives
+  # a write untouched, because `VACUUM INTO` preserves the header
+  # wholesale; a schema that moved *semantics*, the case the ticket names
+  # v5's serialisation bump as an example of, would have let an old write
+  # silently keep meaning the old thing inside a file that says it means
+  # the new one, with nothing to notice and nothing recording that it
+  # happened.
+  #
+  # ## Why the schema, not `PRAGMA user_version`
+  #
+  # The first version of this guard read the number: `version >
+  # Migrate::CURRENT_VERSION`. It shipped, `just spec backend` failed
+  # three `migrate_spec.cr` examples that were not wrong, and the reason
+  # is ADR-0025 -- extended by an amendment to cover exactly this rather
+  # than overridden. Files exist today, in daily use, stamped above their
+  # own binary's `CURRENT_VERSION` for reasons that have nothing to do
+  # with an unknown schema: `~/Documents/untitled.burl` and `~/repos/
+  # burl/burl.burl` were stamped 7 by the shader branch months before it
+  # merged (ADR-0025's own context table). `Burl::Migrate.run`'s schema
+  # probes bring such a file fully current regardless of what number it
+  # carries, and once they have, its schema is byte-for-byte what a fresh
+  # database has -- the number stays elevated forever after
+  # (`Migrate.run`'s stamp is forward-only), permanently decoupled from
+  # what the schema actually is. A guard reading the number cannot tell
+  # that file apart from one ticket #108 built by hand -- stamped past
+  # `CURRENT_VERSION` with nothing done to its schema -- because the
+  # number is identical either way. `Burl::SchemaKnowledge` asks what is
+  # actually there instead, which is the one question able to tell them
+  # apart, and is the same question ADR-0025 already answers for
+  # migration -- see its header for the asymmetry (extra refuses; missing
+  # is `Migrate`'s job, not this guard's, and stays quiet).
+  #
+  # ## Why it is not a case of `WriteRefused`
+  #
+  # `WriteRefused` means one specific thing -- another writer had the
+  # file's lock at `BEGIN IMMEDIATE` or `COMMIT`, and calling again once
+  # that writer has moved on is not merely safe, it is the intended
+  # recovery (`mcp/tools.cr`'s `RETRY_ADVICE` says exactly that, and the
+  # UI footer's `another program is writing` says the human version).
+  # Both callers act on `WriteRefused`'s *type*, not its message, so
+  # subclassing it would carry the retry advice along for free -- and the
+  # advice would be wrong every single time it fired: there is no "in a
+  # moment" here, the file's schema will still hold the same unknown
+  # objects on the next attempt, and the next, until somebody opens it
+  # with a build that understands them. That is precisely the failure
+  # ticket #108's second comment names by a different example -- a
+  # `Float64`/`String` read error blaming a column when the real cause
+  # was a schema gap -- generalised to the write side: reusing
+  # `WriteRefused`'s type here would make this refusal blame contention
+  # for a schema gap.
+  #
+  # So this is a sibling, the same shape `Database::CheckpointBusy` is
+  # beside `WriteRefused` and for the same reason: a distinct type a
+  # caller that cares can rescue by name, that still subclasses
+  # `SQLite3::Exception` so every rescue in this codebase that catches
+  # that type *by name* -- deliberately, so a bare `rescue` never
+  # swallows burl's own bugs -- keeps catching this one too and nothing
+  # has to be taught a new type it does not otherwise care about. What
+  # differs from `WriteRefused` and `CheckpointBusy` both is the layer
+  # that is expected to look at it specifically: `mcp/tools.cr`'s
+  # `rescue WriteRefused` does not match this type by construction, so it
+  # falls through to the generic `rescue e : Exception` in
+  # `mcp/protocol.cr`, which reports `e.message` verbatim rather than
+  # `RETRY_ADVICE` -- the honest sentence below, not a borrowed one.
+  #
+  # No `super` call, for `WriteRefused`'s own reason: the parent's only
+  # initializer wants a raw connection handle to read `errmsg`/`errcode`
+  # off, and there was no failed SQLite call here to read one from -- the
+  # write was refused before any statement of the transaction ran.
+  class UnknownSchemaRefused < SQLite3::Exception
+    getter unknown : Array(String)
+
+    def initialize(@unknown : Array(String))
+      shown = @unknown.first(5).join(", ")
+      more = @unknown.size > 5 ? " and #{@unknown.size - 5} more" : ""
+      plural = @unknown.size == 1 ? "" : "s"
+      @message = "this file's schema includes #{@unknown.size} object" \
+                 "#{plural} this build does not recognise (#{shown}#{more}). " \
+                 "Writing could silently apply this build's rules to " \
+                 "structure it was not written for. Reading is unaffected " \
+                 "-- open it with a build that understands this schema to " \
+                 "write."
+      # No SQLite call failed to read a real one off, so this is a
+      # synthetic code rather than a borrowed one -- distinct from both
+      # `SQLITE_BUSY` (5, `CheckpointBusy`'s) and whatever `WriteRefused`
+      # copied from its cause, so a caller matching on `code` cannot
+      # confuse the three.
+      @code = 0
     end
   end
 
@@ -183,6 +293,22 @@ module Burl
     # rather than a saving.
     def self.open(session : DB::Database | DB::Connection, &)
       return yield session if session.is_a?(DB::Connection)
+
+      # Ticket #108, rebuilt per ADR-0025's amendment: refuse before the
+      # write lock is even asked for, and before a connection is even
+      # checked out, when this database's schema -- asked once, at
+      # `Database.open`/`.create`/`.in_memory`, and cached against this
+      # pool's own identity by `Burl::SchemaKnowledge` -- holds an object
+      # this build does not recognise. Reading the cache here costs a
+      # hash lookup; see `Burl::SchemaKnowledge`'s header and
+      # `UnknownSchemaRefused`'s for why the schema is asked rather than
+      # `PRAGMA user_version`, and why "missing something known" is
+      # deliberately not this check's business (`Burl::Migrate`'s job,
+      # not this guard's -- it is what keeps a `.sql` import, which
+      # carries no `user_version` at all, writing normally).
+      unless (unknown = SchemaKnowledge.unknown_objects_for(session)).empty?
+        raise UnknownSchemaRefused.new(unknown)
+      end
 
       conn = session.checkout
       # Before anything else: undo whatever an earlier refusal left
