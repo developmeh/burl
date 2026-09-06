@@ -311,3 +311,10 @@ There is deliberately no tool that drains a copy or answers a conflict.
 Both answers to a conflict discard something somebody wrote, which is
 the same reason the resolver above binds neither of them to `Enter`;
 that decision stays with the person looking at the screen.
+
+`burl_conflict_list` reads **this** queue only. Lines that two writers
+changed at once on one open file are a different mechanism in a
+different table, and it reports `count: 0` about them — correctly, and
+misleadingly enough that #365 was filed off exactly that. Those are
+`burl_write_conflict_list`; see
+[Resolve a write conflict](resolve-a-write-conflict.md#driving-it-without-the-ui).

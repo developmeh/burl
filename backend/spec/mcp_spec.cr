@@ -3092,6 +3092,273 @@ describe Burl::MCP::Tools do
     end
   end
 
+  # Ticket #365. There are two queues called a conflict and burl-mcp
+  # could only read one of them, which is not a shortfall a caller can
+  # see: `burl_conflict_list` answers `count: 0` perfectly correctly
+  # while the file holds lines somebody has to answer, because those
+  # rows are in a table it does not read.
+  #
+  # That was found live, by a session that caused one. The only notice
+  # this side gets of a write conflict is a field on the response to the
+  # `burl_note_set_body` that caused it, and it goes with the session
+  # that received it -- so the *next* session sees a note with no mark
+  # on it anywhere in the tool surface, and writes over lines a person
+  # has not answered yet.
+  #
+  # These examples drive the tool rather than `Burl::WriteConflicts`,
+  # which `backend/spec/write_conflicts_spec.cr` owns. What is asserted
+  # here is the surface: that a row a real merge queued comes back, that
+  # a line's versions stay one decision on the wire, that the framing
+  # survives text a conflict can actually contain, and that nothing here
+  # can answer one.
+  describe "the write-conflict queue, read-only" do
+    it "lists the row a colliding write queued, with all three sides" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Line", body: "alpha")
+        base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        # The owner saves their own version of that line...
+        notes.set_body(note.id, "alpha two")
+        # ...and this side writes against the version it read.
+        queued = JSON.parse(tools.call("burl_note_set_body",
+          args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}}))))
+        queued["merge"]["awaiting_resolution"].should be_true
+
+        listing = JSON.parse(tools.call("burl_write_conflict_list", args("{}")))
+
+        listing["count"].should eq(1)
+        # One row, one line. The two numbers agree here and stop
+        # agreeing two examples down, which is why both are reported.
+        listing["lines"].should eq(1)
+        listing["truncated"].should be_false
+
+        row = listing["conflicts"][0]
+        # The three sides as text, not as hashes to chase. `mine` is
+        # what the note holds now; `theirs` is the version that was
+        # never applied, and this queue is its only copy in the file.
+        row["base"].should eq("alpha")
+        row["mine"].should eq("alpha two")
+        row["theirs"].should eq("alpha one")
+        # The anchor, and the rowid beside it: every other tool in this
+        # table takes an integer id, so a listing without one would name
+        # a note nothing here could be pointed at.
+        row["note_id"].should eq(note.id)
+        row["note_stable_id"].should eq(note.stable_id)
+        row["note_title"].should eq("Line")
+        row["block_stable_id"].as_s.should_not be_empty
+        row["number"].should eq(1)
+        row["of_line"].should eq(1)
+        # Attribution, which #338 records rather than lets anybody infer
+        # from which side kept the block's id. This version arrived on
+        # the write being merged.
+        row["origin"].should eq("submitted")
+        row["created_at"].as_s.should_not be_empty
+      end
+    end
+
+    it "is the answer burl_conflict_list cannot give, which is the ticket" do
+      # #365's sighting, in one example. The drain queue is genuinely
+      # empty -- so the old tool was never wrong, it was answering a
+      # different question, and before this one existed its answer was
+      # the only one available.
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Line", body: "alpha")
+        base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        notes.set_body(note.id, "alpha two")
+        tools.call("burl_note_set_body",
+          args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}})))
+
+        JSON.parse(tools.call("burl_conflict_list", args("{}")))["count"].should eq(0)
+        db.pending_conflict_count.should eq(0)
+
+        JSON.parse(tools.call("burl_write_conflict_list", args("{}")))["count"].should eq(1)
+        db.write_conflict_count.should eq(1)
+      end
+    end
+
+    it "keeps a line's versions one decision and several rows" do
+      # The N-way case. Two writers and the owner is three versions of
+      # one line, and a client reporting "2" to a person looking at a
+      # single mark in their gutter would be describing bookkeeping
+      # rather than work -- so `lines` is the number burl's own footer
+      # shows and `count` is the size of the array beside it.
+      #
+      # Both sides add something different after a common prefix, which
+      # is the shape that actually collides: two edits in *different*
+      # parts of one line are a merge Diff3 composes, not a conflict.
+      # `write_conflicts_spec.cr` records three specs that were written
+      # the other way and read as the queue being broken.
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Line", body: "shared")
+        first = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        notes.set_body(note.id, "shared and the owner's")
+        tools.call("burl_note_set_body",
+          args(%({"id":#{note.id},"body":"shared and mine","base":#{first.to_json}})))
+
+        # A second writer collides with the line as it now stands.
+        second = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        notes.set_body(note.id, "shared and the owner's, again")
+        tools.call("burl_note_set_body",
+          args(%({"id":#{note.id},"body":"shared and the owner's, differently",) +
+               %("base":#{second.to_json}})))
+
+        listing = JSON.parse(tools.call("burl_write_conflict_list", args("{}")))
+        listing["count"].should eq(2)
+        listing["lines"].should eq(1)
+        rows = listing["conflicts"].as_a
+        # Numbered oldest first, and every row says how many the line
+        # carries, so a reader can render "2 of 2" without grouping.
+        rows.map { |row| row["number"].as_i }.should eq([1, 2])
+        rows.map { |row| row["of_line"].as_i }.should eq([2, 2])
+        rows.map { |row| row["block_stable_id"].as_s }.uniq.size.should eq(1)
+        rows.map { |row| row["theirs"].as_s }
+          .should eq(["shared and mine", "shared and the owner's, differently"])
+        # Mine is read live, so both rows describe the line as it stands
+        # rather than as it stood when each was queued.
+        rows.map { |row| row["mine"].as_s }.uniq
+          .should eq(["shared and the owner's, again"])
+      end
+    end
+
+    it "says nothing is owed on a file where nothing collided" do
+      with_tools do |tools, notes|
+        notes.create(nil, "Quiet", body: "alpha")
+        listing = JSON.parse(tools.call("burl_write_conflict_list", args("{}")))
+        listing["count"].should eq(0)
+        listing["lines"].should eq(0)
+        listing["truncated"].should be_false
+        listing["conflicts"].as_a.should be_empty
+        # Present and false rather than absent, so that "nothing is
+        # queued" and "this build cannot say" never look the same.
+        listing["resolvable_here"].should be_false
+      end
+    end
+
+    it "caps the listing with the same limit every other listing takes" do
+      with_tools do |tools, notes|
+        2.times do |index|
+          note = notes.create(nil, "Note #{index}", body: "alpha")
+          base = JSON.parse(tools.call("burl_note_read",
+            args(%({"id":#{note.id}}))))["hash"].as_s
+          notes.set_body(note.id, "alpha two")
+          tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}})))
+        end
+
+        listing = JSON.parse(tools.call("burl_write_conflict_list", args(%({"limit":1}))))
+        # The counts stay the full totals and the array is the cut one:
+        # a caller handed `count: 1` beside a truncated array would size
+        # its next move against a number that is not the work.
+        listing["count"].should eq(2)
+        listing["lines"].should eq(2)
+        listing["truncated"].should be_true
+        listing["conflicts"].as_a.size.should eq(1)
+
+        # Refused rather than clamped -- `#change_limit`'s shared rule,
+        # reached through this tool to prove it is the shared one.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /between 1 and/) do
+          tools.call("burl_write_conflict_list", args(%({"limit":100000})))
+        end
+      end
+    end
+
+    it "survives conflict text that would break the stdio framing" do
+      # The transport rule is one JSON object per line, and a raw
+      # newline in a response hangs the client with no error on either
+      # side. Every other field in this listing is burl's own; these
+      # three are a person's text, and one of them is the only copy of
+      # itself in the file, so nothing upstream has ever had a reason to
+      # normalise it. Queued directly, because the merge that produces
+      # rows splits a body into lines first and so could not
+      # demonstrate this.
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Line", body: "alpha")
+        block = notes.blocks.of(note.id)[0]
+        Burl::WriteConflicts.queue!(db.db, note.stable_id, block.stable_id,
+          "base\nwith a break",
+          "theirs\twith a tab, a \"quote\", a \\ and\na break",
+          Burl::WriteConflicts::Origin::Submitted)
+
+        protocol = Burl::MCP::Protocol.new(tools)
+        request = %({"jsonrpc":"2.0","id":1,"method":"tools/call","params":) +
+                  %({"name":"burl_write_conflict_list","arguments":{}}})
+        response = protocol.handle_line(request).not_nil!
+        response.should_not contain('\n')
+
+        # ...and the text arrives intact rather than mangled into safety.
+        text = JSON.parse(response)["result"]["content"][0]["text"].as_s
+        row = JSON.parse(text)["conflicts"][0]
+        row["theirs"].should eq("theirs\twith a tab, a \"quote\", a \\ and\na break")
+        row["base"].should eq("base\nwith a break")
+      end
+    end
+
+    it "reads without writing: the served database is where it was" do
+      with_tools do |tools, notes, db|
+        note = notes.create(nil, "Line", body: "alpha")
+        base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        notes.set_body(note.id, "alpha two")
+        tools.call("burl_note_set_body",
+          args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}})))
+
+        before_root = db.merkle.root_hash
+        before_bodies = notes.all.map { |n| {n.title, n.body} }.sort_by(&.[0])
+
+        3.times { tools.call("burl_write_conflict_list", args("{}")) }
+
+        # Listing a conflict must not retire it, and asking twice must
+        # give the same answer -- the failure a "mark as seen"
+        # convenience would introduce, quietly, on a queue whose whole
+        # point is outliving the session that looked at it.
+        db.merkle.root_hash.should eq(before_root)
+        notes.all.map { |n| {n.title, n.body} }.sort_by(&.[0]).should eq(before_bodies)
+        db.write_conflict_count.should eq(1)
+        JSON.parse(tools.call("burl_write_conflict_list", args("{}")))["count"].should eq(1)
+      end
+    end
+
+    it "is not in MUTATING, because it changes nothing" do
+      Burl::MCP::Tools::MUTATING.includes?("burl_write_conflict_list").should be_false
+    end
+
+    it "offers no way to answer a write conflict" do
+      # #149's rule, extended to the queue #338 added, and asserted
+      # rather than merely written down: `Database#resolve_write_conflict!`
+      # is one method call from `#write_conflict_list`, and every answer
+      # it takes discards a version somebody wrote. That is why burl's
+      # own resolver binds neither to Enter, and why a tool over it has
+      # to be somebody's decision here rather than a drift.
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_write_conflict_list")
+      # One listing rather than a family. The regex below would catch a
+      # `burl_write_conflict_resolve`; it would not catch a
+      # `burl_write_conflict_take`, and this count would.
+      names.select(&.starts_with?("burl_write_conflict")).size.should eq(1)
+      names.each { |name| name.should_not match(/resolve|import|drain|reintegrat/i) }
+
+      # And the tool says so itself, to the one reader that matters: a
+      # model deciding what to do next holds the response, not this file.
+      with_tools do |tools|
+        listing = JSON.parse(tools.call("burl_write_conflict_list", args("{}")))
+        listing["resolvable_here"].should be_false
+        listing["note"].as_s.should contain("Read-only")
+      end
+    end
+
+    it "names the other queue in its description, because the two are confusable" do
+      # The whole shape of #365 is a caller reaching for the wrong one
+      # and being answered correctly. A model choosing between two tools
+      # has their descriptions and nothing else.
+      definition = Burl::MCP::Tools::DEFINITIONS
+        .find { |d| d.name == "burl_write_conflict_list" }.not_nil!
+      definition.description.should contain("burl_conflict_list")
+      definition.description.should contain("awaiting_resolution")
+      definition.description.should contain("READ-ONLY")
+      # It takes no path. This queue is about the file this server is
+      # already serving, and there is nowhere else to point it.
+      JSON.parse(definition.input_schema)["properties"].as_h.keys.should eq(["limit"])
+    end
+  end
+
   describe "creating a database" do
     it "writes a complete, empty .burl at an absolute path" do
       with_tools do |tools|

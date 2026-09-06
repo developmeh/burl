@@ -190,6 +190,15 @@ a past drain left, and there is deliberately no tool that performs the
 drain or answers a conflict — see
 [Reintegrate a copy](docs/how-to/reintegrate-a-copy.md).
 
+The *other* conflict queue — the lines two writers changed at once on
+this open file — reads the same way and nothing more:
+`burl_write_conflict_list` shows each one with base, mine and theirs,
+and no tool here answers one. Without it the only notice of a live write
+conflict was a field on the response that caused it, which is gone with
+the session that saw it while the mark in the owner's gutter is not
+(#365) — see
+[Resolve a write conflict](docs/how-to/resolve-a-write-conflict.md).
+
 ## Handing a copy to another machine
 
 `burl-backend serve` is burl's only network surface

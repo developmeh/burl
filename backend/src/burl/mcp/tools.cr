@@ -8,6 +8,7 @@ require "../blocks"
 require "../database"
 require "../import"
 require "../conflicts"
+require "../write_conflicts"
 
 module Burl
   module MCP
@@ -340,7 +341,11 @@ module Burl
           # table drains or resolves.
         when "burl_merge_report"  then merge_report(arguments)
         when "burl_conflict_list" then conflict_list(arguments)
-        when "burl_shader_list"   then shader_list(arguments)
+          # And the *other* queue (#365, #338): what a live concurrent
+          # write parked, which is a different table asking a different
+          # question, and is equally unanswerable from here.
+        when "burl_write_conflict_list" then write_conflict_list(arguments)
+        when "burl_shader_list"         then shader_list(arguments)
         end
       end
 
@@ -2349,6 +2354,132 @@ module Burl
         end
       end
 
+      # The *other* conflict queue: the one a concurrent write leaves
+      # behind while somebody is sitting in front of the file (#365).
+      #
+      # `#conflict_list` above reads `merge_conflicts`, which is what a
+      # drain parks. #338's rows go to `write_conflicts`, which is a
+      # different table asking a different question, and until this tool
+      # nothing on this side of the wire could read one back. That gap
+      # was found live and it is worse than a missing listing: a
+      # `burl_note_set_body` answers `awaiting_resolution: true`, and
+      # that response is the *only* notice the MCP side ever gets. The
+      # session that received it can behave; the next session is blind,
+      # and its most likely next move is another write over the very
+      # lines a person has not answered yet.
+      #
+      # Deliberately a separate tool rather than a flag on
+      # `#conflict_list`. `Burl::WriteConflicts`' module comment argues
+      # the two mechanisms apart at length -- one is anchored to an
+      # import, the other to a block; one is answered in a modal, the
+      # other in the body editor's gutter; one stores hashes, the other
+      # is the only copy of its text -- and a row shape that had to
+      # carry `import_id` *or* `number` depending on a parameter would
+      # be one listing pretending to be two.
+      #
+      # Read-only for #149's reason, exactly as its sibling is.
+      # `Database#resolve_write_conflict!` is one call from here, and
+      # every answer it takes discards a version somebody wrote -- which
+      # is why burl's own resolver binds neither answer to Enter. The
+      # decision stays with the person at the screen; this tool is only
+      # how a later session learns that it is owed.
+      private def write_conflict_list(args : JSON::Any) : String
+        limit = change_limit(args)
+        rows = @db.write_conflicts
+        listed = rows.first(limit)
+
+        # Rowids, resolved once per *note* rather than once per row. A
+        # line carrying three incoming versions is three rows naming one
+        # note and `limit` is 200 by default, so the obvious inline
+        # lookup is a query per row for an answer that repeats.
+        note_ids = {} of String => Int64?
+        listed.each do |row|
+          note_ids.put_if_absent(row.note_stable_id) do
+            @notes.resolve_stable_id(row.note_stable_id)
+          end
+        end
+
+        JSON.build do |json|
+          json.object do
+            # `count` is rows and `lines` is decisions, and they differ
+            # whenever a line collected more than one incoming version.
+            # Both are here because both are true answers to different
+            # questions: a caller sizing its own output wants rows, and
+            # a caller telling a person how much they are owed wants
+            # lines -- which is the number burl's own footer shows, one
+            # per mark in the gutter.
+            #
+            # Both derived from the one list rather than from
+            # `#write_conflict_count`, which is a second query against a
+            # database burl may be writing to between the two. One read,
+            # and no window in which a number contradicts the rows
+            # beside it -- `#conflict_list`'s reason for the same
+            # choice.
+            json.field "count", rows.size
+            json.field "lines", rows.map(&.block_stable_id).to_set.size
+            json.field "truncated", rows.size > limit
+            json.field "conflicts" do
+              json.array do
+                listed.each do |row|
+                  json.object do
+                    json.field "id", row.id
+                    # The rowid beside the stable id, resolved rather
+                    # than carried on the row, because every other tool
+                    # here takes an integer `id` -- `burl_note_read`
+                    # included. Without it this listing names a note no
+                    # other tool in the table can be pointed at, which
+                    # would leave a client knowing a decision is owed
+                    # and unable to go and look at it. Null is possible
+                    # in principle and means the note is gone from
+                    # `notes` while its block is not; a reader should
+                    # treat the stable id as the identity either way.
+                    json.field "note_id", note_ids[row.note_stable_id]?
+                    json.field "note_stable_id", row.note_stable_id
+                    json.field "note_title", row.note_title
+                    json.field "block_stable_id", row.block_stable_id
+                    # A row is one version of a line, not one decision.
+                    # `number` is its place in that line's list, 1-based
+                    # and oldest first, and `of_line` is how many the
+                    # line carries -- so a reader can say "2 of 3"
+                    # without grouping the array itself. The body's own
+                    # text is version 0 and is never a row here.
+                    json.field "number", row.number
+                    json.field "of_line", row.of_line
+                    # How this version arrived, which #338 records
+                    # rather than lets anybody infer from which side
+                    # kept the block's stable id. "submitted" is a
+                    # writer sending this line while the owner had their
+                    # own on screen; "stored" is work already saved in
+                    # the file when the owner's editor flushed over it.
+                    json.field "origin", row.origin.to_column
+                    # `base` is null when the line is new on both sides
+                    # and there is no common ancestor to show. `mine`
+                    # never is, and the difference from the drain queue
+                    # is worth knowing: `mine` is read live out of
+                    # `blocks`, so it describes the line as it stands
+                    # now rather than as it stood when the row was
+                    # queued, and a row whose line has been deleted is
+                    # not returned at all.
+                    json.field "base", row.base_text
+                    json.field "mine", row.mine_text
+                    json.field "theirs", row.theirs_text
+                    json.field "created_at", row.created_at
+                  end
+                end
+              end
+            end
+            json.field "resolvable_here", false
+            json.field "note", "Read-only. mine is what the note holds now; theirs is a " \
+                               "version that was never applied and this queue is its only " \
+                               "copy in the file. burl-mcp has no tool that answers one — " \
+                               "both answers discard something somebody wrote, so the person " \
+                               "at the screen answers these in burl's gutter. Do not rewrite " \
+                               "a note listed here to \"fix\" it: a second write takes that " \
+                               "decision away from them."
+          end
+        end
+      end
+
       # The shared cap. Validated rather than clamped: a caller that
       # asked for 100000 rows has a wrong model of what it is about to
       # receive, and quietly handing back 2000 of them would leave that
@@ -3577,6 +3708,36 @@ module Burl
             {"type":"object",
              "properties":{
                "limit":{"type":"integer","description":"Maximum rows to list, 1-2000, default 200. count is always the full total and truncated says whether the listing was cut"}},
+             "required":[]}
+            JSON
+        ),
+        # The second conflict queue, and the reason it is a second tool
+        # rather than a flag on the one above is in `#write_conflict_list`.
+        Definition.new(
+          name: "burl_write_conflict_list",
+          title: "List lines a concurrent write left awaiting a decision",
+          description: "The queue of lines two writers changed at once on THIS database — " \
+                       "the conflicts a burl_note_set_body reports as awaiting_resolution, " \
+                       "not the ones a drain leaves (those are burl_conflict_list, a " \
+                       "different queue). Each row is one incoming version of one line, with " \
+                       "base (the common ancestor, null when the line is new on both sides), " \
+                       "mine (what the note holds RIGHT NOW, read live) and theirs (the " \
+                       "version that was never applied — this queue is its only copy in the " \
+                       "file). number and of_line place the row in its line's list, oldest " \
+                       "first, so a line with three incoming versions is one decision and " \
+                       "three rows; lines counts decisions and count counts rows. origin says " \
+                       "how a version arrived: submitted (a writer sent this line while the " \
+                       "owner had their own on screen) or stored (work already saved here " \
+                       "when the owner's editor flushed over it). READ-ONLY, and this is the " \
+                       "tool that tells you a note already owes somebody a decision: there is " \
+                       "no tool here that answers one, because every answer discards a " \
+                       "version somebody wrote. A person answers these in burl, at the mark " \
+                       "in the body editor's gutter. Rewriting a note listed here is how that " \
+                       "decision gets taken away from them — report it instead.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "limit":{"type":"integer","description":"Maximum rows to list, 1-2000, default 200. count and lines are always the full totals and truncated says whether the listing was cut"}},
              "required":[]}
             JSON
         ),
