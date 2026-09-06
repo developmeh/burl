@@ -39,6 +39,50 @@ private SPINNING_DIAMOND = <<-GLSL
 
   GLSL
 
+# A `Notes` that lets a second writer land *inside* a tool's own read
+# (tickets #355 and #356).
+#
+# The alternative was two fibers and a sleep, and it would have been the
+# wrong instrument twice over: the window this is about is microseconds
+# wide, so a timing-based example is flaky when it passes and useless
+# when it fails. Hooking one read makes the interleaving the example
+# *states* rather than one it hopes for.
+#
+# `#find` is the hook because it is the read every one of these tools
+# already performed before either fix -- the tools' first act is to fetch
+# the note. So an example written against this seam describes the bug
+# rather than the patch, and fails against the old code rather than
+# failing to compile against it.
+#
+# One shot, and `nth` says which read it lands after. A peer that fired
+# on every read would write on the tool's own re-reads too, which is a
+# different scenario; and the two windows these examples are about are
+# genuinely different reads. `nth: 1` is the tool's first fetch, which is
+# the window #355 and #356 were reported against. `nth: 2` is the read
+# inside `Notes#find_with_hash` itself -- between the note row and the
+# hash -- which is the window the snapshot closes and nothing else does.
+private class PeerBetweenReads < Burl::Notes
+  @peer : Proc(Nil)? = nil
+  @peer_after = 1
+  @finds = 0
+
+  def peer_after_find(nth : Int32 = 1, &block : -> Nil) : Nil
+    @peer = block
+    @peer_after = nth
+    @finds = 0
+  end
+
+  def find(id : Int64, on : Burl::Merkle::Session = @db) : Burl::Note?
+    note = super
+    @finds += 1
+    if (peer = @peer) && @finds == @peer_after
+      @peer = nil
+      peer.call
+    end
+    note
+  end
+end
+
 private def with_tools(&)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
@@ -1028,6 +1072,228 @@ describe Burl::MCP::Tools do
 
           notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
           notes.merkle.consistent?.should be_true
+        end
+      end
+    end
+
+    # Tickets #355 and #356, and they are one failure wearing two faces:
+    # a tool reads, something else writes, and the tool acts on what it
+    # read as though nothing had.
+    #
+    # `PeerBetweenReads` is the seam, and it is deliberately hung on
+    # `Notes#find` rather than on anything either fix added -- `#find` is
+    # the read every one of these tools already did before the fix, so
+    # these examples describe the *bug* rather than the patch, and they
+    # fail against the old code instead of failing to compile against it.
+    describe "a peer writing inside a tool's own read" do
+      it "never reports a hash naming a version newer than the body it returns" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Log", body: "original\nsecond")
+
+          # The owner types, or a second assistant writes, in the gap
+          # between the tool's two reads. Complete and durable, as
+          # always.
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find { peer.set_body(note.id, "PEER CHANGE\nsecond") }
+
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+
+          # The invariant, asserted rather than the symptom: the hash
+          # names a version of the note, and *that* version's text is the
+          # text this answer carried. Before #355 the body came off the
+          # note the caller had already fetched and the hash off a fresh
+          # `note_hashes` lookup, so these two strings were two
+          # revisions.
+          blocks = notes.blocks_at(note.id, read["hash"].as_s).not_nil!
+          Burl::Blocks.join(blocks.map(&.text)).should eq(read["body"].as_s)
+        end
+      end
+
+      # The inner window, and the one only the read snapshot closes.
+      #
+      # Re-reading the note in `#note_result` is already most of #355's
+      # fix -- it moves the answer forward to whatever a peer has just
+      # written. What it cannot do is stop the same race happening one
+      # level down, between the note row and the hash of that row, which
+      # is where the original bug actually lived. `nth: 2` puts the peer
+      # exactly there, so this example fails against a `#find_with_hash`
+      # that does two unwrapped reads and passes against the deferred
+      # BEGIN -- which is the difference nothing else here would notice.
+      it "keeps body and hash together when the peer lands between the two" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Log", body: "original\nsecond")
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find(nth: 2) { peer.set_body(note.id, "PEER CHANGE\nsecond") }
+
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+
+          blocks = notes.blocks_at(note.id, read["hash"].as_s).not_nil!
+          Burl::Blocks.join(blocks.map(&.text)).should eq(read["body"].as_s)
+        end
+      end
+
+      it "does not let a same-turn write erase the peer's edit" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Log", body: "original\nsecond")
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find { peer.set_body(note.id, "PEER CHANGE\nsecond") }
+
+          # The whole protocol #297 built, driven exactly as a client is
+          # told to drive it: read, edit the body that came back, send it
+          # with that read's hash as `base`.
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          lines = Burl::Blocks.split(read["body"].as_s)
+          lines[1] = "MY CHANGE"
+          tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"body":#{Burl::Blocks.join(lines).to_json},
+                    "base":#{read["hash"].as_s.to_json}})))
+
+          # With a hash from the newer revision the merge took the peer's
+          # own line as its base, found nothing diverged, and wrote
+          # "PEER CHANGE" away with `conflicts: 0` -- no trace, and no
+          # signal to either writer.
+          notes.find(note.id).not_nil!.body.should eq("PEER CHANGE\nMY CHANGE")
+        end
+      end
+
+      it "keeps a peer's append when a task is completed on top of it" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Todo", body: "task one\ntask two", format: "todotxt")
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find { peer.set_body(note.id, "task one\ntask two\nPEER APPEND") }
+
+          result = JSON.parse(tools.call("burl_task_complete",
+            args(%({"note_id":#{note.id},"line":0}))))
+
+          # #356: the task tools were a read-modify-write with no base at
+          # all, so the peer's line was overwritten by a body computed
+          # before it existed. The tick lands and the append survives,
+          # which is what `burl_note_set_body` has done since #297.
+          body = notes.find(note.id).not_nil!.body
+          body.should contain("PEER APPEND")
+          Burl::Blocks.split(body)[0].should start_with("x ")
+          # ...and the caller is told the note moved under it, rather
+          # than having to diff its own text against the reply.
+          result["merge"]["diverged"].should be_true
+          result["merge"]["conflicts"].should eq(0)
+        end
+      end
+
+      it "keeps a peer's append when a task is created on top of it" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Todo", body: "task one", format: "todotxt")
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find { peer.set_body(note.id, "task one\nPEER APPEND") }
+
+          tools.call("burl_task_create", args(%({"note_id":#{note.id},"text":"task two"})))
+
+          body = notes.find(note.id).not_nil!.body
+          body.should contain("PEER APPEND")
+          body.should contain("task two")
+        end
+      end
+
+      it "keeps a peer's append when a task is edited on top of it" do
+        with_test_db do |db|
+          notes = PeerBetweenReads.new(db.db)
+          tools = Burl::MCP::Tools.new(notes, db)
+          note = notes.create(nil, "Todo", body: "task one\ntask two", format: "todotxt")
+
+          peer = Burl::Notes.new(db.db)
+          notes.peer_after_find { peer.set_body(note.id, "task one\ntask two\nPEER APPEND") }
+
+          tools.call("burl_task_edit",
+            args(%({"note_id":#{note.id},"line":1,"text":"task two renamed"})))
+
+          body = notes.find(note.id).not_nil!.body
+          body.should contain("PEER APPEND")
+          body.should contain("task two renamed")
+        end
+      end
+    end
+
+    # Ticket #365's cheaper half. The `merge` object tells the writer
+    # that queued a conflict; nothing told the *next* session, whose most
+    # likely move is another write to the same note.
+    describe "reporting queued write conflicts on a read" do
+      it "counts the lines of this note that are waiting on a decision" do
+        with_tools do |tools, notes, db|
+          note = notes.create(nil, "Line", body: "alpha")
+          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+
+          # A read of a note nothing has collided over says so with a
+          # number rather than by omitting the field: absent and zero
+          # would otherwise be the same observation to a client that
+          # cannot tell an old server from a quiet note.
+          JSON.parse(tools.call("burl_note_read",
+            args(%({"id":#{note.id}}))))["write_conflicts"].should eq(0)
+
+          notes.set_body(note.id, "alpha two")
+          collided = JSON.parse(tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}}))))
+          collided["merge"]["awaiting_resolution"].should be_true
+
+          # The state the notice described is still there after the
+          # session that caused it has ended, and now a later read can
+          # see it -- `burl_conflict_list` reads the *drain* queue and
+          # answers 0 for this, which is what #365 was filed about.
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          read["write_conflicts"].should eq(1)
+          db.write_conflicts_for_note(note.id).size.should eq(1)
+        end
+      end
+
+      it "counts a line carrying several incoming versions once" do
+        with_tools do |tools, notes, db|
+          note = notes.create(nil, "Line", body: "alpha")
+          block = notes.blocks.of(note.id).first
+
+          # Queued straight against the block, which is the only way to
+          # get two versions onto one line without also moving the line
+          # underneath them. Two arrivals, one question: `mine` or either
+          # of them, answered once, and the mark leaves the gutter once.
+          2.times do |n|
+            Burl::WriteConflicts.queue!(db.db, note.stable_id, block.stable_id,
+              "alpha", "version #{n}", Burl::WriteConflicts::Origin::Submitted)
+          end
+
+          # `WriteConflicts.pending_count`'s rule, which this must not
+          # part company with: one mark per line, one unit per mark. A
+          # row count would say 2 over a note the owner sees one mark on.
+          JSON.parse(tools.call("burl_note_read",
+            args(%({"id":#{note.id}}))))["write_conflicts"].should eq(1)
+        end
+      end
+
+      it "counts only this note's conflicts" do
+        with_tools do |tools, notes|
+          one = notes.create(nil, "One", body: "alpha")
+          two = notes.create(nil, "Two", body: "beta")
+          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{one.id}}))))["hash"].as_s
+
+          notes.set_body(one.id, "alpha two")
+          tools.call("burl_note_set_body",
+            args(%({"id":#{one.id},"body":"alpha one","base":#{base.to_json}})))
+
+          # A file-wide count would make every note in the database look
+          # like it owed somebody an answer, which is the opposite of the
+          # question a client asks before writing one note.
+          JSON.parse(tools.call("burl_note_read",
+            args(%({"id":#{two.id}}))))["write_conflicts"].should eq(0)
         end
       end
     end
@@ -2321,7 +2587,7 @@ describe Burl::MCP::Tools do
         today = Time.local.to_s("%Y-%m-%d")
         result = JSON.parse(tools.call("burl_task_create",
           args(%({"note_id":#{id},"text":"Book flights +Travel","kv":"estimate:2h"}))))
-        created = result["line"].as_i
+        created = result["task"]["line"].as_i
         created.should eq(6)
 
         # One line added, byte for byte, and nothing else moved -- so
@@ -2381,10 +2647,10 @@ describe Burl::MCP::Tools do
         # imposed as four spaces.
         created = JSON.parse(tools.call("burl_task_create",
           args(%({"note_id":#{note.id},"text":"Renew visa","parent_line":0}))))
-        created["line"].as_i.should eq(2)
-        created["depth"].as_i.should eq(1)
-        created["parent_line"].as_i.should eq(0)
-        created["raw"].as_s.should eq("\t#{today} Renew visa")
+        created["task"]["line"].as_i.should eq(2)
+        created["task"]["depth"].as_i.should eq(1)
+        created["task"]["parent_line"].as_i.should eq(0)
+        created["task"]["raw"].as_s.should eq("\t#{today} Renew visa")
 
         notes.find(note.id).not_nil!.body.should eq(
           "2026-09-01 Plan the trip\n\t2026-09-01 Book flights\n\t#{today} Renew visa\n" \
@@ -2401,7 +2667,7 @@ describe Burl::MCP::Tools do
         # editor's own Tab inserts.
         plain = notes.create(nil, "Flat", body: "2026-09-01 One\n", format: Burl::Tasks::FORMAT)
         JSON.parse(tools.call("burl_task_create",
-          args(%({"note_id":#{plain.id},"text":"Two","parent_line":0}))))["raw"]
+          args(%({"note_id":#{plain.id},"text":"Two","parent_line":0}))))["task"]["raw"]
           .as_s.should eq("    #{today} Two")
       end
     end
@@ -2471,7 +2737,7 @@ describe Burl::MCP::Tools do
         # it was created on, and a line arriving with one has already
         # answered the question.
         created = JSON.parse(tools.call("burl_task_create",
-          args(%({"note_id":#{id},"text":"2026-01-05 Renew the passport"}))))["line"].as_i
+          args(%({"note_id":#{id},"text":"2026-01-05 Renew the passport"}))))["task"]["line"].as_i
         line.call(created).should eq("2026-01-05 Renew the passport")
         # ...and the reported task agrees with the line, rather than the
         # date being something only the body knows about.
@@ -2484,21 +2750,21 @@ describe Burl::MCP::Tools do
         # date and mean something the caller did not say. No stamp
         # rather than a corrupted line.
         marked = JSON.parse(tools.call("burl_task_create",
-          args(%({"note_id":#{id},"text":"x Buy milk"}))))["line"].as_i
+          args(%({"note_id":#{id},"text":"x Buy milk"}))))["task"]["line"].as_i
         line.call(marked).should eq("x Buy milk")
 
         # Nor one finished before today: a creation date after the
         # completion date is nonsense on the face of it, and burl has no
         # way to know the real one. `TaskDates.stamp` refuses.
         old = JSON.parse(tools.call("burl_task_create",
-          args(%({"note_id":#{id},"text":"x 2026-01-09 Post the letter"}))))["line"].as_i
+          args(%({"note_id":#{id},"text":"x 2026-01-09 Post the letter"}))))["task"]["line"].as_i
         line.call(old).should eq("x 2026-01-09 Post the letter")
 
         # A task completed today does have an unambiguous slot and gets
         # both dates -- ADR-0031's rule 1, the shape a caller recording
         # something it just finished actually writes.
         dated = JSON.parse(tools.call("burl_task_create",
-          args(%({"note_id":#{id},"text":"x #{today} Send the invoice"}))))["line"].as_i
+          args(%({"note_id":#{id},"text":"x #{today} Send the invoice"}))))["task"]["line"].as_i
         line.call(dated).should eq("x #{today} #{today} Send the invoice")
       end
     end
