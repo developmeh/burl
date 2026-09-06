@@ -1,5 +1,6 @@
 require "./app"
 require "./browser_mark"
+require "./help_text"
 
 module Burl
   module UI
@@ -493,9 +494,22 @@ module Burl
           # the feature exists, which #150 named as the condition for a
           # chord not being a feature's whole affordance. It costs one
           # entry of the menu's upward height budget
-          # (`#open_recent_menu!` does that arithmetic): twelve rows is
-          # 264px, still inside the 280 a 500x300 window leaves above the
-          # footer, and the `file-menu-open` golden is the record of it.
+          # (`#open_recent_menu!` does that arithmetic): fourteen rows is
+          # 308px against the 280 a 500x300 window leaves above the
+          # footer, now that "Help" (#352) is a fourteenth fixed row.
+          # **This was already past budget at thirteen (286px) before
+          # Help** -- "twelve rows is 264px" was this comment's own claim
+          # until #352 went looking, and it stopped being true the day
+          # "Without attachments..." (#336/#337) became the thirteenth
+          # fixed row without anyone updating the arithmetic beside it.
+          # Nothing broke, because #149's paging absorbs any total past
+          # what fits and the only goldens that would notice are the
+          # `file-menu-small-window`/`-more` pair, whose own fixture
+          # already carries "Open recent >" and so read thirteen either
+          # way. Left as a fixed-row comment rather than a computed
+          # constant on purpose: the number is meant to be checked by a
+          # person adding the next row, not trusted to stay in sync on
+          # its own -- which is exactly how this one drifted.
           RaylibWidgets::PopupMenu::Entry.new("Tasks", "tasks"),
         ])
         # "Dictionary (7)" (#252) -- the personal dictionary's word list,
@@ -664,10 +678,35 @@ module Burl
           # inside the block is how much of a `.burl` comes out the
           # other end -- SQL, then markdown, then HTML, then a file that
           # is still a `.burl`. It also keeps "Quit" where every
-          # existing golden has it, one row from the bottom.
+          # existing golden had it, one row from the bottom -- "Help"
+          # (#352) becomes the new one-from-the-bottom row and "Quit"
+          # stays last, so that invariant survives unchanged even though
+          # every golden showing this menu open needed re-recording for
+          # the row it added.
           RaylibWidgets::PopupMenu::Entry.new("Without attachments...", "export-stripped"),
-          RaylibWidgets::PopupMenu::Entry.new("Quit", "quit"),
         ])
+        # Absent-when-empty like "Dictionary (N)" and "Resolve conflicts
+        # (N)" above, on this menu's own standing policy -- a row that
+        # opens a panel with nothing in it is a claim this build cannot
+        # keep. `HelpText.available?` is false only when a build's
+        # `generated/burl-ui-help.txt` went missing (`app_help.cr`), on
+        # `fonts.cr`'s "degrade, don't crash" terms; every packaged build
+        # anyone actually runs has it.
+        #
+        # Bare, on "Find"/"Tasks"/"Settings"'s argument: it leaves this
+        # menu for a mode (`Mode::Help`) that Escape returns from, and
+        # every `...` here means "opens the file browser" while every
+        # `>` means "this menu with other rows in it" -- this is
+        # neither. Last of the modes-that-Escape-returns-from rather
+        # than beside "Settings", because it is about the app rather
+        # than the file open in it, which is also why it is the one
+        # row here that opens the same panel however many files this
+        # session has open. See `app_help.cr`.
+        if HelpText.available?
+          entries << RaylibWidgets::PopupMenu::Entry.new("Help", "help")
+        end
+        entries << RaylibWidgets::PopupMenu::Entry.new("Quit", "quit")
+        entries
       end
 
       # --- "Open recent" (ticket #11) ----------------------------------

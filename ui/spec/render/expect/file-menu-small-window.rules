@@ -3,18 +3,22 @@
 #
 # There are 280px above the footer here and the menu opens *upward* from
 # it at 22px a row, so twelve rows is everything that fits. The menu
-# wants thirteen: twelve fixed entries plus "Open recent >", which is
-# present for the reason `file-menu-open.rules` gives -- the harness's
-# fresh settings file gained an entry the moment this run opened its
-# `.burl`, and the ticket's "which is always, because opening a database
-# records it as recent" is that same fact stated about a real session.
+# wants fifteen: fourteen fixed entries (thirteen plus "Help", #352 --
+# and see `app_file_menu.cr`'s "Tasks" row comment for why it was
+# already thirteen, not twelve, before Help) plus "Open recent >", which
+# is present for the reason `file-menu-open.rules` gives -- the
+# harness's fresh settings file gained an entry the moment this run
+# opened its `.burl`, and the ticket's "which is always, because opening
+# a database records it as recent" is that same fact stated about a real
+# session.
 #
-# So it pages. Eleven rows and `More >`, which is the assertion below:
-# eleven of the thirteen labels, in order, and the twelfth slot holding
-# the way to the rest. `>` rather than `...` is this menu's own
-# convention -- `...` opens the file browser, `>` means "this menu, with
-# other rows in it" -- so `More >` is spelled like "Open recent >" and
-# means the same thing.
+# So it pages. This page's own eleven rows and `More >` are unmoved by
+# any of that -- the first eleven fixed entries are the same eleven
+# whether four more wait behind `More >` or two did -- which is the
+# assertion below. `>` rather than `...` is this menu's own convention
+# -- `...` opens the file browser, `>` means "this menu, with other rows
+# in it" -- so `More >` is spelled like "Open recent >" and means the
+# same thing.
 #
 # What this frame could not previously have been is *correct*. Before
 # the fix the same thirteen rows opened at `max(280 - 286, 0)` = 0 and

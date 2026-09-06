@@ -222,6 +222,17 @@ module Burl
         # caret was in the body, `Tree` otherwise -- because answering
         # one line is not leaving the note. See `app_write_conflicts.cr`.
         LineConflict
+        # burl-ui(1), pre-rendered to plain text at build time and shown
+        # from the File menu's "Help" row (#352). A modal overlay over
+        # the tree, so it takes the `Settings`/`ThemeEditor` shape whole:
+        # `#editing_body?` gets no arm (the keyboard was never in the
+        # body), `mode_chip` gets no arm either (it is an overlay over
+        # the tree, not a third place the keyboard is), and `"escape"`
+        # needs no cleanup arm of its own -- `@help_scroll` is rebuilt
+        # fresh every time the row opens it (`app_actions.cr`), so there
+        # is nothing in the panel that is only true while it is open.
+        # See `app_help.cr`.
+        Help
       end
 
       ROW_HEIGHT = 22
@@ -3666,6 +3677,8 @@ module Burl
             update_dictionary
           when Mode::LineConflict
             update_line_conflict
+          when Mode::Help
+            update_help
           else
             update_tree
           end
