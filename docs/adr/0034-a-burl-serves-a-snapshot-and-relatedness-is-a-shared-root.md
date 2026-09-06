@@ -31,7 +31,7 @@ Amended 2026-09-05, three times, without reversing a decision:
   from a wire. See §11, which also answers what a remote merge records
   locally — a question only §3's host half had ever been asked.
 
-Amended again 2026-09-06 by
+Amended again 2026-09-05 by
 [0038](0038-re-hydration-is-a-fetch-by-content-hash.md) (#337), which
 adds **the fourth route**, `GET /file/<sha256>`. §5's assertion is the
 thing that made that an argument rather than an edit: a by-hash fetch is
@@ -277,7 +277,7 @@ Three routes at phase 1, four since 0038, all `GET`, all authenticated:
 |---|---|
 | `GET /roots` | the snapshot's `merkle_roots` set, as JSON |
 | `GET /burl` | the snapshot's bytes, with its SHA-256 and length |
-| `GET /file/<sha256>` | one attachment's bytes, named by their own hash (added 2026-09-06, [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)) |
+| `GET /file/<sha256>` | one attachment's bytes, named by their own hash (added 2026-09-05, [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)) |
 
 `/roots` exists because of §2: **the shared-root question must be askable
 before tens of megabytes move.** A client that already holds a related file

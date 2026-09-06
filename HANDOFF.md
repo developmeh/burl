@@ -384,7 +384,7 @@ entries it was written in.
   tier-1 and a tier-2 copy of one file agree on their name.
 
   **The same asymmetry is what re-hydration's host side costs**
-  (2026-09-06, #337, ADR-0038). A client asks `GET /file/<sha256>`, and
+  (2026-09-05, #337, ADR-0038). A client asks `GET /file/<sha256>`, and
   the host answers for tier 2 with one `UNIQUE` index lookup and for
   tier 1 only by inflating and hashing every `sqlar` row -- because
   there is no hash there to look one up by. Since tier 1 is where
@@ -398,7 +398,7 @@ entries it was written in.
   and is the strongest thing burl's network surface says about itself.
 
 - **A re-hydrated attachment is verified against the handle the file
-  already holds, and the check lives in the write** (2026-09-06, #337).
+  already holds, and the check lives in the write** (2026-09-05, #337).
   `Attachments#fill!` refuses on length and then on SHA-256 **before**
   `BEGIN IMMEDIATE`, so a wrong answer never opens a transaction and the
   row stays exactly as absent as it was. `Serve::Client.blob?`
@@ -419,7 +419,7 @@ entries it was written in.
   the host makes it 404 rather than answer wrongly. The arm reachable
   from a real binary is the length one -- tamper `files.size_raw` in the
   light copy and `rehydrate` refuses with one line on stderr, exit 1,
-  zero `file_chunks`. Measured that way, 2026-09-06.
+  zero `file_chunks`. Measured that way, 2026-09-05.
 
 - **The matrix draws no scrollbar beside a cell, and that is a decision
   rather than an omission** (2026-09-04, #332). Each of the four

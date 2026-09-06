@@ -9,7 +9,7 @@ here and **not** built, deliberately — the same shape
 [0034](0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md)
 used for its own phases 2 and 3.
 
-Amended 2026-09-06, without reversing a decision. **Re-hydration is
+Amended 2026-09-05, without reversing a decision. **Re-hydration is
 built**, in [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)
 (#337), and §8's two open questions are answered there: a re-hydration
 writes no `note_files` row, so `role` is not its question (0038 §2), and
@@ -377,7 +377,7 @@ Two things a re-hydration will have to decide and this ADR does not: what
 and whether the bytes go back to the tier they came from. Neither is
 blocked by anything above.
 
-**Built 2026-09-06 as [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)
+**Built 2026-09-05 as [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)
 (#337), and both questions were answered by the same sentence being
 false.** A re-hydration writes **no** `note_files` row — the rows are
 already there, the strip preserved them, and filling chunks touches

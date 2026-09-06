@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-09-06. Built: a fourth route (`GET /file/<sha256>`),
+Accepted — 2026-09-05. Built: a fourth route (`GET /file/<sha256>`),
 `Burl::Serve::Blobs`, `Burl::Serve::Rehydrate`, `Attachments#fill!` with
 the digest gate inside it, and two verbs — `absent` and `rehydrate`.
 
@@ -35,7 +35,7 @@ nobody had costed.
 
 The claim the whole design rests on is that `files.content_hash` in a
 stripped `.burl` is the SHA-256 a peer holding the original bytes would
-compute for itself. Measured, on the real binaries, 2026-09-06 — a
+compute for itself. Measured, on the real binaries, 2026-09-05 — a
 40,000-byte file attached through `burl-mcp`, exported with
 `burl-backend snapshot --without-attachments=true`, then asked for:
 
