@@ -54,6 +54,13 @@ module Burl
   # object corresponds to. Resolving one applies exactly those fields,
   # recomputed at resolve time from the same three objects, so a field
   # both sides later agreed on is not re-applied by a stale row.
+  #
+  # Which fields those are is a **three**-way question and used to be
+  # asked as a two-way one (#360). "Mine and theirs differ" is true of
+  # every field mine alone changed, so taking theirs over a row that
+  # asked about one field reverted every other edit home had made to
+  # that note. `#differing_fields` is where the rule now lives, along
+  # with the one asymmetry it deliberately keeps.
   module Conflicts
     class Error < Exception
     end
@@ -143,7 +150,7 @@ module Burl
           base_o = base_h.try { |h| db.merkle.note_object(h) }
           mine_o = mine_h.try { |h| db.merkle.note_object(h) }
           theirs_o = db.merkle.note_object(theirs_h)
-          fields = differing_fields(mine_o, theirs_o)
+          fields = differing_fields(base_o, mine_o, theirs_o)
           Pending.new(id, import_id, note_sid, title, block_sid, true,
             base_o.try { |o| render_fields(o, fields) },
             mine_o.try { |o| render_fields(o, fields) },
@@ -260,16 +267,72 @@ module Burl
       db.merkle.unpin!("import:#{import_id}:theirs")
     end
 
-    # Which scalar fields mine and theirs actually disagree about.
+    # Which scalar fields this row is actually asking about.
     #
     # Recomputed here rather than recorded at queue time, and the
     # difference matters: a note whose title both sides later converged
     # on has nothing left to resolve, and a row that remembered "title
     # differed" would re-apply a value nobody is asking for.
-    private def self.differing_fields(mine : Merkle::NoteObject?,
+    #
+    # ## Against the base, not just against theirs (#360)
+    #
+    # A scalar row is queued for the note, not for the field, so one
+    # collision drags every other field of that note into the row. Read
+    # two-way — mine's value against theirs' — a field **home** changed
+    # and the copy never touched looks exactly like a contested one, and
+    # `#apply_scalars!` wrote theirs over it. Rename a note at home,
+    # take theirs on an unrelated `extension`, and the rename is gone
+    # with no question asked and nothing said. The base is what tells
+    # the two apart, and the row has carried `base_hash` all along.
+    #
+    # ## The asymmetry, which is the whole of it
+    #
+    # `Import::Pass#plan_both_modified` asks the same question at queue
+    # time and sorts a differing field into three buckets: base == mine
+    # (theirs moved it alone, so the plan *takes theirs*), base ==
+    # theirs (mine moved it alone, so mine stands), and neither (a
+    # genuine collision, which is what queues the row). The obvious
+    # narrowing is to keep exactly that third bucket here. **It is
+    # wrong, and the tree-move cycle is why (#358).**
+    #
+    # "Mine stands" is a decision *not to write*, and a non-write cannot
+    # have failed: base == theirs means theirs never moved the field, so
+    # excluding it is safe forever. "Take theirs" is a write, and on a
+    # cycle row that write is refused — mine moved a different note
+    # under this one, so theirs' `parent` cannot be applied and the
+    # plan queues instead. Nothing on the row records that: base and
+    # mine *agree* about `parent` there, because mine never moved this
+    # note. Excluding on base == mine would drop the one field that row
+    # exists to ask about, leaving an empty, unanswerable row — and it
+    # would break the recovery the refusal message promises, where the
+    # descendant is moved out and the same row then takes theirs.
+    #
+    # So only the base == theirs half narrows. The cost is that a field
+    # theirs alone changed is still shown and still re-applied; the
+    # plan already applied it during the drain, so re-applying it is a
+    # no-op, and showing it is context rather than a question.
+    #
+    # A row's field set is therefore never empty: whatever queued the
+    # row — a collision, or a refused cycle move — is a field where
+    # theirs moved away from the base, and this keeps every one of those.
+    #
+    # `mine` nil keeps its old answer for a reason the base cannot
+    # improve on: mine deleted the note, so there is no side of it to
+    # have left a field uncontested, and every field theirs carries is
+    # in play.
+    private def self.differing_fields(base : Merkle::NoteObject?,
+                                      mine : Merkle::NoteObject?,
                                       theirs : Merkle::NoteObject) : Array(String)
       return Import::SCALAR_FIELDS.dup unless mine
-      Import::SCALAR_FIELDS.select { |f| field_of(mine, f) != field_of(theirs, f) }
+      Import::SCALAR_FIELDS.select do |f|
+        theirs_v = field_of(theirs, f)
+        next false if field_of(mine, f) == theirs_v
+        # No common ancestor (both sides created this stable id): there
+        # is no third value to rule anything out with, so everything
+        # that differs is contested — the same answer the plan gives.
+        next true unless base
+        field_of(base, f) != theirs_v
+      end
     end
 
     # The differing fields as text, one `name: value` per line — what a
@@ -310,11 +373,12 @@ module Burl
       notes = Notes.new(db.db)
       note_id = notes.resolve_stable_id(row.note_stable_id) ||
                 raise Error.new("no note #{row.note_stable_id}")
-      mine_hash, theirs_hash = db.db.query_one(
-        "SELECT mine_hash, theirs_hash FROM merge_conflicts WHERE id = :id",
-        row.id, as: {String?, String})
+      base_hash, mine_hash, theirs_hash = db.db.query_one(
+        "SELECT base_hash, mine_hash, theirs_hash FROM merge_conflicts WHERE id = :id",
+        row.id, as: {String?, String?, String})
       theirs = db.merkle.note_object(theirs_hash)
-      fields = differing_fields(mine_hash.try { |h| db.merkle.note_object(h) }, theirs)
+      fields = differing_fields(base_hash.try { |h| db.merkle.note_object(h) },
+        mine_hash.try { |h| db.merkle.note_object(h) }, theirs)
 
       # The move is settled *before* any field is written, because it is
       # the one thing on this path that can be impossible rather than
@@ -346,7 +410,17 @@ module Burl
       # false of the world here, and anything that narrows this method by
       # comparing against base has to keep `parent` on a cycle row
       # contested. This check is the backstop if it does not.
-      parent_id = if fields.includes?("parent") || fields.includes?("sort_key")
+      #
+      # #360 is that narrowing, and it keeps the rule: it excludes a
+      # field only when base and *theirs* agree, never on base == mine,
+      # so `parent` is still here on a cycle row and this still fires.
+      #
+      # Asked of `parent` alone, where it used to be asked of `parent`
+      # or `sort_key`. That pairing is right for the *move* below and
+      # wrong for the destination: a row whose contested field is the
+      # sort key must not be handed theirs' parent as well, or taking
+      # theirs undoes a move home made and nobody queued.
+      parent_id = if fields.includes?("parent")
                     theirs.parent_stable_id.try { |sid| notes.resolve_stable_id(sid) }
                   end
       if parent_id && notes.would_cycle?(note_id, parent_id)
@@ -369,10 +443,19 @@ module Burl
       # sort key is only meaningful among one parent's children, so
       # applying either without the other drops the note into an order
       # computed for a list it is no longer in. Either field differing
-      # moves it, and both values are read off theirs. The destination
-      # was resolved (and cleared of cycles) above.
-      if fields.includes?("parent") || fields.includes?("sort_key")
+      # moves it, and the sort key is read off theirs either way.
+      #
+      # The *destination* is not read off theirs either way (#360).
+      # Where `parent` is contested it is theirs', resolved and cleared
+      # of cycles above. Where only `sort_key` is contested, home's own
+      # parent is where the note already is — and taking theirs' parent
+      # there would revert a move this row never asked about, which is
+      # this ticket's bug wearing the one pair of fields that travel
+      # together.
+      if fields.includes?("parent")
         notes.move(note_id, parent_id, theirs.sort_key)
+      elsif fields.includes?("sort_key")
+        notes.move(note_id, notes.find(note_id).try(&.parent_id), theirs.sort_key)
       end
 
       # **`rich_spans` is deliberately not applied here**, and it is the

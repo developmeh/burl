@@ -117,6 +117,78 @@ private def with_queued_cycle_conflict(&)
   end
 end
 
+# #360, and the field that matters is the one nobody contested. Both
+# sides move `extension` off unset, which is the whole of the question
+# the row queues. Beside it home renames the note and the copy never
+# touches the title: a change made on exactly one side, which the merge
+# settled in home's favour before the row existed.
+private def with_uncontested_local_rename(&)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      home.save
+      home.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_note = copy_notes.all.find { |n| n.title == "Alpha" }.not_nil!
+        copy_notes.set_extension(copy_note.id, "cr")
+      ensure
+        copy.save
+        copy.close
+      end
+
+      home_note = notes.all.find { |n| n.title == "Alpha" }.not_nil!
+      notes.set_extension(home_note.id, "py")
+      notes.rename(home_note.id, "Home-only title")
+      home.save
+
+      result = home.import_from!(copy_path)
+      result.conflict_count.should eq(1)
+      yield home, home_note.id
+    end
+  end
+end
+
+# The same shape, on the one pair of scalars that travel together. The
+# icon is the collision that queues the row; beside it home moves Alpha
+# under Gamma and the copy only reorders Alpha where it already was.
+# Neither of those two is a question, and `parent` and `sort_key` are
+# one move -- so a resolution that reads the destination off theirs
+# because the *sort key* was contested undoes home's move.
+private def with_uncontested_local_move(&)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      gamma = notes.create(nil, "Gamma", body: "gamma")
+      alpha = notes.create(nil, "Alpha", body: "alpha")
+      home.save
+      home.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_alpha = copy_notes.all.find { |n| n.title == "Alpha" }.not_nil!
+        copy_notes.set_icon(copy_alpha.id, "theirs-icon")
+        copy_notes.move(copy_alpha.id, nil, Burl::SortKey.after(copy_alpha.sort_key))
+      ensure
+        copy.save
+        copy.close
+      end
+
+      notes.set_icon(alpha.id, "mine-icon")
+      notes.move(alpha.id, gamma.id, notes.find(alpha.id).not_nil!.sort_key)
+      home.save
+
+      result = home.import_from!(copy_path)
+      result.conflict_count.should eq(1)
+      yield home, alpha, gamma
+    end
+  end
+end
+
 describe Burl::Conflicts do
   it "reads all three sides back out of the object store" do
     with_queued_conflict do |home, _, _|
@@ -390,6 +462,57 @@ describe Burl::Conflicts do
     end
   end
 
+  # --- only the fields actually in question (#360) ---------------------
+
+  # A scalar row is queued for the *note*, so one contested field drags
+  # every other field of that note into the row. Read without the base,
+  # home's rename is indistinguishable from a collision -- and the row
+  # then offers to revert it.
+  it "leaves a field only home changed out of the row" do
+    with_uncontested_local_rename do |home, _|
+      row = home.pending_conflicts.first
+      row.scalar?.should be_true
+      row.base_text.should eq("extension: (unset)")
+      row.mine_text.should eq("extension: py")
+      row.theirs_text.should eq("extension: cr")
+    end
+  end
+
+  # The ticket itself. Answering the one field that genuinely collided
+  # must not spend the answer on a field nobody asked about: `extension`
+  # takes theirs, and the title home typed is still there afterwards.
+  it "keeps home's rename when the contested field is resolved as theirs" do
+    with_uncontested_local_rename do |home, note_id|
+      row = home.pending_conflicts.first
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+
+      note = Burl::Notes.new(home.db).find(note_id).not_nil!
+      note.extension.should eq("cr")
+      note.title.should eq("Home-only title")
+      home.pending_conflict_count.should eq(0)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  # The same narrowing where the fields move together. `parent` and
+  # `sort_key` are one `Notes#move`, so the destination has to come from
+  # whether *parent* was contested -- not from the pair having been
+  # touched. Theirs' sort key applies; theirs' parent is not smuggled in
+  # behind it, and home's move stands.
+  it "keeps home's move when only theirs' sort key was in question" do
+    with_uncontested_local_move do |home, alpha, gamma|
+      row = home.pending_conflicts.first
+      row.theirs_text.should_not contain("parent:")
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+
+      note = Burl::Notes.new(home.db).find(alpha.id).not_nil!
+      note.icon.should eq("theirs-icon")
+      note.parent_id.should eq(gamma.id)
+      home.pending_conflict_count.should eq(0)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
   # --- the tree-move cycle (#358) --------------------------------------
 
   # The read that used to raise. `#pending_conflicts` is what the app
@@ -464,6 +587,39 @@ describe Burl::Conflicts do
       notes.find(alpha.id).not_nil!.parent_id.should eq(beta.id)
       home.pending_conflict_count.should eq(0)
       home.merkle.consistent?.should be_true
+    end
+  end
+
+  # The invariant #360's narrowing must not simplify away, stated as an
+  # example rather than left to the comment that argues it.
+  #
+  # On this row base and mine *agree* about `parent`: home never moved
+  # Alpha -- what home moved was Beta, and no hash on this row names
+  # Beta. So the three objects say "theirs is the only side that touched
+  # parent, take it", and the tree says the opposite. A narrowing that
+  # excluded a field on base == mine would drop `parent` here, which is
+  # the only field this row carries: an empty, unanswerable row whose
+  # resolution silently did nothing, in place of the refusal below.
+  #
+  # The first assertion is the premise, and it is asserted rather than
+  # described so that a change making these two objects disagree fails
+  # here instead of quietly making the rest of the example vacuous.
+  it "keeps parent contested on a cycle row, where base and mine agree about it" do
+    with_queued_cycle_conflict do |home, _, alpha, beta|
+      base_hash, mine_hash = home.db.query_one(
+        "SELECT base_hash, mine_hash FROM merge_conflicts", as: {String?, String?})
+      base = home.merkle.note_object(base_hash.not_nil!)
+      mine = home.merkle.note_object(mine_hash.not_nil!)
+      base.parent_stable_id.should eq(mine.parent_stable_id)
+
+      row = home.pending_conflicts.first
+      row.theirs_text.should eq("parent: #{beta.stable_id}")
+
+      expect_raises(Burl::Conflicts::Error, /no tree can hold/) do
+        home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+      end
+      Burl::Notes.new(home.db).find(alpha.id).not_nil!.parent_id.should be_nil
+      home.pending_conflict_count.should eq(1)
     end
   end
 end
