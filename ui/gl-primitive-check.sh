@@ -108,6 +108,15 @@ trap 'rm -rf "$work"' EXIT
 hits="$work/hits"
 : >"$hits"
 
+# Written once so the lookup below can grep a *file*: `allowlist |
+# grep -q` would be exactly the pipe-verdict shape this file's own
+# header comment says it avoids (#247, same root cause as #233). Safe
+# today only because the allowlist is one short line -- a property of
+# its current size, not of the code -- and #247 is the ticket that
+# found that "small enough" is not something anyone was checking.
+allowlist_file="$work/allowlist"
+allowlist >"$allowlist_file"
+
 # One pass over every Crystal file under the roots, emitting
 # `path:line:primitive` for each live call site. The stripping and the
 # matching are both awk's, so nothing here is piped and no exit code is
@@ -228,7 +237,7 @@ while IFS= read -r hit; do
   rest="${hit#*:}"
   lineno="${rest%%:*}"
   prim="${rest#*:}"
-  if ! allowlist | grep -q "^${path}|${prim}|"; then
+  if ! grep -q "^${path}|${prim}|" "$allowlist_file"; then
     print_rule
     echo "gl-primitive-check: $path:$lineno: $prim is not allowlisted" >&2
     rc=1
