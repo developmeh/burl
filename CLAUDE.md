@@ -171,9 +171,52 @@ first and hit anyway:
   the proof**: any `producer | grep -q` under `pipefail` can report
   failure *because it succeeded*, whenever the producer writes more than
   a pipe buffer and `grep` stops reading early. It cost months on the
-  Xvfb probe above. `ui/help-keys-check.sh` does it twice and is safe
-  only because its payload is 642 bytes (#247) — which is a property
-  nobody chose and nothing checks.
+  Xvfb probe above. `ui/help-keys-check.sh` and `ui/gl-primitive-check.sh`
+  both did it; both read off files now (#247).
+
+  **The blast radius depends on polarity, and this rule never used to say
+  so.** Those two carried the identical bug pointing opposite ways. Where
+  a match is the *good* outcome — `help-keys-check.sh`, every documented
+  chord has a live binding — a SIGPIPE 141 is a **spurious failure**:
+  loud, self-announcing, wasteful but safe. Where the read is
+  `if ! allowlist | grep -q` — `gl-primitive-check.sh`, a match means
+  *already excused* — the negation flips it, and a genuine violation is a
+  true non-match that reads to EOF and never meets the race at all, so it
+  could only ever fail **closed**. Work out which way a given `grep -q`
+  points before deciding how alarmed to be. "Reads a verdict off a pipe"
+  is a bug every time and a severity never.
+- **#233's real lesson is wider than SIGPIPE: load produces failures that
+  do not look like load.** The Xvfb probe is one instance of it that got
+  mistaken for the whole rule. Here is another. Parallel builds across
+  worktrees are limited by **memory, not cores** — each `crystal` peaks
+  near 2.4 GB, and with seven worktrees compiling at once this box sat at
+  ~25% iowait with the CPUs **65–70% idle** and 5.8 GB in swap, turning a
+  9:51 build into 25+ minutes. Load average looked healthy throughout, at
+  11 of 14. The CLAUDE.md line above about several worktrees running
+  `nix flake check` at once by design is not a licence to run seven.
+  Worse than slow is an **OOM kill, which surfaces as a confusing
+  compiler or linker error** in a diff that is fine, and gets debugged as
+  a code problem — check `dmesg` before the diff. Put heavy builds
+  through `~/.claude/burl-buildslot.sh` (two `flock` slots, shared across
+  sessions and agents, waits rather than fails, passes the exit code
+  through so it does not break the rule above).
+- **Any probe whose finding is an absence must be run against a case that
+  produces a presence, or it is measuring nothing.** Three of these in one
+  afternoon, from three different people, every one a comparison that
+  could not distinguish the two cases it was asked about. A probe for
+  `$input/docs/adr/README.md` against a flake that passes that directory
+  *flattened* — the path could not exist for anybody, so every check came
+  back "no docs input", including the one check that exists to read the
+  ADRs. `git merge-tree | grep -c 'changed in both'` read as a conflict
+  count, when git prints that line for any file touched on both sides,
+  conflicted or not. And one command run twice from one worktree, read as
+  agreement across a rebase — it was one measurement printed twice, and
+  only the build-slot wrapper's "waited 1060s" line revealed that the
+  first run had not evaluated until after the rebase. The way out of the
+  first was to stop probing the mechanism and **measure the outcome**:
+  "does this commit change any check's derivation" needs no theory of how
+  the flake passes its sources, and settled it in one diff — 1 of 23,
+  `burl-adr-status`.
 - **`crystal tool format` is not idempotent (#310).** Measured on the
   51 files #303 reformatted, with crystal 1.19.1: one of them —
   `backend/src/burl/cli.cr` — needed a *second* pass, so
