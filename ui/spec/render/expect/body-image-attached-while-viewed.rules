@@ -1,0 +1,42 @@
+# #344: the attachment arrived while the note was on screen, and the
+# thumbnail is drawn rather than the apology.
+#
+# The assertion is the *pair* of lines at the bottom, not either one
+# alone. `attachments test-card.png (3.1 KB)` says the CONTEXT column
+# has the file; `body_images test-card.png:drawn` says the body pane
+# three centimetres to its left agrees. Before the fix this frame
+# carried the first line and `test-card.png:not attached` -- twice, once
+# per row the wrapped apology occupied -- for the second, because
+# `App::StructuredKey` did not name `@attachments` and the memo went on
+# serving the layout it had built while the reference resolved to
+# nothing. Two surfaces of one frame disagreeing about one file is the
+# whole bug, and only a rules file that asserts both can fail on it.
+#
+# `body_lines 8` is the second half of the same claim and is not
+# redundant with it. A thumbnail reserves the rows under itself and an
+# unavailable image reserves none, so the wrong answer here is 3 (see
+# `body-image-missing`, which asserts exactly that for a reference with
+# nothing behind it). A build that somehow drew the picture without
+# rebuilding the layout would report 3 with a `drawn` state, and this
+# line is what would say so.
+#
+# `body_image_size test-card.png 88 176` pins the rectangle: 200x400
+# fitted against the eight-row height cap, the identical numbers
+# `body-image-inline` and `body-image-in-table` record for the same
+# fixture. Same picture, arrived at in the opposite order -- attached
+# after the tag was typed and after the note had already been laid out
+# once -- which is what makes it a comparison rather than a repetition.
+#
+# `body_text` is unchanged from `body-image-inline`'s, deliberately.
+# The file did not move and the buffer did not move; the only thing
+# that moved between the stale frame and this one is a row in the
+# attachment list.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_text ![Test card](test-card.png) after the picture
+body_lines 8
+body_images test-card.png:drawn
+body_image_size test-card.png 88 176
+attachments test-card.png (3.1 KB)

@@ -423,3 +423,66 @@ CRYSTAL_PROFILE = RaylibWidgets::SyntaxHighlighter.language(".cr")
   puts "  #{label} prose,  #{prose_lines.size} lines: #{fmt(prose_ms)}"
   puts "  #{label} code,   #{code_lines.size} lines: #{fmt(code_ms)}   (#160)"
 end
+
+# --- ticket #344: what naming the attachment list in the key costs -----
+#
+# #344 put `Array(Attachment)` into `App::StructuredKey`, because
+# `#append_image` reads `@attachments` and the key did not name it -- so
+# an inline image whose span was laid out while its attachment was
+# `Absent` went on drawing `[image absent: ...]` after
+# `burl-backend rehydrate` (#337, ADR-0038) filled it in. The ticket
+# asked for this number rather than an assurance: the key is compared
+# with `==` on **every** frame, and a whole array of structs in it is a
+# cost every note pays, including the ones with no attachments and the
+# ones with no images.
+#
+# What is measured is exactly the added work: `Array#==` over two equal
+# lists, which is the idle case and therefore the one that runs sixty
+# times a second forever. An unequal list short-circuits at the first
+# differing row and is strictly cheaper, and it happens once.
+#
+# Four sizes, and only the last is a guess about the future: 0 is most
+# notes, 3 is the CONTEXT column with a normal note in it, 16 is a note
+# somebody has been filing things in, and 128 is `MAX_ATTACHMENT_OPENS`
+# -- the point past which `#attachment_action_for` stops handing out
+# actions at all, i.e. the most rows this list is designed to hold.
+#
+# `filename` is deliberately a *long* name with a shared prefix: two
+# equal strings are compared by `memcmp` after a `same?` and a bytesize
+# check, and every row here is a fresh `String` object exactly as the
+# per-frame `Attachments#list` query produces. A three-character name
+# would price the pointer comparison rather than the compare.
+#
+# Printed rather than asserted, like everything else in this file.
+def attachment_rows(n : Int32) : Array(Burl::Attachment)
+  Array(Burl::Attachment).new(n) do |i|
+    Burl::Attachment.new(
+      kind: Burl::Attachment::Kind::Chunked,
+      note_id: 3_i64,
+      filename: String.build { |io| io << "a-fairly-ordinary-screenshot-name-" << i << ".png" },
+      mime: String.new("image/png".to_slice),
+      size: 40_000_i64 + i,
+      created_at: String.new("2026-09-06T14:32:00Z".to_slice),
+      file_id: (i + 1).to_i64,
+      presence: Burl::Attachment::Presence::Present,
+    )
+  end
+end
+
+puts
+puts "=== #344: Array(Attachment) == , once per frame, in the structural key ==="
+puts
+[0, 3, 16, 128].each do |n|
+  # Two independently built lists, so nothing here can be answered by
+  # `same?` on the arrays or on the strings inside them -- which is what
+  # the app has, since `#refresh_attachments` builds a new list off the
+  # database every frame and the memo holds the one from its last miss.
+  held = attachment_rows(n)
+  fresh = attachment_rows(n)
+  raise "bench bug: the two lists are not equal" unless held == fresh
+  eq_ms = bench(20_000) { held == fresh }
+  # Microseconds as well as `fmt`'s share of a frame: this is the one
+  # arm in the file whose honest answer rounds to `0.000 ms  ( 0.0%)`,
+  # and a column of zeroes is not a measurement anybody can quote.
+  puts "  #{"%3d" % n} attachment(s): #{fmt(eq_ms)}   #{"%7.3f" % (eq_ms * 1000)} us"
+end

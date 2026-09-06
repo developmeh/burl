@@ -540,7 +540,64 @@ module Burl
       #     window resized *vertically* changes how many rows each cell
       #     has without changing `@body_pane_width`, and nothing else in
       #     this key can see that.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32)}
+      #   - **the note's attachments** (#344), which is the same sentence
+      #     said about a list rather than a scalar, and the first entry
+      #     here that another *process* can move. `#append_image`
+      #     (app_images.cr) reads `@attachments` twice for every inline
+      #     image -- `InlineImages.resolve` picks the row a
+      #     `![](x.png)` names, and `Attachment#absent?` decides between
+      #     a thumbnail and the `[image absent: x.png]` run (#335,
+      #     ADR-0037 SS4) -- while `#refresh_attachments` re-runs that
+      #     query every frame. So the list moves with the buffer, the
+      #     note id, the format and every other field here standing
+      #     still.
+      #
+      #     `burl-backend rehydrate` (#337, ADR-0038) is what made this
+      #     worth a ticket rather than a footnote: turning `absent` into
+      #     `present` on a file somebody has open is the entire point of
+      #     that verb, and the CONTEXT column dropped the word within a
+      #     frame while the thumbnail beside it went on apologising. An
+      #     out-of-process `burl_attachment_add` or `_delete` had the
+      #     identical shape long before it.
+      #
+      #     The whole list rather than a narrower fact about it. Only
+      #     `presence` moves under re-hydration -- a stripped tier-2 row
+      #     keeps its `size_raw`, its `name_hint` and its
+      #     `note_files.created_at` -- but a key naming only that would
+      #     have to argue the other fields cannot move, and
+      #     `#append_image` reads most of them: `kind` and
+      #     `external_path` through `#attachment_image_bytes`,
+      #     `filename`/`size`/`created_at` through `InlineImages::Key`,
+      #     `filename` and `kind` again through
+      #     `#attachment_action_for`. A digest of the fields it happens
+      #     to read today is a thing the next reader has to keep in step
+      #     by hand, which is the obligation this class exists to
+      #     remove.
+      #
+      #     Compared with `==` per frame like everything else here, and
+      #     **measured rather than assumed**, because #344 asked for
+      #     exactly that. `ui/bench/body_frame_bench.cr`'s #344 arm
+      #     times this one tuple field against two equal lists built
+      #     independently -- which is what the app has, since
+      #     `#refresh_attachments` builds a fresh list off the database
+      #     every frame and the memo holds the one from its last miss,
+      #     so no `same?` short-circuit can flatter the number. On the
+      #     machine this landed on (x86_64, --release, and busy):
+      #
+      #         0 attachments   0.001 us
+      #         3 attachments   0.047 us
+      #        16 attachments   0.276 us
+      #       128 attachments   2.267 us   (0.014% of a 60 fps frame)
+      #
+      #     `Attachment` is a struct of four strings and six small
+      #     values, `Array#==` over an unchanged list is one pass with
+      #     no allocation, and 128 is `MAX_ATTACHMENT_OPENS` -- the most
+      #     rows this list is designed to hold. So the worst case burl
+      #     admits is a seventieth of a percent of a frame, against a
+      #     whole-buffer `cmark` re-parse on the other side of the
+      #     trade, and the ordinary case is under a twentieth of a
+      #     microsecond.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), Array(Attachment)}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -2903,11 +2960,22 @@ module Burl
         # grid row and takes each row from a quadrant at that quadrant's
         # own offset -- and both move without the buffer moving: a wheel
         # notch, and a window dragged taller. See the declaration.
+        # #344's attachment list is last, and it is the one entry here
+        # that a *different process* can move: `#append_image` resolves
+        # an inline `![](x.png)` against `@attachments` and asks
+        # `Attachment#absent?` before it asks the texture cache, and
+        # `#refresh_attachments` re-queries the list every frame. So a
+        # `burl-backend rehydrate` (#337) filling a stripped handle --
+        # or an out-of-process `burl_attachment_add` -- changes what
+        # this pass would draw with the buffer, the note and every
+        # other field here unchanged, and the CONTEXT column beside it
+        # already agrees. See the declaration for why the list rather
+        # than a digest of it, and for what it costs.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links, Palette.generation,
                @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
                @settings.image_scale_percent_clamped, hide_completed_tasks?,
-               @body_view, body_visible_rows, matrix_scroll_offsets}
+               @body_view, body_visible_rows, matrix_scroll_offsets, @attachments}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
