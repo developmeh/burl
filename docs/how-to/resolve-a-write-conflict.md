@@ -64,13 +64,34 @@ which one to keep track of.
 
 ## Driving it without the UI
 
-Nothing over MCP resolves one, and nothing lists the marked lines
-themselves — that's a narrower boundary than reintegration conflicts
-get, which at least have a read-only `burl_conflict_list` (see
-[Reintegrate a copy](reintegrate-a-copy.md#from-an-assistant)). The only
-signal here is a count: writing through `burl_note_set_body` with a
-`base` hash three-way merges against whatever landed since, and if that
-merge collides, the response's `merge.awaiting_resolution` comes back
-true with `merge.conflicts` saying how many lines were queued — not
-which ones, or what they say. The decision, and the only view of the
-incoming text, stays with whoever is looking at the note.
+Nothing over MCP resolves one. Two things read one.
+
+The first is the response to the write that caused it: `burl_note_set_body`
+with a `base` hash three-way merges against whatever landed since, and if
+that merge collides, `merge.awaiting_resolution` comes back true with
+`merge.conflicts` saying how many lines were queued.
+
+That signal is **ephemeral**, which is what made it insufficient on its
+own (#365). It reaches exactly one session — the one that caused the
+collision — and the marks in your gutter outlive it by days. A later
+assistant that never saw it has every reason to write the note again,
+which is precisely how the decision gets taken away from you.
+
+So the second is `burl_write_conflict_list`, a read-only listing of the
+queue itself: every unresolved line with base, mine (what the note holds
+now) and theirs (the version that was never applied), the note and block
+it's anchored to, `number` and `of_line` placing each version in its
+line's list, and `origin` saying whether that version was *sent* by a
+writer holding the note or was already *saved* in the file. `count` is
+rows and `lines` is decisions — a line carrying three versions is one
+mark in your gutter.
+
+It is the **other** listing from `burl_conflict_list`, which reads the
+reintegration queue a drain leaves behind (see
+[Reintegrate a copy](reintegrate-a-copy.md#from-an-assistant)) and
+answers `count: 0` about this one, correctly and unhelpfully. That
+confusion is what #365 was filed off.
+
+Neither tool can answer a conflict, for the same reason the resolver
+above binds neither answer to `Enter`: both discard something somebody
+wrote. The decision stays with whoever is looking at the note.

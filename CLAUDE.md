@@ -280,6 +280,19 @@ Three rules for anyone editing it:
   `Enter` — so that decision stays with the person at the screen.
   `mcp_spec.cr` asserts no tool name matches `resolve|import|drain`, so
   adding one has to be a decision rather than a drift.
+- **Conflicts are two queues, and both are read-only here (#365).**
+  `burl_conflict_list` reads `merge_conflicts` — what a drain parked.
+  `burl_write_conflict_list` reads `write_conflicts` — what a *live*
+  collision between two writers on this open file parked (#338). They
+  are separate tables and the first answers `count: 0` about the
+  second, correctly, which is exactly how #365 was found. The same
+  #149 rule covers both: `Database#resolve_write_conflict!` is one call
+  away and stays unexposed.
+
+  Its own reason for existing is the one to keep in mind before
+  deciding a listing is redundant: a write conflict's only other notice
+  is `merge.awaiting_resolution` on the response that caused it, which
+  dies with that session while the mark in the owner's gutter does not.
 
 Driving it by hand is the fastest way to check a change, and needs no
 client:
