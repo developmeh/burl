@@ -24,7 +24,38 @@ module Burl
 
     record Entry, name : String, data : Bytes
 
+    # Raised instead of letting `entries.size.to_u16` overflow bare, deep
+    # inside `#build`, once `entries.size` exceeds what the classic EOCD
+    # record's `UInt16` entry-count fields can hold (ticket #106).
+    #
+    # This module deliberately does not grow an EOCD64 record and locator
+    # to lift that ceiling -- ZIP64 is a real format extension with a real
+    # reader-side burden, and this codebase has no polyglot reader that
+    # understands it, only the stock `unzip` binary this module's header
+    # comment already leans on. A hard cap, refused legibly, was judged
+    # the right size of fix for what #106 called a single-wave, mostly
+    # mechanical ticket; see that ticket's decision comment for the
+    # reasoning in full.
+    #
+    # `Notes#create` (`notes.cr`) is the primary place this is meant to be
+    # caught -- at note-creation time, while there is still something to
+    # do about it. This is the backstop underneath every path that builds
+    # a tail without going through `#create` (`Database#compact!`,
+    # `#save_copy_to`, and the raw `INSERT INTO notes` in `checkout.cr`
+    # and `import.cr`), so none of them can surface a bare
+    # `OverflowError` instead.
+    class TooManyEntriesError < Exception
+      getter count : Int32
+
+      def initialize(@count : Int32)
+        super("cannot write #{@count} ZIP entries: the classic (non-ZIP64) " \
+              "EOCD record's entry-count fields are UInt16 and support at " \
+              "most #{UInt16::MAX} (ticket #106)")
+      end
+    end
+
     def self.build(entries : Array(Entry), at : Time = Time.utc) : Bytes
+      raise TooManyEntriesError.new(entries.size) if entries.size > UInt16::MAX
       io = IO::Memory.new
       central = IO::Memory.new
       dos_time, dos_date = dos_datetime(at)
