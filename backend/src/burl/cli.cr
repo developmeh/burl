@@ -305,13 +305,14 @@ module Burl
       # take it, is the single most likely way `serve` fails and it is
       # nothing to do with burl.
 
-
       #
       # `Attachments::DigestMismatch` joins them as of #337: a host that
       # answers a by-hash fetch with bytes that are not those bytes is a
       # fact about the world, its message already names both hashes and
       # says the attachment is still absent, and a backtrace would bury
       # the one sentence that matters.
+
+
     rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED

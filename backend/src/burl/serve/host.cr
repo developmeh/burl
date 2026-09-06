@@ -75,7 +75,7 @@ module Burl
       # The fourth entry is a shape rather than a literal, because the
       # resource it names *is* its hash and there is one per attachment.
       # It is written the way the sentence a 404 prints wants to read,
-      # and the spec that asserts this table asserts the shape --  what
+      # and the spec that asserts this table asserts the shape -- what
       # that assertion is for is that a verb which resolved, drained or
       # uploaded would have to be typed into this array by somebody
       # (#149, ADR-0034 SS5), and a `:hash` placeholder hides nothing
@@ -217,11 +217,11 @@ module Burl
 
         path = request.path
         case
-        when path == "/host"           then serve_host_key(context)
-        when path == "/roots"          then serve_roots(context)
-        when path == "/burl"           then serve_snapshot(context)
+        when path == "/host"                then serve_host_key(context)
+        when path == "/roots"               then serve_roots(context)
+        when path == "/burl"                then serve_snapshot(context)
         when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
-        else                                     refuse(context, 404, "no such route; this server answers #{ROUTES.join(" and ")}")
+        else                                     refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
         end
       rescue ex
         # A handler that raises past this leaks a Crystal backtrace onto
