@@ -464,12 +464,25 @@ module Burl
     # every row a drain queues -- must not pay for bytes it will not
     # parse.
     #
-    # It is the same fact either way: `kind` is written from the same
-    # `Blob` whose `text` carries the tag (`#block_blob` and
-    # `#recompute_now!` mint both together), so the two cannot disagree
-    # for anything this store or a peer's store wrote. The exact-tag
-    # check `.parse_note` and `.parse_block` do stays where it is as the
-    # deeper backstop.
+    # `kind` is written from the same `Blob` whose `text` carries the tag
+    # (`#block_blob` and `#recompute_now!` mint both together), so for
+    # anything this store writes *now* the two agree. **They can disagree
+    # for an object already on disk, and one does (#387).** This repo's
+    # own `burl.burl` holds `f7c4e393...` with `kind = 'note'` and a body
+    # tagged `burl-note-v2`, which `.parse_note` refuses with the same
+    # message #358 produced from an entirely different cause. It is
+    # unreachable from `live`, so ordinary editing never meets it, and
+    # reachable from 646 `checkpoint:` roots -- which is what revert,
+    # checkout and merge-base resolution walk.
+    #
+    # So this guard passes that object, and the exact-tag check in
+    # `.parse_note` / `.parse_block` is what catches it. That is the
+    # reason the exact check stays where it is rather than being folded
+    # in here.
+    #
+    # This comment used to say the two could not disagree. That was an
+    # argument from how migration is supposed to work rather than a
+    # measurement, and one query disproved it.
     #
     # `@objects_read` is deliberately **not** bumped. That counter backs
     # the "descend only where the hashes differ" claim `merkle_spec` and
