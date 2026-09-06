@@ -214,6 +214,33 @@ module Burl
                   j.field "base", c.base_text || ""
                   j.field "mine", c.mine_text || ""
                   j.field "theirs", c.theirs_text
+                  # The refusal on this row (#378), reported the way the
+                  # file browser's hint is and for that ticket's reason:
+                  # both halves, because the failure worth catching is
+                  # the *difference* between them.
+                  #
+                  # `#conflict_refusal_lines` wraps the sentence to the
+                  # panel and folds anything past
+                  # `CONFLICT_REFUSAL_MAX_LINES` into the last line,
+                  # where `Footer.truncate` cuts it. A refusal that
+                  # outgrew its budget is still a perfectly well-formed
+                  # array of lines whose tail — the half naming the
+                  # recovery — is simply gone, and nothing structural
+                  # can see that without the whole sentence beside it.
+                  # #195 put exactly that bug back into the browser's
+                  # hint three commits after #197 fixed it, from another
+                  # file, for another ticket; the sentence here lives in
+                  # `backend/src/burl/conflicts.cr` and is one edit away
+                  # from the same fate.
+                  #
+                  # Emitted only when there is one, so the invariant in
+                  # `rules.cr` stays off every frame that never refused.
+                  if reason = conflict_refusal
+                    j.field "refusal", reason
+                    j.field "refusal_lines" do
+                      j.array { conflict_refusal_lines.each { |l| j.string l } }
+                    end
+                  end
                 end
               end
             end

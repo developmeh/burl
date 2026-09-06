@@ -1,0 +1,44 @@
+# The resolver, open on a tree-cycle row and not yet asked anything --
+# the first frame in this suite to photograph `Mode::Conflicts` at all
+# (#378). Its pair is `conflict-cycle-refused`.
+mode Conflicts
+
+# One row queued, and the panel on it. The count is the resolver's own
+# snapshot rather than a query over `merge_conflicts`, so this also says
+# the drain queued exactly one thing: mine's move of `Second root note`
+# under `Welcome` is a change only home made and settles without a
+# question, and the only row left is the one no arrangement can hold.
+conflicts_queued 1
+conflict_index 0
+conflict_note Welcome
+conflict_scalar true
+
+# The three sides, which is what makes this the *before* half of the
+# pair. A cycle row is the shape where the three objects do not record
+# the disagreement -- base and mine agree about `parent`, because home
+# never moved `Welcome`; what home moved was the other note, which no
+# hash on this row names. So these three strings are the whole visible
+# case for taking theirs, and they are exactly the case the tree
+# refuses. `backend/spec/conflicts_spec.cr` asserts the same three off
+# the model.
+#
+# `(unset)` twice is the shape #360's comment calls out and
+# `conflicts_spec.cr` asserts from the model side: on a cycle row base
+# and mine *agree* about `parent`, because home never moved this note --
+# what home moved was the other one, which no hash on this row names. So
+# these two lines are the whole visible case for taking theirs, and the
+# tree refuses it anyway.
+#
+# **One field, not two, and that is `harness.sh`'s pinned
+# `BURL_DEVICE_ID` showing through.** A move writes `parent` and
+# `sort_key` together, so this row read `parent: (unset)\nsort_key:
+# V2b2ugC` while the app ran under a generated device id: theirs'
+# reparenting produced a key with a different six-character suffix from
+# the seed's, and #360's narrowing -- which excludes a field only when
+# base and *theirs* agree -- kept it. With one device for the fixture
+# and the session, `Notes#next_sort_key` under a childless new parent
+# returns `V` plus that same suffix, i.e. exactly the seeded key, and
+# `sort_key` stops being contested. The row is down to the one field no
+# arrangement can hold, which is the truer picture of what #358 refuses.
+conflict_base parent: (unset)
+conflict_mine parent: (unset)

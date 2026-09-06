@@ -238,8 +238,42 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # same small elapsed time here that an idle machine banked before, and
   # no golden moves. See App::FRAME_TIME_OVERRIDE for why this is pinned
   # rather than disabled.
+  #
+  # And the fourth non-determinism, which had never reached a golden
+  # until #378: **the device id**. `Burl::DeviceId.current` reads
+  # `$XDG_CONFIG_HOME/burl/device_id` and *generates a fresh UUID* when
+  # there is none -- which is every run inside the nix sandbox -- and
+  # `Burl::SortKey` puts a hash of it in the last six characters of
+  # every sort key the app writes. Nothing drew one, so nothing noticed:
+  # `demo_seed.cr` had already pinned `DEMO_DEVICE_ID` so that the
+  # *seeded* keys, and therefore the file size in every footer, are the
+  # same bytes on every machine, and left the runtime ones alone.
+  #
+  # #378's conflict panel draws a note-scalar row's differing fields,
+  # and a move differs in `parent` *and* `sort_key` -- so
+  # `conflict-cycle-row` photographs a key the app generated, and it
+  # came out 86 pixels different in the sandbox from what this machine
+  # recorded. Pinned to the seed's own id rather than an arbitrary one:
+  # a scenario is one device editing its own file, and giving the app a
+  # different identity from the fixture it opens would be modelling a
+  # second machine that is not there. That choice also takes the key
+  # off the screen rather than merely pinning it: with one device,
+  # `Notes#next_sort_key` under a childless new parent returns the very
+  # key the seed wrote, so `sort_key` stops differing from base and
+  # #360's narrowing drops it from the row's fields entirely.
+  #
+  # **A non-determinism nothing photographs is not absent, it is
+  # unphotographed.** This one was live the whole time and invisible
+  # only because no golden had ever drawn a generated sort key --
+  # `demo_seed.cr` pinning the seeded keys and not the runtime ones
+  # is a guard covering the case somebody thought of. So the list
+  # of pinned variables below is not complete; it is the set that
+  # has been caught. A scenario photographing something new can
+  # expose another, and the symptom is a diff that reproduces
+  # nowhere but the machine that recorded it.
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
+       BURL_DEVICE_ID="burl-demo-fixture" \
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \

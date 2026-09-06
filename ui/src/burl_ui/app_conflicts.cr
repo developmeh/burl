@@ -51,6 +51,19 @@ module Burl
       # field, without letting a pathological one push the buttons off
       # the panel.
       CONFLICT_SIDE_LINES = 3
+      # Lines the refusal may wrap to before its tail is folded into the
+      # last one and truncated (#378).
+      #
+      # Four, and the number is measured rather than picked. #358's
+      # sentence is 163 characters. The panel's text column is 500px
+      # wherever the window is wide enough for `CONFLICT_MAX_W`, and
+      # `conflict-cycle-refused.png` draws 73 characters of this
+      # sentence on its first line there; at `ui.cr`'s 500x300 minimum
+      # the column is 448px, i.e. about 65. Three lines at either size,
+      # and four leaves one of headroom for a longer refusal without
+      # letting an unbounded one reach the buttons — exactly the trade
+      # `HINT_MAX_LINES` makes in the file browser.
+      CONFLICT_REFUSAL_MAX_LINES = 4
 
       # The queue as it was when the panel opened, and which row of it is
       # on screen.
@@ -65,6 +78,24 @@ module Burl
       # `#resolve_current!` advances this list explicitly instead.
       @conflicts = [] of Burl::Conflicts::Pending
       @conflict_index = 0
+
+      # The refusal on screen, as `{conflict id, reason}` (#378).
+      #
+      # **Keyed by row id rather than cleared on every move**, and that
+      # is the whole of why `"conflict-next"`/`"conflict-prev"` needed no
+      # edit. A `Conflicts::Refused` is not an event that happened to the
+      # session, it is a durable fact about *that row*: theirs files the
+      # note under its own descendant, and it still does a minute later.
+      # So paging away hides it because the row is not on screen, paging
+      # back shows it again because it is still true, and answering the
+      # row retires both together. A frame-count expiry — the footer's
+      # answer for a gesture that failed — would be the wrong lifetime
+      # for something that is either true or gone.
+      #
+      # One slot rather than a hash: the panel shows one row at a time
+      # (see the header), so a second refusal can only be the one you are
+      # looking at now.
+      @conflict_refusal : Tuple(Int64, String)? = nil
 
       # Drains `path` into the open database — the "Import from a copy..."
       # landing point.
@@ -131,6 +162,12 @@ module Burl
       def open_conflicts! : Nil
         @conflicts = @db.pending_conflicts
         @conflict_index = 0
+        # Dropped on the way in rather than left to the id match below.
+        # The match is what makes paging safe; this is about a *different*
+        # queue — a second drain in the same session mints new rows, and a
+        # refusal held over from the first would be answering about a row
+        # that is not in this snapshot.
+        @conflict_refusal = nil
         if @conflicts.empty?
           @mode = Mode::Tree
           return
@@ -149,6 +186,34 @@ module Burl
 
       def conflict_position : Int32
         @conflict_index
+      end
+
+      # Why the row on screen refused a resolution, or nil (#378).
+      #
+      # Gated on the row rather than on a clock, per `@conflict_refusal`.
+      # The id comparison is also what keeps a refusal off the wrong
+      # panel: `#resolve_current!` removes the answered row from the
+      # snapshot, so the id of a refusal that is somehow still held can
+      # never match whatever slid into its index.
+      def conflict_refusal : String?
+        return nil unless refusal = @conflict_refusal
+        return nil unless conflict = current_conflict
+        refusal[0] == conflict.id ? refusal[1] : nil
+      end
+
+      # The same sentence, wrapped to the panel and capped — what
+      # `#draw_conflicts` puts on screen, and what the manifest reports
+      # so `rules.cr` can hold the two against each other.
+      #
+      # Empty when there is no refusal, which is what keeps the harness's
+      # invariant off every frame that never had one.
+      def conflict_refusal_lines : Array(String)
+        reason = conflict_refusal
+        return [] of String unless reason
+        _, _, w, _ = conflict_panel_bounds
+        Footer.wrap(reason, w - 2 * CONFLICT_PAD, CONFLICT_REFUSAL_MAX_LINES) do |s|
+          measure_text(s, MENU_FONT_SIZE)
+        end
       end
 
       # Retires the row on screen and moves to the next.
@@ -214,19 +279,59 @@ module Burl
         # `#reload_after_resolution!` for why that one can be left to
         # #311's machinery rather than retried here.
         #
-        # `Burl::Conflicts::Error` joins `SQLite3::Exception` here
-        # because it lands in exactly the same place (#358): a
-        # tree-cycle row's "Take theirs" is *refused* -- theirs files the
-        # note under one of its own descendants and no tree can hold
-        # that -- and a refusal is a resolution that did not land, which
-        # is the sentence this branch already exists to answer. Nothing
-        # was written, the row stays queued, the panel holds still. What
-        # is lost is the refusal's own sentence, which `refuse_write!`
-        # has nowhere to put; the footer's acknowledgement zone carrying
-        # a reason is its own piece of work.
+        # ## Three exceptions, two answers, and the split is #378
+        #
+        # #358 folded `Burl::Conflicts::Error` into the one rescue below
+        # on the grounds that a refusal is a resolution that did not
+        # land, which is the sentence this branch already answers. True,
+        # and it lost the only part worth reading: a tree-cycle row's
+        # "Take theirs" is refused with a specific, actionable sentence
+        # -- theirs files this note under its own descendant, move that
+        # descendant out or keep mine -- and `refuse_write!` renders a
+        # fixed string per verb with nowhere to put it. The CLI printed
+        # it (`cli.cr`); the app said `could not resolve - another
+        # program is writing`, which is not merely terse but *false*.
+        #
+        # The fix is not a reason parameter on `refuse_write!`. Six call
+        # sites use it and five of them rescue `SQLite3::Exception`
+        # alone, whose reason is `database is locked` -- a machine
+        # string `Footer.write_refused` deliberately does not pass
+        # through, because a person did not ask for a database and
+        # cannot act on a lock. A reason nobody but this one caller
+        # could ever pass is a parameter that exists to be misused. Nor
+        # can it be the *footer*, and that is measured rather than
+        # assumed: the longest string the acknowledgement zone is known
+        # to draw untruncated is 85 characters
+        # (`stripped-image-absent.rules`, at 800x450), and the zone is
+        # whatever is left between the menu button and the mode chips,
+        # so it loses 300px -- of the order of forty characters -- at
+        # `ui.cr`'s 500x300 minimum. This sentence is 163, and
+        # `Footer.truncate` eats the tail, so the half saying what to do
+        # is exactly the half that would not survive.
+        #
+        # So the two arms answer differently because they *mean*
+        # differently:
+        #
+        #   * `Burl::Conflicts::Refused` -- impossible, not busy. The
+        #     row can never take theirs while the tree stands as it
+        #     does, so pressing again is not a retry and a message that
+        #     expires in 150 frames is describing the wrong lifetime.
+        #     It goes on the panel, under the row it is about, and stays
+        #     until that row is answered or gone.
+        #   * `SQLite3::Exception` and any other `Conflicts::Error` --
+        #     busy, or a broken row. Unchanged: the fixed
+        #     acknowledgement, because "another program is writing" *is*
+        #     the whole of what a person can act on, and `no note
+        #     <stable id>` is not a sentence to put in front of anyone.
+        #
+        # Both arms keep what this branch was always for. Nothing was
+        # written, the row stays in `@conflicts`, the panel holds still.
         begin
           flush_body! if @body_autosaver.dirty?
           @db.resolve_conflict!(conflict.id, resolution, edited_text)
+        rescue ex : Burl::Conflicts::Refused
+          @conflict_refusal = {conflict.id, ex.reason}
+          return
         rescue SQLite3::Exception | Burl::Conflicts::Error
           refuse_write!("resolve")
           return
@@ -382,9 +487,49 @@ module Burl
           x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
         row += ROW_HEIGHT
 
-        row = draw_conflict_side(x, row, text_w, "base", conflict.base_text)
-        row = draw_conflict_side(x, row, text_w, "mine", conflict.mine_text)
-        draw_conflict_side(x, row, text_w, "theirs", conflict.theirs_text)
+        # A refusal takes the space the three sides had, rather than
+        # squeezing in beside them (#378).
+        #
+        # The arithmetic is why. Between the subject line and the buttons
+        # this panel has 238px at 800x450 and 156px at `ui.cr`'s 500x300
+        # minimum. Three sides at their *shortest* — one line each, which
+        # is what a cycle row renders — cost 22 + 18 apiece, so 120px,
+        # leaving 36px at the small size: two lines where the sentence
+        # needs three. And a scalar row with more fields in it costs
+        # `CONFLICT_SIDE_LINES` per side, i.e. 228px, which overruns the
+        # buttons at *both* sizes before a refusal is drawn at all.
+        # Keeping the sides means cutting the refusal exactly where it is
+        # hardest to read, and the tail it would lose is the half that
+        # says what to do.
+        #
+        # Giving up the sides costs less than it looks like on this row.
+        # `base`, `mine` and `theirs` are the material for *choosing*, and
+        # a refusal is the app saying one of the two choices is not
+        # available; on a cycle row in particular they read `parent:
+        # (unset)` twice and `parent: <32 hex characters>` once, which
+        # names no note anybody can go and move. The buttons stay, the
+        # subject stays, and the sides come back the moment the row does
+        # — page away and back, or answer it. `conflict-cycle-row` and
+        # `conflict-cycle-refused` are the two goldens of exactly that
+        # pair.
+        #
+        # This is `#file_browser_chrome_h`'s decision one panel over: a
+        # refusal that must be read is given the room by shrinking what
+        # it is drawn over, because the other two ways out are clipping
+        # it (the bug) or growing the panel past the window.
+        refusal = conflict_refusal_lines
+        if refusal.empty?
+          row = draw_conflict_side(x, row, text_w, "base", conflict.base_text)
+          row = draw_conflict_side(x, row, text_w, "mine", conflict.mine_text)
+          draw_conflict_side(x, row, text_w, "theirs", conflict.theirs_text)
+        else
+          draw_text("cannot take theirs", x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
+          row += ROW_HEIGHT
+          refusal.each do |line|
+            draw_text(line, x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.text)
+            row += ROW_HEIGHT - 4
+          end
+        end
 
         Raygui.set_style(Raygui::Control::Default.value,
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
