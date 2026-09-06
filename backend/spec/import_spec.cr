@@ -454,6 +454,73 @@ describe Burl::Import do
       end
     end
 
+    # #358. Neither side edited a word: mine moved Beta under Alpha while
+    # theirs moved Alpha under Beta, and no tree holds both. Mine's move
+    # stands and theirs queues -- the engine has always got that right.
+    #
+    # What it got wrong is the *shape* of the row. A note-scalar row is
+    # one whose two stable ids are equal, and `Conflicts` reads all three
+    # of its hashes as note objects; this path had no note object in hand
+    # inside the apply and parked theirs' whole tree root in `theirs_hash`
+    # instead. The row queued fine and `#pending_conflicts` -- the very
+    # next thing the app calls after a conflicted drain -- raised
+    # `is not a burl-note-v3 object (tag "burl-tree-v1")`.
+    #
+    # So the assertion is on the hashes rather than on the count: a count
+    # of one was already true while the row was unreadable.
+    it "tree cycle: queues a note-scalar row whose three hashes are note objects" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |_, notes, _|
+          alpha = notes.all.find { |n| n.title == "Alpha" }.not_nil!
+          beta = notes.all.find { |n| n.title == "Beta" }.not_nil!
+          notes.move(alpha.id, beta.id, alpha.sort_key)
+        end
+        home_notes = Burl::Notes.new(home.db)
+        alpha = note_titled(home, "Alpha")
+        beta = note_titled(home, "Beta")
+        home_notes.move(beta.id, alpha.id, beta.sort_key)
+        home.save
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(1)
+        # Mine's arrangement is what the tree keeps.
+        note_titled(home, "Beta").parent_id.should eq(alpha.id)
+        note_titled(home, "Alpha").parent_id.should be_nil
+
+        note_sid, key_sid, base_h, mine_h, theirs_h =
+          home.db.query_one(<<-SQL, result.import_id, as: {String, String, String?, String?, String})
+            SELECT note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash
+            FROM merge_conflicts WHERE import_id = :id
+            SQL
+        # The note-scalar shape: the note's own id in both columns.
+        note_sid.should eq(alpha.stable_id)
+        key_sid.should eq(alpha.stable_id)
+
+        # Theirs is Alpha's note object as theirs has it -- filed under
+        # Beta -- and emphatically not theirs' root.
+        theirs = home.merkle.note_object(theirs_h)
+        theirs.stable_id.should eq(alpha.stable_id)
+        theirs.parent_stable_id.should eq(beta.stable_id)
+        theirs_h.should_not eq(home.db.scalar(
+          "SELECT theirs_root FROM imports WHERE import_id = :id", result.import_id).as(String))
+
+        # Base and mine both name Alpha at the root, from the two sides
+        # the row is a disagreement between.
+        home.merkle.note_object(base_h.not_nil!).parent_stable_id.should be_nil
+        mine = home.merkle.note_object(mine_h.not_nil!)
+        mine.stable_id.should eq(alpha.stable_id)
+        mine.parent_stable_id.should be_nil
+
+        # The whole point: the row reads back.
+        row = home.pending_conflicts.first
+        row.scalar?.should be_true
+        row.note_title.should eq("Alpha")
+        row.theirs_text.should eq("parent: #{beta.stable_id}")
+        row.mine_text.should eq("parent: (unset)")
+        expect_coherent(home)
+      end
+    end
+
     # Two assertions, and the second is the one with teeth: the refusal
     # has to happen *before* anything is written.
     #

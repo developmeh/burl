@@ -77,6 +77,46 @@ private def with_queued_scalar_conflict(&)
   end
 end
 
+# The tree-move cycle of #358, and the third shape a fixture here can
+# set up: not a block conflict, and not a scalar conflict either side
+# *typed*, but one the two trees simply cannot both have. Mine moves
+# Beta under Alpha; theirs moves Alpha under Beta. Neither side edited a
+# word, and there is no arrangement holding both.
+#
+# It is queued as a note-scalar row on Alpha, which is what the engine
+# has to get right for anything below to be readable at all — the row
+# used to carry theirs' tree root where a note object belongs, and
+# `#pending_conflicts` raised on it.
+private def with_queued_cycle_conflict(&)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      alpha = notes.create(nil, "Alpha", body: "alpha")
+      beta = notes.create(nil, "Beta", body: "beta")
+      home.save
+      copy_id = home.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_alpha = copy_notes.all.find { |n| n.title == "Alpha" }.not_nil!
+        copy_beta = copy_notes.all.find { |n| n.title == "Beta" }.not_nil!
+        copy_notes.move(copy_alpha.id, copy_beta.id, copy_alpha.sort_key)
+      ensure
+        copy.save
+        copy.close
+      end
+
+      notes.move(beta.id, alpha.id, beta.sort_key)
+      home.save
+
+      result = home.import_from!(copy_path)
+      result.conflict_count.should eq(1)
+      yield home, copy_id, alpha, beta
+    end
+  end
+end
+
 describe Burl::Conflicts do
   it "reads all three sides back out of the object store" do
     with_queued_conflict do |home, _, _|
@@ -347,6 +387,83 @@ describe Burl::Conflicts do
       home.merkle.roots.map(&.name).count { |n| n.starts_with?("import:") }.should eq(0)
       home.merkle.consistent?.should be_true
       dangling_object_refs(home).should be_empty
+    end
+  end
+
+  # --- the tree-move cycle (#358) --------------------------------------
+
+  # The read that used to raise. `#pending_conflicts` is what the app
+  # calls on the line after a conflicted drain, so a row this could not
+  # resolve was not a wrong answer somewhere later -- it was the panel
+  # never opening.
+  it "reads a cycle-move row back rather than raising on theirs' hash" do
+    with_queued_cycle_conflict do |home, _, _alpha, beta|
+      pending = home.pending_conflicts
+      pending.size.should eq(1)
+      row = pending.first
+      row.scalar?.should be_true
+      row.note_title.should eq("Alpha")
+      # The one field the two sides disagree about, rendered off theirs'
+      # *note* object -- a tree root has no fields to render.
+      row.theirs_text.should eq("parent: #{beta.stable_id}")
+      row.mine_text.should eq("parent: (unset)")
+      row.base_text.should eq("parent: (unset)")
+    end
+  end
+
+  it "keeps mine's arrangement when a cycle row is resolved as mine" do
+    with_queued_cycle_conflict do |home, _, alpha, beta|
+      row = home.pending_conflicts.first
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
+
+      notes = Burl::Notes.new(home.db)
+      notes.find(beta.id).not_nil!.parent_id.should eq(alpha.id)
+      notes.find(alpha.id).not_nil!.parent_id.should be_nil
+      home.pending_conflict_count.should eq(0)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  # Both answers to a conflict discard something somebody wrote, and this
+  # is the row where one of them cannot be given at all: applying theirs'
+  # parent while mine's move stands would make Alpha its own ancestor,
+  # and a cycle is not a lost edit -- `Notes#subtree`'s recursive CTE and
+  # `Merkle#touch!`'s walk up the parents both stop terminating on one.
+  #
+  # Three assertions, and the last two are the ones with teeth: a
+  # refusal that had already written half the fields, or that had retired
+  # the row on its way out, would leave the person worse off than the
+  # crash did.
+  it "refuses theirs on a cycle row while the move would still cycle" do
+    with_queued_cycle_conflict do |home, _, alpha, beta|
+      row = home.pending_conflicts.first
+      expect_raises(Burl::Conflicts::Error, /no tree can hold/) do
+        home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+      end
+
+      notes = Burl::Notes.new(home.db)
+      notes.find(alpha.id).not_nil!.parent_id.should be_nil
+      notes.find(beta.id).not_nil!.parent_id.should eq(alpha.id)
+      home.pending_conflict_count.should eq(1)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  # ...and it is a refusal, not a verdict. Move the descendant out and
+  # the same row takes theirs, which is exactly the recovery the message
+  # names — and the reason `#differing_fields` is recomputed at resolve
+  # time rather than recorded at queue time.
+  it "applies theirs once the tree can hold the move" do
+    with_queued_cycle_conflict do |home, _, alpha, beta|
+      notes = Burl::Notes.new(home.db)
+      notes.move(beta.id, nil, notes.find(beta.id).not_nil!.sort_key)
+
+      row = home.pending_conflicts.first
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+
+      notes.find(alpha.id).not_nil!.parent_id.should eq(beta.id)
+      home.pending_conflict_count.should eq(0)
+      home.merkle.consistent?.should be_true
     end
   end
 end
