@@ -63,6 +63,17 @@ whose schema already has the thing under a version that says otherwise,
 which is what a `Burl::SqlExport` restore produces (current schema, no
 header pragma). That is the rarer disagreement.
 
+**That parenthesis is now historical (#55, 2026-09-06).** `SqlExport`
+emits the source file's own `PRAGMA user_version` inside its
+transaction, so a dump written from this commit onward restores stamped
+rather than at 0. Two things follow and neither changes the decision
+above. Every `.sql` file written *before* that commit is still exactly
+the population described here — current schema, no header pragma — and
+the ladder's existence guards are what keep those readable, so none of
+them may be relaxed on the strength of a stamp. And the correct stamp
+buys no shortcut in either direction, because since this ADR nothing in
+`Migrate.run` branches on the number at all.
+
 Two instances reached users' files:
 
   - #160's `extension` column would have been skipped on any file
