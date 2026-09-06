@@ -269,6 +269,40 @@ module Burl
     # retired here: that one is what makes the import revertible
     # (`Checkout`), and reverting an import whose conflicts were all
     # resolved is exactly as legitimate as reverting one whose were not.
+    #
+    # ## These two are a conflict lifetime, and nothing else is (#375)
+    #
+    # `import:<id>:theirs` used to *also* be the consumed-root record a
+    # discovered source keys its re-drains on (#195), because it named
+    # the right tree and `Checkout.unwind_imports` already deleted it.
+    # This method is correct about conflicts and was never told about
+    # that second job, so it spent the record the instant somebody
+    # answered the last question — and the next drain of the same bytes
+    # fell back to the fork point and asked it again. The record has its
+    # own name now, `import:<id>:consumed`, and this method does not
+    # touch it.
+    #
+    # The full list, since the absence of one is what caused that bug —
+    # each name, how long it lives, and who ends it:
+    #
+    # - `fork:<copy_id>` — a *stamped* lineage's consumed record. Until
+    #   the next drain of that lineage advances it, or `forget_copy!`
+    #   drops it. Retired by `Import.apply!`'s pin advance.
+    # - `import:<id>:consumed` — a *discovered* source's consumed
+    #   record, written on every discovered drain. Until that import is
+    #   unwound. Retired by `Checkout.unwind_imports`, and by nothing
+    #   else — not by this method, which is the whole of #375.
+    # - `import:<id>:base`, `import:<id>:theirs` — the base and theirs
+    #   trees `Checkout.unwind_imports` needs, written only when the
+    #   import queued something. Until the import's last conflict
+    #   resolves. Retired here, or earlier by `Checkout.unwind_imports`.
+    #
+    # **And if nobody retires `import:<id>:consumed`** — #361's question
+    # of any new pin, since one needing hand-retirement is an unbounded
+    # leak that reports as nothing. Nobody has to. It is not bookkeeping
+    # *about* a fact, it **is** the fact, so it lives exactly as long as
+    # what it states: one named root per discovered drain, on the same
+    # terms `fork:<copy_id>` already carries for a stamped one.
     private def self.retire_pins_if_drained(db : Database, import_id : String) : Nil
       remaining = db.db.scalar(
         "SELECT COUNT(*) FROM merge_conflicts WHERE import_id = :id AND resolved_at IS NULL",

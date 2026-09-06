@@ -850,6 +850,97 @@ column.
   `no object <hash>` out of `Merkle#block_object`), **1091 examples, 0
   failures, 0 errors after**.
 
+## Amendment, 2026-09-06: a consumed record is not a conflict pin
+
+The amendment directly above states that the two import-tied pins stay
+exactly as they are, and that "`import:<id>:theirs` doubles as the
+consumed-root record for a discovered source (#195)". The doubling is
+the bug, and it is ticket
+[#375](https://todo.sr.ht/~ninjapanzer/burl/375).
+
+`Conflicts.retire_pins_if_drained` unpins `import:<id>:base` and
+`import:<id>:theirs` once the last row of that import resolves, which is
+correct about conflicts and was never told about #195. So for the one
+shape where the two lifetimes overlap -- a **discovered** source
+(`copy_id` nil) whose drain **queued** at least one conflict, all of
+them since **resolved** -- answering the last question deleted the only
+name home had for theirs' drained tree. `discover_base` then fell back
+to an older shared root, `.prepare` could not reach the `imports` row
+that would have said "consumed", and the next drain of the same bytes
+replayed the merge and re-queued a conflict somebody had already
+answered. Reproduced before it was fixed; the example is
+`import_spec.cr`'s "375: resolving the conflicts does not spend a
+discovered source's record".
+
+**The `imports` row was not enough on its own**, which is the part that
+looks like it should have been. `imports.theirs_root` does record what
+was drained, and `.prepare` does read it -- but only inside
+`if source.theirs_root == base`, and `base` comes from `discover_base`,
+which reads *names*. The row can only be consulted once the name has
+already done its work. Keying `nothing_to_do` off the row instead was
+considered and is worse: the `imports` row deliberately survives a
+revert, as provenance of something that happened, so a source would stop
+being re-drainable after the revert that exists to make it re-drainable.
+
+**The decision: the discovery record gets its own name,
+`import:<id>:consumed`.** The alternative -- teach
+`retire_pins_if_drained` to read `imports.copy_id` and keep
+`import:<id>:theirs` when the source was discovered -- is three lines
+and leaves one row meaning two things whose ends do not coincide. This
+ADR has spent two amendments on exactly that class of mistake (a fork
+pin nobody retired; a claim about pins that covered two of three sides),
+and both were cheap to write and expensive to find. A second name makes
+the two lifetimes separately statable, separately retirable, and visible
+to anyone reading `merkle_roots` in `sqlite3`.
+
+**The lifetimes, stated because the absence of this list is what caused
+the bug.**
+
+- `fork:<copy_id>` -- a stamped lineage's consumed record. Lives until
+  the next drain of that lineage advances it, or `forget_copy!` drops
+  it. Retired by `Import.apply!`'s advance.
+- `import:<id>:consumed` -- a discovered source's consumed record, and
+  the *only* name under which one is written. Lives until that import is
+  unwound. Retired by `Checkout.unwind_imports`, and by nothing else --
+  not by conflict resolution, which is the whole of this amendment.
+- `import:<id>:base`, `import:<id>:theirs` -- the base and theirs trees
+  `Checkout.unwind_imports` needs, written only when the import queued
+  something. Live until the import's last conflict resolves. Retired by
+  `Conflicts.retire_pins_if_drained`, or earlier by
+  `Checkout.unwind_imports`.
+
+**And what happens if nobody retires `:consumed`** -- the question #361
+made this ADR ask of every new pin, since a pin needing hand-retirement
+is an unbounded leak that reports as nothing. Nobody has to: it is not
+bookkeeping *about* a fact, it **is** the fact, so it lives exactly as
+long as what it states. One pinned root per discovered drain, retained
+for the same reason and on the same terms as `fork:<copy_id>` for a
+stamped one -- and unlike a fork pin, there is no lineage to forget it
+from, so there is no `forget` verb it is missing. What it is not is a
+fourth hazard of the #361 kind: it names a root object, not a whole
+tree kept alive on somebody's behalf.
+
+Two consequences supersede sentences above. This amendment's predecessor
+says `import:<id>:theirs` "doubles as the consumed-root record for a
+discovered source"; it no longer does. The #195 amendment says the apply
+"pins theirs' drained root under `import:<id>:theirs` -- ... which is
+why it is that name: a reverted discovered import has to become
+re-drainable exactly as a stamped one does"; the re-drainability
+argument still holds and is now carried by `unwind_imports` deleting all
+three names rather than by a shared one. The #224 amendment's "keys its
+re-drains on `import:<id>:theirs`" reads `import:<id>:consumed`.
+
+The schema is untouched: `kind = 'pin'` already covers it, and
+`merkle_roots` is keyed on `name`.
+
+- **Shipped, 2026-09-06.** Two examples in `import_spec.cr`, measured on
+  one tree with only the fix between them: **1145 examples, 1 failure
+  before** (`again.nothing_to_do` false — the second drain of the same
+  `cp` replaying a merge it had already done), **1145 examples, 0
+  failures, 0 errors after**. The second example is the revert half, and
+  it passed *before* the fix as well: sharing the name gave it away for
+  free, which is exactly why nothing was watching the other retirement.
+
 ## More information
 
 - Tickets: [#153](https://todo.sr.ht/~ninjapanzer/burl/153) (retention,
@@ -862,7 +953,8 @@ column.
   [#224](https://todo.sr.ht/~ninjapanzer/burl/224) (the stamp is a
   claim about trees, checked against the file presenting it), and
   [#361](https://todo.sr.ht/~ninjapanzer/burl/361) (the conflict queue
-  is a root — the last amendment).
+  is a root), and [#375](https://todo.sr.ht/~ninjapanzer/burl/375) (a
+  consumed record is not a conflict pin — the last amendment).
 - ADR-0016 §6 and its addendum are the substrate; ADR-0014 owns
   `compact!`; ADR-0017 owns `publish_copy_to` and is why reintegration
   reads only published copies.

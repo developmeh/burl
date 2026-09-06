@@ -1358,10 +1358,12 @@ module Burl
     # column the retirement: a row stops holding its three objects at
     # the instant it stops being answerable, with no second bookkeeping
     # to drift. The `import:<id>:base` and `import:<id>:theirs` pins stay
-    # exactly as they are — they carry `Checkout.unwind_imports` and
-    # #195's discovery record, which are not this — and they are simply
-    # no longer the only thing standing between a pending row and a
-    # crash.
+    # exactly as they are — they carry `Checkout.unwind_imports`, which
+    # is not this — and they are simply no longer the only thing standing
+    # between a pending row and a crash. (#195's discovery record used to
+    # be on that list, sharing the `theirs` name; it is
+    # `import:<id>:consumed` since #375, and the lifetimes are tabulated
+    # in `Conflicts.retire_pins_if_drained`.)
     #
     # `IS NOT NULL` twice rather than a `COALESCE`: a null side is a
     # thing a row genuinely says (see `Conflicts::Pending`), and a null
