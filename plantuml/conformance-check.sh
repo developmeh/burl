@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# CONFORMANCE.md's citations, checked in both directions.
+#
+# #205's shape, two shards over: a conformance table nothing runs is a
+# claim about the day it was written, and the way it rots is not that
+# somebody edits it wrongly -- it is that somebody renames an example,
+# or deletes one, and the table still reads perfectly.
+#
+# This is stricter than todotxt/conformance-check.sh in one way that
+# #339 asked for explicitly: it also refuses a row that cites nothing.
+# A PlantUML rule is either **asserted by a named example** or written
+# `not yet` in the table, and a third state -- a rule with prose in the
+# last column and no example behind it -- is exactly the claim this
+# document exists to make impossible. todotxt could leave that open
+# because its table was written against a published format; this one is
+# the format, so an unbacked row is not a gap, it is a fabrication.
+#
+# It does NOT check that every example is cited. A spec example with no
+# row is fine and common: the suite covers parser structure, element
+# identity and the corpus, none of which are rules in a format that has
+# no document.
+set -uo pipefail
+cd "$(dirname "$0")"
+
+doc=CONFORMANCE.md
+spec=spec/plantuml_spec.cr
+
+for f in "$doc" "$spec"; do
+  [ -f "$f" ] || { echo "conformance: $f is missing" >&2; exit 1; }
+done
+
+# Written to files rather than piped into loops for the reason the
+# justfile gives at length (#233): a `producer | consumer` that stops
+# reading early reports the producer's death as the pipeline's verdict.
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# The last cell of every row of every table whose header ends in
+# `Asserted by`, and of no other table.
+#
+# The scoping matters. CONFORMANCE.md also holds an oracle table, a
+# scope table, an oracle-transcript table and a deliberate-difference
+# table, none of which cite examples and all of which are the same
+# markdown shape. An earlier version of this script read every table and
+# demanded an example for "Refutes"; a check that cannot tell a
+# conformance claim from a heading is a check nobody will keep.
+awk '
+  /^\|/ {
+    last = $0
+    sub(/[[:space:]]*\|[[:space:]]*$/, "", last)
+    sub(/^.*\|[[:space:]]*/, "", last)
+    if (last == "Asserted by") { intable = 1; next }
+    if (intable && last ~ /^-+$/) next
+    if (intable) print last
+    next
+  }
+  { intable = 0 }
+' "$doc" > "$work/cells"
+
+cited=0
+rows=0
+missing=0
+unbacked=0
+notyet=0
+
+while IFS= read -r cell; do
+  case "$cell" in
+    # The header separator and the header itself.
+    ---*|"Asserted by"|"") continue ;;
+  esac
+
+  # `not yet` -- an honest gap, and the only cell allowed to name no
+  # example. Anything after it is prose explaining what is missing.
+  if printf '%s' "$cell" | grep -qi '^not yet'; then
+    notyet=$((notyet + 1))
+    continue
+  fi
+
+  rows=$((rows + 1))
+  names=$(printf '%s' "$cell" | grep -o '`[^`]*`' | sed 's/^`//; s/`$//')
+  if [ -z "$names" ]; then
+    echo "conformance: a row's last cell neither cites an example nor says 'not yet':" >&2
+    echo "    $cell" >&2
+    unbacked=$((unbacked + 1))
+    continue
+  fi
+
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    cited=$((cited + 1))
+    # Fixed-string match against the example's own quoted name, so a
+    # regex metacharacter in a description (`+`, `(`, `?`, `[` -- all of
+    # which are in there) cannot make a missing example look present.
+    if ! grep -qF "it \"$name\" do" "$spec"; then
+      echo "conformance: CONFORMANCE.md cites an example that does not exist:" >&2
+      echo "    it \"$name\" do" >&2
+      missing=$((missing + 1))
+    fi
+  done <<EOF
+$names
+EOF
+done < "$work/cells"
+
+if [ "$cited" -eq 0 ]; then
+  echo "conformance: CONFORMANCE.md cites no examples at all." >&2
+  echo "  Either the table lost its Asserted-by column or this script" >&2
+  echo "  stopped matching its shape.  Both are failures; neither is a" >&2
+  echo "  green run." >&2
+  exit 1
+fi
+
+status=0
+if [ "$missing" -gt 0 ]; then
+  echo "conformance: $missing of $cited citations have no example." >&2
+  status=1
+fi
+if [ "$unbacked" -gt 0 ]; then
+  echo "conformance: $unbacked row(s) claim conformance with nothing behind them." >&2
+  echo "  Write 'not yet' in the last cell instead -- an honest gap is" >&2
+  echo "  the point of this document." >&2
+  status=1
+fi
+
+# The version the claims were checked against has to be stated, because
+# it is the thing that will drift. PlantUML has no specification; a
+# conformance table with no oracle version names nothing at all.
+if ! grep -qE '^\| *Oracle *\|' "$doc"; then
+  echo "conformance: CONFORMANCE.md has no Oracle row naming the version" >&2
+  echo "  every claim here was checked against.  Without it the table is" >&2
+  echo "  a set of assertions about an implementation nobody can name." >&2
+  status=1
+fi
+
+[ "$status" -eq 0 ] && \
+  echo "conformance: $rows rule(s) asserted by $cited citation(s), all present; $notyet marked 'not yet'"
+exit "$status"

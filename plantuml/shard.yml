@@ -1,0 +1,24 @@
+name: plantuml
+version: 0.1.0
+
+description: |
+  A parser for the PlantUML sequence-diagram dialect, written against the
+  behaviour of the reference implementation rather than against a
+  specification -- because there is no specification. See CONFORMANCE.md.
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+license: MIT
+
+# The canonical repository, which is burl's while this shard lives inside
+# it (ticket #339). It is a `path:` dependency there, so nothing resolves
+# against this URL yet -- it is here because `repository` is the key a
+# human and shardbox read to find the source, and a library that does not
+# say where it lives is harder to trust than one that points at a
+# monorepo. The same argument todotxt/shard.yml makes, one shard over.
+repository: https://git.sr.ht/~ninjapanzer/burl
+homepage: https://sr.ht/~ninjapanzer/burl
+documentation: https://git.sr.ht/~ninjapanzer/burl/tree/master/item/plantuml/README.md
+
+crystal: ">= 1.14.0"

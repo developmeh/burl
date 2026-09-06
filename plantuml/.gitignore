@@ -1,0 +1,9 @@
+/lib
+/bin/
+.shards/
+
+# Written by doc-examples-check.sh and corpus-check.sh and removed by
+# their traps; named here so a killed run cannot leave an untracked file
+# behind -- which `just check` refuses on, correctly and confusingly.
+/doc_examples_generated.cr
+/corpus_check_generated.cr

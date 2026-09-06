@@ -41,6 +41,7 @@
 Globs:
   - backend/src/**/*.cr
   - todotxt/src/**/*.cr
+  - plantuml/src/**/*.cr
   - raylib-widgets/src/**/*.cr
   - ui/src/**/*.cr
   - play.cr

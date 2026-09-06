@@ -12,6 +12,7 @@ Monorepo, one nix flake:
 | `ui/` | Native desktop UI — the thing you install | Crystal + [raylib](https://www.raylib.com/) |
 | `backend/` | Storage library over SQLite, plus `burl-mcp` | Crystal |
 | `todotxt/` | [todo.txt](https://github.com/todotxt/todo.txt) parser and writer; no dependencies, specs run outside nix, [conformance table](todotxt/CONFORMANCE.md) | Crystal |
+| `plantuml/` | [PlantUML](https://plantuml.com/sequence-diagram) sequence-diagram parser; no dependencies, specs run outside nix, [conformance table](plantuml/CONFORMANCE.md) measured against the reference implementation because the format has no spec | Crystal |
 | `raylib-widgets/` | Widget toolkit the UI is built from; no dependencies, specs run outside nix | Crystal |
 | [`db/`](db/README.md) | PostgreSQL 19 / SQL-PGQ / native-`libpglite` research — demoted, not the shipping path | C (Postgres fork) |
 | `pglite-embed/` | Research: genuinely embedded Postgres via PGlite's WASM build — proved out, then superseded on performance | Crystal + [wasmer](https://wasmer.io/) |
@@ -423,7 +424,7 @@ Underneath, for when you want one of them on its own:
     nix flake check             # every suite, the golden renders, the macOS bundle
     nix build .#burl-ui         # links against raylib/raygui
 
-`crystal spec` runs outside nix in milliseconds for `todotxt/` and
+`crystal spec` runs outside nix in milliseconds for `todotxt/`, `plantuml/` and
 `raylib-widgets/`, which have no dependencies at all. **`backend/` and
 `ui/` no longer do** —
 both depend on the `cmark` shard, whose `postinstall` git-clones and
@@ -432,6 +433,8 @@ missing and `require "cmark"` fails. Run those two under nix.
 
 The checks are `burl-backend-spec`, `burl-ui-spec`, `raylib-widgets-spec`,
 `todotxt-spec`, `todotxt-conformance`, `todotxt-doc-examples`,
+`plantuml-spec`, `plantuml-conformance`, `plantuml-doc-examples`,
+`plantuml-corpus`,
 `pglite-embed-spec`, `burl-ui-render` and `burl-macos-bundle` — the last
 one xmllints the bundle's `Info.plist` and asserts the `.icns` container's
 header length matches the file, on whatever system runs the check. Both of
