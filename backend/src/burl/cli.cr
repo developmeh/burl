@@ -170,10 +170,13 @@ module Burl
              burl-backend pull PATH URL DESTINATION --code=NNNNNN
                                                     [--fingerprint=SHA256:...]
                                                     [--resume=true|false]
+             burl-backend absent PATH
+             burl-backend rehydrate PATH URL --code=NNNNNN
+                                             [--fingerprint=SHA256:...]
 
       NOTE is a note id or a 32-character stable id.
-      stats, tasks, export and snapshot write one JSON object per line to
-      stdout.
+      stats, tasks, export, snapshot and absent write one JSON object per
+      line to stdout.
 
       snapshot writes a whole .burl to DESTINATION, which must not exist,
       and never modifies PATH. --without-attachments=true leaves every
@@ -196,6 +199,12 @@ module Burl
       downloads nothing. pull fetches and reports what a merge would do;
       it never applies one. Applying is `merge PATH DESTINATION`, a verb
       that takes a local file and knows nothing about a network.
+
+      absent lists the attachments a stripped export left handles for and
+      contacts nothing. rehydrate asks that host for each of those hashes
+      and writes back only bytes that hash to the handle already in PATH;
+      it needs no shared root, deletes nothing, and leaves any handle the
+      host does not have exactly as absent as it was (ADR-0038).
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -259,6 +268,10 @@ module Burl
         related(rest, stdout, stderr)
       when "pull"
         pull(rest, stdout, stderr)
+      when "absent"
+        absent(rest, stdout, stderr)
+      when "rehydrate"
+        rehydrate(rest, stdout, stderr)
       else
         usage(stderr)
       end
@@ -292,8 +305,15 @@ module Burl
       # take it, is the single most likely way `serve` fails and it is
       # nothing to do with burl.
 
+      #
+      # `Attachments::DigestMismatch` joins them as of #337: a host that
+      # answers a by-hash fetch with bytes that are not those bytes is a
+      # fact about the world, its message already names both hashes and
+      # says the attachment is still absent, and a backtrace would bury
+      # the one sentence that matters.
 
-    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Socket::BindError | BadArgument
+
+    rescue e : Import::Error | Conflicts::Error | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | BadArgument
       stderr.puts "burl-backend: #{e.message}"
       REFUSED
     end
@@ -1063,6 +1083,93 @@ module Burl
         return status
       end
       OK
+    end
+
+    # What a stripped export left handles for, and nothing else
+    # (ticket #337, ADR-0038).
+    #
+    # ## Local, and that is the point
+    #
+    # This is `/roots`' argument one layer down: ADR-0034 SS5 made the
+    # root set a route so the shared-root question could be asked before
+    # tens of megabytes moved. The same holds for bytes -- what a
+    # re-hydration would cost is knowable from the light copy alone,
+    # because the whole premise of ADR-0037 is that the handle survives.
+    # So this contacts nothing, needs no code, and answers on a `.burl`
+    # sitting on a laptop with the network off.
+    #
+    # A read verb, so it emits one JSON object per line and exits `OK`
+    # even when everything in the file is absent -- `copies`' precedent:
+    # a script asking what is in a file is asking a question, not
+    # checking a gate.
+    private def self.absent(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, _flags = options(argv, [] of String)
+      return usage(stderr) unless positional.size == 1
+
+      with_database(positional[0]) do |db|
+        Serve::Rehydrate.plan(db).each do |handle|
+          stdout.puts(JSON.build { |json| handle.to_json(json) })
+        end
+      end
+      OK
+    end
+
+    # Fetch every absent attachment's bytes from a host that still has
+    # them, verifying each against the handle before it lands
+    # (ticket #337, ADR-0038).
+    #
+    # ## Why this one applies where `pull` stops
+    #
+    # `pull` fetches a whole database and refuses to drain it, because
+    # both answers to a conflict discard something somebody wrote (#149,
+    # ADR-0034 SS5). Re-hydration has no two answers: a byte string
+    # either hashes to the handle or it does not, nothing is overwritten,
+    # and the only transition available is absent to present. So the
+    # verb that fetches is also the verb that writes, and there is
+    # nothing here for a person to be asked to choose between.
+    #
+    # **No `/roots` call, deliberately.** Every other network verb asks
+    # relatedness first; this one does not need to, and
+    # `Serve::Rehydrate`'s header argues it at length -- relatedness is a
+    # question about history, a re-hydration writes none, and a related
+    # host can no more forge a preimage than an unrelated one.
+    #
+    # The save is `merge`'s, for `merge`'s reason: filling chunks is an
+    # ordinary write, and a CLI process that exited without saving would
+    # leave the committed pages in the `-wal` sidecar and hand back a
+    # `.burl` that is not the self-contained file ADR-0010 promises.
+    # Skipped when nothing was filled, so a re-hydration that found
+    # nothing to do does not rewrite the file it was asked about.
+    private def self.rehydrate(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      positional, flags = options(argv, %w[code fingerprint])
+      return usage(stderr) unless positional.size == 2
+      code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+
+      path, url = positional
+
+      # `related`'s ordering: the local database first, so a path that
+      # names nothing is refused for free and before a host hears about
+      # it.
+      with_database(path) do |db|
+        handles = Serve::Rehydrate.plan(db)
+        if handles.empty?
+          stdout.puts "nothing is absent in #{path}"
+          next OK
+        end
+
+        identity = host_identity(url, code, flags, stdout)
+        stdout.puts "#{handles.size} absent attachment(s), #{handles.sum(&.size_raw)} bytes named"
+
+        report = Serve::Rehydrate.apply!(db, url, code, identity, handles)
+        report.filled.each { |h| stdout.puts "filled  #{h.name_hint} (#{h.size_raw} bytes, sha256 verified)" }
+        report.already.each { |h| stdout.puts "present #{h.name_hint} (nothing to do)" }
+        report.unavailable.each { |h| stdout.puts "absent  #{h.name_hint} -- that host does not have it" }
+
+        db.save unless report.filled.empty?
+
+        stdout.puts "#{report.filled.size} filled, #{report.unavailable.size} still absent"
+        OK
+      end
     end
 
     # Learn which machine answered, refuse if it is not the one the caller

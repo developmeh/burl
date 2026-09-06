@@ -1,5 +1,6 @@
 require "compress/zlib"
 require "digest/sha256"
+require "json"
 require "./attachment"
 require "./write_transaction"
 
@@ -467,6 +468,247 @@ module Burl
     def content_hash(attachment : Attachment) : String?
       return nil unless file_id = attachment.file_id
       @db.query_one?("SELECT content_hash FROM files WHERE id = :id", file_id, as: String)
+    end
+
+    # Raised by `#fill!` when the bytes offered for a handle are not the
+    # bytes that handle names (ticket #337, ADR-0038).
+    #
+    # **This is the whole of re-hydration's trust model, so it is raised
+    # from inside the write rather than checked by the caller.** A
+    # content hash names its bytes: anything that hashes to it *is* the
+    # attachment, whoever handed it over, and anything that does not is
+    # not -- which is what lets a client fetch from a host it trusts for
+    # availability and for nothing else. Put the check in the caller and
+    # the property becomes a thing every future caller has to remember;
+    # put it here and there is one door.
+    #
+    # It carries the handle's hash and, when there was one, the hash the
+    # bytes actually had: a host answering with somebody else's file is
+    # a different problem from a transfer that got mangled, and the
+    # person reading the sentence is the one who can tell them apart.
+    #
+    # `actual` is nil for the length refusal, which fires before the
+    # SHA-256 runs. That is not a hedge -- it is what "refused before it
+    # hashed them" means, and a hash reported there would be a hash
+    # nothing computed.
+    class DigestMismatch < Exception
+      getter expected : String
+      getter actual : String?
+
+      # Both messages end the same way on purpose. Whatever went wrong,
+      # the fact the reader needs is that this attachment is in exactly
+      # the state it was in before -- there is no half-written middle for
+      # a re-hydration to leave behind.
+      def self.wrong_bytes(filename : String, expected : String, actual : String) : DigestMismatch
+        new("#{filename} was offered bytes hashing to #{actual}, and its handle names " \
+            "#{expected}; nothing was written and the attachment is still absent",
+          expected, actual)
+      end
+
+      def self.wrong_length(filename : String, expected : String,
+                            offered : Int32, named : Int64) : DigestMismatch
+        new("#{filename} was offered #{offered} bytes rather than the #{named} its handle " \
+            "names; nothing was written and the attachment is still absent",
+          expected, nil)
+      end
+
+      def initialize(message : String, @expected : String, @actual : String?)
+        super(message)
+      end
+    end
+
+    # One absent handle: everything this `.burl` still knows about an
+    # attachment whose bytes were left behind (ADR-0037 SS4).
+    #
+    # `content_hash` is the only field a peer needs, and the other three
+    # are what a person needs to be told which file is being fetched and
+    # how much it will cost.
+    record Handle,
+      file_id : Int64,
+      content_hash : String,
+      name_hint : String,
+      mime : String?,
+      size_raw : Int64 do
+      def to_json(json : JSON::Builder) : Nil
+        json.object do
+          json.field "content_hash", content_hash
+          json.field "name_hint", name_hint
+          json.field "mime", mime
+          json.field "size_raw", size_raw
+        end
+      end
+    end
+
+    # Every handle in this database whose bytes are absent, newest last.
+    #
+    # The predicate is `LIST_SQL`'s, spelled the same way and for the
+    # same reason -- a `files` row, `size_raw > 0`, no `file_chunks` --
+    # and it is asked of the whole database rather than of one note,
+    # because a re-hydration is a property of the file and not of
+    # whatever the reader happens to be looking at.
+    #
+    # **One row per `files` row, not per `note_files` row.** The bytes
+    # hang off `files`; a blob attached to four notes is one fetch that
+    # makes four attachments present at once, and a list that repeated it
+    # four times would make a caller fetch it four times or remember not
+    # to. That is also the answer to what `role` a re-hydrated
+    # `note_files` row carries: this query does not read `role`, and
+    # `#fill!` does not write one -- see ADR-0038 SS2.
+    #
+    # A `files` row with no `note_files` row at all cannot survive
+    # schema.sql's `note_files_gc_delete` trigger, so this does not join
+    # to check for one; a row that somehow existed would still be a
+    # handle worth filling.
+    def absent_handles : Array(Handle)
+      handles = [] of Handle
+      @db.query(<<-SQL) do |rs|
+        SELECT id, content_hash, name_hint, mime, size_raw FROM files
+        WHERE size_raw > 0
+          AND NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
+        ORDER BY id
+        SQL
+        rs.each do
+          handles << Handle.new(
+            file_id: rs.read(Int64), content_hash: rs.read(String),
+            name_hint: rs.read(String), mime: rs.read(String?), size_raw: rs.read(Int64))
+        end
+      end
+      handles
+    end
+
+    # The bytes this database holds under `content_hash` **in tier 2**,
+    # or nil (ticket #337, ADR-0038).
+    #
+    # Half of "does this host hold these bytes", and the half that costs
+    # nothing: `files.content_hash` is `UNIQUE`, so this is one index
+    # lookup. The other half is tier 1, which has no content hash at all
+    # (#60) and can only be answered by inflating every `sqlar` row and
+    # hashing it -- exactly what `Burl::Strip` did on the way out, which
+    # is why a hash a strip minted can be answered by the machine the
+    # strip ran on.
+    #
+    # **That half is deliberately not a method here.** Doing it once
+    # costs a pass over the whole archive, so the caller that asks more
+    # than once has to keep the answers, and where it keeps them is a
+    # decision with a lifetime attached: `Burl::Serve::Blobs` keeps it in
+    # the process for the life of a serve session, because writing it
+    # down would be a durable write to a database somebody else owns
+    # (ADR-0034 §3). A convenience wrapper here that scanned on every
+    # call would be the version that quietly gets used instead.
+    # `#sqlar_names` and `#sqlar_bytes?` are what it is built from.
+    #
+
+    # The `EXISTS` is what keeps an **absent** handle from answering: a
+    # stripped `.burl` holds a `files` row for every hash it is missing,
+    # and a host that answered those with `#chunked_bytes` would raise
+    # `AbsentError` where it should simply have said no.
+    def chunked_bytes_for_hash?(hash : String) : Bytes?
+      file_id = @db.query_one?(<<-SQL, hash, as: Int64)
+        SELECT id FROM files WHERE content_hash = :hash
+          AND EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
+        SQL
+      return nil unless file_id
+      chunked_bytes(file_id)
+    end
+
+    # Every tier-1 row's primary key, in a stable order.
+    def sqlar_names : Array(String)
+      names = [] of String
+      @db.query("SELECT name FROM sqlar ORDER BY name") { |rs| rs.each { names << rs.read(String) } }
+      names
+    end
+
+    # A tier-1 blob by name, or nil if the row has since gone.
+    #
+    # Nilable where `#open_bytes`' path is not, because the caller this
+    # exists for holds a name it read a moment ago from a database
+    # somebody else may be editing -- a row that has been detached in
+    # between is an ordinary event there and an exception here would make
+    # it an error.
+    def sqlar_bytes?(name : String) : Bytes?
+      row = @db.query_one?("SELECT sz, data FROM sqlar WHERE name = :name", name,
+        as: {Int64, Bytes})
+      return nil unless row
+      size, data = row
+      data.size == size ? data : inflate(data)
+    end
+
+    # Puts bytes back under an absent handle, and refuses anything that
+    # is not what the handle names (ticket #337, ADR-0038).
+    #
+    # Returns true when this call is what made the attachment present,
+    # and false when it was already present -- which is not an error and
+    # not a no-op worth raising about: two re-hydrations of one file, or
+    # a blob attached to a note twice, both reach here with the work
+    # already done.
+    #
+    # ## Everything about this method is the digest gate
+    #
+    # The hash is computed before `BEGIN IMMEDIATE`, so bytes that are
+    # wrong never open a write window at all, and the refusal leaves the
+    # row exactly as absent as it was. There is no partial state to be
+    # in: `file_chunks` for one file go in inside one transaction, the
+    # same shape and the same reason as `#add_chunked` -- "a half-written
+    # file (chunks with no `files` row, or a `files` row with no chunks)
+    # is exactly the state `#open_bytes` could not distinguish from a
+    # truncated file", and here it would also be a `.burl` that had
+    # stopped being honestly absent without becoming present.
+    #
+    # `size_raw` is checked first and separately even though the digest
+    # subsumes it -- a preimage of the right hash is the right length --
+    # because it is free, it fires before a SHA-256 over 64 MiB, and it
+    # names the likelier failure ("this is a different file") in its own
+    # words.
+    #
+    # ## The row it leaves behind is the row `#add_chunked` would write
+    #
+    # Same chunking, same per-file codec decision, same `size_stored`
+    # arithmetic -- deliberately, and asserted rather than described.
+    # After a fill there is nothing in `files` or `file_chunks` that
+    # distinguishes an attachment that was fetched from one that was
+    # added here, which is ADR-0037 SS5's reason for `Fetched` not being
+    # a `Presence`: a fetched file *is* present.
+    #
+    # `name_hint`, `mime` and every `note_files` row are untouched. The
+    # strip carried them and they are what the handle *is*; a fill that
+    # rewrote them from a peer's answer would be trusting the host for
+    # something the hash does not cover.
+    def fill!(handle : Handle, bytes : Bytes) : Bool
+      if bytes.size != handle.size_raw
+        raise DigestMismatch.wrong_length(handle.name_hint, handle.content_hash,
+          bytes.size, handle.size_raw)
+      end
+      actual = Digest::SHA256.hexdigest(bytes)
+      unless actual == handle.content_hash
+        raise DigestMismatch.wrong_bytes(handle.name_hint, handle.content_hash, actual)
+      end
+
+      filled = false
+      WriteTransaction.open(@db) do |cnn|
+        # Asked inside the window, not before it: two processes filling
+        # one handle is exactly what `BEGIN IMMEDIATE` serialises, and
+        # whichever arrives second must see the first one's chunks rather
+        # than a snapshot taken before them.
+        present = cnn.query_one?(
+          "SELECT 1 FROM file_chunks WHERE file_id = :file_id LIMIT 1", handle.file_id, as: Int64)
+        next if present
+
+        chunks = chunk(bytes)
+        compressed = chunks.map { |c| deflate(c) }
+        stored_total = compressed.sum(&.size)
+        use_deflate = stored_total < bytes.size
+        stored = use_deflate ? compressed : chunks
+
+        stored.each_with_index do |data, seq|
+          cnn.exec "INSERT INTO file_chunks (file_id, seq, data) VALUES (:file_id, :seq, :data)",
+            handle.file_id, seq, data
+        end
+        cnn.exec "UPDATE files SET size_stored = :size_stored, codec = :codec WHERE id = :id",
+          use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored",
+          handle.file_id
+        filled = true
+      end
+      filled
     end
 
     # The absence test rides the row lookup this method was making
