@@ -1010,6 +1010,94 @@ describe Burl::Import do
       end
     end
 
+    # #375. The example above with one thing added -- the drain queues a
+    # conflict -- which is enough to lose the record it just proved.
+    #
+    # A discovered source's consumed record is a *named root*, because
+    # `discover_base` reads names and the `imports` row it eventually
+    # reports is only consulted once `theirs_root == base`. That record
+    # used to be written under `import:<id>:theirs`, sharing a name with
+    # the pin a conflicted import writes for `Checkout.unwind_imports` --
+    # and `Conflicts.retire_pins_if_drained` drops that name the instant
+    # the last row of the import resolves. Resolve the conflict and the
+    # discovery record went with it: the next drain of the same bytes
+    # falls back to the fork point, replays the merge, and asks the same
+    # question a second time.
+    #
+    # Answering the conflict is the trigger, so the assertion has to run
+    # *after* the resolution rather than after the drain -- which is why
+    # the example above could pass throughout.
+    it "375: resolving the conflicts does not spend a discovered source's record" do
+      with_fork do |home, _, _|
+        with_scratch_path do |raw_path|
+          home.save
+          File.copy(home.path, raw_path)
+          sid = block_sid(home, "Alpha", 1)
+          with_copy(raw_path) do |_, _, blocks|
+            blocks.set_text(sid, "two, on the train")
+          end
+          Burl::Blocks.new(home.db).set_text(sid, "TWO at home")
+          home.save
+
+          first = home.import_from!(raw_path)
+          first.nothing_to_do.should be_false
+          first.conflict_count.should eq(1)
+          import_id = first.import_id.not_nil!
+
+          rows = home.pending_conflicts
+          rows.size.should eq(1)
+          home.resolve_conflict!(rows.first.id, Burl::Conflicts::Resolution::Mine)
+
+          # The bug, stated before any bookkeeping is inspected: the
+          # same bytes drained a second time must still be a non-event,
+          # and must not re-ask a question that has been answered.
+          again = home.import_from!(raw_path)
+          again.nothing_to_do.should be_true
+          again.detail.not_nil!.should contain("consumed it at")
+          again.conflict_count.should eq(0)
+          home.pending_conflicts.size.should eq(0)
+
+          # And the bookkeeping that makes it so: the two
+          # conflict-lifetime pins retired, the discovery record not one
+          # of them.
+          home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name IN (:b, :t)",
+            "import:#{import_id}:base", "import:#{import_id}:theirs").should eq(0)
+          home.merkle.root_hash_named("import:#{import_id}:consumed")
+            .should eq(home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
+              import_id).as(String))
+          expect_coherent(home)
+        end
+      end
+    end
+
+    # #375's other half: a revert has to make a discovered source
+    # re-drainable, and it did before only because the record shared a
+    # name `Checkout.unwind_imports` already deleted. Under its own name
+    # it has to be deleted deliberately, and this is what says so.
+    it "375: reverting an import releases the discovered source's record" do
+      with_fork do |home, _, _|
+        with_scratch_path do |raw_path|
+          home.save
+          File.copy(home.path, raw_path)
+          with_copy(raw_path) do |copy, notes, _|
+            notes.delete(note_titled(copy, "Child").id)
+          end
+          result = home.import_from!(raw_path)
+          result.nothing_to_do.should be_false
+          import_id = result.import_id.not_nil!
+          home.import_from!(raw_path).nothing_to_do.should be_true
+
+          snapshot = home.merkle.roots("history").find { |r| r.reason == "import #{import_id}" }
+          home.revert_to!(snapshot.not_nil!.name)
+
+          home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name LIKE :p",
+            "import:#{import_id}:%").should eq(0)
+          home.import_from!(raw_path).nothing_to_do.should be_false
+          expect_coherent(home)
+        end
+      end
+    end
+
     # The one tree two unrelated databases can name by coincidence: the
     # empty forest. Every `.burl` starts there, its hash is the same in
     # all of them, and a copy-out *pins* it — so two strangers each

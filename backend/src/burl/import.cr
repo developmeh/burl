@@ -188,12 +188,19 @@ module Burl
   # The two import-tied pins below are unchanged, and still written only
   # when the import queued anything. What they are *for* is narrower than
   # this paragraph used to say: keeping the whole base and theirs trees
-  # around for `Checkout` to unwind an import against, and — for
-  # `import:<id>:theirs` — recording a discovered source's consumed root
-  # (#195). Revert removes them with the import's queue;
+  # around for `Checkout` to unwind an import against, and nothing else
+  # (#375). Revert removes them with the import's queue;
   # `Conflicts.retire_pins_if_drained` retires them when the last
   # conflict resolves. The retained `history` root still makes the whole
   # import revertible, which is its actual job (see `Checkout`).
+  #
+  # A **discovered** source's consumed root (#195) is a third pin,
+  # `import:<id>:consumed`, written on every discovered drain whether it
+  # queued anything or not. It used to be `import:<id>:theirs` wearing a
+  # second hat, and #375 is what that cost: the conflict retirement above
+  # spent a record that had nothing to do with conflicts. Its lifetime,
+  # and everything else's, is tabulated in
+  # `Conflicts.retire_pins_if_drained`.
   #
   # ## The dry run
   #
@@ -594,6 +601,13 @@ module Burl
           # *not* what keeps a queued row's three hashes resolvable: the
           # unresolved row is its own GC root (#361), which is the only
           # phrasing that also covers mine.
+          #
+          # **Every drain leaves exactly one consumed record, and it is
+          # never one of those two (#375).** For a stamped copy that
+          # record is `fork:<copy_id>`; for a discovered one it is
+          # `import:<id>:consumed`, below. The two conflict pins are a
+          # different lifetime with a different retirer — the table in
+          # `Conflicts.retire_pins_if_drained` is the whole list.
           if copy_id = source.copy_id
             store.pin!("fork:#{copy_id}", source.theirs_root)
           else
@@ -604,11 +618,25 @@ module Burl
             # name, so the next discovery over the same bytes finds it,
             # and `.prepare` answers `nothing_to_do` rather than
             # replaying the merge. It is also what keeps that tree alive
-            # to be found. `import:<id>:theirs` rather than a name of its
-            # own because `Checkout.unwind_imports` already retires that
-            # one, and a reverted import has to become re-drainable
-            # exactly the way a stamped one does.
-            store.pin!("import:#{import_id}:theirs", source.theirs_root)
+            # to be found.
+            #
+            # **Its own name, and #375 is why it is no longer
+            # `import:<id>:theirs`.** Sharing that name was the original
+            # choice and the argument for it was about revert:
+            # `Checkout.unwind_imports` already deletes it, and a
+            # reverted discovered import has to become re-drainable
+            # exactly the way a stamped one does. That was right about
+            # revert and silent about the *other* retirement.
+            # `Conflicts.retire_pins_if_drained` drops
+            # `import:<id>:theirs` the moment the last row of this import
+            # resolves — so a discovered source whose drain queued
+            # anything lost this record as soon as somebody answered the
+            # question, and the next drain of the same bytes fell back to
+            # the fork point and asked it again. One name cannot carry a
+            # conflict lifetime and a consumption lifetime; this is the
+            # second name, and `unwind_imports` deletes it alongside the
+            # other two, which is what keeps the revert argument true.
+            store.pin!("import:#{import_id}:consumed", source.theirs_root)
           end
           unless conflicts.empty?
             store.pin!("import:#{import_id}:base", base)
@@ -956,9 +984,21 @@ module Burl
               SQL
           else
             # The re-drain key for a source with no id: the tree, not the
-            # copy. `.apply!` pins theirs' drained root, so draining the
-            # same `cp` twice finds that pin as the newest shared root
-            # and lands here rather than replaying the merge.
+            # copy. `.apply!` pins theirs' drained root under
+            # `import:<id>:consumed`, so draining the same `cp` twice
+            # finds that pin as the newest shared root and lands here
+            # rather than replaying the merge.
+            #
+            # **The row below is not that record and cannot be** (#375).
+            # It says what was drained, and `.prepare` can only reach it
+            # once `theirs_root == base` — and `base` came from
+            # `.discover_base`, which reads *names*. So the pin does the
+            # finding and this does the reporting; delete the pin and
+            # this query is never asked. Which is also why the row is not
+            # the fix: it survives a revert on purpose, as provenance of
+            # something that happened, so keying `nothing_to_do` off it
+            # would make a source un-re-drainable after the very revert
+            # that exists to make it re-drainable.
             db.db.query_one?(<<-SQL, source.theirs_root, as: String)
               SELECT 'import ' || import_id || ' consumed it at ' || finished_at
               FROM imports

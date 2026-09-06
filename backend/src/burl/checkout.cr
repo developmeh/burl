@@ -99,6 +99,14 @@ module Burl
     # checkout just removed, so they go; the import-tied pins that held
     # the base and theirs trees go with them (they never held the
     # queue's three sides — an unresolved row is its own GC root, #361);
+    # a discovered source's `import:<id>:consumed` record goes too, and
+    # deleting it is the point rather than tidying — it is what makes
+    # those bytes drainable again, exactly as rewinding the fork pin is
+    # for a stamped copy. Before #375 that record shared the
+    # `import:<id>:theirs` name and got this for free, which was the
+    # whole argument for sharing and the reason nobody noticed that
+    # `Conflicts.retire_pins_if_drained` deleted it too, on a clock that
+    # had nothing to do with reverting;
     # the fork pin rewinds to the base the import diffed from, so the
     # next drain of that copy re-diffs from the state this database has
     # actually returned to; and the home-side consumed record rewinds
@@ -128,8 +136,9 @@ module Burl
       end
       rows.each do |(import_id, copy_id, base)|
         conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
-        conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs)",
-          "import:#{import_id}:base", "import:#{import_id}:theirs")
+        conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs, :consumed)",
+          "import:#{import_id}:base", "import:#{import_id}:theirs",
+          "import:#{import_id}:consumed")
         next unless copy_id
         if conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
           conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
