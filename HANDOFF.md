@@ -383,6 +383,44 @@ entries it was written in.
   the *original* bytes -- the same SHA-256 `#add_chunked` computes, so a
   tier-1 and a tier-2 copy of one file agree on their name.
 
+  **The same asymmetry is what re-hydration's host side costs**
+  (2026-09-06, #337, ADR-0038). A client asks `GET /file/<sha256>`, and
+  the host answers for tier 2 with one `UNIQUE` index lookup and for
+  tier 1 only by inflating and hashing every `sqlar` row -- because
+  there is no hash there to look one up by. Since tier 1 is where
+  everything actually is, that is the ordinary path and not the edge
+  case. It costs a pass over the archive per *miss*, so
+  `Burl::Serve::Blobs` keeps the index in the process for the life of
+  the serve session and rescans by `sqlar.name` on a miss. **Storing the
+  hash is not available**: a column is a migration in every `.burl`
+  anybody has, and writing one lazily would make an authenticated read a
+  durable write on somebody else's database, which ADR-0034 §3 forbids
+  and is the strongest thing burl's network surface says about itself.
+
+- **A re-hydrated attachment is verified against the handle the file
+  already holds, and the check lives in the write** (2026-09-06, #337).
+  `Attachments#fill!` refuses on length and then on SHA-256 **before**
+  `BEGIN IMMEDIATE`, so a wrong answer never opens a transaction and the
+  row stays exactly as absent as it was. `Serve::Client.blob?`
+  deliberately verifies nothing, so that nobody can mistake it for
+  sufficient.
+
+  **Host authentication cannot cover this, and it is easy to think it
+  does.** ADR-0034 §10's pinned fingerprint answers *which machine*; it
+  says nothing about *which bytes*, and §10 is explicit that it does not
+  survive a live relay. `rehydrate_spec.cr` builds exactly that
+  adversary -- a real `HostKey`, an honest `/host`, a proof that
+  verifies, and a `/file` answering with somebody else's 20,000 bytes --
+  and it is refused with `file_chunks` still empty.
+
+  An honest burl host **cannot** trip the digest arm, which is worth
+  knowing before trying to reproduce it by hand: a content-addressed
+  lookup answers with bytes it hashed itself, so corrupting a blob on
+  the host makes it 404 rather than answer wrongly. The arm reachable
+  from a real binary is the length one -- tamper `files.size_raw` in the
+  light copy and `rehydrate` refuses with one line on stderr, exit 1,
+  zero `file_chunks`. Measured that way, 2026-09-06.
+
 - **The matrix draws no scrollbar beside a cell, and that is a decision
   rather than an omission** (2026-09-04, #332). Each of the four
   quadrants scrolls independently now, and the only thing on screen

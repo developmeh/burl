@@ -296,10 +296,46 @@ A stripped copy is still **reintegrable**: attachments are outside the
 merkle tree, so stripping moves no hash and the light copy names every
 root its source names. Take it somewhere, edit it, drain it back.
 
-Fetching the bytes again is **not built**. A stripped file knows every
-missing hash, and `serve` above is a transport that could answer for them
-verifiably; ADR-0037 §8 says what that would need and what was kept open
-for it.
+## Fetching those bytes back
+
+`rehydrate` is the way back
+([ADR-0038](docs/adr/0038-re-hydration-is-a-fetch-by-content-hash.md),
+#337). A light copy knows every missing attachment's SHA-256, `serve`
+answers for one by hash, and the hash is what makes that answer
+verifiable — so the host is trusted for **availability and nothing
+else**:
+
+    burl-backend absent    light.burl                          # contacts nothing
+    burl-backend rehydrate light.burl http://host:7373 --code=123456
+
+`absent` needs no host, no code and no network: what a re-hydration would
+cost is knowable from the light copy alone, because the handle is the
+half that survived. `rehydrate` asks the host for each of those hashes
+and **verifies before anything lands in the database** — bytes that do
+not hash to the handle are refused before a write transaction opens, and
+the attachment is left exactly as absent as it was. A handle the host
+does not have is reported and left alone; ask the next machine.
+
+Three things worth knowing:
+
+- **It is the one network verb that applies**, and that is not a hole in
+  the rule above. `pull` stops short of a drain because both answers to a
+  conflict discard something somebody wrote. A re-hydration has no two
+  answers — the bytes either hash to the handle or they do not — so there
+  is nothing to ask a person to choose between, and nothing to overwrite.
+- **It needs no shared root.** Relatedness answers "may these be merged",
+  which is a question about history; a re-hydration writes none and moves
+  no merkle hash, so the light copy is drainable before and after. A
+  related host could no more forge a SHA-256 preimage than a stranger.
+- **The bytes come back to tier 2** even when they left tier 1. A
+  stripped file cannot tell a promoted handle from a native one — that is
+  the one-shape property that made absence checkable at all — so the tier
+  they left from is not a fact it holds. The content is identical and the
+  hash proves it; the original still has the file it always had.
+
+And **nothing is written to the host**: a by-hash fetch is a read, like
+the other three routes, and the served `.burl` hashes identically before
+and after.
 
 Pin a release rather than tracking `master`:
 
