@@ -224,6 +224,18 @@ module Burl
       # `#learn_spell_word!`'s argument in the other direction: ADR-0011's
       # lean tail is rebuilt from scratch on a save, and a whole-file
       # write for a keypress that changed nothing is a real cost.
+      # Rescued since #347, for `#learn_spell_word!`'s reason in the other
+      # direction: `Dictionary#forget` is a write, `burl-mcp` can be
+      # holding the lock, and `ui.cr` has no rescue around its loop -- so
+      # the second press of Delete on an armed row took the window down
+      # with a crash report rather than saying anything.
+      #
+      # The refusal is reported *after* `#disarm_dictionary!` has already
+      # run, which is deliberate: arming is a question this panel asked
+      # the person ("press again to confirm") and they answered it. Making
+      # them answer it a second time because the file was busy would read
+      # as the first press not having registered. The word is still there,
+      # the footer says why, and one press re-arms.
       private def forget_dictionary_word! : Nil
         return unless word = @dictionary_words[@dictionary_selected]?
         unless @dictionary_armed == @dictionary_selected
@@ -231,7 +243,12 @@ module Burl
           return
         end
         disarm_dictionary!
-        return unless @dictionary.forget(word)
+        begin
+          return unless @dictionary.forget(word)
+        rescue SQLite3::Exception
+          refuse_write!("forget word")
+          return
+        end
         @tail_autosaver.edited
         reopen_speller!
         refresh_dictionary!

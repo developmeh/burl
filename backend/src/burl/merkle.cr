@@ -621,6 +621,53 @@ module Burl
       end
     end
 
+    # Run `block` with this handle's writes going to `conn`, so a caller
+    # that already holds a window can put a `merkle_roots` change inside
+    # it (ticket #347).
+    #
+    # `#transactional` above is reentrant *within this class*: it swaps
+    # `@db` for the connection, so anything it calls is already inside
+    # the window. It has no way to be reentrant across classes, because
+    # `Database` holds its own `DB::Database` and `@merkle` holds a
+    # second reference to the same one -- so `Database#forget_copy!`
+    # calling `#unpin!` from inside a window means `#transactional` sees
+    # a `DB::Database`, decides nobody owns a transaction, and asks the
+    # pool for a connection.
+    #
+    # **That is not merely wasteful, it cannot succeed** -- and the way
+    # it fails is worth knowing, because it was measured after a first
+    # guess at it turned out to be wrong. The pool hands over a *second*
+    # connection quite happily (`Database.open`'s connection string sets
+    # no `max_pool_size`; the one that does is `.in_memory`, where this
+    # would instead be a `DB::PoolTimeout` after `checkout_timeout=0.5`).
+    # The nested `BEGIN IMMEDIATE` then asks for the write lock the outer
+    # window is holding, on the same file, in the same process. Nothing
+    # can release it, because the fiber that holds it is the one waiting.
+    #
+    # So it blocks for the full `busy_timeout` -- five seconds
+    # (`Database::BUSY_TIMEOUT_MS`) -- and raises `Burl::WriteRefused`
+    # with `database is locked`. A message that names another program,
+    # when the other program is you. Through burl-ui's footer that
+    # surfaces as `could not <verb> - another program is writing`, which
+    # is a sentence nobody would ever debug back to a nested window.
+    # `backend/spec/write_audit_spec.cr` drives it, so the shape is
+    # asserted rather than described.
+    #
+    # This is the narrow way out: not another transaction, just the same
+    # `@db` swap `#transactional` does, with the connection supplied from
+    # outside instead of checked out here. It opens nothing, so it can
+    # only ever be called by somebody who already has a window -- which
+    # is why it takes a `DB::Connection` and not a `Session`.
+    def on_connection(conn : DB::Connection, &)
+      session = @db
+      @db = conn
+      begin
+        yield
+      ensure
+        @db = session
+      end
+    end
+
     # Rehash exactly one note from its row plus its children's *stored*
     # hashes, and record the result. Does not walk up — `#touch!` is what
     # does that, and keeping the two apart is what makes the ascent

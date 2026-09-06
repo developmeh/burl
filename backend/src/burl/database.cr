@@ -347,12 +347,22 @@ module Burl
     # `WriteTransaction.open` now resets on the way out of every window,
     # so a refusal *through it* leaves nothing behind. This is here
     # anyway, and deliberately, because that fix is only as complete as
-    # the list of write sites that go through it — `Notes#rename` and
-    # `Blocks#set_text` are bare `exec`s today and poison a connection
-    # exactly the same way (measured; the pin is identical). Making the
-    # frame's change signal safe on its own terms costs a walk over a
-    # few dozen cached statement pointers once a frame, and does not
-    # depend on anybody having found every write.
+    # the list of write sites that go through it, and that list has
+    # never yet been all of them. Making the frame's change signal safe
+    # on its own terms costs a walk over a few dozen cached statement
+    # pointers once a frame, and does not depend on anybody having found
+    # every write.
+    #
+    # **This paragraph used to name `Notes#rename` and `Blocks#set_text`
+    # as the bare `exec`s, and both went through a window before #347
+    # was even filed.** It named the two that got fixed and none of the
+    # ones that did not, which is how a stale example makes a true
+    # sentence read as a solved problem — the reader checks the two
+    # names, finds them clean, and concludes the walk below is dead
+    # code. So no names here any more, on purpose. `Burl::WriteAudit`
+    # (#322) is the list, it is derived from what SQLite actually wrote
+    # rather than from what a comment remembers, and #341 is the ticket
+    # for the sites it still reports.
     #
     # The connection has to be the *same* one, hence `#using_connection`
     # rather than `WriteTransaction.clear_refusals(@db)`: repairing a
@@ -1115,6 +1125,35 @@ module Burl
     # home claiming a copy that never existed holds a pin nothing can
     # ever retire — the unreachable-forever leak ADR-0026 warns about.
     #
+    # **The rollback was the only thing that made them one unit, and a
+    # rollback only runs when the block raises (#347).** Until then these
+    # were two separately autocommitted writes: the `published_copies`
+    # INSERT here, and a `merkle_roots` pin in a transaction of
+    # `Merkle#pin!`'s own. A refusal on the *second* one -- burl-mcp
+    # holding the write lock past `busy_timeout` in the gap -- leaves a
+    # fork row with no GC root behind it, and it leaves it by raising out
+    # of a method that has not reached its `begin` yet, so nothing undoes
+    # the first write either. The rollback pair had the mirror-image hole:
+    # a refused unpin left the row, a refused delete left the pin.
+    #
+    # Both pairs are one window now, so each is all-or-nothing and a
+    # refusal is a `WriteRefused` the caller can act on rather than a half
+    # state nobody can see. `@merkle.on_connection` is what puts the pin
+    # inside this window rather than in one of its own: a nested
+    # `WriteTransaction.open` takes a second connection out of the pool
+    # and then asks it for the write lock this window is holding, so it
+    # blocks for the full five-second `busy_timeout` and raises
+    # `WriteRefused` -- "database is locked", naming another program when
+    # the other program is this one. Measured; `Merkle#on_connection`
+    # carries the numbers and `write_audit_spec.cr` asserts it.
+    #
+    # The block is deliberately **outside** the window. It is the actual
+    # file publication -- `VACUUM INTO`, a WAL checkpoint, a truncate and
+    # an ADR-0011 tail rewrite, against a second path -- and holding the
+    # write lock across it would serialise every writer in the process on
+    # a whole-file copy. What has to be atomic is the pair of rows, not
+    # the megabytes.
+    #
     # **Both callers must have a home that outlives the copy**, which is
     # the mirror of that rule and what #220 was: a row and a pin written
     # into a `.in_memory` database are gone the moment it closes, leaving
@@ -1128,15 +1167,37 @@ module Burl
     private def stamp_fork!(path : String, &) : String
       copy_id = UUID.random.hexstring
       fork_root = @merkle.root_hash
-      @db.exec(<<-SQL, copy_id, fork_root)
-        INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
-        SQL
-      @merkle.pin!("fork:#{copy_id}", fork_root)
+      WriteTransaction.open(@db) do |conn|
+        conn.exec(<<-SQL, copy_id, fork_root)
+          INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
+          SQL
+        @merkle.on_connection(conn) { @merkle.pin!("fork:#{copy_id}", fork_root) }
+      end
       begin
         yield copy_id
       rescue ex
-        @merkle.unpin!("fork:#{copy_id}")
-        @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+        # The undo is a window too, so the pin and the row go together or
+        # not at all -- the same guarantee the pair above needs, in the
+        # direction that removes them.
+        begin
+          WriteTransaction.open(@db) do |conn|
+            @merkle.on_connection(conn) { @merkle.unpin!("fork:#{copy_id}") }
+            conn.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+          end
+        rescue SQLite3::Exception
+          # The undo was refused as well. Both rows then survive
+          # *together* -- which is what the window buys -- so home claims
+          # a copy that was never written and holds the pin that keeps its
+          # tree reachable: a leak `#forget_copy!` can retire later, and
+          # strictly better than the half state this code had before.
+          #
+          # Swallowed on purpose, and only here. This runs with the
+          # caller's own failure already in flight, and that is the one
+          # they can act on: somebody asked to publish a file and needs to
+          # be told why *that* did not happen, not why the cleanup after
+          # it did not. Letting this escape would replace a real error
+          # with a lock message from a call the caller never made.
+        end
         raise ex
       end
       copy_id
@@ -1412,12 +1473,22 @@ module Burl
     # unrooted. They become ordinary garbage, `garbage_bytes` starts
     # reporting them, and the next `#compact!` frees them — which is the
     # point: the leak was that they could never *become* garbage.
+    # Unpin and delete are **one window** since #347. They were two
+    # autocommits, and the order made the failure the bad one: the unpin
+    # went first, so a refusal on the delete left a `published_copies`
+    # row whose GC root had already been retired -- home still claiming a
+    # copy, with nothing keeping that copy's tree reachable, which is the
+    # opposite of the state this method exists to reach safely. Reversing
+    # the two would only have swapped which half survived. The read stays
+    # outside: it is a read, and `WriteTransaction` is for writes.
     def forget_copy!(copy_id : String) : Bool
       return false unless @db.query_one?(
                             "SELECT 1 FROM published_copies WHERE copy_id = :copy_id AND is_copy = 0",
                             copy_id, as: Int64)
-      @merkle.unpin!("fork:#{copy_id}")
-      @db.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+      WriteTransaction.open(@db) do |conn|
+        @merkle.on_connection(conn) { @merkle.unpin!("fork:#{copy_id}") }
+        conn.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+      end
       true
     end
 
