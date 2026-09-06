@@ -304,11 +304,33 @@ Four things worth arguing:
   `test-card.png (3.1 KB abse..` is what it draws for a name three
   characters longer. The layout decision stands — the size still belongs
   in the row, and after it — but the reason given for the *order* does
-  not hold, and until #343 lands a long-named absent attachment draws a
-  row indistinguishable from a present one. `stripped-image-absent`
-  asserts it as it actually draws, so the fix fails that scenario rather
-  than passing quietly. The claim was never measured; the render
-  scenario §4's own vocabulary called for is what measured it.
+  not hold, and a long-named absent attachment drew a row
+  indistinguishable from a present one. `stripped-image-absent` asserts
+  it as it actually draws, so the fix fails that scenario rather than
+  passing quietly. The claim was never measured; the render scenario §4's
+  own vocabulary called for is what measured it.
+
+  **Fixed 2026-09-05 ([#343](https://todo.sr.ht/~ninjapanzer/burl/343)).**
+  The order was never the mechanism, and this is what a mechanism looks
+  like: `Footer.truncate_keeping(prefix, elastic, suffix, …)` shortens
+  one named part of a row and leaves the other two whole, and
+  `App#attachment_label` fits the row with it before the column ever
+  sees the string — the filename elastic, `(1.2 KB absent)` fixed. The
+  row draws `test-c.. (3.1 KB absent)` now. `Footer.truncate` itself is
+  unchanged: its other callers hand it a row that is *one thing*, where
+  eating the tail is right, and the difference between the two is
+  whether a row is a name or a name plus a fact about the name.
+
+  What is sacrificed at a narrow width is therefore **the filename**,
+  and the reason is §4's rather than a layout preference. A reader who
+  has lost characters off a name recovers them by clicking the row —
+  the footer message names the file in full — or from
+  `burl_attachment_list`; a reader who has lost `absent` has no way to
+  find out at all, short of clicking a row that looks like it does not
+  need clicking. Below the width where even `.. (1.2 KB absent)` fits
+  there is no arrangement that keeps the fixed parts whole, and the
+  helper falls back to `.truncate` of the row, which is the old
+  behaviour and the honest answer.
 - **The footer message says why, not only what.** `"outline.md" is
   absent` alone reads as damage. The second clause turns it into a fact
   about how this copy was made and points at the file to open instead.

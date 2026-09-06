@@ -325,6 +325,12 @@ class Manifest
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
+  # Labels any popup on this frame could not draw inside its own box
+  # (#342), untruncated. Empty on a healthy frame -- and empty for every
+  # manifest recorded before the field existed, which is the honest
+  # reading of those: nothing had measured a menu label against its menu
+  # yet. `Overlay` next door is nil for the same reason.
+  getter menu_overflow : Array(String)
   # The file browser's hint line (ticket #200): the message in full,
   # the lines it was drawn as, and the band those lines went into.
   # Empty on every frame the browser is shut, and for any manifest that
@@ -506,6 +512,7 @@ class Manifest
     @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @menu_overflow = j["menu_overflow"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
     @hint_lines = hint.try(&.["lines"].as_a.map(&.as_s)) || [] of String
@@ -1181,6 +1188,42 @@ class Rules
           overlay.y >= 0 && bottom <= content_h
         end
       end
+    end
+
+    # ...and a menu label has to fit the menu it is a row of (#342).
+    #
+    # The horizontal twin of the invariant above, and it exists for the
+    # identical reason one level in: a panel that is too tall lands on
+    # the footer's region, which is a legal place to draw, and a label
+    # that is too wide lands on the tree pane's, which is also a legal
+    # place to draw. Both are ink nothing structural could object to.
+    # "Export without attachments..." measured 196px against a 160px
+    # File menu, put 36px of itself outside its own bordered box, and
+    # 267 scenarios reported `ok` over a golden that had photographed
+    # it.
+    #
+    # `App#draw_popup_entries` truncates now, so what is left to catch
+    # is the truncation -- which is a decision somebody should make
+    # rather than one the drawing makes for them at 160px. The manifest
+    # carries the labels that did not fit, untruncated, and this fails
+    # the frame naming them.
+    #
+    # Unconditional and not an opt-in rule, on #205's argument and the
+    # overlay invariant's: a scenario that has to remember to ask is a
+    # scenario the next one inherits not asking from. Five scenarios
+    # open the File menu -- `file-menu-open` and the four beside it,
+    # two of which carry a conditional row with a count in it -- so this
+    # is a live assertion rather than a true statement about frames that
+    # could never fail it.
+    # Checked on every frame rather than only on frames with a menu up,
+    # unlike the overlay invariant above it. There is no cost to it --
+    # the field is empty and the comparison is one call -- and it makes
+    # the count this suite prints say "every frame was asked", which is
+    # the difference between an invariant and a rule that happens to
+    # hold everywhere it was tried.
+    check "every menu label fits its menu " \
+          "(#{m.menu_overflow.size} did not: #{m.menu_overflow.inspect})" do
+      m.menu_overflow.empty?
     end
   end
 
