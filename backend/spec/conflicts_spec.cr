@@ -267,4 +267,86 @@ describe Burl::Conflicts do
       end
     end
   end
+
+  # #361. The queue stores hashes rather than text (see the module
+  # comment) on the strength of a promise that those hashes stay
+  # resolvable, and for `mine_hash` that promise used to be made by the
+  # `history` root the apply retained — a row pruned by *policy*, on a
+  # clock no pending conflict is consulted about. Two ordinary things
+  # then broke a row that was doing nothing wrong: home edits the same
+  # block again, so mine leaves the live tree, and retention expires, so
+  # history stops holding it. `#pending` raised `no object <hash>` from
+  # that far away, and nothing before this example asked.
+  #
+  # Both halves are arranged rather than waited for: the block edit is
+  # real, and the ninety days are a backdate of `created_at` on exactly
+  # the two kinds `#compact!` expires by policy. `'pin'` and `'live'`
+  # are deliberately left alone — this is about what happens when the
+  # *unpinned* holder goes, not about breaking the two named pins.
+  it "keeps a pending row readable across a compact! that expires history" do
+    with_queued_conflict do |home, _, note_id|
+      blocks = Burl::Blocks.new(home.db)
+      blocks.set_text(blocks.of(note_id)[0].stable_id,
+        "Later edit while conflict pending")
+      home.save
+
+      home.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
+                   "WHERE kind IN ('history', 'checkpoint')")
+      home.compact!
+
+      row = home.pending_conflicts.first
+      row.base_text.should eq("one")
+      row.mine_text.should eq("MINE at the desk")
+      row.theirs_text.should eq("THEIRS on the train")
+
+      # Arbitrarily many cycles, not one: a fix that only widened the
+      # retention window would pass the first compact and fail here.
+      3.times do
+        home.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
+                     "WHERE kind IN ('history', 'checkpoint')")
+        home.compact!
+      end
+      home.pending_conflicts.first.mine_text.should eq("MINE at the desk")
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  # The other half of #361, and the half a fix can quietly get wrong: a
+  # queue that is a GC root has to *stop* being one. Resolving the last
+  # row must leave mine's superseded block collectable, or the crash has
+  # been traded for a store that never shrinks again — the same failure
+  # `#retire_pins_if_drained` exists to prevent for the two named pins,
+  # asserted here against `objects` rather than against `merkle_roots`
+  # because the queue holds nothing there to look at.
+  it "stops holding a resolved row's objects, so a later compact! frees them" do
+    with_queued_conflict do |home, _, note_id|
+      mine_hash = home.db.scalar("SELECT mine_hash FROM merge_conflicts").as(String)
+      blocks = Burl::Blocks.new(home.db)
+      blocks.set_text(blocks.of(note_id)[0].stable_id,
+        "Later edit while conflict pending")
+      home.save
+
+      # Still pending: the object is held. The previous example restated
+      # as the precondition this one needs — without it, a collection
+      # below would prove nothing about resolution.
+      home.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
+                   "WHERE kind IN ('history', 'checkpoint')")
+      home.compact!
+      home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", mine_hash)
+        .as(Int64).should eq(1)
+
+      row = home.pending_conflicts.first
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
+
+      home.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
+                   "WHERE kind IN ('history', 'checkpoint')")
+      home.compact!
+
+      home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", mine_hash)
+        .as(Int64).should eq(0)
+      home.merkle.roots.map(&.name).count { |n| n.starts_with?("import:") }.should eq(0)
+      home.merkle.consistent?.should be_true
+      dangling_object_refs(home).should be_empty
+    end
+  end
 end

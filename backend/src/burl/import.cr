@@ -174,13 +174,26 @@ module Burl
   # that the record is *checked against the file in front of it* before
   # it is read, in `.read_source`'s second gate.
   #
-  # Every hash a queued conflict names stays reachable: mine via the
-  # `history` root the apply retains before touching a row (which is
-  # also what makes the whole import revertible, see `Checkout`), and
-  # base and theirs via two import-tied pins written only when the
-  # import queued anything. Revert removes them with the import's queue;
-  # a future resolution surface retires them when the last conflict
-  # resolves.
+  # Every hash a queued conflict names stays reachable, and since #361
+  # the thing that makes that true is **the queue itself**:
+  # `Merkle::REACHABLE_CTE` treats an unresolved `merge_conflicts` row as
+  # a garbage-collection root and walks its three hashes. This paragraph
+  # used to claim mine was covered by the `history` root the apply
+  # retains — and mine *is* in that tree, but a history root is pruned by
+  # `Database#compact!`'s retention policy, which knows nothing about a
+  # pending conflict. Edit the block again so mine leaves the live tree,
+  # let retention expire, compact, and reading the queue raised
+  # `no object <hash>`.
+  #
+  # The two import-tied pins below are unchanged, and still written only
+  # when the import queued anything. What they are *for* is narrower than
+  # this paragraph used to say: keeping the whole base and theirs trees
+  # around for `Checkout` to unwind an import against, and — for
+  # `import:<id>:theirs` — recording a discovered source's consumed root
+  # (#195). Revert removes them with the import's queue;
+  # `Conflicts.retire_pins_if_drained` retires them when the last
+  # conflict resolves. The retained `history` root still makes the whole
+  # import revertible, which is its actual job (see `Checkout`).
   #
   # ## The dry run
   #
@@ -479,8 +492,11 @@ module Burl
           # The pin advance — to theirs' drained root, never the merged
           # root; the module comment carries the argument. A conflicted
           # import additionally pins base and theirs under its own name,
-          # so all three sides of every queued row survive this pin
-          # moving again on the next drain.
+          # so both whole trees survive this pin moving again on the next
+          # drain — which is what `Checkout.unwind_imports` needs. It is
+          # *not* what keeps a queued row's three hashes resolvable: the
+          # unresolved row is its own GC root (#361), which is the only
+          # phrasing that also covers mine.
           if copy_id = source.copy_id
             store.pin!("fork:#{copy_id}", source.theirs_root)
           else

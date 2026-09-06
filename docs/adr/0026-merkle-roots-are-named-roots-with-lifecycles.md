@@ -144,6 +144,8 @@ shape:
   entries. Sides are stored as **object hashes**, not text: the store
   is content-addressed, the import's pins keep all three sides
   reachable, and text copies would just be a second, unhashed truth.
+  (*The middle clause was wrong about `mine_hash` and is corrected by
+  the 2026-09-06 amendment below — the queue is a root of its own.*)
   Per-block resolution is **in import order** — the resolver surfaces
   the oldest first, which keeps every queued *mine* describing text
   that is actually there, and costs a `seq` column instead of a
@@ -774,6 +776,80 @@ rather than trusting.
   that used to stop at "this is #224" is gone — and a seventh scenario,
   `cp-imposter`, covers the sibling shape from the publisher's end.
 
+## Amendment, 2026-09-06: the conflict queue is a root, not a thing the pins cover
+
+This ADR's `merge_conflicts` bullet says sides are stored as object
+hashes because "the import's pins keep all three sides reachable". That
+sentence is two-thirds true and shipped as though it were whole, which
+is ticket [#361](https://todo.sr.ht/~ninjapanzer/burl/361).
+
+`Import` writes two pins when it queues anything — `import:<id>:base`
+and `import:<id>:theirs` — and there is no third. `mine_hash` was
+reachable by *accident*: through the live tree while nobody touched the
+block, and after that through the `history` root the apply retains. A
+history root is pruned by policy inside `#compact!`, and that policy has
+never heard of a pending conflict. So two ordinary actions — edit the
+conflicted block again, then compact after retention expires — collect
+the object a pending row names, and `Conflicts.pending` raises
+`no object <hash>` at whoever next opens the resolver.
+
+The claim had propagated into eight files — `conflicts.cr`, `import.cr`
+(twice), `checkout.cr`, `write_conflicts.cr`, `schema.sql` (three
+places), `footer.cr`, `HANDOFF.md` and this ADR — and not one copy of
+it had ever been checked against `import.cr`'s actual pin site.
+`README.md` states the *conclusion* without the mechanism ("all three
+sides of every row still reachable"), which was false before this and
+is true after, so it needed no edit. That propagation is the more
+general finding, and it is a repeat of a shape this repo has hit
+before: fixing one copy of a duplicated wrong list and leaving its
+twin standing.
+
+**The decision: `Merkle::REACHABLE_CTE` walks `merge_conflicts` rows
+whose `resolved_at` is null, alongside `merkle_roots`.** The queue is a
+second table of roots rather than a special case in the collector — the
+rows are read the same way, and what they mean stays outside GC's
+concern, exactly as `kind` does.
+
+A fourth pin was the alternative and lost on three counts:
+
+- **It has to over-retain.** Theirs has a root object; mine does not, so
+  `import:<id>:mine` could only name the whole pre-import tree. Reading
+  the table retains the three objects the rows actually reference.
+- **It has to be retired by hand,** in
+  `Conflicts.retire_pins_if_drained`. A retirement somebody forgets is
+  an unbounded leak that reports as nothing at all — the failure mode
+  this ADR's own fork-pin amendment already spent a round on. Reading
+  the table makes `resolved_at` the retirement: a row stops holding its
+  objects at the instant it stops being answerable, with no second
+  bookkeeping to drift out of step.
+- **It cannot express the nullable sides.** `mine_hash` is null when
+  mine deleted the block and theirs edited it (deletion loses to edit);
+  `base_hash` is null when the block is new on both sides. A pin for
+  those rows would name something they do not reference.
+
+What does **not** change: the two import-tied pins stay exactly as they
+are. They were never redundant — they hold the base and theirs *trees*
+for `Checkout.unwind_imports`, and `import:<id>:theirs` doubles as the
+consumed-root record for a discovered source (#195). They are simply no
+longer the only thing between a pending row and a crash.
+`merge_conflicts` keeps its deliberate lack of a foreign key to
+`objects`, and needs it: a resolved row's hashes must be collectable.
+
+The sibling table is unaffected and worth saying so. `write_conflicts`
+(#338) stores `theirs_text` as text precisely because nothing pinned it
+— the write that lost was never applied and there is no object to name
+— which means it has no #361 to have: `compact!` cannot collect a
+column.
+
+- **Shipped, 2026-09-06.** Two examples in `conflicts_spec.cr`: a
+  pending row read back across four `compact!` cycles with history and
+  checkpoints backdated to 2000, and a resolved row's `mine_hash`
+  object gone from `objects` after the next one. Measured both ways on
+  one tree: **1091 examples, 1 failure and 1 error before the walk
+  changed** (the error being the ticket's own
+  `no object <hash>` out of `Merkle#block_object`), **1091 examples, 0
+  failures, 0 errors after**.
+
 ## More information
 
 - Tickets: [#153](https://todo.sr.ht/~ninjapanzer/burl/153) (retention,
@@ -784,8 +860,9 @@ rather than trusting.
   [#219](https://todo.sr.ht/~ninjapanzer/burl/219) (`is_copy` is a
   side, not a flag),
   [#224](https://todo.sr.ht/~ninjapanzer/burl/224) (the stamp is a
-  claim about trees, checked against the file presenting it — the last
-  amendment).
+  claim about trees, checked against the file presenting it), and
+  [#361](https://todo.sr.ht/~ninjapanzer/burl/361) (the conflict queue
+  is a root — the last amendment).
 - ADR-0016 §6 and its addendum are the substrate; ADR-0014 owns
   `compact!`; ADR-0017 owns `publish_copy_to` and is why reintegration
   reads only published copies.

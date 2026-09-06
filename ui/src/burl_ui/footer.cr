@@ -137,7 +137,9 @@ module Burl
       # replace this string for a couple of seconds because they narrate
       # something that just happened; a queued conflict is not an event,
       # it is a property of the file that survives quitting the app
-      # (`Import.apply!` pins all three sides precisely so it does). And
+      # (an unresolved `merge_conflicts` row is a GC root precisely so it
+      # does -- #361; this used to say `Import.apply!` pinned all three
+      # sides, which was never true of mine). And
       # the chips answer "where is the keyboard", a pair with exactly one
       # lit, which this is not.
       #
