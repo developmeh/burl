@@ -313,6 +313,7 @@ module Burl
       sort_key : String,
       title : String,
       format : String,
+      extension : String?,
       icon : String?,
       rich_spans : String?
 
@@ -1238,15 +1239,16 @@ module Burl
 
           notes = {} of String => TheirNote
           conn.query(<<-SQL) do |rs|
-            SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format, n.icon, n.rich_spans
+            SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
+                   n.extension, n.icon, n.rich_spans
             FROM theirs.notes n LEFT JOIN theirs.notes p ON p.id = n.parent_id
             SQL
             rs.each do
               note = TheirNote.new(
                 stable_id: rs.read(String), parent_stable_id: rs.read(String?),
                 sort_key: rs.read(String), title: rs.read(String),
-                format: rs.read(String), icon: rs.read(String?),
-                rich_spans: rs.read(String?))
+                format: rs.read(String), extension: rs.read(String?),
+                icon: rs.read(String?), rich_spans: rs.read(String?))
               notes[note.stable_id] = note
             end
           end
@@ -1735,9 +1737,9 @@ module Burl
         note = @source.notes[sid]? ||
                raise Error.new("theirs' tree names #{sid} but its rows do not carry it")
         parent_id = resolve_parent(note.parent_stable_id)
-        @conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.rich_spans, sid)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, rich_spans, stable_id)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :rich_spans, :stable_id)
+        @conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, sid)
+          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id)
+          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id)
           SQL
         id = @conn.scalar("SELECT last_insert_rowid()").as(Int64)
         @ids[sid] = id
