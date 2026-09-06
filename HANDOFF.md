@@ -172,7 +172,16 @@ entries it was written in.
   border** and now do not; `App#draw_thin_outline`
   (`ui/src/burl_ui/app_draw.cr`) owns every 1px outline in the UI, so
   the answer no longer depends on where it is drawn. Bare
-  `Raylib.draw_rectangle_lines` should not come back.
+  `Raylib.draw_rectangle_lines` should not come back — and since #349
+  it cannot come back quietly. `checks.burl-gl-primitives` runs
+  `ui/gl-primitive-check.sh` over `ui/src` and `raylib-widgets/src` on
+  every `nix flake check`, refusing any `Raylib.draw_*` from the line
+  and filled-triangle families outside a counted allowlist. The
+  allowlist holds exactly one entry — the file browser's parent-mark
+  triangle — so a second such primitive anywhere fails, with the rule
+  printed. Three tickets (#324, #326, #329) each rediscovered the same
+  sentence because nothing read the tree for it; that is now the check's
+  job rather than the next reader's.
 - **A `RenderTexture2D` presented with `DrawTexturePro` must have
   blending *off* (#326).** `BLEND_ALPHA` is raylib's default and
   `glBlendFunc` applies `GL_ONE_MINUS_SRC_ALPHA` to the alpha channel
