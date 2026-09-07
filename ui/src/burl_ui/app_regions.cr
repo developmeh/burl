@@ -272,6 +272,10 @@ module Burl
         # declared here so that "no ink outside the declared regions"
         # catches it rather than the panel quietly painting over whatever
         # the manifest still believes is underneath.
+        if @mode == Mode::Pull
+          vx, vy, vw, vh = pull_panel_bounds
+          emit.call("pull_panel", vx - 1, vy - 1, vw + 2, vh + 2)
+        end
         if @mode == Mode::MergePreview
           vx, vy, vw, vh = merge_preview_bounds
           emit.call("merge_preview", vx - 1, vy - 1, vw + 2, vh + 2)

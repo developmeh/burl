@@ -44,7 +44,14 @@ module Burl
     # own ticket; inventing a comparison here would be a claim the data
     # does not support.
     class App
-      MERGE_PREVIEW_MAX_W    = 520
+      # 440, not 520: at the default 800x450 window a 520-wide panel spans
+      # x 340..860 and the CONTEXT column starts at 830, so it overlapped
+      # and the column drew over it. Found by driving the real binary for
+      # #434b; the goldens here ask for 1000x700 (the ink-ratio floor,
+      # #241) where 520 stops at 760 and never reaches the column, so no
+      # scenario could have shown it. `SERVE_PANEL_MAX_W` is 440 and has
+      # never hit this.
+      MERGE_PREVIEW_MAX_W    = 440
       MERGE_PREVIEW_MAX_H    = 260
       MERGE_PREVIEW_MARGIN   =  16
       MERGE_PREVIEW_PAD      =  10

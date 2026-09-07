@@ -55,6 +55,7 @@ require "./burl_ui/app_file_menu"
 require "./burl_ui/app_conflicts"
 require "./burl_ui/app_merge_editor"
 require "./burl_ui/app_merge_preview"
+require "./burl_ui/app_pull"
 require "./burl_ui/app_write_conflicts"
 require "./burl_ui/app_help"
 # #394. `app_serve.cr` carries its own `require "burl-backend/burl/serve"`

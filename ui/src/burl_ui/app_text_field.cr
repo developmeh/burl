@@ -109,6 +109,15 @@ module Burl
           # keeps.
         when Mode::FileBrowser
           @browse_purpose.destination? ? @browse_name_field : nil
+          # The sixth (#434), and the first to have *two* fields in one
+          # mode. A host is an address and a code; neither is guessable
+          # from the other, so the router picks by `@pull_focus` and Tab
+          # moves it. Every other arm here answers "which field does
+          # this mode have"; this one answers "which of this mode's
+          # fields has the keyboard", which is the same question one
+          # step down and needs no second mechanism.
+        when Mode::Pull
+          @pull_focus == "code" ? @pull_code_field : @pull_url_field
         end
       end
 
