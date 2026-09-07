@@ -385,6 +385,32 @@ describe Burl::CLI do
       text.should end_with("nothing was written\n")
     end
 
+    # #430. Two hashes say what was diffed and not *why* that tree was
+    # the answer, and a base chosen wrongly prints exactly what a base
+    # chosen rightly prints. So the row that named it goes underneath —
+    # and is omitted rather than printed empty when there is no row,
+    # which is a `Report` built by hand and a base whose row has been
+    # pruned since.
+    it "430: names the row the base was discovered from, when there is one" do
+      base = Burl::Import::Report.new(
+        copy_id: nil, base_root: "a" * 64, theirs_root: "b" * 64,
+        nothing_to_do: false, detail: nil,
+        notes: [Burl::Import::NoteChange.new("n1", "Written on the road", "created")],
+        blocks: [] of Burl::Import::BlockChange,
+        conflict_count: 0)
+
+      named = IO::Memory.new
+      Burl::CLI.render_report(
+        base.copy_with(base_name: "checkpoint:9f1c", base_kind: "checkpoint",
+          base_created_at: "2026-09-07T09:31:02.114Z"),
+        "home.burl", "copy.burl", named)
+      named.to_s.should contain(
+        "from checkpoint:9f1c (checkpoint) at 2026-09-07T09:31:02.114Z")
+
+      bare = IO::Memory.new
+      Burl::CLI.render_report(base, "home.burl", "copy.burl", bare)
+      bare.to_s.should_not contain("\n     from ")
+    end
     # #195's shape of report: a source burl never stamped, whose base
     # was discovered from a root both files name. There is no id to
     # print, and printing an empty one would read as a bug — so the line

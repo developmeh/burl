@@ -2801,6 +2801,16 @@ module Burl
             json.field "path", path
             json.field "copy_id", report.copy_id
             json.field "base_root", report.base_root
+            # How that base was arrived at (#430): the name and kind of
+            # the earliest row home holds for it, and home's clock on
+            # that row. An assistant reading this over a `.burl` it did
+            # not watch being written has the hash and nothing else, and
+            # a base chosen wrongly and one chosen rightly are the same
+            # 64 characters -- `kind` is what makes the difference
+            # askable. Null when the row has been pruned since.
+            json.field "base_name", report.base_name
+            json.field "base_kind", report.base_kind
+            json.field "base_created_at", report.base_created_at
             json.field "theirs_root", report.theirs_root
             # The friendly non-event, forwarded rather than flattened
             # into an empty listing: "this copy has not moved since you

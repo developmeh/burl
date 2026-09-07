@@ -335,6 +335,22 @@ module Burl
     # sides last agreed on, and the state of theirs being drained. A
     # report that listed changes without saying what it diffed could not
     # be argued with.
+    #
+    # `base_name`, `base_kind` and `base_created_at` are the same fact
+    # made legible (#430). A hash cannot be argued with either: it is
+    # 64 characters that say nothing about *why* that tree was chosen,
+    # and when the choice went wrong there was no surface anywhere --
+    # CLI, MCP or app -- on which a person could have seen it. These
+    # three are `Merkle#named_tree`'s answer for `base_root`: the name
+    # and kind of the earliest row home holds for it, and home's clock
+    # on that row. "the checkpoint your save made at 09:31" and "the
+    # pin the drain of that copy left behind" are the two readings that
+    # tell you whether the engine picked the tree you meant.
+    #
+    # Nilable because a `Report` is also built by hand -- `cli_spec`
+    # constructs one to exercise `render_report`'s branches -- and
+    # because a base whose row has since been pruned is a real state
+    # this must render rather than raise on.
     record Report,
       copy_id : String?,
       base_root : String,
@@ -343,7 +359,10 @@ module Burl
       detail : String?,
       notes : Array(NoteChange),
       blocks : Array(BlockChange),
-      conflict_count : Int32 do
+      conflict_count : Int32,
+      base_name : String? = nil,
+      base_kind : String? = nil,
+      base_created_at : String? = nil do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -782,10 +801,16 @@ module Burl
                                device : String) : Report
       prepared = prepare(mirror, source_path)
       source = prepared.source
+      # Asked of the mirror, which is home's own `merkle_roots` — the
+      # base was chosen out of these rows, so this is the row that
+      # chose it rather than a guess about it (#430).
+      chosen = mirror.merkle.named_tree(prepared.base)
       if detail = prepared.consumed_detail
         return Report.new(source.copy_id, prepared.base, source.theirs_root,
           nothing_to_do: true, detail: detail,
-          notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0)
+          notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0,
+          base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
+          base_created_at: chosen.try(&.created_at))
       end
 
       notes = [] of NoteChange
@@ -877,7 +902,9 @@ module Burl
       # disagreed with the result it predicts would fail its own test.
       Report.new(source.copy_id, prepared.base, source.theirs_root,
         nothing_to_do: false, detail: nil,
-        notes: notes, blocks: blocks, conflict_count: conflicts.size)
+        notes: notes, blocks: blocks, conflict_count: conflicts.size,
+        base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
+        base_created_at: chosen.try(&.created_at))
     end
 
     # The base a drain **would** pick, computed from a *list* of the other
@@ -927,7 +954,7 @@ module Burl
     def self.shared_base(db : Database, theirs : Enumerable(String)) : String
       named = theirs.to_set
       store = db.merkle
-      shared = store.roots.map(&.hash).select { |hash| named.includes?(hash) }
+      shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) }
       if base = shared.find { |hash| !store.root_children(hash).empty? }
         return base
       end
@@ -1683,39 +1710,49 @@ module Burl
     #
     # ## Ordering
     #
-    # Newest first by *home's* `created_at`, which is what `Merkle#roots`
-    # already orders by. Home's, not theirs': the two files agree on
-    # `created_at` only for rows that existed when the bytes were copied
-    # — a retention snapshot each side takes of the same tree afterwards
-    # is a different row with a different random name and its own clock —
-    # so there is no shared timestamp to appeal to, and home's own record
-    # of when it last named a tree is the half this database can vouch
-    # for. Within home it is monotone: `retain!` names the live tree just
-    # before the write that would orphan it, `pin!` names it at
-    # copy-out, and `publish_root!` restamps `live` on every save.
+    # Newest first by *home's* clock, which is `Merkle#named_trees`'
+    # order. Home's, not theirs': the two files agree on `created_at`
+    # only for rows that existed when the bytes were copied — a
+    # retention snapshot each side takes of the same tree afterwards is
+    # a different row with a different random name and its own clock —
+    # so there is no shared timestamp to appeal to, and home's own
+    # record of when it came to hold a tree is the half this database
+    # can vouch for.
     #
-    # It is a *quality* choice, not a correctness one, and that is worth
-    # being explicit about: every candidate here is a tree both files
-    # genuinely held, so any of them is a legitimate three-way base. An
-    # older one costs a bigger diff and more conflicts, never a wrong
-    # merge. The known way to pick badly is a conflicted import's
-    # `import:<id>:base` pin, whose `created_at` is the *import's* clock
-    # over an *older* tree — it can outrank a newer shared root and make
-    # the next discovered drain do more work than it had to.
+    # **`named_trees` and not `roots`, and that is a correctness fix,
+    # not a tidying (#430).** This paragraph used to say the choice was
+    # a quality one — every candidate is a tree both files genuinely
+    # held, so an older base costs a bigger diff and more conflicts,
+    # "never a wrong merge" — and named the conflicted import's
+    # `import:<id>:base` pin as the way to pick badly, since `#pin!`
+    # restamps `created_at` and that pin carries the *import's* clock
+    # over an *older* tree. The sentence was false and the pin was the
+    # counterexample to it. Deletion-loses-to-edit is decided against
+    # the base at both tiers (`Plan#plan`'s `.removed?` branch, and
+    # `#merge_blocks`' last `else`), so an older base makes every note
+    # home touched in between read as "mine changed since base", and a
+    # deletion the other side made of one of them is discarded — no
+    # conflict queued, nothing said. `import_spec.cr`'s "430:" example
+    # builds that sequence and is what stops it coming back.
+    #
+    # `named_trees` ranks a tree by the newest row naming it with that
+    # one pin not voting; its own comment carries why the two
+    # alternatives are worse -- ranking a hash by its *earliest* row
+    # breaks on trees that recur, and ranking home-authored kinds above
+    # pins re-opens this through a different door -- and what the
+    # same-millisecond tie does.
+    #
     # Refuses rather than returning nil, so the two empty answers keep
     # their own sentences: "you have no history in common" and "the only
     # thing you have in common is the tree every database starts at" are
     # different situations and want different next steps.
     private def self.discover_base(conn : DB::Connection, theirs_root : String) : String
-      shared = [] of String
-      conn.query(<<-SQL) do |rs|
-        SELECT hash FROM merkle_roots
-        WHERE hash IN (SELECT hash FROM theirs.merkle_roots)
-        ORDER BY created_at DESC, name DESC
-        SQL
-        rs.each { shared << rs.read(String) }
+      named = Set(String).new
+      conn.query("SELECT hash FROM theirs.merkle_roots") do |rs|
+        rs.each { named << rs.read(String) }
       end
       store = Merkle.new(conn)
+      shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) }
       if base = shared.find { |hash| !store.root_children(hash).empty? }
         return base
       end

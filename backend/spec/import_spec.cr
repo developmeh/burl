@@ -1098,6 +1098,92 @@ describe Burl::Import do
       end
     end
 
+    # #430. `discover_base` orders home's `merkle_roots` rows by
+    # `created_at DESC`, and `Merkle#pin!` restamps that column on every
+    # write. A conflicted drain pins `import:<id>:base` over the tree it
+    # merged *from* -- an older tree carrying the import's clock -- so
+    # that row sorts above the newer tree the two files genuinely still
+    # share, and the next discovered drain merges from the older one.
+    #
+    # `discover_base`'s own comment called that a quality choice: "an
+    # older one costs a bigger diff and more conflicts, never a wrong
+    # merge". This is the counterexample, and it is silent at both ends.
+    # Deletion-loses-to-edit is decided against the base. With T1 the
+    # note theirs deleted is untouched since the two files parted, so
+    # the deletion applies; with T0 the edit home made between T0 and T1
+    # reads as "mine modified it since base", theirs' deletion drops on
+    # the floor, and nothing is queued to say so.
+    #
+    # The sequence is the one #430 traced, built out of the real verbs:
+    # publish A at T0, edit home to T1, `cp` B there, drain A back with
+    # a conflict (which writes the pin), delete on B a note home changed
+    # between T0 and T1, drain B.
+    it "430: a restamped import pin does not outrank the newer shared root" do
+      with_fork do |home, copy_path, _|
+        with_scratch_path do |raw_path|
+          # T0 is what `with_fork` published. Diverge home to T1,
+          # touching the note B will delete and the block A will fight
+          # over, then take the raw copy there.
+          blocks = Burl::Blocks.new(home.db)
+          blocks.set_text(block_sid(home, "Child", 0), "edited at home before B")
+          blocks.set_text(block_sid(home, "Alpha", 1), "TWO at home")
+          home.save
+          t1 = home.merkle.root_hash
+          File.copy(home.path, raw_path)
+
+          # A drains back with one conflict, which is what writes
+          # `import:<id>:base` over T0 with this moment's clock. Its
+          # create lands cleanly so home's live root moves past T1 --
+          # otherwise `live`'s own restamp would name T1 at the same
+          # instant and hide the ordering being tested.
+          with_copy(copy_path) do |copy, notes, copy_blocks|
+            copy_blocks.set_text(block_sid(copy, "Alpha", 1), "two, on the train")
+            notes.create(nil, "Delta", body: "made on the copy")
+          end
+          first = home.import_from!(copy_path)
+          first.conflict_count.should eq(1)
+          home.merkle.root_hash.should_not eq(t1)
+          # The pin this whole example is about, and the coupling
+          # `Merkle.merge_base_pin?` rests on: it matches names, and
+          # this is the drain that really writes one.
+          home.merkle.roots.map(&.name).select { |n| Burl::Merkle.merge_base_pin?(n) }
+            .should eq(["import:#{first.import_id}:base"])
+
+          # B deletes the note home edited between T0 and T1 -- the one
+          # note whose fate the choice of base decides.
+          with_copy(raw_path) do |copy, notes, _|
+            notes.delete(note_titled(copy, "Child").id)
+          end
+
+          # The base, named before anything is applied: the newest tree
+          # both files still hold is T1, not the tree the pin restamped.
+          # And the report says which row named it -- the half that makes
+          # the choice arguable at all, and the half that was missing
+          # while this was going wrong. A `checkpoint` is a tree home
+          # saved; the row that used to win here was a `pin`.
+          preview = home.import_report(raw_path)
+          preview.base_root.should eq(t1)
+          preview.base_created_at.should_not be_nil
+          # Which row named it. Not asserted as a particular kind --
+          # several of home's rows name T1 and which one is newest is
+          # incidental -- but it must be a row home really holds for
+          # that tree, and it must not be the restamped pin, which is
+          # the whole of #430.
+          name = preview.base_name.not_nil!
+          Burl::Merkle.merge_base_pin?(name).should be_false
+          home.db.scalar("SELECT hash FROM merkle_roots WHERE name = :n", name)
+            .should eq(t1)
+          preview.base_kind.should eq(
+            home.db.scalar("SELECT kind FROM merkle_roots WHERE name = :n", name))
+
+          result = home.import_from!(raw_path)
+          result.conflict_count.should eq(0)
+          Burl::Notes.new(home.db).all.map(&.title).should_not contain("Child")
+          expect_coherent(home)
+        end
+      end
+    end
+
     # The one tree two unrelated databases can name by coincidence: the
     # empty forest. Every `.burl` starts there, its hash is the same in
     # all of them, and a copy-out *pins* it — so two strangers each

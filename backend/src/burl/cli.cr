@@ -400,6 +400,19 @@ module Burl
       stdout.puts(report.copy_id.try { |id| "copy #{id}" } ||
                   "copy (unstamped; base discovered from a shared root)")
       stdout.puts "base #{short(report.base_root)}  theirs #{short(report.theirs_root)}"
+      # Which of home's rows named that base, and when (#430). Two
+      # hashes say what was diffed; they do not say *why* that tree was
+      # the answer, and the bug this line exists for was invisible
+      # precisely because a wrong base and a right one print the same
+      # 12 characters. `kind` is the half that carries the suspicion: a
+      # `checkpoint` is a tree home saved, a `pin` is one an import or
+      # a copy-out named, and it was a pin outranking a checkpoint that
+      # dropped somebody's deletion. Omitted rather than printed empty
+      # when the row has been pruned since.
+      if name = report.base_name
+        stamp = report.base_created_at.try { |at| " at #{at}" } || ""
+        stdout.puts "     from #{name} (#{report.base_kind})#{stamp}"
+      end
       stdout.puts
 
       if report.empty?
