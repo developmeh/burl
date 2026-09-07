@@ -159,14 +159,74 @@ module Burl
       # a 401 or a 429 -- neither of which carries a host proof, since
       # both are decided before the gate lets a request that far -- still
       # arrives as the host's own sentence.
+      #
+      # ## Resumable, and the partial needs less than `#fetch`'s does
+      #
+      # (#345.) `spool` is a directory to park `<hash>.part` in while a
+      # transfer is unfinished; with no `spool` the bytes are assembled
+      # in memory and an interruption loses them, which is where this
+      # started.
+      #
+      # **The partial's name is its own validator, and that removes both
+      # halves of `#fetch`'s `.meta` file.** A snapshot fetch has to
+      # write down the `ETag` it was resuming against, because `/burl`
+      # names a *mutable* thing and a partial spliced onto a different
+      # database is a `.burl` that opens and is wrong. Here the resource
+      # is its own hash: `<hash>.part` cannot be a partial of anything
+      # but `<hash>`, so there is no validator to remember. And the other
+      # half `.meta` carried -- the total length -- is already in the
+      # caller's own `files` row, which is the one thing a stripped
+      # `.burl` is guaranteed to still have (ADR-0037). Hence
+      # `expected_size` as an argument rather than a file on disk.
+      #
+      # `If-Range` is still sent, and it is a tautology: the only ETag a
+      # correct host can answer this URL with is the one already in the
+      # URL. It costs a header, it is the spelling `curl -C -` and a
+      # phone's URLSession already speak (phase 3), and against an
+      # *incorrect* host it turns the one dangerous outcome -- a splice
+      # -- into a restart.
+      #
+      # **A wrongly-seeded partial is not a trap this has to detect.**
+      # Bytes that arrived from a host answering with somebody else's
+      # file assemble into something that does not hash to `hash`, and
+      # `Attachments#fill!` refuses it there, which is where ADR-0038 §4
+      # says the gate lives and where it stays. `Rehydrate` throws the
+      # partial away on that refusal so the next attempt is not the same
+      # attempt; nothing here decides anything from a digest.
       def self.blob?(base_url : String, code : String, hash : String,
-                     identity : Identity? = nil) : Bytes?
+                     identity : Identity? = nil,
+                     spool : String? = nil,
+                     expected_size : Int64? = nil) : Bytes?
+        partial = spool ? blob_partial_path(spool, hash) : nil
+        start = 0_i64
+
+        if partial
+          Dir.mkdir_p(File.dirname(partial))
+          if File.exists?(partial)
+            have = File.size(partial)
+            # A partial at or past the length it claims to be part of is
+            # not a resume point -- `#fetch`'s rule, and the same
+            # answer: start again rather than ask for bytes past the end.
+            start = have if have > 0 && (expected_size.nil? || have < expected_size)
+          end
+        end
+
         nonce = identity ? Random::Secure.hex(16) : nil
+        request_headers = headers(code, nonce)
+        if start > 0
+          request_headers["Range"] = "#{Host::RANGE_UNIT}=#{start}-"
+          request_headers["If-Range"] = %("#{hash}")
+        end
+
         uri = URI.parse(base_url)
         bytes = nil.as(Bytes?)
+        missing = false
+        total = nil.as(Int64?)
+        written = 0_i64
+        interrupted = nil.as(IO::Error?)
 
         HTTP::Client.new(uri) do |http|
-          http.get("#{Host::FILE_PREFIX}#{hash}", headers: headers(code, nonce)) do |response|
+          http.get("#{Host::FILE_PREFIX}#{hash}", headers: request_headers) do |response|
             unless response.success? || response.status_code == 404
               detail = begin
                 response.body_io.gets_to_end.strip
@@ -183,15 +243,96 @@ module Burl
               verify_proof!(base_url, response.headers, identity.key, nonce)
             end
 
-            next if response.status_code == 404
+            if response.status_code == 404
+              # Nothing on disk is touched. "The host has not got it
+              # today" is no evidence at all about bytes it handed over
+              # yesterday -- `#fetch`'s rule for a refusal, one status
+              # along.
+              missing = true
+              next
+            end
 
-            buffer = IO::Memory.new
-            IO.copy(response.body_io, buffer)
-            bytes = buffer.to_slice
+            if response.status_code == 206
+              range = parse_content_range(response.headers["Content-Range"]?)
+              unless range
+                raise Corrupt.new(
+                  "the host answered 206 with no usable Content-Range, so the bytes cannot be placed")
+              end
+              unless range[:first] == start
+                raise Corrupt.new(
+                  "asked to resume at #{start} and the host sent from #{range[:first]}")
+              end
+              total = range[:total]
+            else
+              # 200: either nothing was asked for, or the host is quite
+              # correctly handing over the whole representation instead.
+              # Both mean start over.
+              start = 0_i64
+              total = response.headers["Content-Length"]?.try(&.to_i64?)
+            end
+
+            if partial
+              file = open_partial(partial)
+              begin
+                file.truncate(0) if start.zero?
+                streamed, interrupted = stream_body(response.body_io, file)
+                written = start + streamed
+              ensure
+                file.close
+              end
+              bytes = File.open(partial, "rb", &.getb_to_end) unless interrupted
+            else
+              buffer = IO::Memory.new
+              streamed, interrupted = stream_body(response.body_io, buffer)
+              written = streamed
+              bytes = buffer.to_slice unless interrupted
+            end
           end
         end
 
+        return nil if missing
+
+        if (length = total) && written < length
+          raise Incomplete.new(
+            "#{written} of #{length} bytes of #{hash[0, 12]}...; the transfer stopped early -- " \
+            "#{partial ? "run the same command again to resume from #{partial}" : "nothing was parked, so it will start over"}")
+        end
+        if total.nil? && interrupted
+          raise Incomplete.new(
+            "#{written} bytes of #{hash[0, 12]}... and then #{interrupted.message}; " \
+            "the host sent no length")
+        end
         bytes
+      end
+
+      # Where a partly-fetched blob waits between attempts.
+      #
+      # Named for the bytes rather than for the attachment, because that
+      # is what it is a partial *of*: two notes carrying one file, or two
+      # databases re-hydrated into the same spool, are one transfer and
+      # not two. Nothing else can collide -- a content hash is 64 hex
+      # characters and every one of them came out of the request.
+      def self.blob_partial_path(spool : String, hash : String) : String
+        File.join(spool, "#{hash}.part")
+      end
+
+      # Throw away what is parked for `hash`, if anything. True when
+      # there was something.
+      def self.discard_blob_partial(spool : String, hash : String) : Bool
+        path = blob_partial_path(spool, hash)
+        return false unless File.exists?(path)
+        File.delete(path)
+        true
+      end
+
+      # How much of `hash` is already parked in `spool`, or nil.
+      #
+      # No length beside it, unlike `#parked`: the caller that wants "N
+      # of M" holds M in its own `files` row already.
+      def self.blob_parked(spool : String, hash : String) : Int64?
+        path = blob_partial_path(spool, hash)
+        return nil unless File.exists?(path)
+        File.size(path)
       end
 
       # Fetch the host's snapshot to `destination`, verifying before
@@ -314,14 +455,8 @@ module Burl
               total = response.headers["Content-Length"]?.try(&.to_i64?)
             end
 
-            file = File.open(partial, "a+")
+            file = open_partial(partial)
             begin
-              begin
-                file.flock_exclusive(blocking: false)
-              rescue IO::Error
-                raise Refused.new("another fetch is already writing #{partial}")
-              end
-
               if start.zero?
                 file.truncate(0)
               else
@@ -330,11 +465,7 @@ module Burl
                 # that happened to arrive this time. Without this a
                 # resumed fetch would verify a suffix and keep a whole
                 # file nobody checked.
-                file.rewind
-                buffer = Bytes.new(64 * 1024)
-                while (read = file.read(buffer)) > 0
-                  digest.update(buffer[0, read])
-                end
+                rehash_prefix(file, digest)
               end
 
               # Written before the stream rather than after it, because
@@ -344,29 +475,7 @@ module Burl
                 write_meta(meta_path, tag, length)
               end
 
-              buffer = Bytes.new(64 * 1024)
-              begin
-                while (read = response.body_io.read(buffer)) > 0
-                  slice = buffer[0, read]
-                  file.write(slice)
-                  digest.update(slice)
-                  streamed += read
-                end
-              rescue ex : IO::Error
-                # A dropped connection, or a body that stopped before its
-                # `Content-Length` said it would. **Measured rather than
-                # assumed**: Crystal's fixed-length body reader raises
-                # `IO::EOFError` on the second case rather than returning
-                # a short read, so a truncated transfer arrives here as
-                # an exception and never as a loop that simply ends.
-                #
-                # Not re-raised, because the bytes already written are
-                # good -- that is the entire premise of resuming. The
-                # length check below is what turns this into the
-                # resumable refusal, and it is the same check a clean
-                # short body would fail.
-                interrupted = ex
-              end
+              streamed, interrupted = stream_body(response.body_io, file, digest)
             ensure
               file.close
             end
@@ -481,6 +590,77 @@ module Burl
         {etag: etag, length: length}
       rescue JSON::ParseException | File::Error | IO::Error
         nil
+      end
+
+      # How much of a body is held in memory at once while it is written
+      # somewhere else. Nothing depends on the value.
+      STREAM_BYTES = 64 * 1024
+
+      # A partial opened for appending and held against every other
+      # process, or a refusal.
+      #
+      # `a+` rather than `r+`: the file may not exist yet, and in append
+      # mode a write goes to the end whatever the read position is, which
+      # is what lets the same handle re-read a prefix and then continue
+      # it. The `flock` is non-blocking and `Database`'s, one directory
+      # over, for the same reason and with the same failure -- whoever is
+      # second is refused rather than both being half right.
+      #
+      # Shared by the snapshot fetch and the by-hash fetch (#345). Two
+      # spellings of "hold this file" is how one of them ends up without
+      # the lock.
+      private def self.open_partial(path : String) : File
+        file = File.open(path, "a+")
+        begin
+          file.flock_exclusive(blocking: false)
+        rescue IO::Error
+          file.close
+          raise Refused.new("another fetch is already writing #{path}")
+        end
+        file
+      end
+
+      # Feed everything already in `file` to `digest`, so a digest taken
+      # at the end covers the assembled file rather than the piece that
+      # arrived last.
+      private def self.rehash_prefix(file : File, digest : Digest::SHA256) : Nil
+        file.rewind
+        buffer = Bytes.new(STREAM_BYTES)
+        while (read = file.read(buffer)) > 0
+          digest.update(buffer[0, read])
+        end
+      end
+
+      # Copy a response body into `sink`, reporting how much arrived and
+      # what stopped it.
+      #
+      # **The interruption is returned rather than raised**, which is the
+      # whole of resumption's safety rule and the reason this is one
+      # method rather than two. A dropped connection, or a body that
+      # stopped before its `Content-Length` said it would, leaves bytes
+      # that are *right as far as they go*: the caller keeps them and
+      # decides, from the length it was promised, whether to call that a
+      # resumable stop or a finished transfer.
+      #
+      # **Measured rather than assumed**: Crystal's fixed-length body
+      # reader raises `IO::EOFError` on a short body rather than
+      # returning a short read, so a truncated transfer arrives here as
+      # an exception and never as a loop that simply ends.
+      private def self.stream_body(source : IO, sink : IO,
+                                   digest : Digest::SHA256? = nil) : {Int64, IO::Error?}
+        streamed = 0_i64
+        buffer = Bytes.new(STREAM_BYTES)
+        begin
+          while (read = source.read(buffer)) > 0
+            slice = buffer[0, read]
+            sink.write(slice)
+            digest.try(&.update(slice))
+            streamed += read
+          end
+        rescue ex : IO::Error
+          return {streamed, ex}
+        end
+        {streamed, nil}
       end
 
       # `bytes FIRST-LAST/TOTAL`, and nothing else -- a `*` total is

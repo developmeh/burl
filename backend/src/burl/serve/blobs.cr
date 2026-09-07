@@ -73,6 +73,90 @@ module Burl
     # into an authenticated read of the host's disk, which is a much
     # larger claim than the code on the screen was offered for.
     class Blobs
+      # One blob this host is able to answer for: its length, known
+      # before a byte of it is read, and enough to read it a piece at a
+      # time (#345).
+      #
+      # ## Why this exists at all, rather than a `Bytes`
+      #
+      # A `.burl` fetch answers a `Range` off a spooled file and a
+      # `seek(2)`. A by-hash fetch has no file: the bytes are a `sqlar`
+      # row or a run of `file_chunks`, and the shape that used to answer
+      # for them -- `#bytes?` -- had to inflate all of it before the
+      # first byte reached the socket. For the 64 MiB `sqlar` ceiling
+      # that is 64 MiB of host memory per concurrent request, and a
+      # resuming client asking for the last megabyte paid the same as one
+      # asking for the file.
+      #
+      # `size` comes out of the row (`sqlar.sz`, `files.size_raw`), so
+      # `Content-Length` and `Content-Range` are answerable off an index
+      # lookup -- a luxury `/burl` does not have, where the length is a
+      # property of a snapshot that must be published first.
+      #
+      # ## Nothing here holds a statement across a socket write
+      #
+      # `Attachments#read_chunks` argues it where it is enforced. The
+      # short version is #320: a read statement held open for the length
+      # of a slow transfer is a long-lived reader, and a long-lived
+      # reader turns the owner's own `#save` into
+      # `Database::CheckpointBusy` for as long as the download runs. So a
+      # tier-2 blob is read a chunk per statement, and a tier-1 row is
+      # read once and then inflated out of memory.
+      #
+      # ## What this does not fix, said plainly
+      #
+      # **A tier-1 row is still materialised whole**, because `sqlar`
+      # stores one BLOB per attachment and the SQLite driver hands a BLOB
+      # column back in one piece -- there is no chunk to ask for and no
+      # incremental blob API exposed by the shard. What went away is the
+      # *second* copy: a deflated row is inflated straight onto the
+      # socket rather than into another 64 MiB slice first. For an
+      # attachment that does not compress, peak memory is what it always
+      # was. Tier 2 is the tier that got bounded.
+      struct Blob
+        # A `SqlarRow` carries its stored bytes because that is the only
+        # way its length and its content are read atomically; a
+        # `ChunkedBlob` carries only ids, because its content is still in
+        # rows nobody has asked for yet.
+        alias Source = Attachments::SqlarRow | Attachments::ChunkedBlob
+
+        def initialize(@attachments : Attachments, @source : Source)
+        end
+
+        def size : Int64
+          @source.size
+        end
+
+        # Every original byte, in order, in whatever pieces the storage
+        # hands them over in.
+        def each_slice(& : Bytes ->) : Nil
+          case source = @source
+          when Attachments::SqlarRow    then @attachments.sqlar_read(source) { |slice| yield slice }
+          when Attachments::ChunkedBlob then @attachments.chunked_read(source) { |slice| yield slice }
+          end
+        end
+
+        # `first`..`last` inclusive, written to `io` and nowhere else.
+        #
+        # The placement arithmetic is here rather than at the two call
+        # sites for the reason this ticket exists: one range rule, one
+        # copy of it. A `last` below `first` writes nothing, which is
+        # what an empty blob's `0..-1` means.
+        def copy_to(io : IO, first : Int64, last : Int64) : Nil
+          offset = 0_i64
+          each_slice do |slice|
+            break if offset > last
+            stop = offset + slice.size - 1
+            if stop >= first
+              from = first > offset ? (first - offset).to_i32 : 0
+              to = last < stop ? (last - offset).to_i32 : slice.size - 1
+              io.write(slice[from, to - from + 1])
+            end
+            offset = stop + 1
+          end
+        end
+      end
+
       def initialize(@database : Database)
         @attachments = Attachments.new(@database.db)
         # content hash -> `sqlar.name`
@@ -82,19 +166,19 @@ module Burl
         @hashed = Set(String).new
       end
 
-      # The original bytes this database holds under `hash`, or nil.
+      # What this database holds under `hash`, ready to be read, or nil.
       #
       # Tier 2 first because it is free; then whatever tier 1 has already
       # been indexed; and only then a rescan, which is the expensive
       # branch and the one a *miss* always pays in full.
-      def bytes?(hash : String) : Bytes?
-        if bytes = @attachments.chunked_bytes_for_hash?(hash)
-          return bytes
+      def open?(hash : String) : Blob?
+        if chunked = @attachments.chunked_blob_for_hash?(hash)
+          return Blob.new(@attachments, chunked)
         end
 
         if name = @sqlar[hash]?
-          if bytes = @attachments.sqlar_bytes?(name)
-            return bytes
+          if row = @attachments.sqlar_row?(name)
+            return Blob.new(@attachments, row)
           end
           # The row went away between one request and this one. Forget it
           # and fall through to the rescan rather than reporting a miss
@@ -105,9 +189,22 @@ module Burl
 
         index!
         if name = @sqlar[hash]?
-          return @attachments.sqlar_bytes?(name)
+          if row = @attachments.sqlar_row?(name)
+            return Blob.new(@attachments, row)
+          end
         end
         nil
+      end
+
+      # The original bytes this database holds under `hash`, whole, or
+      # nil. Kept for callers with no range to answer and no reason to
+      # stream -- it is `#open?` plus a buffer, never a second lookup.
+      def bytes?(hash : String) : Bytes?
+        blob = open?(hash)
+        return nil unless blob
+        buffer = IO::Memory.new(blob.size)
+        blob.copy_to(buffer, 0_i64, blob.size - 1)
+        buffer.to_slice
       end
 
       # How many tier-1 rows have been hashed so far. For a spec that
@@ -120,12 +217,17 @@ module Burl
       private def index! : Nil
         @attachments.sqlar_names.each do |name|
           next if @hashed.includes?(name)
-          bytes = @attachments.sqlar_bytes?(name)
+          row = @attachments.sqlar_row?(name)
           # Marked as seen either way: a row that vanished mid-scan is
           # not a row to retry on every later miss.
           @hashed << name
-          next unless bytes
-          @sqlar[Digest::SHA256.hexdigest(bytes)] = name
+          next unless row
+          # Hashed as it inflates rather than after it has: indexing a
+          # 64 MiB archive should not need a 64 MiB copy of each row on
+          # the way past, and `Digest::SHA256` is happy to be fed.
+          digest = Digest::SHA256.new
+          @attachments.sqlar_read(row) { |slice| digest.update(slice) }
+          @sqlar[digest.final.hexstring] = name
         end
       end
     end

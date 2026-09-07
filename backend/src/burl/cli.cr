@@ -173,6 +173,7 @@ module Burl
              burl-backend absent PATH
              burl-backend rehydrate PATH URL --code=NNNNNN
                                              [--fingerprint=SHA256:...]
+                                             [--resume=true|false]
 
       NOTE is a note id or a 32-character stable id.
       stats, tasks, export, snapshot and absent write one JSON object per
@@ -204,7 +205,9 @@ module Burl
       contacts nothing. rehydrate asks that host for each of those hashes
       and writes back only bytes that hash to the handle already in PATH;
       it needs no shared root, deletes nothing, and leaves any handle the
-      host does not have exactly as absent as it was (ADR-0038).
+      host does not have exactly as absent as it was (ADR-0038). It
+      resumes an interrupted attachment from .PATH.parts/ unless
+      --resume=false, which discards what is parked and starts over.
 
       exit: 0 nothing waiting, 1 refused (nothing written), 2 conflicts waiting
       TEXT
@@ -1150,9 +1153,11 @@ module Burl
     # Skipped when nothing was filled, so a re-hydration that found
     # nothing to do does not rewrite the file it was asked about.
     private def self.rehydrate(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[code fingerprint])
+      positional, flags = options(argv, %w[code fingerprint resume])
       return usage(stderr) unless positional.size == 2
       code = flags["code"]? || raise BadArgument.new("--code=NNNNNN is required")
+      resume = boolean(flags, "resume")
+      resume = true if resume.nil?
 
       path, url = positional
 
@@ -1166,10 +1171,23 @@ module Burl
           next OK
         end
 
+        # Before the host is contacted, and before the count below, for
+        # `fetch --resume=false`'s reason: a partial being deliberately
+        # abandoned should be gone whether or not the host answers.
+        unless resume
+          discarded = Serve::Rehydrate.discard_partials(db)
+          stdout.puts "discarded #{discarded} partial fetch(es)" if discarded > 0
+        end
+
         identity = host_identity(url, code, flags, stdout)
         stdout.puts "#{handles.size} absent attachment(s), #{handles.sum(&.size_raw)} bytes named"
+        # Printed before the transfer, `fetch`'s reason: a person
+        # watching a slow one wants to know it is not starting from zero.
+        Serve::Rehydrate.parked(db).each do |hash, have|
+          stdout.puts "resuming #{hash[0, 12]}... at #{have} bytes"
+        end
 
-        report = Serve::Rehydrate.apply!(db, url, code, identity, handles)
+        report = Serve::Rehydrate.apply!(db, url, code, identity, handles, resume: resume)
         report.filled.each { |h| stdout.puts "filled  #{h.name_hint} (#{h.size_raw} bytes, sha256 verified)" }
         report.already.each { |h| stdout.puts "present #{h.name_hint} (nothing to do)" }
         report.unavailable.each { |h| stdout.puts "absent  #{h.name_hint} -- that host does not have it" }

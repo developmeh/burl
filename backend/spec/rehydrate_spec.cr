@@ -5,6 +5,7 @@ require "digest/sha256"
 # `serve_spec.cr` asserts that rather than trusting it.
 require "../src/burl/serve"
 require "../src/burl/cli"
+require "./support/raw_host"
 
 # Re-hydration, driven end to end over a real socket (ticket #337,
 # ADR-0038).
@@ -623,6 +624,395 @@ describe Burl::Serve::Rehydrate do
             err.to_s.lines.size.should eq(1)
             err.to_s.should contain("still absent")
           end
+        end
+      end
+    end
+  end
+end
+
+# A by-hash fetch that can be interrupted and continued (#345).
+#
+# **The fixture is deliberately bigger than the one above.** Everything
+# up to here uses 20,000-byte attachments, which is one `sqlar` row and
+# one `file_chunks` row -- and a single chunk cannot tell a reader that
+# walks chunk boundaries correctly from one that does not. These are
+# multi-chunk on the tier-2 side and multi-buffer through the zlib
+# reader on the tier-1 side, because both are places a range can be
+# placed one slice off and still look right in a whole-file read.
+#
+# `#with_rehydration`'s shape otherwise, and its comments apply here too.
+private def with_large_rehydration(&)
+  dir = File.tempname("burl-serve345-spec", "")
+  Dir.mkdir_p(dir)
+  source_path = File.join(dir, "home.burl")
+  db = Burl::Database.create(source_path)
+  begin
+    note = Burl::Notes.new(db.db).create(nil, "Carries big files")
+    attachments = Burl::Attachments.new(db.db)
+    # Compressible, so the `sqlar` row is deflated and reading it has to
+    # go through `Attachments#inflate_stream` rather than hand the column
+    # straight back.
+    tier1 = compressible_bytes(1_500_000)
+    # Incompressible and over two `CHUNK_BYTES`, so it is three chunks
+    # and `codec` is `stored`.
+    tier2 = incompressible_bytes(2_500_000)
+    attachments.add(note.id, "big.txt", tier1, "text/plain")
+    attachments.add_chunked(note.id, "big.bin", tier2, "application/octet-stream")
+    db.save
+
+    light = File.join(dir, "light.burl")
+    db.publish_stripped_snapshot_to(light)
+
+    gate = Burl::Serve::Gate.new
+    host = Burl::Serve::Host.new(db, gate, log: nil)
+    host.bind("127.0.0.1", 0)
+    spawn { host.listen }
+    Fiber.yield
+
+    begin
+      yield({db: db, source: source_path, light: light, host: host, gate: gate,
+             note: note, tier1: tier1, tier2: tier2, dir: dir})
+    ensure
+      host.close
+    end
+  ensure
+    db.close
+    FileUtils.rm_rf(dir)
+  end
+end
+
+private def blob_get(world, hash : String, extra : Hash(String, String)? = nil)
+  headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => world[:gate].code}
+  extra.try &.each { |name, value| headers[name] = value }
+  HTTP::Client.get("#{world[:host].base_url}#{Burl::Serve::Host::FILE_PREFIX}#{hash}",
+    headers: headers)
+end
+
+describe "a resumable by-hash fetch" do
+  describe Burl::Serve::Host do
+    it "advertises Accept-Ranges and a strong ETag on a whole blob" do
+      # The ETag is the hash in the URL, which is what makes `If-Range`
+      # sound here without the byte-identical-snapshot argument `/burl`
+      # had to make.
+      with_large_rehydration do |world|
+        %w[big.txt big.bin].each_with_index do |_, index|
+          bytes = index.zero? ? world[:tier1] : world[:tier2]
+          hash = Digest::SHA256.hexdigest(bytes)
+          response = blob_get(world, hash)
+          response.status_code.should eq(200)
+          response.headers["Accept-Ranges"].should eq("bytes")
+          response.headers["ETag"].should eq(%("#{hash}"))
+          response.body.bytesize.should eq(bytes.size)
+          response.body.to_slice.should eq(bytes)
+        end
+      end
+    end
+
+    it "answers an open range with 206 and the slice that was asked for" do
+      # Both tiers, and the offsets are chosen to land inside a chunk
+      # rather than on a boundary: a reader that trimmed to whole chunks
+      # would pass a boundary-aligned example and fail a real resume.
+      with_large_rehydration do |world|
+        {world[:tier1], world[:tier2]}.each do |bytes|
+          hash = Digest::SHA256.hexdigest(bytes)
+          size = bytes.size
+          start = 1_400_003 % size
+          response = blob_get(world, hash, {"Range" => "bytes=#{start}-"})
+          response.status_code.should eq(206)
+          response.headers["Content-Range"].should eq("bytes #{start}-#{size - 1}/#{size}")
+          response.headers["ETag"].should eq(%("#{hash}"))
+          response.body.bytesize.should eq(size - start)
+          response.body.to_slice.should eq(bytes[start, size - start])
+        end
+      end
+    end
+
+    it "answers a closed range that spans a chunk boundary, and a suffix range" do
+      with_large_rehydration do |world|
+        bytes = world[:tier2]
+        hash = Digest::SHA256.hexdigest(bytes)
+        size = bytes.size
+        # 1 MiB is `CHUNK_BYTES`, so this closed range starts in chunk 0
+        # and ends in chunk 1.
+        first = Burl::Attachments::CHUNK_BYTES - 17
+        last = Burl::Attachments::CHUNK_BYTES + 41
+        closed = blob_get(world, hash, {"Range" => "bytes=#{first}-#{last}"})
+        closed.status_code.should eq(206)
+        closed.headers["Content-Range"].should eq("bytes #{first}-#{last}/#{size}")
+        closed.body.to_slice.should eq(bytes[first, last - first + 1])
+
+        suffix = blob_get(world, hash, {"Range" => "bytes=-64"})
+        suffix.status_code.should eq(206)
+        suffix.headers["Content-Range"].should eq("bytes #{size - 64}-#{size - 1}/#{size}")
+        suffix.body.to_slice.should eq(bytes[size - 64, 64])
+      end
+    end
+
+    it "refuses a range past the end with 416, and says how long the blob is" do
+      with_large_rehydration do |world|
+        hash = Digest::SHA256.hexdigest(world[:tier1])
+        size = world[:tier1].size
+        response = blob_get(world, hash, {"Range" => "bytes=#{size + 1}-"})
+        response.status_code.should eq(416)
+        response.headers["Content-Range"].should eq("bytes */#{size}")
+        response.body.should contain("attachment")
+      end
+    end
+
+    it "sends the whole blob when If-Range names something else" do
+      # RFC 9110 §13.1.5. Unreachable from an honest host -- the only
+      # ETag this URL can carry is the hash already in it -- and the
+      # direction the design is allowed to fail in: a restart, never a
+      # splice.
+      with_large_rehydration do |world|
+        hash = Digest::SHA256.hexdigest(world[:tier2])
+        response = blob_get(world, hash,
+          {"Range" => "bytes=100-", "If-Range" => %("#{"0" * 64}")})
+        response.status_code.should eq(200)
+        response.body.bytesize.should eq(world[:tier2].size)
+      end
+    end
+
+    it "ignores a Range it does not understand rather than failing on it" do
+      # The identical list `serve_spec.cr` drives `/burl` with, because
+      # it is the identical parser: `#requested_range` takes a size and
+      # an etag and has never known which route asked.
+      with_large_rehydration do |world|
+        hash = Digest::SHA256.hexdigest(world[:tier1])
+        {"pages=1-2", "bytes=0-1,4-5", "bytes=zero-", "bytes=-"}.each do |spec|
+          response = blob_get(world, hash, {"Range" => spec})
+          response.status_code.should eq(200)
+          response.body.bytesize.should eq(world[:tier1].size)
+        end
+      end
+    end
+  end
+
+  describe Burl::Serve::Client do
+    it "parks a partial under the content hash and continues from it" do
+      with_large_rehydration do |world|
+        with_light(world[:light]) do |copy|
+          spool = Burl::Serve::Rehydrate.spool_for(copy)
+          handle = Burl::Serve::Rehydrate.plan(copy)
+            .find! { |h| h.content_hash == Digest::SHA256.hexdigest(world[:tier2]) }
+
+          # Half a transfer, parked by hand: the bytes are right as far
+          # as they go, which is the premise a resume rests on.
+          Dir.mkdir_p(spool)
+          half = world[:tier2].size // 2
+          File.write(Burl::Serve::Client.blob_partial_path(spool, handle.content_hash),
+            world[:tier2][0, half])
+          Burl::Serve::Client.blob_parked(spool, handle.content_hash).should eq(half)
+
+          bytes = Burl::Serve::Client.blob?(
+            world[:host].base_url, world[:gate].code, handle.content_hash,
+            spool: spool, expected_size: handle.size_raw)
+          bytes.should eq(world[:tier2])
+        end
+      end
+    end
+
+    it "starts over rather than appending when what is parked is already long enough" do
+      # A partial at or past the length it claims to be part of is not a
+      # resume point: either it overran or the handle moved, and both
+      # are answered by asking for the whole thing.
+      with_large_rehydration do |world|
+        with_light(world[:light]) do |copy|
+          spool = Burl::Serve::Rehydrate.spool_for(copy)
+          handle = Burl::Serve::Rehydrate.plan(copy)
+            .find! { |h| h.content_hash == Digest::SHA256.hexdigest(world[:tier1]) }
+
+          Dir.mkdir_p(spool)
+          File.write(Burl::Serve::Client.blob_partial_path(spool, handle.content_hash),
+            Bytes.new(handle.size_raw.to_i32 + 10, 7_u8))
+
+          bytes = Burl::Serve::Client.blob?(
+            world[:host].base_url, world[:gate].code, handle.content_hash,
+            spool: spool, expected_size: handle.size_raw)
+          bytes.should eq(world[:tier1])
+        end
+      end
+    end
+
+    it "keeps what arrived when the transfer stops early, and says where" do
+      with_large_rehydration do |world|
+        with_light(world[:light]) do |copy|
+          spool = Burl::Serve::Rehydrate.spool_for(copy)
+          handle = Burl::Serve::Rehydrate.plan(copy)
+            .find! { |h| h.content_hash == Digest::SHA256.hexdigest(world[:tier2]) }
+          half = world[:tier2].size // 2
+
+          head = String.build do |io|
+            io << "HTTP/1.1 200 OK\r\n"
+            io << "Content-Length: #{world[:tier2].size}\r\n"
+            io << %(ETag: "#{handle.content_hash}"\r\n)
+            io << "Accept-Ranges: bytes\r\n\r\n"
+          end
+
+          with_raw_host(head, world[:tier2][0, half]) do |url|
+            expect_raises(Burl::Serve::Client::Incomplete, /#{half} of #{world[:tier2].size}/) do
+              Burl::Serve::Client.blob?(url, world[:gate].code, handle.content_hash,
+                spool: spool, expected_size: handle.size_raw)
+            end
+          end
+
+          # Kept, and readable as a resume point without opening it.
+          Burl::Serve::Client.blob_parked(spool, handle.content_hash).should eq(half)
+
+          # And the real host finishes it, over a range.
+          Burl::Serve::Client.blob?(world[:host].base_url, world[:gate].code,
+            handle.content_hash, spool: spool, expected_size: handle.size_raw)
+            .should eq(world[:tier2])
+        end
+      end
+    end
+  end
+
+  describe Burl::Serve::Rehydrate do
+    it "finishes an interrupted re-hydration from what it parked, and leaves no spool" do
+      # The whole path: a transfer that stops halfway, a second attempt
+      # that asks only for the rest, and a `.burl` whose attachments are
+      # byte-identical to the originals. The digest that decides it is
+      # `Attachments#fill!`'s, over the assembled file.
+      with_large_rehydration do |world|
+        with_light(world[:light]) do |copy|
+          spool = Burl::Serve::Rehydrate.spool_for(copy)
+          handles = Burl::Serve::Rehydrate.plan(copy)
+          handles.size.should eq(2)
+
+          # Park half of each, as an interrupted attempt would have.
+          Dir.mkdir_p(spool)
+          handles.each do |handle|
+            source = handle.content_hash == Digest::SHA256.hexdigest(world[:tier1]) ? world[:tier1] : world[:tier2]
+            File.write(Burl::Serve::Client.blob_partial_path(spool, handle.content_hash),
+              source[0, source.size // 3])
+          end
+          Burl::Serve::Rehydrate.parked(copy).size.should eq(2)
+
+          report = Burl::Serve::Rehydrate.apply!(copy, world[:host].base_url, world[:gate].code)
+          report.filled.size.should eq(2)
+          report.unavailable.should be_empty
+
+          listed = Burl::Attachments.new(copy.db).list(world[:note].id)
+          by_name = listed.to_h { |a| {a.filename, a} }
+          store = Burl::Attachments.new(copy.db)
+          store.open_bytes(by_name["big.txt"]).should eq(world[:tier1])
+          store.open_bytes(by_name["big.bin"]).should eq(world[:tier2])
+
+          # Nothing parked and no directory left behind: a finished
+          # re-hydration leaves the tree it found.
+          Burl::Serve::Rehydrate.parked(copy).should be_empty
+          Dir.exists?(spool).should be_false
+        end
+      end
+    end
+
+    it "throws a poisoned partial away, because the gate refused what it assembled into" do
+      # A partial seeded with bytes that are not the bytes can never be
+      # resumed into a right answer, so keeping it would make every later
+      # attempt fail identically while looking like a network problem.
+      # The decision is `Attachments#fill!`'s refusal, not a digest taken
+      # here -- ADR-0038 §4 keeps the gate in the write.
+      with_large_rehydration do |world|
+        with_light(world[:light]) do |copy|
+          spool = Burl::Serve::Rehydrate.spool_for(copy)
+          handle = Burl::Serve::Rehydrate.plan(copy)
+            .find! { |h| h.content_hash == Digest::SHA256.hexdigest(world[:tier2]) }
+          # Built rather than sliced: `Slice#dup` on a `Bytes` shares the
+          # buffer, so mutating one would corrupt the fixture.
+          poison = Bytes.new(1_000) { |i| world[:tier2][i] }
+          poison[0] = poison[0] ^ 0xff_u8
+
+          Dir.mkdir_p(spool)
+          File.write(Burl::Serve::Client.blob_partial_path(spool, handle.content_hash), poison)
+
+          expect_raises(Burl::Attachments::DigestMismatch) do
+            Burl::Serve::Rehydrate.apply!(copy, world[:host].base_url, world[:gate].code,
+              handles: [handle])
+          end
+          Burl::Serve::Client.blob_parked(spool, handle.content_hash).should be_nil
+
+          # And the next attempt, which starts over, succeeds.
+          report = Burl::Serve::Rehydrate.apply!(copy, world[:host].base_url, world[:gate].code,
+            handles: [handle])
+          report.filled.size.should eq(1)
+        end
+      end
+    end
+
+    it "discards what is parked on request, and starts over" do
+      with_large_rehydration do |world|
+        with_light(world[:light]) do |copy|
+          spool = Burl::Serve::Rehydrate.spool_for(copy)
+          handles = Burl::Serve::Rehydrate.plan(copy)
+          Dir.mkdir_p(spool)
+          handles.each do |handle|
+            File.write(Burl::Serve::Client.blob_partial_path(spool, handle.content_hash), "junk")
+          end
+
+          Burl::Serve::Rehydrate.discard_partials(copy).should eq(2)
+          Burl::Serve::Rehydrate.parked(copy).should be_empty
+          Dir.exists?(spool).should be_false
+        end
+      end
+    end
+  end
+
+  describe Burl::CLI do
+    it "names --resume in its usage, because a parked partial is a file somebody finds" do
+      stderr = IO::Memory.new
+      Burl::CLI.run([] of String, IO::Memory.new, stderr).should eq(Burl::CLI::REFUSED)
+      stderr.to_s.should contain("burl-backend rehydrate PATH URL")
+      stderr.to_s.should contain(".PATH.parts/")
+    end
+
+    it "says it is resuming, and re-hydrates the rest" do
+      with_config do
+        with_large_rehydration do |world|
+          with_light(world[:light]) do |copy|
+            spool = Burl::Serve::Rehydrate.spool_for(copy)
+            handle = Burl::Serve::Rehydrate.plan(copy)
+              .find! { |h| h.content_hash == Digest::SHA256.hexdigest(world[:tier2]) }
+            Dir.mkdir_p(spool)
+            File.write(Burl::Serve::Client.blob_partial_path(spool, handle.content_hash),
+              world[:tier2][0, 900_000])
+          end
+
+          io = IO::Memory.new
+          status = Burl::CLI.run(
+            ["rehydrate", world[:light], world[:host].base_url, "--code=#{world[:gate].code}"],
+            io, IO::Memory.new)
+          status.should eq(Burl::CLI::OK)
+          io.to_s.should contain("resuming")
+          io.to_s.should contain("900000 bytes")
+          io.to_s.should contain("2 filled")
+
+          with_light(world[:light]) do |copy|
+            Burl::Serve::Rehydrate.plan(copy).should be_empty
+          end
+        end
+      end
+    end
+
+    it "discards a parked partial on --resume=false" do
+      with_config do
+        with_large_rehydration do |world|
+          with_light(world[:light]) do |copy|
+            spool = Burl::Serve::Rehydrate.spool_for(copy)
+            handle = Burl::Serve::Rehydrate.plan(copy).first
+            Dir.mkdir_p(spool)
+            File.write(Burl::Serve::Client.blob_partial_path(spool, handle.content_hash), "junk")
+          end
+
+          io = IO::Memory.new
+          status = Burl::CLI.run(
+            ["rehydrate", world[:light], world[:host].base_url,
+             "--code=#{world[:gate].code}", "--resume=false"],
+            io, IO::Memory.new)
+          status.should eq(Burl::CLI::OK)
+          io.to_s.should contain("discarded 1 partial")
+          io.to_s.should_not contain("resuming")
+          io.to_s.should contain("2 filled")
         end
       end
     end

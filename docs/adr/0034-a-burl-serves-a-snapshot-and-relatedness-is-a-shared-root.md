@@ -45,6 +45,27 @@ in the process instead. §1 is untouched for the reason 0038 §5 gives:
 a blob is a *row*, read through SQLite's own read transaction, and §1's
 rule is about whole-file reads.
 
+Amended 2026-09-06 (#345): **the fourth route is resumable too**, and
+through the same `#requested_range` rather than a second copy of it —
+the method always took a size and an `ETag` and never knew which route
+was asking, which is what made this a call site rather than a parser.
+The 206/416/200 shape both routes answer in is one method as well
+(`Host#serve_ranged`), because a `.burl` spliced out of two
+representations is the expensive way to find out that two range rules
+had drifted. `ROUTES` is still four, nothing was added to it, and
+`/file` is still a read. 0038's Consequences carry what a
+content-addressed resource makes easier: an `If-Range` whose dangerous
+direction cannot be built, and a partial that needs no sidecar because
+its own name is its validator.
+
+One thing this did move, and §1 is why it had to be watched: a blob is
+read a chunk per statement rather than under one long `ORDER BY seq`.
+Writing a result set straight to a socket would hold a read statement
+open for the length of a transfer, and #320's long-lived reader is
+exactly what turns the owner's `#save` into `Database::CheckpointBusy`.
+Serving mid-save is the failure this epic must not ship, and a slow
+download must not be able to cause it either.
+
 Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
 new observer rather than changing its rule, and amends
 [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) in the

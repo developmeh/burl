@@ -360,13 +360,55 @@ had to work around.
   The host's `.burl` hashes identically before and after. A light copy
   whose handle was tampered to name a length one byte short refuses with
   one line on stderr, exit 1, zero `file_chunks`.
-- **A re-hydration is not resumable.** `/burl` answers Range requests
-  and `/file` does not: one blob is one response, held in memory at both
-  ends. That is the same shape `Attachments#open_bytes` already has
-  everywhere else in burl, and it is fine for the sizes tier 1 actually
-  holds — but a 64 MiB attachment over a flaky link restarts from zero,
-  and the cost falls on the case this feature exists for. Filed rather
-  than fixed.
+- ~~**A re-hydration is not resumable.**~~ **It is, as of #345.** This
+  bullet said `/burl` answered Range requests and `/file` did not, that
+  one blob was one response held in memory at both ends, and that a
+  64 MiB attachment over a flaky link restarted from zero. All of that
+  was true and none of it is now. `/file/<sha256>` answers a `Range`
+  through the *same* `Host#requested_range` — it always took a size and
+  an ETag and never knew which route was asking — and `Serve::Rehydrate`
+  parks `<hash>.part` under `.<name>.parts/` beside the database being
+  filled.
+
+  Three things fell out of it that are worth recording here, because
+  they are properties of a *content-addressed* resource rather than
+  details of one implementation:
+
+  - **`If-Range` needs no argument here.** `/burl`'s validator is sound
+    only because two publications of one database state are
+    byte-identical, which 0034 had to arrange and a spec has to keep
+    asserting. A blob's validator is its content hash, so the resource
+    is its own name: the failure that splices two representations
+    together is not unlikely, it is unconstructible. A host answering
+    with some other ETag falls into RFC 9110 §13.1.5 and hands over the
+    whole thing, which is a restart.
+  - **The partial needs no sidecar.** `/burl`'s `.part` is accompanied
+    by a `.meta` holding the ETag it is a partial of and the length it
+    is a partial *out of*. Neither is needed for a blob: the ETag is the
+    filename, and the length is already in the light copy's own `files`
+    row, which is the one thing ADR-0037 guarantees a stripped `.burl`
+    still carries.
+  - **The digest gate did not move**, which is what §4 above required of
+    any resumption design. Nothing verifies a hash before
+    `Attachments#fill!` does; a poisoned partial is discarded *because*
+    `#fill!` refused what it assembled into, which is a consequence of
+    the gate rather than a second one standing beside it.
+
+  What is **not** fixed, and is filed rather than left here: a tier-1
+  blob is still materialised whole on the host, because `sqlar` stores
+  one BLOB per attachment and the driver hands a BLOB column back in one
+  piece; and `#fill!` still takes a whole `Bytes`, so the client
+  assembles on disk and then reads it back into memory to write it. Tier
+  2 is what got bounded on the host side, at one `CHUNK_BYTES`.
+
+  One claim in #345 turned out to be wrong, and it is worth correcting
+  where somebody will look for it: chunking tier 2 at 1 MiB does **not**
+  let a reader inflate chunk N without walking the N−1 before it. A
+  chunk's *stored* length is in the row; its original length is recorded
+  nowhere, and `files.size_raw` is a total — so a ranged read of a
+  deflated attachment walks and discards. That costs CPU rather than
+  network, which is the trade a resume wants, but it is not the random
+  access `Attachments::CHUNK_BYTES`' own comment implies.
 - **The retention question gets a third edge.** 0034 §4 made the
   checkpoint policy a networking parameter and 0037 noted a light copy is
   likelier to be carried for longer. Now the *bytes* have a lifetime too,
