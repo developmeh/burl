@@ -60,11 +60,21 @@ module Burl
   # protect. Changing `Pending#scalar?`'s rule means changing that guard
   # in the same commit.
   #
-  # A scalar row's text is *rendered* rather than stored — the differing
-  # fields, one per line — because there is no single string a note
-  # object corresponds to. Resolving one applies exactly those fields,
-  # recomputed at resolve time from the same three objects, so a field
-  # both sides later agreed on is not re-applied by a stale row.
+  # A scalar row's text is *rendered* rather than stored — the fields
+  # still in question, one per line — because there is no single string a
+  # note object corresponds to. Resolving one applies exactly the fields
+  # `#differing_fields` names, recomputed at resolve time from the same
+  # three objects, so a field both sides later agreed on is not
+  # re-applied by a stale row.
+  #
+  # Which fields are *rendered* is a narrower list than which are
+  # applied, and since #385 the two are deliberately different:
+  # `Pending#asked_fields` is what a person is still deciding, and
+  # `#settled_fields` is what the note already holds from theirs.
+  # Resolution semantics are untouched by that split — taking theirs
+  # applies both — because the second list is a no-op to apply, and the
+  # cycle row is the proof that "already applied" cannot be read off the
+  # three hashes.
   #
   # Which fields those are is a **three**-way question and used to be
   # asked as a two-way one (#360). "Mine and theirs differ" is true of
@@ -148,6 +158,39 @@ module Burl
     # so the person can see that a deletion was overridden.
     # `theirs_text` is never nil, because a row exists precisely to carry
     # an incoming side.
+    #
+    # ## The two field lists, and why a scalar row needs them (#385)
+    #
+    # Both are empty for a block conflict: a block is one span of text
+    # and there is nothing in it to split. On a **scalar** row they are
+    # what `#differing_fields` found, cut in two:
+    #
+    #   * `asked_fields` — the note does **not** hold theirs' value for
+    #     these, so answering this row is what decides them. The three
+    #     texts render exactly these, one `name: value` per line.
+    #   * `settled_fields` — the note **already** holds theirs' value.
+    #     Taking theirs re-applies what is there; keeping mine does not
+    #     take it away. Context, not a question.
+    #
+    # Before #385 there was one list and the three texts rendered all of
+    # it, so a row showed two lines per side where one was being asked
+    # about. That was the ticket's complaint and it understated the bug:
+    # `Import::Pass#plan_both_modified` writes theirs into the note for
+    # every field mine never moved, *during the drain that queued this
+    # row*, so `mine_text` went stale for those fields the instant the
+    # row existed — it named a value the database no longer held, beside
+    # a button labelled "Keep mine" that does not bring it back.
+    # Narrowing the three texts to `asked_fields` is what makes every
+    # line a surface draws true of the live note again.
+    #
+    # **The cut is against the live note, not against the base**;
+    # `.settled_fields` carries that argument, because the obvious
+    # base == mine reading is wrong on precisely the row that made
+    # keeping uncontested fields necessary in the first place.
+    # `asked_fields` can be empty, which is a real state — the note
+    # converged on theirs after the row was queued — and is what
+    # `#nothing_to_decide?` names, so a surface can say so rather than
+    # draw three empty panes.
     record Pending,
       id : Int64,
       import_id : String,
@@ -158,9 +201,22 @@ module Burl
       base_text : String?,
       mine_text : String?,
       theirs_text : String,
+      asked_fields : Array(String),
+      settled_fields : Array(String),
       created_at : String do
       def scalar? : Bool
         scalar
+      end
+
+      # A scalar row with nothing left in question: every field it was
+      # queued for holds theirs' value already.
+      #
+      # `scalar` is in the condition rather than only
+      # `asked_fields.empty?`, because a block row's two lists are empty
+      # by construction and reading that as "no question" would silence
+      # every block conflict there is.
+      def nothing_to_decide? : Bool
+        scalar && asked_fields.empty?
       end
     end
 
@@ -195,15 +251,18 @@ module Burl
           mine_o = mine_h.try { |h| db.merkle.note_object(h) }
           theirs_o = db.merkle.note_object(theirs_h)
           fields = differing_fields(base_o, mine_o, theirs_o)
+          settled = settled_fields(db, note_sid, theirs_o, fields)
+          asked = fields - settled
           Pending.new(id, import_id, note_sid, title, block_sid, true,
-            base_o.try { |o| render_fields(o, fields) },
-            mine_o.try { |o| render_fields(o, fields) },
-            render_fields(theirs_o, fields), created)
+            base_o.try { |o| render_fields(o, asked) },
+            mine_o.try { |o| render_fields(o, asked) },
+            render_fields(theirs_o, asked), asked, settled, created)
         else
           Pending.new(id, import_id, note_sid, title, block_sid, false,
             base_h.try { |h| db.merkle.block_object(h).text },
             mine_h.try { |h| db.merkle.block_object(h).text },
-            db.merkle.block_object(theirs_h).text, created)
+            db.merkle.block_object(theirs_h).text,
+            [] of String, [] of String, created)
         end
       end
     end
@@ -386,9 +445,17 @@ module Burl
     # descendant is moved out and the same row then takes theirs.
     #
     # So only the base == theirs half narrows. The cost is that a field
-    # theirs alone changed is still shown and still re-applied; the
-    # plan already applied it during the drain, so re-applying it is a
-    # no-op, and showing it is context rather than a question.
+    # theirs alone changed is still in this set and still re-applied;
+    # the plan already applied it during the drain, so re-applying it is
+    # a no-op.
+    #
+    # Showing it was the other half of that cost, and #385 is where it
+    # was paid: this set is still what the row is *about*, but the split
+    # between what is still undecided and what is merely context is
+    # `.settled_fields`', asked of the live note rather than of the base.
+    # Do not narrow this method to make that split easier — the comment
+    # in `#apply_scalars!` and the one on `.settled_fields` are two
+    # readings of the same cycle row, and both of them break.
     #
     # A row's field set is therefore never empty: whatever queued the
     # row — a collision, or a refused cycle move — is a field where
@@ -413,8 +480,87 @@ module Burl
       end
     end
 
-    # The differing fields as text, one `name: value` per line — what a
-    # resolver shows where a block conflict shows the block.
+    # Which of `fields` the note already holds theirs' value for (#385).
+    #
+    # `#differing_fields` above answers "what is this row about". This
+    # answers the different question a *person* in front of the row is
+    # asking — **what is still undecided** — and the two are not the same
+    # list, which is the whole of this ticket.
+    #
+    # ## Why not base == mine
+    #
+    # #385 proposed splitting the set the way the plan does: base == mine
+    # means theirs moved the field alone, so the drain already applied it
+    # and it is context; anything else is contested and is the question.
+    # That reading is wrong, and it is wrong on the one row shape whose
+    # existence is the reason uncontested fields are kept here at all.
+    #
+    # On a **tree-move cycle row** (#358) base and mine agree about
+    # `parent` — mine never moved this note, it moved a different one —
+    # so `parent` reads as "theirs moved it alone, already applied". It
+    # was not applied: `Import::Pass#update` refused that one write and
+    # queued instead, which is why the row exists. Measured on the
+    # fixture, a cycle row queued with an icon beside it has *two*
+    # fields that both satisfy base == mine, of which the icon really
+    # was applied and `parent` really was not. So base == mine cannot
+    # tell the question from the context; it can only tell which side
+    # moved, which is an engine fact and not the person's question.
+    #
+    # ## What the live note can answer that three hashes cannot
+    #
+    # "Does the note hold theirs' value for this field, right now" is
+    # exactly the question, and it is one read away. It gets the cycle
+    # row right (`parent` differs from theirs, so it is asked; the icon
+    # matches theirs, so it is settled), it gets an ordinary row right
+    # (a contested field kept mine, so it differs from theirs and is
+    # asked), and it stays right for a row that has sat in the queue
+    # while somebody edited the note underneath it — which no comparison
+    # between three frozen objects can do.
+    #
+    # It is also the only reading under which every line of `mine_text`
+    # is true. A field the drain applied is theirs' in the database and
+    # mine's object still says otherwise; dropping it from the texts is
+    # what stops the panel and `burl conflicts` showing a value that no
+    # longer exists next to a button offering to keep it.
+    #
+    # `rich_spans` is a deliberate near-miss worth naming: `#apply_scalars!`
+    # never writes it, so it can never become settled and is always
+    # asked. That is honest about the state — the note does not hold
+    # theirs' spans — while overstating what the button will do, and it
+    # is the same carve-out `#apply_scalars!` argues for at length rather
+    # than anything new here.
+    #
+    # A note that is gone (or has never been hashed) settles nothing:
+    # everything stays in question, which is the conservative half and
+    # keeps a row readable rather than silently emptying it.
+    private def self.settled_fields(db : Database, note_stable_id : String,
+                                    theirs : Merkle::NoteObject,
+                                    fields : Array(String)) : Array(String)
+      live = live_note_object(db, note_stable_id)
+      return [] of String unless live
+      fields.select { |f| field_of(live, f) == field_of(theirs, f) }
+    end
+
+    # The live note as an object, so `#field_of` can read it with the
+    # same vocabulary it reads base, mine and theirs with.
+    #
+    # Through `note_hashes` rather than through the `notes` row, and that
+    # is not laziness: `parent` is a **stable id** in a note object and a
+    # rowid in the table, so a column read would have to resolve one to
+    # the other and would be the only place in this file doing it. Every
+    # mutation in `Burl::Notes` ends in `Merkle#touch!` and `Import`
+    # ends in `#rebuild!`, so the stored hash is current by the same
+    # invariant everything else here trusts.
+    private def self.live_note_object(db : Database,
+                                      note_stable_id : String) : Merkle::NoteObject?
+      id = Notes.new(db.db).resolve_stable_id(note_stable_id) || return nil
+      hash = db.merkle.hash_of(id) || return nil
+      db.merkle.note_object(hash)
+    end
+
+    # The fields as text, one `name: value` per line — what a resolver
+    # shows where a block conflict shows the block. Given `asked_fields`
+    # since #385, never the whole differing set.
     private def self.render_fields(note : Merkle::NoteObject, fields : Array(String)) : String
       fields.map { |f| "#{f}: #{field_of(note, f) || "(unset)"}" }.join("\n")
     end

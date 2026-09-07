@@ -524,9 +524,27 @@ module Burl
           title = one_line(row.note_title || "(deleted)")
           stdout.puts "conflict #{row.id}  note #{title.inspect} " \
                       "(#{short(row.note_stable_id)})  #{subject}"
-          render_side(stdout, "base", row.base_text, "absent (new on both sides)")
-          render_side(stdout, "mine", row.mine_text, "absent (deleted here; theirs edited it)")
-          render_side(stdout, "theirs", row.theirs_text, "absent")
+          if row.nothing_to_decide?
+            # #385's empty question, printed rather than shown as three
+            # blank gutters. A scalar row whose fields all converged on
+            # theirs after it was queued still has to be retired, and
+            # `:` is the mark for a note about a side rather than a line
+            # of somebody's text.
+            stdout.puts "  fields : nothing left to decide; the note already holds theirs"
+          else
+            render_side(stdout, "base", row.base_text, "absent (new on both sides)")
+            render_side(stdout, "mine", row.mine_text, "absent (deleted here; theirs edited it)")
+            render_side(stdout, "theirs", row.theirs_text, "absent")
+          end
+          # The context half of a scalar row (#385): fields this row was
+          # queued for whose value the note already carries from theirs.
+          # Printed under the sides rather than folded into them,
+          # because the three sides above are now exactly the fields
+          # still being asked about and putting these back among them is
+          # the bug the ticket names.
+          unless row.settled_fields.empty?
+            stdout.puts "  settled: #{row.settled_fields.join(", ")} (already theirs')"
+          end
         end
         CONFLICTS
       end

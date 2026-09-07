@@ -359,6 +359,13 @@ class Manifest
   getter conflict_base : String
   getter conflict_mine : String
   getter conflict_theirs : String
+  # The scalar row's context half (#385), joined the way the panel draws
+  # it. The three sides above are the fields *still in question*; this is
+  # the rest of what the row was queued for, which the note already holds
+  # from theirs. Empty on a block row and on a scalar row where nothing
+  # settled, and a manifest that predates it reads as empty -- which is
+  # what those frames meant, the split not existing yet.
+  getter conflict_settled : String
   # The refusal the panel is showing, whole and as drawn (#378) -- the
   # `hint_full`/`hint_lines` pair above, one panel over and for its
   # reason: the wrap caps and then truncates, so only the two together
@@ -537,6 +544,8 @@ class Manifest
     @conflict_base = conflicts.try(&.["base"]?.try(&.as_s)) || ""
     @conflict_mine = conflicts.try(&.["mine"]?.try(&.as_s)) || ""
     @conflict_theirs = conflicts.try(&.["theirs"]?.try(&.as_s)) || ""
+    @conflict_settled =
+      conflicts.try(&.["settled"]?.try(&.as_a.map(&.as_s).join(", "))) || ""
     # Absent unless the row on screen refused a resolution (#378), which
     # is every frame recorded before it existed -- so this reads as "no
     # refusal" for all of them and the invariant below stays off.
@@ -1435,6 +1444,24 @@ class Rules
                             end
         check "#{parts[0]}: expected #{conflict_text_want.inspect}, got #{conflict_text_got.inspect}" do
           conflict_text_got == conflict_text_want
+        end
+      when "conflict_settled"
+        # `conflict_settled title, icon` (#385): the fields this scalar
+        # row was queued for that the note already holds theirs' value
+        # for, in the order the panel names them.
+        #
+        # Its own branch rather than another name in the group above,
+        # because the empty rest of line is a real assertion here and a
+        # meaningless one there: `conflict_settled` with nothing after it
+        # says *no* field of this row is settled, which is exactly what
+        # `conflict-cycle-row` needs to keep saying. Base and mine agree
+        # about that row's `parent` and it is still the question; a
+        # frame asserting the sides and not this one would go on passing
+        # if the split were ever recomputed from the base.
+        conflict_settled_want = line.split(' ', 2)[1]? || ""
+        check "conflict_settled: expected #{conflict_settled_want.inspect}, " \
+              "got #{@manifest.conflict_settled.inspect}" do
+          @manifest.conflict_settled == conflict_settled_want
         end
       when "conflict_refusal"
         # `conflict_refusal <the whole sentence>` (#378): the resolver

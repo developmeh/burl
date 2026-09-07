@@ -189,6 +189,79 @@ private def with_uncontested_local_move(&)
   end
 end
 
+# #385, and the field nobody is being asked about but everybody is being
+# shown. `extension` collides, which is what queues the row. Beside it
+# the *copy* renames the note and sets an icon, and home touches
+# neither -- so `Import::Pass#plan_both_modified` writes both into the
+# note during the very drain that queues this row, and mine's object is
+# stale about them from the moment it is recorded.
+private def with_settled_theirs_fields(&)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      home.save
+      home.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_note = copy_notes.all.find { |n| n.title == "Alpha" }.not_nil!
+        copy_notes.set_extension(copy_note.id, "cr")
+        copy_notes.rename(copy_note.id, "Renamed on the train")
+        copy_notes.set_icon(copy_note.id, "theirs-icon")
+      ensure
+        copy.save
+        copy.close
+      end
+
+      home_note = notes.all.find { |n| n.title == "Alpha" }.not_nil!
+      notes.set_extension(home_note.id, "py")
+      home.save
+
+      result = home.import_from!(copy_path)
+      result.conflict_count.should eq(1)
+      yield home, home_note.id
+    end
+  end
+end
+
+# The cycle of #358 with one uncontested field riding along, which is the
+# fixture that tells the two readings of "uncontested" apart. Base and
+# mine agree about **both** `parent` and `icon` here -- home moved a
+# different note and never touched the icon -- and the drain applied
+# exactly one of them.
+private def with_queued_cycle_conflict_and_icon(&)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      alpha = notes.create(nil, "Alpha", body: "alpha")
+      beta = notes.create(nil, "Beta", body: "beta")
+      home.save
+      home.publish_copy_to(copy_path)
+
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_alpha = copy_notes.all.find { |n| n.title == "Alpha" }.not_nil!
+        copy_beta = copy_notes.all.find { |n| n.title == "Beta" }.not_nil!
+        copy_notes.move(copy_alpha.id, copy_beta.id, copy_alpha.sort_key)
+        copy_notes.set_icon(copy_alpha.id, "theirs-icon")
+      ensure
+        copy.save
+        copy.close
+      end
+
+      notes.move(beta.id, alpha.id, notes.find(beta.id).not_nil!.sort_key)
+      home.save
+
+      result = home.import_from!(copy_path)
+      result.conflict_count.should eq(1)
+      yield home, alpha, beta
+    end
+  end
+end
+
 describe Burl::Conflicts do
   it "reads all three sides back out of the object store" do
     with_queued_conflict do |home, _, _|
@@ -510,6 +583,126 @@ describe Burl::Conflicts do
       note.parent_id.should eq(gamma.id)
       home.pending_conflict_count.should eq(0)
       home.merkle.consistent?.should be_true
+    end
+  end
+
+  # --- the question, and the context beside it (#385) ------------------
+
+  # What the row is *about* and what is still *undecided* are two lists,
+  # and before this they were one. `extension` collided and kept mine;
+  # `title` and `icon` were theirs alone and the drain wrote them into
+  # the note on its way past, so a person answering this row is deciding
+  # `extension` and nothing else.
+  it "renders only the fields the note does not already hold from theirs" do
+    with_settled_theirs_fields do |home, _|
+      row = home.pending_conflicts.first
+      row.scalar?.should be_true
+      row.asked_fields.should eq(["extension"])
+      row.settled_fields.should eq(["title", "icon"])
+      row.base_text.should eq("extension: (unset)")
+      row.mine_text.should eq("extension: py")
+      row.theirs_text.should eq("extension: cr")
+      row.nothing_to_decide?.should be_false
+    end
+  end
+
+  # The reason narrowing beats labelling. A settled field's `mine` line
+  # named a value the database had *already* replaced, next to a button
+  # offering to keep it -- so the panel was not merely noisy, it was
+  # wrong, and pressing "Keep mine" did not do what its own row said.
+  it "does not name a value the drain had already replaced" do
+    with_settled_theirs_fields do |home, note_id|
+      row = home.pending_conflicts.first
+      note = Burl::Notes.new(home.db).find(note_id).not_nil!
+      note.title.should eq("Renamed on the train")
+      note.icon.should eq("theirs-icon")
+      row.mine_text.not_nil!.should_not contain("title:")
+      row.mine_text.not_nil!.should_not contain("icon:")
+
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
+      kept = Burl::Notes.new(home.db).find(note_id).not_nil!
+      kept.title.should eq("Renamed on the train")
+      kept.icon.should eq("theirs-icon")
+      kept.extension.should eq("py")
+    end
+  end
+
+  # Resolution is untouched by the split. Taking theirs still applies
+  # `#differing_fields` whole -- the settled half is a no-op because the
+  # note already holds it, which is precisely why it was not a question.
+  it "still applies both halves when theirs is taken" do
+    with_settled_theirs_fields do |home, note_id|
+      row = home.pending_conflicts.first
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+
+      note = Burl::Notes.new(home.db).find(note_id).not_nil!
+      note.extension.should eq("cr")
+      note.title.should eq("Renamed on the train")
+      note.icon.should eq("theirs-icon")
+      home.pending_conflict_count.should eq(0)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  # A block row has no fields, and the empty lists must not read as "no
+  # question" -- which is why `#nothing_to_decide?` asks `scalar?` first.
+  it "leaves a block row's field lists empty without silencing it" do
+    with_queued_conflict do |home, _, _|
+      row = home.pending_conflicts.first
+      row.scalar?.should be_false
+      row.asked_fields.should be_empty
+      row.settled_fields.should be_empty
+      row.nothing_to_decide?.should be_false
+    end
+  end
+
+  # The row where the two readings of "uncontested" come apart, and the
+  # reason the split is computed against the live note rather than
+  # against the base.
+  #
+  # Base and mine agree about `parent` *and* about `icon` here: home
+  # moved a different note and never touched the icon. Sorting on
+  # base == mine calls both of them context and leaves this row with no
+  # question at all -- an empty panel over the one conflict no tree can
+  # hold. The note itself says which is which: it holds theirs' icon
+  # because the drain applied it, and it does not hold theirs' parent
+  # because `Import::Pass#update` refused that write and queued instead.
+  it "keeps a cycle row's parent in the question and its icon out of it" do
+    with_queued_cycle_conflict_and_icon do |home, alpha, beta|
+      row = home.pending_conflicts.first
+      row.asked_fields.should eq(["parent"])
+      row.settled_fields.should eq(["icon"])
+      row.theirs_text.should eq("parent: #{beta.stable_id}")
+      row.mine_text.should eq("parent: (unset)")
+      row.nothing_to_decide?.should be_false
+
+      # Both of them satisfy base == mine, which is what the discarded
+      # reading would have sorted on.
+      notes = Burl::Notes.new(home.db)
+      note = notes.find(alpha.id).not_nil!
+      note.icon.should eq("theirs-icon")
+      note.parent_id.should be_nil
+    end
+  end
+
+  # An empty question is a real state rather than a defensive branch: the
+  # row outlives the drain, and a person who typed theirs' value in by
+  # hand afterwards has answered it without touching the resolver. The
+  # row still has to be retired, so the surface has to be able to say
+  # "nothing left" rather than draw three empty sides.
+  it "reports nothing left to decide once the note converges on theirs" do
+    with_settled_theirs_fields do |home, note_id|
+      Burl::Notes.new(home.db).set_extension(note_id, "cr")
+
+      row = home.pending_conflicts.first
+      row.nothing_to_decide?.should be_true
+      row.asked_fields.should be_empty
+      row.settled_fields.should eq(["title", "extension", "icon"])
+      row.theirs_text.should eq("")
+
+      # And it is still answerable, which is the whole reason to say so.
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
+      home.pending_conflict_count.should eq(0)
     end
   end
 
