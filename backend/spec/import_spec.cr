@@ -308,7 +308,7 @@ describe Burl::Import do
 
         again = home.import_from!(copy_path)
         again.nothing_to_do.should be_true
-        again.detail.not_nil!.should contain(first.import_id.not_nil!)
+        again.detail.should eq("import successful, no changes")
         again.import_id.should be_nil
       end
     end
@@ -1004,7 +1004,7 @@ describe Burl::Import do
 
           again = home.import_from!(raw_path)
           again.nothing_to_do.should be_true
-          again.detail.not_nil!.should contain("consumed it at")
+          again.detail.should eq("import successful, no changes")
           expect_coherent(home)
         end
       end
@@ -1053,7 +1053,7 @@ describe Burl::Import do
           # and must not re-ask a question that has been answered.
           again = home.import_from!(raw_path)
           again.nothing_to_do.should be_true
-          again.detail.not_nil!.should contain("consumed it at")
+          again.detail.should eq("import successful, no changes")
           again.conflict_count.should eq(0)
           home.pending_conflicts.size.should eq(0)
 

@@ -267,7 +267,7 @@ describe Burl::Import do
         report.nothing_to_do.should be_true
         report.empty?.should be_true
         report.clean?.should be_true
-        report.detail.not_nil!.should contain(first.import_id.not_nil!)
+        report.detail.should eq("import successful, no changes")
         report.theirs_root.should eq(report.base_root)
         report.notes.should be_empty
         report.blocks.should be_empty

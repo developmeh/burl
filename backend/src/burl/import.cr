@@ -1028,39 +1028,17 @@ module Burl
       end
 
       if source.theirs_root == base
-        detail =
-          if copy_id = source.copy_id
-            db.db.query_one?(<<-SQL, copy_id, as: String)
-              SELECT 'import ' || import_id || ' consumed it at ' || finished_at
-              FROM imports WHERE copy_id = :copy_id AND finished_at IS NOT NULL
-              ORDER BY finished_at DESC LIMIT 1
-              SQL
-          else
-            # The re-drain key for a source with no id: the tree, not the
-            # copy. `.apply!` pins theirs' drained root under
-            # `import:<id>:consumed`, so draining the same `cp` twice
-            # finds that pin as the newest shared root and lands here
-            # rather than replaying the merge.
-            #
-            # **The row below is not that record and cannot be** (#375).
-            # It says what was drained, and `.prepare` can only reach it
-            # once `theirs_root == base` — and `base` came from
-            # `.discover_base`, which reads *names*. So the pin does the
-            # finding and this does the reporting; delete the pin and
-            # this query is never asked. Which is also why the row is not
-            # the fix: it survives a revert on purpose, as provenance of
-            # something that happened, so keying `nothing_to_do` off it
-            # would make a source un-re-drainable after the very revert
-            # that exists to make it re-drainable.
-            db.db.query_one?(<<-SQL, source.theirs_root, as: String)
-              SELECT 'import ' || import_id || ' consumed it at ' || finished_at
-              FROM imports
-              WHERE copy_id IS NULL AND theirs_root = :root AND finished_at IS NOT NULL
-              ORDER BY finished_at DESC LIMIT 1
-              SQL
-          end
-        return Prepared.new(source, base,
-          detail || (source.copy_id ? "the copy has not changed since it was published" : "that file holds no tree this database is missing"))
+        # One sentence for both branches, on Paul's own correction of
+        # what this ticket first proposed (#453): the two engine-shaped
+        # messages this used to compute -- which import consumed a
+        # stamped copy and when, or that "this database names no tree
+        # that file also names" for a discovered one -- read as two
+        # different flavours of the same outcome to a person, and the
+        # flavour is engine business a click on Import never asked
+        # about. `nothing_to_do` is not a refusal: the import ran and
+        # correctly found nothing to move, which is a success, and the
+        # UI draws it as one (`App#preview_copy!`).
+        return Prepared.new(source, base, "import successful, no changes")
       end
 
       Prepared.new(source, base, nil)

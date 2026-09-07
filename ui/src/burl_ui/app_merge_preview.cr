@@ -92,18 +92,22 @@ module Burl
       # Ask what draining `path` would do, and show it.
       #
       # Replaces the straight-to-`import_from!` call this method used to
-      # be. The two refusal shapes it already handled are unchanged and
-      # still handled here rather than in the panel, because both are
-      # answered by picking a different file out of the list already on
-      # screen: `nothing_to_do` leaves the browser open with the reason
-      # in its hint line, and a `Refused` is left to the caller's rescue
-      # for the same purpose.
+      # be. `nothing_to_do` and a `Refused` are both still answered by
+      # leaving the browser open and picking a different file out of the
+      # list already on screen, but they are not the same *kind* of
+      # answer any more (#453): a `Refused` is left to the caller's
+      # rescue and drawn as the error it is, while `nothing_to_do` is a
+      # successful import that moved nothing -- drawn as a notice, in
+      # `@browse_notice` rather than `@browse_error`, on the same
+      # reasoning `#browse_hint_error?`'s own comment states. Reported
+      # twice as "the feature is broken" when the only thing actually
+      # wrong was the colour it was drawn in.
       def preview_copy!(path : String) : Nil
         flush_body! if @body_autosaver.dirty?
         report = @db.import_report(path)
 
         if report.nothing_to_do
-          @browse_error = report.detail || "nothing to import: already drained"
+          @browse_notice = report.detail || "import successful, no changes"
           return
         end
 
