@@ -588,6 +588,8 @@ module Burl
         # control -- a lens over this note's tasks -- and asked here for
         # the same reason.
         return if handle_matrix_view_click(px, py)
+        # The view-menu button beside it (#403, #441), same shape.
+        return if handle_view_menu_button_click(px, py)
         if in_add_attachment_row?(px, py)
           @actions["add-attachment"].call
           return

@@ -1,0 +1,34 @@
+# The view-menu button's popup, open (#403, #441): the fix for "the
+# calendar was there and nobody could find it". Before this ticket the
+# only way to this menu's contents was a right-click on the tree row --
+# a gesture nothing on screen suggests trying. This is the same script
+# `todotxt-view` uses, one step further: `open-view-menu` is the third
+# control on the lens row, reached by clicking it exactly as a mouse
+# would (`App::VIEW_MENU_ACTION`, dispatched through `@actions` like
+# every other button here).
+#
+# Base assertions copied from `todotxt-view.rules` rather than
+# re-derived -- the fixture, the selection and the CONTEXT column's
+# other sections are unchanged by opening this menu, which is the same
+# claim `context-menu-open.rules` makes about the tree's own menu.
+rows 6
+selected 5
+mode ViewMenu
+row 5 title Second root note
+row 5 depth 0
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+attachments outline.md (1.2 KB), talk.pdf (link)
+todo_labels none
+todo_project
+todo_context
+todo_pairs
+task_counts 3 open - 1 done
+completed_tasks shown
+body_lines 8
+
+# Not `occluded`: the menu opens entirely inside the CONTEXT pane
+# (`#open_view_menu_at` clamps its left edge no further left than
+# `@context_pane_x`), so unlike the tree's own right-click menu this
+# one can never land over a tree row -- there is no row for it to sit
+# on top of, on any window width the lens row itself is drawn at.
+row 5 rendered_as text
