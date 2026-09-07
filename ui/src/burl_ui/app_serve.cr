@@ -109,6 +109,25 @@ module Burl
       # serving at all.
       @serve_lan : Bool = false
 
+      # Whether a device holding the code may **send a `.burl` back**
+      # and have it drained into this database (#448's receive route).
+      #
+      # Its own checkbox rather than a second meaning for the LAN one,
+      # and off by default, on exactly the rule that gave LAN its own
+      # tick: ADR-0034 SS6 says reaching further is always a second
+      # explicit decision, never something a person gets by pressing the
+      # one button that starts serving. LAN widens who can *read*; this
+      # widens what they can *do*, which is the larger of the two --
+      # `Serve::Host` gates the route on `@receive_enabled` for the same
+      # reason and defaults it false.
+      #
+      # The app could not set it at all before this: `#start_serving!`
+      # built the `Host` with no `receive_enabled:`, so the only way to
+      # a receiving server was `burl-backend serve --receive=true` from
+      # a terminal, and serving from the app answered "receiving is
+      # disabled on this host" to every upload.
+      @serve_receive : Bool = false
+
       # What `#start_serving!` says when binding failed -- a port already
       # taken by something else, most plausibly. Cleared when the panel
       # is (re)opened, on `@browse_error`'s own "cleared on the way in"
@@ -145,6 +164,15 @@ module Burl
         @serve_lan = !@serve_lan
       end
 
+      # `#toggle_serve_lan!`'s twin, and a no-op while serving for its
+      # reason restated: a socket is already accepting or refusing
+      # uploads, and a checkbox that changed under it would be
+      # describing a decision the running process never took.
+      def toggle_serve_receive! : Nil
+        return if @serve_host
+        @serve_receive = !@serve_receive
+      end
+
       # Starts `Burl::Serve::Host` against this session's own `@db`, the
       # one construction site ADR-0034 §6's amendment names as the whole
       # of the gate: nothing else in this binary calls
@@ -179,7 +207,8 @@ module Burl
         begin
           host_key = Burl::Serve::HostKey.load
           gate = Burl::Serve::Gate.new
-          host = Burl::Serve::Host.new(@db, gate, host_key: host_key)
+          host = Burl::Serve::Host.new(@db, gate, host_key: host_key,
+            receive_enabled: @serve_receive)
           bind = @serve_lan ? "0.0.0.0" : Burl::Serve::Host::DEFAULT_BIND
           host.bind(bind, Burl::Serve::Host::DEFAULT_PORT)
           spawn { host.listen }
@@ -217,11 +246,48 @@ module Burl
         # panel is open and not mid-fetch. Tab moves between them; the
         # rest is `app_text_field.cr`'s router, on every other
         # field-bearing mode's shape.
-        if @pull_stage == "ask"
-          @actions["pull-focus-next"].call if Raylib::KeyboardKey::Tab.pressed?
-          update_text_field_keys
-          while (ch = Raylib.get_char_pressed) > 0
-            focused_field.try(&.insert_char(ch.chr))
+        # Editable in every stage but `fetching`, for
+        # `#draw_pull_section`'s reason: a person holding an error about
+        # an address must be able to change the address. Only a transfer
+        # in flight locks the fields, and only because its values are
+        # already captured.
+        unless @pull_stage == "fetching"
+          if @accel_down.call
+            # Ctrl+A/C/X/V, and **Ctrl+V is the point** (Paul: "I want to
+            # be able to paste in the code"). An address and a six-digit
+            # code are exactly what is on a clipboard when somebody
+            # reaches this panel, because the other machine is showing
+            # both.
+            #
+            # This is a second handler, not a longer version of the one
+            # below: `#update_text_field_keys` is caret motion and
+            # deletion, `#update_text_field_accel` is the chords, and
+            # every other field-bearing mode calls both. Wiring only the
+            # first is why the paste did nothing -- found by pressing
+            # Ctrl+V on a real display and watching the field not
+            # change, which is the only way to find it.
+            update_text_field_accel
+          else
+            @actions["pull-focus-next"].call if Raylib::KeyboardKey::Tab.pressed?
+            update_text_field_keys
+            while (ch = Raylib.get_char_pressed) > 0
+              focused_field.try(&.insert_char(ch.chr))
+            end
+          end
+          # **An edit invalidates the check.** `related`'s answer -- how
+          # many roots are shared, which base a merge would use, which
+          # host was pinned -- belongs to the address that was checked.
+          # Leaving it on screen beside a field somebody has since
+          # retyped would be the panel describing a host it is no longer
+          # pointed at, which is the same species of lie as a button
+          # whose label does not match its state.
+          if @pull_stage == "related" &&
+             (@pull_url_field.text != @pull_checked_url ||
+             @pull_code_field.text != @pull_checked_code)
+            @pull_stage = "ask"
+            @pull_base = nil
+            @pull_shared = 0
+            @pull_destination = nil
           end
         end
 
@@ -424,10 +490,24 @@ module Burl
       # The panel's lower half: the address and code to reach, whatever
       # the last attempt learned, and any refusal.
       private def draw_pull_section(left : Int32, row : Int32, text_w : Int32) : Int32
+        # **The fields are drawn in every stage**, which is the fix for
+        # "i cannot change the pull host if it errors" (Paul).
+        #
+        # A failed fetch used to put the stage back to `"related"` and
+        # leave the error beside it -- and `related` drew no fields at
+        # all, while `#update_serve` accepted keys only in `"ask"`. So a
+        # person holding "connection refused" about a mistyped address
+        # could neither see nor edit the address. The property this now
+        # satisfies is stronger than a Back button: **an error must never
+        # leave somebody somewhere they cannot correct the thing the
+        # error is about**, and every one of these errors -- wrong
+        # address, wrong code, host gone away -- is corrected by typing
+        # in a field.
+        row = draw_pull_ask(left, row, text_w)
         row = case @pull_stage
               when "fetching" then draw_pull_fetching(left, row, text_w)
               when "related"  then draw_pull_related(left, row, text_w)
-              else                 draw_pull_ask(left, row, text_w)
+              else                 row
               end
         if message = @pull_error
           Footer.wrap(message, text_w, PULL_TEXT_MAX_LINES) { |s|
@@ -468,6 +548,24 @@ module Burl
         draw_text("Allow connections from other devices on this network (LAN)",
           x + SERVE_PANEL_PAD + SERVE_CONTROL_H + 6, row + 2,
           MENU_FONT_SIZE, Palette.text)
+        row += SERVE_LINE_H + SERVE_PANEL_PAD // 2
+
+        # #448's receive route, its own tick for the reason
+        # `@serve_receive` gives: the one above widens who can read, this
+        # widens what they can do, and ADR-0034 SS6 makes each of those a
+        # separate decision rather than one a person gets by making the
+        # other.
+        receive = @serve_receive
+        receive_box = Raylib::Rectangle.new(
+          x: (x + SERVE_PANEL_PAD).to_f32, y: row.to_f32,
+          width: SERVE_CONTROL_H.to_f32, height: SERVE_CONTROL_H.to_f32)
+        Raygui.check_box(receive_box, Pointer(LibC::Char).null, pointerof(receive))
+        if receive != @serve_receive
+          @serve_receive = receive
+        end
+        draw_text("Let a device with the code send changes back",
+          x + SERVE_PANEL_PAD + SERVE_CONTROL_H + 6, row + 2,
+          MENU_FONT_SIZE, Palette.text)
         row += SERVE_LINE_H + SERVE_PANEL_PAD
 
         if error = @serve_error
@@ -497,6 +595,19 @@ module Burl
           if reachable
             draw_text(Footer.truncate(
               "reachable from the network -- the transfer is not encrypted",
+              text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+              x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, SERVE_WARNING)
+            row += SERVE_LINE_H
+          end
+          # Said out loud while it is true, for the reason the line above
+          # it is: a person handing out a code should be able to see from
+          # the panel that the far end can *write*, not only read.
+          # `burl-backend serve --receive=true` already prints the same
+          # fact on the terminal, and this panel should not be quieter
+          # about it than the terminal is.
+          if host.receive_enabled?
+            draw_text(Footer.truncate(
+              "a device with the code can send changes back into this database",
               text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
               x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, SERVE_WARNING)
             row += SERVE_LINE_H

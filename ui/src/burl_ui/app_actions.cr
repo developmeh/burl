@@ -377,9 +377,10 @@ module Burl
           # the controls a mouse can already reach. `#draw_serve_panel`'s
           # checkbox and buttons call these same methods, not a second
           # copy of what they do (`app_serve.cr`).
-          "serve-lan-toggle" => -> { toggle_serve_lan! },
-          "serve-start"      => -> { start_serving! },
-          "serve-stop"       => -> { stop_serving! },
+          "serve-lan-toggle"     => -> { toggle_serve_lan! },
+          "serve-receive-toggle" => -> { toggle_serve_receive! },
+          "serve-start"          => -> { start_serving! },
+          "serve-stop"           => -> { stop_serving! },
           # The two things a click on the panel's own text does, named
           # so a scenario can reach them without a pixel coordinate --
           # `build_actions`' standing rule, and the same reason
