@@ -1,0 +1,211 @@
+# The hand-run half of #397: `_burl._tcp` advertised and browsed, between
+# two real machines on a real network.
+#
+# ## Why this is a `prototype/` and not a target in `shard.yml`
+#
+# Because a target is a thing `nix build` produces and ships, and this is
+# neither. It is the `just play` half of #221's argument -- "what must not
+# rot is the assertion, what must stay hand-runnable is the world" -- for
+# a subsystem whose world is two laptops on a wifi network that no
+# derivation can contain.
+#
+# It also compiles **without shards**, which is not an accident and is
+# worth keeping. `src/burl/discovery/` requires nothing but Crystal's
+# `socket`, so this builds in a plain checkout with no `shards install`,
+# no vendored `cmark-gfm`, and no nix:
+#
+#     cd backend && crystal build prototype/discovery397.cr -o /tmp/burl-discover397
+#
+# That matters because the machine you most want to run this on is the
+# *other* one -- a laptop that has never built burl, a phone's laptop, a
+# friend's desktop -- and "first install nix" is how a two-machine test
+# does not get run. `discovery_spec.cr` asserts the property rather than
+# trusting this paragraph.
+#
+#     burl-discover397 advertise NAME PORT [--fingerprint=SHA256:...]
+#     burl-discover397 browse [SECONDS]
+#
+# Nothing here opens a `.burl`, and nothing here is reachable from
+# `burl-ui`, `burl-backend` or `burl-mcp`.
+#
+# ## The two-machine procedure, which is the part no namespace replaces
+#
+# `just discovery397` builds two network namespaces joined by a veth pair
+# and proves the responder and the browser find each other across it.
+# What it cannot contain is an Avahi competing for port 5353, an
+# IGMP-snooping switch, an access point converting multicast to unicast,
+# a phone, or a second machine that also wants to be called `paul`. So:
+#
+#  1. On both machines, in a checkout:
+#
+#         cd backend && crystal build prototype/discovery397.cr -o /tmp/burl-discover397
+#
+#     No `shards install` and no nix. If `crystal` is missing on the
+#     second machine, `nix shell nixpkgs#crystal` is enough.
+#
+#  2. On the host, note the fingerprint burl already prints and start the
+#     real server, then advertise beside it:
+#
+#         burl-backend serve notes.burl --listen=0.0.0.0
+#         /tmp/burl-discover397 advertise "$(hostname)" 7373 --fingerprint=SHA256:...
+#
+#     The two are separate processes on purpose: this prototype is not
+#     wired into the serve path, and running them by hand is what keeps
+#     that true while still producing the thing being tested.
+#
+#  3. On the client:
+#
+#         /tmp/burl-discover397 browse 5
+#
+#     Record all three numbers it prints -- packets seen, refusals, and
+#     instances -- not just whether the host appeared. "Eleven packets,
+#     eleven refused" and "no packets" are different failures and the
+#     line says which.
+#
+#  4. Then the four questions a namespace cannot ask, and they are the
+#     reason this procedure exists:
+#
+#     - **Is `avahi-daemon` running on either machine?** (`ss -lunp |
+#       grep 5353`.) If it is, does browsing still work, and does
+#       `avahi-browse -rt _burl._tcp` see the same instance? Two
+#       responders on one port is the coexistence question ADR-0034 §8
+#       raised and nothing here has answered.
+#     - **Does it survive the access point?** Try wired and wireless, and
+#       try a guest SSID, which is where mDNS is usually filtered. A
+#       failure here is not a bug -- it is the measurement that makes
+#       "the manual address is the product" (§8) a finding rather than a
+#       preference.
+#     - **What happens with two hosts advertising the same name?** This
+#       prototype does not probe (RFC 6762 §8) and will happily answer
+#       for a name another machine owns. Watch what each browser sees.
+#     - **Does the fingerprint in the advert match the one on the host's
+#       screen, and does fetching still refuse when it does not?** The
+#       answer must be that discovery changed nothing about trust:
+#       `known_hosts` and `GET /host` still decide.
+#
+# ## Measured here, 2026-09-06, so the next person starts from a number
+#
+#   - Two nested network namespaces, veth pair, browser one side and
+#     responder the other: **found, one packet, zero refusals**, A record
+#     round-tripped into a usable `http://10.97.0.2:7373`.
+#   - The same, inside a real `nix build` sandbox: the namespaces build
+#     and multicast is delivered across the veth. ADR-0034 §8's
+#     "structurally untestable by this project's gate" is false as
+#     stated.
+#   - This host's own wifi interface, responder and browser both on it:
+#     **zero packets seen**. Not a code failure -- the same binary works
+#     in both namespace configurations -- and most likely inbound UDP
+#     5353 being dropped locally (no `avahi-daemon` is running here, so
+#     nothing has opened it). Unverified: reading the firewall ruleset
+#     needs root, which this had none of. It is a useful reminder that
+#     "it worked in a namespace" is not "it works on your LAN", which is
+#     precisely why step 4 exists.
+require "option_parser"
+require "../src/burl/discovery"
+
+module Burl::Discovery::Prototype
+  def self.run(argv : Array(String), stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
+    verb = argv.first?
+    case verb
+    when "advertise" then advertise(argv[1..], stdout, stderr)
+    when "browse"    then browse(argv[1..], stdout, stderr)
+    else
+      stderr.puts(USAGE)
+      1
+    end
+  rescue ex : Refused
+    stderr.puts("refused: #{ex.message}")
+    1
+  rescue ex : Socket::Error
+    # The failure this meets first on a machine with no multicast route,
+    # and the one worth naming rather than backtracing: ENODEV on the
+    # join, ENETUNREACH on the send.
+    stderr.puts("socket: #{ex.message}")
+    stderr.puts("  a join that fails ENODEV or a send that fails ENETUNREACH usually means")
+    stderr.puts("  this stack has no multicast route.  Check `ip route get 224.0.0.251`.")
+    1
+  end
+
+  USAGE = <<-TEXT
+    burl-discover397 advertise NAME PORT [--fingerprint=SHA256:...]
+    burl-discover397 browse [SECONDS]
+
+  A prototype for ticket #397.  Advertises or browses `_burl._tcp.local`
+  and does nothing else -- it opens no database and starts no server.
+  TEXT
+
+  private def self.advertise(argv : Array(String), stdout : IO, stderr : IO) : Int32
+    fingerprint : String? = nil
+    addresses = [] of String
+    rest = [] of String
+    OptionParser.parse(argv.dup) do |parser|
+      parser.on("--fingerprint=FP", "the host key fingerprint to publish") { |v| fingerprint = v }
+      parser.on("--address=IP", "an IPv4 to publish as an A record") { |v| addresses << v }
+      parser.unknown_args { |args| rest = args }
+    end
+
+    name = rest[0]?
+    port = rest[1]?.try(&.to_u16?)
+    unless name && port
+      stderr.puts(USAGE)
+      return 1
+    end
+
+    advert = Advert.new(
+      instance: name,
+      host: "#{System.hostname}.#{DOMAIN}",
+      port: port,
+      addresses: addresses.empty? ? local_addresses : addresses,
+      display_name: name,
+      fingerprint: fingerprint,
+    )
+    responder = Responder.new(advert)
+    responder.open
+    stdout.puts("advertising #{advert.service_instance} -> #{advert.base_url}")
+    stdout.puts("  fingerprint: #{fingerprint || "(none -- see advert.cr on why it is opt-in)"}")
+    stdout.puts("  ^C to send a goodbye and stop")
+    stdout.flush
+
+    Signal::INT.trap do
+      responder.close
+      exit 0
+    end
+    responder.run
+    0
+  end
+
+  private def self.browse(argv : Array(String), stdout : IO, stderr : IO) : Int32
+    seconds = (argv[0]?.try(&.to_f?) || 3.0)
+    result = Browser.new(log: stderr).browse(timeout: seconds.seconds)
+    stdout.puts("#{result.packets} packet(s) seen, #{result.refusals} refused")
+    if result.adverts.empty?
+      stdout.puts("no _burl._tcp instance answered")
+      return 1
+    end
+    result.adverts.each do |advert|
+      stdout.puts("#{advert.display_name}  #{advert.base_url}")
+      stdout.puts("  instance:    #{advert.service_instance}")
+      stdout.puts("  fingerprint: #{advert.fingerprint || "(not advertised)"}")
+      # Said every time, because the one way this feature goes wrong is
+      # somebody treating a browse result as a reason to trust a host.
+      stdout.puts("  a fingerprint here is a hint.  Trust is still GET /host behind the")
+      stdout.puts("  code, checked against known_hosts.")
+    end
+    0
+  end
+
+  # Every non-loopback IPv4 this machine has, so the A records let a
+  # client connect without needing an mDNS resolver of its own. Read off
+  # `Socket::Addrinfo` rather than a shelled-out `ip`, because the
+  # prototype's whole claim is that it needs nothing installed.
+  private def self.local_addresses : Array(String)
+    Socket::Addrinfo.resolve(System.hostname, 0, family: Socket::Family::INET, type: Socket::Type::STREAM)
+      .map(&.ip_address.address)
+      .reject { |address| address.starts_with?("127.") }
+      .uniq
+  rescue Socket::Error
+    [] of String
+  end
+end
+
+exit(Burl::Discovery::Prototype.run(ARGV))
