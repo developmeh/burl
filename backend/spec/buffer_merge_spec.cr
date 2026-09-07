@@ -27,6 +27,76 @@ private def merged_and_sane(notes : Burl::Notes, id : Int64) : String
   notes.blocks.text_of(id)
 end
 
+# #277's window, made deterministic.
+#
+# `#merge_buffer` reads the note's blocks, computes the merged line list
+# against that read, and hands it to `#reconcile`, which **reads again**.
+# Two queries, no transaction around them -- `#deferring_hash` takes
+# none, deliberately and for `#replace_all`'s deadlock reason. A write
+# landing between those two reads is invisible to the merge and present
+# for the reconcile, and `#reconcile` dooms every block the merged list
+# does not name.
+#
+# The window is a frame's fraction, so a spec that waited for it by luck
+# would be a spec that passed by luck. This subclass is the seam: it
+# runs a callback after the first `#of` of a call, which is exactly
+# between the two reads, and nothing in production has it. Overriding
+# the one-argument `#of` catches both sites because `#reconcile` reaches
+# it through the same method.
+private class InterleavedBlocks < Burl::Blocks
+  def initialize(db : DB::Database, @after_first_read : Proc(Nil))
+    super(db)
+    @reads = 0
+  end
+
+  # **Both overloads.** The fix moved the authoritative read from the
+  # pool (`#of(note_id)`) onto the transaction's connection
+  # (`#of(session, note_id)`), and a seam hooked to only one of them
+  # stops firing when that happens -- which is precisely what a
+  # regression test must not do quietly. It was caught here by the
+  # `fired` assertion below rather than by reading the diff, which is
+  # the argument for asserting a fixture fired at all.
+  def of(note_id : Int64) : Array(Burl::Blocks::Block)
+    fire { super }
+  end
+
+  def of(session : DB::Database | DB::Connection,
+         note_id : Int64) : Array(Burl::Blocks::Block)
+    fire { super }
+  end
+
+  private def fire(&)
+    rows = yield
+    @reads += 1
+    @after_first_read.call if @reads == 1
+    rows
+  end
+
+  getter reads
+end
+
+# Can another connection start a write right now? Asked with
+# `busy_timeout=0`, so it answers immediately instead of waiting out
+# `Database::BUSY_TIMEOUT_MS` -- five seconds is the honest cost of
+# finding this out through a real `Burl::Database` write, and the
+# question is only whether the lock is held.
+private def write_lock_free?(path : String) : Bool
+  # The rescue is around the whole `DB.open`, not around the `exec`
+  # alone: a refused `BEGIN IMMEDIATE` leaves the connection with a
+  # statement to clean up, and closing the pool is where that surfaces.
+  # Catching only at the `exec` let "database is locked" escape from the
+  # close instead, which read as the probe failing rather than answering.
+  begin
+    DB.open("sqlite3://#{path}?busy_timeout=0") do |probe|
+      probe.exec "BEGIN IMMEDIATE"
+      probe.exec "ROLLBACK"
+    end
+    true
+  rescue SQLite3::Exception
+    false
+  end
+end
+
 describe Burl::Blocks do
   describe "#merge_buffer" do
     it "keeps an externally appended block through a flush that edits another line" do
@@ -45,6 +115,79 @@ describe Burl::Blocks do
         merged.diverged.should be_true
         merged.conflicts.should eq(0)
         merged_and_sane(notes, id).should eq("alpha edited\nbeta\n\nappended by mcp")
+      end
+    end
+
+    # #277, and it is the file's headline example moved a few
+    # microseconds later.
+    #
+    # The first example above is ticket #270's: MCP appends while the
+    # editor holds the note, and the appended line survives the flush.
+    # This is the identical scenario with the append landing *between*
+    # the plan and the write. Measured on `6b9c014`, before the fix:
+    # the note ended up `"alpha edited\nbeta"` -- two blocks silently
+    # gone -- with `diverged` false, `conflicts` 0 and no
+    # `write_conflicts` row. Not merely "pre-#270 semantics": when the
+    # same append lands *before* the read, #270 returns `diverged: true`
+    # and the editor reloads. In the window it returned false, so the
+    # editor believed its buffer and nobody was told.
+    #
+    # **What this asserts is that the window is closed, not that the
+    # race is won.** The fix takes the write lock before the read that
+    # the plan is computed from, so at the moment the merge has planned
+    # there is no gap for another writer to be in -- and that is what is
+    # checked, from inside the gap, on another connection. Asking a real
+    # `Burl::Database` write instead would answer the same question by
+    # blocking for the full five-second `BUSY_TIMEOUT_MS` and raising.
+    #
+    # The seam assertions are not decoration. Hooking only the pool
+    # overload of `#of` stopped firing the moment the fix moved the read
+    # onto the transaction's connection, and `fired` is what said so
+    # rather than a careful reading of the diff.
+    it "277: holds the write lock across the read its merge is planned from" do
+      with_scratch_path do |path|
+        home = Burl::Database.create(path)
+        begin
+          notes = Burl::Notes.new(home.db)
+          id = notes.create(nil, "Note", body: "alpha\nbeta").id
+          home.save
+
+          base = notes.blocks.of(id)
+          buffer = buffer_of(base)
+          buffer[0] = {buffer[0][0], "alpha edited"}
+
+          # Sanity, and the control for the probe below: with no merge
+          # running, another connection can start a write.
+          write_lock_free?(path).should be_true
+
+          free_in_the_window = true
+          fired = 0
+          blocks = InterleavedBlocks.new(home.db, -> do
+            free_in_the_window = write_lock_free?(path)
+            fired += 1
+            nil
+          end)
+
+          merged = blocks.merge_buffer(id, buffer, base, Burl::Blocks::Side::Mine)
+
+          fired.should eq(1)
+          blocks.reads.should be >= 1
+          # The assertion #277 is: no second writer can be between the
+          # plan and the doom, because there is nothing to be between.
+          free_in_the_window.should be_false
+          # And the lock is given back.
+          write_lock_free?(path).should be_true
+
+          # `#merge_buffer` alone, so the hash is discharged here rather
+          # than by `Notes#merge_body_lines`' trailing `touch!`.
+          notes.merkle.touch!(id)
+          notes.blocks.text_of(id).should eq("alpha edited\nbeta")
+          merged.diverged.should be_false
+          notes.blocks.consistent?.should be_true
+          notes.merkle.consistent?.should be_true
+        ensure
+          home.close
+        end
       end
     end
 
