@@ -3477,6 +3477,150 @@ describe Burl::MCP::Tools do
       end
     end
 
+    # #390: the hole #363 left. The rule was given to `burl_task_edit`
+    # and only to it, so the tool next door could write the identical
+    # wrong note in one call -- and a caller that met the edit's
+    # refusal, followed it, and then created a task the same session was
+    # told nothing at all.
+    it "refuses to create a task out of a level's priority order, and names before_line" do
+      # Stated in the description rather than left to be discovered,
+      # `parent_line`'s answer included: a refusal a client only meets
+      # by tripping it is a refusal it works around.
+      create = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_create" }.not_nil!
+      create.description.should contain("PRIORITY ORDER THAT IS ALREADY THERE")
+      create.description.should contain("all three placements, parent_line included")
+
+      with_tools do |tools, notes|
+        today = Time.local.to_s("%Y-%m-%d")
+        sorted = "(A) 2026-09-01 First\n(B) 2026-09-01 Second\n(C) 2026-09-01 Third\n"
+        note = notes.create(nil, "Backlog", body: sorted, format: Burl::Tasks::FORMAT)
+
+        # The ticket's own reproduction: appended, it lands under the C.
+        # The message names `before_line` rather than `burl_task_move`,
+        # because the line does not exist yet -- the fix is placing it
+        # right in this call, not repairing it in a second one.
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /in priority order \(A before B before C\), and the new task would land at line 3 carrying A/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"text":"(A) Something urgent"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Pass before_line naming the task/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"text":"(A) Something urgent"})))
+        end
+        # Refused at the point of the write, so the note is untouched --
+        # not a report about a line that already landed (#205).
+        notes.find(note.id).not_nil!.body.should eq(sorted)
+
+        # `before_line` naming the wrong slot is refused for the same
+        # reason: in front of the C is still behind the B.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /would land at line 2 carrying A/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"before_line":2,"text":"(A) Something urgent"})))
+        end
+        notes.find(note.id).not_nil!.body.should eq(sorted)
+
+        # And the way out actually works, which is the only thing that
+        # makes the refusal better than the gap: one call, and the level
+        # is still in order.
+        tools.call("burl_task_create",
+          args(%({"note_id":#{note.id},"before_line":0,"text":"(A) Something urgent"})))
+        notes.find(note.id).not_nil!.body.should eq(
+          "(A) #{today} Something urgent\n#{sorted}")
+      end
+    end
+
+    it "argues with no append that keeps a level's order, or that has none to keep" do
+      with_tools do |tools, notes|
+        today = Time.local.to_s("%Y-%m-%d")
+
+        # A priority that belongs at the end is exactly what appending
+        # is for.
+        tail = notes.create(nil, "Tail",
+          body: "(A) 2026-09-01 First\n(B) 2026-09-01 Second\n", format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_create", args(%({"note_id":#{tail.id},"text":"(D) Later"})))
+        notes.find(tail.id).not_nil!.body.should eq(
+          "(A) 2026-09-01 First\n(B) 2026-09-01 Second\n(D) #{today} Later")
+
+        # The two-task floor, carried through from the edit's rule: one
+        # lettered task is sorted the way a one-element list is sorted,
+        # and appending an (A) beside a (B) on a note nobody sorted must
+        # stay legal.
+        thin = notes.create(nil, "Thin",
+          body: "2026-09-01 One\n(B) 2026-09-01 Two\n", format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_create", args(%({"note_id":#{thin.id},"text":"(A) Three"})))
+        notes.find(thin.id).not_nil!.body.should eq(
+          "2026-09-01 One\n(B) 2026-09-01 Two\n(A) #{today} Three")
+
+        # An (A) after an (A) keeps the order it found.
+        flat = notes.create(nil, "Flat",
+          body: "(A) 2026-09-01 One\n(A) 2026-09-01 Two\n", format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_create", args(%({"note_id":#{flat.id},"text":"(A) Three"})))
+        notes.find(flat.id).not_nil!.body.should eq(
+          "(A) 2026-09-01 One\n(A) 2026-09-01 Two\n(A) #{today} Three")
+
+        # A level that was never sorted is never argued with, here as
+        # there: burl declines to break an order and never imposes one.
+        messy = notes.create(nil, "Messy",
+          body: "(C) 2026-09-01 One\n(A) 2026-09-01 Two\n", format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_create", args(%({"note_id":#{messy.id},"text":"(B) Three"})))
+        notes.find(messy.id).not_nil!.body.should eq(
+          "(C) 2026-09-01 One\n(A) 2026-09-01 Two\n(B) #{today} Three")
+
+        # And a task with no priority cannot break a priority order, so
+        # the sorted note the first example refused is appended to
+        # without a word.
+        plain = notes.create(nil, "Plain",
+          body: "(A) 2026-09-01 First\n(B) 2026-09-01 Second\n", format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_create", args(%({"note_id":#{plain.id},"text":"Something urgent"})))
+        notes.find(plain.id).not_nil!.body.should eq(
+          "(A) 2026-09-01 First\n(B) 2026-09-01 Second\n#{today} Something urgent")
+      end
+    end
+
+    # #390 asked for the append form and `before_line` and exempted
+    # `parent_line`, on the grounds that its placement is already
+    # determined. So is the append form's -- that is what the ticket is
+    # about. `parent_line` appends to the end of the parent's subtree,
+    # which lands an (A) under a (C) exactly as the append form does,
+    # and `burl_task_edit` refuses that same level. Exempting it would
+    # rebuild #390 inside the fix for #390.
+    it "holds a subtask to its own siblings' order, and lets before_line place it there" do
+      with_tools do |tools, notes|
+        today = Time.local.to_s("%Y-%m-%d")
+        sorted = "Parent\n  (A) 2026-09-01 Kid one\n  (B) 2026-09-01 Kid two\n" \
+                 "  (C) 2026-09-01 Kid three\n"
+        note = notes.create(nil, "Nested", body: sorted, format: Burl::Tasks::FORMAT)
+
+        expect_raises(Burl::MCP::Tools::ToolFailure,
+          /in priority order \(A before B before C\), and the new task would land at line 4 carrying A/) do
+          tools.call("burl_task_create",
+            args(%({"note_id":#{note.id},"parent_line":0,"text":"(A) Urgent kid"})))
+        end
+        notes.find(note.id).not_nil!.body.should eq(sorted)
+
+        # The way out reaches the same level: `before_line` takes its
+        # reference's own indent, so naming a sibling places a child
+        # under the same parent, in order, in one call.
+        tools.call("burl_task_create",
+          args(%({"note_id":#{note.id},"before_line":1,"text":"(A) Urgent kid"})))
+        notes.find(note.id).not_nil!.body.should eq(
+          "Parent\n  (A) #{today} Urgent kid\n  (A) 2026-09-01 Kid one\n" \
+          "  (B) 2026-09-01 Kid two\n  (C) 2026-09-01 Kid three\n")
+
+        # The compared tasks are the new line's own siblings, never its
+        # parent's: the top level here runs (C) and then (A), and a
+        # child appended under the (C) is nobody's business but its
+        # siblings'.
+        other = notes.create(nil, "Other",
+          body: "(C) 2026-09-01 Root one\n(A) 2026-09-01 Root two\n", format: Burl::Tasks::FORMAT)
+        tools.call("burl_task_create",
+          args(%({"note_id":#{other.id},"parent_line":0,"text":"(B) Kid"})))
+        notes.find(other.id).not_nil!.body.should eq(
+          "(C) 2026-09-01 Root one\n    (B) #{today} Kid\n(A) 2026-09-01 Root two\n")
+      end
+    end
+
     it "keeps a key:value pair out of a sentence and points at kv" do
       # #363's fourth recommendation, and the mistake it was filed
       # from: `tkt:363` embedded mid-sentence parses as a pair, reads
