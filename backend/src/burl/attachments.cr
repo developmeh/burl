@@ -48,9 +48,15 @@ module Burl
   # reason one tier down the recovery ladder: ADR-0011 documents tier-2
   # recovery as a short Python `sqlite3` + `zlib` snippet, and
   # `zlib.decompress(chunk)` with no arguments is the zlib-wrapped form.
-  # Per *chunk*, not one stream across the whole file, so a reader can
-  # inflate chunk N without walking the N-1 before it (the random access
-  # ADR-0011 names as a benefit of chunking at all).
+  # Per *chunk*, not one stream across the whole file, so a reader holds
+  # one chunk at a time rather than the whole attachment.
+  #
+  # That is **bounded memory, and it is not the random access ADR-0011
+  # names as a benefit of chunking** -- a distinction #345 had to make
+  # and #398 records. Inflating chunk N still requires inflating the N-1
+  # before it, because a chunk's original length is recorded nowhere:
+  # the row carries its *stored* length and `files.size_raw` is a total
+  # for the file. A reader seeking to byte N walks and discards.
   class Attachments
     # Raised by `#open_bytes` for a `Shortcut`: there are no bytes in the
     # database to open. Its caller wants `Attachment#external_path` and
@@ -104,12 +110,24 @@ module Burl
     SQLAR_MAX_BYTES = 67_108_864_i64
 
     # How much of a tier-2 file goes in one `file_chunks` row. 1 MiB is
-    # small enough that inflating a single chunk to seek into a large
-    # attachment stays cheap, and large enough that a 1 GiB file is ~1000
-    # rows rather than ~4000. Nothing in the schema constrains it: it is
-    # written into each row's `seq`, so changing it later only affects
-    # newly stored files, and old ones keep reading back correctly.
+    # small enough that a reader streaming a large attachment holds one
+    # chunk rather than the file, and large enough that a 1 GiB file is
+    # ~1000 rows rather than ~4000.
+    #
+    # Nothing in the schema constrains it, and changing it later affects
+    # only newly stored files: old ones keep reading back correctly
+    # because `#read_chunks` walks `seq` from 0 and never computes an
+    # offset from this number. **Nothing may start computing one** --
+    # a reader that assumed 1 MiB would return the wrong bytes for any
+    # file written under a different constant, silently, and the only
+    # thing that would notice is a digest check at the far end. #398 is
+    # the ticket for making tier 2 genuinely seekable, which needs the
+    # original length recorded per row rather than inferred from here.
     CHUNK_BYTES = 1_048_576
+
+    # How much of an inflating read is held at once. Only the streaming
+    # readers use it (#345); it bounds nothing that is stored.
+    STREAM_BYTES = 64 * 1024
 
     # `mode`'s schema default spelled out, for `RETURNING`-free clarity:
     # 33188 = 0100644, a regular file, rw-r--r--. Not passed on insert
@@ -449,14 +467,30 @@ module Burl
       end
     end
 
+    # One tier-1 row exactly as it is stored, which is the only form in
+    # which its length and its bytes are read atomically.
+    #
     # `length(data) = sz` is sqlar's own "stored, not compressed" marker
     # (see `#add_sqlar`), and reading it the same way the extension does
     # is what keeps a blob written by burl and one written by the stock
-    # `sqlite3 -A c` command mutually readable.
+    # `sqlite3 -A c` command mutually readable. **That test lives here
+    # and nowhere else now** (#345): two callers used to spell it out and
+    # a ranged read for the serve host would have been a third, which is
+    # how this repo keeps paying for the same defect.
+    #
+    # A row is read whole because a row *is* whole -- `sqlar` stores one
+    # blob per attachment and SQLite hands the column back in one piece,
+    # so there is no seek to be had here at any price. What
+    # `#sqlar_read` then avoids is the **second** copy, the inflated one,
+    # which is the 64 MiB half rather than whatever it compressed to.
+    record SqlarRow, size : Int64, stored : Bytes do
+      def deflated? : Bool
+        stored.size != size
+      end
+    end
+
     private def sqlar_bytes(name : String) : Bytes
-      size, data = @db.query_one("SELECT sz, data FROM sqlar WHERE name = :name", name,
-        as: {Int64, Bytes})
-      data.size == size ? data : inflate(data)
+      sqlar_bytes?(name) || raise DB::Error.new("sqlar has no row named #{name}")
     end
 
     # The `content_hash` of a tier-2 file, which is the handle a stripped
@@ -603,12 +637,35 @@ module Burl
     # and a host that answered those with `#chunked_bytes` would raise
     # `AbsentError` where it should simply have said no.
     def chunked_bytes_for_hash?(hash : String) : Bytes?
-      file_id = @db.query_one?(<<-SQL, hash, as: Int64)
-        SELECT id FROM files WHERE content_hash = :hash
+      blob = chunked_blob_for_hash?(hash)
+      return nil unless blob
+      out = IO::Memory.new(blob.size)
+      chunked_read(blob) { |slice| out.write(slice) }
+      out.to_slice
+    end
+
+    # A tier-2 file whose bytes this database actually holds, named by
+    # its content hash: what it takes to answer for it without reading
+    # a byte of it (#345).
+    #
+    # `size` is `files.size_raw`, so a `Content-Length` and a
+    # `Content-Range` are answerable off an index lookup -- which is the
+    # luxury a whole-`.burl` fetch does not have, where the length is a
+    # property of a snapshot that has to be published first.
+    record ChunkedBlob, file_id : Int64, size : Int64, codec : String
+
+    def chunked_blob_for_hash?(hash : String) : ChunkedBlob?
+      row = @db.query_one?(<<-SQL, hash, as: {Int64, Int64, String})
+        SELECT id, size_raw, codec FROM files WHERE content_hash = :hash
           AND EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
         SQL
-      return nil unless file_id
-      chunked_bytes(file_id)
+      return nil unless row
+      ChunkedBlob.new(*row)
+    end
+
+    # `blob`'s original bytes, one chunk at a time, in `seq` order.
+    def chunked_read(blob : ChunkedBlob, & : Bytes ->) : Nil
+      read_chunks(blob.file_id, blob.codec) { |slice| yield slice }
     end
 
     # Every tier-1 row's primary key, in a stable order.
@@ -618,19 +675,44 @@ module Burl
       names
     end
 
-    # A tier-1 blob by name, or nil if the row has since gone.
+    # A tier-1 row by name, or nil if it has since gone.
     #
     # Nilable where `#open_bytes`' path is not, because the caller this
     # exists for holds a name it read a moment ago from a database
     # somebody else may be editing -- a row that has been detached in
     # between is an ordinary event there and an exception here would make
     # it an error.
-    def sqlar_bytes?(name : String) : Bytes?
+    def sqlar_row?(name : String) : SqlarRow?
       row = @db.query_one?("SELECT sz, data FROM sqlar WHERE name = :name", name,
         as: {Int64, Bytes})
       return nil unless row
       size, data = row
-      data.size == size ? data : inflate(data)
+      SqlarRow.new(size, data)
+    end
+
+    # `row`'s **original** bytes, in pieces, in order (#345).
+    #
+    # Why this is not `#sqlar_bytes?` followed by a slice: a caller
+    # answering a byte range, or hashing a row in order to index it,
+    # needs every byte to pass through its hands and needs none of them
+    # kept. A stored row is one yield of the column itself; a deflated
+    # one is `STREAM_BYTES` at a time out of the zlib reader, so the
+    # inflated copy never exists all at once.
+    def sqlar_read(row : SqlarRow, & : Bytes ->) : Nil
+      if row.deflated?
+        inflate_stream(row.stored) { |slice| yield slice }
+      else
+        yield row.stored
+      end
+    end
+
+    # A tier-1 blob by name, whole, or nil if the row has since gone.
+    def sqlar_bytes?(name : String) : Bytes?
+      row = sqlar_row?(name)
+      return nil unless row
+      out = IO::Memory.new(row.size)
+      sqlar_read(row) { |slice| out.write(slice) }
+      out.to_slice
     end
 
     # Puts bytes back under an absent handle, and refuses anything that
@@ -734,13 +816,49 @@ module Burl
       raise AbsentError.new(name_hint, content_hash) if size_raw > 0 && has_chunks.zero?
 
       out = IO::Memory.new(size_raw)
-      @db.query("SELECT data FROM file_chunks WHERE file_id = :file_id ORDER BY seq", file_id) do |rs|
-        rs.each do
-          data = rs.read(Bytes)
-          out.write(codec == "deflate" ? inflate(data) : data)
-        end
-      end
+      read_chunks(file_id, codec) { |slice| out.write(slice) }
       out.to_slice
+    end
+
+    # Every chunk of `file_id`, inflated if `codec` says so, in `seq`
+    # order -- the one place the per-chunk codec test is written.
+    #
+    # ## One statement per chunk, and that is the point of it
+    #
+    # This used to be a single `ORDER BY seq` query with the whole read
+    # inside the result-set block, which is the cheaper shape and the
+    # wrong one as soon as a caller writes what it reads to a **socket**
+    # (#345). A `.burl` served over a slow link would then hold a read
+    # statement open on the pooled connection for the length of the
+    # transfer, and a long-lived reader is exactly what #320 measured:
+    # `wal_checkpoint(TRUNCATE)` comes back `busy=1, checkpointed=0`, so
+    # the owner's own `#save` starts raising `Database::CheckpointBusy`
+    # for as long as somebody is downloading an attachment. Fetching one
+    # row at a time costs an index seek per megabyte and holds nothing
+    # between them.
+    #
+    # `seq` is contiguous from 0 by construction -- `#add_chunked` and
+    # `#fill!` both write `0...n` inside one transaction -- so the first
+    # gap is the end.
+    #
+    # **There is no seek here, and there cannot be one**, which is worth
+    # saying because `CHUNK_BYTES`' own comment implies otherwise. A
+    # chunk's *stored* length is in the row; its *original* length is
+    # not recorded anywhere, and `files.size_raw` is a total. So a reader
+    # that wants byte N of a deflated attachment has to inflate the
+    # chunks before it and throw them away. That costs CPU rather than
+    # network, which is the trade a resume wants, and it is the reason
+    # this yields rather than returning a slice.
+    private def read_chunks(file_id : Int64, codec : String, & : Bytes ->) : Nil
+      seq = 0
+      loop do
+        data = @db.query_one?(
+          "SELECT data FROM file_chunks WHERE file_id = :file_id AND seq = :seq",
+          file_id, seq, as: Bytes)
+        break unless data
+        yield(codec == "deflate" ? inflate(data) : data)
+        seq += 1
+      end
     end
 
     private def chunk(bytes : Bytes) : Array(Bytes)
@@ -762,7 +880,27 @@ module Burl
     end
 
     private def inflate(bytes : Bytes) : Bytes
-      Compress::Zlib::Reader.open(IO::Memory.new(bytes)) { |reader| reader.getb_to_end }
+      out = IO::Memory.new
+      inflate_stream(bytes) { |slice| out.write(slice) }
+      out.to_slice
+    end
+
+    # The same inflation, handed over in pieces rather than all at once.
+    #
+    # Not nested inside `Compress::Zlib::Reader.open`'s block: a `yield`
+    # two block-frames deep still compiles, and a `break` out of the
+    # caller's block through both of them is the kind of thing that is
+    # true until it is not. `#copy_to`'s early exit depends on it.
+    private def inflate_stream(bytes : Bytes, & : Bytes ->) : Nil
+      reader = Compress::Zlib::Reader.new(IO::Memory.new(bytes))
+      begin
+        buffer = Bytes.new(STREAM_BYTES)
+        while (read = reader.read(buffer)) > 0
+          yield buffer[0, read]
+        end
+      ensure
+        reader.close
+      end
     end
 
     private def rows(sql : String, *args) : Array(Attachment)

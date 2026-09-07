@@ -309,9 +309,32 @@ module Burl
       # light copy carried between three machines will meet hosts that
       # have some of its bytes and not others, and that is a fact to
       # report per handle rather than a failed transfer.
+      #
+      # ## Resumable, on the same rule `/burl` is resumable on (#345)
+      #
+      # `#requested_range` is called here unchanged and unparameterised
+      # by which route is asking -- it takes a `size` and an `etag` and
+      # was written knowing nothing about snapshots, which is what makes
+      # this a call rather than a second implementation. `#serve_ranged`
+      # is the response shape both routes share.
+      #
+      # **`If-Range` is easier here than it is for a snapshot, and it is
+      # worth being precise about why.** `/burl`'s validator is sound
+      # only because two publications of one database state are
+      # byte-identical, which is a property ADR-0017 had to arrange and
+      # `serve_spec.cr` has to keep asserting. A blob's validator is its
+      # content hash: the resource *is* its name, so the ETag cannot
+      # change without the URL changing, and the "validator stayed the
+      # same while the bytes moved" failure -- the one that splices two
+      # files together -- is not merely unlikely here, it is
+      # unconstructible. An honest host answering `/file/<h>` with a
+      # different `<h>`'s bytes would be caught by the digest gate at the
+      # other end; a host answering with a *different ETag* falls into
+      # RFC 9110 §13.1.5 and gets the whole representation, which is a
+      # restart rather than a splice.
       private def serve_blob(context : HTTP::Server::Context, hash : String) : Nil
         # Lowercase hex of a SHA-256 and nothing else, checked before the
-        # database is asked. Not defensive: `Blobs#bytes?` answers a miss
+        # database is asked. Not defensive: `Blobs#open?` answers a miss
         # by inflating and hashing every tier-1 row it has not seen, so
         # an unfiltered path segment is a way to make a stranger with the
         # code spend the host's CPU on request after request that could
@@ -320,18 +343,68 @@ module Burl
           return refuse(context, 400, "#{FILE_PREFIX}<hash> takes a lowercase hex sha256")
         end
 
-        bytes = @blobs.bytes?(hash)
-        unless bytes
+        blob = @blobs.open?(hash)
+        unless blob
           return refuse(context, 404, "this database holds nothing under #{hash[0, 12]}...")
         end
 
+        etag = %("#{hash}")
         response = context.response
-        response.headers["ETag"] = %("#{hash}")
+        response.headers["ETag"] = etag
         response.headers["Content-Disposition"] = %(attachment; filename="#{hash}")
         response.content_type = "application/octet-stream"
-        response.content_length = bytes.size
-        response.write(bytes)
-        log("200 #{FILE_PREFIX}#{hash[0, 12]}... (#{bytes.size} bytes)")
+
+        serve_ranged(context, etag, blob.size,
+          subject: "attachment", label: "#{FILE_PREFIX}#{hash[0, 12]}...") do |first, last|
+          blob.copy_to(response, first, last)
+        end
+      end
+
+      # The 206 / 416 / 200 triad, written once, for a body that can be
+      # written by offset.
+      #
+      # `/burl` and `/file/<hash>` answer a `Range` by the same rule out
+      # of storage that could hardly be less alike -- a spooled file and
+      # a `seek(2)` on one side, rows in SQLite on the other. What they
+      # share is this shape and `#requested_range`; what differs is the
+      # block. Two implementations of one rule that drift apart is the
+      # defect this repo pays for most often, and here the currency it
+      # would be paid in is a `.burl` spliced out of two representations.
+      #
+      # `subject` names the thing in the 416 sentence, `label` names it
+      # in the log, and neither is a behaviour switch: every status code,
+      # header and boundary below is decided identically for both.
+      private def serve_ranged(context : HTTP::Server::Context,
+                               etag : String, size : Int64,
+                               subject : String, label : String,
+                               & : Int64, Int64 -> Nil) : Nil
+        response = context.response
+        response.headers["Accept-Ranges"] = RANGE_UNIT
+
+        case span = requested_range(context.request, etag, size)
+        when :unsatisfiable
+          # RFC 9110 §15.5.17. `Content-Range: bytes */size` is the half
+          # that makes it actionable: it tells a client whose offset ran
+          # past the end how long the resource actually is, so its next
+          # attempt can be a whole fetch rather than another guess.
+          response.status_code = 416
+          response.headers["Content-Range"] = "#{RANGE_UNIT} */#{size}"
+          response.headers.delete("Content-Disposition")
+          response.content_type = "text/plain"
+          response.print("that range is outside this #{subject}'s #{size} bytes\n")
+          log("416 #{label} (#{size} bytes)")
+        when Span
+          response.status_code = 206
+          response.headers["Content-Range"] =
+            "#{RANGE_UNIT} #{span.first}-#{span.last}/#{size}"
+          response.content_length = span.length
+          yield span.first, span.last
+          log("206 #{label} (#{span.first}-#{span.last}/#{size})")
+        else
+          response.content_length = size
+          yield 0_i64, size - 1
+          log("200 #{label} (#{size} bytes)")
+        end
       end
 
       private def serve_snapshot(context : HTTP::Server::Context) : Nil
@@ -367,9 +440,7 @@ module Burl
           etag = %("#{hex}")
 
           size = file.size
-          request = context.request
           response = context.response
-          response.headers["Accept-Ranges"] = RANGE_UNIT
           response.headers["ETag"] = etag
           response.headers[DIGEST_HEADER] = hex
           response.headers[ROOT_HEADER] = @database.merkle.root_hash
@@ -377,53 +448,47 @@ module Burl
             %(attachment; filename="#{File.basename(@database.path)}")
           response.content_type = "application/octet-stream"
 
-          case span = requested_range(request, etag, size)
-          when :unsatisfiable
-            # RFC 9110 §15.5.17. `Content-Range: bytes */size` is the
-            # half that makes it actionable: it tells a client whose
-            # offset ran past the end how long the file actually is, so
-            # its next attempt can be a whole fetch rather than another
-            # guess.
-            response.status_code = 416
-            response.headers["Content-Range"] = "#{RANGE_UNIT} */#{size}"
-            response.headers.delete("Content-Disposition")
-            response.content_type = "text/plain"
-            response.print("that range is outside this snapshot's #{size} bytes\n")
-            log("416 /burl (#{size} bytes)")
-          when Span
-            response.status_code = 206
-            response.headers["Content-Range"] =
-              "#{RANGE_UNIT} #{span.first}-#{span.last}/#{size}"
-            response.content_length = span.length
-            file.seek(span.first)
-            IO.copy(file, response, span.length)
-            log("206 /burl (#{span.first}-#{span.last}/#{size})")
-          else
-            response.content_length = size
-            file.rewind
-            IO.copy(file, response)
-            log("200 /burl (#{size} bytes)")
+          serve_ranged(context, etag, size, subject: "snapshot", label: "/burl") do |first, last|
+            file.seek(first)
+            IO.copy(file, response, last - first + 1)
           end
         ensure
           file.close
         end
       end
 
-      # What a `Range` header asked for, or `nil` for "the whole file"
+      # What a `Range` header asked for, or `nil` for "the whole thing"
       # and `:unsatisfiable` for an offset past the end.
       #
-      # ## Resumption saves the client's network and not the host's disk
+      # **A `size` and an `etag`, and nothing else.** That was true when
+      # only `/burl` called it and it is why #345 was a call rather than
+      # a second parser: `/file/<sha256>` passes a row's length and a
+      # content hash where the snapshot passes a file's length and a
+      # digest of it, and every branch below is the same branch.
       #
-      # Worth saying out loud, because the shape of this method hides it.
-      # A range request still publishes a whole snapshot and still hashes
-      # every byte of it -- it has to, because the `ETag` is the hash and
-      # the hash is what makes the resume sound. So a resumed fetch costs
-      # the host exactly what a fresh one costs, and saves the client
-      # everything it already has. That is the right trade for the case
-      # this exists for (a slow or flaky link, a 39 MB `.burl`, a phone
-      # walking out of range) and the wrong one for a host being asked
-      # for one byte at a time. Nothing here rate-limits that beyond the
-      # code gate, which is a bound rather than a defence.
+      # ## Resumption saves the client's network, and not always the
+      # host's work
+      #
+      # Worth saying out loud, because the shape of this method hides it,
+      # and the two routes differ.
+      #
+      # For `/burl` a range request still publishes a whole snapshot and
+      # still hashes every byte of it -- it has to, because the `ETag` is
+      # that hash and the hash is what makes the resume sound. So a
+      # resumed snapshot fetch costs the host exactly what a fresh one
+      # costs and saves the client everything it already has.
+      #
+      # For `/file` it is cheaper on both sides once the tier-1 index is
+      # warm: the length comes off the row, and a `bytes=N-` on a *stored*
+      # blob reads and writes only the tail. A deflated blob still
+      # inflates from the start, because nothing records where a chunk
+      # begins in the original (see `Attachments#read_chunks`) -- but
+      # that is CPU rather than network, which is the trade a resume
+      # wants.
+      #
+      # Neither is the right trade for a host being asked for one byte at
+      # a time. Nothing here rate-limits that beyond the code gate, which
+      # is a bound rather than a defence.
       #
       # ## Why `If-Range` can be trusted here
       #
@@ -443,6 +508,11 @@ module Burl
       # the whole file, so a resume becomes a restart. A validator that
       # stayed the same when the bytes changed would splice two files
       # together, which is why it is asserted and not assumed.
+      #
+      # None of that argument is owed by `/file/<sha256>`, and
+      # `#serve_blob` says why: there the validator is the resource's own
+      # name, so the dangerous direction is not merely unlikely, it
+      # cannot be built.
       private def requested_range(request : HTTP::Request,
                                   etag : String, size : Int64) : Span | Symbol | Nil
         header = request.headers["Range"]?
