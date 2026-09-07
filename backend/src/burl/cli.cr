@@ -757,6 +757,35 @@ module Burl
               json.field "min_ratio", stats.compact_min_ratio
             end
           end
+          # #387: objects whose `kind` column and body tag disagree.
+          # Always emitted, `[]` in the ordinary case, because a field
+          # that appears only when something is wrong is a field nobody
+          # writes a `jq` expression against until the day they need it
+          # -- and because "this file was checked and has none" and
+          # "this burl is too old to have looked" are different answers
+          # a reader must be able to tell apart.
+          #
+          # A count *and* the rows. The count is what a CI job compares
+          # between two files; the rows are what makes one actionable,
+          # since the hash is the only handle a person has on an object
+          # that is by definition unreadable by the parser.
+          json.field "tag_mismatches" do
+            json.object do
+              json.field "count", stats.tag_mismatches.size
+              json.field "objects" do
+                json.array do
+                  stats.tag_mismatches.each do |row|
+                    json.object do
+                      json.field "hash", row.hash
+                      json.field "kind", row.kind
+                      json.field "tag", row.tag
+                      json.field "expected", Merkle.expected_tag(row.kind)
+                    end
+                  end
+                end
+              end
+            end
+          end
         end
       end)
       OK

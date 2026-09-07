@@ -1148,4 +1148,126 @@ describe Burl::Merkle do
       end
     end
   end
+
+  # #387. `objects.kind` and the tag inside the body are two records of
+  # one fact, and this repo's own `burl.burl` holds a note object where
+  # they disagree -- `kind = 'note'` over a `burl-note-v2` body, which
+  # `.parse_note` refuses. The invariant had been asserted in a comment
+  # for months and never measured.
+  describe "#tag_mismatches" do
+    # The negative arm. Worth stating on its own because everything else
+    # here rests on it: a file burl wrote has none, so a non-empty answer
+    # anywhere means something.
+    it "is empty for a database burl wrote itself" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        parent = notes.create(nil, "Parent", body: "one\ntwo")
+        notes.create(parent.id, "Child", body: "leaf")
+        db.save
+        db.merkle.tag_mismatches.should be_empty
+        # Not vacuously: there are objects of all three kinds to disagree.
+        db.db.scalar("SELECT count(DISTINCT kind) FROM objects").should eq(3)
+      end
+    end
+
+    # **The positive control, and it is the point of the example rather
+    # than a supplement to it.** A probe whose finding is an absence has
+    # to be run against a case that produces a presence, or it is
+    # measuring nothing -- and "returns an empty array" is exactly what a
+    # probe that reads the wrong column, compares the wrong bytes, or
+    # never runs at all also returns. So this plants each kind of
+    # disagreement and asserts it is found and correctly described.
+    #
+    # Planted with raw SQL on purpose. There is no verb that produces
+    # this state, which is the whole reason #387 went unnoticed: every
+    # writer mints `kind` and the body together (`#block_blob`,
+    # `#recompute_now!`), so a fixture built through the real verbs
+    # cannot reach it. A test that could only build the state legally
+    # would be a test of a state that cannot occur.
+    it "finds a planted disagreement of every kind, and names the tag written" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+        db.save
+
+        # A v2 note body: #387's own shape, the tag one version back.
+        db.db.exec(<<-SQL, "#{"a" * 64}", "12:burl-note-v2,0:,", 18)
+          INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'note', :b, :n)
+          SQL
+        # A root carrying a note's tag: the mismatch pointing the other
+        # way, which a check written only for #387's direction misses.
+        db.db.exec(<<-SQL, "#{"b" * 64}", "12:burl-note-v3,0:,", 18)
+          INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'root', :b, :n)
+          SQL
+        # No netstring at all -- the shape that has no tag to quote.
+        db.db.exec(<<-SQL, "#{"c" * 64}", "not a netstring", 15)
+          INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'block', :b, :n)
+          SQL
+
+        found = db.merkle.tag_mismatches.to_h { |row| {row.hash, row} }
+        found.size.should eq(3)
+        found["a" * 64].kind.should eq("note")
+        found["a" * 64].tag.should eq("burl-note-v2")
+        found["b" * 64].kind.should eq("root")
+        found["b" * 64].tag.should eq("burl-note-v3")
+        found["c" * 64].kind.should eq("block")
+        found["c" * 64].tag.should eq("(no netstring)")
+      end
+    end
+
+    # It measures and does not refuse, which is a property of the *file*
+    # rather than of this method: a database holding one still opens,
+    # still reads, and still saves. That is deliberate -- the one
+    # database known to hold one is somebody's live notebook, and a
+    # refusal on the open path would turn a latent defect into an outage
+    # for the only person who has it.
+    it "does not stop a database that holds one from opening, reading or saving" do
+      with_scratch_path do |path|
+        db = Burl::Database.create(path)
+        begin
+          Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+          db.save
+          db.db.exec(<<-SQL, "#{"d" * 64}", "12:burl-note-v2,0:,", 18)
+            INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'note', :b, :n)
+            SQL
+          db.save
+        ensure
+          db.close
+        end
+
+        reopened = Burl::Database.open(path)
+        begin
+          reopened.merkle.tag_mismatches.size.should eq(1)
+          Burl::Notes.new(reopened.db).all.map(&.title).should eq(["Alpha"])
+          Burl::Notes.new(reopened.db).create(nil, "Beta", body: "two")
+          reopened.save
+          reopened.merkle.consistent?.should be_true
+        ensure
+          reopened.close
+        end
+      end
+    end
+
+    # The mapping is one place (`Merkle.expected_tag`) because two
+    # spellings of one fact is what this ticket is about. `schema.sql`'s
+    # `CHECK (kind IN (...))` is the authority on the set, so this reads
+    # it back rather than repeating it -- `formats_spec.cr`'s method,
+    # for `Stats`' documented reason: an unguarded mirror rots silently.
+    it "knows a tag for every kind the schema allows, and for nothing else" do
+      # `SCHEMA_SQL` with comments stripped, `formats_spec.cr`'s idiom
+      # and for its reason: the prose above this constraint quotes it,
+      # and a regex over the raw text matches the sentence first.
+      ddl = Burl::Database::SCHEMA_SQL.lines.map(&.sub(/--.*$/, "")).join("\n")
+      matches = ddl.scan(/CHECK\s*\(\s*kind\s+IN\s*\(([^)]+)\)\s*\)/)
+      # Exactly one, asserted rather than assumed. `merkle_roots.kind`
+      # has a CHECK of its own with the same shape, so a regex that
+      # matched either would compare object kinds against root kinds and
+      # pass or fail for the wrong reason.
+      matches.map { |m| m[1] }.select(&.includes?("'note'")).size.should eq(1)
+      clause = matches.map { |m| m[1] }.find(&.includes?("'note'"))
+      kinds = clause.not_nil!.scan(/'([a-z]+)'/).map(&.[1])
+      kinds.sort.should eq(%w[block note root])
+      kinds.each { |kind| Burl::Merkle.expected_tag(kind).should_not be_nil }
+      Burl::Merkle.expected_tag("dictionary").should be_nil
+    end
+  end
 end

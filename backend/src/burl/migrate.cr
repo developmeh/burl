@@ -726,8 +726,12 @@ module Burl
     # constant rather than spelled out, so the day the tag moves again
     # this guard moves with it and the step above starts firing without
     # anybody having to remember it exists.
+    #
+    # `Merkle.tag_prefix` since #387, which needed the same bytes for
+    # every kind rather than only for notes. Two spellings of one fact
+    # is what #387 is about; this used to be the second one.
     private def self.note_tag_prefix : String
-      "#{Merkle::NOTE_TAG.bytesize}:#{Merkle::NOTE_TAG},"
+      Merkle.tag_prefix("note").not_nil!
     end
 
     # Drops the `'live'` row from `merkle_roots`, which is how a step

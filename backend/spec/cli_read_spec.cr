@@ -320,6 +320,53 @@ describe Burl::CLI do
     # Asserted because the alternative is attractive and would rot
     # silently: a padded zero for a kind the file is full of reads
     # exactly like a file that has none of it.
+
+    # #387. The report is where this invariant is *visible*, and the
+    # field is always present so that "checked, none" and "this binary
+    # never looked" stay different answers.
+    it "387: always reports tag_mismatches, empty in the ordinary case" do
+      stats = Burl::Stats.new(
+        path: "clean.burl", schema_version: 16_i64, file_bytes: 40_000_i64,
+        page_size: 4096_i64, page_count: 9_i64, notes: 1_i64, blocks: 1_i64,
+        objects: {"note" => Burl::Stats::Objects.new(count: 1_i64, bytes: 10_i64)},
+        roots: {"live" => 1_i64}, object_edges: 0_i64,
+        freelist_bytes: 0_i64, garbage_bytes: 0_i64, needs_compaction: false,
+        compact_min_bytes: Burl::Database::COMPACT_MIN_BYTES,
+        compact_min_ratio: Burl::Database::COMPACT_MIN_RATIO)
+
+      buffer = IO::Memory.new
+      Burl::CLI.render_stats(stats, buffer).should eq(Burl::CLI::OK)
+      section = JSON.parse(buffer.to_s)["tag_mismatches"]
+      section["count"].as_i.should eq(0)
+      section["objects"].as_a.should be_empty
+    end
+
+    # And the shape a person actually has to act on: what is stored,
+    # what a reader would have accepted, and the hash -- which is the
+    # only handle there is on an object the parser refuses to read.
+    it "387: names the hash, what was written and what was expected" do
+      stats = Burl::Stats.new(
+        path: "affected.burl", schema_version: 16_i64, file_bytes: 40_000_i64,
+        page_size: 4096_i64, page_count: 9_i64, notes: 1_i64, blocks: 1_i64,
+        objects: {"note" => Burl::Stats::Objects.new(count: 1_i64, bytes: 10_i64)},
+        roots: {"live" => 1_i64}, object_edges: 0_i64,
+        freelist_bytes: 0_i64, garbage_bytes: 0_i64, needs_compaction: false,
+        compact_min_bytes: Burl::Database::COMPACT_MIN_BYTES,
+        compact_min_ratio: Burl::Database::COMPACT_MIN_RATIO,
+        tag_mismatches: [Burl::Merkle::TagMismatch.new(
+          hash: "f7c4e393", kind: "note", tag: "burl-note-v2")])
+
+      buffer = IO::Memory.new
+      Burl::CLI.render_stats(stats, buffer).should eq(Burl::CLI::OK)
+      section = JSON.parse(buffer.to_s)["tag_mismatches"]
+      section["count"].as_i.should eq(1)
+      row = section["objects"].as_a.first
+      row["hash"].as_s.should eq("f7c4e393")
+      row["kind"].as_s.should eq("note")
+      row["tag"].as_s.should eq("burl-note-v2")
+      row["expected"].as_s.should eq(Burl::Merkle::NOTE_TAG)
+    end
+
     it "does not invent kinds the database has no rows for" do
       stats = Burl::Stats.new(
         path: "empty.burl", schema_version: 11_i64, file_bytes: 0_i64,
