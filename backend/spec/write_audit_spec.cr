@@ -255,4 +255,64 @@ describe Burl::WriteAudit do
       end
     end
   end
+
+  # #341's one real fix: `Import.record_consumption_on_copy`. The other
+  # two of #341's three named sites -- `.apply_schema_to` and
+  # `Import.report_on` -- are deliberately left outside a window (see
+  # their own comments) and deliberately outside this file's scope for
+  # the same reason `write_audit.cr`'s header gives for #341 as a whole:
+  # naming them here would assert something about paths that were
+  # decided *not* to be windowed, and #205's finding about an unearned
+  # pass is exactly what that would be.
+  #
+  # `record_consumption_on_copy` is private, reached only through
+  # `Database#import_from!` (`Import.apply!`), so this drives the public
+  # path rather than the method directly -- which also means it is the
+  # one example in this file that watches a whole drain rather than one
+  # call, and stays green only because the home-side write in `.apply!`
+  # is *also* clean (a manual `BEGIN IMMEDIATE`/`COMMIT`, not a bare
+  # autocommit -- see its own comment), which #341's own measurement
+  # already established by never naming it as one of the sixteen.
+  describe "the writer #341 put inside a window" do
+    it "writes the copy-side consumed record and pin as one window" do
+      with_test_db do |home|
+        with_scratch_path do |copy_path|
+          notes = Burl::Notes.new(home.db)
+          notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+          home.save
+          copy_id = home.publish_copy_to(copy_path).not_nil!
+
+          # Theirs has to actually move past the fork root, or `.apply!`
+          # reads `source.theirs_root == base` in `.prepare` and returns
+          # `nothing_to_do` *before* `record_consumption_on_copy` is ever
+          # reached -- a mine-only change on `home` alone (the first
+          # draft of this example) never gets there at all.
+          copy = Burl::Database.open(copy_path)
+          begin
+            Burl::Notes.new(copy.db).create(nil, "Written on the copy")
+            copy.save
+          ensure
+            copy.close
+          end
+
+          violations = Burl::WriteAudit.watching do
+            home.import_from!(copy_path)
+          end
+
+          fail(violations.map(&.to_s).join("\n")) unless violations.empty?
+
+          # The copy-side write really happened, so this cannot pass by
+          # the window having done nothing at all.
+          copy = Burl::Database.open(copy_path)
+          begin
+            copy.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id", copy_id)
+              .should_not be_nil
+            copy.merkle.root_hash_named("fork:#{copy_id}").should_not be_nil
+          ensure
+            copy.close
+          end
+        end
+      end
+    end
+  end
 end

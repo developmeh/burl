@@ -752,6 +752,32 @@ module Burl
     # block rows of a note that arrives whole. A report that stopped
     # after planning would undercount conflicts in exactly the case a
     # person most needs warning about.
+    #
+    # **Not windowed, deliberately (#341).** `mirror` is a `VACUUM INTO`
+    # of `home` that `.report` mints with `File.tempname`, opens once,
+    # and closes and deletes in its own `ensure` the instant this
+    # returns (see `.report` above) -- nothing else ever has this path
+    # open, and `mirror.db`'s pool has made exactly one checkout by the
+    # time the `BEGIN IMMEDIATE` below runs, which is the same
+    # connection this whole method holds via `using_connection`. There
+    # is no second connection and no second process that could ever
+    # contend for this write lock, so a window here would buy the same
+    # nothing #341 argues `.apply_schema_to` gets from one.
+    #
+    # No `WriteRefused` conversion for the same reason: with no
+    # possible contention, a raise out of the `BEGIN IMMEDIATE`/`COMMIT`
+    # below is a genuine bug, not "another writer has it, try again" --
+    # naming it `WriteRefused` would be false advice.
+    #
+    # Defect (b) -- a statement left active pinning later reads to a
+    # stale snapshot -- is also a non-issue here rather than an
+    # oversight: `.report`'s `ensure mirror.close` runs immediately
+    # after this returns (success or raise), and `Database#close` calls
+    # `WriteTransaction.clear_refusals` before closing, which resets
+    # every statement on the pool's one connection -- the same one this
+    # method used -- before the file is deleted. There is no "later
+    # read" for a poisoned statement to pin, because there is no file
+    # left to read.
     private def self.report_on(mirror : Database, source_path : String,
                                device : String) : Report
       prepared = prepare(mirror, source_path)
@@ -1728,6 +1754,17 @@ module Burl
     # stamp. On success the copy's own fork pin advances too — so a copy
     # that keeps living re-passes the pin gate on its next drain — and
     # `save` restores the polyglot tail these writes invalidated.
+    #
+    # The row and the pin are one `WriteTransaction` window (#341,
+    # following #347's `stamp_fork!`/`forget_copy!` pattern), not two
+    # separately autocommitted writes. Before this they were: a refusal
+    # on the pin left `consumed_at` advanced with no pin behind it —
+    # exactly the fork-row-with-no-root hole #347 closed one method
+    # over, just on the copy's own file instead of home's. `copy` is a
+    # `.burl` a person can have open in `burl-ui`/`burl-mcp` at the same
+    # time this runs (ADR-0015), so the contention this guards against
+    # is real, not hypothetical the way it is for `.apply_schema_to` or
+    # `.report_on`.
     private def self.record_consumption_on_copy(source_path : String,
                                                 copy_id : String,
                                                 consumed_root : String) : Nil
@@ -1739,25 +1776,34 @@ module Burl
       return unless File::Info.writable?(source_path)
       copy = Database.open(source_path)
       begin
-        # `AND is_copy = 1` — the mirror of the home-side scope in
-        # `.apply!` (#219). This writes into somebody else's file, so
-        # the statement says which side of the lineage it means rather
-        # than trusting that `.read_source` picked a row that is the
-        # copy's own; the row it means is the one that made this file a
-        # copy in the first place.
-        copy.db.exec(<<-SQL, consumed_root, copy_id)
-          UPDATE published_copies
-          SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-          WHERE copy_id = :copy_id AND is_copy = 1
-          SQL
-        copy.merkle.pin!("fork:#{copy_id}", consumed_root)
+        WriteTransaction.open(copy.db) do |conn|
+          # `AND is_copy = 1` — the mirror of the home-side scope in
+          # `.apply!` (#219). This writes into somebody else's file, so
+          # the statement says which side of the lineage it means rather
+          # than trusting that `.read_source` picked a row that is the
+          # copy's own; the row it means is the one that made this file a
+          # copy in the first place.
+          conn.exec(<<-SQL, consumed_root, copy_id)
+            UPDATE published_copies
+            SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
+            WHERE copy_id = :copy_id AND is_copy = 1
+            SQL
+          # `#347`'s `on_connection`: puts the pin inside this same
+          # window rather than letting `Merkle#pin!` check out a second
+          # connection and ask it for the write lock this one already
+          # holds.
+          copy.merkle.on_connection(conn) { copy.merkle.pin!("fork:#{copy_id}", consumed_root) }
+        end
         copy.save
       ensure
         copy.close
       end
     rescue
       # Read-only, locked, or gone between the drain and here: all
-      # fine — the home-side record above is the authoritative one.
+      # fine — the home-side record above is the authoritative one. This
+      # also catches `WriteRefused` (the window found the file locked by
+      # the copy's other writer) exactly the way it already caught a bare
+      # `SQLite3::Exception` -- `WriteRefused` subclasses it.
     end
 
     # One drain's working state: the classification of every theirs-side
