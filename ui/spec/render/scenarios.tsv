@@ -3536,23 +3536,25 @@ dictionary-last-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,
 # out of the drawn panel, which has never been opened here.
 file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,file-menu
 
-
-# #434's Pull panel, at the only stage a scenario can reach: the two
-# fields, before any network. `pull-check` and everything past it need
-# a host answering `/roots`, which is `serve-panel-open`'s own limit
-# one panel over -- the running half of that one is verified by driving
-# the real binary under xdotool, and so is this one's.
-#
-# What this frame is worth on its own: that the row exists in the File
-# menu, that it opens a panel with two fields and says which has the
-# keyboard, and that nothing has touched the database.
-pull-panel-open	file-menu,pull	4	1000x700
-
-# The Serve panel (#394), before "Start" is ever pressed: the hint line,
+# The Serve panel (#394, #434), before "Start" is ever pressed and
+# before an address is typed: the hint line,
 # the "Allow connections from other devices on this network" checkbox
 # unchecked (ADR-0034 §6's own rule -- reaching the LAN is a second,
 # explicit decision, never the default a person gets from opening this
-# panel at all), and nothing yet running.
+# panel at all), and nothing yet running -- and, since #434 folded pull
+# into this panel on Paul's "pull should be inside the serve", the
+# address and code fields below the rule with **both** buttons visible.
+# **It asks for 1000x700 now**, on `conflict-resolved-from-menu`'s own
+# precedent: the panel grew from 300 to 380 tall to hold both halves,
+# and at 800x450 that leaves the pane divider's region 0.224 ink
+# against the built-in invariant's 0.25 floor (#241). The alternative
+# was making the panel shorter to suit a test, which is the trade this
+# suite has twice declined -- it moves the window instead. The default
+# 800x450 layout is verified by driving the real binary under xdotool,
+# where the clickable code and address are checked anyway.
+#
+# `pull-panel-open` was a second scenario for the panel this one already
+# photographs and went with the mode it belonged to.
 #
 # **Only this half of the panel gets a golden.** The other half -- what
 # it shows once "Start" is actually pressed -- carries a rotating TOTP
@@ -3572,7 +3574,7 @@ pull-panel-open	file-menu,pull	4	1000x700
 # `/roots`, `/burl` and `/host`), and Stop actually closing the socket
 # (confirmed the same way) -- and is recorded in this ticket's own
 # report rather than in a frame nothing here can hold still.
-serve-panel-open	file-menu,serve
+serve-panel-open	file-menu,serve	4	1000x700
 
 # --- the smallest window burl can be (#191, #256) ---------------------
 #

@@ -578,11 +578,6 @@ module Burl
         # panel nobody has open.
         entries << RaylibWidgets::PopupMenu::Entry.new(
           @serve_host ? "Serving..." : "Serve", "serve")
-        # #434's other half, next to Serve because they are the two ends
-        # of one thing: that one lets another device read this database,
-        # this one reads another device's. "Pull..." with the ellipsis
-        # every row that opens a panel here carries.
-        entries << RaylibWidgets::PopupMenu::Entry.new("Pull...", "pull")
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),

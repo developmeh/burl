@@ -205,13 +205,6 @@ module Burl
         # would queue, and which base it diffed from. See
         # `app_merge_preview.cr`.
         MergePreview
-        # #434, #323 phase 2: pull a snapshot from a host, then hand
-        # straight to `MergePreview`. Its own mode rather than a step
-        # inside that one because it owns two text fields and three
-        # stages, and because the preview panel must stay reachable
-        # from the local Import row with no network anywhere near it.
-        # See `app_pull.cr`.
-        Pull
         # The personal dictionary's word list (#252): what this `.burl`
         # has learned, and the only place a word can be taken back out.
         # The **third** mode that is not an overlay -- it replaces the
@@ -3797,8 +3790,6 @@ module Burl
             update_help
           when Mode::Serve
             update_serve
-          when Mode::Pull
-            update_pull
           when Mode::MergePreview
             update_merge_preview
           else

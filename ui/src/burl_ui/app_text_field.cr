@@ -116,7 +116,7 @@ module Burl
           # this mode have"; this one answers "which of this mode's
           # fields has the keyboard", which is the same question one
           # step down and needs no second mechanism.
-        when Mode::Pull
+        when Mode::Serve
           @pull_focus == "code" ? @pull_code_field : @pull_url_field
         end
       end

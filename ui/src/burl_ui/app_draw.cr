@@ -427,7 +427,6 @@ module Burl
         draw_serve_panel if @mode == Mode::Serve
         # #434's merge preview, same gating: a run that never imports
         # a copy draws not one pixel of it.
-        draw_pull_panel if @mode == Mode::Pull
         draw_merge_preview_panel if @mode == Mode::MergePreview
 
         # Clipped to its own pane, which it never was before there was
