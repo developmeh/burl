@@ -155,13 +155,14 @@ describe Burl::Serve do
       # the day a third one opens without anybody deciding to."
       cli = File.read(File.join(__DIR__, "..", "src", "burl", "cli.cr"))
       cli.should match(/require ".\/serve"/)
-
-      # `app_serve.cr`, not `ui.cr` itself -- on `cli.cr`'s own precedent
-      # of keeping the require beside the file that uses it rather than
-      # hoisting it to the entrypoint.
-      app_serve = File.join(__DIR__, "..", "..", "ui", "src", "burl_ui", "app_serve.cr")
-      ui = File.read(app_serve)
-      ui.should match(/require "burl-backend\/burl\/serve"/)
+      # The UI half of "exactly these two doors" is asserted in
+      # `ui/spec/serve_require_spec.cr`, not here, and the reason is the
+      # derivation rather than taste: `checks.burl-backend-spec`'s source
+      # is narrowed to `backend/`, so a `File.read` reaching into `ui/`
+      # passes outside nix and fails in the sandbox with
+      # `File::NotFoundError` -- which is exactly what it did. A spec that
+      # only runs where somebody happens to have the whole tree is a spec
+      # the gate cannot enforce.
     end
   end
 

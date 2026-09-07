@@ -222,12 +222,17 @@ module Burl
           Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
 
         text_w = w - 2 * SERVE_PANEL_PAD
+        # The two halves return the row they stopped at and nothing reads
+        # it: the button is anchored to the panel bottom (`y + h`) rather
+        # than flowed after the content, so it sits still while the
+        # running half grows a line. Assigning that return would be a
+        # variable that looks load-bearing and is not.
         row = y + SERVE_TITLE_H + SERVE_PANEL_PAD
 
         if host = @serve_host
-          row = draw_serve_running(x, row, text_w, host)
+          draw_serve_running(x, row, text_w, host)
         else
-          row = draw_serve_stopped(x, row, text_w)
+          draw_serve_stopped(x, row, text_w)
         end
 
         button_y = y + h - SERVE_PANEL_PAD - SERVE_BUTTON_H
