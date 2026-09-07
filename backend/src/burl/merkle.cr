@@ -1635,16 +1635,24 @@ module Burl
       )
       SQL
 
-    # Storage a single `object_edges` row occupies, table and index
-    # together: two 64-character hex hashes and a small integer, in a
-    # fixed-width record plus its `(parent_hash, seq)` autoindex entry.
+    # Storage a single `object_edges` row occupies: two 64-character hex
+    # hashes and a small integer, in a fixed-width record.
+    #
+    # **One number now, not table-plus-index** (#447). Before
+    # `WITHOUT ROWID`, a row cost 146.4-ish bytes of table plus 88.9-ish
+    # of `sqlite_autoindex_object_edges_1` beside it, and this constant
+    # was their sum. The autoindex no longer exists -- the primary key
+    # *is* the table's own storage -- so there is one number rather than
+    # two added together.
     #
     # A constant rather than a measurement because the row genuinely is
     # fixed width -- there is no body in it, and a hash is 64 bytes
-    # whatever it hashes. Two unrelated `.burl` files agree to within a
-    # byte: 146.4 and 145.4 bytes of table, 88.9 and 88.5 of index.
-    # Rounded *down* from that ~235 on purpose; see `#garbage_bytes`.
-    EDGE_ROW_BYTES = 230_i64
+    # whatever it hashes. Measured via `dbstat` on two independently
+    # built tables (5,000 rows and 13,000 rows, different content):
+    # 159.744 bytes/row both times, exactly. Rounded *down* to 155 on
+    # purpose; see `#garbage_bytes` for why underestimating is the safe
+    # direction here.
+    EDGE_ROW_BYTES = 155_i64
 
     # Storage an `objects` row occupies beyond the body that `size`
     # already counts: the 64-character hash in the row, again in the
@@ -1667,8 +1675,9 @@ module Burl
     # object stopped carrying its body and started carrying its blocks'
     # hashes, so a note with N blocks writes N edge rows *per version*.
     # On this repo's own notes that is 134 edges per note object, and
-    # `object_edges` plus its index is the biggest thing in the file --
-    # larger than `objects` itself.
+    # `object_edges` is the biggest thing in the file -- larger than
+    # `objects` itself, even after #447 removed the separate index it
+    # used to carry alongside it.
     #
     # What that costs is the gate rather than the number.
     # `Database#needs_compaction?` requires the reclaimable share to
@@ -1689,7 +1698,10 @@ module Burl
     # That direction is deliberate: a gate that fires slightly late costs
     # nothing, where one that fires early spends a whole-database
     # rewrite. Against the 5.38 MB the `VACUUM` above actually returned,
-    # this phrasing predicts 5.10 MB.
+    # this phrasing predicted 5.10 MB under `EDGE_ROW_BYTES`'s pre-#447
+    # value (230) -- a smaller under-prediction now that the constant
+    # itself is smaller (155), which only widens this method's own
+    # margin, never narrows it.
     #
     # ## Why the subtraction, still
     #

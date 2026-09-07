@@ -37,4 +37,4 @@ footer_chip nav
 # should not be: a shortcut has no bytes here to leave behind
 # (ADR-0037's "a shortcut is Present"), so a count of 2 would mean the
 # strip had started claiming work it did not do.
-footer_file wrote scenario-light.burl - 1 attachment left behind (1.2 KB) - 274.1 KB -> 274.1 KB
+footer_file wrote scenario-light.burl - 1 attachment left behind (1.2 KB) - 258.1 KB -> 258.1 KB

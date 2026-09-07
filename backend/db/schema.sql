@@ -853,12 +853,26 @@ CREATE INDEX objects_size_idx ON objects (size);
 -- deletes the whole unreachable set in one statement, and an FK on the
 -- child would make the *order* rows happen to be visited inside that
 -- statement load-bearing.
+--
+-- `WITHOUT ROWID` (#447): the primary key is `(parent_hash, seq)`
+-- already, so without this clause SQLite keeps that pair twice --
+-- once as the table's own rowid-indexed storage, once again as
+-- `sqlite_autoindex_object_edges_1`. `WITHOUT ROWID` makes the primary
+-- key *be* the table and the second B-tree stops existing. Measured
+-- on 178,212 real rows: 42.1 MB -> 29.0 MB, -31% -- object_edges plus
+-- its index was 64% of the file this was measured on.
+--
+-- Safe because nothing constrains the layout from outside: no other
+-- table has a foreign key to `object_edges` (checked -- it is the only
+-- line in this file naming it), and nothing in `backend/src` reads its
+-- rowid, which a `WITHOUT ROWID` table does not have. `migrate.cr`'s
+-- `#to_v17` carries this same clause into every existing `.burl`.
 CREATE TABLE object_edges (
     parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
     seq         INTEGER NOT NULL,
     child_hash  TEXT NOT NULL,
     PRIMARY KEY (parent_hash, seq)
-) STRICT;
+) STRICT, WITHOUT ROWID;
 
 -- The live tree's current hash for each note: the working state, not
 -- history. Dies with its note, the same way every other per-note row
@@ -1262,6 +1276,13 @@ CREATE TABLE dictionary (
 -- exactly -- a column and an index, one probe each -- and 15's lack of
 -- drama.
 --
+-- **17 is `object_edges` becoming `WITHOUT ROWID`** (ticket #447): a
+-- storage clause, not a column or a row, so nothing here reads as a
+-- migration at all on a file this schema already built -- which is
+-- exactly the shape the paragraph below warns about, caught by running
+-- into it rather than by reading the warning first. `just check`
+-- caught nine examples this way before this line was bumped to match.
+--
 -- **Forgetting this line is what a bump actually costs**, and it is
 -- worth writing down where the next person will bump it. A build whose
 -- `Migrate::CURRENT_VERSION` is ahead of this stamp creates a file with
@@ -1272,4 +1293,4 @@ CREATE TABLE dictionary (
 -- file grows and its ZIP end-of-central-directory stops being where the
 -- tail says. Eight examples failed that way here, in five different
 -- spec files, and only three of them were about a version number.
-PRAGMA user_version = 16;
+PRAGMA user_version = 17;
