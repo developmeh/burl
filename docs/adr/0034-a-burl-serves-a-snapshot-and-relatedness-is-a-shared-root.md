@@ -81,6 +81,17 @@ own amendment, when #108 found its write guard read a version number
 "nothing here technically forbade" reaching by a caller the rule had not
 named.
 
+**Amended 2026-09-07 (#437), adding §12: a browser reaches the same
+server.** `/` is a code-entry page and a browsable index (`Burl::HtmlExport`
+unchanged, over a new `/notes/:filename`), because the six routes above
+answer JSON and bytes to a client that can set `X-Burl-Code`, and a
+browser navigating to an address cannot. `POST /session` trades a code
+for a cookie, accepted everywhere the header already is; §12 states what
+the cookie may prove and for how long, and flags one default as Paul's
+rather than the implementer's, sitting beside the still-open #406 and
+#421 on note 78. It does not touch §7 or §10, and is written to survive
+either answer to #406 unchanged -- see §12's own note on that.
+
 Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
 new observer rather than changing its rule, and amends
 [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) in the
@@ -314,6 +325,20 @@ Three routes at phase 1, four since 0038, all `GET`, all authenticated:
 | `GET /roots` | the snapshot's `merkle_roots` set, as JSON |
 | `GET /burl` | the snapshot's bytes, with its SHA-256 and length |
 | `GET /file/<sha256>` | one attachment's bytes, named by their own hash (added 2026-09-05, [0038](0038-re-hydration-is-a-fetch-by-content-hash.md)) |
+
+**Amended 2026-09-07 (#437): "all `GET`" above described every route
+this document had, and does not any more.** This table is now the
+machine-to-machine surface specifically — every route on it still
+answers JSON or bytes to a client that sets `X-Burl-Code` itself, and
+that half of the claim is unchanged. §12 adds three more routes for a
+browser, which cannot set a header: `GET /`, `GET /notes/<file>` and
+`POST /session`. The third is this document's **one route that is not
+`GET`**, and it is not a quiet exception — it is authenticated exactly
+like every route in the table above (`Gate#admit`, unchanged, including
+the rate limit) and it writes nothing to `@database`, which is what
+"all GET" was ever standing in for. §12 states the whole of it; this
+paragraph exists so a reader who stops at the table above is not left
+believing a sentence this ADR no longer means.
 
 `/roots` exists because of §2: **the shared-root question must be askable
 before tens of megabytes move.** A client that already holds a related file
@@ -689,6 +714,111 @@ it really is that copy's lineage and the transport had no say in it. The
 rule that survives is the narrower one: **the network mints no lineage in
 either direction; it can only carry one that already existed.**
 
+### 12. A browser reaches the same server, through a cookie traded for a code
+
+*Added 2026-09-07 (#437).*
+
+Every route above answers a client that can set `X-Burl-Code` — `curl`,
+`fetch`, `pull`, the panel's own future companions. A browser typing an
+address into its bar cannot: it sends no custom header, so every route
+answered a browser with a refusal, and there was nothing to look at even
+if it had not. #437 asks for the LAN address to be openable in an
+ordinary browser, on another machine, without putting the code in the
+one place `CODE_HEADER`'s own comment already ruled out — the query
+string, which lands in proxy logs, shell history and the address bar
+itself.
+
+**The shape: `GET /` is a code-entry form, `POST /session` trades a
+correct code for a cookie, and the cookie is accepted anywhere the
+header is.** Three routes, all still gated, none of them a second
+authentication scheme:
+
+- `GET /` answers the code-entry page to anyone, and the browsable index
+  — every note, linked, over `Burl::HtmlExport` unchanged — to a client
+  the existing gate has already admitted, by cookie or by header. It is
+  the one route with something to say to nobody, which is why it is
+  answered before authentication rather than behind it.
+- `GET /notes/<file>` is one note's page, at the exact filename
+  `HtmlExport.filename_for` already gives it. Reusing that module rather
+  than writing a second HTML renderer is the whole of the reuse #437
+  asked for: the index links to `notes/<file>` and a note's own nav links
+  back to `../index.html`, so serving those two paths dynamically at `/`
+  and `/notes/<file>` reproduces the static export's layout with no href
+  rewritten anywhere. `Web` (`backend/src/burl/serve/web.cr`) is the
+  small amount of chrome a static export never needed: the login form,
+  and an attachments list wired to `/file/<hash>` — `Burl::HtmlExport`
+  itself renders no attachments (a static export has no `/file/<hash>` to
+  link one to), so this is new, not reused.
+- `POST /session` is the one route in this table that is not `GET`, and
+  §5's "all GET" is a claim about **routes that write**, not about the
+  HTTP verb for its own sake — the same distinction §5 already draws
+  between "GET" and "read". A code posted here is spent through
+  `Gate#admit`, unchanged, exactly as it would be against any other
+  route; what a success does differently is mint a cookie, entirely in
+  memory (see below), rather than answer a request. Nothing here opens a
+  transaction against `@database`, so §3's "the served database is not
+  modified by any request" is unbroken by a verb that is not `GET`.
+
+**The cookie is minted from the gate's own secret, not stored anywhere.**
+`Gate#mint_session` returns `<nonce>.<HMAC-SHA256(secret, label:nonce)>`;
+`Gate#valid_session?` recomputes the same HMAC and compares in constant
+time. There is no session table, no store to bound or clean up on a
+timer — the "session store" is the TOTP secret itself, which already
+lives in memory only and already dies with the process (§7). A token
+minted against one process's secret cannot verify against another's, so
+a restart is a fresh secret and every outstanding cookie stops working
+on its own, with no revocation list to consult. That is ADR-0034 §7's
+"starting the server *is* the pairing; a new session is a new pairing"
+applied to the cookie exactly as it already applies to the code.
+
+Cookie attributes: `HttpOnly` (no script reads it), `SameSite=Strict`
+(no cross-site request carries it), `Path=/`. Deliberately **no
+`Secure`**: the channel is cleartext (§7, and the Security section
+below), and a browser silently refuses to *send* a `Secure` cookie back
+over plain HTTP — setting it would mint a cookie that never returns
+rather than one that is any safer. Deliberately no `Max-Age`/`Expires`
+either, which is the one default below that is a recommendation and not
+a fact forced by the rest of the design.
+
+**The decision that is Paul's, not the implementer's: how long the
+cookie should survive.** A cookie is a longer-lived credential than the
+30-second code it was traded for — every other request on this server
+re-proves possession of a code that just rotated, and a cookie
+deliberately does not. The default shipped here is the narrowest one
+that still does the job: a browser-session cookie (no `Max-Age`, gone
+when the tab or browser closes) whose *server-side* validity is bounded
+by the TOTP secret's own lifetime, which is one serve session. Nothing
+about the mechanism stops a longer `Max-Age` — the HMAC would still
+verify — so the choice was made on the same "pairing again is starting
+again" reasoning §7 already states rather than on a technical
+constraint. **This sits beside the still-open #406 and #421** (note 78,
+2026-09-07, both `needs:paul`): #406 asks whether the per-session secret
+itself survives as a TOTP seed or becomes something else (a diceware
+passphrase keying an encrypted channel), and #421 asks what a returning
+guest's standing trust should mean at all. Neither changes what this
+section builds — the cookie is bound to *whatever* per-session secret
+`Gate` ends up holding, named abstractly rather than as "the TOTP
+secret" everywhere it is discussed above for exactly this reason — but
+both bear on whether "one serve session" is the right lifetime for a
+*browser* credential specifically, as opposed to the six-digit code a
+person retypes without thinking about it. Flagged here rather than
+decided; overrule cheaply by changing `Max-Age` in
+`Host#serve_session_exchange` and this paragraph together.
+
+**What this does not do.** It does not add a second authentication
+scheme — a cookie is exactly as strong as the code that minted it, never
+stronger, and `Gate#valid_session?` proves nothing `Gate#admit` did not
+already prove once. It does not touch §7's rate limit (a code spent at
+`POST /session` counts exactly as one spent anywhere else) or §10's host
+key (the cookie authenticates the *client* to the gate, the same
+direction the code already did; §10's fingerprint is a separate,
+unchanged claim about *the host*). And it does not write: the attachment
+links `Web.attachments_fragment` builds read `Blobs`' existing
+tier-1-hashing path (`Blobs#hash_for_sqlar_name?`, added alongside this)
+and tier 2's stored `files.content_hash`, both already in-memory
+lookups §3 already permits, never a new column and never a write to
+`@database`.
+
 ## Security, as bounded claims
 
 Stated as limits rather than left to be found. The premise — one trusted
@@ -721,6 +851,24 @@ are the edges of it:
   authentication as the file itself, which is the bound.
 - **A snapshot is a whole database.** There is no partial or subtree serve,
   and a code that reaches the file reaches all of it, attachments included.
+- **A session cookie is a longer-lived credential than the code it was
+  traded for** (§12, #437). Every other request re-proves a code that
+  just rotated; a cookie deliberately does not, for as long as the tab
+  stays open and the serve process stays up. It buys the browser nothing
+  the code could not already buy — `Gate#valid_session?` proves no more
+  than `Gate#admit` did the moment the cookie was minted — but it buys it
+  for longer without asking again, which is the trade §12 states rather
+  than hides.
+- **Said plainly, because the bullet above states the shape and not the
+  number: a stolen cookie gets the whole database, for as long as this
+  serve session runs, over the same unencrypted LAN channel the code
+  already crossed in the clear** — where the code it was traded for was
+  good for thirty seconds and one machine's screen. Nothing here widens
+  *what* is exposed (§ above, "a snapshot is a whole database" already
+  covers a code-holder) — this bullet is about *how long a single theft
+  keeps paying*, which changed the moment a credential stopped rotating.
+  This is the sentence #406 and #421 are easier to answer with in hand
+  than with it left implicit in §12's own reasoning.
 
 ## Consequences
 
@@ -758,6 +906,21 @@ are the edges of it:
   two share one private writer so a snapshot and a published copy cannot
   drift into being different documents — the same argument 0017 made when
   `#save_copy_to` and `#publish_copy_to` were joined.
+- **`ui/` gained a companion, and it is the same trade §12 states about
+  itself: a browser reaches only what the code already reached** (#437).
+  `Burl::HtmlExport`, previously reachable only from "Export HTML..." to
+  a directory, now also answers a live request; nothing about what it is
+  willing to render changed, and neither did its own gap (an inline
+  `![img](...)` in a note body does not resolve against an attachment in
+  either caller — a pre-existing limitation of that module, not one
+  §12 introduced).
+- **`Serve::Blobs` gained the forward direction of its own lookup**
+  (`#hash_for_sqlar_name?`, #437): a tier-1 attachment's content hash, by
+  name, hashing one row rather than `#index!`'s rescan of every row this
+  session has not yet seen. Read-only and in-memory, the same bound
+  `#index!` already held; it exists because a note page's attachments
+  list needs exactly one row's hash where a by-hash *request* needs the
+  reverse.
 
 ## Rejected alternatives
 
@@ -820,7 +983,11 @@ the binary that matters instead.
 
 ## More information
 
-- Ticket: [#323](https://todo.sr.ht/~ninjapanzer/burl/323).
+- Ticket: [#323](https://todo.sr.ht/~ninjapanzer/burl/323); §12 is
+  [#437](https://todo.sr.ht/~ninjapanzer/burl/437).
+- Note 78 (2026-09-07, `burl-burl`) carries #406 and #421, both
+  `needs:paul` and both named in §12 as sitting beside its own cookie-
+  lifetime default without deciding it.
 - [0017](0017-atomic-publication-not-an-atomic-save.md) owns publication
   and is why the live file is not served.
 - [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) owns
