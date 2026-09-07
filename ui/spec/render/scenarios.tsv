@@ -3536,6 +3536,18 @@ dictionary-last-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,
 # out of the drawn panel, which has never been opened here.
 file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,file-menu
 
+
+# #434's Pull panel, at the only stage a scenario can reach: the two
+# fields, before any network. `pull-check` and everything past it need
+# a host answering `/roots`, which is `serve-panel-open`'s own limit
+# one panel over -- the running half of that one is verified by driving
+# the real binary under xdotool, and so is this one's.
+#
+# What this frame is worth on its own: that the row exists in the File
+# menu, that it opens a panel with two fields and says which has the
+# keyboard, and that nothing has touched the database.
+pull-panel-open	file-menu,pull	4	1000x700
+
 # The Serve panel (#394), before "Start" is ever pressed: the hint line,
 # the "Allow connections from other devices on this network" checkbox
 # unchecked (ADR-0034 §6's own rule -- reaching the LAN is a second,

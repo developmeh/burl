@@ -279,6 +279,7 @@ module Burl
             # preview writes nothing, which is the whole point of there
             # being one.
             close_merge_preview! if @mode == Mode::MergePreview
+            close_pull! if @mode == Mode::Pull
             # `Mode::ThemeEditor` needs no cleanup arm either, and for
             # the reason `Mode::Find` does not: everything it holds is
             # reloaded on the way *in* (`#open_theme_editor!` reloads
@@ -980,7 +981,15 @@ module Burl
           # "exactly one way back from every state" rule the whole mode
           # table follows.
           "merge-preview-apply" => -> { apply_merge_preview!; nil },
-          "resolve-conflicts"   => -> {
+          # #434's Pull flow. Four verbs because the panel has three
+          # stages and a field router, and every one of them is named
+          # for `build_actions`' own rule: a control reachable only by a
+          # direct call is a control no render scenario can reach.
+          "pull"              => -> { @file_menu.close; open_pull!; nil },
+          "pull-focus-next"   => -> { @pull_focus = @pull_focus == "url" ? "code" : "url"; nil },
+          "pull-check"        => -> { pull_check!; nil },
+          "pull-fetch"        => -> { pull_fetch!; nil },
+          "resolve-conflicts" => -> {
             @file_menu.close
             open_conflicts!
             nil
