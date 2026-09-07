@@ -80,6 +80,17 @@ module Burl
   # `'stranded'` so the table records what became of them rather than
   # accumulating rows nothing can answer.
   #
+  # **`Conflicts` cited that sentence and did the opposite until #384**,
+  # reading mine off `mine_hash` while this file read it off `blocks`,
+  # and neither file said so -- so the divergence read as an accident
+  # for as long as nobody looked. Both are live now, for the reason
+  # written down over there: `Mine` writes nothing, so the side a
+  # surface labels `mine` has to be whatever the database holds when
+  # the button is pressed. The remaining difference is storage only,
+  # and it is real -- `merge_conflicts` still keeps `mine_hash`, which
+  # `Conflicts#differing_fields` needs *frozen* to tell a collision from
+  # a one-sided change. This table needs no such thing and keeps no copy.
+  #
   # That JOIN is also why `Blocks` retargets rather than orphans:
   # `#replace_all` gives a changed line a *new* stable id in the same
   # slot, which is a re-mint and not a deletion, and an anchor that did
