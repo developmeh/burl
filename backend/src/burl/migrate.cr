@@ -188,7 +188,15 @@ module Burl
     # instead of inflating the N-1 chunks in front of it. `#to_v16` is
     # `#to_v15`'s shape -- a column and an index, one probe each -- and
     # backfills nothing, which its own comment argues at length.
-    CURRENT_VERSION = 16
+    #
+    # **17 is `object_edges` becoming `WITHOUT ROWID`** (ticket #447): a
+    # storage clause, not a column, so `#to_v17` is `#widen_object_kinds`'
+    # shape rather than `#to_v15`'s -- create, copy, drop, rename --
+    # made shorter by `object_edges` having no inbound foreign key to
+    # protect from a mid-rebuild re-parse. Rewrites the largest table in
+    # every existing `.burl` and changes not one byte anybody can read
+    # back through SQL; only the file gets smaller.
+    CURRENT_VERSION = 17
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -467,6 +475,15 @@ module Burl
             # are outside the Merkle tree, so `Merkle` neither reads this
             # column nor notices it arriving.
             migrated = true if to_v16(conn)
+            # v17 (ticket #447): `object_edges` becomes `WITHOUT ROWID`.
+            # `#to_v16`'s shape and for the same reason -- one probe
+            # inside the step rather than a version guard beside it
+            # (#162) -- and free to sit here rather than anywhere in
+            # particular: `object_edges` is data the tree rebuild below
+            # reads (`Merkle::NOTE_TAG`'s reachability walk) but never
+            # writes, so reordering this against the rehash changes
+            # nothing either way.
+            migrated = true if to_v17(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -2067,6 +2084,52 @@ module Burl
         wrote = true
       end
       wrote
+    end
+
+    # v17 (ticket #447): `object_edges` becomes `WITHOUT ROWID`. Its
+    # composite primary key `(parent_hash, seq)` already forced SQLite
+    # to keep `sqlite_autoindex_object_edges_1` as a second B-tree
+    # duplicating both key columns; `WITHOUT ROWID` makes the primary
+    # key *be* the table and the separate index stops existing.
+    # Measured on 178,212 real rows: 42.1 MB -> 29.0 MB, -31% --
+    # `object_edges` plus its index is the single largest thing in a
+    # real `.burl`.
+    #
+    # A table option cannot be `ALTER`ed, so this is SQLite's
+    # twelve-step rebuild again -- `#widen_object_kinds`'s shape,
+    # shorter, because `object_edges` has no *inbound* foreign key from
+    # anywhere else in the schema (checked: schema.sql names it exactly
+    # once, its own `CREATE TABLE`), so none of `legacy_alter_table`'s
+    # re-parse hazard applies here. Its own *outbound* FK
+    # (`parent_hash REFERENCES objects(hash) ON DELETE CASCADE`) is part
+    # of the table's own DDL and moves with the rename unchanged;
+    # `#check_foreign_keys` at the end of `#run` verifies the copy, the
+    # same way it verifies every other rebuild in this file.
+    private def self.to_v17(conn : DB::Connection) : Bool
+      return false if object_edges_without_rowid?(conn)
+      conn.exec <<-SQL
+        CREATE TABLE object_edges_new (
+            parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+            seq         INTEGER NOT NULL,
+            child_hash  TEXT NOT NULL,
+            PRIMARY KEY (parent_hash, seq)
+        ) STRICT, WITHOUT ROWID
+        SQL
+      conn.exec "INSERT INTO object_edges_new (parent_hash, seq, child_hash) " \
+                "SELECT parent_hash, seq, child_hash FROM object_edges"
+      conn.exec "DROP TABLE object_edges"
+      conn.exec "ALTER TABLE object_edges_new RENAME TO object_edges"
+      true
+    end
+
+    # Does `object_edges` already carry `WITHOUT ROWID`? Same technique
+    # as `#objects_allow_block?`: SQLite exposes no `pragma_` for a
+    # table option, so the stored DDL text is the only place the answer
+    # is written down.
+    private def self.object_edges_without_rowid?(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'object_edges'", as: String?)
+      !!sql.try(&.includes?("WITHOUT ROWID"))
     end
 
     private def self.index?(conn : DB::Connection, name : String) : Bool

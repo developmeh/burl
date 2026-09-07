@@ -55,7 +55,30 @@ row 1 marker none
 # it replaces -- resolving a live collision by writing both versions of
 # the line into the note -- cost nothing in the file and everything in
 # the prose.
-footer_file scenario.burl - 274.1 KB - 6 notes
+#
+# 274.1 -> 258.1 KB with ticket #447, and this is the first entry in
+# this list that is a *shrink*: `object_edges` gains `WITHOUT ROWID`,
+# so `sqlite_autoindex_object_edges_1` -- the second B-tree SQLite kept
+# to duplicate a primary key the table's own rowid-free storage already
+# is -- stops existing. Unlike every entry above, this table is not
+# gaining a new structure, it is losing a redundant one, over rows the
+# fixture already has (every version this demo tree's notes were ever
+# saved at, per ADR-0016 part 3's edge-per-child-per-version shape) --
+# which is why the drop is sixteen kilobytes and not the one page a
+# bare fresh schema loses.
+#
+# Both numbers measured, and kept apart on purpose rather than one
+# inferred from the other. A fresh `sqlite3` database built from
+# schema.sql -- no notes, no history -- is 59 pages before this ticket
+# and 58 after: one page, the autoindex's root, which is all an empty
+# table has to lose. The fixture's own 16 KB is a different
+# measurement, read off this scenario's own rendered manifest rather
+# than scaled from the bare-schema page count -- the two numbers answer
+# different questions (what the table costs with nothing in it, and
+# what removing its index actually saves once real edge rows exist),
+# and the first ticket to make that mistake would be the first
+# committed number in this file that was inferred rather than measured.
+footer_file scenario.burl - 258.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 
