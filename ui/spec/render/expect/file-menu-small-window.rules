@@ -32,7 +32,7 @@
 # are what closed that, and this scenario is what puts a panel in front
 # of them at a size where the answer can be no.
 mode FileMenu
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Tasks, Serve, Pull..., Settings, More >
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Tasks, Serve, Settings, Export SQL..., More >
 
 # The tree is still underneath and still a dropdown over it, not a
 # screen of its own -- the same claim `file-menu-open` makes at 800x450,

@@ -279,7 +279,6 @@ module Burl
             # preview writes nothing, which is the whole point of there
             # being one.
             close_merge_preview! if @mode == Mode::MergePreview
-            close_pull! if @mode == Mode::Pull
             # `Mode::ThemeEditor` needs no cleanup arm either, and for
             # the reason `Mode::Find` does not: everything it holds is
             # reloaded on the way *in* (`#open_theme_editor!` reloads
@@ -381,6 +380,13 @@ module Burl
           "serve-lan-toggle" => -> { toggle_serve_lan! },
           "serve-start"      => -> { start_serving! },
           "serve-stop"       => -> { stop_serving! },
+          # The two things a click on the panel's own text does, named
+          # so a scenario can reach them without a pixel coordinate --
+          # `build_actions`' standing rule, and the same reason
+          # `"serve-lan-toggle"` exists beside a checkbox a mouse can
+          # already reach.
+          "serve-copy-code" => -> { copy_serve_code! },
+          "serve-open-url"  => -> { open_serve_url! },
           # The keyboard's (and a scenario's) way to every value the
           # panel's raygui controls can set with the mouse. They are not
           # a parallel implementation of those controls: each one calls
@@ -985,7 +991,6 @@ module Burl
           # stages and a field router, and every one of them is named
           # for `build_actions`' own rule: a control reachable only by a
           # direct call is a control no render scenario can reach.
-          "pull"              => -> { @file_menu.close; open_pull!; nil },
           "pull-focus-next"   => -> { @pull_focus = @pull_focus == "url" ? "code" : "url"; nil },
           "pull-check"        => -> { pull_check!; nil },
           "pull-fetch"        => -> { pull_fetch!; nil },

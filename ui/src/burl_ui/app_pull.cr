@@ -4,7 +4,8 @@ require "./footer"
 
 module Burl
   module UI
-    # Pull a snapshot from a host and preview draining it (#434, #323
+    # Pulling a snapshot from a host: the state and the verbs behind the
+    # Serve panel's Pull button (#434, #323
     # phase 2).
     #
     # ## The door it does not open
@@ -18,6 +19,24 @@ module Burl
     # because somebody decided to open it. This file *uses* what that
     # one opened, which is not the same act, and the constant resolves
     # because requires are global to the binary rather than to the file.
+    #
+    # ## One panel, since Paul asked for it in those words
+    #
+    # This began as its own `Mode::Pull` with its own File-menu row.
+    # Paul's sentence was *"pull should be inside the serve"*, and then
+    # *"when I serve that modal provides a start or pull button"* -- so
+    # the panel is `Mode::Serve`'s, with **both actions labelled and
+    # visible at once**. Never one button whose meaning depends on
+    # whether a field has text: that is #403's shape, a control that
+    # lies about which state you are in, and it cost a golden re-record
+    # this afternoon.
+    #
+    # Serving and pulling **at the same time is a real state**, not an
+    # error -- the host is a `spawn`ed fiber and a fetch is another --
+    # so the panel lets both be true rather than implying a mode. What
+    # is left here is the state machine and the section drawers; the
+    # panel that arranges them is `app_serve.cr`, because a surface a
+    # person sees as one thing should be laid out in one place.
     #
     # ## Three steps, and the first one moves no bytes
     #
@@ -71,15 +90,10 @@ module Burl
       # (overlays overhanging the footer) and wants one decision across
       # every panel rather than a fourth surface quietly working around
       # it.
-      PULL_PANEL_MAX_W    = 440
-      PULL_PANEL_MAX_H    = 260
-      PULL_PANEL_MARGIN   =  16
-      PULL_PANEL_PAD      =  10
-      PULL_TITLE_H        =  26
-      PULL_LINE_H         =  18
-      PULL_FIELD_H        =  24
-      PULL_BUTTON_H       =  28
-      PULL_BORDER         = Raylib::DARKGRAY
+      PULL_PANEL_PAD      = 10
+      PULL_LINE_H         = 18
+      PULL_FIELD_H        = 24
+      PULL_BUTTON_H       = 28
       PULL_ERROR          = Raylib::RED
       PULL_TEXT_MAX_LINES = 2
       # Where a pulled snapshot lands, beside the notebook.
@@ -138,48 +152,6 @@ module Burl
       @pull_done : Bool = false
       @pull_failed : String? = nil
 
-      def pull_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
-        w = {PULL_PANEL_MAX_W, @window_w - 2 * PULL_PANEL_MARGIN}.min
-        h = {PULL_PANEL_MAX_H, content_h - 2 * PULL_PANEL_MARGIN}.min
-        {(@window_w - w) // 2, (content_h - h) // 2, w, h}
-      end
-
-      private def in_pull_panel?(px : Int32, py : Int32) : Bool
-        x, y, w, h = pull_panel_bounds
-        px >= x && px < x + w && py >= y && py < y + h
-      end
-
-      def open_pull! : Nil
-        @mode = Mode::Pull
-        @pull_stage = "ask"
-        @pull_error = nil
-        @pull_base = nil
-        @pull_shared = 0
-        @pull_destination = nil
-        @pull_identity = nil
-        @pull_fingerprint = nil
-        @pull_verdict = nil
-        @pull_bytes = 0
-        @pull_total = nil
-        @pull_done = false
-        @pull_failed = nil
-      end
-
-      def close_pull! : Nil
-        # The fetch fiber is deliberately **not** cancelled, because it
-        # cannot be: Crystal has no way to interrupt a fiber blocked in
-        # IO, and a half-written `.partial` is exactly what
-        # `Serve::Client`'s resume path exists for. Closing the panel
-        # abandons the *interest*, not the transfer; the bytes on disk
-        # stay resumable and the next pull to the same host finds them.
-        @pull_stage = "ask"
-        @pull_error = nil
-      end
-
-      # Step one: ask `/roots` and work out the base, before a byte
-      # moves. Synchronous on purpose -- this is one small JSON response
-      # off a socket, against a 16-66ms frame budget, and the whole
-      # reason it comes first is that it is the cheap question.
       def pull_check! : Nil
         @pull_error = nil
         url = @pull_url_field.text.strip
@@ -301,63 +273,6 @@ module Burl
         candidate
       end
 
-      private def draw_pull_panel : Nil
-        x, y, w, h = pull_panel_bounds
-        Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, PULL_BORDER)
-        draw_text("Pull from a host", x + PULL_PANEL_PAD, y + 5,
-          MENU_FONT_SIZE, Palette.text)
-        draw_hrule(x + 1, y + PULL_TITLE_H, w - 2, PULL_BORDER)
-
-        Raygui.set_style(Raygui::Control::Default.value,
-          Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
-
-        left = x + PULL_PANEL_PAD
-        text_w = w - 2 * PULL_PANEL_PAD
-        row = y + PULL_TITLE_H + PULL_PANEL_PAD
-
-        case @pull_stage
-        when "fetching"
-          row = draw_pull_fetching(left, row, text_w)
-        when "related"
-          row = draw_pull_related(left, row, text_w)
-        else
-          row = draw_pull_ask(left, row, text_w)
-        end
-
-        if message = @pull_error
-          # `SERVE_TEXT_MAX_LINES`' cap for its reason: `Footer.wrap`
-          # truncates the folded remainder rather than growing past the
-          # cap, so a refusal too long for the panel loses a tail
-          # instead of overflowing it. Two, because `Import::Refused`'s
-          # sentences are written to #200's length budget and fit.
-          Footer.wrap(message, text_w, PULL_TEXT_MAX_LINES) { |s|
-            measure_text(s, MENU_FONT_SIZE)
-          }.each do |chunk|
-            draw_text(chunk, left, row, MENU_FONT_SIZE, PULL_ERROR)
-            row += PULL_LINE_H
-          end
-        end
-
-        button_y = y + h - PULL_PANEL_PAD - PULL_BUTTON_H
-        button = Raylib::Rectangle.new(
-          x: left.to_f32, y: button_y.to_f32,
-          width: text_w.to_f32, height: PULL_BUTTON_H.to_f32)
-        case @pull_stage
-        when "fetching"
-          # No verb while bytes are moving. Escape closes the panel and
-          # leaves the transfer resumable (`#close_pull!` says why), so
-          # there is nothing for a button to offer that Escape does not.
-          Raygui.label(button, "fetching...")
-        when "related"
-          @actions["pull-fetch"].call if Raygui.button(button, "Fetch") != 0
-        else
-          @actions["pull-check"].call if Raygui.button(button, "Check") != 0
-        end
-      end
-
-      # Step one's fields. Two, because a host is an address and a code,
-      # and neither is guessable from the other.
       private def draw_pull_ask(left : Int32, row : Int32, text_w : Int32) : Int32
         # A label per field rather than one caption over both. The first
         # golden had "Address of the host, and the code it is showing:"
@@ -463,43 +378,29 @@ module Burl
         row
       end
 
-      private def update_pull : Nil
-        # The fiber's handoff, checked before input so a frame that
-        # arrives after the fetch finished acts on it immediately rather
-        # than a frame later.
-        if @pull_stage == "fetching" && @pull_done
-          if failure = @pull_failed
-            @pull_stage = "related"
-            @pull_error = failure
-          elsif destination = @pull_destination
-            # Straight into #434a's panel, which knows nothing about the
-            # network: the fetched file is a copy on this disk like any
-            # other, and `#preview_copy!` is the same call the "Import
-            # from a copy..." row makes.
-            @pull_stage = "ask"
-            preview_copy!(destination)
-            return
-          end
+      # The fetch fibre's one way of speaking to the frame loop,
+      # asked by `#update_serve` before it looks at input so a frame
+      # arriving after the fetch finished acts on it immediately rather
+      # than a frame later.
+      #
+      # Returns true when it consumed the frame -- the drain preview is
+      # now open and `Mode::Serve` is gone, so nothing after it should
+      # keep reading this panel's input.
+      private def pull_handoff? : Bool
+        return false unless @pull_stage == "fetching" && @pull_done
+        if failure = @pull_failed
+          @pull_stage = "related"
+          @pull_error = failure
+          return false
         end
-
-        if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
-          return
-        end
-        if @pull_stage == "ask"
-          @actions["pull-focus-next"].call if Raylib::KeyboardKey::Tab.pressed?
-          # The field's own keys and its character drain, on every other
-          # field-bearing mode's shape: caret motion is not text and a
-          # chord is neither.
-          update_text_field_keys
-          while (ch = Raylib.get_char_pressed) > 0
-            focused_field.try(&.insert_char(ch.chr))
-          end
-        end
-        return unless Raylib::MouseButton::Left.pressed?
-        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        return if in_pull_panel?(mx, my)
-        @actions["escape"].call
+        return false unless destination = @pull_destination
+        # Straight into #434a's preview panel, which knows nothing about
+        # the network: the fetched file is a copy on this disk like any
+        # other, and `#preview_copy!` is the same call the "Import from a
+        # copy..." row makes.
+        @pull_stage = "ask"
+        preview_copy!(destination)
+        true
       end
     end
   end
