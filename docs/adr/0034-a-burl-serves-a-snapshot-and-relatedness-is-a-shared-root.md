@@ -398,9 +398,39 @@ picking a successor. Three ways to get there, and v1 takes none of them:
   [#205](https://todo.sr.ht/~ninjapanzer/burl/205)'s finding one directory
   over: every scenario that had no expectations file turned out to be
   unfinished rather than deliberate.
+
+  **That "structurally untestable" claim was measured false on
+  2026-09-06 (#397), and the measurement above is not what was wrong with
+  it.** The sandbox numbers reproduce exactly -- uid 1000 `nixbld`, an
+  empty capability set, only `lo`, `ENODEV` and `ENETUNREACH`. What was
+  never tried is **nesting**: `unshare(CLONE_NEWUSER|CLONE_NEWNET)`
+  succeeds *inside* the sandbox, and there the process is root with
+  `CAP_NET_ADMIN` over a stack of its own. burl's own responder and
+  browser, in two network namespaces joined by a veth pair, exchange a
+  packet and round-trip an A record **inside a real `nix build`**, with
+  `crystal`, `iproute2` and `util-linux` as its only inputs. The
+  `ENODEV`/`ENETUNREACH` pair is a **routing** symptom, not a
+  device-capability one: adding a `224.0.0.0/4` route over `lo` removes
+  it.
+
+  So the bullet above is retired on its own terms, and the two other
+  objections to a hand-rolled responder are **not** -- probing, conflict
+  defence and Avahi coexistence are all still real, and they are now
+  ordinary work rather than unverifiable work. The prototype does not
+  probe (RFC 6762 §8) and will answer for a name another machine owns,
+  which is the largest gap between it and something shippable.
+
+  Two limits, kept because they are the point. Namespaces prove the code
+  and not the network: on this host's own wifi, responder and browser
+  both on it, **zero packets were seen** -- same binary, so environment
+  rather than code. And making that run a *check* would put unprivileged
+  user namespaces, which are host policy rather than a flake input, into
+  this project's gate; it is `just discovery397` until somebody decides
+  otherwise.
 - **A shard.** Not surveyed, and said plainly rather than dressed up as a
   finding: the measurement above rules a responder out of v1 whatever
-  implements it, so a survey would have decided nothing. If discovery is
+  implements it, so a survey would have decided nothing. **That reason
+  is gone as of #397 and a survey is now the first thing to do.** If discovery is
   picked up later this is the first thing to do, against 0015's bar for
   the MCP shards — a dependency this project takes has to be alive.
 - **`avahi-publish`.** Not on `PATH` on this host; a `nix shell` provides
