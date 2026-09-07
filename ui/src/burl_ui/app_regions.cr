@@ -267,6 +267,15 @@ module Burl
           vx, vy, vw, vh = serve_panel_bounds
           emit.call("serve_panel", vx - 1, vy - 1, vw + 2, vh + 2)
         end
+        # #434's merge preview, on the same terms as the serve panel
+        # above -- bounds from the method that actually draws it, and
+        # declared here so that "no ink outside the declared regions"
+        # catches it rather than the panel quietly painting over whatever
+        # the manifest still believes is underneath.
+        if @mode == Mode::MergePreview
+          vx, vy, vw, vh = merge_preview_bounds
+          emit.call("merge_preview", vx - 1, vy - 1, vw + 2, vh + 2)
+        end
         # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
         # declared on exactly the condition `#draw_shader_offer` paints on
         # -- the same "declaring the region without drawing into it (or

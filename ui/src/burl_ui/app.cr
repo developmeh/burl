@@ -194,6 +194,17 @@ module Burl
         # edit is answering *one row* of a queue that is still open, not
         # leaving the resolver. See `app_merge_editor.cr`.
         MergeEditor
+        # The preview a drain gets before it happens (#434, #149).
+        # `Database#import_report` was written so "the UI and the MCP
+        # server" could ask what a drain *would* do; the CLI and the MCP
+        # server both ask, and `ui/` never did -- so the one surface
+        # where a click lands a merge into the file being edited was the
+        # only one that applied without showing anything. Its own mode
+        # rather than a confirmation dialog because a drain is not a
+        # yes/no question: it names what changes, how many conflicts it
+        # would queue, and which base it diffed from. See
+        # `app_merge_preview.cr`.
+        MergePreview
         # The personal dictionary's word list (#252): what this `.burl`
         # has learned, and the only place a word can be taken back out.
         # The **third** mode that is not an overlay -- it replaces the
@@ -3779,6 +3790,8 @@ module Burl
             update_help
           when Mode::Serve
             update_serve
+          when Mode::MergePreview
+            update_merge_preview
           else
             update_tree
           end

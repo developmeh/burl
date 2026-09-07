@@ -272,6 +272,13 @@ module Burl
               @theme_dropdown_open = false
             end
             close_file_browser! if @mode == Mode::FileBrowser
+            # #434. The preview holds a report and the path it is about,
+            # and neither means anything once the panel is gone -- a
+            # report without its path cannot be applied and a path
+            # without its report has nothing to show. Cancelling a
+            # preview writes nothing, which is the whole point of there
+            # being one.
+            close_merge_preview! if @mode == Mode::MergePreview
             # `Mode::ThemeEditor` needs no cleanup arm either, and for
             # the reason `Mode::Find` does not: everything it holds is
             # reloaded on the way *in* (`#open_theme_editor!` reloads
@@ -961,7 +968,19 @@ module Burl
           # `#update_file_menu` closes before dispatching -- `BURL_UI_SCRIPT`
           # reaches this table directly, and would otherwise leave a menu
           # still marked open underneath the resolver.
-          "resolve-conflicts" => -> {
+          # #434's one new verb: apply what the preview showed. Named
+          # rather than inline for the reason every other panel control
+          # here is -- the Apply button calls this action, not a second
+          # copy of what it does, so a `BURL_UI_SCRIPT` scenario can
+          # reach the applied state without a pixel coordinate and the
+          # render harness can screenshot each step.
+          #
+          # Cancelling has no verb of its own: `"escape"` already closes
+          # every other overlay and now clears this one, which is the
+          # "exactly one way back from every state" rule the whole mode
+          # table follows.
+          "merge-preview-apply" => -> { apply_merge_preview!; nil },
+          "resolve-conflicts"   => -> {
             @file_menu.close
             open_conflicts!
             nil

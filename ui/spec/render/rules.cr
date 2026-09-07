@@ -349,6 +349,15 @@ class Manifest
   getter hint_full : String
   getter hint_lines : Array(String)
   getter hint_bbox : Array(Int32)
+  # #434's merge preview, as the panel states it. A frame with no
+  # preview open reads as empty strings and zeroes, which is what those
+  # frames mean -- and is why `merge_preview_source` on a frame that
+  # never opened the panel fails rather than passing vacuously.
+  getter merge_preview_source : String
+  getter merge_preview_notes : Int32
+  getter merge_preview_blocks : Int32
+  getter merge_preview_conflicts : Int32
+  getter merge_preview_base : String
   # Find-as-you-type's model side: the query the results were run
   # against, the scope chip they ran under, and how many hits came back.
   # A manifest that predates find reads as "no query, all scope, no
@@ -539,6 +548,12 @@ class Manifest
     @hint_full = hint.try(&.["full"].as_s) || ""
     @hint_lines = hint.try(&.["lines"].as_a.map(&.as_s)) || [] of String
     @hint_bbox = hint.try(&.["bbox"].as_a.map(&.as_i)) || [] of Int32
+    preview = j["merge_preview"]?
+    @merge_preview_source = preview.try(&.["source"].as_s?) || ""
+    @merge_preview_notes = preview.try(&.["notes"].as_i) || 0
+    @merge_preview_blocks = preview.try(&.["blocks"].as_i) || 0
+    @merge_preview_conflicts = preview.try(&.["conflicts"].as_i) || 0
+    @merge_preview_base = preview.try(&.["base"].as_s) || ""
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -2499,6 +2514,34 @@ class Rules
         hint_want = line.split(' ', 2)[1]? || ""
         check "hint: expected #{hint_want.inspect}, got #{@manifest.hint_full.inspect}" do
           @manifest.hint_full == hint_want
+        end
+      when "merge_preview"
+        # `merge_preview <source> <notes> <blocks> <conflicts>`, and
+        # `merge_preview_base <rest of line>` below for the sentence.
+        #
+        # One key for the four numbers because they are one claim: this
+        # is what draining that file would do. Splitting them would let
+        # a scenario assert the conflict count and quietly stop
+        # asserting which file it was about, which is the half that
+        # makes the rest mean anything.
+        check "merge_preview: expected #{parts[1..4].join(" ")}, got " \
+              "#{@manifest.merge_preview_source} #{@manifest.merge_preview_notes} " \
+              "#{@manifest.merge_preview_blocks} #{@manifest.merge_preview_conflicts}" do
+          @manifest.merge_preview_source == parts[1] &&
+            @manifest.merge_preview_notes == parts[2].to_i &&
+            @manifest.merge_preview_blocks == parts[3].to_i &&
+            @manifest.merge_preview_conflicts == parts[4].to_i
+        end
+      when "merge_preview_base"
+        # The sentence #430's fields are rendered into, asserted as text
+        # -- because the failure it exists to catch is a *wording* one.
+        # The first draft printed the raw `fork:a77f28...` name, which
+        # is unreadable and is the same failure as the bare hash #430
+        # replaced; a golden showed it and no rule could have.
+        want = line.split(' ', 2)[1]? || ""
+        check "merge_preview_base: expected #{want.inspect}, " \
+              "got #{@manifest.merge_preview_base.inspect}" do
+          @manifest.merge_preview_base == want
         end
       when "selected"
         want = parts[1].to_i

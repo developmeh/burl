@@ -1,0 +1,37 @@
+# File > Import from a copy..., pointed at the sibling this session was
+# saved from and then diverged from, on `merge-editor-open`'s fixture.
+# The drain would apply one note and queue one conflict; this is the
+# frame where a person is told that, before anything is written.
+#
+# `MergePreview` is the whole assertion (#434). The identical action
+# chain used to end in `Conflicts`, because `browse-open` applied the
+# merge -- so this line is the behaviour change stated as a fact rather
+# than as a picture, and it is what fails first if the panel is ever
+# skipped again.
+mode MergePreview
+
+# Nothing has been written. The drain this panel describes has a
+# conflict to queue and has not queued it: `#preview_copy!` calls
+# `Database#import_report`, which drains onto a `VACUUM INTO` mirror and
+# describes what happened there, so the open database is untouched.
+conflicts_queued 0
+conflict_index -1
+
+# The tree behind is still the session's own, still six notes, and the
+# body still holds what this side typed -- not theirs, and not a merge
+# of the two. A preview that had already applied would show the merged
+# text here, which is the failure this pins.
+body_text MINE at the desk
+
+# The session is the copy `save-as` wrote and switched into, on
+# `import-nothing-to-drain.rules`' reasoning: a footer still naming
+# `scenario.burl` would mean `save-as` had snapshotted and stayed put,
+# and then the file the script imports would be the live database.
+
+# The panel's own claims, asserted rather than only photographed. The
+# four numbers are one claim -- this is what draining that file would
+# do -- and the base sentence is the one #430's fields are rendered
+# into, whose failure mode is a wording one a golden shows and no rule
+# could otherwise catch.
+merge_preview scenario-2.burl 0 1 1
+merge_preview_base diffed from a fork point

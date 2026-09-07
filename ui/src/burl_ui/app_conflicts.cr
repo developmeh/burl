@@ -106,7 +106,11 @@ module Burl
       @conflict_refusal : Tuple(Int64, String)? = nil
 
       # Drains `path` into the open database — the "Import from a copy..."
-      # landing point.
+      # landing point, in two halves since #434: `#preview_copy!` asks
+      # what a drain would do and shows it, `#apply_merge_preview!` is
+      # the only thing that writes. Both live in `app_merge_preview.cr`;
+      # what stayed here is the reasoning that outlived the split, because
+      # it is about this landing point rather than about either half.
       #
       # `flush_body!` first, and gated on the autosaver rather than on
       # `@mode`, for the reason `#open_database!` and
@@ -116,42 +120,40 @@ module Burl
       # just before the menu opened. Here that would be worse than
       # elsewhere — an unflushed block is a block the merge sees at its
       # *old* text, so mine loses an edit silently and the conflict queue
-      # is computed against a state that never existed.
+      # is computed against a state that never existed. It moved to
+      # `#preview_copy!` rather than being dropped, and it belongs on the
+      # *preview* rather than on the apply: the report a person is shown
+      # has to describe the database they are actually editing, or they
+      # would be approving a merge computed against a state that never
+      # existed — which is the same sentence one step earlier.
       #
       # Three outcomes, three different things to do with the panel:
       #
       #   * **nothing to do** — the copy is already consumed at exactly
       #     this state. Not an error and not phrased as one, but the
       #     browser stays open, because the next move is almost always to
-      #     pick a different file out of the list already on screen.
+      #     pick a different file out of the list already on screen. This
+      #     one is still answered at preview time, before any panel opens:
+      #     there is nothing to show a person about a drain that would do
+      #     nothing.
       #   * **merged clean** — close everything, land in the tree with
       #     the tree rebuilt.
       #   * **merged with conflicts** — close the browser and open the
       #     resolver on the queue.
       #
-      # `Burl::Import::Refused` is deliberately *not* caught here. The
+      # The last two now happen after an explicit Apply rather than on
+      # the click that picked the file, which is #434's whole change:
+      # the one surface where a click landed a merge into the file being
+      # edited was the only one that applied without showing anything
+      # first.
+      #
+      # `Burl::Import::Refused` is deliberately *not* caught. The
       # caller's broad `rescue` already turns any failure into the
       # panel's hint line, and a refusal is exactly what that line is for
       # — "this is not a copy of this database" is something the user
-      # acts on by clicking a different row.
-      def import_copy!(path : String) : Nil
-        flush_body! if @body_autosaver.dirty?
-        result = @db.import_from!(path)
-
-        if result.nothing_to_do
-          @browse_error = result.detail || "nothing to import: already drained"
-          return
-        end
-
-        # The whole tree may have moved: the drain creates, deletes,
-        # renames and reparents. `#reset_to!` against the *same* database
-        # is the existing way to say "everything derived from this file
-        # is stale" — it rebuilds the tree view, drops the find results
-        # and the task list, and lands in `Mode::Tree`.
-        close_file_browser!
-        reset_to!(Notes.new(@db.db), @db)
-        open_conflicts! if result.conflict_count > 0
-      end
+      # acts on by clicking a different row. It fires from `#preview_copy!`
+      # now, which is strictly better: a copy of a different database is
+      # refused before anything is written rather than after.
 
       # Opens the resolver on whatever is queued. Closes straight back to
       # the tree when nothing is — which is not dead code, and is now
