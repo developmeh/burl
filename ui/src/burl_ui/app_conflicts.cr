@@ -47,9 +47,17 @@ module Burl
       # Lines of each side shown before the text is cut off. Three,
       # because blocks are lines (#40) and the overwhelmingly common
       # conflict is therefore *one* line per side — three leaves room for
-      # a note-scalar row, which renders one `field: value` per differing
-      # field, without letting a pathological one push the buttons off
-      # the panel.
+      # a note-scalar row, which renders one `field: value` per field
+      # still in question, without letting a pathological one push the
+      # buttons off the panel.
+      #
+      # "Still in question" is narrower than "differing" as of #385, and
+      # the cap is what feels it: a row whose fields the drain already
+      # settled renders those as one shared context line rather than as
+      # a line in each of three sides, so the common two-field row costs
+      # 3x1 + 1 rows where it used to cost 3x2. The cap is unchanged
+      # because the pathological row it exists for — three or more
+      # fields genuinely undecided — is unchanged too.
       CONFLICT_SIDE_LINES = 3
       # Lines the refusal may wrap to before its tail is folded into the
       # last one and truncated (#378).
@@ -502,6 +510,15 @@ module Burl
         # hardest to read, and the tail it would lose is the half that
         # says what to do.
         #
+        # #385 moved those numbers and did not change this argument.
+        # Narrowing the sides to the fields still in question takes the
+        # ordinary two-field scalar row from 3x(22 + 2x18) = 174px to
+        # 3x(22 + 1x18) + 18 = 138px, which is the first time that row
+        # has fitted the 156px the 500x300 minimum has; the worst case is
+        # 18px *worse* than before (three undecided fields with a context
+        # line under them, 246px against 228px), in a corner that
+        # overruns either way and that #389 is open for.
+        #
         # Giving up the sides costs less than it looks like on this row.
         # `base`, `mine` and `theirs` are the material for *choosing*, and
         # a refusal is the app saying one of the two choices is not
@@ -519,9 +536,55 @@ module Burl
         # it (the bug) or growing the panel past the window.
         refusal = conflict_refusal_lines
         if refusal.empty?
-          row = draw_conflict_side(x, row, text_w, "base", conflict.base_text)
-          row = draw_conflict_side(x, row, text_w, "mine", conflict.mine_text)
-          draw_conflict_side(x, row, text_w, "theirs", conflict.theirs_text)
+          # The context half of a scalar row, above the question rather
+          # than below it (#385).
+          #
+          # `Burl::Conflicts::Pending` splits a scalar row's fields into
+          # the ones the note does not hold theirs' value for -- which
+          # the three sides now render, and only those -- and the ones it
+          # already does. The second list is a statement of fact, so it
+          # gets one muted line naming the fields and no values: the
+          # values are on the note, they are theirs', and repeating them
+          # three times is exactly the noise this ticket is about.
+          #
+          # Drawn *before* the sides for a layout reason rather than a
+          # reading one. A scalar row's sides can reach
+          # `CONFLICT_SIDE_LINES` each and overrun the buttons at the
+          # 500x300 minimum already (#389); a context line under them
+          # would be the first thing that overrun ate, and a line that
+          # disappears exactly when the row is complicated is worse than
+          # no line. Above, it costs the sides one row of the space they
+          # were already short of and cannot itself vanish.
+          #
+          # Inside `refusal.empty?` with the sides, on #378's reasoning
+          # and not by accident: a refused row gives its whole middle to
+          # the sentence, and "icon already matches theirs" is not what
+          # somebody who has just been told the move is impossible needs
+          # to read.
+          unless conflict.settled_fields.empty?
+            settled = "already matches theirs: #{conflict.settled_fields.join(", ")}"
+            draw_text(Footer.truncate(settled, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+              x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
+            row += ROW_HEIGHT - 4
+          end
+
+          if conflict.nothing_to_decide?
+            # Every field this row was queued for now holds theirs'
+            # value, so there is no question left and three sides would
+            # be three empty gutters under three labels. Said in a
+            # sentence instead, with what the buttons still do -- the row
+            # is real and does have to be retired, which is the one thing
+            # a blank panel would not tell anybody.
+            draw_text("nothing left to decide - the note already holds theirs",
+              x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.text)
+            row += ROW_HEIGHT - 4
+            draw_text("either answer just retires the row.",
+              x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
+          else
+            row = draw_conflict_side(x, row, text_w, "base", conflict.base_text)
+            row = draw_conflict_side(x, row, text_w, "mine", conflict.mine_text)
+            draw_conflict_side(x, row, text_w, "theirs", conflict.theirs_text)
+          end
         else
           draw_text("cannot take theirs", x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
           row += ROW_HEIGHT

@@ -2905,6 +2905,27 @@ module Burl
                     json.field "base", row.base_text
                     json.field "mine", row.mine_text
                     json.field "theirs", row.theirs_text
+                    # A scalar row's two field lists (#385), empty for a
+                    # block row. The three texts above render
+                    # `asked_fields` and nothing else: those are the
+                    # fields the note does *not* hold theirs' value for,
+                    # so they are what answering this row decides.
+                    # `settled_fields` is the rest of what the row was
+                    # queued for — the note already carries theirs'
+                    # value there, usually because the drain applied it
+                    # on its way past.
+                    #
+                    # Reported rather than dropped because a reader that
+                    # only saw the texts would describe a two-field row
+                    # as a one-field one. Reported *separately* because
+                    # before #385 they were one list and `mine` named a
+                    # value the database no longer held.
+                    json.field "asked_fields" do
+                      json.array { row.asked_fields.each { |f| json.string f } }
+                    end
+                    json.field "settled_fields" do
+                      json.array { row.settled_fields.each { |f| json.string f } }
+                    end
                     json.field "created_at", row.created_at
                   end
                 end

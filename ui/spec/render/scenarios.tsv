@@ -3310,6 +3310,37 @@ conflict-cycle-row	save-as,browse-confirm,reorder-down,indent,open-database,brow
 # that says what to do.
 conflict-cycle-refused	save-as,browse-confirm,reorder-down,indent,open-database,browse-down,browse-down,browse-open,down,indent,import-copy,browse-down,browse-open,conflict-take-theirs	4	1000x700
 
+# --- #385: the question, and the context that is not one
+#
+# The third picture of `Mode::Conflicts`, and the first of a scalar row
+# that carries both kinds of field at once. `conflict-cycle-row` above
+# cannot show this: its row is one field wide, which is exactly why it
+# went on reading correctly through the bug.
+#
+# The fixture is the smallest thing that separates the two. Both sides
+# set an icon on `Welcome`, differently -- that collides, and it is what
+# queues the row. The copy alone renames the note, which is a change
+# only one side made, so `Import::Pass#plan_both_modified` writes it
+# into the note during the very drain that queues the row.
+#
+# Before #385 the panel drew both fields in all three sides, and the
+# `mine` gutter said `title: Welcome` -- a value the drain had already
+# replaced, under a button offering to keep it. Now the sides are the
+# icon and nothing else, and the title is one muted line of context
+# above them, which `conflict_settled` asserts off the model.
+#
+# `icon-picker-down` once on the copy and twice at home is the whole of
+# how two different icons are chosen without a mouse: both files fork
+# from the same seed, so the picker opens on the same entry in each and
+# a different number of steps lands on a different glyph.
+#
+# 1000x700 for `conflict-cycle-row`'s reason, unchanged: the panel over
+# a two-pane divider at 800x450 drops that region's ink below the
+# built-in invariant's floor, and a shared invariant is not relaxed to
+# admit a scenario. The `browse-down` counts are `merge-editor-open`'s,
+# also unchanged and for its reason.
+conflict-settled-fields	save-as,browse-confirm,icon,icon-picker-down,icon-picker-accept,rename,type:Renamed on the train,rename-commit,open-database,browse-down,browse-down,browse-open,icon,icon-picker-down,icon-picker-down,icon-picker-accept,import-copy,browse-down,browse-open	4	1000x700
+
 # --- #87: inline images -------------------------------------------------
 #
 # `expand-all,down,down` selects `Examples` (id 3), which is the only

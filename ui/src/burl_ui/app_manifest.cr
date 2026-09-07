@@ -214,6 +214,22 @@ module Burl
                   j.field "base", c.base_text || ""
                   j.field "mine", c.mine_text || ""
                   j.field "theirs", c.theirs_text
+                  # A scalar row's context half (#385), and the reason
+                  # the three strings above are no longer the whole row.
+                  # They render the fields still in question; this is
+                  # what the note already holds from theirs, which the
+                  # panel draws as one muted line naming the fields.
+                  #
+                  # Emitted always rather than only when non-empty,
+                  # unlike `refusal` below, because "this row has no
+                  # settled fields" is the assertion `conflict-cycle-row`
+                  # wants to keep making -- that frame's `parent` reads
+                  # as uncontested against the base and is the question
+                  # anyway, which is the whole of what #385 got wrong on
+                  # its first pass.
+                  j.field "settled" do
+                    j.array { c.settled_fields.each { |f| j.string f } }
+                  end
                   # The refusal on this row (#378), reported the way the
                   # file browser's hint is and for that ticket's reason:
                   # both halves, because the failure worth catching is

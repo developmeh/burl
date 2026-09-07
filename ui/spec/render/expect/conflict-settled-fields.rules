@@ -1,0 +1,40 @@
+# The resolver on a scalar row that carries both kinds of field (#385) --
+# one still in question and one the drain already settled. The third
+# frame of `Mode::Conflicts` in this suite, and the first that can tell
+# the two apart at all.
+mode Conflicts
+
+# One row, and the panel on it. Both sides set an icon on `Welcome`;
+# only the copy renamed it. A rename one side made is not a question and
+# never queued anything, so the count here is also saying the drain
+# settled it rather than deferring it.
+conflicts_queued 1
+conflict_index 0
+conflict_scalar true
+
+# The note's title, read off the live row rather than off the conflict
+# -- so this line is *theirs'* rename, applied. That it is not `Welcome`
+# is the whole premise of the frame: the drain wrote it, and the panel
+# is titled with what the note is called now.
+conflict_note Renamed on the train
+
+# The context half, and the assertion this scenario exists for. `title`
+# is in the row's field set and is not in any of the three sides,
+# because the note already holds theirs' value for it.
+#
+# Asserted from the model because the panel draws it as one muted line
+# and a golden cannot say which field it names.
+conflict_settled title
+
+# ...and the question half, which is the icon and only the icon. Before
+# #385 all three of these carried a `title:` line as well, and `mine`'s
+# said `title: Welcome` -- a value the drain had already replaced, drawn
+# beside a button offering to keep it.
+#
+# `(unset)` for base is the fork point: neither side had an icon there,
+# which is what makes both sides' picks collisions rather than one side
+# moving alone. One `icon-picker-down` on the copy and two at home is
+# the whole of how the two differ.
+conflict_base icon: (unset)
+conflict_mine icon: marker:star
+conflict_theirs icon: marker:dot
