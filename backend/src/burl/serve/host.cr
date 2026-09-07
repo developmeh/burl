@@ -1,10 +1,11 @@
 require "http/server"
 require "http/params"
+require "http/formdata"
 require "json"
 require "digest/sha256"
 require "random/secure"
 require "../database"
-require "../notes"
+require "../import"
 require "./blobs"
 require "./gate"
 require "./host_key"
@@ -21,23 +22,52 @@ module Burl
     #     GET /burl          a published snapshot, with its length and SHA-256
     #     GET /file/<sha256> one attachment's bytes, named by their own hash
     #
-    # ## Three more, added 2026-09-07 for #437, all still `GET` but one
+    # ## Two more, added 2026-09-07 for #437, both `GET`
     #
-    #     GET  /               the code-entry page, or the browsable index
-    #     GET  /notes/<file>   one note's page, `Burl::HtmlExport` unchanged
+    #     GET  /               the code-entry page, or a download link
+    #                          and an upload form once admitted
     #     POST /session        trades a code for a cookie -- see `ROUTES`
     #
     # A code in `X-Burl-Code` authenticates a client that can set its own
     # headers; a browser navigating to an address cannot, so `/` is the
     # entry point that authenticates one the way it actually arrives --
-    # by a code typed into a form. `/notes/<file>` is what `/` links to,
-    # rendered by `Burl::HtmlExport` (the same module "Export HTML..."
-    # already uses) rather than a second exporter; `Web` is the small
-    # amount of chrome that module never needed on disk. `POST /session`
-    # is the one route that is not `GET`, and it is checked for by name
-    # before the method gate below refuses everything else that isn't --
-    # see `ROUTES`'s own comment for why minting a cookie in memory does
-    # not cost this file its "nothing that writes" claim.
+    # by a code typed into a form. `POST /session` is the one route that
+    # is not `GET`, and it is checked for by name before the method gate
+    # below refuses everything else that isn't -- see `ROUTES`'s own
+    # comment for why minting a cookie in memory does not cost this file
+    # its "nothing that writes" claim.
+    #
+    # **`/` first answered with a browsable index of every note,
+    # `Burl::HtmlExport` unchanged, and does not any more.** That was
+    # this session's own reading of #437's ask, corrected the same day
+    # by Paul once he opened it: he wanted a way to *move* the notebook,
+    # not read it in a second place. ADR-0034 §12 states the correction;
+    # `Web.home_page` is what `/` renders now.
+    #
+    # ## One more, added for #448: the first route that writes
+    #
+    #     POST /receive        drain a `.burl` back into this database
+    #
+    # ADR-0034 §5/§11 said phase 2 needed no upload route because the
+    # machine that wants to drain could always fetch and run the engine
+    # itself. Paul asked for the other direction anyway (#448) -- a
+    # device sends its `.burl` back over the session it already holds,
+    # rather than the owner's machine having to go find it -- and the
+    # ADR is amended rather than quietly contradicted: see its own
+    # 2026-09-07 §3/§5/§11 amendment for the argument and #149 for what
+    # does **not** move. A drain still only *queues* a conflict; nothing
+    # here resolves one, and nothing here lets the sender see anyone
+    # else's unresolved queue. `/`'s upload form posts here -- see
+    # `#serve_receive`'s own comment for the two shapes it accepts and
+    # why the response follows which one arrived.
+    #
+    # It is gated behind its own explicit opt-in (`@receive_enabled`,
+    # default `false`), separate from bind-reachability (§6) and from
+    # the code/cookie gate every other route already answers to --
+    # serving read-only with receiving refused stays possible, which is
+    # the point of a second flag rather than one route implied by the
+    # first. `#serve_receive` is where the size cap, the spool file and
+    # the drain itself live; see its own comment.
     #
     # `/host` is the other direction of the code (`HostKey`'s comment
     # argues it at length): the code says a client may be here, and this
@@ -90,46 +120,76 @@ module Burl
     # The snapshot is **unlinked as soon as it is open**, so a crash mid
     # transfer leaves nothing behind and no cleanup pass is owed.
     class Host
-      # Every `GET` path this server answers. Anything else is a 404.
+      # Every path this server dispatches, `GET` or not. A miss is a 404
+      # naming this array, so it has to be the true superset of
+      # `#handle`'s dispatch or the 404 sentence lies to whoever reads
+      # it -- which was true of an earlier version of this table before
+      # #448's own scoping found it (see `NON_GET_ROUTES` below for how
+      # that is now provable rather than eyeballed).
       #
       # **`/` joined this table 2026-09-07 (#437, ADR-0034's amendment),
-      # and it is not a JSON/binary route like the other five** -- it is
+      # and it is not a JSON/binary route like the other four** -- it is
       # the code-entry page for a client that cannot be asked to send
       # `X-Burl-Code`, which is what a browser navigating to an address
-      # is. `/notes/:filename` is the pages that page links to, one per
-      # note, rendered by `Burl::HtmlExport` rather than reimplemented
-      # here (see `Web`). Both are still `GET`, still gated (`/` answers
-      # the login form to anyone and the browsable index to no one until
-      # a code or a cookie admits them), and neither writes anything --
-      # the same three properties every route above them already held.
+      # is. Once admitted (a code or a cookie) it answers a download
+      # link for `/burl` and an upload form posting to `/receive` --
+      # `Web.home_page`, ADR-0034 §12's 2026-09-07 correction of what
+      # this page is for. It is still `GET`, still gated the same way,
+      # and still writes nothing itself -- the form's own `POST` is a
+      # separate, named route below.
       #
-      # `POST /session` is deliberately **not** in this
-      # table: it is the one route that is not `GET`, and `#handle`
-      # checks for it by name before this table is consulted at all. It
-      # earns that exception rather than relaxing §5's "all GET" by
-      # writing nothing to `@database` either -- see `#serve_session_exchange`.
+      # `POST /session` and `POST /receive` are the two that are not
+      # `GET`, and `NON_GET_ROUTES` names them rather than a comment
+      # describing them. `#handle` checks a request's method against
+      # that array before falling through to the `GET`-only gate below,
+      # so a third non-`GET` route has to be added to both places or a
+      # spec that enumerates `NON_GET_ROUTES` and dispatches to each one
+      # fails.
       #
-      # The `:hash`/`:filename` entries are shapes rather than literals,
-      # because the resource each names *is* its hash or its per-note
-      # filename and there is one per attachment or note. Written the
-      # way the sentence a 404 prints wants to read, and the spec that
-      # asserts this table asserts the shape -- what that assertion is
-      # for is that a verb which resolved, drained or uploaded would
-      # have to be typed into this array by somebody (#149, ADR-0034
-      # SS5), and a placeholder hides nothing from that.
-      ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash", "/notes/:filename"]
+      # `:hash` is a shape rather than a literal, because the resource
+      # it names *is* its hash and there is one per attachment. Written
+      # the way the sentence a 404 prints wants to read, and the spec
+      # that asserts this table asserts the shape -- what that assertion
+      # is for is that a verb which resolved or drained without being
+      # named here would have to be typed into this array by somebody
+      # (#149, ADR-0034 SS5), and a placeholder hides nothing from that.
+      # `/receive` drains, and it is named here in full rather than as a
+      # shape, which is the decision #448 is.
+      ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
+                Web::SESSION_ROUTE, RECEIVE_ROUTE]
+
+      # The subset of `ROUTES` that is not `GET`, checked by `#handle`
+      # before the `GET`-only gate runs. Two, today: `POST /session`
+      # (#437) mints a cookie and writes nothing to `@database`; `POST
+      # /receive` (#448) is the first route that does write, gated
+      # behind its own opt-in on top of the code/cookie gate every route
+      # already answers to. Enumerated as a value rather than asserted
+      # as a comment's arithmetic ("exactly one non-GET route") -- the
+      # sentence #448's own scoping found could be true of the comment
+      # and false of the dispatch at the same time, which a `.size` a
+      # spec reads cannot be.
+      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE]
 
       # What a by-hash request's path starts with. Split out because
       # `/file/<hash>` is matched by prefix where the whole-path routes
       # are matched whole.
       FILE_PREFIX = "/file/"
 
-      # What a by-note request's path starts with, `FILE_PREFIX`'s own
-      # shape one route over -- `Burl::HtmlExport.filename_for`'s
-      # `<id>-<title>.html` is the segment after it, matched by prefix
-      # for the same reason a hash is: the exact filename is the whole
-      # of what identifies the page.
-      NOTES_PREFIX = "/notes/"
+      # Where a device sends a `.burl` back (#448). A whole path rather
+      # than a shape, unlike `FILE_PREFIX`: there is one of these per
+      # server, not one per resource.
+      RECEIVE_ROUTE = "/receive"
+
+      # The upload size this route will accept before refusing with 413,
+      # checked twice: against `Content-Length` before a byte is read,
+      # and again against a running count while the body streams to the
+      # spool file, so a chunked or lying request cannot buy its way
+      # past the header check. 1 GiB -- generous next to a real
+      # `burl.burl` (tens of MB even with attachments, per #447's own
+      # measurements) and small next to what an unbounded write endpoint
+      # on a LAN could otherwise be asked to hold: a write route with no
+      # cap is a trivial way to fill somebody's disk.
+      MAX_RECEIVE_BYTES = 1_073_741_824_i64
 
       # The cookie a browser holds after trading a code for one at
       # `POST /session` -- accepted anywhere `CODE_HEADER`
@@ -190,6 +250,7 @@ module Burl
       getter gate : Gate
       getter host_key : HostKey
       getter address : Socket::IPAddress?
+      getter? receive_enabled : Bool
 
       # `spool` is where a snapshot is written before it is streamed. It
       # defaults to the system temporary directory rather than beside the
@@ -203,21 +264,34 @@ module Burl
       # somebody's real `~/.config/burl`. The `serve` verb passes the
       # persistent one, which is where persistence belongs: in the thing
       # somebody typed.
+      #
+      # `receive_enabled` defaults to **`false`**, on ADR-0034 §6's rule
+      # applied a second time: reaching further is always a second,
+      # explicit decision, and "serves read-only" must stay a real,
+      # reachable configuration rather than something every host quietly
+      # stops being once #448 exists. The `serve` verb's own `--receive`
+      # flag is the only thing that flips it (#448); nothing in `ui/`
+      # touches this constructor at all yet, which is deliberate scoping
+      # rather than an oversight -- the panel that would flip it there is
+      # its own, later ticket.
+      #
+      # `max_receive_bytes` defaults to `MAX_RECEIVE_BYTES` and is a
+      # constructor argument rather than a bare constant reference inside
+      # `#serve_receive` for the same reason `@spool` is: a spec proving
+      # the cap actually refuses has no reason to hold a gigabyte of
+      # bytes in memory to do it.
       def initialize(@database : Database,
                      @gate : Gate = Gate.new,
                      @spool : String = Dir.tempdir,
                      @log : IO? = STDERR,
-                     @host_key : HostKey = HostKey.generate)
+                     @host_key : HostKey = HostKey.generate,
+                     @receive_enabled : Bool = false,
+                     @max_receive_bytes : Int64 = MAX_RECEIVE_BYTES)
         @address = nil
         # One per server, because its tier-1 index is what stops a
         # re-hydration of N handles costing N full passes over the
         # archive; see `Blobs`.
         @blobs = Blobs.new(@database)
-        # For `#serve_index`/`#serve_note_page` -- the same wrapper
-        # `Database#export_html` builds fresh per export, kept here
-        # instead because a browsing session asks it once per page
-        # rather than once in total.
-        @notes = Notes.new(@database.db)
         @server = HTTP::Server.new { |context| handle(context) }
       end
 
@@ -246,16 +320,30 @@ module Burl
         request = context.request
         path = request.path
 
-        # The one non-`GET` route, checked before the method gate below
-        # refuses everything else that is not `GET` -- see `ROUTES`'s own
-        # comment on why this is an exception to §5 rather than a
-        # relaxation of it.
-        if request.method == "POST" && path == Web::SESSION_ROUTE
-          return serve_session_exchange(context)
+        # `NON_GET_ROUTES`, dispatched before the method gate below
+        # refuses everything else that is not `GET` -- see that array's
+        # own comment on why this is the provable half of "all GET but
+        # these" rather than a comment eyeballing the router. A `POST`
+        # elsewhere falls through to the same method gate a `PUT` or a
+        # `DELETE` would, so the 404-vs-405 distinction is decided once,
+        # not once per verb.
+        if request.method == "POST"
+          case path
+          when Web::SESSION_ROUTE then return serve_session_exchange(context)
+          when RECEIVE_ROUTE      then return serve_receive(context)
+          end
         end
 
         unless request.method == "GET"
-          return refuse(context, 405, "only GET is served")
+          # A method mismatch on a path this server names is 405; a path
+          # it does not is 404, and `ROUTES.join(", ")` in the second
+          # message is only an honest sentence because a request that
+          # *is* somewhere on that list never reaches it -- the
+          # distinction #448's own scoping found `ROUTES` had stopped
+          # making. `#known_route?` is the same test the 404 sentence's
+          # truth depends on, named once rather than inlined twice.
+          return refuse(context, 405, "only GET is served") if known_route?(path)
+          return refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
         end
 
         # `/` is answered before authentication is checked at all --
@@ -286,12 +374,11 @@ module Burl
         end
 
         case
-        when path == "/host"                 then serve_host_key(context)
-        when path == "/roots"                then serve_roots(context)
-        when path == "/burl"                 then serve_snapshot(context)
-        when path.starts_with?(FILE_PREFIX)  then serve_blob(context, path[FILE_PREFIX.size..])
-        when path.starts_with?(NOTES_PREFIX) then serve_note_page(context, path[NOTES_PREFIX.size..])
-        else                                      refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
+        when path == "/host"                then serve_host_key(context)
+        when path == "/roots"               then serve_roots(context)
+        when path == "/burl"                then serve_snapshot(context)
+        when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
+        else                                     refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
         end
       rescue ex
         # A handler that raises past this leaks a Crystal backtrace onto
@@ -323,10 +410,10 @@ module Burl
       # `GET /` (#437): the one route with something to say to a client
       # holding neither a code nor a cookie, so it is answered before
       # `#admit` runs rather than behind it. A valid cookie gets the
-      # browsable index; anyone else gets the form that trades a code
-      # for one.
+      # download link and the upload form (`#serve_home`); anyone else
+      # gets the form that trades a code for one.
       private def serve_root(context : HTTP::Server::Context) : Nil
-        return serve_index(context) if session_valid?(context)
+        return serve_home(context) if session_valid?(context)
         context.response.content_type = "text/html; charset=utf-8"
         context.response.print(Web.login_page)
         log("200 / (sign-in)")
@@ -374,33 +461,216 @@ module Burl
         log("#{status} /session -- #{message}")
       end
 
-      # The browsable index: every note, linked, over `Burl::HtmlExport`
-      # unchanged -- see its own header on why this is the same markup
-      # `.write` puts in `index.html` rather than a second renderer.
-      private def serve_index(context : HTTP::Server::Context) : Nil
-        context.response.content_type = "text/html; charset=utf-8"
-        context.response.print(HtmlExport.render_index(@notes.all, File.basename(@database.path)))
-        log("200 / (index)")
+      # `POST /receive` (#448): drain a `.burl` a client posts, back into
+      # `@database`, through the same `Database#import_from!` the local
+      # Import row calls. Nothing new in the merge engine -- this method
+      # is a spool file, a size cap and a response, in front of a verb
+      # that already existed.
+      #
+      # Authenticated exactly like every `GET` route (`#admit`, checked
+      # first, so an unauthenticated prober learns nothing about whether
+      # receiving is even enabled -- that check comes after, never
+      # before). Gated a second time behind `@receive_enabled`, which
+      # `#admit` cannot see and does not need to: the code proves "may
+      # read this database", not "may write to it", and #448's whole
+      # premise is that those are different claims now.
+      #
+      # ## The base is not in this response, and that is deliberate
+      #
+      # `Import::Result` (what `#import_from!` returns) carries no
+      # `base_name`/`base_kind`/`base_created_at` -- only `Import::Report`,
+      # the read-only preview, does (#430). Calling `#import_report` first
+      # to borrow those fields and `#import_from!` second to apply was
+      # considered and rejected: home can move between the two calls --
+      # another writer, the owner typing, an MCP call -- and `#apply!`
+      # does its own base discovery, so the two calls could name
+      # *different* bases. That is #430's own defect shape reintroduced
+      # at the network edge, worse there because the sender has no way to
+      # notice a report describing a merge that is not the one that ran.
+      # #450 is the ticket to widen `Result` itself with these fields;
+      # until it lands, this response says nothing about the base rather
+      # than something that might be a lie.
+      #
+      # ## The size cap, checked twice
+      #
+      # `Content-Length` first, so an honest oversized request is refused
+      # before a byte is read. The streaming count second, so a chunked
+      # request or a lying header cannot buy its way past the first
+      # check -- `MAX_RECEIVE_BYTES`'s own comment says why a cap exists
+      # at all. Both compare against `@max_receive_bytes`, the injected
+      # value, rather than the bare constant -- see its own comment on
+      # `#initialize`. A `multipart/form-data` body (the browser upload
+      # form, below) carries a little boundary overhead on top of the
+      # file itself, so the `Content-Length` half of the check is a
+      # slight overestimate of the file's own size for that caller --
+      # conservative in the direction a cap should be, so it is not
+      # worth a second, form-aware number.
+      #
+      # ## Two shapes in, and the response shape follows the request's
+      #
+      # A `curl --data-binary` (or any client posting the file as the
+      # whole body) and the browser's own upload form (`multipart/
+      # form-data`, one file field named `burl`) both reach this method
+      # and both drain the identical bytes through the identical call --
+      # `#spool_upload` does not know which one it is reading from,
+      # only an `IO`. What differs is what comes back: a raw body is
+      # from a script that wants JSON, so it gets JSON; a form is from a
+      # browser tab, so it gets the HTML page `Web.receive_result_page`
+      # renders -- "a page that shows what the drain did" is the ask,
+      # and JSON is not a page. An error before the drain runs (a wrong
+      # code, a disabled opt-in, a size refusal, an `Import::Refused`)
+      # still answers in `#refuse`'s plain text either way -- readable
+      # in a browser tab without being a second page to maintain, and
+      # the one simplification this method deliberately keeps.
+      #
+      # ## The spool file's own failure path
+      #
+      # A write that fails mid-stream -- a full disk, a quota, the same
+      # `EFBIG` `with_file_size_limit` injects in specs -- has to leave
+      # nothing behind and answer cleanly, not merely not crash. The
+      # `rescue` below is what makes that true regardless of *why* the
+      # write failed: `#handle`'s own top-level rescue would have caught
+      # an escaping exception anyway and answered 500, but it never gets
+      # the chance to delete a half-written spool file, because it does
+      # not know this method has one.
+      private def serve_receive(context : HTTP::Server::Context) : Nil
+        case admit(context)
+        in Gate::Verdict::Throttled
+          return refuse(context, 429, "too many attempts for this code; wait for it to change")
+        in Gate::Verdict::Denied
+          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+        in Gate::Verdict::Admitted
+          # fall through
+        end
+
+        unless @receive_enabled
+          return refuse(context, 403, "receiving is disabled on this host")
+        end
+
+        if declared = context.request.headers["Content-Length"]?.try(&.to_i64?)
+          if declared > @max_receive_bytes
+            return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused")
+          end
+        end
+
+        from_browser = context.request.headers["Content-Type"]?.try(&.starts_with?("multipart/form-data")) || false
+
+        # Named before the write is attempted, and by the caller rather
+        # than by `#spool_upload` -- an exception raised *inside* that
+        # write (the failure path below) unwinds past any value
+        # `#spool_upload` would otherwise have returned, so a path known
+        # only there is a path this rescue could not have cleaned up.
+        spool_path = File.join(@spool, "burl-receive-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
+        aborted = false
+        begin
+          if from_browser
+            found = false
+            HTTP::FormData.parse(context.request) do |part|
+              next unless part.name == "burl"
+              found = true
+              aborted = spool_upload(part.body, spool_path)
+            end
+            return refuse(context, 400, "the form has no \"burl\" file field") unless found
+          else
+            body = context.request.body
+            unless body
+              return refuse(context, 400, "POST #{RECEIVE_ROUTE} takes a .burl as the request body")
+            end
+            aborted = spool_upload(body, spool_path)
+          end
+        rescue ex
+          File.delete(spool_path) if File.exists?(spool_path)
+          log("error writing #{RECEIVE_ROUTE} spool: #{ex.class}: #{ex.message}")
+          return refuse(context, 500, "the host could not write that upload")
+        end
+
+        if aborted
+          File.delete(spool_path) if File.exists?(spool_path)
+          return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is refused")
+        end
+
+        begin
+          result = @database.import_from!(spool_path)
+        rescue ex : Import::Refused
+          return refuse(context, 409, "the drain was refused: #{ex.message}")
+        ensure
+          File.delete(spool_path) if File.exists?(spool_path)
+        end
+
+        # An ordinary write, exactly as `#import_from!` documents --
+        # and, like `cli.cr`'s own `merge` verb, this route cannot
+        # assume a next frame will save it. The process embedding this
+        # `Host` might be the headless `serve` verb, which has no
+        # autosave loop at all, or it might be `burl-ui`, which does --
+        # `#save` is cheap and idempotent when there is nothing new to
+        # checkpoint, so calling it unconditionally is correct under
+        # both rather than a guess about which one is listening.
+        @database.save unless result.nothing_to_do
+        log("200 #{RECEIVE_ROUTE} (#{result.nothing_to_do ? "nothing to do" : "#{result.conflict_count} conflict(s)"})")
+
+        if from_browser
+          context.response.content_type = "text/html; charset=utf-8"
+          context.response.print(Web.receive_result_page(result))
+        else
+          context.response.content_type = "application/json"
+          JSON.build(context.response) do |json|
+            json.object do
+              json.field "nothing_to_do", result.nothing_to_do
+              if result.nothing_to_do
+                json.field "detail", result.detail
+              else
+                json.field "import_id", result.import_id
+                json.field "merged_root", result.merged_root
+                json.field "conflict_count", result.conflict_count
+                json.field "reorders_declined", result.reorders_declined
+              end
+            end
+          end
+        end
       end
 
-      # One note's page, by the exact filename `HtmlExport.filename_for`
-      # gives it -- `Web.attachments_fragment` is the only thing added
-      # to `HtmlExport`'s own rendering, and it is computed here (where
-      # `Blobs` and `Attachments` already live) and handed down as
-      # `render_page`'s `extra` rather than threaded into `HtmlExport`
-      # itself.
-      private def serve_note_page(context : HTTP::Server::Context, filename : String) : Nil
-        notes = @notes.all
-        note = notes.find { |n| HtmlExport.filename_for(n) == filename }
-        return refuse(context, 404, "no note has that page") unless note
+      # Copies `source` into `path`, aborting once `@max_receive_bytes`
+      # is passed rather than after the fact -- the streaming half of
+      # the size cap, shared by both of `#serve_receive`'s two callers
+      # (a raw body, or one `multipart/form-data` part's own body) so
+      # the cap is one piece of logic rather than one per shape.
+      # Returns whether it aborted; `path` is the caller's to clean up
+      # either way, in every case including one this method raises out
+      # of, which is why it is a parameter rather than a return value.
+      private def spool_upload(source : IO, path : String) : Bool
+        written = 0_i64
+        aborted = false
+        File.open(path, "wb") do |file|
+          buffer = Bytes.new(64 * 1024)
+          while (read = source.read(buffer)) > 0
+            written += read
+            if written > @max_receive_bytes
+              aborted = true
+              break
+            end
+            file.write(buffer[0, read])
+          end
+        end
+        aborted
+      end
 
-        extra = Web.attachments_fragment(@blobs.attachments.list(note.id), @blobs, FILE_PREFIX)
-        html = HtmlExport.render_page(notes, filename, extra)
-        return refuse(context, 404, "no note has that page") unless html
-
+      # `/` once a code or cookie has admitted the request: a download
+      # link for the snapshot `GET /burl` already streams (its
+      # `Content-Disposition` filename is what makes a plain `<a href>`
+      # land as something sensible rather than as a file named `burl`),
+      # and a form that posts a `.burl` to `POST /receive`. Replaced the
+      # browsable index #437 built -- Paul asked for a way to *move* the
+      # notebook, and a read-only copy of every note's markup was this
+      # session's own guess at what that meant, not what he asked for
+      # (see ADR-0034 §12's 2026-09-07 correction). `HtmlExport` is
+      # untouched by the correction: `Database#export_html` still uses
+      # it exactly as before, and this page never touched that path --
+      # only `.render_index`/`.render_page`, the two entry points this
+      # correction adds nothing to replace, are gone.
+      private def serve_home(context : HTTP::Server::Context) : Nil
         context.response.content_type = "text/html; charset=utf-8"
-        context.response.print(html)
-        log("200 #{NOTES_PREFIX}#{filename}")
+        context.response.print(Web.home_page(File.basename(@database.path)))
+        log("200 / (home)")
       end
 
       # The key itself, and **deliberately not the fingerprint**.
@@ -727,6 +997,14 @@ module Burl
         last = size - 1 if last >= size
         return :unsatisfiable if last < first
         Span.new(first, last)
+      end
+
+      # Whether `path` names something this server dispatches at all,
+      # `GET` or not -- the line between a 405 (wrong method, right
+      # path) and a 404 (`ROUTES.join(", ")` is only true of a path this
+      # returns `false` for).
+      private def known_route?(path : String) : Bool
+        ROUTES.includes?(path) || path.starts_with?(FILE_PREFIX)
       end
 
       private def refuse(context : HTTP::Server::Context, status : Int32, message : String) : Nil

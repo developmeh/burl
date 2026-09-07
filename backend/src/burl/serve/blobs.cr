@@ -187,11 +187,6 @@ module Burl
         end
       end
 
-      # Shared with `Web` (#437) so a note page's attachment links reuse
-      # the one `Attachments` this session already opened, rather than a
-      # second wrapper over the same `@db`.
-      getter attachments : Attachments
-
       def initialize(@database : Database)
         @attachments = Attachments.new(@database.db)
         # content hash -> `sqlar.name`
@@ -259,25 +254,6 @@ module Burl
           next unless row
           hash_and_cache(name, row)
         end
-      end
-
-      # The forward direction of `#open?`'s lookup: one attachment's
-      # content hash, by its own `sqlar.name`, computed from that row
-      # alone rather than by `#index!`'s rescan of every row this
-      # session has not yet seen (#437 -- a note page's attachment link
-      # needs exactly one row's hash, and "every row" is the expensive
-      # answer to a question that only named one).
-      #
-      # Populates the same caches `#index!` would have for this row, so
-      # a `/file/<hash>` fetch built from the returned hash is already
-      # indexed rather than paying `#open?`'s own rescan on the way
-      # back in. `nil` when this database holds no such row -- an
-      # attachment listed a moment before this call and removed since,
-      # the same race `#open?` already tolerates.
-      def hash_for_sqlar_name?(name : String) : String?
-        row = @attachments.sqlar_row?(name)
-        return nil unless row
-        hash_and_cache(name, row)
       end
 
       # Hashed as it inflates rather than after it has: indexing a

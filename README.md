@@ -226,8 +226,9 @@ What crosses the wire is a **snapshot**, published to a fresh inode the
 way `#publish_copy_to` publishes — never the live `.burl`, because a
 reader taking thousands of reads of a file being written assembles a
 torn copy out of untorn writes
-([0017](docs/adr/0017-atomic-publication-not-an-atomic-save.md)). A fetch
-writes nothing at all to the served database.
+([0017](docs/adr/0017-atomic-publication-not-an-atomic-save.md)). A
+**fetch** — everything above, and `related`/`pull` below — writes
+nothing at all to the served database.
 
 The copy that arrives is drainable for the same reason any copy is:
 **two `.burl` files are reintegrable exactly when their `merkle_roots`
@@ -259,6 +260,34 @@ address and not the fingerprint: anything written into a `.burl` is
 inherited by every copy of it, so that would be a claim every copy made
 about a machine most of them never met. The pin lives in `known_hosts`
 instead.
+
+To reintegrate the *other* direction — a device sends its changes
+back over the session it already holds, rather than the owner going to
+fetch them — `serve` needs a second, explicit opt-in on top of the
+code every route above already requires:
+
+    burl-backend serve notes.burl --bind=0.0.0.0 --receive=true
+
+With that flag, `POST /receive` accepts a `.burl` and drains it through
+the same engine `merge` uses — `Database#import_from!`, unchanged.
+Without it, the route still exists and answers 403; serving read-only
+with receiving refused stays a real, reachable configuration and not
+something this flag quietly retires. The response reports what the
+drain did (an import id, the merged root, how many conflicts queued)
+and, deliberately, not which base it used — see
+[ADR-0034 §13](docs/adr/0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md#13-a-device-sends-a-burl-back-behind-its-own-opt-in)
+for why that field waits on a separate ticket rather than risk naming
+the wrong one. A conflict this queues is exactly as unanswered as one
+`merge` queues locally: nothing over the wire resolves it, and the
+person at this screen still does.
+
+A browser reaches both directions from the same page: sign in at `/`
+with the code, and it answers a download link (`GET /burl`, already
+reachable by the cookie the code was traded for) beside a form that
+posts a `.burl` straight to `POST /receive` — the same size cap and the
+same drain, over an ordinary `multipart/form-data` upload rather than a
+raw body. That page used to be a read-only copy of every note; it
+answers this instead now, on the same reasoning §13 states in full.
 
 The bounded claims, because they are the point rather than the small
 print: **the channel is not encrypted**, and anyone who can see the

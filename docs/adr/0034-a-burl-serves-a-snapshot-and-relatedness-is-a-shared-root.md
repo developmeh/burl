@@ -92,6 +92,24 @@ rather than the implementer's, sitting beside the still-open #406 and
 #421 on note 78. It does not touch §7 or §10, and is written to survive
 either answer to #406 unchanged -- see §12's own note on that.
 
+**Amended 2026-09-07 (#448), adding §13: a device sends a `.burl` back,
+and this reverses §3, §5 and §11 rather than quietly contradicting
+them.** Paul asked for a Pull action in `burl-ui` (#434) and, the same
+day, for the other direction too -- a device that already holds a
+serve session can send its changes back rather than the owner's
+machine having to go fetch them. §5 said "no route that writes
+anything", §11 said "there is no network verb that applies", and §3's
+"the served database is not modified by any request" was this ADR's
+single strongest sentence about what phase 1 and phase 2 together
+could not do. All three were true and none of them is any more, on
+purpose, and §13 is where the argument for changing them lives rather
+than leaving the old sentences to be read as still current. **What did
+not move: #149.** A drain still only *queues* a conflict into
+`merge_conflicts`; nothing over the wire resolves one, and the person
+at the owner's screen is still the only one who answers. Read §13
+before assuming either the old prohibition or an unbounded reversal of
+it -- the truth is narrower than both.
+
 Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
 new observer rather than changing its rule, and amends
 [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) in the
@@ -285,6 +303,21 @@ it. **The served database is not modified by any request**, which is the
 strongest thing a first network surface can say about itself, and §2 is
 what made it affordable to say.
 
+**Amended 2026-09-07 (#448): narrowed to say "a fetch" rather than
+"any request", because a request now exists that is not one.** Every
+route this section ever described was `GET`, and every `GET` route
+still writes nothing -- that half of the sentence is exactly as true
+as it was. `POST /receive` (§13) is a second, explicit route behind
+its own opt-in (default off), and what it writes is not a lineage:
+it drains through `Database#import_from!`, the identical verb a local
+`Import` row already calls, so nothing about *how* the database can be
+written gained a new mechanism. What changed is that a mechanism which
+used to require somebody at this keyboard can now be reached from the
+network, deliberately, by the person who owns this file choosing to
+allow it. §13 is where that argument belongs; this paragraph only
+marks that the old, unqualified claim is gone and says where to read
+why.
+
 ### 4. An empty intersection is refused, never downgraded
 
 Root history is collectable. `Merkle#prune_checkpoints!` thins `kind =
@@ -363,6 +396,40 @@ drain" a drain the *fetching* machine chose, at its own screen, with its
 own resolver — and it means burl never needs a push surface, an upload
 route, or a way for one machine to cause a write on another. Anyone
 tempted to add one should read this paragraph as the argument against it.
+
+**Amended 2026-09-07 (#448): the two paragraphs above are no longer
+true, and are kept rather than rewritten because the argument in them
+is exactly what #448 had to answer, not something it found wrong.**
+There is now a route that writes and a route that drains --
+`POST /receive`, §13 -- and it is the second endpoint the paragraph
+above argued against, added because Paul asked for it after weighing
+that argument rather than because the argument turned out to be
+mistaken. Two things are true at once here, and the rest of this
+amendment is only worth reading with both in view:
+
+- **The argument above still describes the *better* path whenever it
+  is available.** A machine that wants to drain and can fetch should
+  still fetch and run `merge` locally -- that costs nothing extra, and
+  #448 does not change what the recommended path is.
+- **#448 is not the failure mode the argument warned about.** "A way
+  for one machine to cause a write on another" pictures the network
+  itself deciding to write. What #448 builds is a *person*, holding a
+  code read off this host's own screen, asking this host to do to
+  itself what `burl-backend merge` already does when typed locally --
+  behind its own opt-in, on top of the code every other route already
+  requires. §13 has the full shape, including why #430 and #412 --
+  both landed the same day as this amendment -- are part of why this
+  is defensible now and would not have been the day this section was
+  first written: a drain that could report a base it did not use, or
+  invent a conflict that never happened, was not safe to reach from
+  the network, code or no code.
+
+**What #149 guards is unmoved, and this is the sentence not to lose in
+the reversal above.** A drain still only *queues* a conflict into
+`merge_conflicts`; nothing over any transport resolves one, and the
+person at the owner's screen is still the only one who answers a
+queued row. §13 restates this rather than assuming the reversal above
+already implied it.
 
 ### 6. Nothing listens by default, and that is established by construction
 
@@ -681,6 +748,21 @@ related" or "the tree you parted at was pruned") are what a person on a
 network needs and `.discover_base`'s sentences are written to a length
 budget for the file browser's hint line, which a render rule enforces.
 
+**Amended 2026-09-07 (#448): a network verb applies now, and this
+section's title is answered differently for it than for `related` and
+`pull`.** `POST /receive` (§13) is exactly `merge`'s own applying half
+— `Database#import_from!`, the identical call, on bytes that arrived
+by socket instead of by `cp` — reached over the wire behind its own
+opt-in. §5's amendment has the full argument for why that is now a
+decision rather than a drift; the sentence worth repeating here,
+because this section is the one that named "neither applies", is
+narrower than it looks: **applying still only ever happens on the
+machine whose database it is**, exactly as `merge` always required.
+What #448 adds is that the *request* to apply can arrive from
+elsewhere, guarded by the code and by an opt-in that defaults to off —
+it does not let the network name a path on a third machine's disk, or
+apply anything anywhere the code-holder does not already control.
+
 ### What a remote merge records locally
 
 Nothing had to answer this before, because §3 only settled the *host*
@@ -733,12 +815,22 @@ correct code for a cookie, and the cookie is accepted anywhere the
 header is.** Three routes, all still gated, none of them a second
 authentication scheme:
 
-- `GET /` answers the code-entry page to anyone, and the browsable index
-  — every note, linked, over `Burl::HtmlExport` unchanged — to a client
-  the existing gate has already admitted, by cookie or by header. It is
-  the one route with something to say to nobody, which is why it is
-  answered before authentication rather than behind it.
-- `GET /notes/<file>` is one note's page, at the exact filename
+- `GET /` answers the code-entry page to anyone, and — to a client the
+  existing gate has already admitted, by cookie or by header — ~~the
+  browsable index, every note linked, over `Burl::HtmlExport`
+  unchanged~~. **Amended 2026-09-07 (#448): corrected the same day, by
+  Paul, the moment he opened it.** He asked #437 for a way to reach this
+  database from a browser on another machine; a read-only copy of every
+  note's markup was this session's own guess at what "reach" meant, and
+  the guess was wrong. §13 states what `/` answers instead — a download
+  link and an upload form — and the bullet immediately below, describing
+  `GET /notes/<file>`, is struck along with it: that route, the
+  attachments list `Web` built for it, and the two `HtmlExport` entry
+  points (`.render_index`, `.render_page`) it alone called are all gone,
+  not merely unlinked. `GET /` is still the one route with something to
+  say to nobody, which is why it is still answered before authentication
+  rather than behind it.
+- ~~`GET /notes/<file>` is one note's page, at the exact filename
   `HtmlExport.filename_for` already gives it. Reusing that module rather
   than writing a second HTML renderer is the whole of the reuse #437
   asked for: the index links to `notes/<file>` and a note's own nav links
@@ -748,7 +840,10 @@ authentication scheme:
   small amount of chrome a static export never needed: the login form,
   and an attachments list wired to `/file/<hash>` — `Burl::HtmlExport`
   itself renders no attachments (a static export has no `/file/<hash>` to
-  link one to), so this is new, not reused.
+  link one to), so this is new, not reused.~~ **Removed 2026-09-07
+  (#448), for the reason the bullet above states.** Kept struck through
+  rather than deleted, on this document's own practice of amending
+  rather than quietly rewriting a decision once it has been acted on.
 - `POST /session` is the one route in this table that is not `GET`, and
   §5's "all GET" is a claim about **routes that write**, not about the
   HTTP verb for its own sake — the same distinction §5 already draws
@@ -819,6 +914,122 @@ and tier 2's stored `files.content_hash`, both already in-memory
 lookups §3 already permits, never a new column and never a write to
 `@database`.
 
+### 13. A device sends a `.burl` back, behind its own opt-in
+
+*Added 2026-09-07 (#448).*
+
+Paul asked for a Pull action in `burl-ui` (#434) and, the same day, for
+the other direction: a device that already holds a serve session sends
+its `.burl` back, rather than the owner's machine having to go find it.
+§3, §5 and §11 all said no route did this, on purpose, and this section
+is the argument for reversing that rather than a description of code
+that quietly stopped matching them.
+
+**Why this is safer to do today than it would have been the day those
+sections were written.** A drain that lies about what it did is not
+safe to reach from a network, however well the network is guarded, and
+two defects where it did lie both landed **the same day** as this
+section:
+
+- **#430** — a restamped base pin outranked a newer shared root, so a
+  drain silently dropped a real deletion and reported `conflicts: 0`.
+- **#412** — a read in the rows-then-hash window produced a false
+  `write_conflicts` row: a collision that never happened, addressed to
+  a person.
+
+Before those, "the host drains it and reports the result" would
+sometimes have been reporting a result that was not true. This section
+exists because both are fixed, not because the argument in §5 and §11
+against a push surface was ever wrong on its own terms — it is why
+Paul weighed that argument and chose to override it, rather than a
+reason nobody made him weigh it.
+
+**The route: `POST /receive`, behind its own explicit opt-in.**
+Serving read-only with receiving refused must stay possible — the
+opt-in is `Serve::Host#receive_enabled`, default `false`, set by the
+`serve` verb's own `--receive=true` and nowhere else yet (`ui/`'s
+panel toggle is its own, later ticket; #448 is backend-only on
+purpose, to stay out of #434b's way). It sits behind everything §7 and
+§12 already require — a current code or a valid session cookie — so
+an unauthenticated request learns nothing about whether receiving is
+even on: the opt-in is checked *after* `Gate#admit`, not before, and a
+wrong code gets the same 401 whether receiving is enabled or not.
+
+**Nothing new in the merge engine.** The upload lands in the spool
+directory (§1's own spool, the one a snapshot is written to and
+unlinked from) and drains through `Database#import_from!` — the
+identical call `burl-backend merge` and a local `Import` row already
+make. `Host#serve_receive` is a size cap, a spool file and a response
+wrapped around a verb that predates this ticket entirely.
+
+**The browser reaches this route too, through the form §12's `GET /`
+now answers with.** `Web.home_page` pairs a download link (`GET /burl`,
+already reachable by cookie since §12) with an `enctype="multipart/
+form-data"` upload form posting here — Paul's own correction of what
+§12's page should have been, folded into this ticket rather than left
+beside it (see §12's own 2026-09-07 amendment). `#serve_receive`
+therefore reads two different shapes off the wire for the identical
+bytes: a `curl --data-binary`-style raw body, or one named part of a
+multipart form (`HTTP::FormData.parse`, stdlib, no new dependency). The
+size cap and the drain are one code path either way; only the
+*response* follows which one arrived — JSON for the raw-body caller, an
+HTML result page (`Web.receive_result_page`) for the browser, since "a
+page that shows what the drain did" is what a form submission needs
+and JSON is not a page. An error before the drain runs still answers in
+plain text for both, which is a deliberate simplification stated here
+rather than left to be noticed: a richer error page is easy to add
+later without restructuring anything above it.
+
+**The response reports what the drain did, and deliberately not the
+base it used.** `import_id`, `merged_root`, `conflict_count` and
+`reorders_declined` — `Import::Result`'s own fields, unchanged. It
+does **not** carry `base_name`/`base_kind`/`base_created_at` (#430's
+own legibility fields, on `Import::Report`, the read-only preview —
+not on `Result`, the applied outcome). Calling `#import_report` first
+to borrow those fields and `#import_from!` second to apply was
+considered and rejected: home can move between the two calls —
+another writer, the owner typing, an MCP call — and `#apply!` does its
+own base discovery, so the two calls could name *different* bases.
+That is #430's own defect shape reintroduced at the network edge, and
+worse there, because the sender has no way to notice a report
+describing a merge that did not run. [#450](https://todo.sr.ht/~ninjapanzer/burl/450)
+is the ticket to widen `Result` itself with these fields; until it
+lands, this response says nothing about the base rather than
+something that might be a lie about it.
+
+**A size cap, checked twice.** `Content-Length` before a byte is read,
+and a running count while the body streams to the spool file, so a
+chunked request or a lying header cannot buy its way past the header
+check. 1 GiB by default (`Host::MAX_RECEIVE_BYTES`) — a write endpoint
+accepting a whole database, on a LAN, with no cap, is a trivial way to
+fill somebody's disk.
+
+**`#149` is unmoved, and this is the sentence to keep separate from
+everything above.** A drain still only *queues* a conflict into
+`merge_conflicts`. Nothing over this route, or any other transport,
+resolves one — both answers to a conflict discard something somebody
+wrote, which is why burl's own resolver has never bound either to
+`Enter`, and why that decision stays at the owner's screen regardless
+of which direction bytes moved to get there. What #448 relaxed is
+*where a drain may be initiated from*; what it left exactly alone is
+*who decides what a queued conflict means*.
+
+**Verified over loopback, two real processes, in `serve_spec.cr`'s own
+shape.** A `Serve::Host` with `receive_enabled: true` bound to
+`127.0.0.1:0`, and a real `HTTP::Client` POST against it — proving the
+opt-in, the code gate, the size cap (both halves), a successful drain,
+the `nothing_to_do` non-event, and an `Import::Refused` precondition
+(no shared root) all answer over an actual socket rather than by
+calling `Host` methods directly. The multipart half is proven the same
+way rather than assumed from the raw-body half: `HTTP::FormData.build`
+constructs the identical bytes a real browser's file input would post,
+against a cookie traded through `POST /session` first, and the
+assertion is the HTML result page's own text, not a status code alone.
+The size cap's own spec sends a real,
+small oversized body rather than a synthetic gigabyte: `Host` takes
+`max_receive_bytes` as a constructor argument for exactly this reason,
+the same shape `@spool` already had.
+
 ## Security, as bounded claims
 
 Stated as limits rather than left to be found. The premise — one trusted
@@ -869,6 +1080,23 @@ are the edges of it:
   keeps paying*, which changed the moment a credential stopped rotating.
   This is the sentence #406 and #421 are easier to answer with in hand
   than with it left implicit in §12's own reasoning.
+- **A code-holder can now write, not only read, when receiving is
+  enabled** (§13, #448). Every bullet above about what the code proves
+  and what it does not is unchanged — a stolen code or a stolen cookie
+  now buys a durable drain into this database, on top of everything it
+  already bought. The opt-in defaulting to `false` bounds *how often*
+  that is true, not *how much* it costs when it is: this is not a new
+  kind of exposure so much as the existing one gaining a write path,
+  and it should be weighed exactly as heavily as "anyone who can see
+  the host's screen can fetch the database" already is weighed above.
+- **A malicious or merely broken upload is bounded by `Import`'s own
+  gates, not by anything new #448 adds.** `check_source_file!` and
+  `require_base!` refuse before anything is written; the size cap
+  bounds how much disk a refusal or a success can cost. Nothing here
+  validates the *content* of an accepted `.burl` beyond what a local
+  `merge PATH DEST` already trusts a file on disk to have — a sender
+  who can produce bytes `Import` accepts as related has exactly the
+  same power a person running `merge` locally already had.
 
 ## Consequences
 
@@ -906,21 +1134,22 @@ are the edges of it:
   two share one private writer so a snapshot and a published copy cannot
   drift into being different documents — the same argument 0017 made when
   `#save_copy_to` and `#publish_copy_to` were joined.
-- **`ui/` gained a companion, and it is the same trade §12 states about
-  itself: a browser reaches only what the code already reached** (#437).
-  `Burl::HtmlExport`, previously reachable only from "Export HTML..." to
-  a directory, now also answers a live request; nothing about what it is
-  willing to render changed, and neither did its own gap (an inline
-  `![img](...)` in a note body does not resolve against an attachment in
-  either caller — a pre-existing limitation of that module, not one
-  §12 introduced).
-- **`Serve::Blobs` gained the forward direction of its own lookup**
-  (`#hash_for_sqlar_name?`, #437): a tier-1 attachment's content hash, by
-  name, hashing one row rather than `#index!`'s rescan of every row this
-  session has not yet seen. Read-only and in-memory, the same bound
-  `#index!` already held; it exists because a note page's attachments
-  list needs exactly one row's hash where a by-hash *request* needs the
-  reverse.
+- **`Burl::HtmlExport` gained two live entry points on 2026-09-07
+  (#437) and lost them again the same day (#448).** `.render_index` and
+  `.render_page` briefly made that module reachable from a live request
+  as well as from "Export HTML..." to a directory; both are gone along
+  with `/notes/<file>` and the `Web` attachments fragment that decorated
+  their output, once §12's bullet above was corrected. `HtmlExport`
+  itself is otherwise exactly as #437 found it — `.write` never called
+  either entry point, so nothing about the static export changed on the
+  way in or on the way back out.
+- **`Serve::Blobs#hash_for_sqlar_name?` (#437) existed for exactly the
+  reachable attachments list above, and left with it (#448).** It was
+  the forward direction of `#open?`'s lookup — a tier-1 attachment's
+  content hash by name, one row rather than `#index!`'s full rescan —
+  and nothing else in this file ever needed that direction. `#open?`
+  and `#index!` are unchanged; only the method built for a caller that
+  no longer exists is gone.
 
 ## Rejected alternatives
 
@@ -981,10 +1210,24 @@ are weaker than absence. A setting is a promise that both values work; an
 environment variable is a path a typo can reach. §6 removes the code from
 the binary that matters instead.
 
+### Reporting a preview's base fields on a receive (#448)
+
+Calling `#import_report` for its `base_name`/`base_kind`/`base_created_at`
+and then `#import_from!` to actually apply, so `POST /receive`'s response
+could say which base a drain used. Rejected: home can move between the
+two calls, `#apply!` does its own base discovery, and the two calls could
+then name *different* bases — #430's own defect shape, reintroduced at
+the network edge and worse there, since the sender has no way to notice
+a report describing a merge that did not run. §13 states the decision;
+[#450](https://todo.sr.ht/~ninjapanzer/burl/450) is where `Import::Result`
+gains these fields honestly, for every caller, not only this route.
+
 ## More information
 
 - Ticket: [#323](https://todo.sr.ht/~ninjapanzer/burl/323); §12 is
-  [#437](https://todo.sr.ht/~ninjapanzer/burl/437).
+  [#437](https://todo.sr.ht/~ninjapanzer/burl/437); §13 is
+  [#448](https://todo.sr.ht/~ninjapanzer/burl/448), whose own base-fields
+  gap is [#450](https://todo.sr.ht/~ninjapanzer/burl/450).
 - Note 78 (2026-09-07, `burl-burl`) carries #406 and #421, both
   `needs:paul` and both named in §12 as sitting beside its own cookie-
   lifetime default without deciding it.
