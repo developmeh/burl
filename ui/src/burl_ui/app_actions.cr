@@ -1110,6 +1110,30 @@ module Burl
           "set-format-richtext" => -> { set_selected_format!("richtext") },
           "set-format-code"     => -> { set_selected_format!("code") },
 
+          # --- #374's views, beside the formats above them ---------------
+          #
+          # `App.view_action`'s names, which is what the right-click
+          # menu's `View:` entries build too, so the menu cannot name an
+          # action this table does not have. Zero-argument like the
+          # formats, and for the same reason: "draw this note as a
+          # calendar" and "draw it as a list" are two verbs.
+          #
+          # Through `#set_note_view!` rather than `#set_selected_view!`
+          # directly, which is the "no back door" rule doing real work
+          # here: the menu offers this section only over a todotxt note,
+          # so a named action must not be able to put a `view` on a
+          # markdown one. #325's `toggle-matrix-view` needs no such
+          # wrapper because its own gate is the button's visibility, and
+          # it is already `#matrix_view_visible?`.
+          #
+          # No keyboard bindings, on `#set_selected_format!`'s argument:
+          # the menu is this feature's stated surface, and three more
+          # chords would need three free keys and a decision about what
+          # they mean while the caret is in the body.
+          App.view_action(nil)           => -> { set_note_view!(nil) },
+          App.view_action(MATRIX_VIEW)   => -> { set_note_view!(MATRIX_VIEW) },
+          App.view_action(CALENDAR_VIEW) => -> { set_note_view!(CALENDAR_VIEW) },
+
           # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
           # finally writes `notes.icon`. See `app_icon_picker.cr`.
           #

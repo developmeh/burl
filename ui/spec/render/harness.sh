@@ -210,8 +210,13 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # column's date picker marks today and opens on today's month, so an
   # unpinned calendar golden would expire at midnight *and* be a
   # different picture every month. See App::TODAY_OVERRIDE. The date is
-  # a Thursday inside the demo fixture's own August, so the pinned grid
-  # shows spill at both ends.
+  # a **Sunday** inside the demo fixture's own August, so the pinned
+  # grid shows spill at both ends. (It said Thursday until #374, which
+  # is wrong: 2026-08-23 is a Sunday, and August 2026 starts on a
+  # Saturday. Nothing depended on the word -- the spill claim beside it
+  # is true either way -- but #374's calendar view reads the same
+  # variable and lays a whole month out from it, so the day of the week
+  # is now load-bearing prose.)
   # BURL_UI_NO_LAUNCH: a scripted click on an `http` URL in a note body
   # reaches the real `Platform.open_url` (ticket #156). In the sandbox
   # that finds no `xdg-open` and does nothing; on a developer's machine

@@ -1,0 +1,32 @@
+# One notch of the wheel over the grid, at (430, 100) -- grid row 4, a
+# week row.
+#
+# **The two fields below are the whole assertion**, and neither is
+# visible in the golden beside it: a picture of September and a picture
+# of August are the same kind of picture, and "the agenda did not move"
+# and "the step was never delivered" are the same photograph. That trap
+# cost #332 a run and is written into `matrix_scroll`'s own comment.
+rows 6
+selected 5
+mode Tree
+view calendar
+calendar_month 2026-09
+calendar_scroll 0
+
+# September, and three things follow from the month alone.
+#
+#   - **`Sep 2026 2/6`.** Two of the six readable due dates are on this
+#     page. The other four have not gone anywhere -- `5/6` on the
+#     August page and `2/6` here overlap, because both grids hold 31
+#     Aug and 2 Sep, which is what six weeks from a Monday means.
+#   - **No `[23]`.** Today is in August, so nothing is bracketed here,
+#     which is the other half of what makes that marker an assertion
+#     rather than decoration.
+#   - **`UNDATED 2` is on this page too**, with `due:tomorrow` and
+#     `due:2026-13-45` drawn exactly as the file spells them. Undated
+#     tasks belong to no month, so they are at the foot of every one --
+#     which is the point: burl cannot say when they are due and will
+#     not stop saying that they are.
+body_drawn Sep 2026 2/6\nMTWTFSS\n31123456\n78910111213\n14151617181920\n21222324252627\n2829301234\n567891011\nDUE 2\nAug 31[ ] Water the plants\nrec:1m\ndue:2026-08-31\nSep 02[ ] Send the invoice\ndue:2026-09-02\nUNDATED 2\n[ ] Book flights\ndue:tomorrow\n[ ] Renew the\npassport
+body_lines 19
+task_counts 9 open - 0 done

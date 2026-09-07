@@ -1064,9 +1064,15 @@ todotxt-task-unticked	expand-all,down,down,down,down,down,click:406:54
 #
 # The dates in `body_text` are `BURL_UI_TODAY`'s: `#paste` goes through
 # the editor and burl stamps a creation date on a task it writes, so
-# four of the five lines gain `2026-08-23`. The first does not -- it
-# already has a `due:`, and a due date is not a creation date; the line
-# simply has no creation date to stamp over.
+# four of the five lines gain `2026-08-23`. The first does not, and the
+# reason written here until #374 was wrong: it said the line "already
+# has a `due:`, and a due date is not a creation date". `#calendar-list`
+# below pastes a nine-line fixture in which the third line carries a
+# `due:` and *is* stamped, which disproves it. The real rule is
+# `#stamp_new_todos!`'s: it stamps a row `#body_row_added?` calls new,
+# and that asks whether the row's **block id** was in the note before
+# the paste. Row 0 keeps the id the note's first line already had, so
+# it is never a new row and is never stamped, whatever is on it.
 matrix-list	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape
 matrix-grid	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,toggle-matrix-view
 
@@ -3942,3 +3948,102 @@ write-conflict-resolved	expand-all,edit-body,select-all,clipboard:base line,past
 # the real binary under xdotool on a real display, not a golden -- for
 # opening from the menu, scrolling, a click inside staying open, a
 # click away closing it, and Escape closing it.
+
+# --- #374: the calendar, a third view over these same lines ------------
+#
+# Seven scenarios and, like #325's and #332's above them, they are one
+# argument. The claim is that a calendar is a *rendering* of a todo.txt
+# file -- it reads `due:`, stores nothing, and works on any note -- and
+# no single frame can make it: a picture of a month grid is a picture of
+# a month grid. What says it is the pair `calendar-list` /
+# `calendar-grid`: the same script one step apart, asserting the same
+# `body_text` and a different `body_drawn`, which is the distinction
+# #309 added that field for and the same pair #325 used.
+#
+# The fixture is pasted rather than seeded, on this file's usual terms
+# (`demo_seed.cr`'s header: every `.rules` here asserts `rows 6`, so a
+# seventh note would invalidate the file). Nine lines, and every one of
+# them is a case this view has to answer:
+#
+#   - **two tasks on one day** (25 Aug), so a cell's count is not always
+#     one and the agenda's date label is drawn once rather than twice;
+#   - **a task in each spill week** -- 28 Jul and 2 Sep -- because the
+#     grid is six weeks from a Monday and therefore reaches into the
+#     months either side of the one it is named after;
+#   - **a task outside the grid entirely** (1 Dec), which is what the
+#     header's `5/6` is for: five of the note's six readable due dates
+#     are on this page, and without that fraction the sixth would be
+#     indistinguishable from a task the view had dropped;
+#   - **`rec:1m`**, the todo.txt community's recurrence convention and
+#     not RFC 5545. burl has no recurrence concept and this view
+#     deliberately does not invent one, so the token is drawn as the
+#     ordinary `key:value` pair it is and the task appears once;
+#   - **two tasks whose `due:` is not a date** -- `due:tomorrow` and
+#     `due:2026-13-45`, both of which `Todotxt` keeps verbatim because
+#     its round-trip property requires it. They are the whole reason the
+#     `UNDATED` band exists: a calendar that dropped them would make a
+#     task vanish over a spelling, and one that guessed would invent an
+#     answer the text does not contain;
+#   - **a task with no `due:` at all**, which is drawn nowhere and is
+#     not a finding -- ADR-0033 part 3's lossiness, one view over.
+#
+# `BURL_UI_TODAY` is 2026-08-23, so the calendar opens on August 2026
+# and the 23rd is drawn `[23]`. The brackets are what makes "today is
+# marked" assertable at all: colour does not reach `body_drawn`, and a
+# golden cannot tell a ringed 23rd from a ringed 22nd.
+calendar-list	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape
+calendar-grid	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar
+
+# The way back, through the same menu section. A view that could be
+# entered and not left would be a format wearing a view's name, so this
+# asserts the round trip: `view` empty again and a `body_drawn`
+# byte-identical to `calendar-list`'s, which is the only way to say
+# nothing was consumed on the way through.
+calendar-toggled-back	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,set-view-list
+
+# The wheel, and the decision behind it: **two gestures resolved by
+# where the pointer is**, which is #332's answer applied to a view with
+# two bands instead of four cells. (430, 100) is grid row 4 -- a week
+# row -- and one notch there pages to September, which moves five of the
+# grid's counts and the whole agenda without touching `calendar_scroll`.
+#
+# The pair with `calendar-agenda-scrolled` is what makes either one an
+# assertion. A notch over the grid must leave the agenda where it was
+# and a notch over the agenda must leave the month where it was, and
+# "nothing happened" and "the step was never delivered" are the same
+# photograph -- which is why both manifest fields exist and why both
+# scenarios name both of them.
+#
+# One month per notch and not `MATRIX_WHEEL_ROWS` of them: every other
+# wheel in burl multiplies by three because it is moving a list by rows,
+# and a month is a page.
+calendar-paged	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,calendar-wheel:430:100:1
+
+# (430, 250) is inside the agenda, so the same notch scrolls the list
+# three rows and leaves August on screen. The count beside `DUE` is
+# load-bearing here for `matrix-scrolled`'s reason: once the agenda is
+# taller than its band, that number is the only thing in the frame
+# saying there is more below the fold.
+calendar-agenda-scrolled	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,calendar-wheel:430:250:1
+
+# The demo fixture itself, which carries no `due:` on any line, in the
+# calendar. A full grid with no counts anywhere, `0/0` withheld from the
+# header because there is nothing to count, and one `(none)` under
+# `DUE 0` -- the honest rendering of a note with no dates in it, and the
+# frame that proves the view does not require dates to exist before it
+# can be chosen. It is also the only scenario here whose `body_text` is
+# `demo_seed.cr`'s own, so it fails if that fixture ever changes
+# underneath the feature.
+calendar-unassigned	expand-all,down,down,down,down,down,set-view-calendar
+
+# The small end. The divider at 490 leaves a 100px body pane, whose
+# seventh is 14px -- under `CALENDAR_MIN_COL_PX`, which is the least a
+# column can be and still hold a two-digit day number.
+#
+# **The refusal is nearly unreachable and that is the point.** A seventh
+# of burl's own 210px body pane is 30px, so the default window draws the
+# grid rather than this sentence -- which is only true because the tasks
+# are in an agenda underneath and not in the cells. With text in the
+# cells the minimum would have to be `MATRIX_MIN_COL_PX` and this frame
+# would be what the default window showed.
+calendar-too-small	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,split-drag:490

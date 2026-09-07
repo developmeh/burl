@@ -376,6 +376,13 @@ module Burl
         # viewport -- a matrix drawn with its top rows cut off, and hit
         # tested as though they were not. See `#matrix_cell_at`.
         pin_body_scroll_for_matrix!
+        # And #374's calendar, which hands `#place_structured` a
+        # viewport for the same reason and would be cut off at the top
+        # in exactly the same way. Two calls rather than one that asks
+        # "is this any viewport-producing view", because each of them
+        # is gated on its own `#..._view?` and a shared test would be a
+        # third place the list of views has to be kept.
+        pin_body_scroll_for_calendar!
         @tail_autosaver.edited
       end
 

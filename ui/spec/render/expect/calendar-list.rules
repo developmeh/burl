@@ -1,0 +1,37 @@
+# #374's before frame: the fixture as an ordinary todo.txt list.
+#
+# Paired with `calendar-grid`, which is this script plus one step.
+# Compare the two files and the claim reads itself -- `body_text` is
+# **identical** and `body_drawn` is not, which is what "a view is only
+# a rendering" means once it is checked rather than asserted.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view none
+
+# The pasted fixture, with the creation dates burl stamped on the way in
+# (ADR-0031). **Eight of the nine lines gain `2026-08-23` and the first
+# does not**, and the reason is not the one `matrix-list` gives above:
+# `#stamp_new_todos!` stamps a row `#body_row_added?` calls new, and
+# that asks whether the row's *block id* was in the note before. Row 0
+# keeps the id the note's first line already had, so it is never a new
+# row. Nothing to do with its `due:` -- line 3 carries one too and is
+# stamped.
+body_text (A) Ship the release due:2026-08-25\n(B) 2026-08-23 Draft the summary due:2026-08-25\n2026-08-23 Water the plants rec:1m due:2026-08-31\n(C) 2026-08-23 File the receipts due:2026-07-28\n2026-08-23 Send the invoice due:2026-09-02\n2026-08-23 Pay the tax due:2026-12-01\n2026-08-23 Book flights due:tomorrow\n2026-08-23 Renew the passport due:2026-13-45\n2026-08-23 Tidy the bench dir
+
+# The list rendering, for `calendar-toggled-back` to be compared
+# against byte for byte. Every one of the nine lines is here, including
+# the two whose `due:` is not a date and the one that has none: the
+# list draws the file, and it is the calendar that has to decide where
+# things go.
+body_drawn [ ] (A) Ship the release\ndue:2026-08-25\n[ ] (B) Draft the summary\ndue:2026-08-25\n[ ] Water the plants rec:1m\ndue:2026-08-31\n[ ] (C) File the receipts\ndue:2026-07-28\n[ ] Send the invoice\ndue:2026-09-02\n[ ] Pay the tax\ndue:2026-12-01\n[ ] Book flights due:tomorrow\n[ ] Renew the passport\ndue:2026-13-45\n[ ] Tidy the bench dir
+body_lines 16
+
+# The calendar's own state, asserted from *outside* the calendar. The
+# month is today's whether or not anybody is looking at it, which is
+# what makes `calendar-paged`'s `2026-09` a difference rather than an
+# initial value.
+calendar_month 2026-08
+calendar_scroll 0
+task_counts 9 open - 0 done

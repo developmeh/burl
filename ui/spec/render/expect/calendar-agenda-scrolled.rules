@@ -1,0 +1,24 @@
+# The same notch at (430, 250), which is inside the agenda rather than
+# the grid.
+#
+# The mirror of `calendar-paged`, and the pair is what makes either one
+# an assertion: **the wheel is one gesture with two meanings, resolved
+# by where the pointer is.** Over the grid it pages and leaves the list
+# alone; over the agenda it scrolls and leaves the month alone.
+# Positional rather than modal, which is #332's decision applied to two
+# bands instead of four cells.
+rows 6
+selected 5
+mode Tree
+view calendar
+calendar_month 2026-08
+calendar_scroll 3
+
+# Three rows, not one -- `CALENDAR_WHEEL_ROWS` is `MATRIX_WHEEL_ROWS`
+# by reference, because an agenda is a long list and every long list in
+# burl scrolls at three. The grid above is byte-identical to
+# `calendar-grid`'s and `DUE 5` still says five while three are on
+# screen, which is the count doing the job it was drawn for.
+body_drawn Aug 2026 5/6\nMTWTFSS\n272829303112\n3456789\n10111213141516\n171819202122[23]\n24252627282930\n31123456\nDUE 5\nAug 25[ ] (A) Ship the\nrelease\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25\nAug 31[ ] Water the plants\nrec:1m\ndue:2026-08-31\nSep 02[ ] Send the invoice
+body_lines 19
+task_counts 9 open - 0 done

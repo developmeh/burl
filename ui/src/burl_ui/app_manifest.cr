@@ -1015,6 +1015,30 @@ module Burl
             j.field "matrix_scroll",
               Ike::QUADRANTS.zip(matrix_scroll_offsets)
                 .map { |(q, n)| "#{q} #{n}" }.join(' ')
+            # Which month #374's calendar is showing, as `"2026-09"`,
+            # and how far its agenda is scrolled.
+            #
+            # Two fields for `matrix_scroll`'s reason, sharpened: the
+            # month is **not a function of the note at all**. It is
+            # where the reader has paged to, so a wheel over the grid
+            # redraws forty-two cells with the buffer, the format, the
+            # width and the view all unchanged -- and a golden of a
+            # month grid is a golden of a month grid whichever month it
+            # is. The header prints a name; this says which month the
+            # *model* is on, which is the difference between a page that
+            # worked and a header that was relabelled.
+            #
+            # `calendar_scroll` is the same argument about the list
+            # underneath, and it is the only way to assert that a wheel
+            # did **nothing** -- a notch over an agenda with nothing
+            # below the fold moves it by decision, and "did not scroll"
+            # and "was never delivered" are the same photograph.
+            #
+            # Always present, even outside the calendar, on `view`'s
+            # convention above: a rule naming either fails on the value
+            # rather than on a missing key.
+            j.field "calendar_month", calendar_month_key
+            j.field "calendar_scroll", calendar_agenda_offset
             # The rich-text spans the app is *holding*, serialised the
             # way `#flush_body!` would write them into
             # `notes.rich_spans` -- so this is the stored offsets, not

@@ -70,6 +70,15 @@ module Burl
       # used for the footer's size string, and the reason ticket #124
       # gives for it: a golden re-recorded in the same commit as the
       # change stops being evidence that the change was intentional.
+      #
+      # **Two of those three, since #374.** The `View:` section below is
+      # drawn only over a todotxt note, so `context-menu-open` and
+      # `context-menu-over-row` moved 88px worth and
+      # `context-menu-format-switched` -- which reopens the menu after
+      # switching the note to `plain` -- did not move at all. A row
+      # added to `CONTEXT_MENU_ENTRIES` still costs all three; a row
+      # added to the views costs two.
+      #
       # `Copy reference` (ticket #154) sits *above* `Delete` rather than
       # after it, which is the only placement decision this row had, and
       # it is about the row below it rather than the rows above. `Delete`
@@ -156,6 +165,97 @@ module Burl
       # under `Delete` reads as a fifth verb.
       CONTEXT_MENU_FORMAT_HEADER = "Format:"
 
+      # --- #374: the views, under the formats --------------------------
+      #
+      # **A menu section rather than a third button in the CONTEXT
+      # column's lens row**, and the arithmetic decided it before the
+      # taste did. That row is `CONTEXT_PANE_W - 2 * CONTEXT_PAD` = 158
+      # pixels wide and already carries #296's filter and #325's
+      # Matrix/List toggle at `TASKS_FILTER_BTN_W` + `MATRIX_VIEW_BTN_W`
+      # + a gap = 130 of them. There is no third 62px button, and
+      # shrinking the two that are there would move ten committed
+      # goldens to make room for a control that still could not name a
+      # fourth view.
+      #
+      # A section here scales the way the `Format:` block above it
+      # already does: #325's own consequences name "sorted by priority"
+      # and "grouped by +project" as the obvious next producers, and
+      # each is one more entry rather than one more button that does not
+      # fit. It also shows the *set* -- which is the argument
+      # `CONTEXT_MENU_FORMATS`' comment makes against a cycling entry,
+      # and it applies with more force to views, because a person who
+      # has never seen the calendar cannot press a button towards it.
+      #
+      # **The lens button is untouched and stays.** It is a fast toggle
+      # for the pair somebody flips between all day, this is the full
+      # list, and both write the one column -- so there is no second
+      # encoding here, only a second gesture reaching the first.
+      CONTEXT_MENU_VIEW_HEADER = "View:"
+
+      # The views, in the order they are offered, and the only place
+      # that order is written down.
+      #
+      # `nil` first, because it is the format's own rendering and the
+      # thing every other entry is an alternative *to*. The two values
+      # come from the files that own them rather than being spelled
+      # again, which is `CONTEXT_MENU_FORMATS`' discipline applied to a
+      # list that has no schema behind it: `notes.view` deliberately
+      # carries no CHECK (ADR-0033 part 7), so there is no
+      # `Note::FORMATS` equivalent to derive from and this array is the
+      # census. A view whose producer exists and whose entry is missing
+      # here is a view nobody can reach.
+      CONTEXT_MENU_VIEWS = [nil, MATRIX_VIEW, CALENDAR_VIEW]
+
+      # What `nil` is called on screen. The column stores no value for
+      # it, and "list" is what the todo.txt rendering has always been in
+      # every sentence anybody has said about it -- including
+      # `#matrix_view_label`, which is the button that already says the
+      # word.
+      CONTEXT_MENU_VIEW_LIST = "list"
+
+      # The action name for "draw the selected note as `view`". One
+      # function rather than two spellings, exactly `App.format_action`'s
+      # reason: the entry the menu builds and the entry `#build_actions`
+      # registers cannot drift apart, and if they ever do,
+      # `#update_context_menu`'s `@actions[action]?` guard raises by
+      # name instead of silently doing nothing.
+      def self.view_action(view : String?) : String
+        "set-view-#{view || CONTEXT_MENU_VIEW_LIST}"
+      end
+
+      # `[x] matrix` for the view the selected note is in, `[ ] list`
+      # for the rest -- `#context_menu_format_label`'s markers, so the
+      # two sections of this menu read as one thing.
+      #
+      # An *unrecognised* value marks `list`, which is not a rounding
+      # error: ADR-0033 part 7 says a file written by a build with one
+      # more view than this one opens in the format's own rendering, and
+      # the marker has to agree with the pane or the menu is lying about
+      # what is on screen.
+      def context_menu_view_label(view : String?) : String
+        current = @tree.selected_row.try(&.item.view)
+        current = nil unless CONTEXT_MENU_VIEWS.includes?(current)
+        marker = view == current ? CONTEXT_MENU_FORMAT_ON : CONTEXT_MENU_FORMAT_OFF
+        marker + (view || CONTEXT_MENU_VIEW_LIST)
+      end
+
+      # Draw the selected note as `view`, or in its format's own
+      # rendering with `nil`. The verb behind `App.view_action`.
+      #
+      # Gated on the note being a todo.txt one, which is
+      # `#build_actions`' "no back door" rule rather than defensive
+      # padding: the menu offers this section only for a todotxt note
+      # (`#context_menu_entries`), so a named action must not be able to
+      # set a `view` on a markdown note that no gesture could. The
+      # column would tolerate it -- `#matrix_view?` and
+      # `#calendar_view?` both ask the format as well as the value, so
+      # it would be inert rather than wrong -- and a stored value no
+      # surface can clear is still a thing somebody has to explain.
+      def set_note_view!(view : String?) : Nil
+        return unless @tree.selected_row.try(&.item.format) == Burl::Tasks::FORMAT
+        set_selected_view!(view)
+      end
+
       # How the note's current format is marked. ASCII, and deliberately
       # the same `[x]`/`[ ]` pair the todo.txt structural view already
       # draws (`app_todotxt.cr`): the menu is drawn through
@@ -237,6 +337,23 @@ module Burl
         CONTEXT_MENU_FORMATS.each do |format|
           entries << RaylibWidgets::PopupMenu::Entry.new(
             context_menu_format_label(format), App.format_action(format))
+        end
+        # #374's `View:` section, and **only for a todotxt note**, which
+        # is narrower than the `Format:` block above it and deliberately
+        # so. A view is a rendering of *tasks* -- `#matrix_view?` and
+        # `#calendar_view?` both ask the format before the value, and
+        # `#structured_body_lines` only consults `notes.view` in the
+        # todotxt arm -- so offering the section over a markdown note
+        # would be offering a choice with no effect. It also keeps the
+        # menu the height it has always been for every other note, which
+        # is what stops one feature from moving goldens that are about
+        # something else.
+        if @tree.selected_row.try(&.item.format) == Burl::Tasks::FORMAT
+          entries << RaylibWidgets::PopupMenu::Entry.heading(CONTEXT_MENU_VIEW_HEADER)
+          CONTEXT_MENU_VIEWS.each do |view|
+            entries << RaylibWidgets::PopupMenu::Entry.new(
+              context_menu_view_label(view), App.view_action(view))
+          end
         end
         entries
       end

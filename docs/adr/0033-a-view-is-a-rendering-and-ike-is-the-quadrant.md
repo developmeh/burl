@@ -311,6 +311,31 @@ over-long word overflows. Everywhere else the thing to the right of an
 overflow is the pane's edge; here it is a second column, and two tasks
 printed on top of each other cannot be read at all.
 
+**A third view arrived, and it cost one decision this ADR did not
+make (#374, 2026-09-06).** The paragraph below predicted that the next
+producers "need no decision this one has not already made", and that
+was right about the *column* and wrong about the *gesture*. A calendar
+over `due:` stores nothing, reads the same text, takes the same
+`notes.view` and needed no migration -- which is the whole of what part
+7 promised. What it could not take is the lens button: the CONTEXT
+column's row is 158px wide and #296's filter and this ADR's
+Matrix/List toggle already occupy 130 of them, so there is no third
+62px button and no fourth one for the sorted view after it. The views
+are now offered as a `View:` section in the tree's right-click menu,
+built exactly the way `CONTEXT_MENU_FORMATS` is and marked the same
+way, and the lens button stays as the fast toggle for the pair
+somebody flips between all day. Two gestures reaching one column, which
+is not a second encoding.
+
+Two smaller facts worth the line. The tolerance in "an unknown view
+opens in the format's own rendering" was **exercised rather than
+merely available**: `notes.view` gained a value with no `CHECK` to
+relax and no DDL at all. And the calendar's own new decision -- what a
+`due:` that is not a date does -- turned out to belong to ADR-0039
+rather than here: it is reported under an `UNDATED` heading, neither
+dropped nor guessed at, which is that ADR's rule applied by its fourth
+reader.
+
 **What this ADR does not decide.** Pulling tasks in from *other*
 todo.txt files is explicitly out of scope: it needs a source set, which
 is the same machinery #323's phase 2 wants, and it is worth knowing it

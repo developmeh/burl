@@ -1,0 +1,89 @@
+# #374's after frame, and the assertion the first half of the ticket
+# rests on.
+#
+# `calendar-list` is this script minus its last step: same note, same
+# bytes, one menu entry apart.
+rows 6
+selected 5
+mode Tree
+
+# Still todo.txt. A view is not a format, and this pair of lines is
+# where that stops being a design note and becomes something that can
+# fail -- `notes.view` gained a third value with no migration, no
+# schema change and no `CHECK`, which is ADR-0033 part 7's own
+# prediction rather than a coincidence.
+format todotxt
+view calendar
+
+# Byte for byte `calendar-list`'s. Not a copy for symmetry: this is the
+# assertion. Nothing in this view writes a date, reorders a line or
+# touches a `due:` token, and a view that "helpfully" normalised
+# `due:tomorrow` into a date would show up here and nowhere else.
+body_text (A) Ship the release due:2026-08-25\n(B) 2026-08-23 Draft the summary due:2026-08-25\n2026-08-23 Water the plants rec:1m due:2026-08-31\n(C) 2026-08-23 File the receipts due:2026-07-28\n2026-08-23 Send the invoice due:2026-09-02\n2026-08-23 Pay the tax due:2026-12-01\n2026-08-23 Book flights due:tomorrow\n2026-08-23 Renew the passport due:2026-13-45\n2026-08-23 Tidy the bench dir
+
+# The whole view, read row by row, and every line of it is a decision.
+#
+#   - **`Aug 2026 5/6`.** The month, and the answer to "where did my
+#     task go": five of this note's six readable due dates are on this
+#     page, and `Pay the tax due:2026-12-01` is the sixth. Without the
+#     fraction a task on another page would be indistinguishable from a
+#     task the view had dropped, which is the silent-vanishing failure
+#     this feature had to avoid rather than the one it had to cause.
+#   - **`MTWTFSS`, not `MonTueWed...`.** All-or-nothing, decided once
+#     for the frame: at 30px a column holds `Tue` and not `Mon`, and a
+#     header reading `M Tue W Thu Fri Sat Sun` -- which is what the
+#     first draft drew -- looks like a bug rather than like a column
+#     that ran out of room. `#matrix_header_text`'s `DO (1)` argument,
+#     seven columns over.
+#   - **No counts anywhere, for the same vote.** `[23]` fits in thirty
+#     pixels and `25 2` does not, so the grid says the day numbers and
+#     draws the "something is due here" bars
+#     (`#calendar_marker_span`) that `body_drawn` cannot see. Which
+#     days those are is asserted below instead, off the agenda: 28 Jul,
+#     25 Aug twice, 31 Aug and 2 Sep.
+#   - **`[23]` is today**, pinned by `BURL_UI_TODAY`. Brackets rather
+#     than a colour because colour does not reach `body_drawn` at all,
+#     and a golden cannot tell a marked 23rd from a marked 22nd.
+#   - **The grid reaches into July and September.** Six weeks from a
+#     Monday is `DatePicker`'s decision, not a second one, and it is
+#     why `Jul 28` and `Sep 02` are in the agenda under a header that
+#     says August.
+#   - **The agenda is in date order**, which is the one opinion this
+#     view holds that the matrix deliberately does not: a quadrant has
+#     no order of its own and a calendar's whole subject is one. Ties
+#     inside a day keep the file's order, which is why Ship comes
+#     before Draft.
+#   - **`Aug 25` is drawn once for two tasks.** The date label is a
+#     property of the day, not of the row, and a second one under the
+#     first would claim to be a second day.
+#   - **`DUE 5` while four tasks are on screen.** The agenda is taller
+#     than its band, and that count is the only thing in the frame
+#     saying so -- `matrix-scrolled`'s observation about `DO 7`, one
+#     view over.
+#
+# The day numbers run together with no separator because `body_drawn`
+# joins a row's spans and the columns are pinned by `StyledSpan#x`
+# rather than padded. The matrix's rows read the same way for the same
+# reason.
+body_drawn Aug 2026 5/6\nMTWTFSS\n272829303112\n3456789\n10111213141516\n171819202122[23]\n24252627282930\n31123456\nDUE 5\nJul 28[ ] (C) File the\nreceipts\ndue:2026-07-28\nAug 25[ ] (A) Ship the\nrelease\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25\nAug 31[ ] Water the plants
+
+# Nineteen, which is `#body_visible_rows` at 800x450: this producer
+# hands `#place_structured` the *viewport* rather than a document,
+# exactly as `#matrix_layout` does, so the line count is a fact about
+# the window and never about the fixture.
+body_lines 19
+
+# August because that is where `BURL_UI_TODAY` is, and the top of the
+# agenda because a note opens there. The interesting values are in
+# `calendar-paged` and `calendar-agenda-scrolled`; this is the frame
+# that says neither moved by accident.
+calendar_month 2026-08
+calendar_scroll 0
+
+# Unchanged from `calendar-list`, and the third way of saying the same
+# thing. The counts come from `Burl::Tasks`, which reads the note and
+# has never heard of a view -- so nine open before and nine after is a
+# completely different code path agreeing that nothing happened to the
+# note. Including the two the calendar could not place and the one it
+# was told nothing about.
+task_counts 9 open - 0 done

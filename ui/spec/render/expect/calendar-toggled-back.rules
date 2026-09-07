@@ -1,0 +1,23 @@
+# The way out, through the same `View:` section that got in.
+#
+# A view that could be entered and not left would be a format wearing a
+# view's name. `body_drawn` here is byte-identical to
+# `calendar-list`'s, which is the only way to say that nothing was
+# consumed on the way through -- a golden shows a list either way.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view none
+body_text (A) Ship the release due:2026-08-25\n(B) 2026-08-23 Draft the summary due:2026-08-25\n2026-08-23 Water the plants rec:1m due:2026-08-31\n(C) 2026-08-23 File the receipts due:2026-07-28\n2026-08-23 Send the invoice due:2026-09-02\n2026-08-23 Pay the tax due:2026-12-01\n2026-08-23 Book flights due:tomorrow\n2026-08-23 Renew the passport due:2026-13-45\n2026-08-23 Tidy the bench dir
+body_drawn [ ] (A) Ship the release\ndue:2026-08-25\n[ ] (B) Draft the summary\ndue:2026-08-25\n[ ] Water the plants rec:1m\ndue:2026-08-31\n[ ] (C) File the receipts\ndue:2026-07-28\n[ ] Send the invoice\ndue:2026-09-02\n[ ] Pay the tax\ndue:2026-12-01\n[ ] Book flights due:tomorrow\n[ ] Renew the passport\ndue:2026-13-45\n[ ] Tidy the bench dir
+body_lines 16
+
+# **The month is not reset by leaving.** `#reset_calendar_view!` runs
+# on a selection *move*, not on a view change, which is
+# `#reset_matrix_scroll!`'s call and its reasoning: somebody who paged
+# to November, glanced at the list and came back has not asked to be
+# sent home.
+calendar_month 2026-08
+calendar_scroll 0
+task_counts 9 open - 0 done
