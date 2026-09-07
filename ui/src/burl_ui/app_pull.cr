@@ -142,6 +142,10 @@ module Burl
       @pull_identity : Burl::Serve::Client::Identity? = nil
       @pull_fingerprint : String? = nil
       @pull_verdict : String? = nil
+      # What `#pull_check!` was answering about, so an edit to either
+      # field can retire an answer that no longer describes it.
+      @pull_checked_url : String = ""
+      @pull_checked_code : String = ""
       # The fetch in flight: where it is going, how far it has got, and
       # how big the host said it would be. `@pull_done` is the fiber's
       # only way to speak to the frame loop -- set last, after the file
@@ -182,6 +186,8 @@ module Burl
           answer = Burl::Serve::Client.roots(url, code, identity)
           @pull_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
           @pull_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash))
+          @pull_checked_url = @pull_url_field.text
+          @pull_checked_code = @pull_code_field.text
           @pull_destination = pull_destination_for(url)
           @pull_stage = "related"
         rescue ex

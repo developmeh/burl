@@ -4058,6 +4058,14 @@ module Burl
           # is worth having at all -- `#browse_paste!` keeps the
           # characters and drops the separators.
         when Mode::FileBrowser then browse_paste!
+          # #434's serve/pull panel. An address and a six-digit code are
+          # exactly what somebody has on a clipboard when they reach this
+          # panel -- the other machine is showing both and copying them is
+          # the obvious next move, which is the same argument #188 made
+          # for the hex field. Whichever of the two fields has the
+          # keyboard takes it, so neither is the one that mysteriously
+          # does not paste.
+        when Mode::Serve then focused_field.try &.insert(clipboard_single_line)
         end
       end
 
