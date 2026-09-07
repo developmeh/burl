@@ -207,6 +207,39 @@ describe Burl::UI::Footer do
     end
   end
 
+  # #394, ADR-0034 §6's 2026-09-06 amendment: the file zone's state while
+  # `Burl::Serve::Host` is up.
+  describe ".serving_status" do
+    it "names the address, the code and how long it has left" do
+      Burl::UI::Footer.serving_status("127.0.0.1", 7373, "482913", 18, false)
+        .should eq("serving 127.0.0.1:7373 - code 482913 (18s)")
+    end
+
+    # ADR-0034's own security section states the channel is not
+    # encrypted as a bounded claim for the person reading it to act on;
+    # a loopback session says nothing extra because there is nothing
+    # extra to bound.
+    it "says nothing about the network when the bind is loopback" do
+      Burl::UI::Footer.serving_status("127.0.0.1", 7373, "482913", 18, false)
+        .should_not contain("encrypted")
+    end
+
+    # A bind that reaches past loopback -- the LAN checkbox checked --
+    # gets the CLI's own warning in miniature, as a fourth field rather
+    # than folded into the first: `.write_refused`'s own reason for
+    # keeping a qualifying fact a separate field.
+    it "warns when the bind reaches past loopback" do
+      Burl::UI::Footer.serving_status("192.168.1.5", 7373, "482913", 18, true)
+        .should eq("serving 192.168.1.5:7373 - code 482913 (18s) - not encrypted")
+    end
+
+    it "stays inside the font atlas" do
+      Burl::UI::Footer.serving_status("192.168.1.5", 7373, "482913", 18, true).each_char do |c|
+        c.ord.should be < 128
+      end
+    end
+  end
+
   # #333, ADR-0037: the acknowledgement for clicking an attachment whose
   # handle is in this `.burl` and whose bytes are not.
   describe ".stripped_export" do

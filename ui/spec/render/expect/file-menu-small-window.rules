@@ -3,9 +3,9 @@
 #
 # There are 280px above the footer here and the menu opens *upward* from
 # it at 22px a row, so twelve rows is everything that fits. The menu
-# wants fifteen: fourteen fixed entries (thirteen plus "Help", #352 --
+# wants sixteen: fifteen fixed entries (fourteen plus "Serve", #394 --
 # and see `app_file_menu.cr`'s "Tasks" row comment for why it was
-# already thirteen, not twelve, before Help) plus "Open recent >", which
+# already fourteen, not twelve, before Serve) plus "Open recent >", which
 # is present for the reason `file-menu-open.rules` gives -- the
 # harness's fresh settings file gained an entry the moment this run
 # opened its `.burl`, and the ticket's "which is always, because opening
@@ -13,12 +13,15 @@
 # session.
 #
 # So it pages. This page's own eleven rows and `More >` are unmoved by
-# any of that -- the first eleven fixed entries are the same eleven
-# whether four more wait behind `More >` or two did -- which is the
-# assertion below. `>` rather than `...` is this menu's own convention
-# -- `...` opens the file browser, `>` means "this menu, with other rows
-# in it" -- so `More >` is spelled like "Open recent >" and means the
-# same thing.
+# the count above eleven -- the first eleven fixed entries are the same
+# eleven whether five more wait behind `More >` or two did -- which is
+# the assertion below, and it moved by exactly one row when "Serve"
+# landed: what used to end this page at "Export Markdown..." now ends it
+# at "Export SQL...", and the row `Serve` itself pushed off the page is
+# the first entry `file-menu-small-window-more.rules` now shows. `>`
+# rather than `...` is this menu's own convention -- `...` opens the file
+# browser, `>` means "this menu, with other rows in it" -- so `More >` is
+# spelled like "Open recent >" and means the same thing.
 #
 # What this frame could not previously have been is *correct*. Before
 # the fix the same thirteen rows opened at `max(280 - 286, 0)` = 0 and
@@ -29,7 +32,7 @@
 # are what closed that, and this scenario is what puts a panel in front
 # of them at a size where the answer can be no.
 mode FileMenu
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Tasks, Settings, Export SQL..., Export Markdown..., More >
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Tasks, Serve, Settings, Export SQL..., More >
 
 # The tree is still underneath and still a dropdown over it, not a
 # screen of its own -- the same claim `file-menu-open` makes at 800x450,

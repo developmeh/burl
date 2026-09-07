@@ -416,6 +416,10 @@ module Burl
         # it is opened from the File menu, which every other overlay
         # here can close first, so ordering against them is arbitrary.
         draw_help_panel if @mode == Mode::Help
+        # #394's serve panel, same gating as everything above it -- a run
+        # that never clicks "Serve..." draws not one pixel of it and
+        # constructs no `Burl::Serve::Host`.
+        draw_serve_panel if @mode == Mode::Serve
 
         # Clipped to its own pane, which it never was before there was
         # anything to its right: the wrap column count is an *average*
@@ -952,6 +956,10 @@ module Burl
           # :ditto: -- a fixed box, no dropdown, no anchoring
           # arithmetic. #352.
           {"help_panel", help_panel_bounds}
+        when Mode::Serve
+          # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic.
+          # #394.
+          {"serve_panel", serve_panel_bounds}
         end
       end
 

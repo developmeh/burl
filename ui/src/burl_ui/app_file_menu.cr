@@ -559,6 +559,25 @@ module Burl
           entries << RaylibWidgets::PopupMenu::Entry.new(
             "Dictionary (#{learned})", "dictionary")
         end
+        # "Serve" (#394, ADR-0034 §6's 2026-09-06 amendment): opens the
+        # panel that starts `Burl::Serve::Host` and shows the passphrase
+        # a person on another machine types in. Bare, on "Find"/"Tasks"/
+        # "Dictionary"'s own argument -- it opens a mode the tree replaces
+        # nothing for and Escape returns from, and it is neither of this
+        # menu's two decorated shapes: it does not open the file browser
+        # (`...`) and it does not replace this menu with a list of its
+        # own (`>`).
+        #
+        # **The label carries the state**, on "Resolve conflicts (n)"'s
+        # and "Dictionary (n)"'s own reasoning: a session that is
+        # currently serving is a fact the menu should say out loud rather
+        # than make somebody open the panel to discover, and closing the
+        # panel does not stop the server (`Mode::Serve`'s own comment) --
+        # so without this the one place that could still say "this
+        # database is reachable from the network right now" would be the
+        # panel nobody has open.
+        entries << RaylibWidgets::PopupMenu::Entry.new(
+          @serve_host ? "Serving..." : "Serve", "serve")
         entries.concat([
           RaylibWidgets::PopupMenu::Entry.new("Settings", "settings"),
           RaylibWidgets::PopupMenu::Entry.new("Export SQL...", "export-sql"),

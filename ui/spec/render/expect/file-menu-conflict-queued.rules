@@ -9,10 +9,10 @@ mode FileMenu
 
 # The dropdown's rows in full, which is where this scenario earns its
 # keep: a golden can say a panel of about the right height changed, and
-# only this can say the fifteenth row is there (fourteen fixed rows as
-# of "Help", #352, plus this one -- see `app_file_menu.cr`'s "Tasks" row
-# comment for the fixed count's own history), sits directly under
-# "Import from a copy...", and carries the count.
+# only this can say the sixteenth row is there (fifteen fixed rows as of
+# "Serve", #394 -- see `app_file_menu.cr`'s "Tasks" row comment for the
+# fixed count's own history), sits directly under "Import from a
+# copy...", and carries the count.
 #
 # The count is in the label because a bare "Resolve conflicts" makes the
 # user open a modal to find out how much work it is -- and this line is
@@ -23,9 +23,9 @@ mode FileMenu
 # "Resolve conflicts (1)" is drawn only when there is something behind
 # it, which is this menu's standing policy rather than a fresh call:
 # `file-menu-open.rules` next door is the same assertion for a database
-# with an empty queue, and its fourteen rows are what says the row is
+# with an empty queue, and its fifteen rows are what says the row is
 # absent rather than present and greyed.
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Resolve conflicts (1), Find, Tasks, Settings, Export SQL..., Export Markdown..., Export HTML..., Without attachments..., Help, Quit
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Resolve conflicts (1), Find, Tasks, Serve, Settings, Export SQL..., Export Markdown..., Export HTML..., Without attachments..., Help, Quit
 
 # The resolver's own snapshot, still holding the row this script escaped
 # out of -- `app_manifest.cr` is explicit that `queued` keeps its value

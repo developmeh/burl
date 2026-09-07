@@ -55,6 +55,14 @@ require "./burl_ui/app_conflicts"
 require "./burl_ui/app_merge_editor"
 require "./burl_ui/app_write_conflicts"
 require "./burl_ui/app_help"
+# #394. `app_serve.cr` carries its own `require "burl-backend/burl/serve"`
+# at its top -- the deliberate reversal of ADR-0034 §6, done the way that
+# section's own comment in `backend/src/burl/serve.cr` asked for ("a
+# clear require, not something buried"), on `cli.cr`'s own precedent of
+# keeping that require beside the file that uses it rather than hoisting
+# it here. See `app_serve.cr`'s header for what it means and ADR-0034
+# §6's 2026-09-06 amendment for the guarantee it narrows.
+require "./burl_ui/app_serve"
 require "./burl_ui/app_rich_text"
 require "./burl_ui/app_reflow"
 require "./burl_ui/app_code"
@@ -542,6 +550,35 @@ until Raylib.close_window? || app.quit_requested?
   # Deciding after `#update` costs the cheapest of the three gates and
   # makes the other two correct by construction.
   app.update
+
+  # #394. `App#start_serving!` is the first `spawn` this codebase has
+  # ever put in `burl-ui`, and this loop is why it needed thinking about
+  # rather than being free. Every frame above this line is FFI straight
+  # into raylib/GLFW/OpenGL -- `Raylib.close_window?`, `app.update`'s
+  # raylib input polling, and (below) `composite.frame`'s `BeginDrawing`/
+  # `EndDrawing` -- and none of it is a call Crystal's own scheduler ever
+  # sees. Crystal's fibers are cooperative and this binary is not built
+  # `-Dpreview_mt` (`serve/gate.cr`'s own comment says so), so a fiber
+  # only runs when the *currently running* one yields through something
+  # the scheduler is watching: `sleep`, a `Channel` op, or blocking
+  # Crystal IO. A raw FFI call blocks the OS thread without ever touching
+  # that scheduler, so a frame loop built entirely out of such calls
+  # never yields at all -- proven live, not assumed: `Burl::Serve::Host`
+  # bound and accepted a TCP handshake into the kernel's backlog (visible
+  # to `ss -tln` and to a raw `/dev/tcp` connect) while the spawned
+  # `host.listen` fiber never ran to `accept` it at the application level,
+  # because nothing in this loop ever gave the scheduler a turn.
+  #
+  # One `Fiber.yield` here is the fix, and it costs nothing when nothing
+  # is listening: with no other fiber ready, the scheduler hands control
+  # straight back. With one, this is the one place in the frame every
+  # accept and every request gets to make progress -- and it has room to:
+  # an HTTP GET off loopback completes in microseconds against a 16-66ms
+  # frame budget. Unconditional rather than gated on `@serve_host`, on
+  # the same reasoning `draw_serve_panel`'s own gating uses for cost, not
+  # correctness: a `spawn` added here later for an unrelated reason should
+  # not have to remember to also add this line.
+  Fiber.yield
 
   idle = composite.idle?(app)
   pacer.apply(composite.input_active?, app.elapsed)

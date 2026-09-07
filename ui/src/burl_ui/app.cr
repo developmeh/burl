@@ -233,6 +233,25 @@ module Burl
         # is nothing in the panel that is only true while it is open.
         # See `app_help.cr`.
         Help
+        # Ticket #394: the panel `"Serve..."` opens -- the passphrase-and-
+        # fingerprint display, the "reach the LAN" checkbox, and the
+        # Start/Stop button for `Burl::Serve::Host`. A modal overlay over
+        # the tree, taking the `Help`/`ThemeEditor` shape whole:
+        # `#editing_body?` gets no arm (the keyboard was never in the
+        # body), it leaves by the one `"escape"` action every other mode
+        # leaves by, and it gets a `#modal_overlay_bounds` arm.
+        #
+        # **What does not stop at Escape, and is the one way this mode
+        # differs from every neighbour above it**: a running
+        # `Burl::Serve::Host` is not panel state, it is a live socket, and
+        # closing the panel must not silently drop a connection a person
+        # on another machine may be mid-fetch through. Escape leaves the
+        # mode; stopping the server is its own action, reached from the
+        # panel's own "Stop" button, precisely so leaving the panel and
+        # stopping the server are two different gestures. See
+        # `app_serve.cr`, and ADR-0034 §6's 2026-09-06 amendment for why
+        # this mode is allowed to exist at all.
+        Serve
       end
 
       ROW_HEIGHT = 22
@@ -1461,6 +1480,13 @@ module Burl
         # be left stale on disk (ADR-0011) just because the user switched
         # files instead of quitting.
         @db.save if dirty_needs_save?
+        # #394: a `Burl::Serve::Host` was constructed against *this*
+        # `@db` and its background fiber reads it on every request. `@db`
+        # is about to become a different object below, and a request that
+        # lands after `@db.close` but before the reassignment would be
+        # publishing a snapshot of a closed connection. Stopped here,
+        # before the close, on `#shutdown!`'s own ordering.
+        stop_serving!
         @db.close
         reset_to!(Notes.new(opened.db), opened)
       end
@@ -1484,6 +1510,10 @@ module Burl
         flush_body! if @body_autosaver.dirty?
         created = Burl::Database.create(path)
         @db.save if dirty_needs_save?
+        # #394, `#open_database!`'s own reason: whatever `@db` used to be
+        # is about to stop existing, and a `Burl::Serve::Host` bound to it
+        # must stop before that happens rather than after.
+        stop_serving!
         @db.close
         reset_to!(Notes.new(created.db), created)
       end
@@ -1685,6 +1715,12 @@ module Burl
             # narrow rescue keeps every other save failure fatal.
           end
         end
+        # #394. Before `@db.close`, on `#open_database!`'s own reasoning:
+        # a `Burl::Serve::Host` listens in a background fiber against
+        # this exact `@database`, and the process is about to exit, not
+        # hand off to a different one -- so this is the last chance to
+        # close the socket before the connection under it goes away.
+        stop_serving!
         @db.close
         # The GPU's turn, and the ordering above it is the point (#87,
         # ADR-0029). `ui.cr` calls this method *before*
@@ -3714,6 +3750,8 @@ module Burl
             update_line_conflict
           when Mode::Help
             update_help
+          when Mode::Serve
+            update_serve
           else
             update_tree
           end

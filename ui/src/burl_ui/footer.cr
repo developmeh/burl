@@ -357,6 +357,32 @@ module Burl
         fields.join(SEPARATOR)
       end
 
+      # `serving 127.0.0.1:7373 - code 123456 (18s)` (#394, ADR-0034 §6's
+      # 2026-09-06 amendment).
+      #
+      # The file zone again, on `.drag_status`'s own reasoning: this is
+      # the ongoing state of the database itself for as long as
+      # `Burl::Serve::Host` is listening, not a gesture that narrates
+      # itself and fades -- so unlike `.linked_notes`/`.copied_note_ref`
+      # it carries **no expiry** in `app_footer.cr`, on `UNREADABLE`'s own
+      # "describes a state, not an event" rule. It replaces
+      # `.file_details` outright rather than joining it as a fifth field:
+      # a database that is reachable from the network right now is a more
+      # urgent fact than its size or its note count, and the two would
+      # not fit this zone's width together in any case.
+      #
+      # `reachable` is a second field rather than folded into the first
+      # one, and present only when it is true -- ADR-0034's own security
+      # section states the channel is not encrypted as a bounded claim
+      # for the person reading it to act on, and a zone that only ever
+      # said `serving ...` would bury the one word that tells a loopback
+      # session apart from one the whole LAN can reach.
+      def self.serving_status(address : String, port : Int32, code : String,
+                              seconds_remaining : Int32, reachable : Bool) : String
+        text = "serving #{address}:#{port}#{SEPARATOR}code #{code} (#{seconds_remaining}s)"
+        reachable ? "#{text}#{SEPARATOR}not encrypted" : text
+      end
+
       # `could not save - another program is writing`,
       # `could not resolve - another program is writing` (#313).
       #

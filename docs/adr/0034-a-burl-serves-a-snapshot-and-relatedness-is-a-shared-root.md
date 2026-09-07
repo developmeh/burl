@@ -66,6 +66,21 @@ exactly what turns the owner's `#save` into `Database::CheckpointBusy`.
 Serving mid-save is the failure this epic must not ship, and a slow
 download must not be able to cause it either.
 
+**Amended 2026-09-06 by #394's implementation, narrowing §6 rather than
+reversing it.** #323's own comment thread had already accepted the cost
+in words -- "the UI serve entry ships... the 'nothing listens by
+default' guarantee becomes a setting rather than a structural fact, and
+that tradeoff is accepted rather than solved another way" -- and #394 is
+where that acceptance meets an actual mechanism. §6's own text below is
+left as it was written and is no longer a complete description of
+`packages.burl-ui`; the paragraph appended to the end of §6 says what
+changed, on the same "state what is now true, why, and reference the
+ticket" shape this project used today for
+[0025](0025-a-migration-step-is-guarded-by-the-schema-not-by-the-version-number.md)'s
+own amendment, when #108 found its write guard read a version number
+"nothing here technically forbade" reaching by a caller the rule had not
+named.
+
 Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
 new observer rather than changing its rule, and amends
 [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) in the
@@ -352,6 +367,67 @@ absent from the binary that would be the interesting target.
 
 A spec asserts the half that a future edit could quietly undo: that
 `src/burl.cr` requires nothing under `serve`.
+
+**Amended 2026-09-06 (#394).** The paragraph above described a binary
+that had no serve entry point; `burl-ui` now has one, deliberately built,
+because #323's own comment thread decided it should ship. What changed,
+and what this section's original claim still gets right about it:
+
+- **`burl.cr` is unchanged, and the boundary it drew moved rather than
+  disappeared.** `backend/src/burl.cr` still does not require `./serve`
+  or `./totp` -- `serve_spec.cr`'s "does not require the serve tree
+  through `burl.cr`" example is the same example, renamed rather than
+  rewritten, because it still checks something true and still stops a
+  socket entering `burl-ui` *by accident*, as a side effect of some
+  unrelated file pulling in more of `burl.cr` than it meant to. What it
+  no longer checks is the whole of "does `burl-ui` link a listening
+  socket" -- that question now has a second file with an answer.
+- **The second file is `ui/src/burl_ui/app_serve.cr`, and it requires
+  `burl-backend/burl/serve` directly** -- the identical one-line shape
+  `backend/src/burl/cli.cr` has always used, rather than a require
+  smuggled into `burl.cr` where nobody reviewing a change to `Notes` or
+  `Database` would think to look for it. `packages.burl-ui` links
+  `Burl::Serve::Host` now. `serve_spec.cr`'s renamed example asserts both
+  requires exist exactly where they should and nowhere else this file
+  checks, so a third file quietly gaining one, or `app_serve.cr` losing
+  its own, is a spec failure rather than a silent widening -- the same
+  role the original example played for one file, now played for two.
+- **Nothing constructs a `Burl::Serve::Host` except a person's own
+  click.** `App#start_serving!` is the one call site in `burl-ui`, and
+  nothing calls it except the "Serve" action a person reaches from the
+  system menu (`app_file_menu.cr`) and, once the panel is open, the
+  "Start" button inside it. No setting defaults it on and no environment
+  variable reaches it -- the same "somebody has to type it" shape this
+  section already required of the CLI's `serve` verb, translated
+  intact into "somebody has to click it."
+- **The bind address is still `127.0.0.1` by default, in both binaries,
+  and reaching the LAN is still a second, explicit decision on top of
+  the first click.** In the UI that decision is a checkbox in the Serve
+  panel ("Allow connections from other devices on this network"),
+  unchecked unless the person at the screen checks it *before* pressing
+  Start -- `App#start_serving!` reads it once, at the moment the server
+  is actually constructed, and changing it afterward requires stopping
+  and starting again rather than silently rebinding a socket already
+  open. This is the CLI's own `--bind=ADDRESS` opt-in, translated the
+  same way the click was.
+- **Every other bound left standing in this section still holds
+  unchanged**: the RFC 6238 passcode and its rate limit (§7), the host
+  key and TOFU pinning (§10), the fact that nothing served writes
+  anything (§1, §3) and so `Burl::Database::CheckpointBusy` was never
+  this feature's constraint to guard against -- serving publishes a
+  snapshot per request and a snapshot never checkpoints, which is §1's
+  own correction of #323's original framing and did not need restating
+  for the UI to inherit it.
+
+**What this is not.** It is not "an environment variable that could
+raise a security prompt", the shape ADR-0023 and this section both
+already rejected -- there is no flag anywhere that turns this on, only a
+menu action that *is* the on switch, exactly the way typing
+`burl-backend serve` already was. And it is not this section's guarantee
+quietly abandoned while still being cited: the citation above is this
+paragraph, written the moment the code changed rather than found later
+by someone reading `packages.burl-ui`'s actual dependency graph against
+a document that had stopped describing it.
 
 ### 7. Authentication: RFC 6238, and an honest account of what it is
 
@@ -663,11 +739,16 @@ are the edges of it:
 - **`burl-mcp` is untouched** and reintegration stays read-only there
   (#149). Nothing in this ADR adds an MCP tool, and §5's route assertion is
   a second guard of the same rule rather than a relaxation of it.
-- **Nothing in `ui/` calls any of it** — the same sentence 0017 had to
-  write for `#publish_copy_to`, and true for the same reason: the backend
-  surface and its guarantees land here, and a "Serve over the network…"
-  menu entry is separate work with its own UI questions (where the code is
-  shown, what the footer says, how it is stopped).
+- **`ui/` called none of it at the time this was written, and that
+  stopped being true 2026-09-06 (#394).** The sentence below was the same
+  one 0017 had to write for `#publish_copy_to`, kept here rather than
+  deleted because the "separate work" it anticipated is exactly what
+  landed and where: a "Serve..." menu entry (`app_file_menu.cr`), a panel
+  showing the code and the fingerprint and stopping the server
+  (`app_serve.cr`), and a footer status line for as long as it runs
+  (`Footer.serving_status`, `app_footer.cr`) -- the three UI questions
+  this bullet named unanswered. See §6's own 2026-09-06 amendment for the
+  mechanism and its bounds.
 - **The server is a second writer in 0015's sense and a very light one.**
   It opens the database through `Burl::Database` like everything else, so
   it inherits `busy_timeout`, `wal_autocheckpoint=0` and the `flock`

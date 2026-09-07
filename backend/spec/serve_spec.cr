@@ -123,13 +123,17 @@ end
 
 describe Burl::Serve do
   describe "the library ui/ links" do
-    it "does not require the serve tree" do
-      # ADR-0034 §6: "nothing listens by default" is established by the
-      # server being absent from `packages.burl-ui`, not by a switch
-      # inside it. `src/burl.cr` is what `ui/` pulls in as a `path:`
-      # shard dependency, so this file is the boundary -- and a `require`
-      # added here would move the socket into the desktop binary
-      # silently, with every spec still green.
+    it "does not require the serve tree through burl.cr" do
+      # ADR-0034 §6, amended 2026-09-06 for #394: `src/burl.cr` -- what
+      # `ui/`'s shard depends on -- staying free of `./serve`/`./totp` is
+      # no longer "nothing listens by default is established by
+      # construction" on its own (that stopped being true the day
+      # `ui/src/ui.cr` gained its own require, below), but it is still
+      # load-bearing in a narrower way: it is what keeps the socket from
+      # entering the desktop binary *by accident*, as a side effect of
+      # some unrelated file requiring more of `burl.cr` than it meant to.
+      # A `require` added here would still be a silent widening, just not
+      # the only door any more.
       #
       # Read off the source rather than off the type system, because a
       # spec suite requires everything and so can never observe what a
@@ -139,9 +143,26 @@ describe Burl::Serve do
       source.should_not match(/require ".\/totp/)
     end
 
-    it "reaches the serve tree only through the CLI" do
+    it "reaches the serve tree through the CLI and the UI, and nowhere else named here" do
+      # This example used to be titled "...only through the CLI", and
+      # that title went false the moment #394 gave `burl-ui` its own
+      # door -- ADR-0025's own lesson, applied to this file: a guarantee
+      # that changed and left its spec's name asserting the old one is
+      # worse than not having the spec, because the green checkmark keeps
+      # claiming a property the binary no longer has by itself. This is
+      # the two-file version of ADR-0034 §6's 2026-09-06 amendment: not
+      # "no second door", but "exactly these two, and a spec that fails
+      # the day a third one opens without anybody deciding to."
       cli = File.read(File.join(__DIR__, "..", "src", "burl", "cli.cr"))
       cli.should match(/require ".\/serve"/)
+      # The UI half of "exactly these two doors" is asserted in
+      # `ui/spec/serve_require_spec.cr`, not here, and the reason is the
+      # derivation rather than taste: `checks.burl-backend-spec`'s source
+      # is narrowed to `backend/`, so a `File.read` reaching into `ui/`
+      # passes outside nix and fails in the sandbox with
+      # `File::NotFoundError` -- which is exactly what it did. A spec that
+      # only runs where somebody happens to have the whole tree is a spec
+      # the gate cannot enforce.
     end
   end
 

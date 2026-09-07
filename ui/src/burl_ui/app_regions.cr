@@ -256,6 +256,17 @@ module Burl
           lx, ly, lw, lh = line_conflict_panel_bounds
           emit.call("line_conflict_panel", lx - 1, ly - 1, lw + 2, lh + 2)
         end
+        # #394's serve panel, on exactly the same "bounds from the method
+        # that actually draws it" terms as every arm above -- found
+        # missing by `just goldens` refusing to record `serve-panel-open`
+        # ("found ink at {381, 65}") rather than by inspection, which is
+        # the whole point of the rule: a panel that forgets to declare
+        # itself here fails the "no ink outside" check instead of quietly
+        # painting over whatever the manifest still thinks is underneath.
+        if @mode == Mode::Serve
+          vx, vy, vw, vh = serve_panel_bounds
+          emit.call("serve_panel", vx - 1, vy - 1, vw + 2, vh + 2)
+        end
         # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
         # declared on exactly the condition `#draw_shader_offer` paints on
         # -- the same "declaring the region without drawing into it (or

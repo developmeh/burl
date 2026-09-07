@@ -350,6 +350,29 @@ module Burl
             @help_scroll = RaylibWidgets::Scrollbar.new
             nil
           },
+          # #394's serve panel. Opening it never starts the server on its
+          # own -- `@serve_error` is cleared here rather than left to show
+          # a refusal from a session that closed and reopened the panel,
+          # on `open_file_browser!`'s own "cleared on the way in" rule for
+          # `@browse_error`, and `@serve_host` is deliberately left alone:
+          # a session that is already serving reopens the panel *onto*
+          # that state rather than resetting it, which is what "closing
+          # the panel does not stop the server" (`Mode::Serve`'s own
+          # comment) has to mean from this side too.
+          "serve" => -> {
+            @mode = Mode::Serve
+            @serve_error = nil
+            nil
+          },
+          # The three zero-argument steps a script needs to reach every
+          # state of the panel without a pixel coordinate -- the same
+          # reason `"font-increase"`/`"spellcheck-toggle"` exist beside
+          # the controls a mouse can already reach. `#draw_serve_panel`'s
+          # checkbox and buttons call these same methods, not a second
+          # copy of what they do (`app_serve.cr`).
+          "serve-lan-toggle" => -> { toggle_serve_lan! },
+          "serve-start"      => -> { start_serving! },
+          "serve-stop"       => -> { stop_serving! },
           # The keyboard's (and a scenario's) way to every value the
           # panel's raygui controls can set with the mouse. They are not
           # a parallel implementation of those controls: each one calls
