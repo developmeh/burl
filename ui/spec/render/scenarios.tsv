@@ -4028,6 +4028,15 @@ calendar-grid	expand-all,down,down,down,down,down,edit-body,select-all,clipboard
 # nothing was consumed on the way through.
 calendar-toggled-back	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,set-view-list
 
+# The control that answers #441: before this, "calendar" was a word
+# only `calendar-grid`'s script (and the source) knew, reached by a
+# right-click gesture nothing on screen hinted at. `open-view-menu` is
+# the third control on the lens row (#403, #441) -- the fixture is the
+# plain demo body, not the calendar one above, because this scenario is
+# about the *menu* being reachable and legible, not about a rendering
+# `calendar-grid` already covers.
+view-menu-open	expand-all,down,down,down,down,down,open-view-menu
+
 # The wheel, and the decision behind it: **two gestures resolved by
 # where the pointer is**, which is #332's answer applied to a view with
 # two bands instead of four cells. (430, 100) is grid row 4 -- a week

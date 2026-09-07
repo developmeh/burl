@@ -797,6 +797,12 @@ module Burl
           # (`notes.view`), deliberately, because a view is stickier than
           # a filter and #296's session state would forget it by lunch.
           MATRIX_VIEW_ACTION => -> { toggle_matrix_view! },
+          # The view-menu button beside it (#403, #441): opens the same
+          # List/Matrix/Calendar menu the tree's right-click `View:`
+          # section already offers, from a control that is on screen
+          # rather than a gesture nobody who has not read the source has
+          # a reason to try.
+          VIEW_MENU_ACTION => -> { open_view_menu_at },
 
           # --- #252's personal dictionary panel --------------------------
           #

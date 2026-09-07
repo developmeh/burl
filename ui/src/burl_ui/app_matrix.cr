@@ -300,8 +300,24 @@ module Burl
       # screen. `TaskList.filter_label` beside it makes the same call
       # and the two have to agree about that or the column reads as
       # two controls with two conventions.
+      #
+      # **Widened from a two-state read to a three-state one (#403,
+      # #441).** Once `CALENDAR_VIEW` existed, `matrix_view? ? "List" :
+      # "Matrix"` started lying while the calendar was up: it read
+      # "Matrix" as if that were the only other state, and pressing it
+      # from the calendar landed in the matrix with no way back to the
+      # list from this button at all. The fix is not a third label --
+      # `MATRIX_VIEW_BTN_W` is sized for "List"/"Matrix" and a
+      # calendar-specific word would need its own width and its own
+      # goldens for a button whose job is the fast list<->matrix flip,
+      # not a status readout. Instead the two-way split moves to where
+      # it is actually true: "Matrix" only from the plain list, "List"
+      # from *either* other view. Both are exactly what a press does
+      # from wherever the note happens to be, so the sentence at the
+      # top of this comment goes back to being satisfied in all three
+      # states rather than two of them.
       def matrix_view_label : String
-        matrix_view? ? "List" : "Matrix"
+        @body_view.nil? ? "Matrix" : "List"
       end
 
       private def draw_matrix_view_button : Nil
@@ -328,9 +344,183 @@ module Burl
       # back door" rule rather than defensive padding: a named action
       # must not be able to do what the gesture behind it cannot, and a
       # scripted step reaches the same table a mouse does.
+      #
+      # **From the plain list this goes to the matrix; from *anywhere
+      # else* (matrix or calendar) this goes back to the list** (#403,
+      # #441) -- the same widening `#matrix_view_label` describes,
+      # applied to the verb rather than the word painted on it. Reaching
+      # the calendar specifically, or reaching the matrix specifically
+      # from the calendar, is `#open_view_menu_at`'s job now: this
+      # button stays the fast two-endpoint flip #374 built it as, with
+      # "back to the list" reachable from either of the other two
+      # instead of from just one of them.
       def toggle_matrix_view! : Nil
         return unless matrix_view_visible?
-        set_selected_view!(matrix_view? ? nil : MATRIX_VIEW)
+        set_selected_view!(@body_view.nil? ? MATRIX_VIEW : nil)
+      end
+
+      # --- the view menu (#403, #441) -------------------------------------
+      #
+      # `#toggle_matrix_view!` above is the fast, silent flip between the
+      # two views a person reaches for all day. This is the other half
+      # of the row: a small, permanent, always-visible control that
+      # names every view there is, including the one nothing else on
+      # screen currently mentions.
+      #
+      # ## Why a button beside the toggle, not a wider row and not a
+      # replacement for it
+      #
+      # #403's own comment ruled out a third 62px button on the row's
+      # 158px budget, and #374's own comment ruled out a `View:` row of
+      # its own on the TASKS section's height budget -- both true, and
+      # both about a control the *same size* as what was already there.
+      # Neither considered a smaller one: `filter (62) + gap (6) +
+      # toggle (62)` is 130 of 158, which leaves 28 -- enough for one
+      # more `gap (6) + button (20)` at 156, with 2px to spare, and this
+      # codebase already has 18-20px single-glyph buttons
+      # (`REFLOW_STEP_W`, `RICH_TOOLBAR_BTN_W`) so a button that size is
+      # not a new idea here, only a new place for one.
+      #
+      # A replacement was the other candidate this session considered
+      # and rejected: making the toggle itself open this menu, rather
+      # than flipping directly. #374's comment is why -- "a fast toggle
+      # for the pair somebody flips between all day" was a deliberate
+      # design goal, not an oversight the calendar exposed, and turning
+      # every list<->matrix flip into a two-click menu trip would fix
+      # discoverability by taxing the gesture #374 was built to keep
+      # cheap.
+      #
+      # ## What actually fixes #441
+      #
+      # `App::CONTEXT_MENU_VIEWS`, `#context_menu_view_label` and
+      # `App.view_action` -- unchanged, reused verbatim from the
+      # right-click menu (`app_context_menu.cr`) rather than reimplemented,
+      # so the two menus cannot drift into naming the views differently.
+      # What changes is *where* they are reachable from: a control that
+      # is on screen every time a todotxt note is selected, rather than
+      # a gesture (`right-click -> View:`) nobody who has not already
+      # read the source has a reason to try.
+      VIEW_MENU_ACTION = "open-view-menu"
+
+      VIEW_MENU_BTN_W     = 20
+      VIEW_MENU_BTN_H     = MATRIX_VIEW_BTN_H
+      VIEW_MENU_BTN_GAP   = CONTEXT_PAD
+      VIEW_MENU_BTN_LABEL = "v"
+
+      @view_menu_button = RaylibWidgets::Button.new(
+        VIEW_MENU_BTN_LABEL, VIEW_MENU_ACTION,
+        width: VIEW_MENU_BTN_W, height: VIEW_MENU_BTN_H)
+
+      # The menu itself. Same row height and width as the tree's own
+      # context menu (`CONTEXT_MENU_ROW_H`/`CONTEXT_MENU_WIDTH`) rather
+      # than a new pair of constants, because it draws the identical
+      # `[x] `/`[ ] ` label family and a reader should not have to learn
+      # that the two happen to differ by a pixel.
+      @view_menu : RaylibWidgets::PopupMenu = RaylibWidgets::PopupMenu.new(
+        row_height: CONTEXT_MENU_ROW_H, width: CONTEXT_MENU_WIDTH)
+
+      private def view_menu_button_x : Int32
+        matrix_view_x + MATRIX_VIEW_BTN_W + VIEW_MENU_BTN_GAP
+      end
+
+      private def place_view_menu_button! : Nil
+        pad = (ROW_HEIGHT - VIEW_MENU_BTN_H) // 2
+        @view_menu_button.place(view_menu_button_x,
+          context_tasks_top + ROW_HEIGHT * 2 + pad)
+      end
+
+      # `#in_matrix_view_controls?`'s shape, one button over: pure
+      # geometry for `#update_edit_body`'s click-away arm.
+      def in_view_menu_button_controls?(px : Int32, py : Int32) : Bool
+        return false unless matrix_view_visible?
+        place_view_menu_button!
+        @view_menu_button.hit?(px, py)
+      end
+
+      # `#handle_matrix_view_click`'s shape, one button over.
+      def handle_view_menu_button_click(px : Int32, py : Int32) : Bool
+        return false unless in_view_menu_button_controls?(px, py)
+        action = @view_menu_button.click(px, py)
+        return false unless action
+        unless act = @actions[action]?
+          raise "burl: view menu button #{action.inspect} has no matching action"
+        end
+        act.call
+        true
+      end
+
+      private def draw_view_menu_button : Nil
+        place_view_menu_button!
+        b = @view_menu_button.bounds
+        return unless context_band_inside?(b.y, b.h)
+        Raylib.draw_rectangle(b.x, b.y, b.w, b.h, REFLOW_BUTTON_BG)
+        label_w = measure_text(VIEW_MENU_BTN_LABEL, CONTEXT_SECTION_FONT_SIZE)
+        draw_text(VIEW_MENU_BTN_LABEL, b.x + (b.w - label_w) // 2,
+          b.y + (b.h - CONTEXT_SECTION_FONT_SIZE) // 2,
+          CONTEXT_SECTION_FONT_SIZE, REFLOW_BUTTON_TEXT)
+      end
+
+      # Opens beside the button that triggered it, listing every view
+      # `CONTEXT_MENU_VIEWS` knows about with the same `[x]`/`[ ]`
+      # markers the right-click menu draws -- built fresh at each open,
+      # not held, for `#context_menu_entries`' own reason: the markers
+      # are a read of the selected note.
+      def open_view_menu_at : Nil
+        return unless matrix_view_visible?
+        place_view_menu_button!
+        b = @view_menu_button.bounds
+        entries = CONTEXT_MENU_VIEWS.map do |view|
+          RaylibWidgets::PopupMenu::Entry.new(
+            context_menu_view_label(view), App.view_action(view))
+        end
+        # Right-aligned to the button rather than left-aligned to it:
+        # the button sits near the CONTEXT column's right edge already
+        # (it is the last of three controls on a 158px row), and a menu
+        # opening to the right of it would run past `@window_w` on
+        # every window this row is ever drawn at. Clamped into the
+        # CONTEXT pane and above the footer, the same two bounds
+        # `#open_context_menu_at` and `#open_spell_menu_at` clamp into
+        # for the identical reason: the render harness fails any frame
+        # with ink outside its declared region.
+        x = (b.x + b.w - CONTEXT_MENU_WIDTH).clamp(@context_pane_x, @window_w - CONTEXT_MENU_WIDTH)
+        y = (b.y + b.h).clamp(0, {content_h - entries.size * CONTEXT_MENU_ROW_H, 0}.max)
+        @view_menu.open_at(x, y, entries)
+        @mode = Mode::ViewMenu
+      end
+
+      # One frame of the open menu -- escape, then this frame's press --
+      # `#update_context_menu`'s and `#update_spell_menu`'s shape,
+      # deliberately.
+      def update_view_menu : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          close_view_menu
+          return
+        end
+
+        return unless Raylib::MouseButton::Left.pressed?
+        action = @view_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        close_view_menu
+        return unless action
+
+        unless act = @actions[action]?
+          raise "burl: view menu entry #{action.inspect} has no matching action"
+        end
+        act.call
+      end
+
+      # Back to the tree, not to the editor: unlike `SpellMenu` (opened
+      # from inside `EditBody` with the caret untouched), this button's
+      # own row already leaves `EditBody` before its click is routed --
+      # `PressRoute`'s `LeaveAndClick`, the same handling
+      # `#in_matrix_view_controls?` gets one button over -- so by the
+      # time this menu is open there is no editor to go back to.
+      def close_view_menu : Nil
+        @view_menu.close
+        @mode = Mode::Tree
+      end
+
+      def draw_view_menu : Nil
+        draw_popup_menu(@view_menu)
       end
 
       # Write the selected note's view, or clear it with `nil`.

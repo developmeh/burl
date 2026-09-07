@@ -403,6 +403,11 @@ module Burl
         # between them is arbitrary and this just picks one.
         draw_merge_editor if @mode == Mode::MergeEditor
         draw_context_menu if @mode == Mode::ContextMenu
+        # The view-menu button's own popup (#403, #441) -- anchored in
+        # the CONTEXT pane rather than the body pane, on the same terms
+        # as `#draw_context_menu` just above it, so it is drawn here
+        # rather than inside the body pane's scissor further down.
+        draw_view_menu if @mode == Mode::ViewMenu
         draw_file_menu if @mode == Mode::FileMenu
         # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
         # in this pane and drawn on the identical terms: gated on its own
@@ -910,6 +915,8 @@ module Burl
           {"file_menu", popup_bounds(@file_menu)}
         when Mode::ContextMenu
           {"context_menu", popup_bounds(@context_menu)}
+        when Mode::ViewMenu
+          {"view_menu", popup_bounds(@view_menu)}
         when Mode::SpellMenu
           {"spell_menu", popup_bounds(@spell_menu)}
         when Mode::IconPicker

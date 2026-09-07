@@ -1419,6 +1419,7 @@ module Burl
         end
         draw_tasks_filter_button if tasks_filter_visible?
         draw_matrix_view_button if matrix_view_visible?
+        draw_view_menu_button if matrix_view_visible?
       end
 
       # #296's one button, under the counts.

@@ -94,6 +94,18 @@ module Burl
         EditBody
         Settings
         ContextMenu
+        # The CONTEXT column's view-menu button (#403, #441): a small
+        # permanent control beside the matrix/list toggle, listing every
+        # `notes.view` a todotxt note can be drawn in -- List, Matrix,
+        # Calendar -- with the same `[x]`/`[ ]` markers the tree's own
+        # right-click `View:` section already draws. Its own mode rather
+        # than a second `ContextMenu` state for the same reason
+        # `SpellMenu` is one: different trigger, different pane, and it
+        # leaves back to `Tree` because the click that opened it already
+        # left `EditBody` on the way in (`PressRoute`'s `LeaveAndClick`,
+        # the same handling the toggle button beside it gets). See
+        # `app_matrix.cr`.
+        ViewMenu
         # The body pane's right-click menu: hunspell's suggestions for
         # the misspelled word under the pointer (ADR-0022, #115). Its own
         # mode rather than a second `ContextMenu` state because it leaves
@@ -3741,6 +3753,8 @@ module Burl
             update_theme_editor
           when Mode::ContextMenu
             update_context_menu
+          when Mode::ViewMenu
+            update_view_menu
           when Mode::IconPicker
             update_icon_picker
           when Mode::SpellMenu
