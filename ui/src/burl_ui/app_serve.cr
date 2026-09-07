@@ -200,6 +200,32 @@ module Burl
           @actions["escape"].call
           return
         end
+
+        # The pointer says what a click would do, before the click --
+        # `#update_body_link_cursor`'s own reason one pane over. A code
+        # and an address that respond to a click but look like prose are
+        # a feature nobody finds, which is #441's shape: Paul was told
+        # the calendar existed and could not find it.
+        Raylib.set_mouse_cursor(
+          (serve_hot?(@serve_url_rect) || serve_hot?(@serve_code_rect) ? Raylib::MouseCursor::PointingHand : Raylib::MouseCursor::Default).value)
+
+        # **On the release edge, not the press.** burl's clicks fire on
+        # release everywhere else and a hit test that reads `pressed?`
+        # eats them silently -- which is written down and has bitten this
+        # codebase before. Asked before the click-away block below, which
+        # reads `pressed?` and would otherwise never see these because
+        # `#in_serve_panel?` returns early on them anyway.
+        if Raylib::MouseButton::Left.released?
+          if serve_hot?(@serve_code_rect)
+            @actions["serve-copy-code"].call
+            return
+          end
+          if serve_hot?(@serve_url_rect)
+            @actions["serve-open-url"].call
+            return
+          end
+        end
+
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         # A press inside the panel belongs to whichever raygui control is
@@ -217,6 +243,74 @@ module Burl
       # to draw a code that has already rotated.
       private def serve_code_line(gate : Burl::Serve::Gate) : String
         "code #{gate.code}  (#{gate.seconds_remaining}s)"
+      end
+
+      # The two clickable lines in the running panel, recomputed every
+      # frame by `#draw_serve_running` and read by `#update_serve` on the
+      # next one.
+      #
+      # Measured from the drawn string rather than from a layout guess,
+      # on the manifest's own rule: `#serve_hit_rect` asks
+      # `measure_text` the same question `draw_text` will, so the target
+      # cannot disagree with the ink about where it is. The code's text
+      # changes every second (`(18s)`) and the address changes when the
+      # LAN checkbox moves the bind, so neither can be cached.
+      #
+      # Nil while the panel is not running, which is also the answer
+      # while it is not open at all -- so a stale rect cannot make a
+      # click land on a line that is no longer drawn.
+      @serve_url_rect : Tuple(Int32, Int32, Int32, Int32)? = nil
+      @serve_code_rect : Tuple(Int32, Int32, Int32, Int32)? = nil
+      # What the click acts on, kept beside the rect that triggers it:
+      # the URL without its "serving " prefix, and the code without its
+      # countdown. Drawing and acting on the same value is what stops
+      # "copy the code" from one day copying `code 123456  (18s)`.
+      @serve_url_target : String? = nil
+      @serve_code_target : String? = nil
+
+      # The bounding box of one drawn line, with a little vertical slack
+      # so a target the height of a glyph is not a target the width of a
+      # hair.
+      private def serve_hit_rect(x : Int32, y : Int32, text : String) : Tuple(Int32, Int32, Int32, Int32)
+        {x, y - 2, measure_text(text, MENU_FONT_SIZE), MENU_FONT_SIZE + 4}
+      end
+
+      private def serve_hot?(rect : Tuple(Int32, Int32, Int32, Int32)?) : Bool
+        return false unless r = rect
+        px, py = Raylib.get_mouse_x, Raylib.get_mouse_y
+        px >= r[0] && px < r[0] + r[2] && py >= r[1] && py < r[1] + r[3]
+      end
+
+      # Copy the code, and say so.
+      #
+      # `Raylib.set_clipboard_text` takes the `String` directly -- the
+      # binding is `LibC::Char*` and Crystal converts. (The *read* side
+      # is the broken one: `get_clipboard_text` is declared `Char*`,
+      # which is Crystal's 4-byte `Char`, and needs `.as(UInt8*)`. This
+      # does not need it, and the note is here so the next person does
+      # not copy the wrong neighbour.)
+      def copy_serve_code! : Nil
+        return unless code = @serve_code_target
+        Raylib.set_clipboard_text(code)
+        serve_notice!("code copied")
+      end
+
+      # Open the address in whatever the desktop uses.
+      #
+      # `Platform.open_url`, which already exists and already refuses
+      # anything that is not an allowed scheme -- not a new seam. #94 is
+      # the Platform seam ticket and this is not it.
+      def open_serve_url! : Nil
+        return unless url = @serve_url_target
+        # "opening", not "opened", and the difference is what burl
+        # actually knows. `Platform.open_url` reports whether the
+        # *spawn* succeeded -- `launch` starts `xdg-open` and does not
+        # wait to see whether a browser ever appeared. Under a bare Xvfb
+        # with no browser installed it returns true and nothing opens,
+        # which is exactly the case this wording is honest about:
+        # burl handed the address to the desktop, and what the desktop
+        # did with it is not burl's to claim.
+        serve_notice!(Platform.open_url(url) ? "opening #{url}" : "could not open #{url}")
       end
 
       private def draw_serve_panel : Nil
@@ -309,9 +403,12 @@ module Burl
         address = host.address
         if address
           reachable = !address.loopback?
-          draw_text(Footer.truncate("serving http://#{address.address}:#{address.port}",
-            text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
-            x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.text)
+          url = "http://#{address.address}:#{address.port}"
+          url_line = Footer.truncate("serving #{url}", text_w) { |s| measure_text(s, MENU_FONT_SIZE) }
+          @serve_url_target = url
+          @serve_url_rect = serve_hit_rect(x + SERVE_PANEL_PAD, row, url_line)
+          draw_text(url_line, x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE,
+            serve_hot?(@serve_url_rect) ? Palette.link : Palette.text)
           row += SERVE_LINE_H
           if reachable
             draw_text(Footer.truncate(
@@ -328,7 +425,11 @@ module Burl
           x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
         row += SERVE_LINE_H
 
-        draw_text(serve_code_line(host.gate), x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.text)
+        code_line = serve_code_line(host.gate)
+        @serve_code_target = host.gate.code
+        @serve_code_rect = serve_hit_rect(x + SERVE_PANEL_PAD, row, code_line)
+        draw_text(code_line, x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE,
+          serve_hot?(@serve_code_rect) ? Palette.link : Palette.text)
         row += SERVE_LINE_H + SERVE_PANEL_PAD // 2
 
         Footer.wrap(

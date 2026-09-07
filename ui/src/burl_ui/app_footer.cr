@@ -189,7 +189,7 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       private def footer_file_details : String
-        drag_status_text || unreadable_text || serving_status_text || link_status_text ||
+        drag_status_text || unreadable_text || serve_notice_text || serving_status_text || link_status_text ||
           external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
           @queued_conflicts, @queued_write_conflicts)
@@ -213,6 +213,41 @@ module Burl
       # No expiry, on `unreadable_text`'s own reasoning: this is a fact
       # about the file for as long as it holds, not an event to be read
       # once and let recede.
+      # `code copied`, for a moment after a click on the Serve panel's
+      # code or address.
+      #
+      # **Ahead of `serving_status_text`, and that placement is the whole
+      # of it.** Everything else in this chain is ordered by "whose hand
+      # is on it", and by that rule a standing state outranks a notice
+      # about something that finished -- which is the argument
+      # `#serving_status_text` makes for itself. But `@serve_host` is
+      # non-nil for the entire life of the server, so a notice behind it
+      # would never appear at all: a person clicks the code, nothing
+      # changes, and a click that worked is indistinguishable from a
+      # click that missed. That is the failure this exists to prevent,
+      # so it wins for 150 frames and the serving line comes straight
+      # back.
+      #
+      # Frames rather than wall-clock, on `LINK_STATUS_FRAMES`' own
+      # reasoning: it behaves identically under
+      # `BURL_UI_SCREENSHOT_FRAMES` and needs no clock override, which
+      # is what keeps a golden of this frame reproducible.
+      SERVE_NOTICE_FRAMES = 150
+
+      @serve_notice : String? = nil
+      @serve_notice_frame = 0
+
+      private def serve_notice!(text : String) : Nil
+        @serve_notice = text
+        @serve_notice_frame = @frame
+      end
+
+      private def serve_notice_text : String?
+        return nil unless text = @serve_notice
+        return nil if @frame - @serve_notice_frame >= SERVE_NOTICE_FRAMES
+        text
+      end
+
       private def serving_status_text : String?
         return nil unless host = @serve_host
         return nil unless address = host.address

@@ -381,6 +381,13 @@ module Burl
           "serve-lan-toggle" => -> { toggle_serve_lan! },
           "serve-start"      => -> { start_serving! },
           "serve-stop"       => -> { stop_serving! },
+          # The two things a click on the panel's own text does, named
+          # so a scenario can reach them without a pixel coordinate --
+          # `build_actions`' standing rule, and the same reason
+          # `"serve-lan-toggle"` exists beside a checkbox a mouse can
+          # already reach.
+          "serve-copy-code" => -> { copy_serve_code! },
+          "serve-open-url"  => -> { open_serve_url! },
           # The keyboard's (and a scenario's) way to every value the
           # panel's raygui controls can set with the mouse. They are not
           # a parallel implementation of those controls: each one calls
