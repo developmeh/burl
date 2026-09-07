@@ -70,6 +70,58 @@ Conventions:
 - Do **not** file tickets for work that is deliberately out of scope — an
   open ticket claims something is pending. Those stay documented in
   `HANDOFF.md`.
+- **A request made in conversation gets a ticket before it gets an
+  agent** — see the section below for what it cost not to.
+
+## Where the work comes from (2026-09-07)
+
+Two days, eighteen merges, and a review afterwards asking which of them
+anybody had actually asked for. Both failures below are about **the
+list**, not about the work — every individual thing built was
+defensible, which is exactly why neither was visible while it happened.
+
+- **A request made in conversation loses to the backlog by default.**
+  Of nine tickets one session closed that day, **seven had no line on
+  the Open list at all** — and every one of those that came from Paul
+  directly (#436, #437, #448, #453) was among them. The one exception
+  (#441) had a line only because the coordinator wrote one while
+  dispatching it.
+
+  The mechanism is arithmetic rather than carelessness. The tracker held
+  **151 open tickets** and a Codex review generating findings
+  continuously; those supply options every time somebody asks "what
+  next". A request made in a conversation two days earlier supplies
+  none. So when a coordinating session offered three options for the
+  next lane, all three came off the tracker and **the standing ask was
+  not among them** — and the answer, chosen correctly from that list,
+  sent the day away from what had been asked for. Of the ten merges
+  before the correction, three traced to a request; of the eight after,
+  seven did.
+
+  The fix is mechanical and it is the bullet above: **write it down
+  where the competition happens**, so it argues for itself in the same
+  place as everything else.
+
+- **Read the scope back to whoever asked, before building it.** #437
+  was asked for as *"the url isn't openable in a browser"* — a way to
+  **move** a notebook from a browser. It was scoped, built, checked,
+  merged and pushed as a way to **read** one: a browsable index, note
+  pages, `HtmlExport` reused because it was there. Paul saw it ten and
+  a half hours later and said *"you made a web ui for it… just give me
+  a download link and an upload form"*, and it was deleted and rebuilt.
+
+  **Every gate the project has passed it**, because specs, `just check`,
+  a curl round trip and a browser all verify that the thing built
+  works, and none of them ask whether it is the thing that was wanted.
+  The error entered at scoping and everything downstream inherited it.
+  One sentence — *"this will let you browse your notes and download the
+  file; is that what you meant?"* — costs thirty seconds.
+
+  The same reading error produced the merge-preview panel that drew a
+  bare hash at a person (the exact defect #430's named-base fields had
+  been added to fix, one layer up) and the browsable page that had to
+  be deleted. **When an ask is one sentence long, the interpretation is
+  doing most of the work — so the interpretation is the part to check.**
 
 ## Verifying changes
 
@@ -166,6 +218,21 @@ first and hit anyway:
   reporting `tail`'s status — the identical symptom from a different
   cause, and the two have been sharing one sighting. `just goldens` pipes
   nothing and reprints the refusals underneath everything else.
+
+  **The full ordering is rules, rebase, record, add** (2026-09-07).
+  Record goldens as the *last* step before handing work over, after the
+  final rebase — never mid-work. `just goldens` re-records all of them in
+  one command, so doing it once at the end costs nothing and removes a
+  whole class: goldens recorded against a baseline that then moved fail
+  as **"pixels red, rules green"**, which is indistinguishable from an
+  unstaged golden (#343) and from a regression nobody wrote a rule for.
+  **One symptom, three causes** — ask which master they were recorded
+  against, and check `git status` for an unstaged PNG, before suspecting
+  the third. A uniform bounding box across many scenarios means a
+  uniform cause; scattered or single-scenario diffs mean a real change.
+  The ordering also makes a branch's own green check *sufficient*: the
+  goldens provably match the tree that will be merged, and
+  `git diff <branch> master` being empty proves that tree is master's.
 - **Nix's exit code off a file, never off a pipe.** Every recipe here
   redirects and reads `$?`. **This is not only about `nix`, and #233 is
   the proof**: any `producer | grep -q` under `pipefail` can report
@@ -173,6 +240,19 @@ first and hit anyway:
   a pipe buffer and `grep` stops reading early. It cost months on the
   Xvfb probe above. `ui/help-keys-check.sh` and `ui/gl-primitive-check.sh`
   both did it; both read off files now (#247).
+
+  **The rule names one substitute for a verdict; the class is anything
+  that is not the verdict** (2026-09-07). A backgrounded
+  `just check > log 2>&1; echo "exit=$?"; tail -N log` reports the status
+  of `tail`, so a task notification reading "completed (exit code 0)" sat
+  over a failed check. Neither a file nor a pipe, so the rule as written
+  read as satisfied. **What saved it is local and will not travel**:
+  `just check` prints `nix flake check: exit 0` *into the log*, a line
+  #199 added for the counts and not for this, so a verdict here lands in
+  a file even when the command around it does not. A bare
+  `nix flake check` in any other repo has no such line. Quote the
+  recipe's own verdict line and the counts from `nix log`; a status
+  summary is not either of them.
 
   **The blast radius depends on polarity, and this rule never used to say
   so.** Those two carried the identical bug pointing opposite ways. Where
@@ -216,10 +296,22 @@ first and hit anyway:
   Still true and unchanged: **an OOM kill surfaces as a confusing
   compiler or linker error** in a diff that is fine, and gets debugged as
   a code problem — check `dmesg` before the diff. And still worth using,
-  though for the journal rather than for RAM: put heavy builds
-  through `~/.claude/burl-buildslot.sh` (two `flock` slots, shared across
-  sessions and agents, waits rather than fails, passes the exit code
-  through so it does not break the rule above).
+  though for the journal rather than for RAM: put heavy builds through
+  `~/.claude/burl-buildslot.sh` — `flock` slots shared across sessions
+  and agents, waiting rather than failing, passing the exit code through
+  so it does not break the rule above. **Its default is 4, not the 2 this
+  paragraph used to say**; #379 raised it on the measurement above.
+
+  **A whole `nix flake check` is not one of those jobs, and 2026-09-07
+  settled how it is run.** #379 timed single derivations; a flake check
+  runs many at once, and Paul measured concurrent ones overflowing this
+  box. So full checks are **rationed and serialised**: iterate with
+  `just spec` or one targeted `nix build .#checks.x86_64-linux.<name>`,
+  run a full check **once** before handing work over, and run it as
+  `BURL_BUILD_SLOTS=1 ~/.claude/burl-buildslot.sh just check`. With
+  several sessions working, one of them holds the queue and the others
+  ask. Both facts hold at once — 4 for builds, 1 for a whole check —
+  because they are measurements of different things.
 - **Any probe whose finding is an absence must be run against a case that
   produces a presence, or it is measuring nothing.** Three of these in one
   afternoon, from three different people, every one a comparison that
