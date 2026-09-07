@@ -2010,6 +2010,25 @@ module Burl
     # identical reason: `schema.sql`'s triggers contain `;`-separated
     # statements inside their own `BEGIN..END` bodies, so nothing that
     # prepares one statement at a time can apply it.
+    #
+    # **Not windowed, deliberately (#341).** `WriteTransaction` exists to
+    # protect a live file against a *second* connection or process
+    # reading or writing it while a window is open. Neither can happen
+    # here: this is `:memory:`, opened by `.in_memory` with
+    # `max_pool_size=1` moments before this runs, and a SQLite
+    # `:memory:` database is per-*connection* by construction — there is
+    # no path a second `sqlite3_open` could even name to reach this one.
+    # A window would buy uniformity and nothing else, which #341
+    # explicitly rejects as a reason on its own.
+    #
+    # No `WriteRefused` conversion either, and not by oversight: a
+    # refusal (`SQLITE_BUSY`) means another writer holds the lock, and
+    # there is no other writer this could ever contend with. A raise out
+    # of the `LibSQLite3.exec` above is a genuine bug — a malformed
+    # `SCHEMA_SQL`, not contention — so a raw `SQLite3::Exception` is the
+    # honest report; wrapping it in `WriteRefused` would misname a
+    # startup defect as "try again in a moment" advice that is never
+    # true here.
     private def self.apply_schema_to(db : DB::Database) : Nil
       db.using_connection do |conn|
         handle = conn.as(SQLite3::Connection).to_unsafe
