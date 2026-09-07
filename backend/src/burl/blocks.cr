@@ -731,8 +731,51 @@ module Burl
     # Everything runs inside one `#deferring`, so a flush that touched
     # forty lines materialises the body once rather than forty times, and
     # a crash in the middle leaves the note as it was.
+    #
+    # **The read moved inside that `#deferring` with #277**, and it
+    # applies here as well as to `#merge_buffer`: the doom-list is
+    # computed from `current`, so a block that arrived after a read taken
+    # outside the lock is deleted as a line the caller never named.
+    # `#replace_all` made the same move for ordinals in #315.
+    #
+    # It costs a write lock on a call with nothing to do, because
+    # `#reconcile_on`'s early return is now inside the transaction rather
+    # than before it. That is a chosen cost and a small one: both callers
+    # -- `Notes#set_body_lines` and `#merge_buffer` -- are reached only
+    # from a dirty buffer or a whole-body write arriving over the wire,
+    # so nothing gets here with nothing to do. It is the case
+    # `#replace_all`'s stale pre-read exists to keep out of the lock, and
+    # there is no equivalent of it to keep out here.
     def reconcile(note_id : Int64, lines : Array({String?, String})) : Array(String)
-      current = of(note_id)
+      ids = [] of String
+      deferring(note_id) { |conn| ids = reconcile_on(conn, note_id, lines) }
+      # Outside the transaction, for the reason `#replace_all` spells out
+      # at the same point: `Merkle#touch!` opens its own.
+      touch_or_defer!(note_id)
+      ids
+    end
+
+    # `#reconcile`'s body, given a connection that is already inside the
+    # write transaction and the `#deferring` block.
+    #
+    # Split out for #277. `#merge_buffer` has to compute its merge from a
+    # read taken *under the write lock*, or a write landing between its
+    # read and this one is invisible to the plan and present for the
+    # doom-list below -- so it opens the one transaction, reads on it,
+    # and calls this rather than `#reconcile`, which would open a second.
+    # `Blocks#of(session, note_id)` exists for the same reason one level
+    # down (#315), and this is that argument at the next scope up.
+    #
+    # It reads `current` itself rather than taking it, and that is not an
+    # oversight: this read is on the transaction's connection, so it is
+    # the *same* snapshot `#merge_buffer` planned against -- one read
+    # would be an optimisation, two on one connection under one write
+    # lock cannot disagree, and leaving the read here keeps the public
+    # `#reconcile` a single call rather than two things a caller has to
+    # order correctly.
+    private def reconcile_on(conn : DB::Connection, note_id : Int64,
+                             lines : Array({String?, String})) : Array(String)
+      current = of(conn, note_id)
       by_id = {} of String => Block
       current.each { |block| by_id[block.stable_id] = block }
 
@@ -780,50 +823,45 @@ module Burl
       ids = Array(String?).new(lines.size, nil)
       kept.each_with_index { |block, i| ids[i] = block.stable_id if block }
 
-      deferring(note_id) do |conn|
-        # Deletes first, and it matters: a line demoted by the ordering
-        # walk above is deleted here and re-inserted under the *same*
-        # `stable_id` below, which the UNIQUE index would refuse in the
-        # other order.
-        doomed.each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
-        retexted.each do |(block, text)|
-          conn.exec "UPDATE blocks SET text = :text WHERE id = :id", text, block.id
-        end
+      # Deletes first, and it matters: a line demoted by the ordering
+      # walk above is deleted here and re-inserted under the *same*
+      # `stable_id` below, which the UNIQUE index would refuse in the
+      # other order.
+      doomed.each { |block| conn.exec "DELETE FROM blocks WHERE id = :id", block.id }
+      retexted.each do |(block, text)|
+        conn.exec "UPDATE blocks SET text = :text WHERE id = :id", text, block.id
+      end
 
-        previous = nil.as(String?)
-        lines.each_with_index do |line, i|
-          if block = kept[i]
-            previous = block.ordinal
-            next
-          end
-          ordinal = SortKey.key_between(previous, next_kept[i], @device_id)
-          # A buffer naming one id on two lines is a bug on the owner's
-          # side, but a UNIQUE violation in the middle of a save is a
-          # worse answer than treating the second one as what it visibly
-          # is: another line.
-          stable = line[0]
-          stable = nil if stable && surviving.includes?(stable)
-          stable ||= Blocks.new_stable_id
-          surviving << stable
-          conn.exec(<<-SQL, note_id, ordinal, line[1], stable)
+      previous = nil.as(String?)
+      lines.each_with_index do |line, i|
+        if block = kept[i]
+          previous = block.ordinal
+          next
+        end
+        ordinal = SortKey.key_between(previous, next_kept[i], @device_id)
+        # A buffer naming one id on two lines is a bug on the owner's
+        # side, but a UNIQUE violation in the middle of a save is a
+        # worse answer than treating the second one as what it visibly
+        # is: another line.
+        stable = line[0]
+        stable = nil if stable && surviving.includes?(stable)
+        stable ||= Blocks.new_stable_id
+        surviving << stable
+        conn.exec(<<-SQL, note_id, ordinal, line[1], stable)
             INSERT INTO blocks (note_id, ordinal, text, stable_id)
             VALUES (:note_id, :ordinal, :text, :stable_id)
             SQL
-          ids[i] = stable
-          previous = ordinal
-        end
-        # Last inside the transaction, after the inserts rather than
-        # after the deletes, and the ordering is the whole correctness of
-        # it: the loop above re-inserts a *demoted* block under its own
-        # `stable_id`, so a sweep run between the two would retire the
-        # marks on a line that is still there. Guarded on `doomed`
-        # because a flush that deleted nothing cannot have stranded
-        # anything.
-        WriteConflicts.sweep!(conn) unless doomed.empty?
+        ids[i] = stable
+        previous = ordinal
       end
-      # Outside the transaction, for the reason `#replace_all` spells out
-      # at the same point: `Merkle#touch!` opens its own.
-      touch_or_defer!(note_id)
+      # Last inside the transaction, after the inserts rather than
+      # after the deletes, and the ordering is the whole correctness of
+      # it: the loop above re-inserts a *demoted* block under its own
+      # `stable_id`, so a sweep run between the two would retire the
+      # marks on a line that is still there. Guarded on `doomed`
+      # because a flush that deleted nothing cannot have stranded
+      # anything.
+      WriteConflicts.sweep!(conn) unless doomed.empty?
       ids.map(&.not_nil!)
     end
 
@@ -954,175 +992,224 @@ module Burl
     # on the side of a duplicate question rather than a deleted answer.
     def merge_buffer(note_id : Int64, lines : Array({String?, String}),
                      base : Array(Block), side : Side) : BufferMerge
-      current = of(note_id)
-      base_by_id = {} of String => Block
-      base.each { |block| base_by_id[block.stable_id] = block }
-      current_by_id = {} of String => Block
-      current.each { |block| current_by_id[block.stable_id] = block }
-      named = Set(String).new
-      lines.each { |line| line[0].try { |id| named << id } }
-
-      # `#replace_all`'s re-mint, matched back up: a current block whose
-      # id neither base nor the buffer knows, sitting at the exact
-      # ordinal of a base block that is itself gone, is that base
-      # block's successor -- same slot, new identity, a foreign *edit*
-      # rather than a foreign insert-plus-delete.
-      base_by_ordinal = {} of String => Block
-      base.each { |block| base_by_ordinal[block.ordinal] = block }
-      successor = {} of String => Block
-      succeeded = Set(String).new
-      current.each do |block|
-        next if base_by_id.has_key?(block.stable_id)
-        predecessor = base_by_ordinal[block.ordinal]?
-        next unless predecessor
-        next if current_by_id.has_key?(predecessor.stable_id)
-        successor[predecessor.stable_id] = block
-        succeeded << block.stable_id
-      end
-
-      # Everything that must survive without the buffer speaking for it,
-      # to be spliced between the buffer's lines where its ordinals put
-      # it. Two kinds land here: **foreign inserts** (in `current`, in
-      # neither `base` nor the buffer), and a base block the user
-      # deleted that a second writer *edited* since base -- deletion
-      # loses to edit, so the live version stays. A deleted line nobody
-      # touched appears in neither list and falls to `#reconcile`'s
-      # doom, which is what a deletion is.
-      foreign = current.select do |block|
-        !base_by_id.has_key?(block.stable_id) &&
-          !succeeded.includes?(block.stable_id) &&
-          !named.includes?(block.stable_id)
-      end
-      base.each do |block|
-        next if named.includes?(block.stable_id)
-        live = current_by_id[block.stable_id]? || successor[block.stable_id]?
-        next unless live
-        foreign << live if live.text != block.text
-      end
-      foreign.sort_by!(&.ordinal)
-
-      merged = [] of {String?, String}
+      # #277: one read, taken **inside** the write transaction that will
+      # act on it, on that transaction's own connection.
+      #
+      # This used to read here, compute the whole merge, and hand the
+      # line list to `#reconcile`, which read again -- two queries, no
+      # transaction, and a write landing between them was invisible to
+      # the plan and present for the doom-list. `#reconcile` then deleted
+      # it as a line the merged list does not name, which is the right
+      # thing to do with the list it was handed and the wrong list.
+      # Measured: `diverged` false, `conflicts` 0, no `write_conflicts`
+      # row, and the other writer's line simply gone.
+      #
+      # The shape is `#replace_all`'s, which fixed this exact defect for
+      # ordinals in #315 -- "a `current` fetched before the lock was held
+      # is exactly how two peers ended up computing the same
+      # `blocks.ordinal`". The same sentence with `blocks.ordinal`
+      # replaced by "the set of blocks that exist" is #277.
+      #
+      # **The deadlock `#replace_all` warns about is not this.** That one
+      # is about `Merkle#touch!` running *inside* the write transaction,
+      # because it opens its own; the `touch_or_defer!` below stays
+      # outside for exactly that reason, as it always did one level down
+      # in `#reconcile`.
+      #
+      # **And the lock is not taken more often than before.** Every
+      # `App#flush_body!` call site is gated on `@body_autosaver.dirty?`,
+      # and the other caller is a whole-body write arriving over the
+      # wire, so nothing reaches here with no work to do -- which is the
+      # case `#replace_all`'s stale pre-read exists to keep out of the
+      # lock, and it has no equivalent here to keep out.
+      ids = [] of String
+      merged_body = ""
       diverged = false
       conflicts = 0
-      next_foreign = 0
-      # `{block stable id, base text, the version that did not keep the
-      # line}`, collected rather than written as they are found: the
-      # write is one statement per row against `write_conflicts` and it
-      # wants the note's `stable_id`, which is a query worth not making
-      # on the overwhelmingly common merge that collides with nothing.
-      queued = [] of {String, String?, String, WriteConflicts::Origin}
+      deferring(note_id) do |conn|
+        current = of(conn, note_id)
+        base_by_id = {} of String => Block
+        base.each { |block| base_by_id[block.stable_id] = block }
+        current_by_id = {} of String => Block
+        current.each { |block| current_by_id[block.stable_id] = block }
+        named = Set(String).new
+        lines.each { |line| line[0].try { |id| named << id } }
 
-      lines.each do |line|
-        id = line[0]
-        text = line[1]
-        unless id
-          # A line that has never been stored: `#reconcile`'s nil-id
-          # insert, untouched by any of this.
-          merged << {nil, text}
-          next
+        # `#replace_all`'s re-mint, matched back up: a current block whose
+        # id neither base nor the buffer knows, sitting at the exact
+        # ordinal of a base block that is itself gone, is that base
+        # block's successor -- same slot, new identity, a foreign *edit*
+        # rather than a foreign insert-plus-delete.
+        base_by_ordinal = {} of String => Block
+        base.each { |block| base_by_ordinal[block.ordinal] = block }
+        successor = {} of String => Block
+        succeeded = Set(String).new
+        current.each do |block|
+          next if base_by_id.has_key?(block.stable_id)
+          predecessor = base_by_ordinal[block.ordinal]?
+          next unless predecessor
+          next if current_by_id.has_key?(predecessor.stable_id)
+          successor[predecessor.stable_id] = block
+          succeeded << block.stable_id
         end
-        held = base_by_id[id]?
-        unless held
-          # An id base never held. Either a resurrection out of the
-          # editor's undo snapshot or a base that is somehow behind its
-          # buffer; both times the buffer is the authority, exactly as
-          # it was for every id before base existed.
-          merged << {id.as(String?), text}
-          next
+
+        # Everything that must survive without the buffer speaking for it,
+        # to be spliced between the buffer's lines where its ordinals put
+        # it. Two kinds land here: **foreign inserts** (in `current`, in
+        # neither `base` nor the buffer), and a base block the user
+        # deleted that a second writer *edited* since base -- deletion
+        # loses to edit, so the live version stays. A deleted line nobody
+        # touched appears in neither list and falls to `#reconcile`'s
+        # doom, which is what a deletion is.
+        foreign = current.select do |block|
+          !base_by_id.has_key?(block.stable_id) &&
+            !succeeded.includes?(block.stable_id) &&
+            !named.includes?(block.stable_id)
         end
-        live = current_by_id[id]? || successor[id]?
-        unless live
-          # Gone from the table with no successor at its slot: a
-          # foreign deletion. The user's unchanged line adopts it; a
-          # line the user *edited* outlives it, by resurrection --
-          # deletion loses to edit, in both directions.
-          if text == held.text
+        base.each do |block|
+          next if named.includes?(block.stable_id)
+          live = current_by_id[block.stable_id]? || successor[block.stable_id]?
+          next unless live
+          foreign << live if live.text != block.text
+        end
+        foreign.sort_by!(&.ordinal)
+
+        merged = [] of {String?, String}
+        diverged = false
+        conflicts = 0
+        next_foreign = 0
+        # `{block stable id, base text, the version that did not keep the
+        # line}`, collected rather than written as they are found: the
+        # write is one statement per row against `write_conflicts` and it
+        # wants the note's `stable_id`, which is a query worth not making
+        # on the overwhelmingly common merge that collides with nothing.
+        queued = [] of {String, String?, String, WriteConflicts::Origin}
+
+        lines.each do |line|
+          id = line[0]
+          text = line[1]
+          unless id
+            # A line that has never been stored: `#reconcile`'s nil-id
+            # insert, untouched by any of this.
+            merged << {nil, text}
+            next
+          end
+          held = base_by_id[id]?
+          unless held
+            # An id base never held. Either a resurrection out of the
+            # editor's undo snapshot or a base that is somehow behind its
+            # buffer; both times the buffer is the authority, exactly as
+            # it was for every id before base existed.
+            merged << {id.as(String?), text}
+            next
+          end
+          live = current_by_id[id]? || successor[id]?
+          unless live
+            # Gone from the table with no successor at its slot: a
+            # foreign deletion. The user's unchanged line adopts it; a
+            # line the user *edited* outlives it, by resurrection --
+            # deletion loses to edit, in both directions.
+            if text == held.text
+              diverged = true
+            else
+              merged << {id.as(String?), text}
+            end
+            next
+          end
+          while next_foreign < foreign.size && foreign[next_foreign].ordinal < live.ordinal
+            merged << {foreign[next_foreign].stable_id.as(String?), foreign[next_foreign].text}
+            diverged = true
+            next_foreign += 1
+          end
+          live_id = live.stable_id.as(String?)
+          if text == live.text
+            merged << {live_id, text}
+          elsif live.text == held.text
+            # Only the buffer moved: the ordinary edit, written as ever.
+            merged << {live_id, text}
+          elsif text == held.text
+            # Only the table moved: a foreign edit under an idle line.
+            # The stale buffer text must not win -- this branch existing
+            # is most of what #270 is about.
+            merged << {live_id, live.text}
+            diverged = true
+          elsif composed = Diff3.merge(held.text, text, live.text)
+            # Both moved, in regions that do not overlap. One line's text
+            # is well inside Diff3's envelope, which is the granularity
+            # that module was scoped to all along.
+            merged << {live_id, composed}
             diverged = true
           else
-            merged << {id.as(String?), text}
+            # Both moved, overlapping. One version keeps the line and the
+            # other is queued for a person to answer (#338); `side` says
+            # which, and the method comment says why that is the only
+            # question this branch cannot answer for itself.
+            #
+            # **`diverged` is deliberately not set on the `Mine` arm.** The
+            # line the buffer already holds is the line the note now
+            # spells, so the ids stay parallel and the editor keeps its
+            # caret -- the old doubling set the flag because it inserted a
+            # line the buffer did not have, and a reload mid-word was that
+            # insertion's cost rather than the collision's. On the `Theirs`
+            # arm it is set for the same reason every other foreign-wins
+            # branch above sets it: the caller's body is now precisely what
+            # the note does not say.
+            #
+            # **The kept line keeps `live_id`, exactly as it always did.**
+            # Which side owns a block's identity after a collision is
+            # ADR-0016's question and is deliberately untouched here -- the
+            # owner settled it on #338 as "as long as I know who is mine
+            # and what is theirs I don't care who keeps the id". What is
+            # gone is the *second* line this branch used to append under a
+            # fresh id; what is recorded instead is `origin`, which says
+            # how the filed version arrived rather than leaving that to be
+            # inferred from an id that means something else.
+            keeper, filed, origin = case side
+                                    in Side::Mine
+                                      {text, live.text, WriteConflicts::Origin::Stored}
+                                    in Side::Theirs
+                                      {live.text, text, WriteConflicts::Origin::Submitted}
+                                    end
+            merged << {live_id, keeper}
+            queued << {live.stable_id, held.text, filed, origin}
+            conflicts += 1
+            diverged = true if side.theirs?
           end
-          next
         end
-        while next_foreign < foreign.size && foreign[next_foreign].ordinal < live.ordinal
+        while next_foreign < foreign.size
           merged << {foreign[next_foreign].stable_id.as(String?), foreign[next_foreign].text}
           diverged = true
           next_foreign += 1
         end
-        live_id = live.stable_id.as(String?)
-        if text == live.text
-          merged << {live_id, text}
-        elsif live.text == held.text
-          # Only the buffer moved: the ordinary edit, written as ever.
-          merged << {live_id, text}
-        elsif text == held.text
-          # Only the table moved: a foreign edit under an idle line.
-          # The stale buffer text must not win -- this branch existing
-          # is most of what #270 is about.
-          merged << {live_id, live.text}
-          diverged = true
-        elsif composed = Diff3.merge(held.text, text, live.text)
-          # Both moved, in regions that do not overlap. One line's text
-          # is well inside Diff3's envelope, which is the granularity
-          # that module was scoped to all along.
-          merged << {live_id, composed}
-          diverged = true
-        else
-          # Both moved, overlapping. One version keeps the line and the
-          # other is queued for a person to answer (#338); `side` says
-          # which, and the method comment says why that is the only
-          # question this branch cannot answer for itself.
-          #
-          # **`diverged` is deliberately not set on the `Mine` arm.** The
-          # line the buffer already holds is the line the note now
-          # spells, so the ids stay parallel and the editor keeps its
-          # caret -- the old doubling set the flag because it inserted a
-          # line the buffer did not have, and a reload mid-word was that
-          # insertion's cost rather than the collision's. On the `Theirs`
-          # arm it is set for the same reason every other foreign-wins
-          # branch above sets it: the caller's body is now precisely what
-          # the note does not say.
-          #
-          # **The kept line keeps `live_id`, exactly as it always did.**
-          # Which side owns a block's identity after a collision is
-          # ADR-0016's question and is deliberately untouched here -- the
-          # owner settled it on #338 as "as long as I know who is mine
-          # and what is theirs I don't care who keeps the id". What is
-          # gone is the *second* line this branch used to append under a
-          # fresh id; what is recorded instead is `origin`, which says
-          # how the filed version arrived rather than leaving that to be
-          # inferred from an id that means something else.
-          keeper, filed, origin = case side
-                                  in Side::Mine
-                                    {text, live.text, WriteConflicts::Origin::Stored}
-                                  in Side::Theirs
-                                    {live.text, text, WriteConflicts::Origin::Submitted}
-                                  end
-          merged << {live_id, keeper}
-          queued << {live.stable_id, held.text, filed, origin}
-          conflicts += 1
-          diverged = true if side.theirs?
-        end
-      end
-      while next_foreign < foreign.size
-        merged << {foreign[next_foreign].stable_id.as(String?), foreign[next_foreign].text}
-        diverged = true
-        next_foreign += 1
-      end
-      # `""` is one empty block, never zero rows -- the round trip's
-      # rule, kept even if every line above adopted a foreign deletion.
-      merged << {nil, ""} if merged.empty?
+        # `""` is one empty block, never zero rows -- the round trip's
+        # rule, kept even if every line above adopted a foreign deletion.
+        merged << {nil, ""} if merged.empty?
 
-      unless queued.empty?
-        note_stable_id = @db.query_one(
-          "SELECT stable_id FROM notes WHERE id = :note_id", note_id, as: String)
-        queued.each do |(block_stable_id, base_text, theirs_text, origin)|
-          WriteConflicts.queue!(@db, note_stable_id, block_stable_id, base_text,
-            theirs_text, origin)
+        # On `conn`, with the reads and `#reconcile_on`'s writes, since
+        # #277. The comment above used to argue the *order* of these two
+        # against a crash between them -- `WriteConflicts.queue!` says a
+        # crash there must land on the side of a duplicate question rather
+        # than a deleted answer. That argument is now moot rather than
+        # wrong: one transaction commits both or neither, so there is no
+        # between. The order is kept anyway, because it costs nothing and
+        # the reasoning is still the right reasoning if either ever leaves
+        # this block.
+        unless queued.empty?
+          note_stable_id = conn.query_one(
+            "SELECT stable_id FROM notes WHERE id = :note_id", note_id, as: String)
+          queued.each do |(block_stable_id, base_text, theirs_text, origin)|
+            WriteConflicts.queue!(conn, note_stable_id, block_stable_id, base_text,
+              theirs_text, origin)
+          end
         end
-      end
 
-      ids = reconcile(note_id, merged)
-      BufferMerge.new(ids, Blocks.join(merged.map { |line| line[1] }), diverged, conflicts)
+        ids = reconcile_on(conn, note_id, merged)
+        merged_body = Blocks.join(merged.map { |line| line[1] })
+      end
+      # Outside the transaction, for `#reconcile`'s reason: `Merkle#touch!`
+      # opens its own.
+      touch_or_defer!(note_id)
+      BufferMerge.new(ids, merged_body, diverged, conflicts)
     end
 
     # Rewrites a note's blocks **in place**, one text per existing block,
