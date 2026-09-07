@@ -1,0 +1,14 @@
+# The Serve panel (#394), reached the same way a person reaches it:
+# `file-menu` then its `"serve"` row. Before "Start" -- the golden and
+# this file's own header in `scenarios.tsv` say why the running half of
+# this panel has no golden of its own.
+
+mode Serve
+
+# The tree is still underneath, two rows with the first selected --
+# the same claim `file-menu-open` and every other modal-overlay golden
+# in this suite makes about itself.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note

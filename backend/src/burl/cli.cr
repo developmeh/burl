@@ -5,9 +5,13 @@ require "./conflicts"
 require "./notes"
 require "./tasks"
 require "./stats"
-# The one place the serve tree is pulled in. `src/burl.cr` -- what `ui/`
-# links -- deliberately does not, so the listening socket exists in
-# `burl-backend` and in no other binary (ADR-0034 §6).
+# One of two places the serve tree is pulled in -- `ui/src/burl_ui/
+# app_serve.cr` is the other, since #394 -- and `src/burl.cr`, what
+# `ui/`'s shard depends on, still deliberately does not: the listening
+# socket exists in `burl-backend` and in `burl-ui`'s own explicit
+# require, and nowhere that either binary reaches it by accident
+# (ADR-0034 §6, amended 2026-09-06 for #394). `serve_spec.cr` asserts
+# both requires.
 require "./serve"
 
 module Burl

@@ -1,0 +1,316 @@
+require "raylib-cr/raygui"
+require "./app"
+require "./footer"
+# The deliberate reversal of ADR-0034 §6, done the way that section's own
+# comment asked for: "a clear require, not something buried" (#394).
+#
+# `backend/src/burl.cr` -- the file `ui/`'s shard depends on and the file
+# `serve.cr`'s own header names as the boundary -- still does not
+# require `./serve` or `./totp`, and `serve_spec.cr`'s "does not require
+# the serve tree" example is unchanged. What is new is this second,
+# independent require, reaching `Burl::Serve::Host` the same way
+# `backend/src/burl/cli.cr` always has: directly, and by name, rather
+# than through `burl.cr`. `packages.burl-ui` now links a listening
+# socket, and this line is where that stops being implicit -- see
+# ADR-0034 §6's 2026-09-06 amendment for what that costs and what still
+# bounds it (nothing here constructs a `Burl::Serve::Host` except
+# `#start_serving!`, which nothing calls except the "Serve" action a
+# person clicks).
+require "burl-backend/burl/serve"
+
+module Burl
+  module UI
+    # The "Serve" panel (#394, epic #323 phase 1): the UI half of a
+    # backend that has existed since ADR-0034 with no door into it from
+    # `burl-ui` at all. Reopens `App` on `app_help.cr`'s pattern -- a
+    # fixed centred panel, mostly text, Escape and click-away both leave
+    # it -- with two raygui controls added for the two decisions a
+    # person actually has to make here: whether to reach the LAN, and
+    # when to stop.
+    #
+    # ## What this file does not do
+    #
+    # It does not checkpoint the database before serving. That looks
+    # like an omission next to ADR-0034's own framing of #323 ("serve a
+    # drained file or refuse") and it is not one: ADR-0034 §1 corrects
+    # that framing on the backend's own account -- `Burl::Serve::Host`
+    # answers `GET /burl` with `Database#publish_snapshot_to`, a
+    # `VACUUM INTO` from a read transaction that sees committed WAL
+    # content with **no checkpoint required**, per request, for as long
+    # as the server runs. `Burl::Database::CheckpointBusy` is `#save`'s
+    # exception, and this file never calls `#save`. Serving is complete
+    # by construction on every fetch; there is nothing for this panel to
+    # do about it, and adding a checkpoint call here would be solving a
+    # problem the backend does not have while doing nothing about the one
+    # it does.
+    #
+    # It does not build mDNS/discovery, phase 2's reintegration UI, or a
+    # phone client -- all explicitly out of scope for #394, per #323's
+    # own comment thread and ADR-0034 §8.
+    class App
+      SERVE_PANEL_MAX_W  = 440
+      SERVE_PANEL_MAX_H  = 300
+      SERVE_PANEL_MARGIN =  16
+      SERVE_PANEL_PAD    =  10
+      SERVE_TITLE_H      =  26
+      SERVE_LINE_H       =  20
+      SERVE_CONTROL_H    =  22
+      SERVE_BUTTON_H     =  28
+      SERVE_BORDER       = Raylib::DARKGRAY
+      SERVE_ERROR        = Raylib::RED
+      # Same red the CLI's own "this is reachable from the network" line
+      # earns nowhere -- the terminal has no colour there, and this panel
+      # can afford one for the one sentence in it that is a warning
+      # rather than a status.
+      SERVE_WARNING = Raylib::RED
+
+      # The live server, or `nil` for "not serving". Declared here with
+      # its default, on `@browse_purpose`'s own precedent (Crystal
+      # accepts a declaration-with-default from any file reopening the
+      # class) -- it belongs beside the panel that shows it.
+      #
+      # **Deliberately not reset by the `"serve"` action that opens the
+      # panel, and not reset by `"escape"` either.** A `Burl::Serve::Host`
+      # is a live socket, not panel state: closing the panel must not
+      # silently drop a connection a person on another machine may be
+      # mid-fetch through (`Mode::Serve`'s own comment). The only writers
+      # are `#start_serving!`, `#stop_serving!`, and the three places in
+      # `app.cr` that must not outlive the `@database` a running host
+      # reads (`#open_database!`, `#new_database!`, `#shutdown!`).
+      @serve_host : Burl::Serve::Host? = nil
+
+      # The "Allow connections from other devices on this network"
+      # checkbox's own state -- read only by `#start_serving!`, at the
+      # moment a server is actually constructed, which is what makes it
+      # an *intent* rather than a live fact about the address a running
+      # host is bound to. `#draw_serve_panel` reads the running host's
+      # own `@address` for the truth once one exists; this field only
+      # matters again the next time `#start_serving!` runs.
+      #
+      # Off by default, on ADR-0034 §6's own rule restated for this
+      # surface: reaching the LAN is a second, explicit decision, never
+      # the default a person gets by pressing the one button that starts
+      # serving at all.
+      @serve_lan : Bool = false
+
+      # What `#start_serving!` says when binding failed -- a port already
+      # taken by something else, most plausibly. Cleared when the panel
+      # is (re)opened, on `@browse_error`'s own "cleared on the way in"
+      # rule, so a session that closes the panel and reopens it does not
+      # keep showing a refusal from an attempt two minutes ago.
+      @serve_error : String? = nil
+
+      # Every pixel this panel is responsible for, on `#help_panel_bounds`'s
+      # own "one source rather than a second guess" argument -- read by
+      # the draw, the click-away test, and `#modal_overlay_bounds`.
+      def serve_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
+        w = {SERVE_PANEL_MAX_W, @window_w - 2 * SERVE_PANEL_MARGIN}.min
+        h = {SERVE_PANEL_MAX_H, content_h - 2 * SERVE_PANEL_MARGIN}.min
+        {(@window_w - w) // 2, (content_h - h) // 2, w, h}
+      end
+
+      private def in_serve_panel?(px : Int32, py : Int32) : Bool
+        x, y, w, h = serve_panel_bounds
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # Toggles the LAN checkbox -- the keyboard/script equivalent of
+      # clicking it, on `"font-increase"`'s own reason for existing
+      # beside a control a mouse can already reach.
+      #
+      # A no-op while serving, on the same "read but not editable" rule
+      # `#draw_serve_panel` draws that state with: changing the bind
+      # address takes a stop and a fresh start, and a checkbox that
+      # silently changed while it was describing a socket already open
+      # would be lying about which address that socket is actually
+      # listening on.
+      def toggle_serve_lan! : Nil
+        return if @serve_host
+        @serve_lan = !@serve_lan
+      end
+
+      # Starts `Burl::Serve::Host` against this session's own `@db`, the
+      # one construction site ADR-0034 §6's amendment names as the whole
+      # of the gate: nothing else in this binary calls
+      # `Burl::Serve::Host.new`, and nothing calls this method except the
+      # panel's own "Start" control and a script's `"serve-start"` step.
+      #
+      # ## The sequence, and why it is the CLI's own
+      #
+      # `backend/src/burl/cli.cr`'s `serve` verb is the one working
+      # reference for this: load the persistent host key (`HostKey.load`,
+      # which is what makes the fingerprint the same across sessions --
+      # a fresh unsaved key every time would make every returning
+      # client's pin fail), mint a fresh `Gate` (a new TOTP secret per
+      # serve *session*, ADR-0034 §7 -- pairing again is starting again),
+      # construct the `Host` against it, and bind. Nothing here invents a
+      # second sequence.
+      #
+      # ## The one thing this method does not do, restated
+      #
+      # No checkpoint, no drain, nothing that calls `#save`. See this
+      # file's own header for why that is ADR-0034 §1's decision and not
+      # a gap in this one.
+      #
+      # A bind failure -- most plausibly `DEFAULT_PORT` already taken by
+      # another `burl-backend serve` or a second `burl-ui` window on this
+      # machine -- is caught and shown in the panel rather than raised:
+      # the broad rescue is `#open_recent!`'s own shape, reporting the
+      # exception's class and message rather than swallowing either.
+      def start_serving! : Nil
+        return if @serve_host
+        @serve_error = nil
+        begin
+          host_key = Burl::Serve::HostKey.load
+          gate = Burl::Serve::Gate.new
+          host = Burl::Serve::Host.new(@db, gate, host_key: host_key)
+          bind = @serve_lan ? "0.0.0.0" : Burl::Serve::Host::DEFAULT_BIND
+          host.bind(bind, Burl::Serve::Host::DEFAULT_PORT)
+          spawn { host.listen }
+          @serve_host = host
+        rescue ex
+          @serve_error = "could not start: #{ex.class}: #{ex.message}"
+        end
+      end
+
+      # Stops the server -- the panel's "Stop" button, a script's
+      # `"serve-stop"` step, and the three places in `app.cr` that must
+      # close it before the `@database` a running host reads stops being
+      # this session's own (`#open_database!`, `#new_database!`,
+      # `#shutdown!`). Idempotent, since all four call it unconditionally
+      # rather than checking first.
+      def stop_serving! : Nil
+        return unless host = @serve_host
+        host.close
+        @serve_host = nil
+      end
+
+      private def update_serve : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          @actions["escape"].call
+          return
+        end
+        return unless Raylib::MouseButton::Left.pressed?
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        # A press inside the panel belongs to whichever raygui control is
+        # under it, which hit-tests itself later this same frame in
+        # `#draw` -- `#update_settings`'s own reason for the identical
+        # early return.
+        return if in_serve_panel?(mx, my)
+        @actions["escape"].call
+      end
+
+      # `code 123456 (18s)`, read fresh every frame rather than cached:
+      # `Gate#code`/`#seconds_remaining` are cheap HMAC-SHA1 arithmetic
+      # over the wall clock (`Totp.now`), not a value anything has to
+      # remember between frames, and a cached copy would be the one way
+      # to draw a code that has already rotated.
+      private def serve_code_line(gate : Burl::Serve::Gate) : String
+        "code #{gate.code}  (#{gate.seconds_remaining}s)"
+      end
+
+      private def draw_serve_panel : Nil
+        x, y, w, h = serve_panel_bounds
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
+        draw_thin_outline(x, y, w, h, SERVE_BORDER)
+
+        title = "Serve this database"
+        draw_text(title, x + SERVE_PANEL_PAD, y + 5, MENU_FONT_SIZE, Palette.text)
+        draw_hrule(x + 1, y + SERVE_TITLE_H, w - 2, SERVE_BORDER)
+
+        Raygui.set_style(Raygui::Control::Default.value,
+          Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
+
+        text_w = w - 2 * SERVE_PANEL_PAD
+        row = y + SERVE_TITLE_H + SERVE_PANEL_PAD
+
+        if host = @serve_host
+          row = draw_serve_running(x, row, text_w, host)
+        else
+          row = draw_serve_stopped(x, row, text_w)
+        end
+
+        button_y = y + h - SERVE_PANEL_PAD - SERVE_BUTTON_H
+        button = Raylib::Rectangle.new(
+          x: (x + SERVE_PANEL_PAD).to_f32, y: button_y.to_f32,
+          width: (text_w).to_f32, height: SERVE_BUTTON_H.to_f32)
+        if @serve_host
+          @actions["serve-stop"].call if Raygui.button(button, "Stop") != 0
+        else
+          @actions["serve-start"].call if Raygui.button(button, "Start") != 0
+        end
+      end
+
+      # The not-yet-serving half of the panel: what pressing "Start"
+      # will do, the LAN checkbox, and a refusal if the last attempt
+      # failed. Returns the next free row, on `#draw_conflict_side`'s own
+      # "each drawer says where the next one starts" shape.
+      private def draw_serve_stopped(x : Int32, row : Int32, text_w : Int32) : Int32
+        draw_text(Footer.truncate(
+          "Starts a server other machines on this network can fetch a copy of this database from.",
+          text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+          x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
+        row += SERVE_LINE_H + SERVE_PANEL_PAD
+
+        lan = @serve_lan
+        checkbox = Raylib::Rectangle.new(
+          x: (x + SERVE_PANEL_PAD).to_f32, y: row.to_f32,
+          width: SERVE_CONTROL_H.to_f32, height: SERVE_CONTROL_H.to_f32)
+        # `GuiCheckBox` returns 0 unconditionally in raygui 4.0 and
+        # toggles through the pointer instead -- `app_settings.cr`'s own
+        # note on this, and the same reason the change is read back by
+        # comparison rather than believed from the return value.
+        Raygui.check_box(checkbox, Pointer(LibC::Char).null, pointerof(lan))
+        if lan != @serve_lan
+          @serve_lan = lan
+        end
+        draw_text("Allow connections from other devices on this network (LAN)",
+          x + SERVE_PANEL_PAD + SERVE_CONTROL_H + 6, row + 2,
+          MENU_FONT_SIZE, Palette.text)
+        row += SERVE_LINE_H + SERVE_PANEL_PAD
+
+        if error = @serve_error
+          draw_text(Footer.truncate(error, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+            x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, SERVE_ERROR)
+          row += SERVE_LINE_H
+        end
+        row
+      end
+
+      # The serving half: address, host fingerprint, the rotating code,
+      # and the network warning the CLI's own `serve` verb prints when
+      # the bind reaches past loopback (ADR-0034's security section made
+      # this a bounded claim, not a secret to leave the person to
+      # discover).
+      private def draw_serve_running(x : Int32, row : Int32, text_w : Int32, host : Burl::Serve::Host) : Int32
+        address = host.address
+        if address
+          reachable = !address.loopback?
+          draw_text("serving http://#{address.address}:#{address.port}",
+            x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.text)
+          row += SERVE_LINE_H
+          if reachable
+            draw_text("reachable from the network -- the transfer is not encrypted",
+              x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, SERVE_WARNING)
+            row += SERVE_LINE_H
+          end
+        end
+        row += SERVE_PANEL_PAD // 2
+
+        draw_text("host #{host.host_key.fingerprint}",
+          x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
+        row += SERVE_LINE_H
+
+        draw_text(serve_code_line(host.gate), x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.text)
+        row += SERVE_LINE_H + SERVE_PANEL_PAD // 2
+
+        draw_text(Footer.truncate(
+          "Read this code aloud, or hand it to the other machine -- it changes every 30 seconds.",
+          text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+          x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
+        row += SERVE_LINE_H
+        row
+      end
+    end
+  end
+end

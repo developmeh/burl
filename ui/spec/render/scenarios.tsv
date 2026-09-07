@@ -3508,6 +3508,33 @@ dictionary-last-word-removed	edit-body,type:teh.,right-click:405:17,spell-learn,
 # `Dictionary (1)` proves the number came out of the table rather than
 # out of the drawn panel, which has never been opened here.
 file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,file-menu
+
+# The Serve panel (#394), before "Start" is ever pressed: the hint line,
+# the "Allow connections from other devices on this network" checkbox
+# unchecked (ADR-0034 §6's own rule -- reaching the LAN is a second,
+# explicit decision, never the default a person gets from opening this
+# panel at all), and nothing yet running.
+#
+# **Only this half of the panel gets a golden.** The other half -- what
+# it shows once "Start" is actually pressed -- carries a rotating TOTP
+# code and a countdown (`Burl::Serve::Gate#code`/`#seconds_remaining`,
+# ADR-0034 §7) with no `BURL_UI_CLOCK`-style override anywhere in
+# `Burl::Totp`: it is minted from `Time.utc`, per serve *session*, on
+# purpose (a new pairing is a new session), so a golden recorded now
+# would show a code the harness can never reproduce running the same
+# script a minute later. That is `burl-ui(1)` (#352)'s own reason for
+# having no golden here, restated for a second panel: not every
+# structural constraint this harness has is about the ink-ratio floor.
+# Driving the real binary under `xdotool` on a real display is what
+# verified it instead -- Start, the address and fingerprint, the code
+# and its countdown, the footer's own status line agreeing with the
+# panel, the LAN checkbox actually moving the bind from `127.0.0.1` to
+# `0.0.0.0` (confirmed with `ss` and a real `curl` round trip against
+# `/roots`, `/burl` and `/host`), and Stop actually closing the socket
+# (confirmed the same way) -- and is recorded in this ticket's own
+# report rather than in a frame nothing here can hold still.
+serve-panel-open	file-menu,serve
+
 # --- the smallest window burl can be (#191, #256) ---------------------
 #
 # Three frames at 500x300, which is `ui.cr`'s `set_window_min_size` and
@@ -3525,9 +3552,9 @@ file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,f
 # the fix, `settings-small-window` failed it at 312px into 280 and
 # `file-menu-small-window` at 286 into 280.
 #
-# The File menu is fifteen rows here — fourteen fixed (thirteen plus
-# "Help", #352 -- see `app_file_menu.cr`'s "Tasks" row comment for why
-# it was already thirteen, not twelve, before Help) plus "Open recent
+# The File menu is sixteen rows here — fifteen fixed (fourteen plus
+# "Serve", #394 -- see `app_file_menu.cr`'s "Tasks" row comment for why
+# it was already fourteen, not twelve, before Serve) plus "Open recent
 # >", which is present because the harness's own launch recorded this
 # `.burl` as a recent (see file-menu-open.rules) — against the twelve
 # that fit at this window's height. So it pages: eleven rows and

@@ -189,10 +189,35 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       private def footer_file_details : String
-        drag_status_text || unreadable_text || link_status_text ||
+        drag_status_text || unreadable_text || serving_status_text || link_status_text ||
           external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
           @queued_conflicts, @queued_write_conflicts)
+      end
+
+      # `serving 127.0.0.1:7373 - code 123456 (18s)` (#394), for as long
+      # as `@serve_host` is up -- whether or not the Serve panel is even
+      # open, which is the whole point: closing the panel does not stop
+      # the server (`Mode::Serve`'s own comment), so this is the only
+      # place left that says a fetch is possible right now.
+      #
+      # Ahead of `link_status_text`/`external_change_text` in the chain
+      # and behind `unreadable_text`, on that method's own ordering rule:
+      # this describes a *state* that is true of the screen right now,
+      # which outranks a notice about something that already finished,
+      # and "I cannot read the file" outranks even that -- a person
+      # cannot fetch a database this app cannot itself read. Ahead of a
+      # drag it is not: a drag is the user's hand, right now, and nothing
+      # here competes with that.
+      #
+      # No expiry, on `unreadable_text`'s own reasoning: this is a fact
+      # about the file for as long as it holds, not an event to be read
+      # once and let recede.
+      private def serving_status_text : String?
+        return nil unless host = @serve_host
+        return nil unless address = host.address
+        Footer.serving_status(address.address, address.port,
+          host.gate.code, host.gate.seconds_remaining, !address.loopback?)
       end
 
       # `changed by another program - cannot read it yet`, once
