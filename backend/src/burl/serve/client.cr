@@ -375,8 +375,16 @@ module Burl
       #
       # A partial with no meta is not resumed -- it is started over. That
       # is the conservative direction of the same rule.
+      # `progress`, when given, is called with `{bytes on disk, total}`
+      # as the body streams -- the bytes already parked by a resumed
+      # fetch included, so it counts toward the same total the header
+      # names rather than restarting at zero. `total` is nil when the
+      # host sent no length. Optional, and the CLI passes nothing: see
+      # `#stream_body` for why a raising hook cannot take the transfer
+      # down with it.
       def self.fetch(base_url : String, code : String, destination : String,
-                     resume : Bool = true, identity : Identity? = nil) : Fetched
+                     resume : Bool = true, identity : Identity? = nil,
+                     progress : Proc(Int64, Int64?, Nil)? = nil) : Fetched
         refuse_existing!(destination)
 
         partial = partial_path(destination)
@@ -475,7 +483,8 @@ module Burl
                 write_meta(meta_path, tag, length)
               end
 
-              streamed, interrupted = stream_body(response.body_io, file, digest)
+              streamed, interrupted = stream_body(response.body_io, file, digest,
+                progress.try { |hook| ->(so_far : Int64) { hook.call(start + so_far, total); nil } })
             ensure
               file.close
             end
@@ -646,8 +655,26 @@ module Burl
       # reader raises `IO::EOFError` on a short body rather than
       # returning a short read, so a truncated transfer arrives here as
       # an exception and never as a loop that simply ends.
+      # `progress` is called with the bytes written **so far by this
+      # call**, once per buffer, and is optional (#434).
+      #
+      # It exists because `burl-ui` has to draw a footer while a 63 MB
+      # snapshot arrives, and nothing here could say how far along it
+      # was: this method streamed to completion and returned. The CLI
+      # passes nothing and is unchanged.
+      #
+      # **A raising callback must not take the transfer down**, which is
+      # why it is wrapped rather than called plainly. The caller is a
+      # footer counter; a fetch that has moved 40 MB is worth more than
+      # a progress indicator, and the alternative -- a `rescue` around
+      # this method at every call site -- would make every future caller
+      # responsible for a hazard only this parameter introduces. The
+      # exception is swallowed rather than reported for the same reason:
+      # there is nowhere for it to go that is not louder than the thing
+      # it interrupted.
       private def self.stream_body(source : IO, sink : IO,
-                                   digest : Digest::SHA256? = nil) : {Int64, IO::Error?}
+                                   digest : Digest::SHA256? = nil,
+                                   progress : Proc(Int64, Nil)? = nil) : {Int64, IO::Error?}
         streamed = 0_i64
         buffer = Bytes.new(STREAM_BYTES)
         begin
@@ -656,6 +683,13 @@ module Burl
             sink.write(slice)
             digest.try(&.update(slice))
             streamed += read
+            if hook = progress
+              begin
+                hook.call(streamed)
+              rescue
+                # See above: a footer is not worth a transfer.
+              end
+            end
           end
         rescue ex : IO::Error
           return {streamed, ex}

@@ -1,0 +1,20 @@
+# The half that makes a preview a preview: Escape writes nothing.
+#
+# One action past `import-preview-open`, and every assertion here is
+# about an absence -- which is exactly why the scenario beside it
+# exists. `conflicts_queued 0` alone would pass on a build where the
+# panel never opened at all, or where the import silently failed; it is
+# only evidence *because* `import-preview-open` proves the same chain
+# one step earlier reached a panel describing a drain with a conflict in
+# it. Neither scenario is worth much without the other.
+mode Tree
+
+# The drain had exactly one conflict to queue and did not queue it.
+conflicts_queued 0
+conflict_index -1
+
+# And it applied nothing else either: the body is still what this side
+# typed, not the merge. `Import.report` runs against a mirror, so there
+# is nothing here for Escape to undo -- which is the property this pins
+# rather than the undoing.
+body_text MINE at the desk

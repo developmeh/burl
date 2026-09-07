@@ -1,0 +1,307 @@
+require "raylib-cr/raygui"
+require "./app"
+require "./footer"
+
+module Burl
+  module UI
+    # The merge dialog CLAUDE.md has described for months and the app has
+    # never had (#434, #149).
+    #
+    # ## What it is for
+    #
+    # `Database#import_report` was written for #149 so "the UI and the
+    # MCP server" could ask what a drain *would* do before one happened.
+    # The CLI previews (`burl-backend pull` prints a report and stops,
+    # ADR-0034 SS11) and so does the MCP server (`burl_merge_report`).
+    # `ui/` never called it: `App#import_copy!` went straight to
+    # `Database#import_from!`, so the one surface where a **click** lands
+    # a merge into the file somebody is editing was the only one that
+    # applied without showing anything first.
+    #
+    # ## Why a mode rather than a confirmation
+    #
+    # A drain is not a yes/no question. It creates, deletes, renames and
+    # reparents notes, it can queue conflicts a person then has to
+    # answer, and since #430 it names the base it chose -- which is the
+    # fact that makes the rest of the report checkable, and the fact a
+    # bare "Import this copy?" throws away. So this is a panel that shows
+    # the report and has an Apply button, on `Mode::Serve`'s shape: a
+    # fixed centred overlay, Escape and click-away both leave, and every
+    # control has a named action behind it so a script can reach it.
+    #
+    # ## What Apply does about the gap between preview and result
+    #
+    # `Import.apply!` re-prepares from the live database rather than
+    # replaying a plan, so a write that lands between the preview and
+    # the click cannot be applied from a stale plan -- but it *can* make
+    # the applied result differ from the report shown. This says so when
+    # it happens, and it is deliberately narrow about how:
+    # `Import::Result` carries `conflict_count`, `nothing_to_do` and
+    # `reorders_declined`, and those three are compared. It does **not**
+    # carry the note and block counts `Import::Report` has, so "it
+    # touched four notes, not three" is a sentence this cannot honestly
+    # say and does not attempt. Widening `Result` to carry them is its
+    # own ticket; inventing a comparison here would be a claim the data
+    # does not support.
+    class App
+      MERGE_PREVIEW_MAX_W    = 520
+      MERGE_PREVIEW_MAX_H    = 260
+      MERGE_PREVIEW_MARGIN   =  16
+      MERGE_PREVIEW_PAD      =  10
+      MERGE_PREVIEW_TITLE_H  =  26
+      MERGE_PREVIEW_LINE_H   =  18
+      MERGE_PREVIEW_BUTTON_H =  28
+      MERGE_PREVIEW_BORDER   = Raylib::DARKGRAY
+      # How many change rows the panel lists before it stops and says how
+      # many it did not draw. A drain of a long-diverged copy can name
+      # hundreds; a panel that grew to fit them would stop being a panel.
+      MERGE_PREVIEW_MAX_ROWS = 6
+
+      # The report this panel is showing, and the file it is about. Both
+      # nil except in `Mode::MergePreview` -- set together by
+      # `#preview_copy!` and cleared together on the way out, because a
+      # report without its path cannot be applied and a path without its
+      # report has nothing to show.
+      @merge_preview : Burl::Import::Report? = nil
+      @merge_preview_path : String? = nil
+
+      # What the apply had to say beyond the counts: a divergence from
+      # the preview, or a refusal. Drawn in the panel it belongs to
+      # rather than the footer, on `@serve_error`'s own reasoning -- the
+      # place a person is looking when the thing happens.
+      @merge_preview_note : String? = nil
+
+      def merge_preview_bounds : Tuple(Int32, Int32, Int32, Int32)
+        w = {MERGE_PREVIEW_MAX_W, @window_w - 2 * MERGE_PREVIEW_MARGIN}.min
+        h = {MERGE_PREVIEW_MAX_H, content_h - 2 * MERGE_PREVIEW_MARGIN}.min
+        {(@window_w - w) // 2, (content_h - h) // 2, w, h}
+      end
+
+      private def in_merge_preview?(px : Int32, py : Int32) : Bool
+        x, y, w, h = merge_preview_bounds
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # Ask what draining `path` would do, and show it.
+      #
+      # Replaces the straight-to-`import_from!` call this method used to
+      # be. The two refusal shapes it already handled are unchanged and
+      # still handled here rather than in the panel, because both are
+      # answered by picking a different file out of the list already on
+      # screen: `nothing_to_do` leaves the browser open with the reason
+      # in its hint line, and a `Refused` is left to the caller's rescue
+      # for the same purpose.
+      def preview_copy!(path : String) : Nil
+        flush_body! if @body_autosaver.dirty?
+        report = @db.import_report(path)
+
+        if report.nothing_to_do
+          @browse_error = report.detail || "nothing to import: already drained"
+          return
+        end
+
+        @merge_preview = report
+        @merge_preview_path = path
+        @merge_preview_note = nil
+        close_file_browser!
+        @mode = Mode::MergePreview
+      end
+
+      # Apply the previewed drain. The button's action, and the only
+      # place in `ui/` that writes a merge.
+      def apply_merge_preview! : Nil
+        return unless path = @merge_preview_path
+        previewed = @merge_preview
+        result = @db.import_from!(path)
+
+        # Said before the tree is rebuilt, because `#reset_to!` is what
+        # makes the panel go away and this is the sentence that has to
+        # outlive it.
+        note = divergence_note(previewed, result)
+
+        close_merge_preview!
+        close_file_browser!
+        reset_to!(Notes.new(@db.db), @db)
+        @browse_error = note
+        open_conflicts! if result.conflict_count > 0
+      end
+
+      # The three fields `Import::Result` and `Import::Report` genuinely
+      # share, compared -- and nothing else. See this class's header for
+      # why the note and block counts are absent rather than forgotten.
+      private def divergence_note(previewed : Burl::Import::Report?,
+                                  result : Burl::Import::Result) : String?
+        return nil unless report = previewed
+        if result.nothing_to_do && !report.nothing_to_do
+          return "the copy was drained by something else before this applied"
+        end
+        if result.conflict_count != report.conflict_count
+          return "applied with #{result.conflict_count} conflict(s); " \
+                 "the preview showed #{report.conflict_count}"
+        end
+        nil
+      end
+
+      def close_merge_preview! : Nil
+        @merge_preview = nil
+        @merge_preview_path = nil
+        @merge_preview_note = nil
+      end
+
+      private def update_merge_preview : Nil
+        if Raylib::KeyboardKey::Escape.pressed?
+          @actions["escape"].call
+          return
+        end
+        return unless Raylib::MouseButton::Left.pressed?
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        # `#update_serve`'s early return, for its reason: a press inside
+        # the panel belongs to whichever raygui control hit-tests itself
+        # later this frame in `#draw`.
+        return if in_merge_preview?(mx, my)
+        @actions["escape"].call
+      end
+
+      private def draw_merge_preview_panel : Nil
+        return unless report = @merge_preview
+        x, y, w, h = merge_preview_bounds
+        Raylib.draw_rectangle(x, y, w, h, Palette.background)
+        draw_thin_outline(x, y, w, h, MERGE_PREVIEW_BORDER)
+
+        draw_text("Import from a copy", x + MERGE_PREVIEW_PAD, y + 5,
+          MENU_FONT_SIZE, Palette.text)
+        draw_hrule(x + 1, y + MERGE_PREVIEW_TITLE_H, w - 2, MERGE_PREVIEW_BORDER)
+
+        Raygui.set_style(Raygui::Control::Default.value,
+          Raygui::DefaultProperty::TextSize.value, MENU_FONT_SIZE)
+
+        text_w = w - 2 * MERGE_PREVIEW_PAD
+        # The return is dropped, and `#draw_serve_panel` had already
+        # written down why one line over: the buttons are anchored to
+        # the panel bottom (`y + h`) rather than flowed after the
+        # content, so where the body stopped is not read by anything,
+        # and "assigning that return would be a variable that looks
+        # load-bearing and is not". I assigned it anyway, and
+        # `checks.burl-lint` caught it as `Lint/UselessAssign` -- the
+        # same paragraph, in the file I copied this panel's shape from,
+        # arguing against the exact line I wrote.
+        #
+        # The method still returns the row, on the "each drawer says
+        # where the next one starts" shape the other panels use, so a
+        # future section below it has somewhere to begin.
+        draw_merge_preview_body(report, x,
+          y + MERGE_PREVIEW_TITLE_H + MERGE_PREVIEW_PAD, text_w)
+
+        button_y = y + h - MERGE_PREVIEW_PAD - MERGE_PREVIEW_BUTTON_H
+        half = (text_w - MERGE_PREVIEW_PAD) // 2
+        apply = Raylib::Rectangle.new(
+          x: (x + MERGE_PREVIEW_PAD).to_f32, y: button_y.to_f32,
+          width: half.to_f32, height: MERGE_PREVIEW_BUTTON_H.to_f32)
+        cancel = Raylib::Rectangle.new(
+          x: (x + MERGE_PREVIEW_PAD + half + MERGE_PREVIEW_PAD).to_f32, y: button_y.to_f32,
+          width: half.to_f32, height: MERGE_PREVIEW_BUTTON_H.to_f32)
+        @actions["merge-preview-apply"].call if Raygui.button(apply, "Apply") != 0
+        @actions["escape"].call if Raygui.button(cancel, "Cancel") != 0
+      end
+
+      # The report, in the order a person reads it: what would change,
+      # then how many questions it would ask, then which base it diffed
+      # from. Returns the next free row on `#draw_serve_stopped`'s "each
+      # drawer says where the next one starts" shape.
+      private def draw_merge_preview_body(report : Burl::Import::Report,
+                                          x : Int32, row : Int32, text_w : Int32) : Int32
+        left = x + MERGE_PREVIEW_PAD
+        # **Which file.** Written first and found missing by looking at
+        # the first golden rather than by review: the panel said "Import
+        # from a copy" and named no copy, so the one fact a person needs
+        # before approving a merge -- which file is about to be merged
+        # into this one -- was the fact it did not carry. The basename
+        # rather than the path, on the footer's own reasoning: the
+        # directory is where they just were.
+        source = @merge_preview_path.try { |p| File.basename(p) } || "(a copy)"
+        draw_text(source, left, row, MENU_FONT_SIZE, Palette.text)
+        row += MERGE_PREVIEW_LINE_H
+
+        summary = "#{report.notes.size} note change(s), " \
+                  "#{report.blocks.size} block change(s), " \
+                  "#{report.conflict_count} conflict(s)"
+        draw_text(summary, left, row, MENU_FONT_SIZE, Palette.text)
+        row += MERGE_PREVIEW_LINE_H + MERGE_PREVIEW_LINE_H // 2
+
+        # Notes then blocks, sharing one budget rather than a budget
+        # each: a drain that renames forty notes and a drain that
+        # rewrites forty lines are the same amount of panel, and giving
+        # each list its own cap would let one of them push the base line
+        # off the bottom.
+        shown = 0
+        report.notes.each do |change|
+          break if shown >= MERGE_PREVIEW_MAX_ROWS
+          draw_text("  #{change.kind}  #{change.title}", left, row,
+            MENU_FONT_SIZE, Palette.text)
+          row += MERGE_PREVIEW_LINE_H
+          shown += 1
+        end
+        report.blocks.each do |change|
+          break if shown >= MERGE_PREVIEW_MAX_ROWS
+          draw_text("  #{change.kind}  #{change.note_title}: #{change.preview}",
+            left, row, MENU_FONT_SIZE, Palette.text)
+          row += MERGE_PREVIEW_LINE_H
+          shown += 1
+        end
+        remaining = report.notes.size + report.blocks.size - shown
+        if remaining > 0
+          draw_text("  ... and #{remaining} more", left, row, MENU_FONT_SIZE, Palette.muted)
+          row += MERGE_PREVIEW_LINE_H
+        end
+
+        row += MERGE_PREVIEW_LINE_H // 2
+        draw_text(base_line(report), left, row, MENU_FONT_SIZE, Palette.muted)
+        row + MERGE_PREVIEW_LINE_H
+      end
+
+      # #430's three fields, rendered for a person rather than echoed.
+      #
+      # The first draft printed `base #{base_name} (#{base_kind})` and
+      # the golden showed what that is: `fork:a77f282dc2804adfa196f58035f93251
+      # (pin)` -- a 32-hex name nobody can act on, which is the same
+      # failure as the bare hash #430 added these fields to replace. The
+      # *kind* is the half that carries the meaning -- a `checkpoint` is
+      # a tree this database saved, a `pin` is one an import or a
+      # copy-out named -- and `created_at` is when, which is the half a
+      # person can check against their own memory of the afternoon.
+      #
+      # So: the kind, in words. The opaque name is deliberately not
+      # drawn; it is in `burl stats` and the CLI report for anybody who
+      # needs to grep for it.
+      #
+      # **And neither is `base_created_at`, which is the more
+      # interesting absence.** The second draft drew it -- "diffed from
+      # a fork point, 2026-09-07 19:23" -- and it is genuinely the half
+      # a person can check against their own memory of the afternoon.
+      # It also made this panel's golden **unreproducible**: the stamp
+      # is the fork pin's `created_at`, minted when the scenario's
+      # `save-as` ran, so the same script a minute later draws different
+      # pixels. Measured, as 5 differing pixels against a golden
+      # recorded seconds earlier.
+      #
+      # `serve-panel-open`'s scenario comment reached the same wall from
+      # the other side and answered it by photographing only the half
+      # without a clock in it. The same trade here would cost the whole
+      # panel a golden rather than one line of it, so the line goes
+      # instead: the kind is the half #430 says carries the meaning, and
+      # a wall clock in a drawn panel is a panel that cannot have a
+      # stable golden. Restoring it wants a `BURL_UI_CLOCK`-style
+      # override, which is its own ticket and not this one's.
+      def base_line(report : Burl::Import::Report) : String
+        kind = case report.base_kind
+               when "checkpoint" then "a save"
+               when "history"    then "a version kept before a delete"
+               when "pin"        then "a fork point"
+               when "live"       then "the current tree"
+               else                   "a shared tree"
+               end
+        "diffed from #{kind}"
+      end
+    end
+  end
+end

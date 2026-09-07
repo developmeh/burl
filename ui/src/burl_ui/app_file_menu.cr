@@ -1331,7 +1331,7 @@ module Burl
             # with the reason in its hint line, because the next move is
             # almost certainly to pick a different file out of the list
             # already on screen. See `#import_copy!`.
-            import_copy!(path)
+            preview_copy!(path)
           in BrowsePurpose::AttachFile
             attach_file!(path)
             close_file_browser!

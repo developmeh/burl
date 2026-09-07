@@ -713,6 +713,24 @@ module Burl
             # disambiguation story: two notes called "Notes" produce two
             # rows that differ only there, and a rule that could not see
             # it could not tell the feature was working.
+            # #434's preview panel, so its claims are assertable rather
+            # than only photographed. A golden alone would catch a
+            # changed sentence as moved pixels, which is the ambiguity
+            # #429 is about -- "rules green, pixels red" is also the
+            # signature of a regression nobody wrote a rule for. These
+            # are the four things the panel asserts about a drain that
+            # has not happened, so these are the four a rule can check.
+            if report = @merge_preview
+              j.field "merge_preview" do
+                j.object do
+                  j.field "source", @merge_preview_path.try { |p| File.basename(p) }
+                  j.field "notes", report.notes.size
+                  j.field "blocks", report.blocks.size
+                  j.field "conflicts", report.conflict_count
+                  j.field "base", base_line(report)
+                end
+              end
+            end
             j.field "link_picker" do
               j.object do
                 j.field "open", link_picker_open?

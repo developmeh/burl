@@ -820,6 +820,59 @@ describe Burl::Serve do
       end
     end
 
+    # #434's progress hook, which exists so `burl-ui` can draw a footer
+    # while a snapshot arrives. Before it, `.fetch` streamed to
+    # completion and returned, and nothing could say how far along it
+    # was.
+    it "434: reports progress as the body streams, ending at the fetched size" do
+      with_host do |_db, host, gate|
+        with_scratch_path do |path|
+          seen = [] of {Int64, Int64?}
+          done = Burl::Serve::Client.fetch(host.base_url, gate.code, path,
+            progress: ->(so_far : Int64, total : Int64?) { seen << {so_far, total}; nil })
+
+          # That it fired at all, before anything about what it said --
+          # a hook that silently stopped being called would leave every
+          # assertion below vacuously true on an empty array.
+          seen.should_not be_empty
+          seen.last[0].should eq(done.bytes)
+          seen.last[0].should eq(File.size(path))
+          # Monotone, and counted in bytes on disk rather than bytes
+          # this call moved, which is the distinction a resumed fetch
+          # turns into a visible one.
+          seen.map(&.[0]).should eq(seen.map(&.[0]).sort)
+          seen.last[1].should eq(done.bytes)
+        end
+      end
+    end
+
+    # And the rule that keeps a footer from costing a transfer.
+    it "434: a raising progress hook does not take the fetch down with it" do
+      with_host do |db, host, gate|
+        with_scratch_path do |path|
+          calls = 0
+          done = Burl::Serve::Client.fetch(host.base_url, gate.code, path,
+            progress: ->(_so_far : Int64, _total : Int64?) do
+              calls += 1
+              raise "the footer fell over"
+            end)
+
+          # The fetch completed, whole and verified, and the hook really
+          # did raise -- both halves, because "it did not crash" is also
+          # what a hook that was never called looks like.
+          calls.should be > 0
+          done.bytes.should eq(File.size(path))
+          fetched = Burl::Database.open(path)
+          begin
+            fetched.db.scalar("SELECT count(*) FROM notes").as(Int64)
+              .should eq(db.db.scalar("SELECT count(*) FROM notes").as(Int64))
+          ensure
+            fetched.close
+          end
+        end
+      end
+    end
+
     it "fetches, verifies and renames into place" do
       with_host do |db, host, gate|
         with_scratch_path do |path|

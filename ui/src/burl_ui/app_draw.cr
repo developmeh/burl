@@ -425,6 +425,9 @@ module Burl
         # that never clicks "Serve..." draws not one pixel of it and
         # constructs no `Burl::Serve::Host`.
         draw_serve_panel if @mode == Mode::Serve
+        # #434's merge preview, same gating: a run that never imports
+        # a copy draws not one pixel of it.
+        draw_merge_preview_panel if @mode == Mode::MergePreview
 
         # Clipped to its own pane, which it never was before there was
         # anything to its right: the wrap column count is an *average*
