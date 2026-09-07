@@ -3659,6 +3659,18 @@ describe Burl::MCP::Tools do
         report = JSON.parse(tools.call("burl_merge_report", args(%({"path":#{copy_path.to_json}}))))
 
         report["copy_id"].should eq(copy_id)
+        # #430: how the base was arrived at, not only what it hashes to.
+        # An assistant reading this over a file it did not watch being
+        # written has the hash and nothing else, and a base chosen
+        # wrongly and one chosen rightly are the same 64 characters.
+        report["base_root"].as_s.should_not be_empty
+        base_name = report["base_name"].as_s
+        Burl::Merkle.merge_base_pin?(base_name).should be_false
+        db.db.scalar("SELECT hash FROM merkle_roots WHERE name = :n", base_name)
+          .should eq(report["base_root"].as_s)
+        report["base_kind"].as_s.should eq(
+          db.db.scalar("SELECT kind FROM merkle_roots WHERE name = :n", base_name))
+        report["base_created_at"].as_s.should_not be_empty
         report["nothing_to_do"].should be_false
         report["empty"].should be_false
         report["applied"].should be_false

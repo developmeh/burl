@@ -341,19 +341,18 @@ unrelated databases each copied while empty name it for good. Discovery
 skips it and refuses in those terms, because unioning two strangers'
 files without a word is exactly what the old gate was right to prevent.
 
-**Ordering is a quality choice, not a correctness one**, and the
-distinction is worth keeping: every candidate is a tree both files
-genuinely held, so any of them is a legitimate three-way base — an older
-one costs a bigger diff and more conflicts, never a wrong merge. Newest
-first by *home's* `created_at`, which is what `Merkle#roots` already
-orders by. Home's, because the two files only agree on `created_at` for
-rows that existed when the bytes were copied; a retention snapshot each
-side takes of the same tree afterwards is a different row, with a random
-name and its own clock. Within home it is monotone — `retain!` names the
-live tree just before the write that would orphan it, `pin!` names it at
-copy-out, `publish_root!` restamps `live` on every save. The known way
-to order badly is a conflicted import's `import:<id>:base` pin, whose
-`created_at` is the import's clock over an older tree.
+**Ordering was called a quality choice, not a correctness one, and that
+was wrong — see the 2026-09-07 amendment below (ticket #430).** The
+claim was that every candidate is a tree both files genuinely held, so
+any of them is a legitimate three-way base: an older one costs a bigger
+diff and more conflicts, "never a wrong merge". The paragraph then
+named its own counterexample and dismissed it — a conflicted import's
+`import:<id>:base` pin, whose `created_at` is the import's clock over
+an older tree. Ordering is now `Merkle#named_trees`, still newest first
+by *home's* clock; home's, because the two files only agree on
+`created_at` for rows that existed when the bytes were copied, and a
+retention snapshot each side takes of the same tree afterwards is a
+different row with a random name and its own clock.
 
 **Two consequences worth stating rather than discovering.**
 
@@ -941,6 +940,82 @@ The schema is untouched: `kind = 'pin'` already covers it, and
   it passed *before* the fix as well: sharing the name gave it away for
   free, which is exactly why nothing was watching the other retirement.
 
+## Amendment, 2026-09-07: base ordering was a correctness choice after all
+
+Ticket #430. The 2026-08-23 amendment above said ordering the shared
+roots was a matter of quality — every candidate is a tree both files
+genuinely held, so an older base costs a bigger diff and more conflicts,
+"never a wrong merge" — and in its last sentence named the way to order
+badly: a conflicted import's `import:<id>:base` pin, whose `created_at`
+is the *import's* clock over an *older* tree, because `Merkle#pin!`
+restamps that column on every write. The counterexample was written
+down beside the claim and read as a footnote to it.
+
+**An older base is not merely a bigger diff.** Deletion-loses-to-edit is
+decided against the base, at both tiers (`Import::Plan#plan`'s
+`.removed?` branch, and `#merge_blocks`' final `else`). With an older
+base, every note home touched between the two candidate trees reads as
+"mine changed since base" — so a deletion the other side made of one of
+those notes is discarded, no conflict is queued, and neither side says
+anything. Reproduced, and this is `backend/spec/import_spec.cr`'s "430:"
+example: publish a copy at T0, edit home to T1, `cp` a second copy
+there, drain the first back with a conflict (which writes the pin),
+delete on the second a note home changed in between, drain it. The note
+survives with `conflict_count == 0`.
+
+### The rule
+
+`Import.discover_base` and `Import.shared_base` both read
+`Merkle#named_trees`: one row per hash, newest first by the newest row
+naming that hash, **with `import:<id>:base` pins not voting**. That pin
+is the only row in the table whose clock is a claim about the past.
+Every other writer names the tree that was current for it —
+`publish_root!` and `#checkpoint!` the tree just saved, `#retain!` the
+live tree about to be orphaned, and the drain's
+`fork:`/`:consumed`/`:theirs` pins the tree the two sides just agreed
+on. A tree whose only row is a base pin keeps that row's clock rather
+than being dropped: it is still a tree both files held, and losing the
+candidate would turn a merge into a refusal.
+
+### Two rules that were tried and are wrong, both measured
+
+*Rank a hash by its earliest row.* The obvious restamp-proof key, and it
+broke two unrelated examples in `import_spec.cr`. **Trees recur**:
+hashes are content-addressed, so a database that deletes what it added
+is back at a hash it already passed through, and `Checkout.revert!` is
+that on purpose. In "does not re-apply a discovered source drained once
+already" the copy's deletion lands home on a tree it held four writes
+earlier, the fork point outranks it, and the re-drain gate — which needs
+theirs' drained root to *be* the base — stops firing.
+
+*Rank home-authored kinds above pins.* Also wrong, for a state that
+exists: after a stamped copy is drained, `Import.apply!` advances
+`fork:<copy_id>` onto theirs' drained root, and when the merge result
+differs from it that pin is the **only** row home holds for that tree —
+measured, no `checkpoint`, no `live`, no `history`. A copy of that copy
+shares exactly that tree and it is the right base for draining it;
+stepping back to the fork point is #430 through a different door.
+
+### What is not fixed here
+
+`created_at` is millisecond-precision `strftime`, so two trees named in
+one millisecond tie, and `rowid` only makes that deterministic (it is
+insertion order among surviving rows; `VACUUM` and `VACUUM INTO`
+preserve it, measured). Two trees home really did name in one
+millisecond have no order between them. The same coarse clock is ticket
+#381 — `prune_checkpoints!` misses same-millisecond rows — a different
+question about the same column, and neither fix settles the other.
+
+### The choice is now visible
+
+Because it can be wrong, a person has to be able to see it.
+`Import::Report` carries `base_name`, `base_kind` and `base_created_at`
+beside `base_root`; `burl import --dry-run` prints them under the hash
+line and `burl_merge_report` emits them. A hash cannot be argued with —
+a wrong base and a right one print the same twelve characters — and
+`kind` is the half that carries the suspicion: a `checkpoint` is a tree
+home saved, a `pin` is one an import or a copy-out named.
+
 ## More information
 
 - Tickets: [#153](https://todo.sr.ht/~ninjapanzer/burl/153) (retention,
@@ -953,8 +1028,10 @@ The schema is untouched: `kind = 'pin'` already covers it, and
   [#224](https://todo.sr.ht/~ninjapanzer/burl/224) (the stamp is a
   claim about trees, checked against the file presenting it), and
   [#361](https://todo.sr.ht/~ninjapanzer/burl/361) (the conflict queue
-  is a root), and [#375](https://todo.sr.ht/~ninjapanzer/burl/375) (a
-  consumed record is not a conflict pin — the last amendment).
+  is a root), [#375](https://todo.sr.ht/~ninjapanzer/burl/375) (a
+  consumed record is not a conflict pin), and
+  [#430](https://todo.sr.ht/~ninjapanzer/burl/430) (base ordering was a
+  correctness choice after all — the last amendment).
 - ADR-0016 §6 and its addendum are the substrate; ADR-0014 owns
   `compact!`; ADR-0017 owns `publish_copy_to` and is why reintegration
   reads only published copies.

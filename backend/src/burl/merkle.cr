@@ -1007,6 +1007,150 @@ module Burl
       rows
     end
 
+    # A merge-base pin's name -- the one row in `merkle_roots` whose
+    # clock is a claim about the *past* rather than about what this
+    # database held when it wrote (#430).
+    #
+    # `Import.apply!` writes `import:<id>:base` over the tree a
+    # conflicted drain merged **from**, so its `created_at` is the
+    # import's clock over an older tree, and `#pin!` restamps that
+    # column on every write. Every other writer in the file names the
+    # tree that was current for it: `publish_root!` the tree just
+    # saved, `#checkpoint!` the same, `#retain!` the live tree about to
+    # be orphaned, and the drain's `fork:`/`:consumed`/`:theirs` pins
+    # the tree the two sides just agreed on.
+    #
+    # Matched on the name because that is where the fact lives: the
+    # name is built by interpolation in `Import.apply!`,
+    # `Checkout.unwind_imports` and `Conflicts.retire_pins_if_drained`,
+    # and a `kind` of its own would be a schema migration for a
+    # distinction only this method asks about. `import_spec.cr`'s
+    # "430:" example asserts that the pin a real conflicted drain
+    # leaves is the one this recognises, and that it is the only such
+    # row, so the coupling is guarded rather than assumed.
+    def self.merge_base_pin?(name : String) : Bool
+      name.starts_with?("import:") && name.ends_with?(":base")
+    end
+
+    # Every *tree* this database names, one row per hash, newest first
+    # -- and the answer to "which tree did these two files last agree
+    # on", which is `Import.discover_base` and `Import.shared_base`
+    # (#430).
+    #
+    # `#roots` above lists rows and this lists trees, and the difference
+    # is not tidiness. One hash sits under several names: a `checkpoint`
+    # from the save that made it, a `fork:` pin from a copy-out over it,
+    # an `import:<id>:base` pin from a drain that merged *from* it.
+    # "How recently did home hold this tree" gets a different answer per
+    # row, and the answer a merge base needs is a property of the tree.
+    #
+    # ## The rule: the newest row naming a hash, with base pins not
+    # voting
+    #
+    # `#merge_base_pin?` above is the whole of the correction. Ordering
+    # here used to be `#roots`' plain `created_at DESC`, and #430 is
+    # what came of it: a conflicted drain pins `import:<id>:base` over
+    # an older tree with the import's clock, that row outranks the newer
+    # tree the two files still share, and the next discovered drain
+    # merges from the older one. Deletion-loses-to-edit is decided
+    # against the base at both tiers, so every note home touched in
+    # between reads as "mine changed since base" and a deletion the
+    # other side made of one of them is discarded -- no conflict queued,
+    # nothing said. The comment on `discover_base` called that a quality
+    # choice and named this pin as the way to pick badly in the same
+    # breath; it was a correctness bug, and `import_spec.cr`'s "430:"
+    # example is the sequence.
+    #
+    # ## What was tried first, and why the newest and not the earliest
+    #
+    # "Rank a hash by the *earliest* row naming it" is the obvious
+    # restamp-proof key, and it is wrong, measured -- it broke two
+    # unrelated examples in `import_spec.cr` before anything else did.
+    # **A tree recurs.** Hashes are content-addressed, so a database
+    # that deletes what it just added is back at a hash it already
+    # passed through, and `Checkout.revert!` is that on purpose. In
+    # "does not re-apply a discovered source drained once already" the
+    # copy's deletion lands home on a tree home held four writes
+    # earlier; the earliest row naming it is that old checkpoint, the
+    # fork point outranked it, and the re-drain gate -- which needs
+    # theirs' drained root to be the base -- stopped firing.
+    #
+    # So the clock stays the newest row's, and exactly one row is
+    # stopped from voting. That is the smaller claim as well as the
+    # working one: every writer's timestamp means "home held or agreed
+    # on this tree at this moment" and is worth reading as the newest
+    # such moment, except the one row that was never making that claim.
+    #
+    # ## Ranking pins below trees home authored would re-open it
+    #
+    # The other candidate was to prefer `checkpoint`/`live`/`history`
+    # over pins and it is wrong for a case that exists: after a stamped
+    # copy is drained, `.apply!` advances `fork:<copy_id>` onto
+    # *theirs'* drained root, and when the merge result differs from it
+    # that pin is the **only** row home holds for that tree (measured --
+    # no checkpoint, no live, no history). A copy of that copy shares
+    # exactly that tree and it is the correct base for draining it;
+    # stepping back to the fork point instead is #430 through a
+    # different door.
+    #
+    # ## The tie, which is real and is only made deterministic here
+    #
+    # `created_at` is millisecond-precision `strftime`, so two trees
+    # named in one millisecond tie. `rowid` breaks it: SQLite hands an
+    # insert `max(rowid) + 1` over the *surviving* rows, so among rows
+    # that still exist it is insertion order, and `VACUUM` /
+    # `VACUUM INTO` preserve that order (measured -- neither renumbered
+    # at all, and a renumbering copies in rowid order anyway). It is the
+    # rowid of the row whose clock won, never a minimum over the hash:
+    # a restamp updates a row **in place** and keeps its rowid, and
+    # `live` is rowid 1 in every database while carrying whatever tree
+    # was saved last.
+    #
+    # Deterministic, not meaningful: two trees home really did name in
+    # one millisecond have no order between them and this picks one.
+    # The same coarse clock is ticket #381 -- a `prune_checkpoints!`
+    # boundary that misses same-millisecond rows -- which is a
+    # different question about the same column and neither fix settles
+    # the other.
+    def named_trees : Array(Root)
+      voting = {} of String => {Root, Int64}
+      parked = {} of String => {Root, Int64}
+      @db.query("SELECT name, hash, kind, reason, created_at, rowid FROM merkle_roots") do |rs|
+        rs.each do
+          root = read_root(rs)
+          rowid = rs.read(Int64)
+          into = Merkle.merge_base_pin?(root.name) ? parked : voting
+          held = into[root.hash]?
+          if held.nil? || root.created_at > held[0].created_at ||
+             (root.created_at == held[0].created_at && rowid > held[1])
+            into[root.hash] = {root, rowid}
+          end
+        end
+      end
+      # A tree whose *only* row is a base pin is still a tree both files
+      # held -- the pin is what keeps it collectable-proof while a
+      # conflict is open, and its checkpoint may have been pruned since.
+      # It keeps its own clock rather than being dropped: silently
+      # losing a candidate would turn a merge into a refusal.
+      parked.each { |hash, row| voting[hash] = row unless voting.has_key?(hash) }
+      voting.values.sort! do |a, b|
+        by_clock = b[0].created_at <=> a[0].created_at
+        by_clock.zero? ? b[1] <=> a[1] : by_clock
+      end.map(&.[0])
+    end
+
+    # The row `#named_trees` would report for one hash -- the newest
+    # row naming that tree, under the same rule, with its name, kind and
+    # home's clock on it. Nil for a hash this database names nowhere.
+    #
+    # This is what makes a chosen merge base legible to a person (#430):
+    # a bare hash cannot be argued with, and "the checkpoint your save
+    # made at 09:31" and "the pin a drain left behind" are the two
+    # answers that tell you whether the engine picked what you expected.
+    def named_tree(hash : String) : Root?
+      named_trees.find { |root| root.hash == hash }
+    end
+
     private def read_root(rs : DB::ResultSet) : Root
       Root.new(
         name: rs.read(String),
