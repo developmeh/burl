@@ -335,43 +335,6 @@ module Burl
       end
     end
 
-    # `.write`'s two halves, rendered to a `String` rather than a file --
-    # for a caller (the serve HTML surface, #437) that wants to answer
-    # one HTTP request rather than populate a directory.
-    #
-    # **Deliberately the same layout `.write` puts on disk**, not a
-    # reinvented one: `index_html` links to `notes/<page.filename>` and
-    # `note_html`'s own nav links back to `../index.html`, so a caller
-    # that serves these two at `/` and `/notes/<filename>` gets a
-    # working site with no href rewritten anywhere -- see `serve/web.cr`
-    # for the routes that do exactly that. Splitting the export in two
-    # (`.render_index` here, `.render_page` for one note) rather than
-    # one "render everything" call is what lets a request answer without
-    # writing every other page nobody asked for.
-    def self.render_index(notes : Array(Note), title : String) : String
-      index_html(Site.new(notes), title)
-    end
-
-    # One note's page, found by the exact filename `.filename_for` would
-    # give it -- `nil` when no note in `notes` produced that filename,
-    # which a caller reads as "no such page" rather than an error, the
-    # same way a hash `Serve::Blobs` does not hold is a 404 and not one.
-    #
-    # `extra` is a fragment of already-built HTML, inserted right after
-    # the body's closing `</article>` and before the "Contains" nav --
-    # `nil` by default, so `.write`'s own output is byte-for-byte
-    # unchanged. It exists for exactly one caller: the serve surface's
-    # attachments list, which is not a question this module has ever had
-    # to answer (a static export has no `/file/<hash>` to link an
-    # attachment to) and does not belong inside `#note_html` as a third
-    # concern threaded through `Site`.
-    def self.render_page(notes : Array(Note), filename : String, extra : String? = nil) : String?
-      site = Site.new(notes)
-      page = site.pages.values.find { |p| p.filename == filename }
-      return nil unless page
-      note_html(page, site, extra)
-    end
-
     # `<id>-<title>.html`, with everything a filesystem would object to
     # replaced by `-`. Public to the module (not `private`) because
     # `Site` builds it and specs assert on it: the filename *is* the
@@ -419,7 +382,7 @@ module Burl
       io << "</ul>\n"
     end
 
-    private def self.note_html(page : Page, site : Site, extra : String? = nil) : String
+    private def self.note_html(page : Page, site : Site) : String
       note = page.note
       body = String.build do |io|
         io << "<nav class=\"burl-nav\"><a href=\"../" << INDEX_FILE << "\">index</a>"
@@ -433,7 +396,6 @@ module Burl
         io << "</nav>\n"
         io << "<h1>" << HTML.escape(note.title) << "</h1>\n"
         io << "<article class=\"burl-body\">\n" << render_body(note, site) << "</article>\n"
-        io << extra if extra
 
         children = site.children_of(note.id)
         unless children.empty?

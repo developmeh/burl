@@ -1,24 +1,22 @@
 require "html"
-require "../attachment"
 require "../html_export"
-require "./blobs"
+require "../import"
 
 module Burl
   module Serve
-    # The HTML chrome `Host` adds for #437: the code-entry page nobody is
-    # authenticated to see past, and the one fragment `Burl::HtmlExport`
-    # was never asked to render -- an attachments list wired to
-    # `/file/<hash>` -- inserted into a note's own page rather than
-    # reimplemented as a second document renderer. Everything that *is* a
-    # document (the index, a note's markup, the shared page chrome) stays
-    # `HtmlExport`'s; this module only adds what a static export on disk
-    # never needed: a login form, and a list of files a static export
-    # would have had to copy alongside itself instead of linking.
+    # The HTML chrome `Host` adds for #437, corrected the same day by
+    # Paul once he opened it (ADR-0034 §12's 2026-09-07 amendment): a
+    # code-entry page nobody is authenticated to see past, and, once
+    # admitted, a page for *moving* the notebook rather than reading it
+    # a second way -- a download link and an upload form, and a result
+    # page for what the upload's drain did. `HtmlExport.document` is the
+    # one thing reused from that module (the shared chrome and
+    # stylesheet); nothing here renders a note's own markup any more.
     #
-    # No dependency on `Host` in either direction -- the file prefix a
-    # link is built from is a parameter, not a shared constant, so this
-    # file can be required (and specced) without pulling in the server
-    # that happens to be its only caller today.
+    # No dependency on `Host` in either direction -- constants and
+    # parameters rather than a shared reference, so this file can be
+    # required (and specced) without pulling in the server that happens
+    # to be its only caller today.
     module Web
       # `POST` target for the code-entry form. Named once so the form
       # markup here and `Host`'s route match against the same string
@@ -51,45 +49,54 @@ module Burl
         HtmlExport.document("Serve this database", body)
       end
 
-      # The fragment `HtmlExport.render_page`'s `extra` inserts into a
-      # note's own page: one `<li>` per attachment, a working
-      # `/file/<hash>` link wherever the bytes can be named by hash, and
-      # plain text where they cannot. Empty for a note with no
-      # attachments, so `render_page`'s `extra` is a true no-op rather
-      # than an empty `<nav>` every page would otherwise carry.
+      # The authenticated `/` (#448): what replaces the browsable index
+      # #437 first built. A download link for the snapshot `GET /burl`
+      # already streams -- its own `Content-Disposition` filename is
+      # what makes a plain `<a>` land as something sensible rather than
+      # a file named `burl` -- and a form that posts a `.burl` straight
+      # to `POST /receive`.
       #
-      # `file_prefix` is `Host::FILE_PREFIX`, passed rather than named,
-      # per this module's header.
-      def self.attachments_fragment(list : Array(Attachment), blobs : Blobs, file_prefix : String) : String
-        return "" if list.empty?
-        String.build do |io|
-          io << "<nav class=\"burl-attachments\"><h2>Attachments</h2>\n<ul>\n"
-          list.each do |attachment|
-            label = HTML.escape(attachment.filename)
-            if hash = attachment_hash(attachment, blobs)
-              io << "<li><a href=\"" << file_prefix << hash << "\">" << label << "</a></li>\n"
-            else
-              io << "<li>" << label << " (not available over this connection)</li>\n"
-            end
-          end
-          io << "</ul>\n</nav>\n"
+      # `enctype="multipart/form-data"` is what makes this an ordinary
+      # HTML file-upload form rather than something a browser cannot
+      # produce; `Host#serve_receive`'s own comment says how the same
+      # route also answers a raw request body for `curl`/API callers,
+      # and how the response shape follows which one arrived.
+      def self.home_page(database_filename : String) : String
+        name = HTML.escape(database_filename)
+        body = String.build do |io|
+          io << "<h1>" << name << "</h1>\n"
+          io << "<p><a href=\"/burl\">Download " << name << "</a></p>\n"
+          io << "<h2>Send a .burl back</h2>\n"
+          io << "<form method=\"post\" action=\"/receive\" enctype=\"multipart/form-data\" class=\"burl-receive\">\n"
+          io << "<input type=\"file\" name=\"burl\" accept=\".burl\" required>\n"
+          io << "<button type=\"submit\">Send</button>\n"
+          io << "</form>\n"
         end
+        HtmlExport.document(database_filename, body)
       end
 
-      # The one hash `#attachments_fragment` needs per row, routed to
-      # whichever tier actually has one -- `Blobs`' own asymmetry
-      # (#333, #337): tier 2 already carries `files.content_hash` and
-      # answers for free; tier 1 has none stored and is hashed on the
-      # spot by `Blobs#hash_for_sqlar_name?`; a shortcut's bytes were
-      # never in this `.burl` at all, and `Blobs` refuses those on
-      # purpose (its own header says why) rather than reading the
-      # host's filesystem to answer for one.
-      private def self.attachment_hash(attachment : Attachment, blobs : Blobs) : String?
-        case attachment.kind
-        in Attachment::Kind::Chunked  then blobs.attachments.content_hash(attachment)
-        in Attachment::Kind::Sqlar    then blobs.hash_for_sqlar_name?(attachment.sqlar_name)
-        in Attachment::Kind::Shortcut then nil
+      # What `POST /receive` answers a browser's own upload form with --
+      # "a page that shows what the drain did" rather than the JSON a
+      # script gets for the identical bytes. `Import::Result`'s fields,
+      # the same ones the JSON response carries and no others: no base
+      # here either, for the reason `Host#serve_receive`'s own comment
+      # gives.
+      def self.receive_result_page(result : Import::Result) : String
+        body = String.build do |io|
+          if result.nothing_to_do
+            io << "<h1>Nothing to do</h1>\n"
+            io << "<p>" << HTML.escape(result.detail || "") << "</p>\n"
+          else
+            io << "<h1>Received</h1>\n"
+            io << "<p>Import " << HTML.escape(result.import_id || "") << "</p>\n"
+            io << "<p>" << result.conflict_count << " conflict(s) queued</p>\n"
+            if result.reorders_declined > 0
+              io << "<p>" << result.reorders_declined << " reordering(s) declined</p>\n"
+            end
+          end
+          io << "<p><a href=\"/\">Back</a></p>\n"
         end
+        HtmlExport.document("Received", body)
       end
     end
   end

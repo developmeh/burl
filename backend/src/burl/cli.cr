@@ -951,12 +951,17 @@ module Burl
     # the secret is in memory and never in the `.burl`, and stopping the
     # server ends it.
     private def self.serve(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[bind port])
+      positional, flags = options(argv, %w[bind port receive])
       return usage(stderr) unless positional.size == 1
 
       bind = flags["bind"]? || Serve::Host::DEFAULT_BIND
       port = (flags["port"]? || Serve::Host::DEFAULT_PORT.to_s).to_i?
       raise BadArgument.new("--port takes a number, not #{flags["port"]?.inspect}") unless port
+      # `false` by default -- ADR-0034 §6's rule applied to the second
+      # direction: reaching further is always a second, explicit
+      # decision, and "serves read-only" has to stay a real thing
+      # `serve` can mean rather than something #448 quietly retired.
+      receive = boolean(flags, "receive") || false
 
       with_database(positional[0]) do |db|
         gate = Serve::Gate.new
@@ -965,7 +970,7 @@ module Burl
         # server is never a side effect on the machine; persistence
         # belongs here, in the verb somebody typed.
         host_key = Serve::HostKey.load
-        host = Serve::Host.new(db, gate, host_key: host_key)
+        host = Serve::Host.new(db, gate, host_key: host_key, receive_enabled: receive)
         address = host.bind(bind, port)
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"
@@ -978,7 +983,16 @@ module Burl
           # screen can fetch the whole database.
           stdout.puts "this is reachable from the network; the transfer is not encrypted"
         end
-        stdout.puts "routes #{Serve::Host::ROUTES.join(", ")} -- nothing here writes to #{positional[0]}"
+        if receive
+          # The one line that used to be an unconditional claim and is
+          # not any more (#448) -- said out loud for the same reason the
+          # network-reachability line above is, rather than left to be
+          # noticed by someone reading the source.
+          stdout.puts "routes #{Serve::Host::ROUTES.join(", ")} -- " \
+                      "receiving is enabled: a device with the code can drain a .burl back into #{positional[0]}"
+        else
+          stdout.puts "routes #{Serve::Host::ROUTES.join(", ")} -- nothing here writes to #{positional[0]}"
+        end
         stdout.flush
 
         spawn { host.listen }

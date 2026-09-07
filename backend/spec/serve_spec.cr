@@ -121,6 +121,50 @@ private def with_pair(&)
   end
 end
 
+# A host with receiving switched on, and `home` -- its owner's live
+# database -- already holding a note nobody else has, so a spec can
+# tell a drain actually ran rather than merely returned 200.
+private def with_receiving_host(max_receive_bytes : Int64 = Burl::Serve::Host::MAX_RECEIVE_BYTES, &)
+  with_test_db do |home|
+    Burl::Notes.new(home.db).create(title: "Home note", body: "before anything arrives", parent_id: nil)
+    home.save
+
+    gate = Burl::Serve::Gate.new
+    host = Burl::Serve::Host.new(home, gate, log: nil,
+      receive_enabled: true, max_receive_bytes: max_receive_bytes)
+    host.bind("127.0.0.1", 0)
+    spawn { host.listen }
+    Fiber.yield
+    begin
+      yield home, host, gate
+    ensure
+      host.close
+    end
+  end
+end
+
+# A snapshot of `home` that has since grown a note of its own -- the
+# bytes a real sending device would hold. `home.publish_snapshot_to`
+# rather than `publish_copy_to`, on `with_pair`'s own reasoning above:
+# an unstamped snapshot forces the drain through `discover_base` rather
+# than a stamped fast path, which is the path a real network handoff
+# takes. Read back with `gets_to_end` on a binary open, the same idiom
+# "records nothing about the host, and mints no lineage" (below) already
+# uses to treat a whole `.burl` as bytes rather than text.
+private def related_upload(home : Burl::Database) : Bytes
+  with_scratch_path do |theirs_path|
+    home.publish_snapshot_to(theirs_path)
+    theirs = Burl::Database.open(theirs_path)
+    begin
+      Burl::Notes.new(theirs.db).create(title: "Sent back", body: "from the other device", parent_id: nil)
+      theirs.save
+    ensure
+      theirs.close
+    end
+    File.open(theirs_path, "rb") { |file| file.gets_to_end }.to_slice
+  end
+end
+
 describe Burl::Serve do
   describe "the library ui/ links" do
     it "does not require the serve tree through burl.cr" do
@@ -172,34 +216,74 @@ describe Burl::Serve do
       # answers to a conflict discard something somebody wrote, so a
       # route that drained or resolved would have to be somebody's
       # decision here rather than a drift -- and phase 2 is this endpoint
-      # pointed the other way, not a second one.
+      # pointed the other way, not a second one, was true until #448
+      # asked for the other direction on purpose (see ADR-0034's own
+      # 2026-09-07 §3/§5/§11 amendment). What #149 still guards is
+      # narrower and unmoved: a drain **queues**, and nothing here
+      # resolves what it queues.
       #
       # `/file/:hash` was that decision, made once (#337, ADR-0038): a
       # by-hash fetch is a read, it moves bytes in the same direction the
       # other three do, and it discloses strictly less than `/burl`
       # already does behind the same gate.
       #
-      # `/`, `/notes/:filename` grew the table again (#437, ADR-0034's
-      # 2026-09-07 amendment) -- both `GET`, both gated, and both a read:
-      # `/` answers a code-entry form to anyone and the browsable index
-      # to no one who has not admitted, `/notes/:filename` is
-      # `Burl::HtmlExport` unchanged. `POST /session` is deliberately
-      # **not** in this table, which the next example asserts.
-      Burl::Serve::Host::ROUTES.should eq(["/", "/host", "/roots", "/burl", "/file/:hash", "/notes/:filename"])
+      # `/` grew the table (#437, ADR-0034's 2026-09-07 amendment) --
+      # `GET`, gated, and a read: a code-entry form to anyone, and, once
+      # admitted, a download link and an upload form (`Web.home_page`,
+      # #448's own same-day correction of what this page answers -- see
+      # ADR-0034 §12).
+      #
+      # `POST /session` and `POST /receive` (#448) are both in this
+      # table now, and the name filter below is a second, weaker layer
+      # rather than the guard -- #448's own scoping found that a route
+      # named around the filter's words would have sailed past it
+      # unnoticed, which is why "answers only the routes it names" is
+      # asserted twice below: this table, and then that dispatch cannot
+      # answer a `POST` outside `NON_GET_ROUTES` (next example).
+      Burl::Serve::Host::ROUTES.should eq(
+        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive"])
       Burl::Serve::Host::ROUTES.each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
     end
 
-    it "has exactly one non-GET route, and it is not in ROUTES" do
-      # #437's one exception to "all GET" stated as a fact a spec checks
-      # rather than a sentence in a comment: `POST /session` writes
-      # nothing to `@database` (see `Gate#mint_session`), and it earns
-      # its exception by not appearing where `ROUTES`'s own pattern
-      # check runs -- so a second non-GET route would have to add itself
-      # to this assertion rather than slip in beside the first.
+    it "dispatches exactly NON_GET_ROUTES for anything not GET" do
+      # #448's own finding: the old assertion here was titled "exactly
+      # one non-GET route" and proved neither the count nor the
+      # membership -- it checked that `/session` was absent from
+      # `ROUTES`'s pattern filter, which a route named `/push` would
+      # have passed just as easily, unnoticed by any guard. This is the
+      # replacement -- a value read, and a real request sent to prove
+      # the value is what `#handle` actually dispatches, not merely what
+      # a comment claims it does.
       Burl::Serve::Web::SESSION_ROUTE.should eq("/session")
-      Burl::Serve::Host::ROUTES.should_not contain(Burl::Serve::Web::SESSION_ROUTE)
+      Burl::Serve::Host::RECEIVE_ROUTE.should eq("/receive")
+      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive"])
+      Burl::Serve::Host::NON_GET_ROUTES.each do |route|
+        Burl::Serve::Host::ROUTES.should contain(route)
+      end
+
+      with_host do |_db, host, _gate|
+        # Every named non-GET route answers *something other than* the
+        # 404 that names `ROUTES` -- proving each one is actually wired
+        # into dispatch, not merely listed. `/session` with no body
+        # reaches `Gate#admit`'s own "wrong code" refusal (401, via the
+        # sign-in page); `/receive` with receiving disabled (`with_host`'s
+        # own default) reaches the opt-in refusal (403). Neither is a
+        # 404, which is the one status this example rules out for both.
+        Burl::Serve::Host::NON_GET_ROUTES.each do |route|
+          response = HTTP::Client.post("#{host.base_url}#{route}")
+          response.status_code.should_not eq(404)
+        end
+
+        # And a POST to a path that names neither route, nor a name the
+        # old filter would have caught, is the 404 both of the above are
+        # not -- the negative case the positive case above needs to mean
+        # anything.
+        response = HTTP::Client.post("#{host.base_url}/push")
+        response.status_code.should eq(404)
+        response.body.should contain("/receive")
+      end
     end
 
     it "binds loopback by default, so the typed verb still does not reach the LAN" do
@@ -454,7 +538,176 @@ describe Burl::Serve do
     end
   end
 
-  describe "the read-only web surface (#437)" do
+  describe "POST /receive (#448)" do
+    it "refuses without a code" do
+      with_receiving_host do |home, host, _gate|
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          body: related_upload(home))
+        response.status_code.should eq(401)
+      end
+    end
+
+    it "refuses receiving when it is disabled, even with the right code" do
+      # `with_host`'s own default -- `receive_enabled: false` -- is the
+      # "serves read-only, receiving refused" configuration ADR-0034's
+      # amendment says must stay reachable. A correct code is not
+      # enough on its own to reach a write; the opt-in is a second,
+      # separate decision, checked after authentication so an
+      # unauthenticated prober cannot use the status code to learn
+      # whether receiving is even on.
+      with_host do |db, host, gate|
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
+          body: related_upload(db))
+        response.status_code.should eq(403)
+      end
+    end
+
+    it "drains a related upload, applies it, and reports what it did" do
+      with_receiving_host do |home, host, gate|
+        root_before = home.merkle.root_hash
+
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
+          body: related_upload(home))
+        response.status_code.should eq(200)
+
+        body = JSON.parse(response.body)
+        body["nothing_to_do"].as_bool.should be_false
+        body["conflict_count"].as_i.should eq(0)
+        body["import_id"].as_s.size.should be > 0
+        # No base fields -- see `#serve_receive`'s own comment on why
+        # (#450 is the ticket that adds them truthfully).
+        body.as_h.has_key?("base_name").should be_false
+
+        # Reopened: the drain ran on the host's own connection, and
+        # `#save` (called because the result was not `nothing_to_do`)
+        # is what makes it visible to a fresh handle.
+        drained = Burl::Database.open(home.path)
+        begin
+          drained.merkle.root_hash.should_not eq(root_before)
+          drained.db.scalar("SELECT count(*) FROM notes WHERE title = 'Sent back'")
+            .as(Int64).should eq(1)
+        ensure
+          drained.close
+        end
+      end
+    end
+
+    it "reports nothing to do for a copy already consumed at this state" do
+      with_receiving_host do |home, host, gate|
+        bytes = related_upload(home)
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+
+        first = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: headers, body: bytes)
+        first.status_code.should eq(200)
+        root_after_first = home.merkle.root_hash
+
+        second = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: headers, body: bytes)
+        second.status_code.should eq(200)
+        JSON.parse(second.body)["nothing_to_do"].as_bool.should be_true
+        home.merkle.root_hash.should eq(root_after_first)
+      end
+    end
+
+    it "refuses a source with no shared root, and writes nothing" do
+      # `Import::Refused` reaches this route from `discover_base`'s
+      # "nothing in common at all" gate -- an ordinary business refusal
+      # rather than a crash, and the response says so at 409 rather
+      # than 500.
+      with_receiving_host do |home, host, gate|
+        root_before = home.merkle.root_hash
+
+        with_test_db do |stranger|
+          Burl::Notes.new(stranger.db).create(title: "Unrelated", body: "never forked from home", parent_id: nil)
+          stranger.save
+
+          with_scratch_path do |stranger_path|
+            stranger.publish_snapshot_to(stranger_path)
+            bytes = File.open(stranger_path, "rb") { |file| file.gets_to_end }.to_slice
+
+            response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+              headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
+              body: bytes)
+            response.status_code.should eq(409)
+            response.body.should contain("no common root")
+          end
+        end
+
+        home.merkle.root_hash.should eq(root_before)
+      end
+    end
+
+    it "refuses a Content-Length past its own cap, before reading a byte" do
+      with_receiving_host(max_receive_bytes: 32_i64) do |home, host, gate|
+        bytes = related_upload(home)
+        bytes.size.should be > 32
+
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
+          body: bytes)
+        response.status_code.should eq(413)
+      end
+    end
+
+    it "refuses a chunked upload once the streaming count passes its cap" do
+      # No `Content-Length` at all -- an `IO` body makes `HTTP::Client`
+      # send `Transfer-Encoding: chunked` -- so only the running byte
+      # count inside `#serve_receive` can catch this one. Proves the
+      # second check is load-bearing and not merely defensive prose.
+      with_receiving_host(max_receive_bytes: 32_i64) do |home, host, gate|
+        bytes = related_upload(home)
+        bytes.size.should be > 32
+
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
+          body: IO::Memory.new(bytes))
+        response.status_code.should eq(413)
+      end
+    end
+
+    it "leaves no partial file behind when the spool write itself fails" do
+      # `with_file_size_limit` (`database_spec.cr`) is a disk-full
+      # stand-in, not a request-size cap -- this is the property it
+      # actually tests: a write that fails partway through answers
+      # cleanly and cleans up after itself, rather than merely not
+      # crashing the process. `#handle`'s top-level rescue would have
+      # caught the exception either way; this proves the spool file
+      # does not survive it.
+      with_test_db do |home|
+        Burl::Notes.new(home.db).create(title: "Home note", body: "before anything arrives", parent_id: nil)
+        home.save
+        bytes = related_upload(home)
+
+        spool = File.tempname("burl-spec-spool", "")
+        Dir.mkdir_p(spool)
+        begin
+          gate = Burl::Serve::Gate.new
+          host = Burl::Serve::Host.new(home, gate, spool: spool, log: nil, receive_enabled: true)
+          host.bind("127.0.0.1", 0)
+          spawn { host.listen }
+          Fiber.yield
+          begin
+            with_file_size_limit(bytes.size // 2) do
+              response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+                headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
+                body: bytes)
+              response.status_code.should eq(500)
+            end
+            Dir.children(spool).should be_empty
+          ensure
+            host.close
+          end
+        ensure
+          FileUtils.rm_rf(spool)
+        end
+      end
+    end
+  end
+
+  describe "the web sign-in surface (#437), and the receive form it serves (#448)" do
     it "answers a code-entry form at / with no code and no cookie" do
       with_host do |_db, host, _gate|
         response = HTTP::Client.get("#{host.base_url}/")
@@ -487,9 +740,15 @@ describe Burl::Serve do
         token.should_not be_nil
         cookie_header = HTTP::Headers{"Cookie" => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}"}
 
-        index = HTTP::Client.get("#{host.base_url}/", headers: cookie_header)
-        index.status_code.should eq(200)
-        index.body.should contain("Served")
+        # The download link and the upload form, not a browsable index
+        # of notes -- ADR-0034 §12's 2026-09-07 correction, checked
+        # against the actual page rather than the claim in a comment.
+        home = HTTP::Client.get("#{host.base_url}/", headers: cookie_header)
+        home.status_code.should eq(200)
+        home.body.should contain(%(href="/burl"))
+        home.body.should contain(%(action="/receive"))
+        home.body.should contain(%(enctype="multipart/form-data"))
+        home.body.should contain(%(type="file"))
 
         # No `CODE_HEADER` anywhere in this request -- the cookie alone
         # reaches a route that predates #437, which is the "accepted
@@ -509,47 +768,41 @@ describe Burl::Serve do
       end
     end
 
-    it "serves one note's page at its exported filename, HtmlExport unchanged" do
-      with_host do |db, host, gate|
-        note = Burl::Notes.new(db.db).all.first
-        filename = Burl::HtmlExport.filename_for(note)
-        response = HTTP::Client.get("#{host.base_url}/notes/#{filename}",
-          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+    it "drains a browser's own multipart upload, and answers a result page rather than JSON" do
+      # The form `Web.home_page` renders posts exactly this shape --
+      # `enctype="multipart/form-data"`, one file field named `burl` --
+      # so this is what a person clicking "Send" after picking a file
+      # actually produces, built with `HTTP::FormData.build` rather than
+      # assembled by hand.
+      with_receiving_host do |home, host, gate|
+        bytes = related_upload(home)
+        boundary = MIME::Multipart.generate_boundary
+        io = IO::Memory.new
+        HTTP::FormData.build(io, boundary) do |form|
+          form.file("burl", IO::Memory.new(bytes), HTTP::FormData::FileMetadata.new(filename: "sent-back.burl"))
+        end
+        io.rewind
+
+        exchange = HTTP::Client.post("#{host.base_url}/session", form: {"code" => gate.code})
+        token = exchange.cookies[Burl::Serve::Host::SESSION_COOKIE]?.try(&.value)
+        headers = HTTP::Headers{
+          "Cookie"       => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}",
+          "Content-Type" => "multipart/form-data; boundary=#{boundary}",
+        }
+
+        response = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::RECEIVE_ROUTE}",
+          headers: headers, body: io.to_s)
         response.status_code.should eq(200)
-        response.body.should contain(note.title)
-        response.body.should contain("one line")
-      end
-    end
+        response.body.should contain("Received")
+        response.body.should contain("conflict(s) queued")
 
-    it "404s a note page naming a filename no note in this database has" do
-      with_host do |_db, host, gate|
-        response = HTTP::Client.get("#{host.base_url}/notes/999-no-such-note.html",
-          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
-        response.status_code.should eq(404)
-      end
-    end
-
-    it "links a tier-1 attachment through /file/<hash>, and lists a shortcut with no link" do
-      with_host do |db, host, gate|
-        note = Burl::Notes.new(db.db).all.first
-        attachments = Burl::Attachments.new(db.db)
-        attachments.add(note.id, "notes.txt", "hello".to_slice)
-        attachments.add_shortcut(note.id, "/etc/hostname", filename: "elsewhere.txt")
-        db.save
-
-        filename = Burl::HtmlExport.filename_for(note)
-        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
-        page = HTTP::Client.get("#{host.base_url}/notes/#{filename}", headers: headers)
-        page.status_code.should eq(200)
-
-        hash = Digest::SHA256.hexdigest("hello")
-        page.body.should contain(%(href="/file/#{hash}">notes.txt</a>))
-        page.body.should contain("elsewhere.txt")
-        page.body.should contain("not available over this connection")
-
-        blob = HTTP::Client.get("#{host.base_url}/file/#{hash}", headers: headers)
-        blob.status_code.should eq(200)
-        blob.body.should eq("hello")
+        drained = Burl::Database.open(home.path)
+        begin
+          drained.db.scalar("SELECT count(*) FROM notes WHERE title = 'Sent back'")
+            .as(Int64).should eq(1)
+        ensure
+          drained.close
+        end
       end
     end
   end
