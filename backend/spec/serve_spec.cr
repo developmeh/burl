@@ -177,13 +177,29 @@ describe Burl::Serve do
       # `/file/:hash` was that decision, made once (#337, ADR-0038): a
       # by-hash fetch is a read, it moves bytes in the same direction the
       # other three do, and it discloses strictly less than `/burl`
-      # already does behind the same gate. The list grew by exactly one
-      # entry and the pattern below is unchanged, which is what makes it
-      # an addition somebody argued rather than a relaxation.
-      Burl::Serve::Host::ROUTES.should eq(["/host", "/roots", "/burl", "/file/:hash"])
+      # already does behind the same gate.
+      #
+      # `/`, `/notes/:filename` grew the table again (#437, ADR-0034's
+      # 2026-09-07 amendment) -- both `GET`, both gated, and both a read:
+      # `/` answers a code-entry form to anyone and the browsable index
+      # to no one who has not admitted, `/notes/:filename` is
+      # `Burl::HtmlExport` unchanged. `POST /session` is deliberately
+      # **not** in this table, which the next example asserts.
+      Burl::Serve::Host::ROUTES.should eq(["/", "/host", "/roots", "/burl", "/file/:hash", "/notes/:filename"])
       Burl::Serve::Host::ROUTES.each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
+    end
+
+    it "has exactly one non-GET route, and it is not in ROUTES" do
+      # #437's one exception to "all GET" stated as a fact a spec checks
+      # rather than a sentence in a comment: `POST /session` writes
+      # nothing to `@database` (see `Gate#mint_session`), and it earns
+      # its exception by not appearing where `ROUTES`'s own pattern
+      # check runs -- so a second non-GET route would have to add itself
+      # to this assertion rather than slip in beside the first.
+      Burl::Serve::Web::SESSION_ROUTE.should eq("/session")
+      Burl::Serve::Host::ROUTES.should_not contain(Burl::Serve::Web::SESSION_ROUTE)
     end
 
     it "binds loopback by default, so the typed verb still does not reach the LAN" do
@@ -209,7 +225,7 @@ describe Burl::Serve do
 
     it "refuses a route it does not have, even with the right code" do
       with_host do |_db, host, gate|
-        response = HTTP::Client.get("#{host.base_url}/",
+        response = HTTP::Client.get("#{host.base_url}/no-such-route",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
         response.status_code.should eq(404)
       end
@@ -438,6 +454,106 @@ describe Burl::Serve do
     end
   end
 
+  describe "the read-only web surface (#437)" do
+    it "answers a code-entry form at / with no code and no cookie" do
+      with_host do |_db, host, _gate|
+        response = HTTP::Client.get("#{host.base_url}/")
+        response.status_code.should eq(200)
+        response.body.should contain("Enter the code")
+        response.body.should contain(Burl::Serve::Web::SESSION_ROUTE)
+      end
+    end
+
+    it "trades a code for a cookie at POST /session, HttpOnly and SameSite=Strict, and the cookie authenticates every other route" do
+      with_host do |_db, host, gate|
+        exchange = HTTP::Client.post("#{host.base_url}/session", form: {"code" => gate.code})
+        exchange.status_code.should eq(303)
+        exchange.headers["Location"].should eq("/")
+
+        # Attributes asserted off the wire, not off `HTTP::Cookie`'s own
+        # accessors -- this is the string a browser actually parses, and
+        # it is the whole of what #437 promised: `HttpOnly` (no script
+        # can read it) and `SameSite=Strict` (no cross-site request
+        # carries it). No `Secure`, deliberately -- `#serve_session_exchange`'s
+        # own comment says why, and asserting its absence here is what
+        # would catch it silently regressing into a cookie that never
+        # returns over this plaintext channel.
+        set_cookie = exchange.headers["Set-Cookie"]
+        set_cookie.should contain("HttpOnly")
+        set_cookie.should contain("SameSite=Strict")
+        set_cookie.should_not contain("Secure")
+
+        token = exchange.cookies[Burl::Serve::Host::SESSION_COOKIE]?.try(&.value)
+        token.should_not be_nil
+        cookie_header = HTTP::Headers{"Cookie" => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}"}
+
+        index = HTTP::Client.get("#{host.base_url}/", headers: cookie_header)
+        index.status_code.should eq(200)
+        index.body.should contain("Served")
+
+        # No `CODE_HEADER` anywhere in this request -- the cookie alone
+        # reaches a route that predates #437, which is the "accepted
+        # wherever the header is accepted today" promise checked against
+        # a route this feature did not add.
+        snapshot = HTTP::Client.get("#{host.base_url}/burl", headers: cookie_header)
+        snapshot.status_code.should eq(200)
+      end
+    end
+
+    it "refuses a wrong code at POST /session and mints no cookie" do
+      with_host do |_db, host, gate|
+        wrong = gate.code == "000000" ? "111111" : "000000"
+        response = HTTP::Client.post("#{host.base_url}/session", form: {"code" => wrong})
+        response.status_code.should eq(401)
+        response.headers["Set-Cookie"]?.should be_nil
+      end
+    end
+
+    it "serves one note's page at its exported filename, HtmlExport unchanged" do
+      with_host do |db, host, gate|
+        note = Burl::Notes.new(db.db).all.first
+        filename = Burl::HtmlExport.filename_for(note)
+        response = HTTP::Client.get("#{host.base_url}/notes/#{filename}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+        response.status_code.should eq(200)
+        response.body.should contain(note.title)
+        response.body.should contain("one line")
+      end
+    end
+
+    it "404s a note page naming a filename no note in this database has" do
+      with_host do |_db, host, gate|
+        response = HTTP::Client.get("#{host.base_url}/notes/999-no-such-note.html",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+        response.status_code.should eq(404)
+      end
+    end
+
+    it "links a tier-1 attachment through /file/<hash>, and lists a shortcut with no link" do
+      with_host do |db, host, gate|
+        note = Burl::Notes.new(db.db).all.first
+        attachments = Burl::Attachments.new(db.db)
+        attachments.add(note.id, "notes.txt", "hello".to_slice)
+        attachments.add_shortcut(note.id, "/etc/hostname", filename: "elsewhere.txt")
+        db.save
+
+        filename = Burl::HtmlExport.filename_for(note)
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+        page = HTTP::Client.get("#{host.base_url}/notes/#{filename}", headers: headers)
+        page.status_code.should eq(200)
+
+        hash = Digest::SHA256.hexdigest("hello")
+        page.body.should contain(%(href="/file/#{hash}">notes.txt</a>))
+        page.body.should contain("elsewhere.txt")
+        page.body.should contain("not available over this connection")
+
+        blob = HTTP::Client.get("#{host.base_url}/file/#{hash}", headers: headers)
+        blob.status_code.should eq(200)
+        blob.body.should eq("hello")
+      end
+    end
+  end
+
   describe Burl::Serve::Gate do
     it "admits the code it is showing" do
       gate = Burl::Serve::Gate.new
@@ -497,6 +613,34 @@ describe Burl::Serve do
 
     it "keeps a secret nobody else generated" do
       Burl::Serve::Gate.new.secret.should_not eq(Burl::Serve::Gate.new.secret)
+    end
+
+    it "verifies its own minted session token, and rejects everything else (#437)" do
+      gate = Burl::Serve::Gate.new
+      token = gate.mint_session
+      gate.valid_session?(token).should be_true
+
+      gate.valid_session?(nil).should be_false
+      gate.valid_session?("").should be_false
+      gate.valid_session?("garbage").should be_false
+      # Same nonce, wrong MAC -- a forged token rather than a malformed
+      # one, which is the distinction `#valid_session?`'s constant-time
+      # compare exists for.
+      forged = "#{token.split('.').first}.#{"0" * 64}"
+      gate.valid_session?(forged).should be_false
+    end
+
+    it "does not verify a session token minted by a different gate's secret" do
+      # #437's whole design in one example: the token is not a value
+      # stored anywhere to be looked up, it is a claim this gate's own
+      # secret can recompute -- so a second gate, with a second secret,
+      # cannot be made to agree with it. That is also what makes a
+      # restarted server's tokens die on their own (`Gate#mint_session`'s
+      # own comment): a fresh process is a fresh secret, which is
+      # indistinguishable here from a second gate.
+      one = Burl::Serve::Gate.new
+      two = Burl::Serve::Gate.new
+      two.valid_session?(one.mint_session).should be_false
     end
   end
 

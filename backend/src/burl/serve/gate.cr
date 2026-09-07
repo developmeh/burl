@@ -1,4 +1,7 @@
 require "mutex"
+require "openssl/hmac"
+require "crypto/subtle"
+require "random/secure"
 require "../totp"
 
 module Burl
@@ -86,6 +89,58 @@ module Burl
       # future host display that wants to say somebody is guessing.
       def failures(at : Time = Time.utc) : Int32
         @mutex.synchronize { @failures[Totp.counter_at(at)] }
+      end
+
+      # Domain-separates a session token's HMAC from anything else this
+      # secret is ever asked to produce. `Totp`'s own HMAC input is a
+      # counter, never a string, so there is no real collision today --
+      # the label is what keeps that true if this secret is ever asked
+      # to sign a second thing.
+      SESSION_LABEL = "burl-serve-session-v1"
+
+      # A browser credential traded for a code (#437, ADR-0034's
+      # 2026-09-07 amendment), minted from this gate's own secret rather
+      # than a second one the process would have to keep straight and
+      # zero somewhere on shutdown.
+      #
+      # **That is also what makes it die on its own.** The secret lives
+      # in memory only -- `Gate.new`'s default is `Totp.secret`, minted
+      # fresh per serve session and never written anywhere -- so a
+      # process restart is a new secret and every token minted against
+      # the old one stops verifying. ADR-0034 SS7's "starting the server
+      # *is* the pairing; a new session is a new pairing" applies to
+      # this cookie exactly as it applies to the code, with no separate
+      # expiry to track or get wrong.
+      #
+      # Stateless by construction: nothing minted here is stored on this
+      # side either, so there is nothing to bound, leak or clean up on a
+      # timer. The "session store" is the secret itself -- `#valid_session?`
+      # recomputes the same HMAC and compares, rather than looking a
+      # token up anywhere.
+      def mint_session : String
+        nonce = Random::Secure.hex(16)
+        "#{nonce}.#{session_mac(nonce)}"
+      end
+
+      # Whether `token` (a cookie's raw value, or nil for no cookie) was
+      # minted by this gate's own `#mint_session` and not altered in
+      # transit. No expiry check beyond the secret's own lifetime --
+      # `#mint_session`'s comment is why that is the whole design and
+      # not a gap in it.
+      #
+      # Deliberately not routed through `#admit`: a session check costs
+      # no attempt and burns no step, on the same reasoning `Totp.valid?`
+      # already applies to a *correct* code -- the client that holds a
+      # cookie already paid for it once, at the code prompt.
+      def valid_session?(token : String?) : Bool
+        return false unless token
+        nonce, sep, mac = token.partition('.')
+        return false if sep.empty? || nonce.empty? || mac.empty?
+        Crypto::Subtle.constant_time_compare(mac, session_mac(nonce))
+      end
+
+      private def session_mac(nonce : String) : String
+        OpenSSL::HMAC.hexdigest(:sha256, @secret, "#{SESSION_LABEL}:#{nonce}")
       end
 
       # The map is bounded by hand rather than by a sweep on a timer: a

@@ -1,11 +1,14 @@
 require "http/server"
+require "http/params"
 require "json"
 require "digest/sha256"
 require "random/secure"
 require "../database"
+require "../notes"
 require "./blobs"
 require "./gate"
 require "./host_key"
+require "./web"
 
 module Burl
   module Serve
@@ -17,6 +20,24 @@ module Burl
     #     GET /roots         the served database's `merkle_roots` set, as JSON
     #     GET /burl          a published snapshot, with its length and SHA-256
     #     GET /file/<sha256> one attachment's bytes, named by their own hash
+    #
+    # ## Three more, added 2026-09-07 for #437, all still `GET` but one
+    #
+    #     GET  /               the code-entry page, or the browsable index
+    #     GET  /notes/<file>   one note's page, `Burl::HtmlExport` unchanged
+    #     POST /session        trades a code for a cookie -- see `ROUTES`
+    #
+    # A code in `X-Burl-Code` authenticates a client that can set its own
+    # headers; a browser navigating to an address cannot, so `/` is the
+    # entry point that authenticates one the way it actually arrives --
+    # by a code typed into a form. `/notes/<file>` is what `/` links to,
+    # rendered by `Burl::HtmlExport` (the same module "Export HTML..."
+    # already uses) rather than a second exporter; `Web` is the small
+    # amount of chrome that module never needed on disk. `POST /session`
+    # is the one route that is not `GET`, and it is checked for by name
+    # before the method gate below refuses everything else that isn't --
+    # see `ROUTES`'s own comment for why minting a cookie in memory does
+    # not cost this file its "nothing that writes" claim.
     #
     # `/host` is the other direction of the code (`HostKey`'s comment
     # argues it at length): the code says a client may be here, and this
@@ -69,23 +90,52 @@ module Burl
     # The snapshot is **unlinked as soon as it is open**, so a crash mid
     # transfer leaves nothing behind and no cleanup pass is owed.
     class Host
-      # Every path this server answers. Anything else is a 404, including
-      # `/`.
+      # Every `GET` path this server answers. Anything else is a 404.
       #
-      # The fourth entry is a shape rather than a literal, because the
-      # resource it names *is* its hash and there is one per attachment.
-      # It is written the way the sentence a 404 prints wants to read,
-      # and the spec that asserts this table asserts the shape -- what
-      # that assertion is for is that a verb which resolved, drained or
-      # uploaded would have to be typed into this array by somebody
-      # (#149, ADR-0034 SS5), and a `:hash` placeholder hides nothing
-      # from that.
-      ROUTES = ["/host", "/roots", "/burl", "/file/:hash"]
+      # **`/` joined this table 2026-09-07 (#437, ADR-0034's amendment),
+      # and it is not a JSON/binary route like the other five** -- it is
+      # the code-entry page for a client that cannot be asked to send
+      # `X-Burl-Code`, which is what a browser navigating to an address
+      # is. `/notes/:filename` is the pages that page links to, one per
+      # note, rendered by `Burl::HtmlExport` rather than reimplemented
+      # here (see `Web`). Both are still `GET`, still gated (`/` answers
+      # the login form to anyone and the browsable index to no one until
+      # a code or a cookie admits them), and neither writes anything --
+      # the same three properties every route above them already held.
+      #
+      # `POST /session` is deliberately **not** in this
+      # table: it is the one route that is not `GET`, and `#handle`
+      # checks for it by name before this table is consulted at all. It
+      # earns that exception rather than relaxing §5's "all GET" by
+      # writing nothing to `@database` either -- see `#serve_session_exchange`.
+      #
+      # The `:hash`/`:filename` entries are shapes rather than literals,
+      # because the resource each names *is* its hash or its per-note
+      # filename and there is one per attachment or note. Written the
+      # way the sentence a 404 prints wants to read, and the spec that
+      # asserts this table asserts the shape -- what that assertion is
+      # for is that a verb which resolved, drained or uploaded would
+      # have to be typed into this array by somebody (#149, ADR-0034
+      # SS5), and a placeholder hides nothing from that.
+      ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash", "/notes/:filename"]
 
       # What a by-hash request's path starts with. Split out because
-      # `/file/<hash>` is matched by prefix where the other three are
-      # matched whole.
+      # `/file/<hash>` is matched by prefix where the whole-path routes
+      # are matched whole.
       FILE_PREFIX = "/file/"
+
+      # What a by-note request's path starts with, `FILE_PREFIX`'s own
+      # shape one route over -- `Burl::HtmlExport.filename_for`'s
+      # `<id>-<title>.html` is the segment after it, matched by prefix
+      # for the same reason a hash is: the exact filename is the whole
+      # of what identifies the page.
+      NOTES_PREFIX = "/notes/"
+
+      # The cookie a browser holds after trading a code for one at
+      # `POST /session` -- accepted anywhere `CODE_HEADER`
+      # is accepted, by `#admit` below, so every route above answers a
+      # cookie exactly as it already answers a header.
+      SESSION_COOKIE = "burl_session"
 
       # Loopback, so that the typed `serve` verb still does not reach the
       # network. Exposing a `.burl` to the LAN is a second decision
@@ -163,6 +213,11 @@ module Burl
         # re-hydration of N handles costing N full passes over the
         # archive; see `Blobs`.
         @blobs = Blobs.new(@database)
+        # For `#serve_index`/`#serve_note_page` -- the same wrapper
+        # `Database#export_html` builds fresh per export, kept here
+        # instead because a browsing session asks it once per page
+        # rather than once in total.
+        @notes = Notes.new(@database.db)
         @server = HTTP::Server.new { |context| handle(context) }
       end
 
@@ -189,12 +244,27 @@ module Burl
 
       private def handle(context : HTTP::Server::Context) : Nil
         request = context.request
+        path = request.path
+
+        # The one non-`GET` route, checked before the method gate below
+        # refuses everything else that is not `GET` -- see `ROUTES`'s own
+        # comment on why this is an exception to §5 rather than a
+        # relaxation of it.
+        if request.method == "POST" && path == Web::SESSION_ROUTE
+          return serve_session_exchange(context)
+        end
 
         unless request.method == "GET"
           return refuse(context, 405, "only GET is served")
         end
 
-        case @gate.admit(request.headers[CODE_HEADER]?)
+        # `/` is answered before authentication is checked at all --
+        # unlike every other route, it has something to say to a client
+        # holding neither a code nor a cookie: the code-entry form. Past
+        # that one exception the gate is unchanged.
+        return serve_root(context) if path == "/"
+
+        case admit(context)
         in Gate::Verdict::Throttled
           # 429 rather than 401 so an honest client that mistyped three
           # times is told to wait rather than told its code is wrong. The
@@ -202,7 +272,7 @@ module Burl
           # person retrying usefully and a person retyping the same code.
           return refuse(context, 429, "too many attempts for this code; wait for it to change")
         in Gate::Verdict::Denied
-          return refuse(context, 401, "a current code is required in #{CODE_HEADER}")
+          return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
         in Gate::Verdict::Admitted
           # fall through
         end
@@ -215,13 +285,13 @@ module Burl
           context.response.headers[PROOF_HEADER] = @host_key.proof(nonce)
         end
 
-        path = request.path
         case
-        when path == "/host"                then serve_host_key(context)
-        when path == "/roots"               then serve_roots(context)
-        when path == "/burl"                then serve_snapshot(context)
-        when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
-        else                                     refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
+        when path == "/host"                 then serve_host_key(context)
+        when path == "/roots"                then serve_roots(context)
+        when path == "/burl"                 then serve_snapshot(context)
+        when path.starts_with?(FILE_PREFIX)  then serve_blob(context, path[FILE_PREFIX.size..])
+        when path.starts_with?(NOTES_PREFIX) then serve_note_page(context, path[NOTES_PREFIX.size..])
+        else                                      refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
         end
       rescue ex
         # A handler that raises past this leaks a Crystal backtrace onto
@@ -229,6 +299,108 @@ module Burl
         # host's own stderr.
         log("error #{ex.class}: #{ex.message}")
         refuse(context, 500, "the host could not answer that") rescue nil
+      end
+
+      # Whether `context` carries a cookie `@gate` minted -- the one
+      # question both `#admit` and `#serve_root` need answered, kept in
+      # one place so they cannot drift into checking it two different
+      # ways.
+      private def session_valid?(context : HTTP::Server::Context) : Bool
+        @gate.valid_session?(context.request.cookies[SESSION_COOKIE]?.try(&.value))
+      end
+
+      # `@gate.admit` widened to accept the session cookie in place of a
+      # header code (#437): checked first, and a hit costs no attempt --
+      # the client already spent one code on this cookie, at
+      # `POST /session`, and re-billing it on every page would make
+      # browsing three pages cost three of the six-digit budget nothing
+      # else here ever charges a returning client for.
+      private def admit(context : HTTP::Server::Context) : Gate::Verdict
+        return Gate::Verdict::Admitted if session_valid?(context)
+        @gate.admit(context.request.headers[CODE_HEADER]?)
+      end
+
+      # `GET /` (#437): the one route with something to say to a client
+      # holding neither a code nor a cookie, so it is answered before
+      # `#admit` runs rather than behind it. A valid cookie gets the
+      # browsable index; anyone else gets the form that trades a code
+      # for one.
+      private def serve_root(context : HTTP::Server::Context) : Nil
+        return serve_index(context) if session_valid?(context)
+        context.response.content_type = "text/html; charset=utf-8"
+        context.response.print(Web.login_page)
+        log("200 / (sign-in)")
+      end
+
+      # `POST /session`: the one route on this server that is not `GET`,
+      # and the one thing it is careful never to be despite that --
+      # `ROUTES`'s own comment says why this is an exception to §5
+      # rather than a relaxation of it. A code spent here is spent
+      # exactly as it would be against any other route (`@gate.admit`,
+      # unchanged); what is new is what a success does with it.
+      private def serve_session_exchange(context : HTTP::Server::Context) : Nil
+        body = context.request.body.try(&.gets_to_end) || ""
+        code = HTTP::Params.parse(body)["code"]?
+
+        case @gate.admit(code)
+        in Gate::Verdict::Throttled
+          serve_session_refusal(context, 429, "too many attempts for this code; wait for it to change")
+        in Gate::Verdict::Denied
+          serve_session_refusal(context, 401, "wrong code")
+        in Gate::Verdict::Admitted
+          # `Secure` is deliberately absent: the channel is cleartext
+          # (ADR-0034's own Security section says so and always has), and
+          # a browser refuses to *send* a `Secure` cookie back over plain
+          # HTTP -- setting it here would mint a cookie that silently
+          # never returns rather than one that is any safer. No
+          # `Max-Age`/`Expires` either: a browser-session cookie is the
+          # UX complement to `Gate#mint_session`'s own security property,
+          # not a second control -- closing the tab loses it exactly when
+          # the underlying secret dying with the process would have made
+          # it useless anyway.
+          context.response.cookies << HTTP::Cookie.new(
+            name: SESSION_COOKIE, value: @gate.mint_session,
+            http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: "/")
+          context.response.status_code = 303
+          context.response.headers["Location"] = "/"
+          log("303 /session -> cookie minted")
+        end
+      end
+
+      private def serve_session_refusal(context : HTTP::Server::Context, status : Int32, message : String) : Nil
+        context.response.status_code = status
+        context.response.content_type = "text/html; charset=utf-8"
+        context.response.print(Web.login_page(message))
+        log("#{status} /session -- #{message}")
+      end
+
+      # The browsable index: every note, linked, over `Burl::HtmlExport`
+      # unchanged -- see its own header on why this is the same markup
+      # `.write` puts in `index.html` rather than a second renderer.
+      private def serve_index(context : HTTP::Server::Context) : Nil
+        context.response.content_type = "text/html; charset=utf-8"
+        context.response.print(HtmlExport.render_index(@notes.all, File.basename(@database.path)))
+        log("200 / (index)")
+      end
+
+      # One note's page, by the exact filename `HtmlExport.filename_for`
+      # gives it -- `Web.attachments_fragment` is the only thing added
+      # to `HtmlExport`'s own rendering, and it is computed here (where
+      # `Blobs` and `Attachments` already live) and handed down as
+      # `render_page`'s `extra` rather than threaded into `HtmlExport`
+      # itself.
+      private def serve_note_page(context : HTTP::Server::Context, filename : String) : Nil
+        notes = @notes.all
+        note = notes.find { |n| HtmlExport.filename_for(n) == filename }
+        return refuse(context, 404, "no note has that page") unless note
+
+        extra = Web.attachments_fragment(@blobs.attachments.list(note.id), @blobs, FILE_PREFIX)
+        html = HtmlExport.render_page(notes, filename, extra)
+        return refuse(context, 404, "no note has that page") unless html
+
+        context.response.content_type = "text/html; charset=utf-8"
+        context.response.print(html)
+        log("200 #{NOTES_PREFIX}#{filename}")
       end
 
       # The key itself, and **deliberately not the fingerprint**.
