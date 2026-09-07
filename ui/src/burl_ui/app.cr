@@ -1058,6 +1058,7 @@ module Burl
         @file_menu_overflow = [] of RaylibWidgets::PopupMenu::Entry
         @file_browser = nil.as(RaylibWidgets::FileBrowser?)
         @browse_error = nil.as(String?)
+        @browse_notice = nil.as(String?)
 
         # Mouse widgets (raylib-widgets): the divider drag, and the
         # tree/body panes' scroll position. Both start life owning

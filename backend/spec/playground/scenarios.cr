@@ -241,8 +241,8 @@ module Burl::Playground
     run.with_file(grand) do |db, _, _|
       again = db.import_from!(child)
       run.is "draining the same file again finds nothing to do", again.nothing_to_do
-      run.is "and names the import that took it",
-        !!again.detail.try(&.starts_with?("import "))
+      run.eq "in the same sentence every nothing-to-do case reads (#453)",
+        again.detail, "import successful, no changes"
     end
   end
 
@@ -600,14 +600,18 @@ module Burl::Playground
   end
 
   # ------------------------------------------------------------------
-  # A copy that never diverged. The friendly non-event, and the two
-  # sentences it comes back with -- which are user-visible text, printed
-  # by the CLI and shown by the UI's merge report, and therefore worth an
-  # assertion rather than a shrug.
+  # A copy that never diverged. The friendly non-event, and the one
+  # sentence it comes back with regardless of *why* there was nothing
+  # to do (#453, Paul's own correction) -- user-visible text, printed
+  # by the CLI and shown by the UI's merge report, and therefore worth
+  # an assertion rather than a shrug. It used to be two different
+  # sentences depending on whether the copy had ever been drained
+  # before; that distinction was engine business nobody clicking Import
+  # asked about, and both collapsed into one.
   # ------------------------------------------------------------------
 
   scenario "never-diverged",
-    "an untouched copy is nothing to do, and says which sentence it means" do |run|
+    "an untouched copy is nothing to do, and says so the same way every time" do |run|
     parent = run.path("parent.burl")
     copy = run.path("copy.burl")
 
@@ -624,12 +628,11 @@ module Burl::Playground
       report = db.import_report(copy)
       run.is "the preview says there is nothing to do", report.nothing_to_do
       run.eq "in the sentence a person reads",
-        report.detail, "the copy has not changed since it was published"
+        report.detail, "import successful, no changes"
 
       result = db.import_from!(copy)
       run.is "and so does the drain", result.nothing_to_do
-      run.eq "in the same sentence", result.detail,
-        "the copy has not changed since it was published"
+      run.eq "in the same sentence", result.detail, "import successful, no changes"
 
       # A non-event must be a non-write. Every one of these would move if
       # the drain had opened its transaction at all.
@@ -640,24 +643,23 @@ module Burl::Playground
         db.db.scalar("SELECT consumed_at FROM published_copies WHERE copy_id = :id AND is_copy = 0", copy_id).nil?
     end
 
-    # The *other* nothing-to-do sentence, which only exists after a real
-    # drain: the copy has changed since it was published, been taken, and
-    # not moved since. Same non-event, different reason, and the detail
-    # has to name the import that took it.
+    # The *other* nothing-to-do case, which only exists after a real
+    # drain: the copy has changed since it was published, been taken,
+    # and not moved since. Same non-event, same sentence -- #453 is
+    # exactly that this case and the one above used to read
+    # differently and should not have.
     run.with_file(copy) do |db, notes, _|
       notes.create(nil, "Something at last", body: "so there is a second drain to have")
     end
-    import_id = ""
     run.with_file(parent) do |db, _, _|
       result = db.import_from!(copy)
       run.not "a diverged copy is a real drain", result.nothing_to_do
-      import_id = result.import_id.not_nil!
     end
     run.with_file(parent) do |db, _, _|
       again = db.import_from!(copy)
       run.is "draining it a second time is nothing to do", again.nothing_to_do
-      run.is "and the sentence names the import that consumed it",
-        !!again.detail.try(&.starts_with?("import #{import_id} consumed it at "))
+      run.eq "in the identical sentence as the untouched case above",
+        again.detail, "import successful, no changes"
     end
     run.tail_names "the note from the one real drain is in the tail",
       parent, "Something at last"

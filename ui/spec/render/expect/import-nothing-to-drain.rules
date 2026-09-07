@@ -38,7 +38,17 @@ region file_browser 159 64 482 302
 # comment at the top of this file describes and nothing here could
 # previously assert. Two things it pins that the picture only implies:
 # there is no `could not use scenario-2.burl: ` prefix, because
-# `nothing_to_do` is a returned result rather than a raised `Refused`
-# and `#preview_copy!` assigns `result.detail` straight to
-# `@browse_error`; and it is short enough to be the one-line case.
-hint that file holds no tree this database is missing
+# `nothing_to_do` is a returned result rather than a raised `Refused`;
+# and it is short enough to be the one-line case.
+#
+# **Amended for #453.** The text used to be `that file holds no tree
+# this database is missing` -- correct and unreadable, per the ticket's
+# own title -- and `#preview_copy!` assigned it straight to
+# `@browse_error`, so the golden this file describes drew it in
+# `FILE_BROWSER_ERROR` (red) even though `nothing_to_do` is a success.
+# Both are fixed: the sentence is now the one every nothing-to-do case
+# reads (`Import.prepare`, #453), and it lands in `@browse_notice`
+# instead, drawn in the ordinary `FILE_BROWSER_LABEL` grey this file's
+# own golden now shows. This `.rules` file has no way to assert a
+# colour directly -- the golden PNG is that half of the fix.
+hint import successful, no changes

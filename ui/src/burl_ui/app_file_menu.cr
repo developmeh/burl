@@ -999,6 +999,7 @@ module Burl
 
       private def open_file_browser!(purpose : BrowsePurpose = BrowsePurpose::OpenDatabase) : Nil
         @browse_error = nil
+        @browse_notice = nil
         @browse_purpose = purpose
         # Starts in the directory the current database lives in, which is
         # overwhelmingly where the next one is too -- and it is the one
@@ -1029,6 +1030,7 @@ module Burl
       private def close_file_browser! : Nil
         @file_browser = nil
         @browse_error = nil
+        @browse_notice = nil
       end
 
       # The panel's own title: a string that gets drawn in a title bar,
@@ -1235,12 +1237,13 @@ module Burl
         File.exists?(path)
       end
 
-      # The line under the list: whatever went wrong, or what this panel
-      # is about to do. ASCII only, like every other string this app
-      # draws -- the font atlas holds raylib's 95 default glyphs and
-      # nothing else (HANDOFF.md), so an en dash here would render as
-      # tofu.
+      # The line under the list: a successful no-op, whatever went
+      # wrong, or what this panel is about to do -- in that order. ASCII
+      # only, like every other string this app draws -- the font atlas
+      # holds raylib's 95 default glyphs and nothing else (HANDOFF.md),
+      # so an en dash here would render as tofu.
       private def browse_hint : String
+        return @browse_notice.not_nil! if @browse_notice
         return @browse_error.not_nil! if @browse_error
         hint = App.file_browser_hint(browse_confirm_label)
         return hint unless @browse_purpose.destination?
@@ -2089,9 +2092,10 @@ module Burl
       end
 
       # The line under the list: an error in red, or what this panel is
-      # about to do in the chrome grey.
-      # Whether the hint line is currently saying that something is
-      # wrong, rather than what the panel is about to do.
+      # about to do -- a successful no-op included -- in the chrome
+      # grey. Whether the hint line is currently saying that something
+      # is wrong, rather than what the panel is about to do or already
+      # did without incident.
       #
       # `@browse_error` was the whole of this until #248: a refusal that
       # had already happened, held in a string. The two the filename
@@ -2099,7 +2103,16 @@ module Burl
       # the panel is in, recomputed per frame -- and they still have to
       # be red, because a refusal drawn in the same grey as "writes
       # notes.burl here" is a refusal nobody reads.
+      #
+      # `@browse_notice` is deliberately checked *first* and never
+      # counts as an error (#453): "import successful, no changes" is
+      # not a refusal wearing a gentler sentence, it is the outcome of
+      # an import that ran and found nothing to move, and drawing it in
+      # `FILE_BROWSER_ERROR` was the actual defect -- the report Paul
+      # read twice as "the feature is broken" was correct in every word
+      # and wrong in every pixel.
       private def browse_hint_error? : Bool
+        return false if @browse_notice
         return true if @browse_error
         return false unless @browse_purpose.destination?
         browse_name_taken? || destination_path.nil?
