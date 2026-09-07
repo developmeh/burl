@@ -91,10 +91,30 @@ module Burl
     # `merkle` is a parameter so `Notes` can hand over the one it already
     # has rather than there being two views of one store; a `Blocks` built
     # on its own makes its own, which is what a spec and a benchmark want.
-    def initialize(@db : DB::Database, @device_id : String = DeviceId.current,
+    def initialize(@db : Merkle::Session, @device_id : String = DeviceId.current,
                    merkle : Merkle? = nil)
       @merkle = merkle || Merkle.new(@db)
       @hash_deferred = Set(Int64).new
+    end
+
+    # Run `block` with every read and write of this handle on `conn`
+    # (#412), the way `Merkle#on_connection` does for the store.
+    #
+    # The reason is the same one #347 had for the pin in
+    # `Import.record_consumption_on_copy`: a caller holding a write
+    # window needs its second write *inside* that window, and reaching
+    # through the pool instead checks out a different connection and
+    # asks it for the lock this one is already holding -- which blocks
+    # for `BUSY_TIMEOUT_MS` and then raises "database is locked", naming
+    # another program when the other program is this one.
+    def on_connection(conn : DB::Connection, &)
+      session = @db
+      @db = conn
+      begin
+        yield
+      ensure
+        @db = session
+      end
     end
 
     # ------------------------------------------------------------------

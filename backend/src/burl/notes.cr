@@ -105,12 +105,90 @@ module Burl
     # prove ticket #44's convergence claim without two machines. Nothing
     # in the app passes it; `Burl::DeviceId.current` is the answer
     # everywhere real.
-    def initialize(@db : DB::Database, @device_id : String = DeviceId.current)
+    def initialize(@db : Merkle::Session, @device_id : String = DeviceId.current)
       @merkle = Merkle.new(@db)
       # One `Merkle`, shared, rather than two views of one store: the read
       # counter `merkle_spec.cr` asserts a bound on is per handle, and two
       # of them would make "how much did this cost" unanswerable.
       @blocks = Blocks.new(@db, @device_id, @merkle)
+    end
+
+    # `Blocks#on_connection`'s twin, for this handle's own reads and
+    # writes -- `#sync_links!` and `#remap_rich_spans!` are the two that
+    # run inside `#publishing`'s window (#412).
+    def on_connection(conn : DB::Connection, &)
+      session = @db
+      @db = conn
+      begin
+        yield
+      ensure
+        @db = session
+      end
+    end
+
+    # One write window over a body write **and the hash that describes
+    # it** (#412).
+    #
+    # ## What it closes
+    #
+    # Every body mutator used to commit its rows in `Blocks#deferring`'s
+    # window and then call `Merkle#touch!`, which opens a second one.
+    # Between the two commits the rows are new and `note_hashes` still
+    # names the old object, so `#find_with_hash` -- itself made atomic by
+    # #355 -- honestly reports a body and a hash that describe different
+    # revisions. Its header called that survivor free, on the argument
+    # that a base older than the body makes the next merge keep the
+    # intervening lines. Measured, it is not: `mcp_spec.cr`'s three
+    # "412:" examples get a doubled line, and a `write_conflicts` row for
+    # a collision that never happened.
+    #
+    # ## Why the write side and not the reader
+    #
+    # A reader that reconstructed the body from the object its hash names
+    # would make that one *answer* consistent and leave the *file* wrong
+    # -- and wrong durably, not just concurrently. The rows and the hash
+    # were two transactions, so a process that died between them left the
+    # body a revision ahead of its hash permanently, and nothing repairs
+    # that on open: `Migrate`'s only rehash is #169's one-time v2-to-v3
+    # pass, a schema step rather than a consistency check (and #439 is
+    # about how little even that inspects).
+    #
+    # The hash is also read by far more than one reader -- `serve`'s
+    # `/roots` and the snapshot's `X-Burl-Root`, a drain computing
+    # `differing_fields`, `compact!` deciding reachability, `burl stats`,
+    # and whatever binary opens the file next. #361 is the cautionary
+    # case for the third of those.
+    #
+    # ## Why this is not #68's double rehash coming back
+    #
+    # It adds no rehash. The `touch!` here is the one the mutator already
+    # made; what changed is the connection it runs on.
+    # `Merkle#on_connection` (#347) is the same tool
+    # `Import.record_consumption_on_copy` uses to put its pin inside the
+    # window that is already open, and for the same reason.
+    #
+    # ## Why the transaction is safe here
+    #
+    # `Blocks#deferring_hash`'s comment warns that the deferred `touch!`
+    # is the one `#replace_all` runs *after* its transaction -- and that
+    # warning is about `Merkle#touch!` opening **its own** transaction
+    # inside somebody else's, which deadlocks against the lock the outer
+    # one holds. `#on_connection` is precisely what removes that: the
+    # rehash runs on the window's connection rather than asking the pool
+    # for a second one. Nothing here opens a nested `BEGIN` --
+    # `WriteTransaction.open` yields a `DB::Connection` straight through.
+    private def publishing(id : Int64, &)
+      WriteTransaction.open(@db) do |conn|
+        on_connection(conn) do
+          @blocks.on_connection(conn) do
+            @merkle.on_connection(conn) do
+              result = @blocks.deferring_hash(id) { yield }
+              @merkle.touch!(id)
+              result
+            end
+          end
+        end
+      end
     end
 
     # `sort_key` for a new last child of `parent_id` (root when nil): a
@@ -421,7 +499,7 @@ module Burl
       # query for both columns because a note that has never been styled
       # must pay nothing beyond it -- see `#remap_rich_spans!`.
       spans = rich_spans_before(id)
-      @blocks.deferring_hash(id) do
+      publishing(id) do
         @blocks.replace_all(id, body)
         sync_links!(id, body)
         # *Inside* the window, for the reason `#bind_link_ids!` spells
@@ -431,7 +509,6 @@ module Burl
         # would record the note without its re-mapped spans.
         remap_rich_spans!(id, spans, body)
       end
-      @merkle.touch!(id)
     end
 
     # Adds `text` to the end of a note, without reading -- or rewriting
@@ -456,14 +533,13 @@ module Burl
     # one `#set_body` gives too.
     def append_body(id : Int64, text : String) : Nil
       spans = rich_spans_before(id)
-      @blocks.deferring_hash(id) do
+      publishing(id) do
         @blocks.append_paragraph(id, text)
         body = @db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String) ||
                raise Blocks::Error.new("no note #{id} to append to")
         sync_links!(id, body)
         remap_rich_spans!(id, spans, body)
       end
-      @merkle.touch!(id)
     end
 
     # The `{rich_spans, body}` a span re-map needs, or nil when this note
@@ -525,7 +601,7 @@ module Burl
       # out: `#reconcile` commits before it would have hashed, so a raise
       # from `#sync_links!` outside the window would skip the `touch!`
       # below and leave the note's rows ahead of its hash.
-      ids = @blocks.deferring_hash(id) do
+      ids = publishing(id) do
         written = @blocks.reconcile(id, lines)
         # From the same array the blocks were written from, not from a
         # re-read of `notes.body`: they are equal by the materialisation's
@@ -535,7 +611,6 @@ module Burl
         sync_links!(id, Blocks.join(lines.map(&.[1])))
         written
       end
-      @merkle.touch!(id)
       ids
     end
 
@@ -572,12 +647,11 @@ module Burl
     def merge_body_lines(id : Int64, lines : Array({String?, String}),
                          base : Array(Blocks::Block),
                          side : Blocks::Side) : Blocks::BufferMerge
-      merged = @blocks.deferring_hash(id) do
+      merged = publishing(id) do
         result = @blocks.merge_buffer(id, lines, base, side)
         sync_links!(id, result.body)
         result
       end
-      @merkle.touch!(id)
       merged
     end
 
@@ -640,7 +714,7 @@ module Burl
       # the merge diverged the caller's body is precisely what the note
       # does not spell.
       spans = rich_spans_before(id)
-      merged = @blocks.deferring_hash(id) do
+      merged = publishing(id) do
         # `Side::Theirs`: this body arrived from a second writer, so a
         # collision leaves the line as the person at the screen last
         # saved it and files *this* body's version for them to answer
@@ -653,7 +727,6 @@ module Burl
         remap_rich_spans!(id, spans, result.body)
         result
       end
-      @merkle.touch!(id)
       merged
     end
 
@@ -1503,7 +1576,25 @@ module Burl
       # Closing the window earlier and hashing there would record the
       # note without its shifted spans; closing it here keeps the single
       # `touch!` below as the one that sees everything.
-      @blocks.deferring_hash(id) do
+      # This note's *body* just changed, so its hash has to follow -- and
+      # the rehash belongs here rather than in the two callers because
+      # this is the only place the write happens. It is `#publishing`'s
+      # since #412, which puts it in the same window as the rows.
+      #
+      # Worth stating plainly, because it is the one write path in the
+      # codebase that mutates a note other than the one being edited:
+      # every other rehash sits in a mutation method next to the row it
+      # changes, and binding rewrites *referring* notes. #43 and #45 were
+      # built in parallel and each was correct alone; the gap existed
+      # only where they met, and it was silent, since nothing compares a
+      # hash until a second device does. `merge_intersection_spec.cr` is
+      # the guard.
+      #
+      # It is also the site #412's ticket does not name, and the reason
+      # to count rather than trust a list: a read of a *referring* note
+      # landed in the same window as a read of an edited one, and nothing
+      # about "four body mutators" would have found it.
+      publishing(id) do
         @blocks.rewrite_texts(id, Blocks.split(bound))
         WriteTransaction.open(@db) do |conn|
           conn.exec "UPDATE notes SET rich_spans = :spans WHERE id = :id",
@@ -1511,19 +1602,6 @@ module Burl
           conn.exec "UPDATE notes SET updated_at = :updated_at WHERE id = :id", updated_at, id
         end
       end
-      # This note's *body* just changed, so its hash has to follow --
-      # and the `touch!` belongs here rather than in the two callers
-      # because this is the only place the write happens.
-      #
-      # Worth stating plainly, because it is the one write path in the
-      # codebase that mutates a note other than the one being edited:
-      # every other `touch!` sits in a mutation method next to the row it
-      # changes, and binding rewrites *referring* notes. #43 and #45 were
-      # built in parallel and each was correct alone; the gap existed
-      # only where they met, and it was silent, since nothing compares a
-      # hash until a second device does. `merge_intersection_spec.cr` is
-      # the guard.
-      @merkle.touch!(id)
       bound
     end
 
