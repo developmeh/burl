@@ -821,6 +821,46 @@ scenarios *ARGS:
 # committing half a megabyte per diagram. If a diagram ever embeds a
 # real bitmap on purpose, that grep is the line to revisit.
 
+# The LAN discovery prototype (#397), between two network namespaces on
+# this one machine.
+#
+# **A prototype, and nothing in burl calls it.** `src/burl/discovery/` is
+# required by no binary here -- not `burl-ui`, not `burl-backend`, not
+# `burl-mcp` -- and `discovery_spec.cr` asserts that. Advertising is part
+# of serving, not part of running (ADR-0034 §6), so a responder that
+# started itself would undo the one guarantee this project has never had
+# to argue for.
+#
+# **Not part of `just check`, deliberately, and this is the open
+# decision.** ADR-0034 §8 says a hand-rolled responder is "structurally
+# untestable by this project's gate", measured on a nix build sandbox
+# that has only `lo`, where `IP_ADD_MEMBERSHIP` on `224.0.0.251` fails
+# ENODEV. Every one of those measurements reproduces. The conclusion does
+# not: `unshare(CLONE_NEWUSER|CLONE_NEWNET)` succeeds *inside* that
+# sandbox, and in the nested namespace the build is root with
+# CAP_NET_ADMIN over a stack it can build itself two interfaces on.
+# Measured 2026-09-06: `backend/spec/discovery/netns397.sh` -- this
+# recipe's whole body -- exits 0 inside a real `nix build`, with burl's
+# own responder and browser on opposite ends of a veth pair.
+#
+# So this could be a check. Making it one puts unprivileged user
+# namespaces -- host policy, not a flake input -- into this repository's
+# gate, and that is somebody's decision rather than a drift. Until it is
+# made, this recipe is the honest shape: hand-run, and it **refuses**
+# rather than skips when the namespaces are unavailable, because a
+# harness that goes green without running is #205 in a new place.
+#
+# The two-machine procedure, which no namespace can replace, is in the
+# header of `backend/prototype/discovery397.cr`.
+discovery397:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    # No `_vendored`: the discovery tree requires nothing but Crystal's
+    # stdlib, which is what lets the same binary be built on the other
+    # machine with no nix and no shards.
+    exec backend/spec/discovery/netns397.sh
+
 # Re-export docs/diagrams/*.svg from their .drawio sources.
 diagrams:
     #!/usr/bin/env bash

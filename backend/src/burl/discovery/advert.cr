@@ -1,0 +1,255 @@
+require "./name"
+require "./message"
+
+module Burl
+  module Discovery
+    # What a `_burl._tcp` instance says about itself, and what a browser
+    # is allowed to believe (RFC 6763 §6, ADR-0034 §8, ticket #397).
+    #
+    # ## Identity: the answer to #323's foresight question is "no", and it
+    # ## is a decision rather than a shrug
+    #
+    # #323 asks whether the pairing "carry enough identity to answer
+    # 'which side is this' before phase 2 needs it". This record carries
+    # nothing of the sort, on purpose, and the reason is already in the
+    # tree twice:
+    #
+    #   - **ADR-0034 §2.** Relatedness is `merkle_roots` intersected on
+    #     both sides and claimed by neither. Any *claim* a file makes
+    #     about its own side is the shape that produced #195, #218, #219
+    #     and #224 -- "two byte-identical `.burl` files are the same
+    #     file, and `cp` makes two of them". A multicast advertisement is
+    #     that claim with the authentication removed and the audience
+    #     widened to everybody on the segment.
+    #   - **ADR-0034 §8, in as many words.** "Deliberately not in TXT:
+    #     any root hash. A root is behind authentication because it lets
+    #     its holder test 'did you ever hold this exact tree', and a
+    #     multicast announcement is the opposite of behind anything."
+    #
+    # So the foresight #323 asks for is real and points the other way:
+    # **a discovery record carries machine identity and nothing about the
+    # file.** The useful thing it can carry is `fp`, the host key
+    # fingerprint -- and every property that makes it safe is a property
+    # `serve/host_key.cr` already argued for a different reason:
+    #
+    #   - it is a hash of a secret, not the secret, so multicasting it
+    #     gives an attacker nothing `GET /host` would not give a client
+    #     with the code;
+    #   - it lives in `${XDG_CONFIG_HOME}/burl/serve_host_key`, outside
+    #     the `.burl`, so it identifies a **machine** and not a lineage
+    #     of files -- which is the exact distinction §2 exists to keep;
+    #   - `known_hosts` already pins it, so a browser can label an
+    #     instance "the host you fetched from last week" *before* the
+    #     TOTP code is typed, and a squatted `_burl._tcp` name is visible
+    #     at browse time rather than at fetch time.
+    #
+    # And the limit, which matters more than the feature: **`fp` is a
+    # hint and never a credential.** Trust is still decided by the bytes
+    # of `GET /host` behind the gate, checked against `known_hosts`.
+    # Anybody can put anybody's fingerprint in a TXT record; what they
+    # cannot do is answer `X-Burl-Host-Proof` for it. A browser that
+    # skipped the pin because the advert already "matched" would have
+    # converted a hint into the credential, which is why nothing in this
+    # tree reads `known_hosts` at all.
+    #
+    # One cost, stated rather than left to be found: a stable fingerprint
+    # shouted on every network a laptop joins is a **stable tracking
+    # identifier**. That is inside the trusted-LAN premise and outside a
+    # coffee shop's, so `fp` is opt-in at the responder rather than
+    # always present, and a browser treats its absence as ordinary.
+    #
+    # ## Everything here is hostile input
+    #
+    # This is the half of discovery that needs no network to test and the
+    # half where the bugs are. Three that are modelled here because a
+    # browser prints its results to a terminal:
+    #
+    #   - **A display name is not a string, it is bytes somebody chose.**
+    #     `name=\e[2J\e[H` in a TXT record clears the screen of whoever
+    #     browses. Control bytes are a refusal, not an escape, because a
+    #     legitimate instance never has one and there is nothing to
+    #     recover.
+    #   - **A label may contain a dot** (`name.cr`), so a browser
+    #     comparing service types with `String#ends_with?` accepts
+    #     `evil._burl._tcp.local` as a `_burl._tcp` service. Comparison
+    #     is `Name.child_of?`, label by label.
+    #   - **A version this build does not know is a refusal.** `v=2`
+    #     means somebody is speaking a grammar this code has not read,
+    #     and parsing the parts it recognises is exactly ADR-0039's
+    #     "guess, and render something plausible, wrong and silent".
+    class Advert
+      # ADR-0034 §8's reservation, unchanged.
+      TXT_VERSION = "1"
+
+      KEY_VERSION     = "v"
+      KEY_NAME        = "name"
+      KEY_FINGERPRINT = "fp"
+
+      # RFC 6763 §6.4 recommends 9 characters or fewer for a key and
+      # ~200 bytes for the whole record. The cap here is on what is
+      # *read*, and it is a refusal because a 1400-byte TXT record from
+      # a `_burl._tcp` instance is not a burl.
+      MAX_TXT_BYTES = 400
+
+      # A display name goes on somebody's screen next to a code they are
+      # about to type. Long enough for "Paul's MacBook", short enough
+      # that it cannot push the code off the line.
+      MAX_NAME_BYTES = 63
+
+      # `SHA256:` and 43 unpadded base64 characters -- `HostKey`'s
+      # spelling, which is OpenSSH's.
+      FINGERPRINT = /\ASHA256:[A-Za-z0-9+\/]{43}\z/
+
+      getter instance : String
+      getter host : String
+      getter port : UInt16
+      getter addresses : Array(String)
+      getter display_name : String
+      getter fingerprint : String?
+
+      def initialize(@instance : String, @host : String, @port : UInt16,
+                     @addresses : Array(String) = [] of String,
+                     display_name : String? = nil,
+                     @fingerprint : String? = nil)
+        @display_name = self.class.legible!(display_name || @instance)
+        raise Refused.new("an advert has no port") if @port.zero?
+        if fp = @fingerprint
+          raise Refused.new("#{fp.inspect} is not a SHA256 fingerprint") unless fp.matches?(FINGERPRINT)
+        end
+      end
+
+      # `<instance>._burl._tcp.local`, escaped, which is the only name
+      # any of the four records is keyed on.
+      def service_instance : String
+        "#{Name.escape(@instance)}.#{Discovery.service_name}"
+      end
+
+      def base_url : String
+        # An address if there is one, because `<host>.local` needs an
+        # mDNS resolver the client may not have -- the whole point of the
+        # A record riding along in the additional section.
+        "http://#{@addresses.first? || @host}:#{@port}"
+      end
+
+      # The records a responder answers a `_burl._tcp` query with, in the
+      # order RFC 6763 §12 puts them: the PTR is the answer, and SRV/TXT
+      # /A are the additionals that save the browser three more queries.
+      def records(ttl : UInt32 = Responder::TTL) : {Array(Message::Record_), Array(Message::Record_)}
+        answers = [Message.ptr(Discovery.service_name, service_instance, ttl)]
+        additionals = [
+          Message.srv(service_instance, @host, @port, ttl),
+          Message.txt(service_instance, txt_strings, ttl),
+        ]
+        @addresses.each { |address| additionals << Message.a(@host, address, ttl) }
+        {answers, additionals}
+      end
+
+      def txt_strings : Array(Bytes)
+        out = [
+          "#{KEY_VERSION}=#{TXT_VERSION}".to_slice,
+          "#{KEY_NAME}=#{@display_name}".to_slice,
+        ]
+        if fp = @fingerprint
+          out << "#{KEY_FINGERPRINT}=#{fp}".to_slice
+        end
+        out
+      end
+
+      # What a browser makes of a response. `Refused` for anything it
+      # cannot make an advert out of, `nil` for a packet that simply is
+      # not about `_burl._tcp` -- two different answers, because the
+      # first is a thing to count and the second is every other packet on
+      # the group.
+      def self.from_packet?(packet : Message::Packet) : Advert?
+        return nil unless packet.response?
+
+        ptr = packet.records.find do |rr|
+          rr.type == Message::TYPE_PTR && Name.equal?(rr.name, Discovery.service_name)
+        end
+        return nil unless ptr
+
+        instance_name = ptr.target
+        raise Refused.new("a PTR for #{Discovery.service_name} names nothing") unless instance_name
+        # Label by label. `String#ends_with?` here is how
+        # `evil._burl._tcp.local` becomes a burl host.
+        unless Name.child_of?(instance_name, Discovery.service_name)
+          raise Refused.new("#{instance_name.inspect} is not an instance of #{Discovery.service_name}")
+        end
+
+        srv = packet.records.find { |rr| rr.type == Message::TYPE_SRV && Name.equal?(rr.name, instance_name) }
+        raise Refused.new("#{instance_name.inspect} was announced with no SRV") unless srv
+        target = srv.target
+        port = srv.port
+        raise Refused.new("an SRV for #{instance_name.inspect} carries no target or port") unless target && port
+
+        txt = packet.records.find { |rr| rr.type == Message::TYPE_TXT && Name.equal?(rr.name, instance_name) }
+        pairs = txt ? decode_txt(txt.strings || [] of Bytes) : {} of String => String?
+
+        version = pairs[KEY_VERSION]?
+        raise Refused.new("#{instance_name.inspect} announced no #{KEY_VERSION}=") unless version
+        unless version == TXT_VERSION
+          raise Refused.new("#{instance_name.inspect} speaks #{KEY_VERSION}=#{version.inspect}, and this build reads #{TXT_VERSION}")
+        end
+
+        addresses = packet.records.compact_map do |rr|
+          rr.address if rr.type == Message::TYPE_A && Name.equal?(rr.name, target)
+        end
+
+        new(
+          instance: Name.labels(instance_name).first,
+          host: target,
+          port: port,
+          addresses: addresses,
+          display_name: pairs[KEY_NAME]?,
+          fingerprint: pairs[KEY_FINGERPRINT]?,
+        )
+      end
+
+      # RFC 6763 §6.4, and the three rules in it that a naive `split("=")`
+      # gets wrong: the **first** occurrence of a key wins (a later one
+      # is not an update, it is ignored), a string with no `=` is a
+      # boolean attribute rather than an empty value, and a zero-length
+      # string is ignored entirely rather than being a key of `""`.
+      def self.decode_txt(strings : Array(Bytes)) : Hash(String, String?)
+        total = strings.sum { |string| string.size + 1 }
+        raise Refused.new("a TXT record of #{total} bytes is past the #{MAX_TXT_BYTES} this reads") if total > MAX_TXT_BYTES
+
+        out = {} of String => String?
+        strings.each do |string|
+          next if string.empty?
+          index = string.index('='.ord.to_u8)
+          # A leading `=` is a string with no key at all. RFC 6763
+          # §6.4's word is "ignore", and a parser that took the empty
+          # string as a key would be inventing one.
+          next if index == 0
+
+          key = String.new(index ? string[0, index] : string).downcase
+          next unless key.each_char.all? { |c| c.ord >= 0x20 && c.ord <= 0x7E && c != '=' }
+          next if out.has_key?(key)
+
+          out[key] = index ? legible!(String.new(string[index + 1..])) : nil
+        end
+        out
+      end
+
+      # A value that is going to be printed. Bytes off a multicast group
+      # are not a string until something says so, and this is that
+      # something: valid UTF-8, no control characters, bounded.
+      #
+      # A refusal rather than a sanitisation, because there is no honest
+      # reading of `name=\e[2J` -- the sender either meant to clear
+      # somebody's terminal or is not a burl. Both are answered by
+      # dropping the advertisement.
+      def self.legible!(value : String) : String
+        raise Refused.new("a TXT value is not valid UTF-8") unless value.valid_encoding?
+        raise Refused.new("a TXT value is #{value.bytesize} bytes, past #{MAX_NAME_BYTES}") if value.bytesize > MAX_NAME_BYTES
+        value.each_char do |char|
+          if char.control?
+            raise Refused.new("a TXT value carries a control character (U+#{char.ord.to_s(16).rjust(4, '0').upcase})")
+          end
+        end
+        value
+      end
+    end
+  end
+end

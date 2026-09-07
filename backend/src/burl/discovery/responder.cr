@@ -1,0 +1,185 @@
+require "socket"
+require "./advert"
+require "./message"
+
+module Burl
+  module Discovery
+    # The socket half: joins `224.0.0.251:5353` and answers questions
+    # about `_burl._tcp.local` (RFC 6762, ticket #397).
+    #
+    # ## Started by the same act that starts serving, or not at all
+    #
+    # `#run` blocks and `#start` spawns; **neither is called from
+    # anywhere in this repository.** ADR-0034 §6 makes "nothing listens
+    # by default" a fact about which code is in which binary, and a
+    # responder is a second listening socket -- UDP, multicast-joined,
+    # answering strangers who typed nothing. Advertising is part of
+    # serving. When this stops being a prototype, a `Responder` is
+    # constructed by `Serve::Host` when it binds a non-loopback address
+    # and closed when the host closes, and there is still no path to one
+    # from `burl-ui`.
+    #
+    # It is also why `advertise` takes an `Advert` rather than a
+    # `Database`: this tree cannot open a `.burl`, so there is no version
+    # of it that leaks one. Everything on the wire was chosen by the
+    # caller.
+    #
+    # ## What this prototype does not do, and the first one is the big one
+    #
+    #   - **No probing and no conflict defence** (RFC 6762 §8, §9). A
+    #     real responder asks three times whether its name is taken
+    #     before claiming it, and defends it afterwards. Two machines
+    #     called `paul` on one segment is the ordinary case, not the
+    #     exotic one, and this prototype will happily answer for a name
+    #     another host already owns. That is the single largest gap
+    #     between this and something shippable.
+    #   - **No known-answer suppression** (§7.1), so it answers questions
+    #     a well-behaved responder would stay quiet for.
+    #   - **No shared-port coexistence testing.** `SO_REUSEADDR` and
+    #     `SO_REUSEPORT` are set, which is what lets this bind 5353
+    #     beside the Avahi that owns it on most Linux desktops -- but
+    #     whether Avahi then contradicts these answers is a question no
+    #     network namespace can be asked. See `discovery.cr`.
+    #   - **IPv4 only.** `ff02::fb` is the other half of every real mDNS
+    #     deployment and a second set of everything.
+    #
+    # ## One Crystal-stdlib finding worth carrying forward
+    #
+    # `UDPSocket#join_group` fills `ip_mreq.imr_interface` with
+    # `INADDR_ANY`, so the interface is chosen by the routing table and
+    # there is no public way to name one. On a laptop with wifi and a
+    # dock that is the wrong interface half the time. A permanent
+    # implementation joins **per interface**, which needs a `setsockopt`
+    # this class cannot reach without subclassing `Socket` -- so it is a
+    # small piece of real work rather than a call that exists and was
+    # not made.
+    class Responder
+      # RFC 6762 §10 recommends 75 minutes for records that name a host.
+      TTL = 4500_u32
+
+      # §10.1: a goodbye is the same record with a TTL of zero, which
+      # tells every cache to drop it now rather than in an hour.
+      GOODBYE_TTL = 0_u32
+
+      getter advert : Advert
+      getter refusals : Int32 = 0
+      getter answers : Int32 = 0
+
+      def initialize(@advert : Advert, @log : IO? = STDERR)
+        @socket = nil.as(UDPSocket?)
+        @running = false
+      end
+
+      # Bind, join, and announce. Separate from `#run` so that a caller
+      # can find out whether the group is joinable before committing a
+      # fiber to it -- which on a machine with no multicast route is the
+      # difference between an error somebody reads and a loop that never
+      # receives anything.
+      def open(bind_address : String = "0.0.0.0", port : Int32 = PORT) : Nil
+        socket = UDPSocket.new(Socket::Family::INET)
+        socket.reuse_address = true
+        # Both, and neither is optional: `SO_REUSEADDR` alone is not
+        # enough on Linux for two processes to receive the same multicast
+        # datagrams on one port, and Avahi already holds 5353 on most
+        # desktops this would run on.
+        socket.reuse_port = true
+        socket.bind(bind_address, port)
+        socket.join_group(Socket::IPAddress.new(GROUP_V4, port))
+        # §11. TTL 1 is what makes this link-local in fact and not only
+        # by convention -- a router that ignored the reserved group would
+        # still not forward it.
+        socket.multicast_hops = 1
+        @socket = socket
+        announce
+      end
+
+      def close : Nil
+        @running = false
+        if socket = @socket
+          goodbye rescue nil
+          socket.close
+          @socket = nil
+        end
+      end
+
+      # An unsolicited response, which is how anything already browsing
+      # learns about a host that just started serving without having to
+      # ask again.
+      def announce : Nil
+        send(response_packet(TTL))
+      end
+
+      def goodbye : Nil
+        send(response_packet(GOODBYE_TTL))
+      end
+
+      def start : Nil
+        @running = true
+        spawn { run }
+      end
+
+      # The loop. Every packet is decoded inside a `rescue Refused`,
+      # counted, and dropped -- because a responder that raised out of
+      # its loop on a malformed packet is a responder anybody on the
+      # segment can stop with two bytes.
+      def run : Nil
+        socket = @socket
+        raise "the responder is not open" unless socket
+        @running = true
+        buffer = Bytes.new(Message::MAX_PACKET)
+        while @running
+          begin
+            size, from = socket.receive(buffer)
+          rescue IO::Error
+            break
+          end
+          handle(socket, buffer[0, size], from)
+        end
+      end
+
+      private def handle(socket : UDPSocket, bytes : Bytes, from : Socket::IPAddress) : Nil
+        packet = Message.decode(bytes)
+        return if packet.response?
+
+        wanted = packet.questions.find do |question|
+          Name.equal?(question.name, Discovery.service_name) &&
+            (question.type == Message::TYPE_PTR || question.type == Message::TYPE_ANY)
+        end
+        return unless wanted
+
+        reply = Message.encode(response_packet(TTL))
+        if wanted.unicast
+          # §5.4's QU bit. Answering the asker directly rather than the
+          # group is what lets a browser use an ephemeral port, and it is
+          # strictly less noise on the segment.
+          socket.send(reply, to: from)
+        else
+          socket.send(reply, to: Socket::IPAddress.new(GROUP_V4, PORT))
+        end
+        @answers += 1
+        log("answered #{from} about #{Discovery.service_name}")
+      rescue ex : Refused
+        @refusals += 1
+        log("refused a packet from #{from}: #{ex.message}")
+      end
+
+      private def response_packet(ttl : UInt32) : Message::Packet
+        answers, additionals = @advert.records(ttl)
+        Message.response(answers, additionals)
+      end
+
+      private def send(packet : Message::Packet) : Nil
+        socket = @socket
+        return unless socket
+        socket.send(Message.encode(packet), to: Socket::IPAddress.new(GROUP_V4, PORT))
+      end
+
+      private def log(line : String) : Nil
+        io = @log
+        return unless io
+        io.puts("burl-discovery: #{line}")
+        io.flush
+      end
+    end
+  end
+end
