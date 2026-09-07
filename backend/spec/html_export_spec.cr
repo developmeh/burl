@@ -141,6 +141,43 @@ describe Burl::HtmlExport do
       end
     end
 
+    # Ticket #278. "Case-insensitively" above names exactly one rule:
+    # `LinkIdentity.resolution_key`, the ASCII-only fold SQLite's NOCASE
+    # applies and `Notes#resolve_title` judges candidates by. The export
+    # used to fold with Crystal's `String#downcase` instead -- a Unicode
+    # fold that agrees with NOCASE on every ASCII title and parts
+    # company on the accented ones, so every assertion here is
+    # non-ASCII, and every one of them passed for the wrong reason
+    # before. An export whose links resolve differently from the app's
+    # is a document promising anchors the app itself calls dangling.
+    it "folds ASCII case only, exactly as link resolution does" do
+      # Two notes the app keeps distinct -- `resolve_title` does not
+      # match `école` against `École` -- so the export owes them two
+      # pages, and must send each link to the note actually spelled
+      # that way. `#downcase` merged the pair and pointed both links at
+      # the lower id.
+      notes = [note(1_i64, "Root", "[[École]] and [[école]]"),
+               note(3_i64, "école"),
+               note(5_i64, "École")]
+      export(notes) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain(%(href="5-%C3%89cole.html"))
+        page.should contain(%(href="3-%C3%A9cole.html"))
+      end
+    end
+
+    it "leaves a link dangling when only the other Unicode case exists" do
+      # The other half, and the one a reader of the export would be
+      # misled by: nothing here is called `école`, so the app resolves
+      # `[[école]]` to nothing and the export must too. Under
+      # `#downcase` this anchored to `École`.
+      export([note(1_i64, "Root", "see [[école]]"), note(5_i64, "École")]) do |dir|
+        page = read_page(dir, "1-Root.html")
+        page.should contain("[[école]]")
+        page.should_not contain("cole.html")
+      end
+    end
+
     it "links from a plain-format body too, with the source escaped" do
       notes = [note(1_i64, "Root", "1 < 2 & see [[Target]]", format: "plain"),
                note(4_i64, "Target")]
@@ -377,6 +414,59 @@ describe "Burl::Database#export_html" do
         page.should contain("Kid.html\">Kid</a>")
         # In the tree, resolvable; in this export, not a page.
         page.should contain("[[Elsewhere]]")
+      end
+    end
+  end
+
+  # Ticket #278, over a real database rather than fixture notes, because
+  # the claim is a comparison between two subsystems: the page an export
+  # links to must be the note the *app* opens for that link. So nothing
+  # below spells an expected href out by hand -- each one is read back
+  # out of `Notes#resolve_title`, and the file it names is opened.
+  #
+  # Accented titles are the whole case. SQLite's NOCASE, which is what
+  # resolution means by "same title", folds the 26 ASCII letters and
+  # nothing else: `ecole` and `école` are two notes, `école` and `École`
+  # are two notes, and `[[ÉCOLE]]` is `École` because only the ASCII
+  # half of it folds. A Unicode `#downcase` in the exporter agreed with
+  # all of that on ASCII titles and disagreed on every line here.
+  it "sends each link to the note the app resolves it to, accents and all" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      lower = notes.create(nil, "école")
+      upper = notes.create(nil, "École")
+      root = notes.create(nil, "Root",
+        body: "[[École]] and [[école]] and [[ÉCOLE]] and [[ecole]]")
+      by_id = {lower.id => lower, upper.id => upper}
+
+      with_scratch_path(".html-export") do |dir|
+        db.export_html(dir)
+        page = File.read(File.join(dir, "notes", "#{root.id}-Root.html"))
+
+        ["École", "école", "ÉCOLE", "ecole"].each do |target|
+          if id = notes.resolve_title(target)
+            filename = Burl::HtmlExport.filename_for(by_id[id])
+            page.should contain(%(href="#{URI.encode_path(filename)}">#{target}</a>))
+            # Opened, not just spelled: an href naming no file is the
+            # promise the export exists not to make.
+            File.exists?(File.join(dir, "notes", filename)).should be_true
+          else
+            # Dangling for the app, so prose in the export. `ecole` is
+            # the one that has no note under either fold.
+            page.should contain("[[#{target}]]")
+          end
+        end
+
+        # And the disagreement stated the other way round: the two
+        # accented notes are two pages, and the link text distinguishes
+        # them, so a reader following `[[école]]` does not land on
+        # `École`.
+        lower_href = URI.encode_path(Burl::HtmlExport.filename_for(lower))
+        upper_href = URI.encode_path(Burl::HtmlExport.filename_for(upper))
+        lower_href.should_not eq(upper_href)
+        page.should contain(%(href="#{lower_href}">école</a>))
+        page.should contain(%(href="#{upper_href}">École</a>))
+        page.should contain(%(href="#{upper_href}">ÉCOLE</a>))
       end
     end
   end
