@@ -83,6 +83,59 @@ private class PeerBetweenReads < Burl::Notes
   end
 end
 
+# #412's window, made deterministic, and a different boundary from
+# `PeerBetweenReads` above.
+#
+# That seam fires between a *reader's* two reads. This one fires between
+# a **writer's** two commits: every body mutator commits its rows inside
+# `Blocks#deferring`'s window and only then calls `Merkle#touch!` in a
+# second `WriteTransaction` (`Notes#set_body`, `#append_body`,
+# `#merge_body_lines`, `#merge_body`). Between those two commits the
+# rows are new and `note_hashes` still names the old object, so a read
+# landing there gets a body and a hash that describe different versions
+# -- the pairing `#find_with_hash`'s header names and argues costs
+# nothing.
+#
+# The hook is `Merkle#touch!` rather than any of the four mutators,
+# which is what makes an example written against it describe the bug
+# rather than the patch: all four reach it, so none of them has to be
+# named, and a fix that keeps the two commits separate still fires it.
+#
+# One shot, armed after the fixture's own writes have settled, because
+# `#create` touches too.
+private class HashHookedMerkle < Burl::Merkle
+  @before_touch : Proc(Nil)? = nil
+  getter touches = 0
+
+  def before_next_touch(&block : -> Nil) : Nil
+    @before_touch = block
+  end
+
+  def touch!(note_id : Int64?) : String
+    if peer = @before_touch
+      @before_touch = nil
+      @touches += 1
+      peer.call
+    end
+    super
+  end
+end
+
+# A `Notes` whose store is the hooked one. `Notes` builds its own
+# `Merkle` and shares it with its `Blocks` -- one store, not two views,
+# for the read-counter reason `#initialize` gives -- so both are rebuilt
+# here rather than only the first.
+private class PeerBeforeHash < Burl::Notes
+  getter hooked : HashHookedMerkle
+
+  def initialize(db : DB::Database)
+    super(db)
+    @hooked = HashHookedMerkle.new(db)
+    @merkle = @hooked
+    @blocks = Burl::Blocks.new(db, @device_id, @hooked)
+  end
+end
+
 private def with_tools(&)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
@@ -1085,6 +1138,140 @@ describe Burl::MCP::Tools do
     # the read every one of these tools already did before the fix, so
     # these examples describe the *bug* rather than the patch, and they
     # fail against the old code instead of failing to compile against it.
+
+    # #412, and it is the writer-side twin of the two examples above.
+    #
+    # #355 closed the reader's window and `#find_with_hash`'s header
+    # names the one that survives: rows commit, then -- in a second
+    # transaction -- the hash. It argues the survivor costs nothing,
+    # because "a base older than the body makes the next merge treat the
+    # intervening lines as a divergence, which keeps them". That half
+    # was never measured. These two examples measure it.
+    describe "a peer reading between a mutator's rows and its hash" do
+      it "412: never reports a hash naming a version older than the body it returns" do
+        with_test_db do |db|
+          owner = PeerBeforeHash.new(db.db)
+          note = owner.create(nil, "Log", body: "alpha\nbeta")
+
+          # The peer is its own `Notes` and its own tool surface -- two
+          # processes, not two views -- so nothing here re-enters the
+          # instance whose `touch!` is being hooked.
+          peer_notes = Burl::Notes.new(db.db)
+          peer_tools = Burl::MCP::Tools.new(peer_notes, db)
+
+          read = nil.as(JSON::Any?)
+          hash_at_read = ""
+          owner.hooked.before_next_touch do
+            hash_at_read = owner.merkle.hash_of(note.id).not_nil!
+            read = JSON.parse(peer_tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          end
+          owner.append_body(note.id, "gamma")
+
+          # The seam fired, and it fired in the right place: before the
+          # rehash, which is the boundary this is about. Asserted by the
+          # hash *moving* afterwards rather than by anything the peer can
+          # see, because after the fix there is nothing for it to see --
+          # the rows are inside the window with the hash, so the
+          # committed-rows-visible check the first draft used became
+          # unreachable, which is the fix working rather than the seam
+          # slipping. It is still checked in both directions here.
+          owner.hooked.touches.should eq(1)
+          hash_at_read.should_not eq(owner.merkle.hash_of(note.id).not_nil!)
+
+          # The invariant, stated exactly as the reader-side example
+          # above states it: the hash names a version of the note, and
+          # *that* version's text is the text this answer carried.
+          answer = read.not_nil!
+          blocks = owner.blocks_at(note.id, answer["hash"].as_s).not_nil!
+          Burl::Blocks.join(blocks.map(&.text)).should eq(answer["body"].as_s)
+        end
+      end
+
+      # The chosen cost, stated as an example so it cannot become a
+      # surprise.
+      #
+      # Closing the window does not make the read *current* -- it makes
+      # the pair *consistent*. A reader that lands inside a body write
+      # now gets the revision before it, under the hash that names that
+      # revision, and can write back against it as an ordinary
+      # three-way merge. That is the pairing `#merge_buffer` was built
+      # for and the safe direction by `#find_with_hash`'s own asymmetry
+      # argument: a base older than the body keeps the intervening
+      # lines.
+      #
+      # It is also what the second shape #412 reported becomes. On
+      # `6b9c014` this example's peer was shown the owner's *new* line
+      # under the *old* hash, refined it, and `Diff3.merge` was handed a
+      # base range both sides had moved -- so the collision branch
+      # parked the peer's edit in `write_conflicts` and marked the
+      # owner's gutter for a disagreement that had not happened. With
+      # the pair consistent the peer is never shown a line it cannot
+      # write back against, and that shape is not expressible rather
+      # than merely not triggered.
+      it "412: a read inside the window is one revision behind, consistently" do
+        with_test_db do |db|
+          owner = PeerBeforeHash.new(db.db)
+          note = owner.create(nil, "Log", body: "alpha\nbeta")
+          before = owner.find(note.id).not_nil!.body
+
+          peer_notes = Burl::Notes.new(db.db)
+          peer_tools = Burl::MCP::Tools.new(peer_notes, db)
+
+          read = nil.as(JSON::Any?)
+          owner.hooked.before_next_touch do
+            read = JSON.parse(peer_tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          end
+          owner.set_body(note.id, "alpha rewritten by the owner\nbeta")
+
+          answer = read.not_nil!
+          answer["body"].as_s.should eq(before)
+          blocks = owner.blocks_at(note.id, answer["hash"].as_s).not_nil!
+          Burl::Blocks.join(blocks.map(&.text)).should eq(answer["body"].as_s)
+
+          # And it is a base a caller can act on: an edit to a line the
+          # owner did not touch merges clean, keeping both.
+          body = answer["body"].as_s.sub("beta", "beta, edited by the peer")
+          written = JSON.parse(peer_tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"body":#{body.to_json},"base":#{answer["hash"].as_s.to_json}}))))
+          written["merge"]["conflicts"].as_i.should eq(0)
+          owner.find(note.id).not_nil!.body
+            .should eq("alpha rewritten by the owner\nbeta, edited by the peer")
+          db.db.scalar("SELECT count(*) FROM write_conflicts WHERE resolved_at IS NULL")
+            .should eq(0)
+        end
+      end
+
+      # And what the mismatched pair costs, which is the half the header
+      # said was free. The peer writes back against the hash it was
+      # given, editing a line the append never touched -- a merge that
+      # collides with nothing.
+      it "412: a non-overlapping edit against that hash keeps both contributions once" do
+        with_test_db do |db|
+          owner = PeerBeforeHash.new(db.db)
+          note = owner.create(nil, "Log", body: "alpha\nbeta")
+
+          peer_notes = Burl::Notes.new(db.db)
+          peer_tools = Burl::MCP::Tools.new(peer_notes, db)
+
+          read = nil.as(JSON::Any?)
+          owner.hooked.before_next_touch do
+            read = JSON.parse(peer_tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          end
+          owner.append_body(note.id, "gamma")
+
+          answer = read.not_nil!
+          body = answer["body"].as_s.sub("alpha", "alpha edited")
+          written = JSON.parse(peer_tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"body":#{body.to_json},"base":#{answer["hash"].as_s.to_json}}))))
+
+          written["merge"]["conflicts"].as_i.should eq(0)
+          owner.find(note.id).not_nil!.body.should eq("alpha edited\nbeta\n\ngamma")
+          db.db.scalar("SELECT count(*) FROM write_conflicts WHERE resolved_at IS NULL")
+            .should eq(0)
+        end
+      end
+    end
+
     describe "a peer writing inside a tool's own read" do
       it "never reports a hash naming a version newer than the body it returns" do
         with_test_db do |db|
