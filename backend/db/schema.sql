@@ -559,12 +559,57 @@ CREATE TABLE files (
     created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 
+-- `size_raw` is this chunk's **original** length -- what `data` inflates
+-- to, which for `files.codec = 'deflate'` is recorded nowhere else
+-- (ticket #398). Without it `length(data)` is the *stored* length and
+-- `files.size_raw` is a whole-file total, so "which chunk holds byte N"
+-- could only be answered by inflating every chunk before N and adding up
+-- what came out.
+--
+-- **NULL is a real value here and means "not recorded".** Every row
+-- written before #398 has one, and nothing backfills them: a backfill is
+-- an UPDATE, an UPDATE rewrites the whole row, and the whole row is a
+-- megabyte of `data`. A reader that meets a NULL falls back to
+-- `length(data)` when `files.codec` is `'stored'` (where the stored
+-- length *is* the original length) and to walking when it is not --
+-- `Attachments#chunk_start?` is the one place that decides.
+--
+-- It sits after `data` because `ALTER TABLE ADD COLUMN` puts it there
+-- and a rebuild to move it would rewrite every chunk of every
+-- attachment on the disk. Position is why the index below is not
+-- tuning: see it.
 CREATE TABLE file_chunks (
-    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-    seq     INTEGER NOT NULL,
-    data    BLOB NOT NULL,
+    file_id  INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    seq      INTEGER NOT NULL,
+    data     BLOB NOT NULL,
+    size_raw INTEGER,
     PRIMARY KEY (file_id, seq)
 ) STRICT;
+
+-- Covers the offset map `Attachments#chunk_start?` builds: `(seq,
+-- size_raw)` for one `file_id`, read without visiting a row.
+--
+-- This is `sqlar_list_idx`'s argument one table over, and it was
+-- measured here rather than assumed (#398). A record's values are laid
+-- out in declaration order and an oversized one is reached through a
+-- chain of overflow pages, so reading a column positioned *behind* the
+-- blob walks that chain. Over 300 chunks of 1 MiB, on one machine:
+--
+--   SELECT sum(seq)           0.17 ms   (the PK autoindex answers it)
+--   SELECT sum(length(data))  0.45 ms   (a blob's length is in the
+--                                        record header, so no chain)
+--   SELECT sum(size_raw)     68    ms   (300 chains walked)
+--   ...with this index        0.20 ms
+--
+-- 340x, for an index that cost 12 KB against 300 MB of chunks. Without
+-- it the map would cost roughly what the walk it replaces costs, and the
+-- seek would be a lie that every test still passed.
+--
+-- **`EXPLAIN QUERY PLAN` must report `USING COVERING INDEX`**, for
+-- `sqlar_list_idx`'s reason: add a column to that query without adding
+-- it here and the planner silently goes back to the table.
+-- `attachments_spec.cr` asserts the plan itself.
+CREATE INDEX file_chunks_map_idx ON file_chunks (file_id, seq, size_raw);
 
 -- Many-to-many: a file (by content hash) may be attached under more than
 -- one note without duplicating its chunks. `role` leaves room for future
@@ -1210,4 +1255,21 @@ CREATE TABLE dictionary (
 -- rows and moves no hash: `write_conflicts` is local bookkeeping about
 -- a merge, not content, so `Merkle.serialize_note` neither sees it nor
 -- should, and a migration of a busy file costs two DDL statements.
-PRAGMA user_version = 15;
+--
+-- **16 is `file_chunks.size_raw`** (ticket #398): what a tier-2 chunk
+-- inflates to, so a ranged read can go straight to the chunk holding
+-- byte N instead of inflating every chunk in front of it. 15's shape
+-- exactly -- a column and an index, one probe each -- and 15's lack of
+-- drama.
+--
+-- **Forgetting this line is what a bump actually costs**, and it is
+-- worth writing down where the next person will bump it. A build whose
+-- `Migrate::CURRENT_VERSION` is ahead of this stamp creates a file with
+-- the *current* schema under the *previous* number, so every probe
+-- passes, `Migrate.run` reports it wrote nothing -- and the forward-only
+-- stamp at the end of the run still fires. That is a write to the
+-- SQLite image with no lean-tail rebuild behind it (ADR-0011), so the
+-- file grows and its ZIP end-of-central-directory stops being where the
+-- tail says. Eight examples failed that way here, in five different
+-- spec files, and only three of them were about a version number.
+PRAGMA user_version = 16;

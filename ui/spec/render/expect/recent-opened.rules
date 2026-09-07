@@ -19,4 +19,4 @@ row 1 title Second root note
 # The footer is what says a real `Database.open` came back rather than
 # the panel having merely closed: the file zone is recomputed from
 # `@db.path` and a live `COUNT(*)` against the reopened connection.
-footer_file scenario.burl - 270.1 KB - 6 notes
+footer_file scenario.burl - 274.1 KB - 6 notes

@@ -2244,3 +2244,131 @@ describe "Burl::Migrate, notes.view (ticket #325)" do
     end
   end
 end
+
+describe "Burl::Migrate, file_chunks.size_raw (ticket #398)" do
+  # 15 -> 16: what a tier-2 chunk inflates to, and the covering index
+  # that makes asking cheap. `#to_v15`'s shape -- two statements, two
+  # probes -- and `#to_v14`'s cost argument taken much further: a rebuild
+  # of `file_chunks` copies every attachment byte in the file, so this
+  # step is an `ALTER TABLE ADD COLUMN` and nothing else.
+  #
+  # The wound drops the index first. SQLite refuses to drop a column an
+  # index names, which makes the order load-bearing rather than
+  # cosmetic.
+  wound = ["DROP INDEX file_chunks_map_idx",
+           "ALTER TABLE file_chunks DROP COLUMN size_raw"]
+
+  it "sets up the no-size_raw fixture as a file genuinely missing both" do
+    # The negative half, asserted rather than assumed -- without it every
+    # example below could pass against a database that already had the
+    # column, which is how a migration spec rots into proving nothing.
+    with_wounded_db(15, wound) do |path|
+      with_raw_db(path) do |raw|
+        raw.scalar("SELECT COUNT(*) FROM pragma_table_info('file_chunks') WHERE name = 'size_raw'")
+          .as(Int64).should eq(0)
+        raw.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name = 'file_chunks_map_idx'")
+          .as(Int64).should eq(0)
+        # And it still holds the fixture's chunked attachment, which is
+        # what the round trip below is about.
+        raw.scalar("SELECT COUNT(*) FROM file_chunks").as(Int64).should eq(2)
+      end
+      user_version(path).should eq(15)
+    end
+  end
+
+  it "adds the column and the index, and the pre-v16 chunks still read back (v16)" do
+    # The half the brief for #398 insisted on: a file written by the
+    # *previous* schema, carried through the migration, still reads. Its
+    # rows keep the NULL -- nothing backfills them, because a backfill is
+    # an UPDATE and an UPDATE rewrites the megabyte of `data` sitting in
+    # each row -- and the bytes come back regardless, because reading
+    # them never needed the column.
+    with_wounded_db(15, wound) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+
+        attachments = Burl::Attachments.new(db.db)
+        chunked = attachments.list(4_i64).find! { |a| a.filename == "big.bin" }
+        attachments.open_bytes(chunked).should eq(Bytes[1, 2, 3, 4, 5, 6])
+
+        # Untouched, and asserted rather than left implied: this is the
+        # one number that says the migration did not rewrite a single
+        # chunk row.
+        db.db.scalar("SELECT COUNT(*) FROM file_chunks WHERE size_raw IS NULL")
+          .as(Int64).should eq(2)
+      ensure
+        db.close
+      end
+
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
+
+  it "seeks a pre-v16 stored file anyway, off length(data) (v16)" do
+    # The fixture's tier-2 file is `codec = 'stored'`, which is the
+    # population a migration cannot help and does not need to: the stored
+    # length *is* the original length, so `Attachments#chunk_start?`
+    # answers exactly, from rows whose `size_raw` is still NULL.
+    with_wounded_db(15, wound) do |path|
+      db = Burl::Database.open(path)
+      begin
+        attachments = Burl::Attachments.new(db.db)
+        blob = attachments.chunked_blob_for_hash?("abc123").not_nil!
+        blob.codec.should eq("stored")
+        # Six bytes in two chunks of three: byte 4 is chunk 1, offset 1.
+        attachments.chunk_start?(blob, 4_i64).should eq({1, 3_i64})
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "creates the index on a file that has the column and not the index (v16)" do
+    # #162's "a step that does several things needs a probe per thing",
+    # in the shape that actually happens: a file that met a build between
+    # the `ALTER` and the `CREATE INDEX` -- a crash, a full disk, an
+    # older build of this branch. One guard over both would read "column
+    # exists" and leave that file without the index for good, and the
+    # absence is invisible until an attachment is large.
+    with_wounded_db(FOREIGN_VERSION, ["DROP INDEX file_chunks_map_idx"]) do |path|
+      with_raw_db(path) do |raw|
+        raw.scalar("SELECT COUNT(*) FROM pragma_table_info('file_chunks') WHERE name = 'size_raw'")
+          .as(Int64).should eq(1)
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "gives a file stamped past 16 the column too, which the number alone would skip (v16)" do
+    # #160's shape, one number further along: the header says "long
+    # done" and the schema says otherwise. This is the file the *next*
+    # branch cut from here produces, and a `version < 16` guard would
+    # skip it in silence.
+    with_wounded_db(FOREIGN_VERSION, wound) do |path|
+      db = Burl::Database.open(path)
+      begin
+        should_match_a_fresh_schema(db)
+      ensure
+        db.close
+      end
+
+      # Not dragged back to 16: the step ran off the schema, and the
+      # number was never what decided.
+      user_version(path).should eq(FOREIGN_VERSION)
+
+      second = Burl::Database.open(path)
+      begin
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
+      end
+    end
+  end
+end

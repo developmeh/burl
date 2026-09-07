@@ -130,10 +130,7 @@ module Burl
         # Every original byte, in order, in whatever pieces the storage
         # hands them over in.
         def each_slice(& : Bytes ->) : Nil
-          case source = @source
-          when Attachments::SqlarRow    then @attachments.sqlar_read(source) { |slice| yield slice }
-          when Attachments::ChunkedBlob then @attachments.chunked_read(source) { |slice| yield slice }
-          end
+          each_slice_from(0) { |slice| yield slice }
         end
 
         # `first`..`last` inclusive, written to `io` and nowhere else.
@@ -142,9 +139,23 @@ module Burl
         # sites for the reason this ticket exists: one range rule, one
         # copy of it. A `last` below `first` writes nothing, which is
         # what an empty blob's `0..-1` means.
+        #
+        # ## Where the range starts is asked of the storage (#398)
+        #
+        # `#start_at` returns the chunk that holds `first` and that
+        # chunk's own first byte, or `{0, 0}` when this file cannot say
+        # -- so the loop below is unchanged in shape and simply begins
+        # somewhere else. Chunks before the range are then never
+        # fetched, never inflated and never handed to it. `offset`
+        # starting at something other than 0 is the whole of the change.
+        #
+        # A tier-1 row has no chunks and no seek: `sqlar` stores one BLOB
+        # and the driver hands it back whole, so a range is placed out of
+        # a slice that already exists. That is this struct's standing
+        # "what this does not fix", and #398 did not move it.
         def copy_to(io : IO, first : Int64, last : Int64) : Nil
-          offset = 0_i64
-          each_slice do |slice|
+          seq, offset = start_at(first)
+          each_slice_from(seq) do |slice|
             break if offset > last
             stop = offset + slice.size - 1
             if stop >= first
@@ -153,6 +164,25 @@ module Burl
               io.write(slice[from, to - from + 1])
             end
             offset = stop + 1
+          end
+        end
+
+        # `{first chunk to read, the original offset of its first byte}`.
+        # `{0, 0}` for a tier-1 row, and for a tier-2 file whose chunks
+        # do not record what they inflate to -- see
+        # `Attachments#chunk_start?`, which owns both the arithmetic and
+        # the decision not to guess.
+        private def start_at(first : Int64) : {Int32, Int64}
+          source = @source
+          return {0, 0_i64} unless source.is_a?(Attachments::ChunkedBlob)
+          @attachments.chunk_start?(source, first) || {0, 0_i64}
+        end
+
+        private def each_slice_from(seq : Int32, & : Bytes ->) : Nil
+          case source = @source
+          when Attachments::SqlarRow then @attachments.sqlar_read(source) { |slice| yield slice }
+          when Attachments::ChunkedBlob
+            @attachments.chunked_read(source, from_seq: seq) { |slice| yield slice }
           end
         end
       end

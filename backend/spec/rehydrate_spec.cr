@@ -786,6 +786,50 @@ describe "a resumable by-hash fetch" do
         end
       end
     end
+
+    it "serves a range out of a later chunk without reading the chunks before it" do
+      # Ticket #398, proved against a real transfer rather than a
+      # counter. A second tier-2 attachment goes into the host's own
+      # database, **compressible**, so `files.codec` is `deflate` and
+      # there is no `length(data)` shortcut -- this is the case
+      # `file_chunks.size_raw` exists for. Chunks 0 and 1 are then
+      # overwritten with two bytes that are not valid zlib, so a reader
+      # that walked them would raise rather than merely be slow.
+      #
+      # What makes this a proof and not a timing argument: the response
+      # is either exactly right, or the host died on chunk 0. There is no
+      # third outcome and no threshold to tune -- which is the property
+      # `counted_work_spec.cr` argues a load-sensitive check can never
+      # have.
+      with_large_rehydration do |world|
+        chunk = Burl::Attachments::CHUNK_BYTES
+        bytes = compressible_bytes(3 * chunk + 4_321)
+        hash = Digest::SHA256.hexdigest(bytes)
+        attachments = Burl::Attachments.new(world[:db].db)
+        attachments.add_chunked(world[:note].id, "walkable.txt", bytes, "text/plain")
+
+        blob = attachments.chunked_blob_for_hash?(hash).not_nil!
+        blob.codec.should eq("deflate")
+        world[:db].db.exec(
+          "UPDATE file_chunks SET data = X'0000' WHERE file_id = :id AND seq < 2", blob.file_id)
+
+        # The range starts *inside* chunk 2 rather than on its boundary:
+        # a seek that landed one chunk edge out would still look right to
+        # a boundary-aligned example.
+        start = (2 * chunk + 4_099).to_i64
+        response = blob_get(world, hash, {"Range" => "bytes=#{start}-"})
+        response.status_code.should eq(206)
+        response.headers["Content-Range"]
+          .should eq("bytes #{start}-#{bytes.size - 1}/#{bytes.size}")
+        response.body.to_slice.should eq(bytes[start, bytes.size - start])
+
+        # And the poison really was poison: read the same blob from the
+        # beginning -- the walk -- and it dies on chunk 0.
+        expect_raises(Exception) do
+          attachments.chunked_read(blob) { |_| }
+        end
+      end
+    end
   end
 
   describe Burl::Serve::Client do

@@ -40,7 +40,7 @@ row 1 marker none
 # the trigger's DDL then pushes `sqlite_schema` onto a second page of
 # its own.
 #
-# 262.1 -> 270.1 KB with ticket #338, and every golden in the suite
+# 262.1 -> 274.1 KB with ticket #338, and every golden in the suite
 # moved again for the third time, for the reason the first entry above
 # gives: this string is drawn in every frame. Eight kilobytes is two
 # pages, which is `write_conflicts` and the partial index beside it --
@@ -55,7 +55,7 @@ row 1 marker none
 # it replaces -- resolving a live collision by writing both versions of
 # the line into the note -- cost nothing in the file and everything in
 # the prose.
-footer_file scenario.burl - 270.1 KB - 6 notes
+footer_file scenario.burl - 274.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 
