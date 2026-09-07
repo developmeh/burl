@@ -114,11 +114,29 @@ module Burl
     getter needs_compaction : Bool
     getter compact_min_bytes : Int64
     getter compact_min_ratio : Float64
+    # Objects whose `kind` column disagrees with the tag inside their
+    # body: `Merkle#tag_mismatches` (#387).
+    #
+    # **Reported, never refused, and here rather than on the open path
+    # for that reason.** The invariant was an assumption for months and
+    # is known to be violable -- this repo's own `burl.burl` holds one,
+    # `f7c4e393...`, `kind = 'note'` over a `burl-note-v2` body,
+    # reachable from 646 of its 868 roots and from none of its live
+    # tree. A refusal wired into `Database.open` would take that file
+    # and make burl decline to open it, converting a latent defect
+    # nobody can currently reach into an outage for the person who has
+    # one. A number in a report a person or a CI job runs is the
+    # opposite trade: visible, actionable, and it closes no door.
+    #
+    # Empty in every file that has never had one, which is what makes a
+    # non-empty list worth reading.
+    getter tag_mismatches : Array(Merkle::TagMismatch)
 
     def initialize(@path, @schema_version, @file_bytes, @page_size, @page_count,
                    @notes, @blocks, @objects, @roots, @object_edges,
                    @freelist_bytes, @garbage_bytes, @needs_compaction,
-                   @compact_min_bytes, @compact_min_ratio)
+                   @compact_min_bytes, @compact_min_ratio,
+                   @tag_mismatches = [] of Merkle::TagMismatch)
     end
 
     # The SQLite database proper: what `Database#save` truncates the file
@@ -177,6 +195,7 @@ module Burl
         needs_compaction: database.needs_compaction?,
         compact_min_bytes: Database::COMPACT_MIN_BYTES,
         compact_min_ratio: Database::COMPACT_MIN_RATIO,
+        tag_mismatches: database.merkle.tag_mismatches,
       )
     end
 

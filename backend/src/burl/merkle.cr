@@ -493,6 +493,93 @@ module Burl
       @db.query_one?("SELECT kind FROM objects WHERE hash = :hash", hash, as: String)
     end
 
+    # The tag `#serialize_*` writes first inside an object of this
+    # `objects.kind`, or nil for a kind this file does not know.
+    #
+    # One place, because the whole point of #387 is that `kind` and the
+    # tag are two records of one fact and can disagree. A second mapping
+    # spelled out somewhere else would be a third.
+    def self.expected_tag(kind : String) : String?
+      case kind
+      when "note"  then NOTE_TAG
+      when "root"  then ROOT_TAG
+      when "block" then BLOCK_TAG
+      end
+    end
+
+    # The exact bytes an object of `kind` opens with -- the tag as the
+    # netstring `#serialize_note` and its siblings write first. Built
+    # from the constants rather than spelled out, so the day a tag moves
+    # this moves with it.
+    def self.tag_prefix(kind : String) : String?
+      Merkle.expected_tag(kind).try { |tag| "#{tag.bytesize}:#{tag}," }
+    end
+
+    # One object whose `objects.kind` disagrees with the tag written
+    # inside its body: what is stored, and what a reader would accept.
+    record TagMismatch, hash : String, kind : String, tag : String
+
+    # Every object in the store whose `kind` column and body tag
+    # disagree (#387).
+    #
+    # ## This measures; it does not refuse
+    #
+    # That split is deliberate and is the whole design of this method.
+    # The invariant "`objects.kind` agrees with the body tag" was an
+    # assumption for months -- `#object_kind`'s comment asserted it, and
+    # `Migrate`'s rehash rested on it -- and one query disproved it.
+    # Replacing an assumption with a *refusal* would take the one
+    # database known to violate it, this repo's own `burl.burl`, and
+    # make burl decline to open it: a latent defect nobody can currently
+    # reach converted into an immediate outage for the person who has
+    # it.
+    #
+    # So this returns rows. `Stats` reports them, which puts the number
+    # in front of a person and in front of CI without closing a door,
+    # and the specs are where a *fixture* that grows one fails the
+    # build. If a caller ever does want to refuse, it refuses on this
+    # answer at its own call site, where the consequence is visible.
+    #
+    # ## Why the prefix and not the parser
+    #
+    # `.parse_note` raises on the old object rather than answering,
+    # which is right for a reader and useless for a probe -- the same
+    # argument `Migrate.live_tree_current?` makes. This compares the
+    # leading netstring in SQL, so it costs one scan and no parsing, and
+    # it reports what is **written** rather than what a reader would
+    # accept, which is the distinction the whole ticket is about.
+    #
+    # An unknown `kind` is reported rather than skipped. `schema.sql`'s
+    # `CHECK (kind IN ('note', 'root', 'block'))` should make it
+    # impossible, and "should make it impossible" is the sentence this
+    # method exists because of.
+    def tag_mismatches : Array(TagMismatch)
+      rows = [] of TagMismatch
+      @db.query(<<-SQL, NOTE_TAG, ROOT_TAG, BLOCK_TAG) do |rs|
+        SELECT hash, kind, substr(body, 1, instr(body, ',')) AS head
+        FROM objects
+        WHERE substr(body, 1, instr(body, ',') - 1) <> (
+          CASE kind
+            WHEN 'note'  THEN length(:note)  || ':' || :note
+            WHEN 'root'  THEN length(:root)  || ':' || :root
+            WHEN 'block' THEN length(:block) || ':' || :block
+          END)
+          OR instr(body, ',') = 0
+        SQL
+        rs.each do
+          hash = rs.read(String)
+          kind = rs.read(String)
+          head = rs.read(String)
+          # The netstring back to a bare tag, for a person reading the
+          # report. A body with no comma at all has no netstring to
+          # quote, and says so rather than quoting an empty string.
+          tag = head.empty? ? "(no netstring)" : head.lchop(head.split(':', 2).first + ":").rchop(",")
+          rows << TagMismatch.new(hash, kind, tag)
+        end
+      end
+      rows
+    end
+
     def note_object(hash : String) : NoteObject
       text = object(hash) || raise Error.new("no object #{hash}")
       Merkle.parse_note(hash, text)
