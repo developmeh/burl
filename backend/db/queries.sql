@@ -222,7 +222,14 @@ INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
 VALUES (:content_hash, :name_hint, :mime, :size_raw, :size_stored, :codec)
 RETURNING id;
 
-INSERT INTO file_chunks (file_id, seq, data) VALUES (:file_id, :seq, :data);
+-- `:size_raw` here is the **chunk's** original length, not the file's --
+-- the thing that makes "inflate chunk N alone" above an arithmetic
+-- question rather than a walk (ticket #398). It is written for both
+-- codecs, including `stored`, where it merely repeats `length(data)`: a
+-- reader that had to know the codec before it could trust the column
+-- would be one branch away from the bug the column exists to remove.
+INSERT INTO file_chunks (file_id, seq, data, size_raw)
+VALUES (:file_id, :seq, :data, :size_raw);
 
 INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id);
 
@@ -230,6 +237,23 @@ INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id);
 -- and concatenates in `seq` order.
 SELECT codec, size_raw FROM files WHERE id = :id;
 SELECT data FROM file_chunks WHERE file_id = :file_id ORDER BY seq;
+
+-- The offset map, for a caller that wants byte N without reading the N-1
+-- chunks before it (#398). **Must run off `file_chunks_map_idx` as a
+-- covering index** -- schema.sql's comment on that index carries the
+-- measurement, and the short version is that reading `size_raw` off the
+-- table walks the overflow chain of the megabyte in front of it, which
+-- is the cost the map exists to avoid.
+SELECT seq, size_raw FROM file_chunks WHERE file_id = :file_id ORDER BY seq;
+
+-- And the same map for a file written before that column existed, which
+-- is answerable only when `files.codec` is 'stored': the stored length
+-- is then the original length. Deliberately a *second* query rather than
+-- a COALESCE over the first -- naming `data` in that one would make the
+-- planner visit the row and cost every reader the chain walk above, for
+-- a branch almost no read takes. A blob's length lives in the record
+-- header, so this one does not walk it either.
+SELECT seq, length(data) FROM file_chunks WHERE file_id = :file_id ORDER BY seq;
 
 -- Detaching is a `note_files` delete and nothing else. schema.sql's
 -- `note_files_gc_delete` trigger drops the `files` row (and its chunks, by

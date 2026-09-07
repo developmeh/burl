@@ -34,10 +34,10 @@ row 0 depth 0
 # *usable* named root with it -- only the empty-forest checkpoint both
 # sides name for free. Against the seeded demo database this same pick
 # is `import-nothing-to-drain` and draws one line.
-# 224.8 -> 232.8 KB with #338, the same two pages `collapsed.rules`
+# 224.8 -> 236.8 KB with #338, the same two pages `collapsed.rules`
 # measures at length -- a fresh file rather than the demo seed, so a
 # different number moving by the identical amount.
-footer_file untitled.burl - 232.8 KB - 1 note
+footer_file untitled.burl - 236.8 KB - 1 note
 footer_chip nav
 
 # ...and the zone beside it, pinned for #263. This frame ends dirty too,

@@ -145,8 +145,15 @@ table, both for stored and for deflate-compressed blobs.
 `note_files`.** `files(id, content_hash, name_hint, mime, size_raw,
 size_stored, codec)` holds one row per distinct file *content* (deduped by
 hash, so the same attachment used on two notes is stored once);
-`file_chunks(file_id, seq, data)` holds deflate-compressed chunks, removing
-the per-blob size ceiling and giving streaming I/O and random access;
+`file_chunks(file_id, seq, data, size_raw)` holds deflate-compressed chunks,
+removing the per-blob size ceiling and giving streaming I/O and random
+access — `size_raw` here is what that one chunk inflates to, and it is what
+makes the random access real rather than aspirational (ticket #398): the row
+otherwise records only the *stored* length, so finding byte N meant
+inflating every chunk in front of it. It is NULL on every row written before
+v16, and nothing backfills it; `Attachments#chunk_start?` answers for a
+`codec = 'stored'` file of that vintage off `length(data)` and walks a
+`deflate` one;
 `note_files(note_id, file_id, role)` is the many-to-many join, since a
 deduped file can be attached under more than one note. A chunked file can't
 be exposed through the `sqlar` view the way a tier-1 attachment can — stock

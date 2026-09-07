@@ -409,6 +409,54 @@ had to work around.
   deflated attachment walks and discards. That costs CPU rather than
   network, which is the trade a resume wants, but it is not the random
   access `Attachments::CHUNK_BYTES`' own comment implies.
+
+  **That correction stood for a day and is now itself amended (#398):
+  the original length *is* recorded, per chunk, in
+  `file_chunks.size_raw`.** Nothing above changes about a file already on
+  disk — the paragraph is the exact truth about every `.burl` written
+  before v16, and reading one is still a walk. What changed is the
+  schema, and the reason it changed rather than the stored-codec fast
+  path #398 also offered being taken alone is a measurement rather than a
+  preference. That shortcut is exact where it applies: `codec = 'stored'`
+  means `length(data)` *is* the original length, so an offset map costs
+  one query and no migration. But which files land in `stored` is decided
+  by whether deflate shrank them *at all*, and a census of the 23 files
+  over 64 MiB on one developer's machine put nine there and **fourteen in
+  `deflate`** — git packs at 0.987 and FLACs at 0.998, saving under 1.5%
+  and paying full inflation for it. The shortcut is a coin toss on
+  precisely the incompressible media tier 2 exists for, so it could not
+  be the whole answer. It is kept, and it is what lets the column need no
+  backfill: a `stored` file from before v16 is seekable with its
+  `size_raw` still NULL.
+
+  Two things about the column are worth recording here, because neither
+  is visible in the `ALTER TABLE`:
+
+  - **It is unreadable without its index.** `size_raw` sits behind a
+    megabyte of `data` in the record, and SQLite reaches an oversized
+    value through a chain of overflow pages, so reading a column
+    positioned *after* the blob walks that chain — 68 ms against 0.2 ms
+    over 300 chunks of 1 MiB, one machine. That is the defect
+    `sqlar_list_idx` was created for in #65, one table over.
+    `file_chunks_map_idx` covers the map query; without it the seek costs
+    what the walk costs and every test still passes. `length(data)` does
+    *not* walk it (0.45 ms), because a blob's own length is in the record
+    header — which is why the pre-v16 `stored` map is a second query
+    rather than a `COALESCE` naming `data` in the first.
+  - **Nothing is backfilled, and NULL is a real value.** The obvious
+    backfill is free-looking and is not: an `UPDATE` rewrites the whole
+    row, so writing an integer into every existing chunk would copy every
+    attachment byte on the disk, at open, to record something a `stored`
+    file already implies and a `deflate` file cannot be given cheaply at
+    all. `Attachments#chunk_start?` reads the column, falls back to
+    `length(data)` for a `stored` file, and returns nil for a pre-v16
+    `deflate` one — which walks, exactly as the paragraph above
+    describes, and is still correct.
+
+  `CHUNK_BYTES` remains something nothing may compute an offset from,
+  and that is the point rather than an aside: the map is read off the
+  file, so changing the constant stays free and a file written under a
+  different one still reads back exactly.
 - **The retention question gets a third edge.** 0034 §4 made the
   checkpoint policy a networking parameter and 0037 noted a light copy is
   likelier to be carried for longer. Now the *bytes* have a lifetime too,

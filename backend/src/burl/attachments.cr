@@ -115,14 +115,18 @@ module Burl
     # ~1000 rows rather than ~4000.
     #
     # Nothing in the schema constrains it, and changing it later affects
-    # only newly stored files: old ones keep reading back correctly
-    # because `#read_chunks` walks `seq` from 0 and never computes an
-    # offset from this number. **Nothing may start computing one** --
-    # a reader that assumed 1 MiB would return the wrong bytes for any
-    # file written under a different constant, silently, and the only
-    # thing that would notice is a digest check at the far end. #398 is
-    # the ticket for making tier 2 genuinely seekable, which needs the
-    # original length recorded per row rather than inferred from here.
+    # only newly stored files: old ones keep reading back correctly.
+    #
+    # **Nothing may compute an offset from this number**, and that rule
+    # survived #398 rather than being retired by it. A reader that
+    # assumed 1 MiB would return the wrong bytes for any file written
+    # under a different constant, silently, and the only thing that
+    # would notice is a digest check at the far end. What #398 added is
+    # the honest version of the same arithmetic: `file_chunks.size_raw`
+    # records what each chunk actually inflates to, so
+    # `#chunk_start?` reads the layout off the file instead of assuming
+    # the one this build happens to write. Change this constant freely;
+    # every file keeps saying how it was chunked.
     CHUNK_BYTES = 1_048_576
 
     # How much of an inflating read is held at once. Only the streaming
@@ -294,9 +298,14 @@ module Burl
             RETURNING id
             SQL
 
+          # `chunks[seq].size` and not `data.size`: the column is the
+          # *original* length of the chunk, which is the whole of what
+          # #398 was about. Written on the `stored` path too, where the
+          # two are equal -- see `queries.sql`.
           stored.each_with_index do |data, seq|
-            cnn.exec "INSERT INTO file_chunks (file_id, seq, data) VALUES (:file_id, :seq, :data)",
-              file_id, seq, data
+            cnn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) " \
+                     "VALUES (:file_id, :seq, :data, :size_raw)",
+              file_id, seq, data, chunks[seq].size
           end
 
           stored_name, stored_mime, size_raw = filename, mime, bytes.size.to_i64
@@ -663,9 +672,120 @@ module Burl
       ChunkedBlob.new(*row)
     end
 
-    # `blob`'s original bytes, one chunk at a time, in `seq` order.
-    def chunked_read(blob : ChunkedBlob, & : Bytes ->) : Nil
-      read_chunks(blob.file_id, blob.codec) { |slice| yield slice }
+    # `blob`'s original bytes, one chunk at a time, in `seq` order,
+    # starting at chunk `from_seq` rather than at the beginning.
+    #
+    # `from_seq` is only ever a number `#chunk_start?` returned. A caller
+    # that computed one itself would be the bug `CHUNK_BYTES`' comment
+    # refuses.
+    def chunked_read(blob : ChunkedBlob, from_seq : Int32 = 0, & : Bytes ->) : Nil
+      read_chunks(blob.file_id, blob.codec, from_seq) { |slice| yield slice }
+    end
+
+    # Where original byte `offset` of `blob` lives: `{seq, the offset of
+    # that chunk's first byte}`, or nil when this file cannot say.
+    #
+    # This is ticket #398, and the *nil* is as much of it as the tuple
+    # is. Three populations of tier-2 file exist on disk and they are not
+    # equally answerable:
+    #
+    # - written since #398: every chunk carries its original length, so
+    #   the map is exact for both codecs;
+    # - written before it with `files.codec = 'stored'`: `length(data)`
+    #   *is* the original length, so the map is exact anyway and costs
+    #   one more query;
+    # - written before it with `codec = 'deflate'`: nothing on disk says
+    #   how long a chunk inflates to, so there is no answer and the
+    #   caller walks, exactly as it did before this method existed.
+    #
+    # The third case is why this returns nil rather than raising or
+    # guessing. It is not a rare shape: the codec is chosen by whether
+    # deflate shrank the file *at all*, and a census of the 23 files over
+    # 64 MiB on one developer's machine put 14 of them in `deflate`,
+    # nine of those saving under 1.5% -- git packs and FLACs, not text.
+    # An offset map that assumed `CHUNK_BYTES` would have been "right"
+    # on every one of them here and wrong on any file written under a
+    # different constant, which is the failure this refuses to have.
+    #
+    # ## Two guards, and neither is defensive
+    #
+    # The lengths have to **add up to `files.size_raw`**, and the `seq`
+    # values have to be contiguous from 0. Both come free with the map
+    # and both catch the same thing: a file whose chunk rows and whose
+    # `files` row disagree. Answering from a map that does not total the
+    # length the caller is about to put in a `Content-Range` would
+    # produce a transfer that is the right size and the wrong bytes,
+    # which is precisely the failure `#read_chunks` refused to risk by
+    # inferring offsets. A disagreement here means walk, not raise:
+    # `#read_chunks` is still correct on such a file.
+    #
+    # ## One statement at a time, nothing held
+    #
+    # Both queries are drained into an array before this returns, so no
+    # result set is open when the caller starts writing to a socket --
+    # `#read_chunks` argues why that matters (#320, #345). The array is
+    # two integers per chunk, so ~16 KB for a 1 GiB attachment.
+    def chunk_start?(blob : ChunkedBlob, offset : Int64) : {Int32, Int64}?
+      return nil if offset <= 0 || offset >= blob.size
+
+      lengths = recorded_chunk_lengths(blob.file_id)
+      lengths = stored_chunk_lengths(blob.file_id) if lengths.nil? && blob.codec == "stored"
+      return nil unless lengths
+      return nil unless lengths.sum == blob.size
+
+      start = 0_i64
+      lengths.each_with_index do |length, seq|
+        return {seq, start} if offset < start + length
+        start += length
+      end
+      nil
+    end
+
+    # The offset map's query, a constant for `LIST_SQL`'s reason: a spec
+    # asserts its `EXPLAIN QUERY PLAN`, and a plan assertion against a
+    # re-typed copy of a query proves nothing about the one that runs.
+    #
+    # **It must report `USING COVERING INDEX file_chunks_map_idx`.**
+    # `size_raw` is positioned behind a megabyte of `data` in the record,
+    # so a plan that visits the table walks that overflow chain per
+    # chunk -- which is the cost this map exists to avoid, and it would
+    # be invisible to every other assertion here. schema.sql's comment on
+    # the index has the numbers.
+    CHUNK_MAP_SQL = <<-SQL
+      SELECT seq, size_raw FROM file_chunks WHERE file_id = :file_id ORDER BY seq
+      SQL
+
+    # The same map read out of a pre-#398 `stored` file, where the stored
+    # length is the original length. A blob's own length lives in the
+    # record header, so this does not walk the overflow chain either;
+    # `queries.sql` says why it is a separate statement rather than a
+    # `COALESCE` over `CHUNK_MAP_SQL`.
+    STORED_CHUNK_MAP_SQL = <<-SQL
+      SELECT seq, length(data) FROM file_chunks WHERE file_id = :file_id ORDER BY seq
+      SQL
+
+    # `file_chunks.size_raw` for one file in `seq` order, or nil if any
+    # row is missing it or the sequence has a hole.
+    private def recorded_chunk_lengths(file_id : Int64) : Array(Int64)?
+      chunk_lengths(CHUNK_MAP_SQL, file_id)
+    end
+
+    private def stored_chunk_lengths(file_id : Int64) : Array(Int64)?
+      chunk_lengths(STORED_CHUNK_MAP_SQL, file_id)
+    end
+
+    private def chunk_lengths(sql : String, file_id : Int64) : Array(Int64)?
+      out = [] of Int64
+      complete = true
+      @db.query(sql, file_id) do |rs|
+        rs.each do
+          seq = rs.read(Int64)
+          length = rs.read(Int64?)
+          complete = false if length.nil? || seq != out.size
+          out << (length || 0_i64)
+        end
+      end
+      complete && !out.empty? ? out : nil
     end
 
     # Every tier-1 row's primary key, in a stable order.
@@ -781,9 +901,13 @@ module Burl
         use_deflate = stored_total < bytes.size
         stored = use_deflate ? compressed : chunks
 
+        # `#add_chunked`'s insert, for `#add_chunked`'s reason: the
+        # column is the chunk's original length, so a re-hydrated file
+        # is as seekable as one that was never stripped.
         stored.each_with_index do |data, seq|
-          cnn.exec "INSERT INTO file_chunks (file_id, seq, data) VALUES (:file_id, :seq, :data)",
-            handle.file_id, seq, data
+          cnn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) " \
+                   "VALUES (:file_id, :seq, :data, :size_raw)",
+            handle.file_id, seq, data, chunks[seq].size
         end
         cnn.exec "UPDATE files SET size_stored = :size_stored, codec = :codec WHERE id = :id",
           use_deflate ? stored_total : bytes.size, use_deflate ? "deflate" : "stored",
@@ -841,16 +965,21 @@ module Burl
     # `#fill!` both write `0...n` inside one transaction -- so the first
     # gap is the end.
     #
-    # **There is no seek here, and there cannot be one**, which is worth
-    # saying because `CHUNK_BYTES`' own comment implies otherwise. A
-    # chunk's *stored* length is in the row; its *original* length is
-    # not recorded anywhere, and `files.size_raw` is a total. So a reader
-    # that wants byte N of a deflated attachment has to inflate the
-    # chunks before it and throw them away. That costs CPU rather than
-    # network, which is the trade a resume wants, and it is the reason
-    # this yields rather than returning a slice.
-    private def read_chunks(file_id : Int64, codec : String, & : Bytes ->) : Nil
-      seq = 0
+    # **The seek is not here, and `from_seq` is not this method's
+    # arithmetic** (#398). This used to say a seek was impossible, and
+    # for a file whose chunks do not record their original lengths it
+    # still is -- the stored length is in the row, `files.size_raw` is a
+    # whole-file total, and a reader wanting byte N of such a file has
+    # to inflate the chunks before it and throw them away. What changed
+    # is that `file_chunks.size_raw` now records the missing number, so
+    # `#chunk_start?` can answer "which chunk, at what offset" off the
+    # schema and hand the answer down here. Nothing computes a `seq`
+    # from `CHUNK_BYTES`; a caller that cannot get an answer from
+    # `#chunk_start?` passes 0 and walks, which is exactly the old
+    # behaviour and is still correct.
+    private def read_chunks(file_id : Int64, codec : String, from_seq : Int32 = 0,
+                            & : Bytes ->) : Nil
+      seq = from_seq
       loop do
         data = @db.query_one?(
           "SELECT data FROM file_chunks WHERE file_id = :file_id AND seq = :seq",

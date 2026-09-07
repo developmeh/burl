@@ -443,3 +443,166 @@ describe Burl::Attachment::Presence do
     end
   end
 end
+
+# The tier-2 offset map (#398): `file_chunks.size_raw`, what it is for,
+# and -- as much of the point -- the files it deliberately cannot answer
+# for.
+#
+# `#add_chunked` is called directly throughout, for the reason the
+# ticket's own examples give: `#add` sends everything at or under 64 MiB
+# to tier 1, so a fixture big enough to reach tier 2 honestly would be a
+# 64 MiB spec.
+describe "Burl::Attachments, seeking inside a tier-2 file" do
+  # Three chunks and change, in each direction the codec can go.
+  chunked = ->(db : Burl::Database, bytes : Bytes) do
+    note = Burl::Notes.new(db.db).create(nil, "Root")
+    attachments = Burl::Attachments.new(db.db)
+    attachments.add_chunked(note.id, "big.bin", bytes)
+    hash = Digest::SHA256.hexdigest(bytes)
+    {attachments, attachments.chunked_blob_for_hash?(hash).not_nil!}
+  end
+
+  big_compressible = compressible_bytes(3 * Burl::Attachments::CHUNK_BYTES + 4_321)
+  big_incompressible = incompressible_bytes(3 * Burl::Attachments::CHUNK_BYTES + 4_321)
+
+  it "reads the map off the covering index, not off the rows" do
+    # The assertion schema.sql's comment on `file_chunks_map_idx` exists
+    # for, and the only one here that would notice the difference: a
+    # plan that visits the table walks the overflow chain of the
+    # megabyte sitting in front of `size_raw`, which was measured at
+    # 68 ms against 0.2 ms over 300 chunks. Every other example in this
+    # file would pass either way.
+    with_test_db do |db|
+      _, blob = chunked.call(db, big_incompressible)
+      details = [] of String
+      db.db.query("EXPLAIN QUERY PLAN #{Burl::Attachments::CHUNK_MAP_SQL}", blob.file_id) do |rs|
+        rs.each do
+          3.times { rs.read(Int64) }
+          details << rs.read(String)
+        end
+      end
+      details.join(" ").should contain("USING COVERING INDEX file_chunks_map_idx")
+    end
+  end
+
+  it "places a byte in the chunk that holds it, under either codec" do
+    {big_compressible, big_incompressible}.each do |bytes|
+      with_test_db do |db|
+        attachments, blob = chunked.call(db, bytes)
+        chunk = Burl::Attachments::CHUNK_BYTES
+
+        # Byte 0 needs no seek and is answered as one: nothing to skip.
+        attachments.chunk_start?(blob, 0_i64).should be_nil
+        attachments.chunk_start?(blob, (chunk - 1).to_i64).should eq({0, 0_i64})
+        attachments.chunk_start?(blob, chunk.to_i64).should eq({1, chunk.to_i64})
+        attachments.chunk_start?(blob, (2 * chunk + 17).to_i64)
+          .should eq({2, (2 * chunk).to_i64})
+        # The last chunk is the short one, and its own first byte is
+        # still where the map says it is.
+        attachments.chunk_start?(blob, (blob.size - 1)).should eq({3, (3 * chunk).to_i64})
+        # Past the end is not a seek, it is a 416 somebody else answers.
+        attachments.chunk_start?(blob, blob.size).should be_nil
+      end
+    end
+  end
+
+  it "reads a range without touching the chunks in front of it" do
+    # The proof, and it is deliberately not a counter: chunks 0 and 1
+    # are overwritten with bytes that are not valid zlib, so a reader
+    # that inflated them would raise rather than merely be slow. The
+    # file is compressible, so `codec` is `deflate` and there is no
+    # `length(data)` shortcut -- this is the case `file_chunks.size_raw`
+    # was added for.
+    with_test_db do |db|
+      attachments, blob = chunked.call(db, big_compressible)
+      blob.codec.should eq("deflate")
+
+      db.db.exec "UPDATE file_chunks SET data = X'0000' WHERE file_id = :id AND seq < 2",
+        blob.file_id
+
+      # The poison is potent: reading from the start now raises.
+      expect_raises(Exception) do
+        attachments.chunked_read(blob) { |_| }
+      end
+
+      # And reading from chunk 2 does not, because chunks 0 and 1 are
+      # never fetched.
+      seq, start = attachments.chunk_start?(blob, (2 * Burl::Attachments::CHUNK_BYTES).to_i64).not_nil!
+      out = IO::Memory.new
+      attachments.chunked_read(blob, from_seq: seq) { |slice| out.write(slice) }
+      out.to_slice.should eq(big_compressible[start, big_compressible.size - start])
+    end
+  end
+
+  it "answers for a pre-#398 stored file off length(data), which is exact there" do
+    # Every row written before the column has a NULL in it and nothing
+    # backfills them -- schema.sql says why. A `stored` file needs no
+    # backfill: its stored length is its original length.
+    with_test_db do |db|
+      attachments, blob = chunked.call(db, big_incompressible)
+      blob.codec.should eq("stored")
+      db.db.exec "UPDATE file_chunks SET size_raw = NULL WHERE file_id = :id", blob.file_id
+
+      attachments.chunk_start?(blob, (2 * Burl::Attachments::CHUNK_BYTES + 9).to_i64)
+        .should eq({2, (2 * Burl::Attachments::CHUNK_BYTES).to_i64})
+    end
+  end
+
+  it "refuses to seek a pre-#398 deflate file, and reads it whole instead" do
+    # The population that has no answer on disk, and the reason
+    # `#chunk_start?` returns nil rather than guessing `CHUNK_BYTES`: a
+    # guess would be right on every file this build wrote and wrong on
+    # one written under a different constant, silently.
+    with_test_db do |db|
+      attachments, blob = chunked.call(db, big_compressible)
+      blob.codec.should eq("deflate")
+      db.db.exec "UPDATE file_chunks SET size_raw = NULL WHERE file_id = :id", blob.file_id
+
+      attachments.chunk_start?(blob, (2 * Burl::Attachments::CHUNK_BYTES).to_i64).should be_nil
+
+      # Still reads back whole, which is what "no seek" costs and all it
+      # costs.
+      out = IO::Memory.new
+      attachments.chunked_read(blob) { |slice| out.write(slice) }
+      out.to_slice.should eq(big_compressible)
+    end
+  end
+
+  it "refuses a map that does not add up to the length it is about to serve" do
+    # A `files` row and its chunks disagreeing is the one way a map can
+    # be exact per row and wrong in total, and answering from it would
+    # produce a transfer of the right length made of the wrong bytes.
+    # Walking is still correct on such a file, so the refusal is a
+    # fallback rather than an error.
+    with_test_db do |db|
+      attachments, blob = chunked.call(db, big_incompressible)
+      db.db.exec "UPDATE file_chunks SET size_raw = size_raw - 1 WHERE file_id = :id AND seq = 0",
+        blob.file_id
+
+      attachments.chunk_start?(blob, (2 * Burl::Attachments::CHUNK_BYTES).to_i64).should be_nil
+    end
+  end
+
+  it "records a chunk's original length on a re-hydrated file too" do
+    # `#fill!` writes the same rows `#add_chunked` would have (ADR-0038),
+    # and that has to include this column or a stripped-and-refilled
+    # attachment would be the one shape that lost its seekability by
+    # travelling.
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Root")
+      attachments = Burl::Attachments.new(db.db)
+      attachments.add_chunked(note.id, "big.bin", big_compressible)
+
+      # Strip it down to the handle the way `Burl::Strip` does, then
+      # fill it back.
+      db.db.exec "DELETE FROM file_chunks"
+      db.db.exec "UPDATE files SET size_stored = 0, codec = 'stored'"
+      handle = attachments.absent_handles.first
+      attachments.fill!(handle, big_compressible).should be_true
+
+      blob = attachments.chunked_blob_for_hash?(handle.content_hash).not_nil!
+      attachments.chunk_start?(blob, (2 * Burl::Attachments::CHUNK_BYTES).to_i64)
+        .should eq({2, (2 * Burl::Attachments::CHUNK_BYTES).to_i64})
+    end
+  end
+end

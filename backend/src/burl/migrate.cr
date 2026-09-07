@@ -182,7 +182,13 @@ module Burl
     # statements are not one atom to any file that met a build between
     # them, and one guard over both would leave such a file with the
     # table, no index, and nothing saying so.
-    CURRENT_VERSION = 15
+    #
+    # **16 is `file_chunks.size_raw`** (ticket #398): what a tier-2 chunk
+    # inflates to, so a ranged read can seek to the chunk holding byte N
+    # instead of inflating the N-1 chunks in front of it. `#to_v16` is
+    # `#to_v15`'s shape -- a column and an index, one probe each -- and
+    # backfills nothing, which its own comment argues at length.
+    CURRENT_VERSION = 16
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -448,6 +454,19 @@ module Burl
             # note says), so `Merkle` neither reads it nor is disturbed
             # by it arriving.
             migrated = true if to_v15(conn)
+            # v16 (ticket #398): `file_chunks.size_raw` and the index
+            # that makes reading it free, so a ranged read of a tier-2
+            # attachment can seek to the chunk it wants instead of
+            # inflating every chunk before it.
+            #
+            # `#to_v15`'s shape and for `#to_v15`'s reason: two things to
+            # probe for, and one call site cannot hold both guards
+            # without the `&&` #162 exists to delete. Also `#to_v15`'s
+            # placement argument -- above the rehash because it touches
+            # the schema, and free to sit anywhere because attachments
+            # are outside the Merkle tree, so `Merkle` neither reads this
+            # column nor notices it arriving.
+            migrated = true if to_v16(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -1990,6 +2009,57 @@ module Burl
           CREATE INDEX write_conflicts_unresolved
               ON write_conflicts (block_stable_id, id) WHERE resolved_at IS NULL
           SQL
+        wrote = true
+      end
+      wrote
+    end
+
+    # 15 -> 16: `file_chunks.size_raw` and `file_chunks_map_idx`
+    # (ticket #398) -- what a chunk inflates to, and the index that makes
+    # asking cheap. schema.sql carries the argument for both; this only
+    # has to add them to a file that predates them.
+    #
+    # **Nothing is backfilled, and that is the decision rather than the
+    # omission it looks like.** The obvious backfill is free-looking:
+    # for `files.codec = 'stored'` the stored length *is* the original
+    # length, so `UPDATE file_chunks SET size_raw = length(data)` would
+    # be exact. It is also an UPDATE, and an UPDATE rewrites the whole
+    # row -- which here is a megabyte of `data` -- so it would copy every
+    # byte of every tier-2 attachment on the disk, at open, to write an
+    # integer that `Attachments#chunk_start?` can read straight off
+    # `length(data)` for nothing. The column stays NULL on every existing
+    # row; a file written from here on has it, a `stored` file from
+    # before it is seekable anyway, and a `deflate` file from before it
+    # walks exactly as it always did.
+    #
+    # The index is created regardless, because it is the thing that
+    # makes the column readable at all: `size_raw` sits behind a 1 MiB
+    # blob in the record, so reading it off the table walks that
+    # overflow chain -- 68 ms against 0.2 ms over 300 chunks, measured.
+    # It also costs nothing on a file whose rows are all NULL.
+    #
+    # **Two probes for two statements**, `#to_v15`'s rule taken at its
+    # word: a file that met a build between the `ALTER` and the
+    # `CREATE INDEX` has the column and no index, and one guard over
+    # both would read "column exists" and leave it that way for good.
+    #
+    # `ALTER TABLE ADD COLUMN` rather than `#to_v9`'s twelve-step
+    # rebuild, for `#to_v14`'s reason and much more sharply: a rebuild of
+    # `file_chunks` is a full copy of every attachment byte in the file.
+    # What it costs is where the column *sits* -- SQLite splices it in
+    # before the table constraint, so the stored DDL reads
+    # `data BLOB NOT NULL, size_raw INTEGER,` on one line where
+    # schema.sql writes them on two, and `migrate_spec.cr`'s
+    # `normalize_sql` already forgives exactly that whitespace because
+    # #325 taught it to.
+    private def self.to_v16(conn : DB::Connection) : Bool
+      wrote = false
+      unless column?(conn, "file_chunks", "size_raw")
+        conn.exec "ALTER TABLE file_chunks ADD COLUMN size_raw INTEGER"
+        wrote = true
+      end
+      unless index?(conn, "file_chunks_map_idx")
+        conn.exec "CREATE INDEX file_chunks_map_idx ON file_chunks (file_id, seq, size_raw)"
         wrote = true
       end
       wrote
