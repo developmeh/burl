@@ -573,56 +573,140 @@ module Burl
         note_result(note)
       end
 
-      # Ticket #297. Two writes behind one tool, and which one runs is
-      # the caller's decision spelled `base`.
+      # Ticket #297, widened by #407 and #443. Two decisions behind one
+      # tool: what this write is based on (`base` or `force`), and which
+      # lines it means (`body` or `lines`).
       #
-      # **With a base** the body is three-way merged against whatever
-      # landed since the caller read it, through the same
-      # `Blocks#merge_buffer` burl's own editor has used since #270 --
-      # see `Notes#merge_body` for why that is the answer rather than a
-      # compare-and-swap, and `Notes#blocks_at` for how 64 hex characters
-      # stand in for a block set.
+      # ## `base` or `force`, never neither, never both (#407)
       #
-      # **Without one** it is `Notes#set_body`, unchanged, and that is
-      # last-writer-wins: every caller that predates this keeps working
-      # exactly as it did. The tool description says so in as many words,
-      # because an unsafe default that nothing admits to is how this bug
-      # got observed in the first place -- two actors independently
-      # reasoned their way to declining a write that nothing in the tool,
-      # the schema or the server had warned them about.
+      # `base` merges, exactly as it always has -- see `Notes#merge_body`
+      # for why a three-way merge through `Blocks#merge_buffer` is the
+      # answer rather than a compare-and-swap. `force: true` is the
+      # unconditional overwrite `base`'s absence used to mean silently:
+      # last-writer-wins, whatever the owner or another assistant wrote
+      # since the caller last read this note is gone. Naming it is the
+      # whole of #407 -- a caller now has to *say* it means that, rather
+      # than get it by omitting an argument nothing warned it was
+      # significant. A base the store no longer holds is refused, never
+      # quietly downgraded to the forced write.
       #
-      # A base the store no longer holds is **refused**, never quietly
-      # downgraded to the unmerged write. The whole value of the
-      # guarantee is that a caller can stop checking, and a guarantee
-      # that silently lapses is worth less than none -- so the message
-      # says what to do instead, the way the other refusals here do.
+      # ## `body` or `lines`, never neither, never both (#443)
+      #
+      # `body` is the original whole-string write and is unchanged in
+      # every way, `base` included -- `Notes#merge_body` still derives
+      # ids from `base` **by index**, which mislabels every line after a
+      # mid-note insertion or deletion (see the ticket; `Notes#merge_body`'s
+      # own comment argues why that rule is sound for a whole-body caller
+      # with no better information, and it is *not* sound once the caller
+      # can give better information). `lines` is that better information:
+      # `[{stable_id, text}]`, one entry per line, `stable_id` from a
+      # previous `burl_note_read`'s own `blocks` field. A `nil` (omitted)
+      # `stable_id` always means a new line -- **never** matched against
+      # existing text, even identical text elsewhere in the note. Text
+      # matching was considered and rejected (ADR-0016 part 3, "a wrong
+      # guess still produces plausible blocks and fails silently"); the
+      # rule that survives is the one `Blocks#reconcile` already has,
+      # exposed rather than reinvented: a caller that wants a line kept
+      # sends its id, and one that doesn't gets a new block.
+      #
+      # `lines`' ids are checked against `#known_block_ids` before
+      # either `Notes` method below ever sees them -- see that method
+      # for why an MCP caller needs a narrower rule than the editor
+      # `Blocks#merge_buffer` was written for.
       private def note_set_body(args : JSON::Any) : String
         id = arg_i64(args, "id")
         fetch(id)
-        body = arg_s(args, "body")
+
+        body = arg_s?(args, "body")
+        lines = arg_lines?(args, "lines")
+        if body.nil? == lines.nil?
+          raise ToolFailure.new(
+            body ? "Pass exactly one of body or lines, not both." : "burl_note_set_body needs either body (a whole string) or lines " \
+                                                                    "(an array of {stable_id, text} -- read the note first with " \
+                                                                    "burl_note_read and its blocks field has the ids).")
+        end
+
         base = arg_s?(args, "base")
+        force = arg_b?(args, "force") || false
+        if base.nil? == !force
+          raise ToolFailure.new(
+            base ? "Pass exactly one of base or force, not both." : "burl_note_set_body needs either base (the hash burl_note_read " \
+                                                                    "returned for the version you edited, so the write is merged) or " \
+                                                                    "force: true (an explicit, unconditional overwrite of whatever the " \
+                                                                    "owner or another assistant wrote since). Read the note again with " \
+                                                                    "burl_note_read and send that read's hash as base, or pass force: " \
+                                                                    "true if you mean to discard concurrent writes on purpose.")
+        end
 
         merge =
           if base
             check_hash(base)
-            blocks =
+            base_blocks =
               begin
                 @notes.blocks_at(id, base)
               rescue ex : Notes::BaseMismatch
                 raise ToolFailure.new(ex.message.to_s)
               end
-            unless blocks
+            unless base_blocks
               raise ToolFailure.new(
                 "base #{base} is no longer in this database's object store, so the merge " \
                 "has no base to work from and this write was NOT applied. That version was " \
                 "freed by a compaction. Read the note again with burl_note_read, re-apply " \
                 "your change to the body it returns, and send that read's hash as base.")
             end
-            @notes.merge_body(id, body, blocks)
+            if lines
+              check_known_block_ids!(lines, base_blocks.map(&.stable_id))
+              @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs)
+            else
+              @notes.merge_body(id, body.not_nil!, base_blocks)
+            end
           end
-        @notes.set_body(id, body) unless merge
+
+        unless merge
+          if lines
+            check_known_block_ids!(lines, @notes.blocks.of(id).map(&.stable_id))
+            @notes.set_body_lines(id, lines)
+          else
+            @notes.set_body(id, body.not_nil!)
+          end
+        end
 
         note_result(fetch(id), base, merge)
+      end
+
+      # Refuses any `lines` entry whose `stable_id` is not one of
+      # `known` -- the ids `base` actually named, or (with `force`) the
+      # ids this note currently has. Neither `Blocks#merge_buffer` nor
+      # `Blocks#reconcile` is changed by this; both keep the rule they
+      # already had (an id neither knows is a *resurrection*, trusted
+      # rather than refused -- correct for the editor, whose ids only
+      # ever come from its own undo snapshot of this note).
+      #
+      # An MCP caller is a different kind of caller and needs a
+      # narrower rule. `blocks.stable_id` is `UNIQUE`, **globally**, not
+      # per note (schema.sql) -- so a `stable_id` copied from a
+      # different note's `burl_note_read` (or simply invented) reaches
+      # `#reconcile`'s "id the table does not have" branch and attempts
+      # a raw `INSERT` under an id another note's block already owns.
+      # Today that surfaces as a bare `SQLite3::Exception` out of an MCP
+      # call instead of a clean refusal; if the constraint were ever
+      # relaxed it would silently steal that block's identity instead.
+      # Refusing here costs nothing on the overwhelmingly common case
+      # (every id the caller sends came from this note's own last read)
+      # and forecloses both.
+      private def check_known_block_ids!(lines : Array({String?, String}), known : Array(String)) : Nil
+        known_set = known.to_set
+        lines.each do |line|
+          id = line[0]
+          next unless id
+          next if known_set.includes?(id)
+          raise ToolFailure.new(
+            "lines names stable_id #{id.inspect}, which this note does not have. A " \
+            "missing stable_id always means a new line -- omit it rather than " \
+            "guessing one -- and an id from a different note's burl_note_read can " \
+            "never be reused here. Read this note again with burl_note_read and use " \
+            "the ids its blocks field returns.")
+        end
       end
 
       # `Notes#append_body`, and **not** a read of the body followed by a
@@ -1959,19 +2043,32 @@ module Burl
       # ## `Notes#merge_body_lines`, not `#merge_body` — the identity choice
       #
       # Every other task tool ends in `Notes#merge_body`, and this one
-      # deliberately does not. `#merge_body` goes through
-      # `Blocks#replace_all`, which walks the two arrays *by index* and
-      # re-mints `stable_id` wherever the text at a slot changed —
-      # "a changed line becomes a different block in the same slot",
-      # which is exactly right for an edit in place. It is wrong for a
-      # removal: deleting line 3 of a ten-line note shifts every line
-      # below it up one slot, so `#replace_all` sees six changed slots
-      # and one surplus row, and re-mints the identity of six lines
-      # nobody touched. `stable_id` is what a block *is* to a peer and
-      # to the merkle tree (ADR-0016), so that is one deletion presented
-      # to every other device as seven deletions and six re-creations —
-      # and it is the tail of the note, so the further up you delete the
-      # worse it gets.
+      # deliberately does not.
+      #
+      # **Corrected 2026-09-07 (#443), and the correction makes the
+      # argument stronger rather than weaker.** This paragraph used to
+      # say `#merge_body` "goes through `Blocks#replace_all`, which
+      # walks the two arrays by index and re-mints `stable_id` wherever
+      # the text at a slot changed." It does not, and never did:
+      # `#merge_body` (notes.cr) builds its `lines` array itself, one
+      # `{base[i]?.try(&.stable_id), text}` per caller line — mapping by
+      # index into `base`, not a call to `#replace_all` at all.
+      # `#replace_all` re-minting is `Notes#set_body`'s rule, for the
+      # no-base whole-body write; `#merge_body` never reaches it.
+      #
+      # The difference is not cosmetic. A re-mint is loud and honest: a
+      # changed line becomes a *new* block in the same slot, so a peer
+      # sees exactly one line change. Index mapping is silent and wrong:
+      # deleting line 3 of a ten-line note shifts every line below it up
+      # one slot, and each of those six survivors is declared to *be*
+      # the base block that used to sit in its new slot — the id
+      # travels, attached to its neighbour's text. `stable_id` is what a
+      # block *is* to a peer and to the merkle tree (ADR-0016), so a
+      # drain reads those six lines as six edits of blocks that, to this
+      # note, never changed at all, and a peer's own edit to one of them
+      # meets a `Diff3` over two texts that were never versions of one
+      # line. That is #443's defect in general; this comment is the one
+      # place it was described as something milder than it is.
       #
       # `Blocks#reconcile` is addressed by identity instead of by index:
       # given one `{stable_id, text}` per surviving line it keeps those
@@ -1988,8 +2085,10 @@ module Burl
       # burl's body editor removes a line through `body_blocks.cr` into
       # `merge_body_lines` → `#reconcile`; a person deleting this same
       # line in burl leaves the surviving blocks alone. Reaching for
-      # `#merge_body` here would have made an assistant's delete louder
-      # on the wire than a human's for no reason a user could see.
+      # `#merge_body` here would have made an assistant's delete wrong
+      # on the wire in a way a human's never is — mislabelling the
+      # blocks below it rather than merely removing one — for no reason
+      # a user could see.
       #
       # ## The base, and why it is a different one from #356's (#373)
       #
@@ -3787,6 +3886,31 @@ module Burl
             json.field "hash", hash
             json.field "write_conflicts", conflicts
             write_merge_field(json, base, merge)
+            write_blocks(json, note.id)
+          end
+        end
+      end
+
+      # `body` split into its own lines, one `{stable_id, text}` per
+      # line and in body order (#443) -- what a later `burl_note_set_body`
+      # sends back as `lines` to say which block each line of its own
+      # rewrite is. `Blocks#of` already returns exactly this shape,
+      # ordinal-ordered; nothing here re-derives it from `body` the way
+      # `#write_note_fields` derives nothing either.
+      #
+      # On every `#note_result`, not only `burl_note_read`'s -- the same
+      # place `hash` lives, and for the same reason: whichever tool
+      # handed the caller a body just handed it the ids that body is
+      # made of, so the next write can name them.
+      private def write_blocks(json : JSON::Builder, note_id : Int64) : Nil
+        json.field "blocks" do
+          json.array do
+            @notes.blocks.of(note_id).each do |block|
+              json.object do
+                json.field "stable_id", block.stable_id
+                json.field "text", block.text
+              end
+            end
           end
         end
       end
@@ -3930,6 +4054,23 @@ module Burl
         parsed
       end
 
+      # `burl_note_set_body`'s `lines` argument (#443): an array of
+      # `{stable_id, text}` objects, `stable_id` optional, in the shape
+      # `Blocks#reconcile`/`#merge_buffer` take directly --
+      # `Array({String?, String})`, one tuple per line. `#note_restore`'s
+      # `blocks` array is the precedent for reading an id-carrying array
+      # this way rather than inventing a second convention.
+      private def arg_lines?(args : JSON::Any, key : String) : Array({String?, String})?
+        value = args[key]?
+        return nil if value.nil? || value.raw.nil?
+        array = value.as_a? || raise ToolFailure.new("#{key} must be an array")
+        array.map do |row|
+          object = row.as_h? || raise ToolFailure.new("Each entry in #{key} must be an object")
+          entry = JSON::Any.new(object)
+          {arg_s?(entry, "stable_id"), arg_s(entry, "text")}
+        end
+      end
+
       # A `YYYY-MM-DD` argument as a `Time`. JSON has no date type, and
       # `Todotxt.parse_date` is the codebase's single opinion on whether
       # a date token is a date — including the calendar check that makes
@@ -3972,6 +4113,10 @@ module Burl
                        "returns names the exact version you read: pass it back as " \
                        "burl_note_set_body's base and your rewrite is merged with " \
                        "anything written in between instead of replacing it. " \
+                       "blocks lists this body's own lines as {stable_id, text}, in " \
+                       "order -- pass these ids back in burl_note_set_body's lines " \
+                       "argument to say exactly which line each of your lines is, " \
+                       "rather than replacing the whole body as one string. " \
                        "write_conflicts counts the lines of this note already waiting " \
                        "on the owner's decision; a non-zero count means somebody is " \
                        "owed an answer about text in it, so say so rather than writing " \
@@ -4079,31 +4224,48 @@ module Burl
           title: "Replace a note's body",
           description: "Replace a note's entire body text. Read the note first — this " \
                        "discards whatever was there. To add to a note, use burl_note_append.\n\n" \
-                       "Pass base — the hash burl_note_read returned for the version you " \
-                       "edited — and the write is three-way merged against anything that " \
-                       "landed in between, using the same merge burl's own editor uses: a " \
-                       "line only the other writer changed keeps their version, a line only " \
-                       "you changed keeps yours, and a genuine collision keeps the version " \
-                       "the person at the screen has. The result reports merge.diverged; " \
-                       "when that is true the note spells lines your body does not, so use " \
-                       "the body in the result rather than your own.\n\n" \
+                       "Pass exactly one of base or force, always. base is the hash " \
+                       "burl_note_read returned for the version you edited, and the write " \
+                       "is three-way merged against anything that landed in between, using " \
+                       "the same merge burl's own editor uses: a line only the other writer " \
+                       "changed keeps their version, a line only you changed keeps yours, " \
+                       "and a genuine collision keeps the version the person at the screen " \
+                       "has. The result reports merge.diverged; when that is true the note " \
+                       "spells lines your body does not, so use the body in the result " \
+                       "rather than your own. force: true skips all of that and overwrites " \
+                       "unconditionally — whatever the owner or another assistant wrote " \
+                       "since you read the note is silently gone. Use it only when you " \
+                       "mean exactly that; base is what you want almost always. A base the " \
+                       "database has since compacted away is refused rather than " \
+                       "downgraded to a forced write.\n\n" \
                        "merge.awaiting_resolution true means a collision was queued for a " \
                        "person: your version of those lines is not in the note, it is " \
                        "parked in this file's conflict queue with a mark in the owner's " \
                        "editor until they answer it, and merge.conflicts says how many. " \
                        "Stop and tell them rather than writing the note again — a second " \
                        "write is how that decision gets taken away from them.\n\n" \
-                       "Omit base and this is last-writer-wins: whatever the owner or " \
-                       "another assistant wrote since you read the note is silently gone. " \
-                       "A base the database has since compacted away is refused rather " \
-                       "than downgraded to that.",
+                       "Pass exactly one of body or lines, always. body replaces the whole " \
+                       "text as one string; with base, the merge still has to guess which " \
+                       "of your lines is which existing line, by position, so a line " \
+                       "inserted or removed partway through can mislabel every line after " \
+                       "it. lines names each line explicitly instead: an array of " \
+                       "{stable_id, text}, where stable_id is what burl_note_read's own " \
+                       "blocks field returned for that line. Omit stable_id on a line to " \
+                       "make it new — this is never inferred from matching text, so two " \
+                       "identical lines are never silently treated as one; give the id " \
+                       "when you mean \"this is still that line\" and leave it out " \
+                       "otherwise. An id burl_note_read did not just show you for this " \
+                       "note — most plausibly one copied from a different note's read — " \
+                       "is refused rather than guessed at.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"Note id"},
-               "body":{"type":"string","description":"The new body, replacing the old one entirely"},
-               "base":{"type":"string","description":"The hash burl_note_read returned for the version this body was edited from. Given, the write is merged with concurrent writes; omitted, it overwrites them."}},
-             "required":["id","body"]}
+               "body":{"type":"string","description":"The new body as one string, replacing the old one entirely. Exactly one of body or lines is required."},
+               "lines":{"type":"array","description":"The new body as one entry per line: {stable_id, text}. stable_id from burl_note_read's blocks field names an existing line to keep; omitted, the line is new. Exactly one of body or lines is required.","items":{"type":"object","properties":{"stable_id":{"type":"string","description":"An id from burl_note_read's blocks field; omit to make this a new line"},"text":{"type":"string","description":"This line's text"}},"required":["text"]}},
+               "base":{"type":"string","description":"The hash burl_note_read returned for the version this write was edited from — the write is merged with concurrent writes. Exactly one of base or force is required."},
+               "force":{"type":"boolean","description":"true overwrites unconditionally, discarding concurrent writes. Exactly one of base or force is required."}},
+             "required":["id"]}
             JSON
         ),
         Definition.new(
