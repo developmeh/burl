@@ -167,7 +167,28 @@ module Burl
       # decides what the panel is *showing*, and only the second may be a
       # list. See the snapshot note above `@conflicts` for why the panel
       # then holds still.
+      #
+      # `flush_body!` first, and it is `#import_copy!`'s sentence one
+      # panel over (#384). Since that ticket a row's `mine` side is read
+      # out of `blocks` rather than off `mine_hash`, so the snapshot
+      # taken here is only as true as the database is — and an unflushed
+      # block is a block this read sees at its *old* text. Without it a
+      # person types a line, opens the resolver from the menu, and
+      # presses "Take theirs" on a row still showing what the line said
+      # before: `#resolve_current!`'s own flush then lands the typed
+      # text a moment before theirs is written over it, and the one
+      # value nobody ever saw on screen is the one that was discarded.
+      #
+      # Gated on the autosaver rather than on `@mode` for
+      # `#import_copy!`'s reason, which holds identically here: both
+      # callers arrive through the system menu, so by the time this runs
+      # `@mode` is nowhere near `EditBody` and a mode check could never
+      # fire. It is a second flush on the `#import_copy!` path, where it
+      # is a no-op the autosaver's own `dirty?` skips, and the first one
+      # on the `"resolve-conflicts"` path, which is the one that had no
+      # flush at all.
       def open_conflicts! : Nil
+        flush_body! if @body_autosaver.dirty?
         @conflicts = @db.pending_conflicts
         @conflict_index = 0
         # Dropped on the way in rather than left to the id match below.

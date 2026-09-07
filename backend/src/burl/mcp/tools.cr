@@ -2902,6 +2902,15 @@ module Burl
                     # means mine deleted it and theirs edited it, which
                     # the engine settled as deletion-loses-to-edit and
                     # queued so the override is visible.
+                    #
+                    # `mine` is read **live** since #384 — the block or
+                    # the note as it stands now, not as it stood when
+                    # the drain queued the row — which matters more here
+                    # than on any other surface: an assistant reading
+                    # this table is a second writer on a file whose
+                    # owner is editing it (ADR-0015), so a queue-time
+                    # copy could have been stale before the answer was
+                    # composed.
                     json.field "base", row.base_text
                     json.field "mine", row.mine_text
                     json.field "theirs", row.theirs_text
@@ -3039,12 +3048,20 @@ module Burl
                     json.field "origin", row.origin.to_column
                     # `base` is null when the line is new on both sides
                     # and there is no common ancestor to show. `mine`
-                    # never is, and the difference from the drain queue
-                    # is worth knowing: `mine` is read live out of
-                    # `blocks`, so it describes the line as it stands
-                    # now rather than as it stood when the row was
-                    # queued, and a row whose line has been deleted is
-                    # not returned at all.
+                    # never is: it is read live out of `blocks` through
+                    # a JOIN, so it describes the line as it stands now
+                    # rather than as it stood when the row was queued,
+                    # and a row whose line has been deleted is not
+                    # returned at all.
+                    #
+                    # The drain queue reads mine live too since #384,
+                    # and this comment used to name that as the
+                    # difference between the two tables. What is left of
+                    # it is storage: there is no copy of mine here
+                    # because the live block *is* mine, where
+                    # `merge_conflicts` keeps a hash its own field rule
+                    # still needs. `Burl::Conflicts`' module comment
+                    # carries both halves.
                     json.field "base", row.base_text
                     json.field "mine", row.mine_text
                     json.field "theirs", row.theirs_text

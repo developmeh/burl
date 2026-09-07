@@ -468,6 +468,15 @@ describe Burl::Conflicts do
   # the two kinds `#compact!` expires by policy. `'pin'` and `'live'`
   # are deliberately left alone — this is about what happens when the
   # *unpinned* holder goes, not about breaking the two named pins.
+  #
+  # `mine_hash`'s object is asked for **directly** rather than through
+  # `mine_text`, which is what this example used to do and could not go
+  # on doing: since #384 that side is read out of `blocks`, so a
+  # collected object would no longer show up there and the guard would
+  # have quietly stopped guarding. The block edit above is precisely the
+  # one that makes those two answers differ, which is what makes the
+  # difference easy to miss. Reaching into the table for the hash is
+  # the assertion #361 always meant.
   it "keeps a pending row readable across a compact! that expires history" do
     with_queued_conflict do |home, _, note_id|
       blocks = Burl::Blocks.new(home.db)
@@ -475,14 +484,19 @@ describe Burl::Conflicts do
         "Later edit while conflict pending")
       home.save
 
+      mine_hash = home.db.scalar(
+        "SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL").as(String)
+      home.merkle.block_object(mine_hash).text.should eq("MINE at the desk")
+
       home.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
                    "WHERE kind IN ('history', 'checkpoint')")
       home.compact!
 
       row = home.pending_conflicts.first
       row.base_text.should eq("one")
-      row.mine_text.should eq("MINE at the desk")
+      row.mine_text.should eq("Later edit while conflict pending")
       row.theirs_text.should eq("THEIRS on the train")
+      home.merkle.block_object(mine_hash).text.should eq("MINE at the desk")
 
       # Arbitrarily many cycles, not one: a fix that only widened the
       # retention window would pass the first compact and fail here.
@@ -491,7 +505,8 @@ describe Burl::Conflicts do
                      "WHERE kind IN ('history', 'checkpoint')")
         home.compact!
       end
-      home.pending_conflicts.first.mine_text.should eq("MINE at the desk")
+      home.merkle.block_object(mine_hash).text.should eq("MINE at the desk")
+      home.pending_conflicts.first.base_text.should eq("one")
       home.merkle.consistent?.should be_true
     end
   end
@@ -703,6 +718,116 @@ describe Burl::Conflicts do
       # And it is still answerable, which is the whole reason to say so.
       home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
       home.pending_conflict_count.should eq(0)
+    end
+  end
+
+  # --- mine is the live side (#384) ------------------------------------
+
+  # What #385 already does with an edit made after the drain, and it is
+  # half the answer rather than none of it. `title` was theirs' alone,
+  # the drain applied it, and it was settled; home typing over it puts it
+  # back into the question, computed against the live note exactly as
+  # `.settled_fields` promises. Held here so the half that was already
+  # done cannot quietly come undone with the half that was not.
+  it "returns a settled field to the question when home edits it after the drain" do
+    with_settled_theirs_fields do |home, note_id|
+      home.pending_conflicts.first.asked_fields.should eq(["extension"])
+
+      Burl::Notes.new(home.db).rename(note_id, "Home edit after the drain")
+
+      row = home.pending_conflicts.first
+      row.asked_fields.should eq(["title", "extension"])
+      row.settled_fields.should eq(["icon"])
+    end
+  end
+
+  # The half it does not reach, and the ticket. The row asks about
+  # `title` and used to show `mine` as the value `mine_hash` froze at
+  # import time -- naming a value the database no longer held, beside a
+  # "Keep mine" button that would keep a different one.
+  it "shows mine as what the note holds now, not as what it held at import" do
+    with_settled_theirs_fields do |home, note_id|
+      Burl::Notes.new(home.db).rename(note_id, "Home edit after the drain")
+
+      row = home.pending_conflicts.first
+      row.mine_text.should eq("title: Home edit after the drain\nextension: py")
+      row.theirs_text.should eq("title: Renamed on the train\nextension: cr")
+      # And base stays frozen, because nothing edits an ancestor.
+      row.base_text.should eq("title: Alpha\nextension: (unset)")
+    end
+  end
+
+  # The rule that decides which side `mine_text` reads: `Resolution::Mine`
+  # writes nothing, so what it keeps is whatever the database holds when
+  # it is pressed. The line and the button now name the same string.
+  it "keeps exactly the text its mine line named" do
+    with_settled_theirs_fields do |home, note_id|
+      notes = Burl::Notes.new(home.db)
+      notes.rename(note_id, "Home edit after the drain")
+
+      row = home.pending_conflicts.first
+      row.mine_text.not_nil!.should contain("title: Home edit after the drain")
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
+
+      notes.find(note_id).not_nil!.title.should eq("Home edit after the drain")
+      home.pending_conflict_count.should eq(0)
+    end
+  end
+
+  # The same defect on the other row shape, which #385 does not reach at
+  # all: a block row has no field lists to narrow, so nothing moved and
+  # nothing was shown differently. `mine_text` was the block's text at
+  # import time while `blocks` held a later edit -- the ticket's sentence
+  # with a block in place of a field.
+  it "shows a block row's mine as the block's current text" do
+    with_queued_conflict do |home, _, _|
+      first = home.pending_conflicts.first
+      first.mine_text.should eq("MINE at the desk")
+
+      Burl::Blocks.new(home.db).set_text(first.block_stable_id,
+        "MINE, edited again after the drain")
+
+      row = home.pending_conflicts.first
+      row.mine_text.should eq("MINE, edited again after the drain")
+      row.theirs_text.should eq("THEIRS on the train")
+      row.base_text.should eq("one")
+    end
+  end
+
+  # A block row's buttons agree with its lines for the same reason.
+  # Taking theirs still discards the later edit -- both answers discard
+  # something (#149), and the engine does not get to decide which -- but
+  # the row is no longer describing a different edit while it happens.
+  it "keeps a block row's later edit when mine is taken" do
+    with_queued_conflict do |home, _, _|
+      blocks = Burl::Blocks.new(home.db)
+      sid = home.pending_conflicts.first.block_stable_id
+      blocks.set_text(sid, "MINE, edited again after the drain")
+
+      row = home.pending_conflicts.first
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
+
+      blocks.find(sid).not_nil!.text.should eq("MINE, edited again after the drain")
+      home.pending_conflict_count.should eq(0)
+    end
+  end
+
+  # A scalar row whose note home has since deleted, and a block row whose
+  # block home has since deleted: there is no live side to read, so both
+  # fall back to `mine_hash` and stay readable. The fallback is the
+  # `LEFT` in `#pending`'s join and the `|| o` beside it, and a row that
+  # raised or emptied here would be worse than one describing a state
+  # that has gone.
+  it "falls back to the queued side when the live one is gone" do
+    with_settled_theirs_fields do |home, note_id|
+      Burl::Notes.new(home.db).delete(note_id)
+
+      row = home.pending_conflicts.first
+      row.mine_text.should eq("title: Alpha\nextension: py\nicon: (unset)")
+      # Nothing can be settled against a note that is not there, so the
+      # whole differing set is asked.
+      row.asked_fields.should eq(["title", "extension", "icon"])
+      row.settled_fields.should be_empty
     end
   end
 

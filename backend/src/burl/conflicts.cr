@@ -38,6 +38,61 @@ module Burl
   # through `Merkle`, which is what `#pending` does, and it is why
   # `Pending` carries text while the table carries hashes.
   #
+  # ## Three hashes, two of them read back as text (#384)
+  #
+  # The paragraph above is about **storage** and every word of it holds.
+  # What it never said is which side `#pending` then *shows*, and the
+  # two questions have different answers: base and theirs are read from
+  # their hashes, and **mine is read from the live database** — the
+  # block row under `block_stable_id`, or the note's current object for
+  # a scalar row — with the hash as the fallback for the two rows that
+  # have no live side to read (mine deleted it, or home deleted it
+  # since).
+  #
+  # The rule that decides it is what the buttons do. `Theirs` writes
+  # theirs' object over what is there; `Mine` writes **nothing at all**,
+  # so what it keeps is whatever the database holds at the moment it is
+  # pressed. A `mine` line drawn from `mine_hash` therefore stops being
+  # true the moment anybody edits that block or note after the drain —
+  # which #384 was filed for, and which is not a rare state: the queue
+  # is a to-do list precisely so that work continues around it, and
+  # ADR-0015 puts a second writer on the same file by design. The row
+  # showed a value the database no longer held, next to a button
+  # offering to keep it and a button that would silently discard the
+  # value it did hold.
+  #
+  # **`mine_hash` is still read, and this is not a contradiction.** The
+  # object is what `#differing_fields` needs, and needs *frozen*: its
+  # three-way rule (#360) asks whether mine had moved off the base at
+  # import time, which the live note cannot answer — a field home edits
+  # after the drain still satisfies base == mine there and is kept and
+  # applied exactly as before, so reading mine live in *that* method
+  # fixes nothing and breaks the cycle row. The hash is also what keeps
+  # mine's object off `Merkle#gc!` (#361). So: the hash for the rule,
+  # the database for the display.
+  #
+  # ## The same sentence `WriteConflicts` cites, and the same answer
+  #
+  # `WriteConflicts` next door has always read mine live, out of
+  # `blocks.text` through a JOIN, and its comment cites this module's
+  # "a copy taken at queue time would slowly stop describing anything"
+  # as its reason. Until #384 the two files reached opposite
+  # implementations off that one sentence and neither said so, which is
+  # the kind of divergence that reads as an accident until somebody
+  # writes down that it was not.
+  #
+  # It very nearly was one. The defensible reading — the one this file
+  # ran on — is that the two ask different questions: `WriteConflicts`
+  # has no base and no theirs *object*, only a line and a competing
+  # version of it, so "this line, right now" is the only question
+  # available; this file has all three sides and can ask "what did this
+  # import bring". That is true of base and theirs and false of mine,
+  # because mine is not a side the import brought. Both files are now
+  # the same shape for the same reason, and the remaining asymmetry is
+  # storage only: `WriteConflicts` keeps no copy of mine because the
+  # live block *is* mine, and this file keeps a hash because
+  # `#differing_fields` needs the queue-time one.
+  #
   # ## Two shapes of row, one table
   #
   # Most rows are block conflicts: `block_stable_id` names a row in
@@ -150,6 +205,13 @@ module Burl
 
     # One unresolved row, with all three sides resolved to text.
     #
+    # `base_text` and `theirs_text` are the two frozen sides, read off
+    # their hashes. **`mine_text` is the live one** — what the database
+    # holds now, which is what `Resolution::Mine` keeps and what
+    # `Resolution::Theirs` is about to overwrite. The module comment
+    # carries that argument and the reason `mine_hash` is still read
+    # elsewhere.
+    #
     # `mine_text` and `base_text` are nilable and they are nilable for
     # different reasons. `base_hash` is null when the block is new on
     # both sides — there is no common ancestor to show. `mine_hash` is
@@ -158,6 +220,14 @@ module Burl
     # so the person can see that a deletion was overridden.
     # `theirs_text` is never nil, because a row exists precisely to carry
     # an incoming side.
+    #
+    # **`mine_hash` null still means nil, and is not "read the live
+    # one".** Deletion losing to edit means theirs' version is back in
+    # the database under mine's own stable id, so a live read there
+    # would put theirs' text under the label `mine` — the row's one
+    # genuinely absent side, filled in with the other one. Nil is what
+    # lets `burl conflicts` and the panel say "deleted here; theirs
+    # edited it", which is the fact the row was queued to show.
     #
     # ## The two field lists, and why a scalar row needs them (#385)
     #
@@ -180,8 +250,13 @@ module Burl
     # row*, so `mine_text` went stale for those fields the instant the
     # row existed — it named a value the database no longer held, beside
     # a button labelled "Keep mine" that does not bring it back.
-    # Narrowing the three texts to `asked_fields` is what makes every
-    # line a surface draws true of the live note again.
+    # Narrowing the three texts to `asked_fields` is what removes those
+    # lines. It does not make the remaining ones true on its own, and
+    # #384 is the half it does not reach: the same field edited at home
+    # *after* the drain comes back into `asked_fields`, correctly, and
+    # its `mine` line was still `mine_hash`'s. Reading mine live is the
+    # other half, and only both together make every line a surface draws
+    # true of the note in front of the person.
     #
     # **The cut is against the live note, not against the base**;
     # `.settled_fields` carries that argument, because the obvious
@@ -227,40 +302,51 @@ module Burl
     # `created_at` alone is not a total order, and a resolver that
     # renumbers its list between frames would move the row under the
     # pointer.
+    #
+    # The `LEFT JOIN blocks` is mine's live text (#384), and it is a
+    # `LEFT` join for two reasons that arrive at one answer. A
+    # **scalar** row parks the note's stable id in `block_stable_id`,
+    # which by the namespace convention above matches no block at all;
+    # and a block row whose block home has since deleted has nothing to
+    # join to either. Both come back null and both fall back to
+    # `mine_hash`'s object, which is what this line always returned and
+    # is still the only description of mine those two rows have.
     def self.pending(db : Database) : Array(Pending)
-      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String)
+      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String)
       db.db.query(<<-SQL) do |rs|
         SELECT c.id, c.import_id, c.note_stable_id, n.title, c.block_stable_id,
-               c.base_hash, c.mine_hash, c.theirs_hash, c.created_at
+               c.base_hash, c.mine_hash, c.theirs_hash, b.text, c.created_at
         FROM merge_conflicts c
         LEFT JOIN notes n ON n.stable_id = c.note_stable_id
+        LEFT JOIN blocks b ON b.stable_id = c.block_stable_id
         WHERE c.resolved_at IS NULL
         ORDER BY c.created_at, c.id
         SQL
         rs.each do
           rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String?),
                    rs.read(String), rs.read(String?), rs.read(String?), rs.read(String),
-                   rs.read(String)}
+                   rs.read(String?), rs.read(String)}
         end
       end
 
-      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, created)|
+      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created)|
         scalar = block_sid == note_sid
         if scalar
           base_o = base_h.try { |h| db.merkle.note_object(h) }
           mine_o = mine_h.try { |h| db.merkle.note_object(h) }
           theirs_o = db.merkle.note_object(theirs_h)
+          live_o = live_note_object(db, note_sid)
           fields = differing_fields(base_o, mine_o, theirs_o)
-          settled = settled_fields(db, note_sid, theirs_o, fields)
+          settled = settled_fields(live_o, theirs_o, fields)
           asked = fields - settled
           Pending.new(id, import_id, note_sid, title, block_sid, true,
             base_o.try { |o| render_fields(o, asked) },
-            mine_o.try { |o| render_fields(o, asked) },
+            mine_o.try { |o| render_fields(live_o || o, asked) },
             render_fields(theirs_o, asked), asked, settled, created)
         else
           Pending.new(id, import_id, note_sid, title, block_sid, false,
             base_h.try { |h| db.merkle.block_object(h).text },
-            mine_h.try { |h| db.merkle.block_object(h).text },
+            mine_h.try { |h| live_text || db.merkle.block_object(h).text },
             db.merkle.block_object(theirs_h).text,
             [] of String, [] of String, created)
         end
@@ -281,6 +367,12 @@ module Burl
     # The row is stamped and that is the entire operation — which also
     # means resolving as mine is safe on a block somebody has since
     # edited further, because it asserts nothing about the text.
+    #
+    # **That sentence is the whole reason `mine_text` is read live**
+    # (#384): a `Mine` that asserts nothing about the text keeps
+    # whatever text is there, so a row naming a different one is
+    # describing a button nobody has. The two are one decision and the
+    # module comment argues it.
     #
     # `Theirs` writes theirs' text over the block (or theirs' differing
     # scalars over the note) and then re-syncs that note's links, because
@@ -517,11 +609,16 @@ module Burl
     # while somebody edited the note underneath it — which no comparison
     # between three frozen objects can do.
     #
-    # It is also the only reading under which every line of `mine_text`
-    # is true. A field the drain applied is theirs' in the database and
-    # mine's object still says otherwise; dropping it from the texts is
-    # what stops the panel and `burl conflicts` showing a value that no
-    # longer exists next to a button offering to keep it.
+    # It was also claimed here as "the only reading under which every
+    # line of `mine_text` is true", and **that was half of it** (#384).
+    # Narrowing removes the lines the *drain* had already replaced, and
+    # says nothing about a line home replaced afterwards: edit a
+    # settled field after the drain and it correctly returns to the
+    # question, still beside a `mine` line reading `mine_hash`'s
+    # queue-time value rather than what was just typed. Which side is
+    # read live is the module comment's subject and is a separate
+    # decision from this one; both are needed, and this method is only
+    # the first.
     #
     # `rich_spans` is a deliberate near-miss worth naming: `#apply_scalars!`
     # never writes it, so it can never become settled and is always
@@ -533,16 +630,22 @@ module Burl
     # A note that is gone (or has never been hashed) settles nothing:
     # everything stays in question, which is the conservative half and
     # keeps a row readable rather than silently emptying it.
-    private def self.settled_fields(db : Database, note_stable_id : String,
+    private def self.settled_fields(live : Merkle::NoteObject?,
                                     theirs : Merkle::NoteObject,
                                     fields : Array(String)) : Array(String)
-      live = live_note_object(db, note_stable_id)
       return [] of String unless live
       fields.select { |f| field_of(live, f) == field_of(theirs, f) }
     end
 
     # The live note as an object, so `#field_of` can read it with the
     # same vocabulary it reads base, mine and theirs with.
+    #
+    # Resolved once in `#pending` and handed to both callers rather than
+    # asked twice: `.settled_fields` cuts the field list with it, and
+    # `mine_text` is then *rendered* from it (#384). Two reads would be
+    # two answers the instant another writer landed between them — and
+    # ADR-0015 means another writer is an ordinary event, not a race
+    # somebody has to arrange.
     #
     # Through `note_hashes` rather than through the `notes` row, and that
     # is not laziness: `parent` is a **stable id** in a note object and a
@@ -561,6 +664,11 @@ module Burl
     # The fields as text, one `name: value` per line — what a resolver
     # shows where a block conflict shows the block. Given `asked_fields`
     # since #385, never the whole differing set.
+    #
+    # Called with three different objects and it does not know which:
+    # base's and theirs' come off their hashes, mine's is the *live*
+    # note since #384. Keeping that decision at the call site is what
+    # makes it one line there rather than a fourth parameter here.
     private def self.render_fields(note : Merkle::NoteObject, fields : Array(String)) : String
       fields.map { |f| "#{f}: #{field_of(note, f) || "(unset)"}" }.join("\n")
     end
