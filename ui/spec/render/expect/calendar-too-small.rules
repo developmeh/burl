@@ -1,0 +1,29 @@
+# The divider at 490 leaves a 100px body pane, whose seventh is 14px --
+# under `CALENDAR_MIN_COL_PX`, which is the least a column can be and
+# still hold a two-digit day number.
+#
+# **Reaching this frame takes a deliberate drag**, and that is the
+# design rather than luck. A seventh of burl's own 210px body pane is
+# 30px, so the default window draws the grid; `matrix-too-narrow` next
+# door is reached by the same gesture and is what the *default* window
+# would show if the tasks were in the cells instead of in an agenda
+# underneath. Choosing the agenda is what moved this frame from routine
+# to nearly unreachable.
+rows 6
+selected 5
+mode Tree
+view calendar
+
+# One row, one sentence, and no grid -- so `#handle_calendar_wheel`
+# finds no rows to route against and both of its gestures are inert
+# here without either having to ask whether the grid was drawn.
+body_drawn Too small
+body_lines 1
+
+# **The refusal writes nothing.** `notes.view` still says `calendar`
+# and the month is still August, so the moment the divider moves back
+# the grid returns to exactly where it was -- ADR-0033 part 8's promise
+# about `MATRIX_NARROW_LABEL`, kept by a different view.
+calendar_month 2026-08
+calendar_scroll 0
+task_counts 9 open - 0 done

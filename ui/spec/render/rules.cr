@@ -256,6 +256,13 @@ class Manifest
   # manifest spells it -- `"do 0 schedule 0 delegate 3 drop 0"`. Empty
   # for a manifest that predates the field.
   getter matrix_scroll : String
+  # Which month #374's calendar is showing, as `"2026-09"`. Empty for a
+  # manifest that predates the field.
+  getter calendar_month : String
+  # How far #374's agenda is scrolled, in rows. `-1` for a manifest that
+  # predates the field, which is distinguishable from the `0` that means
+  # "the agenda fits" -- `context_scroll`'s distinction and its reason.
+  getter calendar_scroll : Int32
   # How far #327's CONTEXT column is scrolled, in pixels. `-1` for a
   # manifest that predates the field, which is distinguishable from the
   # `0` that means "the column fits" -- the distinction `matrix_scroll`
@@ -505,6 +512,8 @@ class Manifest
     @view = j["view"]?.try(&.as_s) || ""
     @matrix_drag = j["matrix_drag"]?.try(&.as_s) || ""
     @matrix_scroll = j["matrix_scroll"]?.try(&.as_s) || ""
+    @calendar_month = j["calendar_month"]?.try(&.as_s) || ""
+    @calendar_scroll = j["calendar_scroll"]?.try(&.as_i) || -1
     @context_scroll = j["context_scroll"]?.try(&.as_i) || -1
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     footer = j["footer"]?
@@ -1293,6 +1302,8 @@ class Rules
   #   view matrix
   #   matrix_drag delegate
   #   matrix_scroll do 3
+  #   calendar_month 2026-09
+  #   calendar_scroll 3
   #   context_scroll 66
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
   #   footer_save saved 14:32
@@ -1754,6 +1765,37 @@ class Rules
           @manifest.matrix_scroll.split(' ').each_slice(2).any? do |pair|
             pair.join(' ') == want_offset
           end
+        end
+      when "calendar_month"
+        # `calendar_month 2026-09` -- which month #374's calendar is
+        # showing. One token, on `view none`'s convention.
+        #
+        # This is the assertion a golden cannot make, and it is the
+        # sharpest one this view has: the month is not a function of the
+        # note, so nothing in the file, the format or the width says
+        # which six weeks are on screen. Paging is the whole of what the
+        # wheel does over the grid, and a picture of September and a
+        # picture of October are the same *kind* of picture -- the pair
+        # `calendar-month` / `calendar-paged` is what separates a page
+        # that happened from a header that was relabelled.
+        want_month = parts[1]
+        check "expected calendar_month #{want_month.inspect}, " \
+              "got #{@manifest.calendar_month.inspect}" do
+          @manifest.calendar_month == want_month
+        end
+      when "calendar_scroll"
+        # `calendar_scroll <rows>` -- how far #374's agenda is scrolled.
+        #
+        # `matrix_scroll`'s job one view over, and needed for the same
+        # two reasons. A scrolled agenda and a short one are the same
+        # photograph; and this is the only way to assert a wheel did
+        # nothing, which is exactly what a notch over the *grid* must do
+        # to the list underneath it. `calendar_scroll 0` beside a
+        # `calendar_month` that moved is the whole statement that the
+        # two bands are two gestures.
+        want = parts[1].to_i
+        check "expected calendar_scroll #{want}, got #{@manifest.calendar_scroll}" do
+          @manifest.calendar_scroll == want
         end
       when "context_scroll"
         # `context_scroll <pixels>` -- how far #327's CONTEXT column is

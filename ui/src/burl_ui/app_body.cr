@@ -540,6 +540,16 @@ module Burl
       #     window resized *vertically* changes how many rows each cell
       #     has without changing `@body_pane_width`, and nothing else in
       #     this key can see that.
+      #   - **the calendar's month and agenda offset** (#374), which is
+      #     #332's entry above said about the fifth producer. The month
+      #     is not derived from the buffer at all -- it is where the
+      #     reader has paged to -- so a wheel over the grid changes
+      #     which six weeks `#calendar_layout` draws with the text, the
+      #     note, the format, the width and the view all unchanged.
+      #     `calendar_agenda_offset` is the same fact about the list
+      #     underneath it, and `#calendar_layout` hands back the
+      #     viewport exactly as `#matrix_layout` does, so both have to
+      #     be named here or the memo serves the previous page.
       #   - **the note's attachments** (#344), which is the same sentence
       #     said about a list rather than a scalar, and the first entry
       #     here that another *process* can move. `#append_image`
@@ -597,7 +607,7 @@ module Burl
       #     whole-buffer `cmark` re-parse on the other side of the
       #     trade, and the ordinary case is under a twentieth of a
       #     microsecond.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), Array(Attachment)}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment)}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -2975,7 +2985,8 @@ module Burl
                @rich_spans, @dangling_links, Palette.generation,
                @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
                @settings.image_scale_percent_clamped, hide_completed_tasks?,
-               @body_view, body_visible_rows, matrix_scroll_offsets, @attachments}
+               @body_view, body_visible_rows, matrix_scroll_offsets,
+               calendar_month_key, calendar_agenda_offset, @attachments}
         @body_structured_memo.get(@body_editor, key) do
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
@@ -2994,7 +3005,24 @@ module Burl
           # of a todo.txt file" true rather than aspirational.
           lines = case @body_format
                   when "markdown" then markdown_lines(text)
-                  when "todotxt"  then matrix_view? ? matrix_lines(text) : todotxt_lines(text)
+                  when "todotxt"
+                    # #374's calendar is the *fifth* producer and lands
+                    # in this arm rather than a sixth, which is the
+                    # shape holding: the views over a todotxt note are a
+                    # list that grows, and `notes.view` is what picks
+                    # between them. An unrecognised value falls through
+                    # to `#todotxt_lines`, which is ADR-0033 part 7's
+                    # "an unknown view opens in the format's own
+                    # rendering" -- the reason the column carries no
+                    # CHECK, and the reason a `.burl` written by a build
+                    # with one more view than this one still opens here.
+                    if matrix_view?
+                      matrix_lines(text)
+                    elsif calendar_view?
+                      calendar_lines(text)
+                    else
+                      todotxt_lines(text)
+                    end
                   when "richtext" then richtext_lines(text)
                   else                 nil
                   end

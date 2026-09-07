@@ -2777,6 +2777,11 @@ module Burl
         # quadrant's offset is a place in *this* note's DO column and
         # means nothing in the next note's.
         reset_matrix_scroll!
+        # #374's calendar is the same fact once more, and one step
+        # further from the buffer: the month somebody paged to and the
+        # place they had scrolled the agenda to are both about *this*
+        # note's dates, and neither means anything in the next note's.
+        reset_calendar_view!
       end
 
       # --- D7: following a link ------------------------------------------
@@ -3255,6 +3260,14 @@ module Burl
           @drag_target = nil
         end
 
+        # #374's calendar takes its refusal beside the matrix's and for
+        # the identical reason: in that view the body pane is a month
+        # grid over an agenda, so a notch means "page" in one band and
+        # "scroll" in the other, and `PressRoute.wheel_scrolls_body?`
+        # has one answer for the whole pane. `#handle_calendar_wheel`
+        # returns false whenever the calendar is not what is on screen,
+        # so the two arms are mutually exclusive by construction --
+        # `notes.view` cannot be both values at once.
         wheel = Raylib.get_mouse_wheel_move
         @tree_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && in_tree_pane
       end
@@ -4439,9 +4452,17 @@ module Burl
         # when the column does not scroll, which is what keeps a wheel
         # over a short column doing what it has always done here:
         # nothing.
+        # #374's calendar takes its refusal beside the matrix's and for
+        # the identical reason: in that view the body pane is a month
+        # grid over an agenda, so a notch means "page" in one band and
+        # "scroll" in the other, and `PressRoute.wheel_scrolls_body?`
+        # has one answer for the whole pane. `#handle_calendar_wheel`
+        # returns false whenever the calendar is not what is on screen,
+        # so the two arms are mutually exclusive by construction --
+        # `notes.view` cannot be both values at once.
         wheel = Raylib.get_mouse_wheel_move
         unless handle_context_wheel(mx, my, wheel)
-          unless handle_matrix_wheel(mx, my, wheel)
+          unless handle_matrix_wheel(mx, my, wheel) || handle_calendar_wheel(mx, my, wheel)
             if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
               @body_scroll.scroll(-(wheel * 3).to_i)
             end

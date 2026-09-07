@@ -245,6 +245,29 @@ module Burl
           handle_matrix_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
           return
         end
+        # "calendar-wheel:x:y:notches" -- #374's wheel, turned `notches`
+        # times at (x, y). The sign convention and the negation are
+        # `matrix-wheel:`'s directly above, copied rather than shared
+        # because the two steps mean different things by a notch:
+        # positive over the *agenda* scrolls its contents up, and
+        # positive over the *grid* pages to the next month.
+        #
+        # That is the whole reason this step exists rather than reusing
+        # the matrix's: one gesture with two meanings resolved by where
+        # the pointer is, so a scenario has to be able to put it in both
+        # bands. Through `#handle_calendar_wheel`, the same method a
+        # real wheel reaches, so a step cannot page a calendar the
+        # pointer could not.
+        #
+        # **What this cannot see is raylib's polling**, the sentence
+        # every gesture step in this file carries: `#run_script` replays
+        # its steps before the first frame exists and never touches
+        # `Raylib.get_mouse_wheel_move`.
+        if step.starts_with?("calendar-wheel:")
+          x_s, y_s, n_s = step[15..].split(':')
+          handle_calendar_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+          return
+        end
         # "context-wheel:x:y:notches" -- #327's wheel over the CONTEXT
         # column, turned `notches` times at (x, y). The sign convention
         # and the negation are `matrix-wheel:`'s above, restated here

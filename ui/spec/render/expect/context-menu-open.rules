@@ -21,3 +21,18 @@ format todotxt
 row 1 title Second root note
 row 1 rendered_as occluded
 row 0 rendered_as text
+
+# **This golden grew by four rows in #374** and the rules did not have
+# to change, which is worth saying out loud rather than leaving to be
+# noticed. The menu gained a `View:` section -- a heading and `list` /
+# `matrix` / `calendar`, with the current one marked the way the
+# formats are -- so it is 88px taller and `[x] todotxt` sits where
+# `[ ] code` used to. Nothing here moved because everything here is
+# about the tree and the mode; the section is the *gesture* behind
+# `notes.view`'s third value, and `calendar-grid` is where it is
+# asserted.
+#
+# It appears only over a todotxt note, which is why
+# `context-menu-format-switched` -- the same menu reopened after
+# switching to `plain` -- did not move at all. That is the assertion
+# the pair makes for free.

@@ -1,0 +1,37 @@
+# The demo fixture itself -- four tasks, not one `due:` among them --
+# in the calendar.
+#
+# The frame that proves the view does not require dates to exist before
+# it can be chosen, and the only scenario here whose `body_text` is
+# `demo_seed.cr`'s own, so it fails if that fixture ever changes
+# underneath the feature.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view calendar
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+
+# A full grid with no marks anywhere, and two things worth naming.
+#
+#   - **`Aug 2026` with no fraction.** The count is withheld when there
+#     is nothing to count rather than printed as `0/0`, which is a
+#     number that says only that somebody wrote a formatter.
+#   - **`DUE 0` and one `(none)`.** A real answer rather than an empty
+#     box -- `MATRIX_EMPTY_LABEL`'s value and its reason. The nine
+#     blank rows after it are the rest of the agenda's band, drawn
+#     empty rather than closed up, which is what keeps the grid above
+#     pinned to the top of the pane whatever is underneath it.
+#
+# **The four tasks are not here and that is not a gap.** They carry no
+# `due:`, so they have told the calendar nothing; ADR-0033 part 3's
+# lossiness, one view over. That is a different case from the two lines
+# in the other scenarios whose `due:` burl could not read, which are
+# reported under `UNDATED` -- the distinction this feature draws is
+# between silence and something unreadable, and only the second is a
+# finding.
+body_drawn Aug 2026\nMTWTFSS\n272829303112\n3456789\n10111213141516\n171819202122[23]\n24252627282930\n31123456\nDUE 0\n(none)\n\n\n\n\n\n\n\n\n
+body_lines 19
+calendar_month 2026-08
+calendar_scroll 0
+task_counts 3 open - 1 done

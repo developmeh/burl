@@ -22,3 +22,8 @@ row 1 rendered_as occluded
 # this band, not about the mode.
 row 0 title Welcome
 row 0 rendered_as text
+
+# Grew by the same four rows as `context-menu-open` in #374, for the
+# same reason and with the same absence of consequence here: the menu
+# is 88px taller, the rows underneath it are unchanged, and row 0's
+# band still stops one pixel above its top edge. See that file.
