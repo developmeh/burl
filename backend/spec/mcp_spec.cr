@@ -911,7 +911,7 @@ describe Burl::MCP::Tools do
         note = notes.create(nil, "Styled", body: "alpha beta", format: "richtext")
         notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
 
-        tools.call("burl_note_set_body", args(%({"id":#{note.id},"body":"beta"})))
+        tools.call("burl_note_set_body", args(%({"id":#{note.id},"body":"beta","force":true})))
 
         # "beta" is the whole body now, so the run has to be 0..4. The
         # old behaviour left 6..10 pointing six characters past the end.
@@ -1017,20 +1017,38 @@ describe Burl::MCP::Tools do
         end
       end
 
-      it "still overwrites when no base is given" do
+      it "overwrites unconditionally when force is given" do
         with_tools do |tools, notes|
           note = notes.create(nil, "Log", body: "alpha\nbeta")
           notes.set_body(note.id, "alpha\nbeta\ngamma")
 
           result = JSON.parse(tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":#{"alpha\nbeta".to_json}}))))
+            args(%({"id":#{note.id},"body":#{"alpha\nbeta".to_json},"force":true}))))
 
-          # The old behaviour, kept deliberately: every caller written
-          # before #297 keeps working, and "gamma" is gone. The tool
-          # description says this in as many words, which is the half
-          # that was missing rather than the behaviour.
+          # The old default behaviour, kept reachable but no longer the
+          # default (#407): "gamma" is gone. What changed is that a
+          # caller now has to say force: true to mean it, checked in the
+          # next example, rather than getting this by omitting base.
           notes.find(note.id).not_nil!.body.should eq("alpha\nbeta")
           result["merge"].raw.should be_nil
+        end
+      end
+
+      it "refuses a write with neither base nor force, and refuses both together" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Log", body: "alpha")
+
+          expect_raises(Burl::MCP::Tools::ToolFailure, /needs either base.*or force/) do
+            tools.call("burl_note_set_body", args(%({"id":#{note.id},"body":"beta"})))
+          end
+          notes.find(note.id).not_nil!.body.should eq("alpha")
+
+          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+          expect_raises(Burl::MCP::Tools::ToolFailure, /exactly one of base or force/) do
+            tools.call("burl_note_set_body",
+              args(%({"id":#{note.id},"body":"beta","base":#{base.to_json},"force":true})))
+          end
+          notes.find(note.id).not_nil!.body.should eq("alpha")
         end
       end
 
@@ -1125,6 +1143,132 @@ describe Burl::MCP::Tools do
 
           notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
           notes.merkle.consistent?.should be_true
+        end
+      end
+
+      # #443. `burl_note_read`'s `blocks` field and `burl_note_set_body`'s
+      # `lines` argument, tested where the whole ticket lives: an MCP
+      # insert that #297/#407's index-mapped `body` path would have
+      # mislabelled.
+      it "returns each line's own id, and lines survives an insertion by id" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Log", body: "alpha\nbeta\ngamma")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          blocks = read["blocks"].as_a
+          blocks.map(&.["text"].as_s).should eq(["alpha", "beta", "gamma"])
+          ids = blocks.map(&.["stable_id"].as_s)
+
+          # The defect this ticket is about, avoided rather than fixed
+          # in place: an insert at the top through `body` (index-mapped
+          # against base) would relabel "beta" and "gamma" onto the
+          # wrong ids (see Notes#merge_body). Through `lines`, every
+          # survivor names its own id and only the new line has none.
+          lines = %([
+            {"text":"zero"},
+            {"stable_id":#{ids[0].to_json},"text":"alpha"},
+            {"stable_id":#{ids[1].to_json},"text":"beta"},
+            {"stable_id":#{ids[2].to_json},"text":"gamma"}])
+          result = JSON.parse(tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"lines":#{lines},"base":#{read["hash"].as_s.to_json}}))))
+
+          notes.find(note.id).not_nil!.body.should eq("zero\nalpha\nbeta\ngamma")
+          after = notes.blocks.of(note.id).map(&.stable_id)
+          # The three survivors kept exactly the ids they had; only the
+          # new first line minted one.
+          after[1..].should eq(ids)
+          after[0].should_not eq(ids[0])
+          result["merge"]["diverged"].should be_false
+        end
+      end
+
+      it "writes lines directly with force, no base needed, ids kept the same way" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Log", body: "alpha\nbeta")
+          before = notes.blocks.of(note.id).map(&.stable_id)
+
+          lines = %([
+            {"stable_id":#{before[0].to_json},"text":"alpha"},
+            {"text":"gamma"},
+            {"stable_id":#{before[1].to_json},"text":"beta"}])
+          tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"lines":#{lines},"force":true})))
+
+          notes.find(note.id).not_nil!.body.should eq("alpha\ngamma\nbeta")
+          after = notes.blocks.of(note.id).map(&.stable_id)
+          after[0].should eq(before[0])
+          after[2].should eq(before[1])
+        end
+      end
+
+      it "never matches a missing stable_id against existing text, even identical text" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Log", body: "same\nsame")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          ids = read["blocks"].as_a.map(&.["stable_id"].as_s)
+
+          # Both lines read "same". The first is rewritten by id; the
+          # second is sent with no id at all. A text-matching rule would
+          # be tempted to pair the new line-with-no-id back up against
+          # the survivor's leftover twin -- the decided rule (ids
+          # end-to-end, never inferred from text) must not.
+          lines = %([
+            {"stable_id":#{ids[0].to_json},"text":"same"},
+            {"text":"same"}])
+          tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"lines":#{lines},"base":#{read["hash"].as_s.to_json}})))
+
+          after = notes.blocks.of(note.id).map(&.stable_id)
+          after.size.should eq(2)
+          after[0].should eq(ids[0])
+          after[1].should_not eq(ids[1])
+        end
+      end
+
+      it "refuses a lines stable_id that belongs to a different note" do
+        with_tools do |tools, notes|
+          one = notes.create(nil, "One", body: "alpha")
+          two = notes.create(nil, "Two", body: "beta")
+          foreign_id = notes.blocks.of(two.id).first.stable_id
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{one.id}}))))
+
+          # Not `merge_buffer`'s own trust rule (correct for the editor,
+          # whose ids only ever come from its own undo snapshot) --
+          # this is the narrower one an MCP caller needs, since
+          # `blocks.stable_id` is UNIQUE globally and not per note.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /does not have/) do
+            tools.call("burl_note_set_body",
+              args(%({"id":#{one.id},"lines":[{"stable_id":#{foreign_id.to_json},"text":"stolen"}],"base":#{read["hash"].as_s.to_json}})))
+          end
+          notes.find(one.id).not_nil!.body.should eq("alpha")
+          notes.find(two.id).not_nil!.body.should eq("beta")
+        end
+      end
+
+      it "refuses a lines stable_id from a different note with force too" do
+        with_tools do |tools, notes|
+          one = notes.create(nil, "One", body: "alpha")
+          two = notes.create(nil, "Two", body: "beta")
+          foreign_id = notes.blocks.of(two.id).first.stable_id
+
+          expect_raises(Burl::MCP::Tools::ToolFailure, /does not have/) do
+            tools.call("burl_note_set_body",
+              args(%({"id":#{one.id},"lines":[{"stable_id":#{foreign_id.to_json},"text":"stolen"}],"force":true})))
+          end
+          notes.find(one.id).not_nil!.body.should eq("alpha")
+        end
+      end
+
+      it "refuses body and lines together, and refuses neither" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Log", body: "alpha")
+          expect_raises(Burl::MCP::Tools::ToolFailure, /exactly one of body or lines/) do
+            tools.call("burl_note_set_body",
+              args(%({"id":#{note.id},"body":"beta","lines":[{"text":"beta"}],"force":true})))
+          end
+          expect_raises(Burl::MCP::Tools::ToolFailure, /needs either body.*or lines/) do
+            tools.call("burl_note_set_body", args(%({"id":#{note.id},"force":true})))
+          end
+          notes.find(note.id).not_nil!.body.should eq("alpha")
         end
       end
     end
@@ -2365,7 +2509,8 @@ describe Burl::MCP::Tools do
 
         twin = notes.create(nil, "Chores", body: TASKS_BODY, format: Burl::Tasks::FORMAT)
         tools.call("burl_task_complete", args(%({"note_id":#{id},"line":3})))
-        tools.call("burl_note_set_body", args(%({"id":#{twin.id},"body":#{typed_out.to_json}})))
+        tools.call("burl_note_set_body",
+          args(%({"id":#{twin.id},"body":#{typed_out.to_json},"force":true})))
 
         blocks = Burl::Blocks.new(db.db)
         notes.find(id).not_nil!.body.should eq(notes.find(twin.id).not_nil!.body)
@@ -3357,7 +3502,7 @@ describe Burl::MCP::Tools do
         rewritten.delete_at(0)
         tools.call("burl_task_delete", args(%({"note_id":#{id},"line":0})))
         tools.call("burl_note_set_body",
-          args(%({"id":#{twin.id},"body":#{Burl::Blocks.join(rewritten).to_json}})))
+          args(%({"id":#{twin.id},"body":#{Burl::Blocks.join(rewritten).to_json},"force":true})))
 
         # Same text both ways -- which is the point: the difference is
         # invisible in the body and lives entirely in the rows.
