@@ -791,13 +791,37 @@ last updated — re-measure rather than trusting a version written down.
 
 What actually stands in the way:
 
-- **macOS** — two things. `xdg-open` is hardcoded with no fallback
-  (`app_attachments.cr:568`), and the config dir is
+- **macOS** — **one thing now, not two, and this bullet said two for
+  three weeks after the first was fixed** (corrected 2026-09-07). It used
+  to read "`xdg-open` is hardcoded with no fallback
+  (`app_attachments.cr:568`)". That was written in `5de416d` on
+  2026-08-16; `ui/src/burl_ui/platform.cr` was created in `811f994` on
+  **2026-08-22**, six days later, and nothing came back for the prose.
+
+  The launcher is seamed and already darwin-aware:
+  `platform.cr:56` is `{% if flag?(:darwin) %} "open" {% else %}
+  "xdg-open" {% end %}`, and the only `Process.new` for either is
+  `platform.cr:120`. Every other `xdg-open` in `ui/src` is a comment —
+  checked, not assumed — so the seam holds rather than leaking. The old
+  line number is now a comment about #160's EXTENSION buttons.
+
+  **What actually remains is the config dir**:
   `${XDG_CONFIG_HOME:-~/.config}` where macOS wants
-  `~/Library/Application Support`. That is the whole of it; the clipboard
-  already goes through GLFW, and the desktop-entry work is `isLinux`-gated
-  so a darwin build simply skips it. Render verification would not work
-  (goldens are pinned to llvmpipe since #74) and that is accepted.
+  `~/Library/Application Support`. The clipboard already goes through
+  GLFW, and the desktop-entry work is `isLinux`-gated so a darwin build
+  skips it. Render verification would not work (goldens are pinned to
+  llvmpipe since #74) and that is accepted.
+
+  So **#94 is half done** — it is scoped as "a Platform module for the
+  one xdg-open/config-dir seam" and the launcher half exists. Check the
+  ticket before scoping it, and #111 with it.
+
+  **Why this is worth the paragraph rather than a silent fix**: an agent
+  was told to reuse the hardcoded call *because this document said there
+  was one*, and nearly wrote a second `xdg-open` into another file —
+  which is precisely what `platform.cr:10`'s own comment exists to
+  prevent. Prose about code is a cache with no invalidation. Grep the
+  tree before quoting a standing fact, including this one.
 - **Android** — not a seam problem. raylib there is NativeActivity with
   Java glue and APK packaging, and burl's UI is keyboard-and-mouse
   shaped: a tree pane, F10 menus, right-click menus, a multi-cursor
