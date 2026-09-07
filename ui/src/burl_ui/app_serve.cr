@@ -58,6 +58,16 @@ module Burl
       SERVE_BUTTON_H     =  28
       SERVE_BORDER       = Raylib::DARKGRAY
       SERVE_ERROR        = Raylib::RED
+      # How many lines `Footer.wrap` may spend on either of this panel's
+      # two instruction sentences (#436) -- `app_conflicts.cr`'s
+      # `CONFLICT_REFUSAL_MAX_LINES` and `app_file_menu.cr`'s
+      # `HINT_MAX_LINES` own precedent for "capped, not unbounded", sized
+      # to what the two actual sentences need at `SERVE_PANEL_MAX_W`
+      # (one line each) with a line of slack for a narrower window rather
+      # than for a longer sentence -- `Footer.wrap` truncates the folded
+      # remainder rather than growing past the cap, so a cap that turns
+      # out too small loses a tail instead of overflowing the panel.
+      SERVE_TEXT_MAX_LINES = 2
       # Same red the CLI's own "this is reachable from the network" line
       # earns nowhere -- the terminal has no colour there, and this panel
       # can afford one for the one sentence in it that is a warning
@@ -227,6 +237,12 @@ module Burl
         # than flowed after the content, so it sits still while the
         # running half grows a line. Assigning that return would be a
         # variable that looks load-bearing and is not.
+        #
+        # Revisited rather than assumed for #436's wrapping: worst case
+        # (both `SERVE_TEXT_MAX_LINES`-capped sentences at their cap) is
+        # 130px of running-state content against 226px available between
+        # the title rule and the button at `SERVE_PANEL_MAX_H`, so the
+        # fixed anchor still holds without growing the panel.
         row = y + SERVE_TITLE_H + SERVE_PANEL_PAD
 
         if host = @serve_host
@@ -251,11 +267,13 @@ module Burl
       # failed. Returns the next free row, on `#draw_conflict_side`'s own
       # "each drawer says where the next one starts" shape.
       private def draw_serve_stopped(x : Int32, row : Int32, text_w : Int32) : Int32
-        draw_text(Footer.truncate(
+        Footer.wrap(
           "Starts a server other machines on this network can fetch a copy of this database from.",
-          text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
-          x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
-        row += SERVE_LINE_H + SERVE_PANEL_PAD
+          text_w, SERVE_TEXT_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |line|
+          draw_text(line, x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
+          row += SERVE_LINE_H
+        end
+        row += SERVE_PANEL_PAD
 
         lan = @serve_lan
         checkbox = Raylib::Rectangle.new(
@@ -291,29 +309,34 @@ module Burl
         address = host.address
         if address
           reachable = !address.loopback?
-          draw_text("serving http://#{address.address}:#{address.port}",
+          draw_text(Footer.truncate("serving http://#{address.address}:#{address.port}",
+            text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
             x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.text)
           row += SERVE_LINE_H
           if reachable
-            draw_text("reachable from the network -- the transfer is not encrypted",
+            draw_text(Footer.truncate(
+              "reachable from the network -- the transfer is not encrypted",
+              text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
               x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, SERVE_WARNING)
             row += SERVE_LINE_H
           end
         end
         row += SERVE_PANEL_PAD // 2
 
-        draw_text("host #{host.host_key.fingerprint}",
+        draw_text(Footer.truncate("host #{host.host_key.fingerprint}",
+          text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
         row += SERVE_LINE_H
 
         draw_text(serve_code_line(host.gate), x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.text)
         row += SERVE_LINE_H + SERVE_PANEL_PAD // 2
 
-        draw_text(Footer.truncate(
+        Footer.wrap(
           "Read this code aloud, or hand it to the other machine -- it changes every 30 seconds.",
-          text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
-          x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
-        row += SERVE_LINE_H
+          text_w, SERVE_TEXT_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |line|
+          draw_text(line, x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
+          row += SERVE_LINE_H
+        end
         row
       end
     end
