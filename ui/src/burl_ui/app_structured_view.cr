@@ -57,6 +57,65 @@ module Burl
       # assumed -- the same trap `#append_list`'s marker comment records.
       record SpanBox, dy : Int32, w : Int32, h : Int32
 
+      # #93's attachment chip: a `SpanBox` that draws its own label
+      # inside itself instead of standing empty.
+      #
+      # **Its own record beside `box`, exactly as `SpanImage` is**, and
+      # for that record's reason rather than a new one. The tempting
+      # move is to let the plain-box branch draw `span.text` when there
+      # is any, which costs no new type -- and it would make every
+      # existing box span's emptiness load-bearing forever, including
+      # the ones that inherit a box from another span (`head.box` in
+      # `#append_table`). A separate record means the drawer asks
+      # "is this a chip" instead of "does this box happen to have text",
+      # and nothing that draws a box today changes.
+      #
+      # `state` is the manifest's word for what clicking will do --
+      # `openable`, `absent` or `not attached` -- carried on the span
+      # because the frame that drew it is the frame that has to report
+      # it, the same contract `SpanImage#state` keeps for `body_images`.
+      record SpanChip, name : String, state : String
+
+      # The chip's fill and the air either side of its label.
+      #
+      # `LIGHTGRAY` and a filled rectangle, which is
+      # `REFLOW_BUTTON_BG`'s and `EXTENSION_BUTTON_BG`'s choice and
+      # their reason: HANDOFF records `draw_rectangle_lines` rasterising
+      # about 122 pixels differently between hardware GL and llvmpipe,
+      # so an outlined chip would make this feature's goldens meaningful
+      # only on the renderer that recorded them.
+      #
+      # The label keeps `Palette.link`'s blue rather than taking a
+      # colour of its own: a chip is a thing you can click that points
+      # somewhere, which is what that blue already means everywhere else
+      # in this pane.
+      CHIP_BG    = Raylib::LIGHTGRAY
+      CHIP_PAD_X = 4
+
+      # What a chip's click will do, in the manifest's words.
+      #
+      # Three, not four. `body_images`' vocabulary has a fourth --
+      # `file missing`, `TextureCache::ImageFailure::Unreadable` -- and a
+      # chip cannot report it: that state is a *read's* answer, and an
+      # image pays the read anyway to decode, while a chip reads
+      # nothing. Reporting it here would mean a `File.exists?` per chip
+      # per frame, would make this the only surface in burl that stats
+      # the user's disk in order to draw, and would put a golden's value
+      # at the mercy of something outside the `.burl` -- in a corpus
+      # where render non-determinism is an open ticket (#107). No other
+      # attachment surface reports it either: the CONTEXT column says
+      # `(link)` for a shortcut whether or not its file is still there.
+      # A moved shortcut is discovered when it is opened, by
+      # `#open_attachment!`, which says so in the footer.
+      #
+      # `absent` and `not attached` are `ImageFailure#label`'s words for
+      # the identical states, reused rather than re-minted: that comment
+      # calls them "part of an interface rather than phrasing", and two
+      # words for one fact is the drift it warns against.
+      CHIP_STATE_OPENABLE     = "openable"
+      CHIP_STATE_ABSENT       = "absent"
+      CHIP_STATE_NOT_ATTACHED = "not attached"
+
       # One run of same-styled text inside a laid-out line. Carries its
       # own size as well as its colour because a heading line is drawn
       # larger than body text, and `#draw_structured` measures each span
@@ -219,6 +278,7 @@ module Burl
         x : Int32? = nil,
         box : SpanBox? = nil,
         image : SpanImage? = nil,
+        chip : SpanChip? = nil,
         bold : Bool = false,
         strike : Bool = false,
         hard_break : Bool = false,
@@ -269,6 +329,17 @@ module Burl
             # new. See `#draw_span_texture` (app_images.cr) for why the
             # source rectangle is the interesting part.
             draw_span_texture(texture, placed, box)
+          elsif (box = span.box) && (chip = span.chip)
+            # #93's chip: the filled rectangle first, then the label
+            # inside it. One span rather than two because `#span_width`
+            # returns `box.w` for a boxed span, so the pen advances by
+            # the chip's width exactly -- a box span followed by a
+            # pinned text span would advance by both and push whatever
+            # came next off by the label's width.
+            Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h,
+              CHIP_BG)
+            draw_text(span.text, placed.x + CHIP_PAD_X, placed.y, span.size,
+              span.color, span.bold)
           elsif box = span.box
             # `placed.y` is the top of the row band, so `dy` is what
             # decides whether a rule sits under a header (`ROW_HEIGHT - 2`)
@@ -329,6 +400,9 @@ module Burl
           # "this image is drawn" or to "this one said it was missing",
           # and a golden can distinguish neither from an image nobody
           # wrote.
+          if chip = span.chip
+            @drawn_body_chips << DrawnChip.new(name: chip.name, state: chip.state)
+          end
           if image = span.image
             box = span.box
             @drawn_body_images << DrawnImage.new(
@@ -343,6 +417,24 @@ module Burl
           # burl claims to have drawn somewhere it did not is the one
           # thing a golden cannot say out loud.
           next unless ref = span.link
+          # **A chip carries a `LinkTarget` and is deliberately not a
+          # `body_links` entry** (#93). It is reported by `body_chips`
+          # instead, and the reason is about what a `.rules` file
+          # asserts rather than about the type: `body_links 2` is a
+          # claim about how many links a frame drew, and folding chips
+          # into it would change that number in scenarios that have no
+          # chip in them and no opinion about attachments -- a rule
+          # quietly measuring something other than what it says.
+          #
+          # **Keyed on the ref's type, not on the span carrying a
+          # chip**, and both recording sites ask the same way. The rule
+          # is about what a reference *is* -- an attachment reference is
+          # never a `body_links` entry -- so a span-shaped test would
+          # have been true here and unavailable in `#draw_body_pane`,
+          # which records the same array from rich runs that have no
+          # `StyledSpan` to ask. One rule, asked twice, rather than two
+          # rules that have to agree.
+          next if ref.is_a?(AttachmentRefs::Ref)
           # `target` is the note title for a `[[wikilink]]` and the URL
           # for an external one (#156) -- one string field, because what
           # the manifest is reporting is "where this link says it goes",

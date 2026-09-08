@@ -79,6 +79,23 @@ module Burl
 
       getter drawn_body_images : Array(DrawnImage)
 
+      # #93's chips, on `DrawnImage`'s contract exactly: recorded at the
+      # moment one is drawn, from the rectangle it was drawn into, so
+      # the manifest cannot claim a chip the pixels do not have.
+      #
+      # No rectangle on this one, unlike `DrawnImage`. An image's
+      # recorded box is what proves the *scale* setting reached the
+      # drawing (#261 asserts `body_image_size` against it); a chip's
+      # size is a function of its own label and answers no question
+      # anybody is asking. `body_chips` reports what it points at and
+      # what clicking it will do, which is the whole of what #93 says a
+      # chip has to say out loud.
+      record DrawnChip, name : String, state : String
+
+      @drawn_body_chips = [] of DrawnChip
+
+      getter drawn_body_chips : Array(DrawnChip)
+
       # The one texture cache, owned by `App` (ADR-0029).
       #
       # Owned here and not by the markdown view, which is the file that

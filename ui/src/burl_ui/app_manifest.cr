@@ -912,6 +912,37 @@ module Burl
                 end
               end
             end
+            # #93's attachment chips, in draw order, on `body_images`'
+            # contract: name and state, recorded as one was drawn.
+            #
+            # **Deliberately not in `body_links`, though a chip's span
+            # carries a `LinkTarget` like every other link here.** The
+            # split is not about the type; it is about what a `.rules`
+            # file asserts. `body_links 2` is a claim about how many
+            # links a frame drew, and folding chips into it would make
+            # that number change in scenarios that have no chip in them
+            # and no opinion about attachments -- a rule quietly
+            # measuring something other than what it says. So a chip is
+            # its own field, and `#link_manifest_target`'s
+            # `AttachmentRefs::Ref` arm exists for exhaustiveness rather
+            # than for this array. See `AttachmentRefs` for the other
+            # direction of this cross-reference.
+            #
+            # `state` is mandatory for `body_images`' reason, which that
+            # field's rule states better than this comment could: a
+            # frame asserting `not attached` says the reference was
+            # found, was resolved, failed, and said so where a reader
+            # would see it. Presence alone says none of that.
+            j.field "body_chips" do
+              j.array do
+                @drawn_body_chips.each do |chip|
+                  j.object do
+                    j.field "name", chip.name
+                    j.field "state", chip.state
+                  end
+                end
+              end
+            end
             # The selection bands the body pane drew this frame, in draw
             # order (ticket #82), on exactly the contract `body_links`
             # above keeps.

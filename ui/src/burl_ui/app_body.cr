@@ -2530,6 +2530,7 @@ module Burl
         # does.
         @drawn_body_links.clear
         @drawn_body_images.clear
+        @drawn_body_chips.clear
         @drawn_body_selection.clear
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it
@@ -2872,6 +2873,11 @@ module Burl
                 measure_text(run_text, @settings.font_size, run_bold), 1, color)
             end
             next unless ref
+            # #93: an attachment reference is reported by `body_chips`
+            # and never by `body_links`, wherever it is drawn. See the
+            # matching skip in `#draw_structured` for the argument; this
+            # is the same rule at the other site that builds this array.
+            next if ref.is_a?(AttachmentRefs::Ref)
             @drawn_body_links << DrawnLink.new(
               target: link_manifest_target(ref), x: run_x, y: y,
               w: measure_text(run_text, @settings.font_size, run_bold), h: ROW_HEIGHT)

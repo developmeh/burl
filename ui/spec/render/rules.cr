@@ -186,6 +186,11 @@ record BodyLink, target : String, bbox : Array(Int32)
 # both of those are a paragraph of text.
 record BodyImage, name : String, state : String, bbox : Array(Int32)
 
+# #93's attachment chip. No bbox, unlike `BodyImage`: a chip's size is a
+# function of its own label and answers no question a scenario asks,
+# while an image's proves the scale setting reached the drawing (#262).
+record BodyChip, name : String, state : String
+
 record Region, name : String, bbox : Array(Int32) do
   def contains?(x : Int32, y : Int32) : Bool
     bx, by, bw, bh = bbox
@@ -452,6 +457,12 @@ class Manifest
   # it -- which are, deliberately, not the same statement once a rules
   # file says `body_images none` about a frame that has one.
   getter body_images : Array(BodyImage)
+  # The attachment chips the body pane drew, in draw order (#93). Empty
+  # for a manifest that predates it and for every body with no
+  # `[label](attachment)` in it -- and, as with `body_images`, those
+  # stop being the same statement the moment a rules file says
+  # `body_chips none` about a frame that has one.
+  getter body_chips : Array(BodyChip)
   # The selection bands the body pane drew, in draw order (ticket #82).
   # Empty for a manifest that predates it, which is what those frames
   # meant -- the body pane drew no band for any selection at all.
@@ -611,6 +622,9 @@ class Manifest
       BodyImage.new(name: i["name"].as_s, state: i["state"].as_s,
         bbox: i["bbox"].as_a.map(&.as_i))
     }) || [] of BodyImage
+    @body_chips = j["body_chips"]?.try(&.as_a.map { |c|
+      BodyChip.new(name: c["name"].as_s, state: c["state"].as_s)
+    }) || [] of BodyChip
     @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
     theme = j["theme"]?
     @theme_id = theme.try(&.["id"].as_s) || ""
@@ -1340,6 +1354,7 @@ class Rules
   #   body_links Getting started
   #   body_link_covers 512 76 Getting started
   #   body_images test-card.png:drawn, nowhere.png:not attached
+  #   body_chips notes.pdf:openable
   #   body_image_size test-card.png 88 176
   #   body_selection 2
   #   body_selection_covers 430 14
@@ -2024,6 +2039,27 @@ class Rules
         got_images = @manifest.body_images.map { |i| "#{i.name}:#{i.state}" }
         check "expected body images #{expected_images.inspect}, got #{got_images.inspect}" do
           got_images == expected_images
+        end
+      when "body_chips"
+        # The attachment chips the body pane drew, comma-separated, in
+        # draw order, each as `name:state` -- `body_chips notes.pdf:openable`,
+        # or `body_chips none` for a body with no chip in it.
+        #
+        # `body_images`' rule exactly, and the state is mandatory for
+        # its reason: a chip that is drawn and a chip that will do
+        # something when clicked are different claims, and only the
+        # second is what #93 asked for.
+        #
+        # **Three states, not `body_images`' four.** `file missing` is a
+        # read's answer and a chip reads nothing -- see
+        # `App::CHIP_STATE_OPENABLE` for why reporting it would put a
+        # golden at the mercy of the developer's filesystem.
+        want_chips = line.split(' ', 2)[1]? || ""
+        want_chips = "" if want_chips == "none"
+        expected_chips = want_chips.split(',').map(&.strip).reject(&.empty?)
+        got_chips = @manifest.body_chips.map { |c| "#{c.name}:#{c.state}" }
+        check "expected body chips #{expected_chips.inspect}, got #{got_chips.inspect}" do
+          got_chips == expected_chips
         end
       when "body_image_size"
         # `body_image_size test-card.png 88 176` -- that image was drawn
