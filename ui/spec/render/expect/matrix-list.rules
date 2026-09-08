@@ -32,8 +32,8 @@ body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the A
 # than a difference in what was pasted. The creation dates are absent
 # here because `#todo_spans` draws `TodoLine#text`, which is the
 # sentence with the structural fields already lifted out of it.
-body_drawn [ ] (A) Ship the release\ndue:2026-09-04 ike:do\n[ ] (A) Write the ADR\nike:schedule\n[ ] (C) Answer the survey\nike:delegate\n[ ] (C) Tidy the bench dir\nike:drop\n[ ] Unfiled and still in the file
-body_lines 9
+body_drawn [ ] (A) Ship the release\ndue:2026-09-04\nike:do\n[ ] (A) Write the ADR\nike:schedule\n[ ] (C) Answer the\nsurvey ike:delegate\n[ ] (C) Tidy the bench\ndir ike:drop\n[ ] Unfiled and still in\nthe file
+body_lines 11
 
 # Five open tasks and none finished, which is also why #296's filter
 # button is not on this frame -- `completed_tasks` is the empty word

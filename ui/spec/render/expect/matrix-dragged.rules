@@ -38,7 +38,7 @@ body_text (A) Ship the release due:2026-09-04 ike:delegate\n(A) 2026-08-23 Write
 # `(none)` under `DO 0` is the same deliberate answer `matrix-unassigned`
 # asserts four of -- an empty quadrant is a fact worth reading, not a
 # blank box.
-body_drawn DO 0SCHEDULE 1\n(none)[ ] (A) Write\nthe ADR\nike:schedule\n\n\n\n\n\n\nDELEGATE 2DROP 1\n[ ] (A) Ship[ ] (C) Tidy\nthe releasethe bench dir\ndue:2026-0..ike:drop\nike:delegate\n[ ] (C) Answer\nthe survey\nike:delegate\n
+body_drawn DO 0SCHEDU..\n(none)[ ] (A)\nWrite the\nADR\nike:sche..\n\n\n\n\n\nDELEGA..DROP 1\n[ ] (A)[ ] (C)\nShip theTidy the\nreleasebench dir\ndue:202..ike:drop\nike:dele..\n[ ] (C)\nAnswer\nthe
 
 # Nineteen, and **the same nineteen as before the drag** (#332) --
 # which is the fourth thing this file says and the newest. It read

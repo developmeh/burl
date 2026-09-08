@@ -24,7 +24,7 @@ todo_context
 todo_pairs
 task_counts 3 open - 1 done
 completed_tasks shown
-body_lines 8
+body_lines 10
 
 # Not `occluded`: the menu opens entirely inside the CONTEXT pane
 # (`#open_view_menu_at` clamps its left edge no further left than

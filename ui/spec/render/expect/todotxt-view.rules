@@ -74,4 +74,4 @@ completed_tasks shown
 # for `[x] Buy milk @errands`, the only task here short enough not to
 # wrap. The number is here so that pair is a subtraction rather than
 # two unrelated counts.
-body_lines 8
+body_lines 10

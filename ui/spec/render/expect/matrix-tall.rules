@@ -1,3 +1,27 @@
+# **Pinned to 850x450, and the pin is load-bearing (#451).** 850 = 380
+# tree + 40 gaps + 210 body + 220 column, which is the body width this
+# file was written against -- before #451 made the CONTEXT column a
+# preference and widened its default from 170 to 220.
+#
+# At the default width a task block is *three* drawn rows and the wheel
+# notch is three rows, so they divide evenly and a scrolled cell lands
+# on a task boundary instead of mid-task. That is the only geometry in
+# which "scrolls by row" is distinguishable from "scrolls by task", so
+# the matrix scroll family -- `matrix-tall`, `matrix-scrolled`,
+# `matrix-wheel-off-the-cells`, `matrix-drag-across-a-scroll` -- is
+# pinned together rather than one at a time. A baseline photographed at
+# a different geometry than the frame it is the baseline *for* is not a
+# baseline.
+#
+# **Un-pinning any one of these does not fail. It stops the file below
+# being able to fail.**
+#
+# **Nine scenarios are pinned at 850x450 for three unrelated reasons.**
+# This group is the row/notch alignment. The four calendar bracket
+# frames are an all-or-nothing fit vote; `calendar-too-small` is a
+# refusal label's own arithmetic. Same number, three causes -- do not
+# consolidate them.
+#
 # #332's before frame: a quadrant with more in it than its cell can
 # show, and nothing scrolled yet.
 #

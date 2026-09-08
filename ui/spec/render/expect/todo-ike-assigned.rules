@@ -22,7 +22,7 @@ todo_ike schedule
 # control in the pairs editor rather than beside it. `ike:schedule` is
 # a pair like `rec:1m`; unassigning is clicking it in REMOVE, and needs
 # no gesture of its own.
-todo_pairs rec:1m id:7 (4)
+todo_pairs rec:1m id:7 t:2026-09-05 (4)
 todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 ike:schedule | IKE DO SCHEDULE DELEGATE DROP | SET
 
 # All four quadrants are offered and none was cut. That is

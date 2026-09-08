@@ -13,5 +13,5 @@ theme one-light
 rows 6
 selected 2
 format markdown
-body_lines 12
-body_links Getting started, Getting started
+body_lines 13
+body_links Getting started

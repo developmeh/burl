@@ -20,7 +20,7 @@ mode EditBody
 format todotxt
 row 5 title Second root note
 todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
-todo_pairs rec:1m id:7 (3)
+todo_pairs rec:1m id:7 t:2026-09-05
 todo_tag_panel
 todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 | IKE DO SCHEDULE DELEGATE DROP | SET
 field_text none

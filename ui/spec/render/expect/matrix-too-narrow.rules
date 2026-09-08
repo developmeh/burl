@@ -43,7 +43,7 @@ body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie 
 # at all, which is what makes the drag and the wheel inert here without
 # either of them having to ask whether the grid was drawn -- both
 # resolve against a list of cells and the list is empty.
-body_drawn Too narrow
+body_drawn Too n..
 body_lines 1
 
 # Untouched by the refusal. Somebody who scrolls DELEGATE, drags the

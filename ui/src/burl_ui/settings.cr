@@ -489,7 +489,7 @@ module Burl
       # any given moment -- that one depends on the window and is
       # `Layout.context_pane_width`, which is what stops a wide column
       # from eating the editor.
-      DEFAULT_CONTEXT_PANE_W = 170
+      DEFAULT_CONTEXT_PANE_W = 220
       MIN_CONTEXT_PANE_W     = 170
       MAX_CONTEXT_PANE_W     = 700
       # What the panel's spinner may write (#330).

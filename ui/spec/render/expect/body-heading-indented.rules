@@ -23,4 +23,4 @@
 mode EditBody
 format markdown
 body_text # Flush left\n   # Three spaces in\n    # Four spaces in
-body_lines 3
+body_lines 4

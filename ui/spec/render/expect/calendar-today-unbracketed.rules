@@ -1,0 +1,55 @@
+# **The other half of `app_calendar.cr:467`'s all-or-nothing vote, and
+# the branch this corpus had never photographed (#451).**
+#
+# `calendar-grid` is this scenario's twin at 850x450, where today is
+# drawn as `[23]`. Here -- at the harness's own 800x450, which is the
+# narrower body pane #451's 220px CONTEXT column leaves -- the brackets
+# do not fit every cell, so `fits.call(true, false)` votes them off
+# **every** cell and the grid draws bare day numbers.
+#
+# **800x450 is the corpus's minimum geometry, not what burl opens at.**
+# Since #461 the app opens at 1440x900, clamped to the monitor, and #460
+# severed the harness's window from that default precisely so the two
+# could differ -- note 81 makes this a minimum-geometry suite on
+# purpose. A person at 1440x900 with a 220px column has a body pane far
+# wider than this one and **does** get brackets. So this frame is not
+# the common case: it is the branch that appears when the window is
+# squeezed, and it earns a scenario because it is a deliberate decision
+# no frame has ever asserted.
+#
+# That decision has a paragraph of reasoning behind it: a grid that
+# bracketed some days and not others "looks like the counting having
+# failed rather than like a column that ran out of room".
+#
+# So nothing is broken, and today is still marked -- `Palette.marker`
+# still colours the cell, and `#calendar_marker_span` still draws the
+# due bars. What is gone is the *assertable* half. `CALENDAR_TODAY_OPEN`
+# says why the brackets exist at all: a colour is invisible to
+# `body_drawn`, so without them a golden "cannot tell 'today is marked'
+# from 'some day is marked'".
+#
+# **So this frame is the one that says the degradation happens, and the
+# four pinned at 850x450 -- `calendar-grid`, `calendar-paged`,
+# `calendar-unassigned`, `calendar-agenda-scrolled` -- are the ones that
+# say the brackets appear when there is room.** Neither group can be
+# tidied into the other without deleting a branch: move this one to 850
+# and the degraded path goes back to being untested, move those to 800
+# and burl's only text-assertable evidence of "today" leaves the suite.
+#
+# Found while re-fitting the corpus for #451 rather than by anything
+# failing -- the four bracket-asserting files would have been rewritten
+# to the unbracketed string as ordinary re-flow and passed forever.
+#
+# `body_text` and `task_counts` are `calendar-grid`'s unchanged: the
+# window is narrower, the file is not.
+rows 6
+selected 5
+mode Tree
+format todotxt
+view calendar
+body_text (A) Ship the release due:2026-08-25\n(B) 2026-08-23 Draft the summary due:2026-08-25\n2026-08-23 Water the plants rec:1m due:2026-08-31\n(C) 2026-08-23 File the receipts due:2026-07-28\n2026-08-23 Send the invoice due:2026-09-02\n2026-08-23 Pay the tax due:2026-12-01\n2026-08-23 Book flights due:tomorrow\n2026-08-23 Renew the passport due:2026-13-45\n2026-08-23 Tidy the bench dir
+body_drawn Aug 2026 5/6\nMTWTFSS\n272829303112\n3456789\n10111213141516\n17181920212223\n24252627282930\n31123456\nDUE 5\nJul 28[ ] (C) File\nthe receipts\ndue:2026-07-28\nAug 25[ ] (A) Ship\nthe release\ndue:2026-08-25\n[ ] (B) Draft\nthe\nsummary\ndue:2026-08-25
+body_lines 19
+calendar_month 2026-08
+calendar_scroll 0
+task_counts 9 open - 0 done

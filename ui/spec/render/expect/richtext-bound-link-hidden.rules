@@ -43,4 +43,4 @@ rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"b
 # a richtext body skipped the tokeniser entirely, so no `:link` run
 # existed to record, and the pane reported having drawn no links while
 # LINKS OUT listed one.
-body_links Getting started
+body_links Getting started, Getting started

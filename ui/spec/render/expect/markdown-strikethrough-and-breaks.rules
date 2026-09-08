@@ -30,4 +30,4 @@ mode Tree
 row 2 title Examples
 row 2 depth 1
 body_text Plain ~~struck~~ plain.\n\nHard break\\nsplits this.\n\nSoft break\njoins this.\n\n~~Struck [[Getting started]]~~ and ~~struck **bold**~~.
-body_links Getting started
+body_links Getting started, Getting started

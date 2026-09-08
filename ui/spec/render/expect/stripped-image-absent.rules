@@ -23,7 +23,7 @@ row 2 title Examples
 # the distinction #309 added the field for and which no golden can
 # make on its own.
 body_text ![Test card](test-card.png) after the picture
-body_drawn Test card [image absent:\ntest-card.png] after the\npicture
+body_drawn Test card [image\nabsent: test-card.png]\nafter the picture
 
 # `absent`, from `ImageFailure#label`, and this line is the regression
 # test for a real bug this scenario found.
@@ -78,7 +78,7 @@ body_lines 3
 # that trade, and it goes this way because the name is recoverable
 # (click the row: the footer names the file in full, and so does
 # `burl_attachment_list`) and the state is not.
-attachments test-card.p.. (3.1 KB absent)
+attachments test-card.png (3.1 KB absent)
 
 # The other half of #333's finding, from the other direction: the light
 # copy is **bigger** than what it was stripped from. A PNG is already

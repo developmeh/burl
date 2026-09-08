@@ -23,11 +23,11 @@ body_text ![A diagram](nowhere.png) and prose after it
 # **no** rows. Only a drawn thumbnail is taller than its row, so a build
 # that reserved height for an unavailable one would push the prose down
 # past a gap with nothing in it.
-body_lines 3
+body_lines 4
 # Twice, because the run wraps: the marker is recorded once per row its
 # glyphs occupy, exactly as `body_links` records a link crossing a line
 # twice. A repeat here is a wrap, not a duplicate -- and the count is
 # itself an assertion, since a build that had drawn the apology on one
 # row and left the second blank would report one.
-body_images nowhere.png:not attached, nowhere.png:not attached
+body_images nowhere.png:not attached, nowhere.png:not attached, nowhere.png:not attached
 attachments none

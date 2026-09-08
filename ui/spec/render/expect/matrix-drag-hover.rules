@@ -26,5 +26,5 @@ matrix_drag delegate
 # "where does DELEGATE answer a wheel" becoming two answers; the wheel
 # excludes the header and this deliberately does not.
 body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
-body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\n\n\n\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop\n\n\n\n\n
+body_drawn DO 1SCHEDU..\n[ ] (A)[ ] (A)\nShip theWrite the\nreleaseADR\ndue:202..ike:sche..\nike:do\n\n\n\n\nDELEGA..DROP 1\n[ ] (C)[ ] (C)\nAnswerTidy the\nthebench dir\nsurveyike:drop\nike:dele..\n\n\n
 body_lines 19

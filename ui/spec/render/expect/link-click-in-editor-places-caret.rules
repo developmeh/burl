@@ -24,5 +24,5 @@ selected 3
 mode EditBody
 row 3 title A nested note
 format markdown
-body_links Getting started, Getting started
-body_link_covers 540 131 Getting started
+body_links Getting started
+body_link_covers 465 175 Getting started

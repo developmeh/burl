@@ -28,4 +28,4 @@ row 5 title Second root note
 format todotxt
 body_text Read https://ex.test/a for details
 body_links https://ex.test/a
-body_link_covers 490 21 https://ex.test/a
+body_link_covers 456 43 https://ex.test/a
