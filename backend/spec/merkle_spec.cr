@@ -51,43 +51,6 @@ private def block_hashes(body : String) : Array(String)
   end
 end
 
-# The bytes a `burl-note-v2` note object was written with (#387): every
-# field v3 has except `extension`, the `opt` v3 inserted after `format`.
-#
-# Spelled out here rather than derived from `Merkle.serialize_note`, and
-# that is the whole point of it. This build can no longer *write* a v2
-# body, so a fixture that shared the current serialiser would silently
-# stop being a v2 fixture the day the tag moves again -- a check that
-# tracks the thing it is checking, which is the failure #387 is about.
-# These bytes are frozen because the format is.
-private def v2_note_body(stable_id : String = "a" * 32,
-                         parent_stable_id : String? = nil,
-                         sort_key : String = "V1a4kQ",
-                         title : String = "Title",
-                         format : String = "markdown",
-                         icon : String? = nil,
-                         rich_spans : String? = nil,
-                         blocks : Array(String) = [] of String,
-                         children : Array(String) = [] of String) : String
-  net = ->(value : String) { "#{value.bytesize}:#{value}," }
-  opt = ->(value : String?) { value ? "+#{net.call(value)}" : "-" }
-  String.build do |io|
-    io << net.call("burl-note-v2")
-    io << net.call(stable_id)
-    io << opt.call(parent_stable_id)
-    io << net.call(sort_key)
-    io << net.call(title)
-    io << net.call(format)
-    # No `extension` here. That absence is the entire fixture.
-    io << opt.call(icon)
-    io << opt.call(rich_spans)
-    io << net.call(blocks.size.to_s)
-    blocks.each { |hash| io << net.call(hash) }
-    io << net.call(children.size.to_s)
-    children.each { |hash| io << net.call(hash) }
-  end
-end
-
 describe Burl::Merkle do
   describe "the serialisation" do
     it "cannot be confused about where one field ends and the next begins" do
@@ -1259,6 +1222,72 @@ describe Burl::Merkle do
         ensure
           reopened.close
         end
+      end
+    end
+  end
+
+  # #479. `Checkout.revert!` refuses to commit a checkout whose rebuild
+  # does not reproduce its target, and compared against the target's
+  # *stored* hash -- an equality no serialisation bump can survive, since
+  # `#rebuild!` always writes current tags. `#restated` asks the question
+  # the verb means: not "are these the bytes we stored" but "is this the
+  # tree we stored".
+  describe "#restated" do
+    # **The load-bearing claim, and the reason this is a correction
+    # rather than a relaxation.** On a tree whose objects are already
+    # current, restating them is the identity -- so the comparison
+    # `revert!` now makes is byte-for-byte the comparison it has always
+    # made, on every file that has never lived through a bump. If this
+    # example ever fails, the fix has started excusing things it was
+    # never meant to.
+    it "is the identity on a tree already in the current serialisation" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        parent = notes.create(nil, "Parent", body: "one\ntwo")
+        notes.create(parent.id, "Child", body: "leaf")
+        notes.create(nil, "Sibling", body: "other")
+
+        root = db.merkle.root_hash
+        db.merkle.restated(root).should eq(root)
+      end
+    end
+
+    # The control on the control: an identity that is really a rubber
+    # stamp -- returning its argument, or a constant -- would satisfy the
+    # example above and prove nothing. Two different trees must restate
+    # differently, and a tree whose objects are *not* current must
+    # restate to something other than its stored hash, or there is no
+    # content flowing through the walk at all.
+    it "restates content rather than echoing the hash it was given" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Only", body: "first")
+        before = db.merkle.root_hash
+        notes.set_body(note.id, "second")
+        after = db.merkle.root_hash
+
+        after.should_not eq(before)
+        db.merkle.restated(before).should_not eq(db.merkle.restated(after))
+        db.merkle.restated(before).should eq(before)
+
+        # And the case the whole ticket is about: a tree carrying a
+        # superseded note object restates to a *different* hash, because
+        # that note gets today's tag. That difference is exactly what
+        # `revert!` used to read as a failed checkout.
+        stale_root = plant_v2_note_tree(db, before)
+        db.merkle.restated(stale_root).should eq(before)
+        db.merkle.restated(stale_root).should_not eq(stale_root)
+      end
+    end
+
+    it "refuses a hash with no object, and restates a block to itself" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Only", body: "text")
+        expect_raises(Burl::Merkle::Error, /no object/) do
+          db.merkle.restated("f" * 64)
+        end
+        block = db.db.scalar("SELECT hash FROM objects WHERE kind = 'block' LIMIT 1").as(String)
+        db.merkle.restated(block).should eq(block)
       end
     end
   end

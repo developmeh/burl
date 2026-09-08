@@ -151,3 +151,98 @@ def holding_a_read_mark(path : String, &)
     LibSQLite3.close(handle)
   end
 end
+
+# The bytes a `burl-note-v2` note object was written with (#387): every
+# field `burl-note-v3` has except `extension`, the `opt` v3 inserted
+# after `format`.
+#
+# Spelled out rather than derived from `Merkle.serialize_note`, and that
+# is the whole point of it. This build can no longer *write* a v2 body,
+# so a fixture that shared the current serialiser would silently stop
+# being a v2 fixture the day the tag moves again -- a check that tracks
+# the thing it is checking, which is the failure #387 is about. These
+# bytes are frozen because the format is.
+#
+# Lives here rather than in `merkle_spec.cr` because two suites need the
+# same superseded object: `merkle_spec` to prove the reader accepts it,
+# and `history_spec` to prove a revert to a tree containing one now
+# succeeds (#479).
+def v2_note_body(stable_id : String = "a" * 32,
+                 parent_stable_id : String? = nil,
+                 sort_key : String = "V1a4kQ",
+                 title : String = "Title",
+                 format : String = "markdown",
+                 icon : String? = nil,
+                 rich_spans : String? = nil,
+                 blocks : Array(String) = [] of String,
+                 children : Array(String) = [] of String) : String
+  net = ->(value : String) { "#{value.bytesize}:#{value}," }
+  opt = ->(value : String?) { value ? "+#{net.call(value)}" : "-" }
+  String.build do |io|
+    io << net.call("burl-note-v2")
+    io << net.call(stable_id)
+    io << opt.call(parent_stable_id)
+    io << net.call(sort_key)
+    io << net.call(title)
+    io << net.call(format)
+    # No `extension` here. That absence is the entire fixture.
+    io << opt.call(icon)
+    io << opt.call(rich_spans)
+    io << net.call(blocks.size.to_s)
+    blocks.each { |hash| io << net.call(hash) }
+    io << net.call(children.size.to_s)
+    children.each { |hash| io << net.call(hash) }
+  end
+end
+
+# Reproduce, in a test database, the damage this repository's own
+# `burl.burl` actually carries (#387): a **top-level** note stored under
+# the superseded `burl-note-v2` tag, named by a root object that is
+# otherwise the tree at `root`. Returns the new root's hash.
+#
+# Top-level rather than nested because that is where the real one sits --
+# `f7c4e393...` is a direct child of the root object of all nine
+# `history:` roots that reach it, which is also the position
+# `Migrate.live_tree_current?` samples and misses (#439).
+#
+# The objects are written directly rather than through `Merkle`, because
+# `Merkle` cannot produce them: every writer here emits current tags, and
+# a fixture that could be built through the front door would not be
+# testing anything. `INSERT OR IGNORE` throughout, since a body that
+# happens to hash to something already present is the store working
+# correctly.
+def plant_v2_note_tree(db : Burl::Database, root : String) : String
+  store = db.merkle
+  children = store.root_children(root)
+  first = store.note_object(children.first)
+  # A v2 body has nowhere to put an extension, so planting one over a
+  # note that has an extension would silently change the note as well as
+  # its tag, and the caller's equality would fail for the wrong reason.
+  raise "plant_v2_note_tree needs a note with no extension" unless first.extension.nil?
+
+  v2 = v2_note_body(stable_id: first.stable_id, parent_stable_id: first.parent_stable_id,
+    sort_key: first.sort_key, title: first.title, format: first.format,
+    icon: first.icon, rich_spans: first.rich_spans,
+    blocks: first.blocks, children: first.children)
+  v2_hash = Burl::Merkle.digest(v2)
+  db.db.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
+    v2_hash, v2.bytesize, v2)
+  # The same blocks and the same child notes hang off the new object:
+  # only the spelling of the note itself has moved.
+  db.db.exec(<<-SQL, v2_hash, children.first)
+    INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash)
+    SELECT ?, seq, child_hash FROM object_edges WHERE parent_hash = ?
+    SQL
+
+  restated_children = [v2_hash] + children[1..]
+  root_text = Burl::Merkle.serialize_root(restated_children)
+  root_hash = Burl::Merkle.digest(root_text)
+  db.db.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'root', ?, ?)",
+    root_hash, root_text.bytesize, root_text)
+  restated_children.each_with_index do |child, seq|
+    db.db.exec(
+      "INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)",
+      root_hash, seq, child)
+  end
+  root_hash
+end
