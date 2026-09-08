@@ -3640,7 +3640,7 @@ settings-small-window	settings	4	500x300
 # offset clamps at `max_offset`, which is 1 here, so the second step is
 # what proves the clamp is the same one the bar and the wheel get
 # rather than a fourth opinion about where the end of the form is.
-settings-small-window-scrolled	settings,settings-scroll-down,settings-scroll-down	4	500x300
+settings-small-window-scrolled	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down	4	500x300
 # --- #261: the thumbnail scale is a setting ------------------------------
 #
 # The same note and the same fixture as `body-image-inline`, drawn at

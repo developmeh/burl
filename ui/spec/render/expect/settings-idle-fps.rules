@@ -13,6 +13,7 @@
 # line below is the assertion and the golden is the corroboration.
 mode Settings
 setting idle_fps 16
+setting image_scale_percent 100
 # The switch above it, untouched. `idle_fps` does nothing while
 # `composite_frames` is off, so a build in which changing one silently
 # changed the other would be the exact confusion the two-row
@@ -25,5 +26,5 @@ setting wrap_at window
 setting attachment_link_threshold_mb 50
 setting spellcheck true
 setting tab_size 4
-settings_scroll 0 10 10
-region settings_panel 39 59 302 306
+settings_scroll 0 11 11
+region settings_panel 39 59 302 332
