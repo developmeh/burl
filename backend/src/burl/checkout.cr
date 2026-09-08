@@ -62,27 +62,66 @@ module Burl
                raise Error.new("no root named #{name.inspect}")
       retained = merkle.retain!("revert to #{name}")
 
-      db.db.using_connection do |conn|
-        conn.exec "BEGIN IMMEDIATE"
-        begin
-          apply!(conn, target, device)
-          rebuilt = Merkle.new(conn).rebuild!
-          unless rebuilt == target
-            raise Error.new(
-              "checkout of #{name} rebuilt to #{rebuilt}, not #{target} — rolled back")
-          end
-          unwind_imports(conn, target)
-          conn.exec "COMMIT"
-        rescue ex
+      begin
+        db.db.using_connection do |conn|
+          conn.exec "BEGIN IMMEDIATE"
           begin
-            conn.exec "ROLLBACK"
-          rescue
-            # A failure that already aborted the transaction leaves
-            # nothing to roll back; the original exception is the
-            # interesting one and must not be replaced by this.
+            apply!(conn, target, device)
+            rebuilt = Merkle.new(conn).rebuild!
+            unless rebuilt == target
+              raise Error.new(
+                "checkout of #{name} rebuilt to #{rebuilt}, not #{target} — rolled back")
+            end
+            unwind_imports(conn, target)
+            conn.exec "COMMIT"
+          rescue ex
+            begin
+              conn.exec "ROLLBACK"
+            rescue
+              # A failure that already aborted the transaction leaves
+              # nothing to roll back; the original exception is the
+              # interesting one and must not be replaced by this.
+            end
+            raise ex
           end
-          raise ex
         end
+      rescue ex
+        # Ticket #438. The `#retain!` above is deliberately *outside*
+        # this transaction and stays there: it opens its own write
+        # window, which is what makes a revert refused under contention
+        # arrive as a typed `Burl::WriteRefused` at the first write the
+        # verb performs rather than as a bare SQLite error from
+        # somewhere inside it -- #317's argument, and it is about this
+        # caller by name.
+        #
+        # The price is that the `ROLLBACK` cannot reach the retention,
+        # so before this the rollback was clean in every respect except
+        # one: a revert that raised left behind a `history:` row reading
+        # "revert to X" for a revert that never happened. That row is
+        # wrong twice over. It **lies** to the listing #410 is about to
+        # build, where it is indistinguishable from a revert that
+        # succeeded and was later reverted back. And it **pins** -- a
+        # `history` row is a GC root by definition, so it holds a whole
+        # tree against `Merkle#gc!` until `#prune_history!` ages it past
+        # `HISTORY_KEEP_MAX_DAYS` or pushes it out of
+        # `HISTORY_KEEP_COUNT` -- and while it sits there it occupies
+        # one of those slots, retiring somebody's real undo point that
+        # much sooner.
+        #
+        # So the transaction cannot undo it and this can. `#unpin!` is
+        # keyed on the name and indifferent to `kind`; it is the only
+        # single-row delete `merkle_roots` has, `#prune_history!` being
+        # a policy sweep rather than an undo.
+        begin
+          merkle.unpin!(retained)
+        rescue
+          # The same rule the `ROLLBACK` above follows, for the same
+          # reason: the original failure is the interesting one and must
+          # not be replaced by a failure to tidy up after it. A row left
+          # behind here is this defect in its original form, which is a
+          # better outcome than losing the reason the revert failed.
+        end
+        raise ex
       end
 
       # The link graph derives from bodies and rowids, and the rowids of
