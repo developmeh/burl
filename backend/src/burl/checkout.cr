@@ -36,8 +36,15 @@ module Burl
   # Everything structural happens on one connection inside one
   # `BEGIN IMMEDIATE`, ending with a full `Merkle#rebuild!` and a
   # comparison of the rebuilt root against the target — a checkout that
-  # cannot reproduce its target byte for byte rolls back rather than
-  # committing an approximation. Row writes go through plain SQL rather
+  # cannot reproduce its target rolls back rather than committing an
+  # approximation. "Reproduce" is *the same tree*, not the same bytes,
+  # and the difference is ticket #479: a target recorded under an older
+  # serialisation cannot rebuild to its stored hash however faithfully
+  # it is applied, so a mismatch is re-asked against
+  # `Merkle#restated(target)` before it is believed. That second
+  # question is the identity on any tree already spelled in current
+  # tags, so nothing is loosened for a file that has never seen a bump.
+  # Row writes go through plain SQL rather
   # than `Notes`/`Blocks`, which are pool-bound and open transactions of
   # their own; the body-materialising and FTS triggers fire exactly as
   # they would for any writer, which is the point of them being triggers.
@@ -67,10 +74,27 @@ module Burl
           conn.exec "BEGIN IMMEDIATE"
           begin
             apply!(conn, target, device)
-            rebuilt = Merkle.new(conn).rebuild!
+            store = Merkle.new(conn)
+            rebuilt = store.rebuild!
             unless rebuilt == target
-              raise Error.new(
-                "checkout of #{name} rebuilt to #{rebuilt}, not #{target} — rolled back")
+              # Ticket #479. The cheap comparison has failed, which used
+              # to end the verb. It has two causes and they deserve
+              # opposite answers: the checkout really did not reproduce
+              # the target, or the target is spelled in an older
+              # serialisation than this build writes and could not have
+              # been reproduced byte for byte by anything.
+              #
+              # `Merkle#restated` tells them apart -- it is the identity
+              # on a tree that is already current, so this second
+              # comparison is the first one for every file that has not
+              # lived through a bump, and it is only reached at all once
+              # the first has failed. See its header for why that is a
+              # correction rather than a relaxation.
+              expected = store.restated(target)
+              unless rebuilt == expected
+                raise Error.new(
+                  "checkout of #{name} rebuilt to #{rebuilt}, not #{expected} — rolled back")
+              end
             end
             unwind_imports(conn, target)
             conn.exec "COMMIT"

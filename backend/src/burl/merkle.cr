@@ -604,9 +604,16 @@ module Burl
     #
     # ## Why the prefix and not the parser
     #
-    # `.parse_note` raises on the old object rather than answering,
-    # which is right for a reader and useless for a probe -- the same
-    # argument `Migrate.live_tree_current?` makes. This compares the
+    # `.parse_note` raises on a tag it does not know -- `burl-note-v4`,
+    # say -- rather than answering, which is right for a reader and
+    # useless for a probe; the same argument `Migrate.live_tree_current?`
+    # makes. That example used to be `burl-note-v2`, and **#387's own
+    # item 2 retired it**: this build reads that tag forward now, so a
+    # reader *answers* exactly where this must still report. The
+    # substitution sharpens the point rather than blunting it -- a reader
+    # coping and a probe reporting are different jobs, and the distance
+    # between them is the whole reason this method is not the parser.
+    # This compares the
     # leading netstring in SQL, so it costs one scan and no parsing, and
     # it reports what is **written** rather than what a reader would
     # accept, which is the distinction the whole ticket is about.
@@ -704,6 +711,81 @@ module Burl
     def root_children(hash : String) : Array(String)
       text = object(hash) || raise Error.new("no object #{hash}")
       Merkle.parse_root(text)
+    end
+
+    # The hash the tree at `hash` takes when **restated in the
+    # serialisation this build writes** -- the same tree, the same words,
+    # the same order, spelled with today's tags (ticket #479).
+    #
+    # ## The question it exists to answer
+    #
+    # `Checkout.revert!` rebuilds the live tree after applying a target
+    # and refuses to commit unless the result reproduces that target. It
+    # compared against the target's **stored** hash, which asserts that
+    # re-serialising a historical tree yields its historical bytes -- and
+    # **that is an equality no serialisation bump can survive.**
+    # `#rebuild!` composes its objects from rows through
+    # `.serialize_note` and `.serialize_root`, which always write the
+    # current tags, so a target recorded under an older one rebuilds to a
+    # different hash however faithfully it was applied. It is not
+    # hypothetical and not only about the future: this repository's own
+    # `burl.burl` holds one `burl-note-v2` note (#387) that nine
+    # `history:` roots name, and every one of those reverts fails on the
+    # comparison rather than on anything being wrong.
+    #
+    # So the honest question is not "are these bytes the bytes we
+    # stored" but "does the tree we just built mean what the target
+    # means", and this is the second question asked in the only currency
+    # a Merkle tree has.
+    #
+    # ## Why this is not a relaxation
+    #
+    # For a tree whose objects are already current, restating them is the
+    # identity: the same fields through the same serialiser produce the
+    # same bytes and therefore the same hash. So `#restated(target)`
+    # **equals** `target` for every tree that is not stale, and the
+    # comparison in `revert!` is byte-for-byte the check it has always
+    # been on every file that has not lived through a bump. A genuine
+    # mis-apply -- a dropped note, a reordered sibling, a lost line --
+    # changes what the rebuild spells and still fails, because this
+    # restates the *target*, never the rebuild. `checkout_spec` asserts
+    # both halves rather than resting on this paragraph.
+    #
+    # This is #387's distinction one level up: the check conflated "not
+    # the bytes we stored" with "not the tree we stored", and only the
+    # first is being let go.
+    #
+    # ## Cost
+    #
+    # One pass over the target tree's objects, parsing each. That is the
+    # same order of work `#rebuild!` already does, so `revert!` calls it
+    # **only after** the cheap `rebuilt == target` comparison has already
+    # failed -- an ordinary revert pays nothing, and the one that pays
+    # was about to raise anyway.
+    def restated(hash : String) : String
+      case kind = object_kind(hash)
+      when "root"
+        Merkle.digest(Merkle.serialize_root(root_children(hash).map { |child| restated(child) }))
+      when "note"
+        note = note_object(hash)
+        row = Row.new(id: 0_i64, parent_id: nil, stable_id: note.stable_id,
+          sort_key: note.sort_key, title: note.title, format: note.format,
+          extension: note.extension, icon: note.icon, rich_spans: note.rich_spans)
+        # `id` and `parent_id` are placeholders and cannot leak into the
+        # answer: `.serialize_note` excludes every rowid by design, and
+        # takes the parent's *stable* id as its own argument. See its
+        # header for why.
+        Merkle.digest(Merkle.serialize_note(row, note.parent_stable_id,
+          note.blocks.map { |block| restated(block) },
+          note.children.map { |child| restated(child) }))
+      when "block"
+        block = block_object(hash)
+        Merkle.digest(Merkle.serialize_block(block.stable_id, block.text, block.rich_spans))
+      when Nil
+        raise Error.new("no object #{hash}")
+      else
+        raise Error.new("#{hash} is a #{kind} object, which has no tree to restate")
+      end
     end
 
     # The live tree's root hash, computed and stored if it has never been.

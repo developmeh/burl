@@ -291,6 +291,81 @@ describe "history retention (ADR-0026)" do
       end
     end
 
+    # Ticket #479, and this is the failure that was actually observed on
+    # real data: `db.revert_to!("history:2a831322...")` against a copy of
+    # this repository's own `burl.burl`. Nine `history:` roots there name
+    # a `burl-note-v2` object, and reverting to one rebuilds that note
+    # under the current tag -- a different hash, and a different root
+    # hash -- so `rebuilt == target` refused a checkout that had applied
+    # perfectly. #387 made the object *readable*; this makes the tree it
+    # sits in *revertable*.
+    it "reverts to a tree recorded in a superseded serialisation" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Only", body: "first")
+
+        # Retain the current tree, then re-record that retention against
+        # a root whose top-level note is stored as `burl-note-v2` -- the
+        # shape `burl.burl` carries. The words are identical; only the
+        # spelling of the note object has moved.
+        checkpoint = db.merkle.retain!("before edit")
+        stale_root = plant_v2_note_tree(db, db.merkle.root_hash_named(checkpoint).not_nil!)
+        db.db.exec("UPDATE merkle_roots SET hash = ? WHERE name = ?", stale_root, checkpoint)
+
+        notes.set_body(note.id, "second")
+        Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("second")
+
+        # Before #479 this raised `rebuilt to X, not Y — rolled back`.
+        db.revert_to!(checkpoint)
+
+        # The revert did what a revert is for, and the tree it left is
+        # spelled in current tags rather than the target's.
+        Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("first")
+        db.merkle.consistent?.should be_true
+        db.db.scalar("SELECT count(*) FROM objects WHERE body LIKE '12:burl-note-v2,%'")
+          .as(Int64).should eq(1)
+      end
+    end
+
+    # The other half, and the one that would make this fix worthless if
+    # it failed: a checkout that genuinely does not reproduce its target
+    # must still roll back. `#restated` restates the **target**, never
+    # the rebuild, so a tree that has lost a note cannot restate its way
+    # into agreeing with one that has not.
+    it "still refuses a checkout that does not reproduce its target" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Kept", body: "one")
+        extra = notes.create(nil, "Extra", body: "two")
+        checkpoint = db.merkle.retain!("with both")
+
+        # A target root that names the same note **twice**. It is a
+        # well-formed root object over well-formed notes, so nothing
+        # refuses it on the way in -- and no set of rows can reproduce
+        # it, because one note is one row. `apply!` upserts it once,
+        # `#rebuild!` spells a root with one child, and `#restated`
+        # spells the target's two. A real disagreement, and the kind the
+        # comparison exists to catch.
+        kept = db.merkle.root_children(db.merkle.root_hash_named(checkpoint).not_nil!).first
+        text = Burl::Merkle.serialize_root([kept, kept])
+        doubled = Burl::Merkle.digest(text)
+        db.db.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'root', ?, ?)",
+          doubled, text.bytesize, text)
+        db.db.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, 0, ?)",
+          doubled, kept)
+        db.db.exec("INSERT INTO merkle_roots (name, hash, kind) VALUES ('history:mismatch', ?, 'history')",
+          doubled)
+
+        expect_raises(Burl::Checkout::Error, /rolled back/) do
+          db.revert_to!("history:mismatch")
+        end
+
+        # Rolled back: both notes are still there.
+        Burl::Notes.new(db.db).all.map(&.title).sort.should eq(["Extra", "Kept"])
+        Burl::Notes.new(db.db).find(extra.id).should_not be_nil
+      end
+    end
+
     # Ticket #438. `Merkle#retain!` runs before `BEGIN IMMEDIATE` on
     # purpose (#317, so a revert refused under contention is refused as
     # a typed `WriteRefused` at the verb's first write), which means the
