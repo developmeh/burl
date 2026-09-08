@@ -1772,8 +1772,9 @@ module Burl
       # It is a test hook, not a preference -- `ui.cr`'s own note beside
       # it says so, in the same breath as `BURL_UI_SCREENSHOT` -- and
       # `spec/render/harness.sh` sets it on the environment of every one
-      # of the 257 scenarios, `BURL_UI_WINDOW="${window:-}"`, empty for
-      # the ones that do not pin a size. Two things follow. A person who
+      # of its scenarios, `BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}"` --
+      # the harness's own 800x450 for the ones that do not pin a size of
+      # their own (#460). Two things follow. A person who
       # exports it once to reproduce a bug has not thereby asked burl to
       # forget the size they actually work at. And a scenario must not
       # be able to write one either.
@@ -1790,7 +1791,12 @@ module Burl
       #
       # Note the presence test rather than `!empty?`, which is where
       # `ui.cr`'s *override* parse differs: an empty value means "the
-      # harness did not pin a size", not "there is no harness".
+      # harness did not pin a size", not "there is no harness". Since
+      # #460 the harness always sends a real one, so nothing in-tree
+      # depends on that reading any more -- but a person who exports the
+      # variable empty to reproduce a bug has still not asked burl to
+      # forget the size they work at, and the presence test is what says
+      # so.
       #
       # ## Why a session spent maximised writes nothing
       #
