@@ -70,10 +70,16 @@ module Burl
       EXTENSION_GAP       =  6
 
       # Two rows of three rather than one row of six, and the arithmetic
-      # is the reason: the column is `CONTEXT_PANE_W` (170) wide with
-      # `CONTEXT_PAD` either side, leaving 158. Six buttons wide enough
-      # for `.nix` do not fit in that; three at 46 with a 6px gap come to
-      # 150 and do.
+      # is the reason. Since #451 that arithmetic is written against
+      # the column's *narrowest* width rather than its current one: the
+      # column is resizable now, and whatever it is dragged or
+      # remembered at it can always be squeezed back to
+      # `Settings::MIN_CONTEXT_PANE_W` (170), which leaves 158 inside
+      # once `CONTEXT_PAD` is taken off either side. Six buttons
+      # wide enough for `.nix` do not fit in 158; three at 46 with a 6px
+      # gap come to 150 and do. A wider column simply leaves air to the
+      # right of them -- this row does not reflow, and #451 kept 170 as
+      # the floor precisely so that it never has to.
       EXTENSION_PER_ROW = 3
 
       # Filled rectangles, never `draw_rectangle_lines` -- HANDOFF.md

@@ -1,0 +1,32 @@
+# #451: the CONTEXT column dragged wider, and the row rearranged around
+# it.
+#
+# The same note and the same script prefix as `context-backlinks`, so
+# the content assertions below are that scenario's and the *geometry*
+# is the difference -- which is the point. A golden of a wider column
+# looks a great deal like a golden of a narrower body pane, and this
+# frame says which of those actually happened.
+#
+# 1000x700 rather than the harness's 800x450 for one reason: at 800 the
+# tree sits at its 380 default, so a 320px column would leave the
+# editor 60px and the picture would be an argument about starvation
+# instead of a picture of a resize. See `context-column-clamped-small`
+# for the frame where starvation *is* the subject.
+#
+# The three rectangles, read back out of the manifest rather than
+# assumed. `context_pane_x` is `window_w - context_w` = 680; the region
+# is a pixel wider on its left edge for the vertical rule, exactly as
+# the divider's own region allows for one. The body gets what is left:
+# `680 - 20 - 400`, the 20 being the gutter on its right.
+region tree 0 0 380 680
+region body 400 0 260 680
+region context 679 0 321 680
+rows 6
+selected 1
+mode EditBody
+row 1 title Getting started
+# Still both, and still in title order -- a wider column must not
+# change *what* the section lists, only how much room it has to list it
+# in.
+backlinks A nested note, Second root note
+attachments none

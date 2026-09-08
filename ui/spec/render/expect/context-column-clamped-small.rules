@@ -1,0 +1,36 @@
+# #451: the window, not the drag, deciding how wide the column may be.
+#
+# `context-split-drag:400` asks for a column more than twice the
+# default, in `ui.cr`'s 500x300 minimum window, with the tree pushed to
+# its own 200 minimum first. Every one of those numbers is a bound
+# somebody could reach by hand, and together they produce the exact
+# arithmetic `App::BODY_PANE_MIN_WIDTH` is derived from:
+#
+#     500 - 170 - 200 - 40 = 90
+#
+# -- so `region body` below is 90 wide, and this frame is where that
+# constant stops being a comment. The derivation was got wrong three
+# times while #451 was scoped, always as 128, always by counting the
+# divider on the body's left and forgetting the gutter on its right.
+# Both 20s are in the 40.
+#
+# The column is 170, not 400: `Layout.context_pane_width`'s ceiling
+# (`window_w - 330`) is 170 here, and the floor beats it. What that
+# buys is the thing worth asserting -- a squeezed window falls back to
+# a geometry the whole corpus has already been photographed at, rather
+# than to some narrower number no rule covers.
+#
+# The stored width is *not* clamped with it, which no frame can show;
+# `settings_spec.cr` owns that half.
+region tree 0 0 200 280
+region body 220 0 90 280
+region context 329 0 171 280
+rows 6
+selected 1
+mode EditBody
+# Nothing about the column's *contents* is asserted here, deliberately.
+# At 170 wide and 280 tall this note's sections are near the edge of
+# what fits, and a rule about which rows survived would be a rule about
+# the demo fixture rather than about the clamp. The three rectangles
+# are the assertion; the golden beside them is what catches anything
+# else moving.

@@ -298,6 +298,44 @@ module Burl
       INITIAL_TREE_PANE_WIDTH = 380
       DIVIDER_GAP             =  20 # px between the divider and the body pane's left edge
 
+      # The tree divider's drag limits, named rather than left as the
+      # two literals `Splitter.new` was called with (#451). #451's
+      # clamp on the CONTEXT column reads the minimum, and a clamp
+      # reading one number while the splitter enforces another is
+      # exactly how the two drift apart.
+      TREE_PANE_MIN_WIDTH = 200
+      TREE_PANE_MAX_WIDTH = 700
+
+      # The narrowest body pane the CONTEXT column's clamp will ever
+      # leave behind (#451). A consequence, not a preference:
+      #
+      #     500 - 170 - 200 - 40 = 90
+      #      |     |     |    `--- DIVIDER_GAP twice -- the divider
+      #      |     |     |         strip and the gutter on the body's
+      #      |     |     |         other side (see `Layout.pane_row`)
+      #      |     |     `------- TREE_PANE_MIN_WIDTH
+      #      |     `------------- Settings::MIN_CONTEXT_PANE_W
+      #      `------------------- Settings::MIN_WINDOW_WIDTH
+      #
+      # -- what burl's own narrowest supported window already gives the
+      # editor once the tree and the column are both at their minimums.
+      #
+      # **This is not a claim that 90px is a usable editor.** Whether
+      # the editor deserves a chosen floor is a real question and it is
+      # deliberately unanswered: nothing in this layout has a body
+      # minimum today, Clay's `grow(min: 1)` being the only one, and
+      # picking a number here would be answering it by accident. What
+      # this guarantees is narrower and is the whole job -- *widening
+      # the column* can never take the editor below where the window
+      # minimum already put it.
+      #
+      # It is a constant rather than an expression at the one call site
+      # for a reason worth keeping: while #451 was being scoped this
+      # arithmetic was got wrong three times in a row, always as 128,
+      # by counting one gap and a 2px divider the tree does not have.
+      # There was no named number for those readings to contradict.
+      BODY_PANE_MIN_WIDTH = 90
+
       # A title long enough that nothing real hits it, short enough that a
       # held-down key cannot grow a row without bound. Replaces the old
       # `RENAME_BUFFER_SIZE = 256`, which was a *C buffer* length that
@@ -1073,7 +1111,35 @@ module Burl
         # being looked at, so opening a different database leaves it
         # where it was. The two scrollbars are rebuilt, because a scroll
         # offset into the old file's rows means nothing in the new one.
-        @splitter = RaylibWidgets::Splitter.new(position: INITIAL_TREE_PANE_WIDTH, min: 200, max: 700)
+        @splitter = RaylibWidgets::Splitter.new(position: INITIAL_TREE_PANE_WIDTH,
+          min: TREE_PANE_MIN_WIDTH, max: TREE_PANE_MAX_WIDTH)
+
+        # The CONTEXT column's own divider (#451), and the one thing to
+        # know before reading it anywhere else: **it is driven in width
+        # space, not in x**. Its `position` is how wide the column is,
+        # and `#update` is fed `@window_w - mouse_x` rather than
+        # `mouse_x`.
+        #
+        # That is what lets its `min`/`max` be constants. `Splitter`
+        # takes its bounds once and exposes no setter, while the
+        # column's left *edge* moves with every window resize -- so an
+        # x-space splitter would need bounds it has no way to be given.
+        # In width space the bounds are 170 and 700 at every window
+        # size, and `near?` still answers the same question it does for
+        # the tree: `|width - position| <= tolerance` is
+        # `|mouse_x - (window_w - position)| <= tolerance`, the same
+        # pixels under the same pointer.
+        #
+        # Unlike `@splitter` this one is *restored* from preferences
+        # (#451 asked for the width to persist), which is also why it is
+        # not rebuilt by `#reset_to!`: like the divider, where the user
+        # put the column is a property of the window rather than of the
+        # file being looked at. The tree divider still does not persist,
+        # which predates this ticket and is not changed by it.
+        @context_splitter = RaylibWidgets::Splitter.new(
+          position: initial_context_pane_width,
+          min: Settings::MIN_CONTEXT_PANE_W,
+          max: Settings::MAX_CONTEXT_PANE_W)
 
         # Two-tier autosave (HANDOFF.md's previously-open question): a
         # short debounce flushes the in-memory `TextEditor` buffer into
@@ -1700,6 +1766,7 @@ module Burl
         # `Settings.load`'s tolerance for a broken config file pointed
         # in the other direction.
         remember_window_size!
+        remember_context_pane_width!
         # `dirty?` rather than the mode, for the reason spelled out on
         # `#open_database!` -- and it is not hypothetical here either:
         # quitting through the menu (Ctrl+E, type, F10, Quit) leaves the
@@ -1820,6 +1887,131 @@ module Burl
       # that same pair straight back, which the equality test below
       # turns into no write at all -- so quitting burl repeatedly does
       # not rewrite `settings.json` for nothing.
+      # The width `@context_splitter` starts at (#451): the one the
+      # last session left, or `DEFAULT_CONTEXT_PANE_W` on a first run.
+      #
+      # Gated on `BURL_UI_WINDOW` exactly as `ui.cr` gates the stored
+      # *window* size, and it is worth being precise about which
+      # mechanism is doing the work, because the two are not equal.
+      # What actually isolates every golden from a developer's own
+      # column width is the harness's per-scenario
+      # `$(mktemp -d)/settings.json` -- a file that has never held a
+      # width cannot leak one, and that is true with or without this
+      # line. The gate is **defence in depth**: it is one condition, it
+      # makes a leak impossible rather than merely absent, and the
+      # failure it forecloses is a golden that is silently wrong rather
+      # than a test that fails. `remember_context_pane_width!` is the
+      # write half and carries the same gate for the same reason.
+      private def initial_context_pane_width : Int32
+        return Settings::DEFAULT_CONTEXT_PANE_W if ENV["BURL_UI_WINDOW"]?
+        @settings.context_pane_width_clamped
+      end
+
+      # One pointer, two dividers, and they overlap at ordinary window
+      # sizes rather than only at extreme ones (#451). `context_pane_x`
+      # is `window_w - context_w`, so an 800px window with the column
+      # at its default puts the column's edge at 630 -- inside the tree
+      # divider's own 200..700 range, and 800x450 is what the whole
+      # render corpus is photographed at. Reading "these can collide" as
+      # a minimum-window curiosity is the wrong reading; it is the
+      # common case at narrow-to-middling widths, and it gets *more*
+      # common when the default widens to 220 and the edge moves to
+      # 580.
+      #
+      # So the pointer is offered to exactly one of them per frame. A
+      # drag already in progress keeps it, which is what stops a drag
+      # that wanders across the other divider's range from handing
+      # itself over mid-gesture. Otherwise the column gets first
+      # refusal and the tree divider is offered the frame only if the
+      # column did not take it -- either order works, and this one is
+      # chosen because the column's edge is the one that moves when the
+      # window is resized, so it is the harder of the two to grab
+      # deliberately.
+      #
+      # The alternative considered and rejected: clamp the tree
+      # divider's `max` so the two ranges cannot overlap at all. That
+      # is arguably more honest -- the tree divider has no business
+      # being draggable into the column -- but it changes the tree
+      # divider's behaviour, which is outside this ticket, and it would
+      # make `@splitter`'s bounds window-dependent, which is the exact
+      # thing `@context_splitter` is driven in width space to avoid.
+      #
+      # The column's coordinate is clamped to what this window can
+      # afford *before* it reaches the widget, so a drag on a window too
+      # narrow to grant the width moves the edge the pointer is on
+      # rather than storing a width nothing draws. Merely *resizing* the
+      # window does not go through here and so does not touch the stored
+      # width -- squeezing burl and widening it again returns the column
+      # the person chose.
+      private def drive_splitters! : Nil
+        down = Raylib::MouseButton::Left.down?
+        mouse_x = Raylib.get_mouse_x
+        column_coord = (@window_w - mouse_x).clamp(0, context_pane_ceiling)
+
+        if @splitter.dragging?
+          @splitter.update(mouse_x, down)
+          return
+        end
+        @context_splitter.update(column_coord, down)
+        return if @context_splitter.dragging?
+        @splitter.update(mouse_x, down)
+      end
+
+      # The widest the CONTEXT column may be in the window as it stands.
+      # `Layout.context_pane_width`'s ceiling, named here because both
+      # the drag above and the layout below have to agree about it.
+      private def context_pane_ceiling : Int32
+        {@window_w - TREE_PANE_MIN_WIDTH - 2 * DIVIDER_GAP - BODY_PANE_MIN_WIDTH,
+         Settings::MIN_CONTEXT_PANE_W}.max
+      end
+
+      # What this frame draws the column at: the stored/dragged width,
+      # taken down to what the window can afford.
+      #
+      # Not to be confused with the `context_pane_width` getter above,
+      # which is the Clay *box* the row came back with. This is the
+      # width handed to the layout; that is the width the layout
+      # produced. They agree everywhere except a starved window, where
+      # Clay's `grow(min: 1)` has the last word -- and keeping the two
+      # names apart is what stops somebody feeding the output back in
+      # as the input. See
+      # `Layout.context_pane_width` for why the arithmetic is what it is
+      # and why the stored value is left alone when the two differ.
+      private def effective_context_pane_w : Int32
+        Layout.context_pane_width(
+          window_w: @window_w,
+          requested: @context_splitter.position,
+          tree_min: TREE_PANE_MIN_WIDTH,
+          divider_gap: DIVIDER_GAP,
+          body_min: BODY_PANE_MIN_WIDTH,
+          column_min: Settings::MIN_CONTEXT_PANE_W,
+        )
+      end
+
+      # #451's write half, beside `#remember_window_size!` and called
+      # from the same place for the same reason. See
+      # `#initial_context_pane_width` for why the `BURL_UI_WINDOW` gate
+      # is here and what it is and is not doing.
+      #
+      # It saves for itself rather than leaning on the call above it,
+      # and the tempting "the other one already saved" is wrong: that
+      # one saves only when the *window* size changed, so a session
+      # that dragged the column and never resized the window would
+      # write nothing at all. Two saves in the rare frame where both
+      # changed is the cheaper mistake. The equality test is what keeps
+      # a session that touched neither from rewriting anything, which
+      # is the common case by a wide margin.
+      private def remember_context_pane_width! : Nil
+        return if ENV["BURL_UI_WINDOW"]?
+        return if @context_splitter.position == @settings.context_pane_width
+        @settings.set_context_pane_width!(@context_splitter.position)
+        @settings.save
+      rescue
+        # `#remember_window_size!`'s reasoning exactly: a preferences
+        # file that cannot be written costs a remembered column width
+        # and nothing else, and there is nobody left to tell.
+      end
+
       private def remember_window_size! : Nil
         return if ENV["BURL_UI_WINDOW"]?
         return unless size = @restored_window_size
@@ -3340,7 +3532,7 @@ module Burl
         # `#handle_dropped_files!` for what it does and what it
         # deliberately does not (#269: one file, no queue).
         handle_dropped_files!
-        @splitter.update(Raylib.get_mouse_x, Raylib::MouseButton::Left.down?)
+        drive_splitters!
         # Recomputed every frame, first, so both this frame's input
         # handling and `#draw` use the same numbers -- see
         # `#recompute_layout!`.
@@ -3369,7 +3561,7 @@ module Burl
           content_h: content_h,
           tree_pane_width: tree_pane_width,
           divider_gap: DIVIDER_GAP,
-          context_pane_w: CONTEXT_PANE_W,
+          context_pane_w: effective_context_pane_w,
         )
         @tree_pane_width = @panes.tree.w
         @panel_w = @tree_pane_width - 2 * PANEL_X

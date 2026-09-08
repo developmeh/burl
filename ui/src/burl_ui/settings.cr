@@ -446,6 +446,52 @@ module Burl
       DEFAULT_WINDOW_HEIGHT =  900
       MIN_WINDOW_WIDTH      =  500
       MIN_WINDOW_HEIGHT     =  300
+
+      # The CONTEXT column's width, and the bounds a stored one is
+      # clamped to (#451). It lives here rather than in
+      # `app_context_pane.cr`, where the fixed `CONTEXT_PANE_W` used to,
+      # for the reason `MIN_WINDOW_WIDTH` does: this is now a value that
+      # can arrive from a *file*, and the clamp on a hand-edited number
+      # has to sit with the thing that reads the file.
+      #
+      # **The default is 170 in this commit and #451 is not finished
+      # until it is 220.** Paul asked for a wider column; the widening
+      # is a second commit, deliberately, and the reason is worth
+      # keeping because the ticket and note 81 both got it wrong:
+      # **220 is not a change to the column, it is a 50px change to the
+      # body pane.** They share one row, so every scenario whose prose
+      # wraps re-flows and every scripted click aimed at a literal pixel
+      # in the editor may land somewhere else. Recording that found 65
+      # of the 298 render scenarios refusing their goldens, 7 of them
+      # because a gesture had genuinely stopped doing what it was
+      # written to do. That is its own commit's worth of work and its
+      # own diff to read; bundling it here would have hidden those 7
+      # among 55 that merely re-flowed.
+      #
+      # So this commit ships the mechanism -- resizable, clamped,
+      # remembered -- at the width the column has always had, and moves
+      # no golden at all.
+      #
+      # **170 is also the floor, and that is not a second design.** It
+      # is what every committed golden and #441's three-button lens row
+      # were fitted to: 158px inside, once `CONTEXT_PAD` is taken off
+      # either side (`app_code.cr`'s `EXTENSION_PER_ROW`). A window too
+      # narrow to grant the stored width falls back to *this* -- a
+      # geometry the whole corpus has already been drawn at -- rather
+      # than to some narrower number nothing has ever been drawn at and
+      # no rule covers. When the default becomes 220 the floor stays
+      # here, which is what makes a squeezed window fall back to a
+      # picture that already exists.
+      #
+      # The ceiling is the tree splitter's own 700, by symmetry rather
+      # than from a measurement: the two are the same gesture on
+      # opposite edges of one row. It is not the *binding* ceiling at
+      # any given moment -- that one depends on the window and is
+      # `Layout.context_pane_width`, which is what stops a wide column
+      # from eating the editor.
+      DEFAULT_CONTEXT_PANE_W = 170
+      MIN_CONTEXT_PANE_W     = 170
+      MAX_CONTEXT_PANE_W     = 700
       # What the panel's spinner may write (#330).
       #
       # The ceiling is `Pacer::ACTIVE_FPS`: an idle target above the
@@ -623,6 +669,11 @@ module Burl
       # writer that should ever run.
       property window_width : Int32 = DEFAULT_WINDOW_WIDTH
       property window_height : Int32 = DEFAULT_WINDOW_HEIGHT
+
+      # #451's column width, beside the window size for the reason
+      # given directly above: it is something the app observes the user
+      # doing and writes down, not a row anybody types a number into.
+      property context_pane_width : Int32 = DEFAULT_CONTEXT_PANE_W
 
       def initialize(@font_size : Int32 = DEFAULT_FONT_SIZE,
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
@@ -1056,6 +1107,35 @@ module Burl
       def set_window_size!(width : Int32, height : Int32) : Nil
         @window_width = Math.max(width, MIN_WINDOW_WIDTH)
         @window_height = Math.max(height, MIN_WINDOW_HEIGHT)
+      end
+
+      # The only writer of the remembered CONTEXT column width (#451),
+      # clamped at both ends unlike `#set_window_size!` above -- and the
+      # difference is the point rather than an inconsistency. A window
+      # wider than any monitor is a size somebody genuinely chose on a
+      # display they will plug back in, so the file keeps it and `ui.cr`
+      # applies the ceiling at the point of use. A column wider than
+      # `MAX_CONTEXT_PANE_W` is not reachable by dragging at any window
+      # size on any display, so there is no such value to preserve.
+      def set_context_pane_width!(width : Int32) : Nil
+        @context_pane_width = width.clamp(MIN_CONTEXT_PANE_W, MAX_CONTEXT_PANE_W)
+      end
+
+      # The column width the layout should start from, clamped on read
+      # as well as on write for `#window_size`'s reason exactly: `.load`
+      # writes JSON straight onto the property and never passes through
+      # the setter, so a hand-edited `"context_pane_width": 12` would
+      # otherwise reach `Layout.pane_row` untouched and draw a column
+      # narrower than its own padding.
+      #
+      # This is the *stored* width and not necessarily the drawn one.
+      # What the frame actually gets is this put through
+      # `Layout.context_pane_width` against the live window, which can
+      # take it back down to `MIN_CONTEXT_PANE_W` on a narrow window
+      # without touching what is on disk -- so squeezing burl and
+      # widening it again returns the column the person chose.
+      def context_pane_width_clamped : Int32
+        @context_pane_width.clamp(MIN_CONTEXT_PANE_W, MAX_CONTEXT_PANE_W)
       end
 
       # The size to open at, clamped on read as well as on write, for

@@ -3944,6 +3944,29 @@ context-scroll-overflow	expand-all,down,down,down,down,down,edit-body	4	500x300
 context-scroll-to-top	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:-3	4	500x300
 context-scroll-to-tasks	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:9	4	500x300
 context-scroll-nothing-to-scroll	expand-all,context-wheel:700:150:3	4	800x450
+# --- #451: the CONTEXT column is draggable --------------------------
+#
+# Three frames for one gesture, because the interesting part of a
+# resizable column is not that it resizes -- it is the two ways it
+# refuses to.
+#
+# Each asserts `region context` (and `tree`/`body` beside it), which
+# reads the rectangle back out of the manifest rather than assuming a
+# number: the column is `Settings#context_pane_width` now, so a
+# scenario that hardcoded where it starts would be asserting the
+# default rather than the layout. A golden alone cannot tell a column
+# that is 50px wider from one whose neighbours moved instead.
+#
+# `context-column-clamped-small` is the one worth reading twice. It is
+# the exact geometry `App::BODY_PANE_MIN_WIDTH` is derived from --
+# burl's narrowest window, the tree at its own 200 minimum, the column
+# asked for 400 and given 170 -- and its `region body` is 90 wide. That
+# arithmetic was got wrong three times while this ticket was scoped,
+# always by forgetting that the body has a gutter on its right as well
+# as a divider on its left. Here it is as pixels.
+context-column-widened	expand-all,down,edit-body,context-split-drag:320	4	1000x700
+context-column-at-minimum	expand-all,down,edit-body,context-split-drag:100
+context-column-clamped-small	split-drag:200,expand-all,down,edit-body,context-split-drag:400	4	500x300
 # --------------------------------------- the write-conflict gutter (#338)
 #
 # The other conflict, and the one that had no picture at all. `#230`'s

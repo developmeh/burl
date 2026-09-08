@@ -51,8 +51,9 @@ private alias Caret = Burl::UI::PressRoute::Caret
 # A real pane row rather than four rectangles invented here.
 #
 # `Layout.pane_row` is the same call `App#apply_pane_row!` makes, with
-# `App::DIVIDER_GAP` (20) and `CONTEXT_PANE_W` (170) spelled out -- they
-# are private to classes this file does not require. A 1280x720 window
+# `App::DIVIDER_GAP` (20) and the CONTEXT column's default width
+# (`Settings::DEFAULT_CONTEXT_PANE_W`, 170) spelled out -- they are
+# private to classes this file does not require. A 1280x720 window
 # has `content_h == 720 - FOOTER_H == 700`, so every y at or past 700
 # below is the footer, which is the surface #217 was about.
 private PANES = Burl::UI::Layout.pane_row(

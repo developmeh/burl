@@ -729,6 +729,72 @@ describe Burl::UI::Settings do
     end
   end
 
+  # #451. The same story as the window size above -- a geometry the app
+  # observes somebody choosing and writes down, not a row anybody types
+  # a number into -- with the drag itself, and the window clamp that can
+  # override this width without changing it, living in `App` and
+  # `Layout` where a display is needed to reach them.
+  describe "the remembered CONTEXT column width" do
+    it "defaults to 170, the width the column has always had" do
+      with_temp_path do |path|
+        File.exists?(path).should be_false
+        settings = Burl::UI::Settings.load(path)
+        # The literal as well as the constant, for the reason the window
+        # size's own default spec gives. **This is the number #451's
+        # second commit changes to 220**, and this spec failing is what
+        # that commit should look like from here -- see
+        # `DEFAULT_CONTEXT_PANE_W` for why the widening is not in the
+        # same commit as the widget.
+        settings.context_pane_width_clamped.should eq 170
+        settings.context_pane_width_clamped
+          .should eq Burl::UI::Settings::DEFAULT_CONTEXT_PANE_W
+      end
+    end
+
+    it "round-trips a width through the file" do
+      with_temp_path do |path|
+        settings = Burl::UI::Settings.new
+        settings.set_context_pane_width!(320)
+        settings.save(path)
+        Burl::UI::Settings.load(path).context_pane_width_clamped.should eq 320
+      end
+    end
+
+    it "clamps at both ends on write, unlike the window size" do
+      # The asymmetry is deliberate and `#set_context_pane_width!` says
+      # why: a window larger than any monitor is a size somebody
+      # genuinely chose on a display they will plug back in, so the file
+      # keeps it; a column wider than the drag maximum is not reachable
+      # on any display at all, so there is no such choice to preserve.
+      settings = Burl::UI::Settings.new
+      settings.set_context_pane_width!(20)
+      settings.context_pane_width.should eq Burl::UI::Settings::MIN_CONTEXT_PANE_W
+      settings.set_context_pane_width!(5000)
+      settings.context_pane_width.should eq Burl::UI::Settings::MAX_CONTEXT_PANE_W
+    end
+
+    it "clamps on read too, for a hand-edited file" do
+      # `JSON::Serializable` writes the property directly and never
+      # passes through the setter -- `#window_size`'s reason exactly.
+      # A column narrower than its own padding is the failure here.
+      with_temp_path do |path|
+        File.write(path, %({"font_size":18,"context_pane_width":12}))
+        Burl::UI::Settings.load(path)
+          .context_pane_width_clamped.should eq Burl::UI::Settings::MIN_CONTEXT_PANE_W
+      end
+    end
+
+    it "loads a settings.json written before this field existed" do
+      # Every file on disk before #451, which is every file on disk.
+      with_temp_path do |path|
+        File.write(path, %({"font_size":14}))
+        settings = Burl::UI::Settings.load(path)
+        settings.font_size.should eq(14)
+        settings.context_pane_width_clamped.should eq 170
+      end
+    end
+  end
+
   it "BURL_UI_SETTINGS overrides the default path" do
     with_temp_path do |path|
       ENV["BURL_UI_SETTINGS"] = path
