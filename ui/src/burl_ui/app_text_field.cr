@@ -274,10 +274,32 @@ module Burl
       # with the pairs editor open the keyboard is in its field, and a
       # Ctrl+A that selected the whole note behind a nine-character
       # field would be the two surfaces answering one key.
+      # ## The `Mode::MergeEditor` arms (#455)
+      #
+      # `#paste_from_clipboard!` has had one since #215 and these three
+      # did not, so three of the four clipboard gestures fell through to
+      # `focused_field` -- nil in that mode -- and did nothing. Nobody
+      # noticed because the chords were not bound in the merge editor
+      # either, so the missing arms and the missing binding hid each
+      # other: wiring one without the other would have been half a fix
+      # that looked whole.
+      #
+      # **Only the Resolution pane, and that is the stated decision #455
+      # asks for rather than an accident of which one got wired.** Mine
+      # and Theirs are references -- they are what the person is choosing
+      # *between*, they carry no caret, they never call
+      # `Scrollbar#follow`, and an edit to one would be an edit to the
+      # record of what a side said rather than to the answer. A *copy*
+      # out of them would be defensible and is deliberately not offered:
+      # it would need a focus notion those two panes do not have, and
+      # their text already reaches the answer by the route the pane is
+      # built on, which is that the answer is seeded from them.
       private def copy_to_clipboard! : Nil
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? focused_field.try(&.copy) : @body_editor.copy
+        when Mode::MergeEditor
+          @merge_editor.try &.resolution.copy
         else
           focused_field.try &.copy
         end
@@ -287,6 +309,8 @@ module Burl
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? field_edit(&.cut) : @body_editor.cut
+        when Mode::MergeEditor
+          @merge_editor.try &.resolution.cut
         else
           field_edit &.cut
         end
@@ -296,6 +320,8 @@ module Burl
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? focused_field.try(&.select_all) : @body_editor.select_all
+        when Mode::MergeEditor
+          @merge_editor.try &.resolution.select_all
         else
           focused_field.try &.select_all
         end

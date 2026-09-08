@@ -69,6 +69,13 @@ module Burl
       # in: this is *the* state for the one conflict currently being
       # edited, rebuilt fresh every time `#open_merge_editor!` runs.
       @merge_editor : RaylibWidgets::ThreeWayMerge?
+      # Read-only, and it is what lets `merge_editor_input_spec.cr` reach
+      # the pane at all (#455). Every other panel in this class already
+      # exposes its state this way -- `getter mode`, `#current_conflict`,
+      # `#conflict_count` -- so this is that pattern rather than a hole
+      # opened for a test: nothing here can *mutate* the editor, and the
+      # verbs that can are still private.
+      getter merge_editor
       # The conflict `@merge_editor` was opened on -- kept alongside it
       # (rather than re-reading `current_conflict`) so a title or a
       # scalar/block distinction drawn this frame cannot disagree with
@@ -147,6 +154,19 @@ module Burl
           mine_text, theirs_text, resolution_text,
           mine_spans, theirs_spans, resolution_spans,
           total_width: panes_w)
+        # Drain and discard the character queue on the way in, exactly
+        # as `#open_find!` does and for its reason -- which became a
+        # live bug the moment this pane started reading that queue
+        # (#455). raylib holds typed characters until someone reads
+        # them, and `Mode::Conflicts` never does (`grep -c
+        # get_char_pressed app_conflicts.cr` is 0), so a letter pressed
+        # over the queue -- where letters do nothing -- would still be
+        # sitting there and would land in the Resolution pane on its
+        # first frame. Before this ticket nothing here read the queue,
+        # so nothing leaked; wiring the read is what makes this
+        # necessary.
+        while Raylib.get_char_pressed != 0
+        end
         @mode = Mode::MergeEditor
       end
 
@@ -274,6 +294,25 @@ module Burl
           end
         end
 
+        merge_editor_keys(editor, pw)
+      end
+
+      # The Resolution pane's keyboard, lifted out of
+      # `#update_merge_editor` (#455). **Extracted rather than
+      # suppressed:** adding the character drain and the accel guard took
+      # that method to 31 against `Metrics/CyclomaticComplexity`'s 30,
+      # and it had been sitting at the ceiling before this ticket touched
+      # it -- so the honest reading is that it was overdue, not that the
+      # drain is too big. An exclusion would have bought one point and
+      # handed the next person the same decision with less room.
+      #
+      # It reads better split, which is the argument that matters more
+      # than the number: what stays above is the pane's *geometry* -- the
+      # two dividers and the wheel, both of which need the panes rect --
+      # and what is here is text input, which needs only the resolution
+      # buffer and the width it wraps at.
+      private def merge_editor_keys(editor : RaylibWidgets::ThreeWayMerge,
+                                    pw : Int32) : Nil
         # The Resolution pane's own keyboard. Deliberately *not* routed
         # through `@actions` -- `update_edit_body` (`app_body.cr`) sets
         # this precedent already: motion and deletion are continuous
@@ -326,8 +365,65 @@ module Burl
         end
         res.delete_forward if key_repeated?(Raylib::KeyboardKey::Delete)
 
-        if @accel_down.call && Raylib::KeyboardKey::Z.pressed?
-          extending ? res.redo : res.undo
+        # The chords, and then the characters (#455). Everything above
+        # this point shipped with #215 and works; **nothing typed did**,
+        # because no `get_char_pressed` drain ran in this mode -- so
+        # `Resolution::Edited` could only ever carry the `Diff3` seed the
+        # pane was opened with, which made it a third label on the same
+        # content rather than a third option.
+        #
+        # `#type_char`'s `Mode::MergeEditor` arm (app_body.cr) and
+        # `#paste_from_clipboard!`'s (app.cr) were both already written
+        # and both already correct. This is the third time that shape has
+        # been found here -- #443's `Mode::Serve` paste arm and #434b's
+        # fields were the others -- and it is why the drain below is
+        # written beside the chords rather than in a helper: the two
+        # halves have to be visibly in the same place, because what goes
+        # wrong is one of them existing without the other.
+        #
+        # `if @accel_down.call ... else ... end` is `#update_edit_body`'s
+        # exact shape, and the guard is that file's sentence: **a chord
+        # is not text.** Without it a Ctrl+V types a `v`.
+        #
+        # Enter, Backspace and Delete stay *outside* the branch,
+        # deliberately and unchanged. The comment above Enter argues that
+        # every Enter in this pane is a plain newline; folding the three
+        # into the `else` would quietly reverse that and would also make
+        # Ctrl+Backspace do nothing, neither of which this ticket asks
+        # for.
+        if @accel_down.call
+          if Raylib::KeyboardKey::Z.pressed?
+            extending ? res.redo : res.undo
+          elsif Raylib::KeyboardKey::Y.pressed?
+            # The other redo, matching `#update_edit_body`'s pair rather
+            # than leaving this pane with one of the two.
+            res.redo
+          elsif Raylib::KeyboardKey::A.pressed?
+            # Through the action table, all four of these, for the reason
+            # `#update_edit_body` gives beside its own copies: a scripted
+            # step cannot manufacture a keypress, so the table is the
+            # only way a scenario can name the gesture, and there is
+            # exactly one name for a future menu entry or keybinding to
+            # bind. `RaylibWidgets::TextEditor` already had `#select_all`,
+            # `#copy`, `#cut` and `#paste` -- the widget was never the
+            # thing missing, it simply was not asked.
+            @actions["select-all"].call
+          elsif Raylib::KeyboardKey::C.pressed?
+            @actions["copy"].call
+          elsif Raylib::KeyboardKey::X.pressed?
+            @actions["cut"].call
+          elsif Raylib::KeyboardKey::V.pressed?
+            @actions["paste"].call
+          end
+        else
+          # raylib queues typed characters separately from key-press
+          # events precisely so a caller can drain more than one per
+          # frame; `GetCharPressed` returns 0 once the queue is empty.
+          # Same loop as `#update_edit_body`, `#update_find` and
+          # `#update_rename`.
+          while (ch = Raylib.get_char_pressed) != 0
+            type_char(ch.chr)
+          end
         end
       end
 
