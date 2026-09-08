@@ -59,7 +59,7 @@ over the network — they're created on first use, not present by default.
 | `idle_fps` | 15 | 1–60 | the frame rate while idle. Does nothing while `composite_frames` is off |
 | `custom_theme` / `custom_theme_parent` | — | — | the `custom` scheme's sixteen hex colours, and which shipped scheme it was forked from, for attribution |
 | `recent_paths` | — | — | the *Open recent* list; entries that no longer exist on disk are filtered out when read, not deleted from the file |
-| `window_width` / `window_height` | 800×450 | ≥500×300 | the window's last non-maximised size — see below |
+| `window_width` / `window_height` | 1440×900 | ≥500×300 | the window's last non-maximised size — see below |
 
 ## The trap: "Slow when idle" and "Idle fps" write different keys
 
@@ -84,6 +84,11 @@ maximised dimensions, so un-maximising doesn't hand you back something
 huge. A stored size is clamped to the current display with a 500×300
 floor on the way back in, so a size recorded on a bigger monitor degrades
 sensibly on a smaller one rather than opening off-screen.
+
+The same clamp is what makes the 1440×900 default safe on a small screen
+(#461): a first run asks for 1440×900 and gets the display's own size
+where the display is smaller, so the default does not have to be sized
+for the narrowest laptop anybody might open burl on.
 
 The settings panel itself scrolls now (#330) — it grew past what fits in
 burl's 500×300 minimum window some time ago.

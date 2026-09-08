@@ -44,7 +44,7 @@ module Burl
     # own ticket; inventing a comparison here would be a claim the data
     # does not support.
     class App
-      # 440, not 520: at the default 800x450 window a 520-wide panel spans
+      # 440, not 520: in an 800x450 window a 520-wide panel spans
       # x 340..860 and the CONTEXT column starts at 830, so it overlapped
       # and the column drew over it. Found by driving the real binary for
       # #434b; the goldens here ask for 1000x700 (the ink-ratio floor,

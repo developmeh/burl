@@ -76,8 +76,9 @@ module Burl
       # 440, matching `SERVE_PANEL_MAX_W` rather than the preview's 520,
       # and found by driving the real binary rather than by the golden.
       #
-      # At 520 the panel spans x 340..860 in the default 800x450 window,
-      # and the CONTEXT column starts at 830 -- so it overlapped, and the
+      # At 520 the panel spans x 340..860 in an 800x450 window (the
+      # render suite's geometry, and burl's own default until #461), and
+      # the CONTEXT column starts at 830 -- so it overlapped, and the
       # column's text drew *over* the panel, because the panes are drawn
       # after the overlays. The `pull-panel-open` golden could not show
       # it: that scenario asks for 1000x700 (the two-pane ink-ratio
@@ -325,7 +326,7 @@ module Burl
         # golden -- which photographs the empty first stage at 1000x700
         # and can show neither. A `SHA256:` fingerprint is 43 characters
         # after its prefix and an absolute path is unbounded; at the
-        # default 800x450 window both ran off the panel's right edge and
+        # render suite's 800x450 both ran off the panel's right edge and
         # over the CONTEXT column.
         if fingerprint = @pull_fingerprint
           row = draw_pull_wrapped("host #{fingerprint} (#{@pull_verdict})",

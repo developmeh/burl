@@ -97,7 +97,7 @@ module Burl
     # ## The month grid answers "when", the agenda answers "what"
     #
     # Seven columns of task text do not fit in this pane and never will:
-    # the body pane is 210px at burl's own 800x450, so a seventh of it
+    # the body pane is 210px at the render suite's 800x450, so a seventh
     # is thirty pixels, in which every task, every count and every
     # header truncates to `..`. That is the "rendering that gave up"
     # ADR-0033 part 8 refuses to ship, and it is a property of the
