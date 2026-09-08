@@ -196,7 +196,15 @@ module Burl
     # protect from a mid-rebuild re-parse. Rewrites the largest table in
     # every existing `.burl` and changes not one byte anybody can read
     # back through SQL; only the file gets smaller.
-    CURRENT_VERSION = 17
+    #
+    # **18 is `file_settings`, `'settings'` in `objects.kind`, and the
+    # root tag moving to `burl-tree-v2`** (ADR-0040, ticket #49). Three
+    # probes in `#to_v18`, and the third one is the shape 0025's rule 4
+    # was written for: the root's serialisation changes, the guard
+    # below reads a note's tag and cannot see a root's, so the step
+    # drops the live root and hands the rebuild to the branch that
+    # already means *rebuild*.
+    CURRENT_VERSION = 18
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -484,6 +492,15 @@ module Burl
             # writes, so reordering this against the rehash changes
             # nothing either way.
             migrated = true if to_v17(conn)
+            # v18 (ticket #49, ADR-0040): `file_settings`, a fourth
+            # `objects.kind`, and the live root dropped so the rehash
+            # below rebuilds it under `burl-tree-v2`. Three probes inside
+            # the step (#162). It sits *directly above the rehash* and
+            # that is load-bearing: the rebuild reads `file_settings`
+            # (`Merkle#compute` folds the pins into the root), so the
+            # table has to exist before it runs, and the drop has to
+            # happen before `#live_tree_current?` is asked.
+            migrated = true if to_v18(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -1671,11 +1688,24 @@ module Burl
     # the first trigger or view naming `notes` from outside would be where
     # a re-parsing rename stopped being harmless; this is the same shape,
     # arriving from the other direction.
-    private def self.widen_object_kinds(conn : DB::Connection) : Nil
+    #
+    # `kinds` is the list the rebuilt CHECK admits, and its default is
+    # **`#to_v5`'s list, which must never change**: `migrate_spec.cr`
+    # holds a migrated file's `sqlite_schema` against a freshly created
+    # one's, and the DDL this method emits for a file arriving from
+    # below v5 is part of what that comparison reads. The interpolation
+    # below spells the default exactly as the literal it replaced --
+    # `'note', 'root', 'block'`, one space after each comma -- so
+    # `#to_v5`'s output is byte for byte what it was. `#to_v18` passes
+    # the four-kind list (ADR-0040 §5) and is the reason this became a
+    # parameter rather than a second copy of the twelve-step rebuild.
+    private def self.widen_object_kinds(conn : DB::Connection,
+                                        kinds : Array(String) = %w[note root block]) : Nil
+      admitted = kinds.map { |kind| "'#{kind}'" }.join(", ")
       conn.exec <<-SQL
         CREATE TABLE objects_new (
             hash TEXT PRIMARY KEY,
-            kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block')),
+            kind TEXT NOT NULL CHECK (kind IN (#{admitted})),
             size INTEGER NOT NULL,
             body TEXT NOT NULL
         ) STRICT
@@ -2210,6 +2240,90 @@ module Burl
         end
       end
       keys
+    end
+
+    # 17 -> 18: portable per-file settings (ADR-0040, ticket #49).
+    #
+    # Three things, three probes (0025, rule 2), and the third is the
+    # one ADR-0016's 2026-08-25 addendum said would not be needed and
+    # is: the root's serialisation moves from `burl-tree-v1` to
+    # `burl-tree-v2` (a settings field in front of the children), and
+    # `#live_tree_current?` reads the first *note's* tag and never the
+    # root's, so a bumped root tag alone would leave every existing
+    # file carrying a v1 root under a binary reading v2. Dropping the
+    # live root is 0025's rule 4: the guard's "no live root" branch
+    # already means *rebuild*, and the rebuild at the end of `.run`
+    # writes a v2 root with the pins folded in.
+    #
+    # Placed directly above that rebuild in `.run`, and not free to move:
+    # `Merkle#compute` reads `file_settings`, so the table must exist
+    # before the tree is built, and the drop must precede the guard.
+    private def self.to_v18(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "file_settings")
+        conn.exec <<-SQL
+          CREATE TABLE file_settings (
+              key        TEXT PRIMARY KEY,
+              value      TEXT NOT NULL,
+              updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+              device     TEXT NOT NULL
+          ) STRICT
+          SQL
+        changed = true
+      end
+      unless objects_allow_settings?(conn)
+        widen_object_kinds(conn, %w[note root block settings])
+        changed = true
+      end
+      unless live_root_tag_current?(conn)
+        invalidate_live_tree(conn)
+        changed = true
+      end
+      changed
+    end
+
+    # Does `objects.kind` already admit `'settings'`? `#objects_allow_block?`'s
+    # technique, for its reason: a CHECK has no `pragma_` to introspect
+    # it, so the stored DDL is the only place the answer is written.
+    private def self.objects_allow_settings?(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'objects'", as: String?)
+      !!sql.try(&.includes?("'settings'"))
+    end
+
+    # Is the live root object itself written in the current root
+    # serialisation (`Merkle::ROOT_TAG`)?
+    #
+    # **This is not `#live_tree_current?`, and the two are separate
+    # questions on purpose.** That guard asks what serialisation the
+    # *notes* under the live root are written in, and answers it off
+    # the first note child -- which is the right question for a
+    # `NOTE_TAG` bump and blind to a `ROOT_TAG` one, because the root's
+    # own bytes are never read. This asks about the root object and
+    # nothing under it. A file whose notes are all `burl-note-v3` and
+    # whose root is `burl-tree-v1` answers *true* to that guard and
+    # *false* here, and the second answer is the one `#to_v18` needs.
+    #
+    # Written once, here, as the primitive for both askers. `#to_v18`
+    # is the migration-idempotency probe; ticket #439 is folding the
+    # same fact into the open-time guard, and it should call this
+    # rather than spell the prefix comparison a second time -- two
+    # spellings of one fact is what #387 is about, and
+    # `#note_tag_prefix` above already says so of itself.
+    #
+    # A file with no live root answers true: there is nothing to
+    # invalidate, and the "no live root" branch below the steps builds
+    # one under the current tag regardless.
+    private def self.live_root_tag_current?(conn : DB::Connection) : Bool
+      return true unless table?(conn, "merkle_roots")
+      body = conn.query_one?(<<-SQL, Merkle::LIVE_ROOT, as: String)
+        SELECT o.body
+          FROM merkle_roots r
+          JOIN objects o ON o.hash = r.hash
+         WHERE r.name = :name
+        SQL
+      return true unless body
+      body.starts_with?(Merkle.tag_prefix("root").not_nil!)
     end
   end
 end

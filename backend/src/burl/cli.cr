@@ -772,6 +772,13 @@ module Burl
           json.field "tag_mismatches" do
             json.object do
               json.field "count", stats.tag_mismatches.size
+              # Two weights out of one count (`Merkle::TagMismatch#status`):
+              # `unreadable` is the defect number and should be 0;
+              # `stale` is objects a reader still accepts under an
+              # older tag -- large right after a serialisation bump,
+              # decaying as retained roots retire -- and is normal.
+              json.field "unreadable", stats.tag_mismatches.count(&.unreadable?)
+              json.field "stale", stats.tag_mismatches.count(&.stale?)
               json.field "objects" do
                 json.array do
                   stats.tag_mismatches.each do |row|
@@ -780,6 +787,7 @@ module Burl
                       json.field "kind", row.kind
                       json.field "tag", row.tag
                       json.field "expected", Merkle.expected_tag(row.kind)
+                      json.field "status", row.status.to_s.downcase
                     end
                   end
                 end

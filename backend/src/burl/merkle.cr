@@ -157,9 +157,40 @@ module Burl
     # side, so if both sides moved it from the same base they moved it
     # to the same value. It is easier than it looks; it is still not
     # first in the queue.
-    NOTE_TAG  = "burl-note-v3"
-    ROOT_TAG  = "burl-tree-v1"
-    BLOCK_TAG = "burl-block-v1"
+    #
+    # ## The second child kind exists now, and it is a field (#49, ADR-0040)
+    #
+    # The paragraph above was written when the population of
+    # database-level facts was one. It is two: `file_settings` -- the
+    # settings somebody pinned *for this file* -- joins the tree with
+    # `burl-tree-v2`, as **one object of kind `settings`** whose hash the
+    # root carries in a field of its own, *in front of* the note
+    # children rather than among them. The distinction is what keeps
+    # `#root_children`, `Diff.between_roots`, `Checkout.apply!` and
+    # `Migrate.live_tree_current?` walking notes only, with no edit; the
+    # hash still goes into the root blob's `children`, so `object_edges`
+    # and `REACHABLE_CTE` reach it exactly as they reach a note. A file
+    # with no pins has no settings object and an empty field.
+    #
+    # `burl-settings-v1` is the sorted `(key, value)` pairs, and nothing
+    # else -- not `updated_at`, not `device`, which are last-writer-wins
+    # evidence outside the hash for the reason `notes.updated_at` is
+    # outside `#serialize_note`. `ROOT_TAG_V1` is kept because a fork pin,
+    # a checkpoint or a history root recorded before the bump is still a
+    # `burl-tree-v1` object in the store, still a valid merge base, and
+    # `.parse_root` has to keep reading it; it has no settings field.
+    #
+    # **And the addendum's claim that a `ROOT_TAG` bump "needs no
+    # `user_version` bump" is half right.** No number, yes -- but
+    # `Migrate.live_tree_current?` reads a *note's* tag and never the
+    # root's, so the bump fires nothing on its own. `Migrate.to_v18`
+    # drops the live root (ADR-0025, rule 4), which is what makes the
+    # rehash happen; see `Migrate.live_root_tag_current?`.
+    NOTE_TAG     = "burl-note-v3"
+    ROOT_TAG     = "burl-tree-v2"
+    ROOT_TAG_V1  = "burl-tree-v1"
+    BLOCK_TAG    = "burl-block-v1"
+    SETTINGS_TAG = "burl-settings-v1"
 
     # The one superseded note serialisation `.parse_note` still reads
     # (#387), and the reason it reads it rather than refusing it.
@@ -260,6 +291,21 @@ module Burl
       stable_id : String,
       text : String,
       rich_spans : String?
+
+    # A parsed settings object (ADR-0040 §5): the file's pins, in key
+    # order. `pairs` rather than a `Hash` because the order is part of
+    # the bytes and a reader comparing two of these wants the same order
+    # both times.
+    record SettingsObject,
+      hash : String,
+      pairs : Array({String, String})
+
+    # A parsed root: the settings object's hash, if the file has pins,
+    # and the top-level notes' hashes. `#root_children` still answers the
+    # second on its own, which is what every note walker asks for.
+    record RootObject,
+      settings : String?,
+      children : Array(String)
 
     # An object ready to be written: hash, kind, the bytes, its children.
     record Blob,
@@ -383,11 +429,31 @@ module Burl
     # The bytes the forest root hashes to. burl's notes are a forest (many
     # `parent_id IS NULL` rows), so the root is a synthetic object over the
     # top-level notes' hashes rather than any one note.
-    def self.serialize_root(children : Array(String)) : String
+    #
+    # `settings` is the settings object's hash, or nil for a file with
+    # no pins -- an `opt` field between the tag and the child count
+    # (ADR-0040 §5), so a `burl-tree-v2` root over the same notes as a
+    # `burl-tree-v1` one differs from it by exactly the tag and a `-`.
+    def self.serialize_root(children : Array(String), settings : String? = nil) : String
       String.build do |io|
         net(io, ROOT_TAG)
+        opt(io, settings)
         net(io, children.size.to_s)
         children.each { |child| net(io, child) }
+      end
+    end
+
+    # The bytes the file's pins hash to: every `(key, value)` in key
+    # order, and nothing that is not a pin. Callers sort; this writes
+    # what it is given, so a reader can prove the order from the bytes.
+    def self.serialize_settings(pairs : Array({String, String})) : String
+      String.build do |io|
+        net(io, SETTINGS_TAG)
+        net(io, pairs.size.to_s)
+        pairs.each do |(key, value)|
+          net(io, key)
+          net(io, value)
+        end
       end
     end
 
@@ -487,13 +553,44 @@ module Burl
       BlockObject.new(hash, stable_id, block_text, rich_spans)
     end
 
+    # The note children only -- what every walker of the forest wants,
+    # and unchanged in meaning across the v1 -> v2 root bump.
     def self.parse_root(text : String) : Array(String)
+      parse_root_object(text).children
+    end
+
+    # Both root serialisations are read, and that is not leniency: a
+    # fork pin, a checkpoint or a history root written before
+    # `burl-tree-v2` is still in the store, still names a whole tree,
+    # and is still the merge base a drain resolves to. A v1 root has no
+    # settings field and reads as `settings: nil`, which is also what a
+    # v2 root over a file with no pins reads as -- the two are the same
+    # forest, and `Diff` treats them so.
+    def self.parse_root_object(text : String) : RootObject
       reader = Reader.new(text)
       tag = reader.net
-      raise Error.new("not a #{ROOT_TAG} object (tag #{tag.inspect})") unless tag == ROOT_TAG
+      settings = case tag
+                 when ROOT_TAG    then reader.opt
+                 when ROOT_TAG_V1 then nil
+                 else
+                   raise Error.new("not a #{ROOT_TAG} object (tag #{tag.inspect})")
+                 end
       children = read_children(reader)
       reader.done!
-      children
+      RootObject.new(settings, children)
+    end
+
+    def self.parse_settings(hash : String, text : String) : SettingsObject
+      reader = Reader.new(text)
+      tag = reader.net
+      raise Error.new("#{hash} is not a #{SETTINGS_TAG} object (tag #{tag.inspect})") unless tag == SETTINGS_TAG
+      count = reader.net.to_i? || raise Error.new("pair count is not a number")
+      pairs = Array({String, String}).new(count) do
+        key = reader.net
+        {key, reader.net}
+      end
+      reader.done!
+      SettingsObject.new(hash, pairs)
     end
 
     private def self.read_children(reader : Reader) : Array(String)
@@ -563,9 +660,40 @@ module Burl
     # spelled out somewhere else would be a third.
     def self.expected_tag(kind : String) : String?
       case kind
-      when "note"  then NOTE_TAG
-      when "root"  then ROOT_TAG
-      when "block" then BLOCK_TAG
+      when "note"     then NOTE_TAG
+      when "root"     then ROOT_TAG
+      when "block"    then BLOCK_TAG
+      when "settings" then SETTINGS_TAG
+      end
+    end
+
+    # Every tag a reader of `kind` accepts: the current one, plus any
+    # older serialisation the parser still reads. `TagMismatch#status`
+    # is decided against this list, and the distinction it draws is the
+    # whole of what `burl stats`' two numbers mean.
+    #
+    # A root recorded before `burl-tree-v2` -- every fork pin, checkpoint
+    # and history root in every file older than #49 -- is a
+    # `burl-tree-v1` object, and `.parse_root_object` reads it. It is
+    # *stale*, not unreadable: the store says `root`, the bytes say a
+    # root, and a reader gets a root. Reported under the same number as
+    # a defect, it would make `burl stats` print the size of a file's
+    # retained history as one, and a detector whose normal reading is a
+    # large number has stopped detecting. Reported under no number, the
+    # object #387 found in `burl.burl` -- visible only because a count
+    # showed something the parser refused -- would have been hidden the
+    # day `.parse_note` learned to read `burl-note-v2` forward, which it
+    # now does; that object is *stale* today and still counted. So it is
+    # two numbers out of one scan, and neither hides the other.
+    #
+    # Adding a tag here is a claim that a parser reads it, and
+    # `merkle_spec` holds the two together.
+    def self.accepted_tags(kind : String) : Array(String)
+      case kind
+      when "root" then [ROOT_TAG, ROOT_TAG_V1]
+      when "note" then [NOTE_TAG, NOTE_TAG_V2]
+      else
+        expected_tag(kind).try { |tag| [tag] } || [] of String
       end
     end
 
@@ -579,7 +707,33 @@ module Burl
 
     # One object whose `objects.kind` disagrees with the tag written
     # inside its body: what is stored, and what a reader would accept.
-    record TagMismatch, hash : String, kind : String, tag : String
+    record TagMismatch, hash : String, kind : String, tag : String do
+      # Two categories out of one query (#49, and the disagreement it
+      # forced between two rules). **Unreadable**: no reader of `kind`
+      # accepts the tag -- a genuine defect, expected to be 0, the
+      # number #387 exists for. **Stale**: a reader accepts it but it is
+      # not the current tag -- a rehash-pending count, expected to be
+      # large right after any serialisation bump and to decay as roots
+      # are retired. Both stay *reported*, so the measurement is of what
+      # is written; the status is what stops a file's whole retained
+      # history printing as defects the day a tag moves.
+      enum Status
+        Unreadable
+        Stale
+      end
+
+      def status : Status
+        Merkle.accepted_tags(kind).includes?(tag) ? Status::Stale : Status::Unreadable
+      end
+
+      def unreadable? : Bool
+        status.unreadable?
+      end
+
+      def stale? : Bool
+        status.stale?
+      end
+    end
 
     # Every object in the store whose `kind` column and body tag
     # disagree (#387).
@@ -624,14 +778,20 @@ module Burl
     # method exists because of.
     def tag_mismatches : Array(TagMismatch)
       rows = [] of TagMismatch
-      @db.query(<<-SQL, NOTE_TAG, ROOT_TAG, BLOCK_TAG) do |rs|
+      # Everything not written in the *current* tag for its kind comes
+      # back, and `TagMismatch#status` says which of the two things that
+      # means; the query does not know about `.accepted_tags` on purpose,
+      # so that the count of what is written stays one scan and one
+      # answer whatever the reader learns to accept later.
+      @db.query(<<-SQL, NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG) do |rs|
         SELECT hash, kind, substr(body, 1, instr(body, ',')) AS head
         FROM objects
         WHERE substr(body, 1, instr(body, ',') - 1) <> (
           CASE kind
-            WHEN 'note'  THEN length(:note)  || ':' || :note
-            WHEN 'root'  THEN length(:root)  || ':' || :root
-            WHEN 'block' THEN length(:block) || ':' || :block
+            WHEN 'note'     THEN length(:note)     || ':' || :note
+            WHEN 'root'     THEN length(:root)     || ':' || :root
+            WHEN 'block'    THEN length(:block)    || ':' || :block
+            WHEN 'settings' THEN length(:settings) || ':' || :settings
           END)
           OR instr(body, ',') = 0
         SQL
@@ -709,8 +869,25 @@ module Burl
     end
 
     def root_children(hash : String) : Array(String)
+      root_object(hash).children
+    end
+
+    def root_object(hash : String) : RootObject
       text = object(hash) || raise Error.new("no object #{hash}")
-      Merkle.parse_root(text)
+      Merkle.parse_root_object(text)
+    end
+
+    # The settings object a root names, or nil for a root with no pins
+    # -- which is every `burl-tree-v1` root, and every v2 root over a
+    # file nobody pinned anything in.
+    def root_settings(hash : String) : SettingsObject?
+      settings_hash = root_object(hash).settings || return nil
+      settings_object(settings_hash)
+    end
+
+    def settings_object(hash : String) : SettingsObject
+      text = object(hash) || raise Error.new("no object #{hash}")
+      Merkle.parse_settings(hash, text)
     end
 
     # The hash the tree at `hash` takes when **restated in the
@@ -1001,8 +1178,10 @@ module Burl
 
     private def publish_root! : String
       children = child_ids(nil).map { |child_id| ensure_hash(child_id) }
-      text = Merkle.serialize_root(children)
-      hash = store(Blob.new(Merkle.digest(text), "root", text, children))
+      settings = settings_blob
+      store(settings) if settings
+      text = Merkle.serialize_root(children, settings.try(&.hash))
+      hash = store(Blob.new(Merkle.digest(text), "root", text, root_edges(settings, children)))
       @db.exec(<<-SQL, LIVE_ROOT, hash)
         INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
         ON CONFLICT(name) DO UPDATE
@@ -1718,10 +1897,35 @@ module Burl
       hashes = {} of Int64 => String
       blobs = [] of Blob
       children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs)
-      root_text = Merkle.serialize_root(children)
-      root = Blob.new(Merkle.digest(root_text), "root", root_text, children)
+      settings = settings_blob
+      blobs << settings if settings
+      root_text = Merkle.serialize_root(children, settings.try(&.hash))
+      root = Blob.new(Merkle.digest(root_text), "root", root_text, root_edges(settings, children))
       blobs << root
       Computed.new(hashes, root.hash, blobs)
+    end
+
+    # The file's pins as one blob, or nil when there are none -- read
+    # straight off `file_settings` so that, like `#compute` for notes,
+    # this is the independent answer `#consistent?` holds the recorded
+    # root against. Only `key` and `value`: `updated_at` and `device`
+    # are outside the hash (ADR-0040 §3).
+    private def settings_blob : Blob?
+      pairs = [] of {String, String}
+      @db.query("SELECT key, value FROM file_settings ORDER BY key") do |rs|
+        rs.each { pairs << {rs.read(String), rs.read(String)} }
+      end
+      return nil if pairs.empty?
+      text = Merkle.serialize_settings(pairs)
+      Blob.new(Merkle.digest(text), "settings", text, [] of String)
+    end
+
+    # What the root blob's `object_edges` carry: the settings hash
+    # first, then the note children -- so GC reaches the pins through
+    # the root exactly as it reaches a note, while `#root_children`,
+    # which reads the *bytes*, keeps answering notes only.
+    private def root_edges(settings : Blob?, children : Array(String)) : Array(String)
+      settings ? [settings.hash] + children : children
     end
 
     # Post-order, so `blobs` comes out child-before-parent and can be

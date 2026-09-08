@@ -165,10 +165,12 @@ behaviour `settings.cr` argued for survives for every key nobody
 pinned, and a person who never pins anything sees no change at all.
 Unpinning is a `DELETE`, and the file falls back one step.
 
-Slice 1 pins `font_size`, `wrap_at` and `tab_size`. `theme` is pinnable
-by *shipped* id only: `custom` names a seventeen-colour palette that
-lives in `settings.json`, and pinning the name without the colours would
-pin nothing. The palette travelling is a later slice, not a
+Slice 1 pins `font_size`, `wrap_at`, `tab_size` and `theme`. `theme` is
+pinnable by *shipped* id only, and `Burl::FileSettings#set!` **refuses**
+`custom` rather than storing it: that name is a seventeen-colour palette
+that lives in `settings.json`, and pinning the name without the colours
+would pin nothing on the next machine -- a key that half-works is worse
+than one that is absent. The palette travelling is a later slice, not a
 restriction.
 
 ### 5. The settings object is a field of the root, not a child
@@ -204,7 +206,19 @@ reaches a note.
 did precisely this to admit `'block'`: the probe reads the stored DDL
 (`objects_allow_block?`), and `widen_object_kinds` is the rebuild.
 `#to_v18` copies both. `Merkle.expected_tag` gets a fourth arm, which is
-#387's one place, and `#tag_mismatches` the fourth tag.
+#387's one place. `#tag_mismatches` gets the fourth tag and one
+distinction it did not have to draw before: every fork pin, checkpoint
+and history root recorded before this bump is a `burl-tree-v1` object,
+and the parser still reads it. Counting it beside a defect would print
+the size of a file's history under the name of one; hiding it would
+hide the next #387, which was found because a count showed something
+unreadable. So `tag_mismatches` keeps reporting everything not written
+in the current tag, and `TagMismatch#status` splits the count in two:
+*unreadable* (no reader of that kind accepts the tag; the defect number,
+expected to be 0) and *stale* (accepted under an older tag; a
+rehash-pending number, large after any bump and decaying). `burl stats`
+prints both. `Merkle.accepted_tags` is the list the split is decided
+against.
 
 ### 6. The drain: per-key three-way, last-writer-wins where the base cannot decide, spliced before the rebuild
 
@@ -258,13 +272,20 @@ notes and blocks, as one more field of `Source`. That method is under
 `Checkout.revert!` materialises a retained root's notes and blocks and
 then names that root live. With a settings field in the root, a revert
 that left `file_settings` untouched would produce a live root whose
-settings hash disagrees with the table — `Merkle#consistent?` false
-after every revert, and a drain computing a base off a lie. So a
-checkout writes the target root's pins into the table as part of the
+settings hash disagrees with the table. Measured, it is worse than a
+lie: `revert!` asserts that the rebuilt root *is* the target, so a
+checkout that left the pins alone would rebuild a root carrying today's
+pins and **refuse** whenever a pin had moved since the root was
+recorded. So a checkout writes the target root's pins into the table as part of the
 same verb, with `updated_at` set to now and `device` to this one: the
-person reverting is the writer. It is cheap, and the alternative lies.
-The touch point is flagged rather than built, because `revert!` is
-under #479's examination and its transaction shape may move.
+person reverting is the writer. It is cheap, and the alternative fails.
+`Checkout.restore_settings` is that write, called at the end of
+`Checkout.apply!` before `revert!` rebuilds.
+
+The same equality is #479, and this bump is what makes it fire: a root
+recorded before `burl-tree-v2` is a v1 object no rebuild can reproduce,
+so until #479 compares by content, reverting to any pre-v18 root
+refuses. #479 lands before this does.
 
 ### 8. `#to_v18`, and the claim it has to correct
 
