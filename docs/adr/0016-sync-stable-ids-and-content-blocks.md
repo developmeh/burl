@@ -725,6 +725,105 @@ next reader does not start from the ticket's premise:
 **Attachments (#60) get the same treatment first**, or this is the
 second time a bump was spent on the smaller half.
 
+## Amendment, 2026-09-08: keep-both is superseded, and a different resolver meant a different rule
+
+Part 6 above says overlapping edits "go to a resolver offering
+base/mine/theirs, with **keep-both as the default** since it never loses
+text", and that "tree conflicts are a *different* resolver". Both
+sentences have been answered by implementation, one against the ADR and
+one in a narrower way than it reads. Recorded here rather than edited
+into §6, so that what was decided in August stays legible beside what
+was learned since.
+
+### Keep-both is not the default, and is not offered at all
+
+`Conflicts::Resolution` is `Mine | Theirs | Edited`. There is no
+keep-both, and its absence is a decision rather than an omission.
+
+**The engine cannot author it.** `conflicts.cr`'s own argument, made
+when the enum had two members: "keep both" is a text merge somebody has
+to author, and every shape of it this engine could offer — concatenate,
+interleave, mine-then-theirs — is a guess at an ordering the person is
+better placed to make by taking one side and editing it. §6's premise
+was that keep-both "never loses text", which is true and is not the
+whole question: it does not lose text and it does not produce a document
+anybody wrote.
+
+**And it was measured, on the other side of the file.**
+[#338](https://todo.sr.ht/~ninjapanzer/burl/338) reached the same
+conclusion independently for *live* collisions between two writers on
+one open `.burl`, where the same doubling had actually shipped. What the
+demonstration showed is the part worth keeping, because it is evidence
+rather than argument:
+
+- **It was invisible to the person whose text it was.** A doubled line
+  is only visible to somebody who notices a line they did not write
+  appearing under one they did — and the count went to the *other*
+  writer, over the wire.
+- **It was permanent.** Nothing in burl could tell a doubled line from
+  prose, so nothing could ever offer to resolve it. A resolver's output
+  has to be distinguishable from ordinary text or it is not a resolution,
+  it is a mess with provenance nobody recorded.
+
+So the collision now keeps exactly one line and files the other where a
+person can be shown it — `write_conflicts` for the live case,
+`merge_conflicts` for a drain.
+
+**`Edited` is what replaced it**
+([#215](https://todo.sr.ht/~ninjapanzer/burl/215),
+[0027](0027-the-resolver-becomes-an-editable-three-way-diff.md)). It is
+deliberately not keep-both reintroduced: it carries a string a person
+actually typed, never one the engine authored. It applies only to a
+block conflict, because a note-scalar row — a differing title, icon,
+format or parent — has no single span of text to have edited, and
+`Conflicts.resolve!` refuses it.
+
+That distinction has a live precondition, and it is worth stating in the
+same breath as the decision:
+[#455](https://todo.sr.ht/~ninjapanzer/burl/455) — until the Resolution
+pane accepts typing, `Edited` can only ever carry the `Diff3` seed the
+pane was opened with, which makes it a third label on the same content
+rather than a third option. **Keep-both is the right thing to have
+dropped only once a person can type**; the alternative to an engine's
+guess has to be a person's answer, not an auto-merge with extra steps.
+
+### "A different resolver" meant different semantics, not a different surface
+
+§6's second carve-out reads as a second pane. Paul settled it on
+2026-09-08 as the narrower thing: a tree conflict gets a different
+**rule** on the same surface. Deletion-loses-to-edit is applied by the
+engine — `import.cr`'s block loop in both directions, and the note tier
+above it — and the row is still queued so a person sees that it
+happened (`conflicts.cr`'s note on the resolved kinds). There is no
+separate tree-conflict pane, and one is not owed.
+
+The reason it reads as satisfied rather than as a compromise: what §6
+wanted from "a different resolver" was that a subtree not be silently
+lost to somebody else's delete, on the grounds that resurrecting one is
+recoverable and the alternative is not. A rule that resurrects it and
+records that it did delivers exactly that, and a second pane would only
+be asking a person to confirm the answer the ADR already fixed.
+
+### The rest of §6 is implemented
+
+Recorded because this ADR predates all of it and §6 still reads as a
+plan. The three tiers are `Import::Pass`'s block loop — a block only one
+side touched is not a conflict, `Diff3.merge` for the non-overlapping
+case, and a queued row for the rest — with `Blocks#merge_buffer`
+carrying the same three tiers for the live-writer case. The merge base
+is the pinned fork-point tree, as §6 says it would be, through
+`Import.discover_base` and the `fork:`/`import:` pins whose lifetimes
+[0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) tabulates.
+The `rich_spans` carve-out is real and coarser than designed, for the
+reason §6 predicted — the block-local column still has no production
+writer ([#401](https://todo.sr.ht/~ninjapanzer/burl/401)). Titles resolve
+before the link graph is rebuilt, and `import.cr` cites this section by
+name where it does so. A conflict does not block the drain.
+
+[#69](https://todo.sr.ht/~ninjapanzer/burl/69) is closed on that
+survey. What remains of §6 is #455 and #401, both of which have their
+own tickets.
+
 ## Consequences
 
 **What this buys.** Rename stops breaking links, and `resolve_title`'s
