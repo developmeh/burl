@@ -768,7 +768,10 @@ module Burl
     # there is no equivalent of it to keep out here.
     def reconcile(note_id : Int64, lines : Array({String?, String})) : Array(String)
       ids = [] of String
-      deferring(note_id) { |conn| ids = reconcile_on(conn, note_id, lines) }
+      # `[0]`: the rows `#reconcile_on` also returns are #417's, and this
+      # caller has no base to advance -- `Notes#set_body_lines` hands the
+      # ids back to a buffer that keeps no snapshot.
+      deferring(note_id) { |conn| ids = reconcile_on(conn, note_id, lines)[0] }
       # Outside the transaction, for the reason `#replace_all` spells out
       # at the same point: `Merkle#touch!` opens its own.
       touch_or_defer!(note_id)
@@ -793,8 +796,34 @@ module Burl
     # lock cannot disagree, and leaving the read here keeps the public
     # `#reconcile` a single call rather than two things a caller has to
     # order correctly.
+    #
+    # ## Why it returns the rows as well as the ids (#417)
+    #
+    # `App#flush_body!` used to advance `@body_base` with a *fresh*
+    # `Blocks#of(id)` after this had committed -- a read outside the
+    # write, with nothing bounding the gap. A second writer landing in it
+    # put its block into the base without putting it into the editor, and
+    # on the next flush `#merge_buffer` saw a base block the buffer did
+    # not name with base and live text equal, excluded it from `foreign`,
+    # and `#reconcile`'s doom-list deleted it as the person's own
+    # deletion. No conflict row, no signal: the pre-#270 clobber, arriving
+    # through the path #270 was written to close. #277 is the identical
+    # defect one layer down, and its fix -- read under the lock that will
+    # act on the read -- is this one: the base advances to what the flush
+    # *wrote*, taken on the transaction's own connection, so there is no
+    # gap for a writer to land in.
+    #
+    # **Re-read rather than assembled**, and that is deliberate. This
+    # method knows every ordinal it kept and every one it minted, so the
+    # row list could be built without a query -- and would be a second
+    # implementation of ordinals, resurrection and demotion, correct on
+    # the day it was written. One `#of` on the connection that just wrote
+    # is the same answer with no second author. The early return needs no
+    # query at all: it fires only when nothing was doomed, nothing
+    # retexted and every line kept a block, so the survivors in buffer
+    # order *are* the note's rows.
     private def reconcile_on(conn : DB::Connection, note_id : Int64,
-                             lines : Array({String?, String})) : Array(String)
+                             lines : Array({String?, String})) : {Array(String), Array(Block)}
       current = of(conn, note_id)
       by_id = {} of String => Block
       current.each { |block| by_id[block.stable_id] = block }
@@ -826,7 +855,8 @@ module Burl
       end
 
       if doomed.empty? && retexted.empty? && kept.none?(Nil)
-        return kept.map { |block| block.not_nil!.stable_id }
+        survivors = kept.map(&.not_nil!)
+        return {survivors.map(&.stable_id), survivors}
       end
 
       # The ordinal an inserted line has to land *before*: the next line
@@ -882,7 +912,12 @@ module Burl
       # because a flush that deleted nothing cannot have stranded
       # anything.
       WriteConflicts.sweep!(conn) unless doomed.empty?
-      ids.map(&.not_nil!)
+      # The rows as this transaction leaves them (#417), on its own
+      # connection and before it commits, so nothing can have landed
+      # between the write and the read. The method comment argues why
+      # this is a query rather than a list assembled from the three
+      # loops above.
+      {ids.map(&.not_nil!), of(conn, note_id)}
     end
 
     # Whose buffer `#merge_buffer` is being handed, which is the one
@@ -931,11 +966,26 @@ module Burl
     # ids stay parallel, the editor keeps its caret, and nothing is
     # yanked out from under somebody mid-word. It was the old doubling
     # that forced a reload, not the collision.
+    #
+    # `blocks` is the note's rows as this merge left them, read on the
+    # transaction's own connection before it committed (#417). It is
+    # what an undiverged caller advances its base to, and it exists
+    # because the obvious alternative -- re-reading the rows once the
+    # call has returned -- is a read outside the write with nothing
+    # bounding the gap, which is the whole of that ticket.
+    # `#reconcile_on` carries the argument.
+    #
+    # **It is the note's rows and not the caller's lines**, so it is
+    # meaningful on the diverged path too: it is precisely the list a
+    # diverged caller would have had to re-read to rebuild itself. Only
+    # `ids` carries the parallel-to-my-buffer promise, and only when
+    # `diverged` is false.
     record BufferMerge,
       ids : Array(String),
       body : String,
       diverged : Bool,
-      conflicts : Int32
+      conflicts : Int32,
+      blocks : Array(Block)
 
     # `#reconcile` for a buffer that also remembers what it was **loaded
     # from** -- ticket #270, and the gap that ticket names is exactly the
@@ -1046,6 +1096,11 @@ module Burl
       merged_body = ""
       diverged = false
       conflicts = 0
+      # #417: the rows this merge leaves behind, taken inside the same
+      # transaction. Declared out here rather than returned from the
+      # block because `#deferring` yields for the connection, not for a
+      # value.
+      written = [] of Block
       deferring(note_id) do |conn|
         current = of(conn, note_id)
         base_by_id = {} of String => Block
@@ -1223,13 +1278,13 @@ module Burl
           end
         end
 
-        ids = reconcile_on(conn, note_id, merged)
+        ids, written = reconcile_on(conn, note_id, merged)
         merged_body = Blocks.join(merged.map { |line| line[1] })
       end
       # Outside the transaction, for `#reconcile`'s reason: `Merkle#touch!`
       # opens its own.
       touch_or_defer!(note_id)
-      BufferMerge.new(ids, merged_body, diverged, conflicts)
+      BufferMerge.new(ids, merged_body, diverged, conflicts, written)
     end
 
     # Rewrites a note's blocks **in place**, one text per existing block,

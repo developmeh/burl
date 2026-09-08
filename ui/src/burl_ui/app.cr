@@ -2306,7 +2306,35 @@ module Burl
           # moves forward to this save -- without this, the user's own
           # last edit would read as "both sides moved" on the next
           # flush and conflict with itself.
-          @body_base = @notes.blocks.of(id)
+          #
+          # **From the rows the flush wrote, never a re-read (#417).**
+          # This was `@notes.blocks.of(id)`, and d556622's message for
+          # it said "the base advances to the rows just written" while
+          # the code asked the database again. That question is asked
+          # after the merge has committed, outside the write, with
+          # nothing bounding the gap -- so a second writer landing in it
+          # put its block into the base without putting it into the
+          # editor, and the *next* flush found a base block the buffer
+          # did not name with base and live text equal, excluded it from
+          # `foreign`, and doomed it as the person's own deletion. No
+          # conflict row and no signal: the pre-#270 clobber, through
+          # the path #270 was written to close.
+          #
+          # The poll does not cover it, either way round. A write that
+          # landed before `@tree.replace_items` above leaves
+          # `#reload_from_disk!`'s equality guard looking at a tree that
+          # already holds it, so it reloads nothing; and when the buffer
+          # is dirty that method flushes *first* and then skips the
+          # rebuild because it flushed -- so the flush the poll triggers
+          # is the one that deletes.
+          #
+          # `merge.blocks` is read on the merge's own connection inside
+          # the transaction that wrote them, which is the same answer
+          # this line wanted with no gap to land in. It is #277's fix
+          # one layer up, and the rule `BodyBlocks` states at the top of
+          # its file: a base captured anywhere other than the read that
+          # built the buffer describes some other moment.
+          @body_base = merge.blocks
         end
         # #338. A collision on *this* flush queues a row and, on the
         # `Side::Mine` path the editor takes, deliberately does not
