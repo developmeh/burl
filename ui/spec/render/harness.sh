@@ -34,6 +34,22 @@
 # Exit status is the test result: 0 all scenarios matched, 1 otherwise.
 set -uo pipefail
 
+# The window every scenario opens at unless its fourth column pins its
+# own (#460). The value is 800x450, which is what the whole corpus was
+# already rendered at -- but it used to arrive by *inheritance*: an
+# empty `BURL_UI_WINDOW` falls through to burl's own
+# `DEFAULT_WINDOW_WIDTH`/`_HEIGHT` in `ui.cr`, so the goldens
+# photographed whatever size the app happened to open at rather than a
+# size the suite had chosen. Naming it here makes the corpus a
+# minimum-geometry suite in its own right: every coordinate fact in it
+# moves when this line moves, and stays put when the app's default
+# does.
+#
+# Deliberately not overridable from the environment, unlike FUZZ below.
+# A golden is a photograph of one geometry, so a run that quietly used
+# another would report failures that say nothing about the tree.
+HARNESS_WINDOW=800x450
+
 : "${FUZZ:=1%}"
 : "${MAX_DIFF_PIXELS:=0}"
 : "${UPDATE_GOLDEN:=0}"
@@ -70,10 +86,10 @@ flush_rules() {
 # where "four frames later" is already past it.
 #
 # Fourth column, optional: the window size, WIDTHxHEIGHT (#191, #256).
-# Empty means burl's own 800x450, which is what every scenario but the
-# 500x300 ones wants -- and 500x300 is `ui.cr`'s stated minimum, i.e. the
-# smallest window a person can actually put burl in and the one every
-# floating panel's height budget is written against. Reaching this column
+# Empty means `HARNESS_WINDOW` above, which is what every scenario but
+# the 500x300 and 1000x700 ones wants -- and 500x300 is `ui.cr`'s stated
+# minimum, i.e. the smallest window a person can actually put burl in and
+# the one every floating panel's height budget is written against. Reaching this column
 # means writing the frames column explicitly (`4`, its default), because
 # these are positional; that is ugly, and it is still better than a
 # second file to look a scenario's options up in.
@@ -282,7 +298,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
-       BURL_UI_WINDOW="${window:-}" \
+       BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20

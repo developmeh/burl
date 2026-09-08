@@ -294,8 +294,10 @@ Raylib.set_config_flags((Raylib::ConfigFlags::WindowResizable | Raylib::ConfigFl
 # (#191, #256), and a test hook exactly like `BURL_UI_SCREENSHOT` and
 # `BURL_UI_CLOCK` above rather than a preference.
 #
-# Every scenario in `ui/spec/render/scenarios.tsv` renders at 800x450,
-# where every floating panel in burl fits with room to spare. Two of them
+# Every scenario in `ui/spec/render/scenarios.tsv` renders at the
+# harness's own 800x450 -- named by `HARNESS_WINDOW` there since #460
+# rather than inherited from `DEFAULT_WINDOW_*` here -- where every
+# floating panel in burl fits with room to spare. Two of them
 # had outgrown the 280px a **500x300** window leaves above the footer and
 # no scenario could say so, because the harness had no way to ask for a
 # window that size. This is that way.
@@ -313,8 +315,9 @@ Raylib.set_config_flags((Raylib::ConfigFlags::WindowResizable | Raylib::ConfigFl
 #
 # **When it is set at all -- even to the empty string -- the size burl
 # remembers is neither read nor written for this run (#331).** The
-# harness sets it on every scenario's environment, empty for the ones
-# that do not pin a size, so this one condition is what makes it
+# harness sets it on every scenario's environment -- its own
+# `HARNESS_WINDOW`, 800x450, for the ones that do not pin a size of
+# their own (#460) -- so this one condition is what makes it
 # impossible for a stored window size to move a golden: not "the
 # harness gives each scenario a fresh settings.json" (it does, and that
 # is real isolation), but "no run under this variable consults the
