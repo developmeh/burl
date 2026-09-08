@@ -31,12 +31,11 @@ module Burl
       class Mismatch < Exception; end
 
       # `${XDG_CONFIG_HOME:-~/.config}/burl/known_hosts`, beside
-      # `device_id` and `serve_host_key`.
+      # `device_id` and `serve_host_key` -- through `Burl::Paths` since
+      # #94, which is what makes "beside" structural rather than a
+      # coincidence three functions maintained separately.
       def self.path : String
-        base = ENV["XDG_CONFIG_HOME"]?
-        base = nil if base.try(&.empty?)
-        base ||= File.join(Path.home.to_s, ".config")
-        File.join(base, "burl", "known_hosts")
+        File.join(Burl::Paths.config_dir, "known_hosts")
       end
 
       # The host part of a base URL, which is what a pin is keyed on. A

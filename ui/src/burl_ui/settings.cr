@@ -1,3 +1,4 @@
+require "./platform"
 require "json"
 
 module Burl
@@ -723,9 +724,14 @@ module Burl
         ENV["BURL_UI_SETTINGS"]? || File.join(config_dir, "settings.json")
       end
 
+      # `Platform`'s since #94, which forwards to `Burl::Paths` -- the
+      # one place the `XDG_CONFIG_HOME`-or-platform-default rule is
+      # spelled now, instead of the five that spelled it separately.
+      # `BURL_UI_SETTINGS` above still overrides the whole path and is
+      # untouched: it is the render harness's isolation, and a base
+      # directory is not what it overrides.
       private def self.config_dir : String
-        base = ENV["XDG_CONFIG_HOME"]?.presence || File.join(Path.home.to_s, ".config")
-        File.join(base, "burl")
+        Platform.config_dir
       end
 
       # Missing file (first run) or a corrupt one (hand-edited, or from a
