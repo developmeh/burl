@@ -161,6 +161,58 @@ module Burl
     ROOT_TAG  = "burl-tree-v1"
     BLOCK_TAG = "burl-block-v1"
 
+    # The one superseded note serialisation `.parse_note` still reads
+    # (#387), and the reason it reads it rather than refusing it.
+    #
+    # ## What separates it from `NOTE_TAG`
+    #
+    # Exactly one field: `extension`, the `opt` v3 inserted after
+    # `format` and ahead of `icon` (#169). That is not an inference from
+    # the changelog, it is visible in the bytes -- a v2 note carries two
+    # nil-markers where a v3 note carries three:
+    #
+    #     v2  ...,8:markdown,--3:223,64:58e365fd...
+    #     v3  ...,8:markdown,---2:94,64:647c9da9...
+    #
+    # So reading one forward is exact rather than best-effort: every
+    # other field is in the same place with the same meaning, and
+    # `extension` is `nil` because the column did not exist when these
+    # bytes were written. There is no v2 note whose extension was
+    # anything else, which is what makes this a widening rather than a
+    # guess.
+    #
+    # ## Why this is not a hole in the backstop
+    #
+    # The exact-tag check was doing two jobs and only one of them is
+    # safety. Refusing bytes this build **cannot interpret** -- a
+    # `burl-note-v4` from a newer binary, a truncated body, a hash naming
+    # a block -- is the backstop, and it is untouched: anything that is
+    # neither tag still raises the identical error. Refusing bytes it
+    # *can* interpret exactly was never protecting anybody; it was an
+    # unhandled known case wearing a guard's clothes. The check
+    # conflated "not current" with "not understood" and only the first
+    # is relaxed here.
+    #
+    # `#tag_mismatches` is what keeps that honest, and the division of
+    # labour is deliberate: it reads what is **written** rather than
+    # what a reader accepts, so this widening does not make a stale
+    # object stop being reported. A file holding one still says so in
+    # `burl stats`; it just stops taking history down with it.
+    #
+    # ## What this does *not* fix, and the trap that follows
+    #
+    # A reader is not the only thing that meets these bytes.
+    # `Checkout.revert!` round-trips the target tree through
+    # `#rebuild!`, which re-serialises from rows and therefore always
+    # writes `NOTE_TAG` -- so a tree containing one of these rebuilds to
+    # a *different* root hash and fails that verb's `rebuilt == target`
+    # equality. Reading forward moves that failure from
+    # `Merkle::Error` to `Checkout::Error`; it does not remove it. The
+    # equality is the separate defect and it is general -- it cannot
+    # survive any future tag bump either, in files with no v2 object at
+    # all. Do not read this constant as evidence that revert is safe.
+    NOTE_TAG_V2 = "burl-note-v2"
+
     # Both a `DB::Database` and a bare `DB::Connection` are accepted, and
     # the connection case is not hypothetical: `Burl::Migrate` builds the
     # whole tree inside one `BEGIN IMMEDIATE` on one connection, and
@@ -398,13 +450,23 @@ module Burl
     def self.parse_note(hash : String, text : String) : NoteObject
       reader = Reader.new(text)
       tag = reader.net
-      raise Error.new("#{hash} is not a #{NOTE_TAG} object (tag #{tag.inspect})") unless tag == NOTE_TAG
+      # `NOTE_TAG_V2` carries the whole argument for why a second tag is
+      # accepted here and why that is not a weaker backstop. Anything
+      # that is neither raises exactly as it always did.
+      unless tag == NOTE_TAG || tag == NOTE_TAG_V2
+        raise Error.new("#{hash} is not a #{NOTE_TAG} object (tag #{tag.inspect})")
+      end
       stable_id = reader.net
       parent_stable_id = reader.opt
       sort_key = reader.net
       title = reader.net
       format = reader.net
-      extension = reader.opt
+      # The only field v2 does not have. Read positionally off the tag
+      # rather than by probing the reader: `opt` cannot tell a missing
+      # field from a present nil one, so a v2 body parsed as v3 would
+      # silently take `icon`'s marker for `extension` and shift every
+      # remaining field by one -- which parses, and is wrong.
+      extension = tag == NOTE_TAG ? reader.opt : nil
       icon = reader.opt
       rich_spans = reader.opt
       blocks = read_children(reader)

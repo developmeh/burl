@@ -51,6 +51,43 @@ private def block_hashes(body : String) : Array(String)
   end
 end
 
+# The bytes a `burl-note-v2` note object was written with (#387): every
+# field v3 has except `extension`, the `opt` v3 inserted after `format`.
+#
+# Spelled out here rather than derived from `Merkle.serialize_note`, and
+# that is the whole point of it. This build can no longer *write* a v2
+# body, so a fixture that shared the current serialiser would silently
+# stop being a v2 fixture the day the tag moves again -- a check that
+# tracks the thing it is checking, which is the failure #387 is about.
+# These bytes are frozen because the format is.
+private def v2_note_body(stable_id : String = "a" * 32,
+                         parent_stable_id : String? = nil,
+                         sort_key : String = "V1a4kQ",
+                         title : String = "Title",
+                         format : String = "markdown",
+                         icon : String? = nil,
+                         rich_spans : String? = nil,
+                         blocks : Array(String) = [] of String,
+                         children : Array(String) = [] of String) : String
+  net = ->(value : String) { "#{value.bytesize}:#{value}," }
+  opt = ->(value : String?) { value ? "+#{net.call(value)}" : "-" }
+  String.build do |io|
+    io << net.call("burl-note-v2")
+    io << net.call(stable_id)
+    io << opt.call(parent_stable_id)
+    io << net.call(sort_key)
+    io << net.call(title)
+    io << net.call(format)
+    # No `extension` here. That absence is the entire fixture.
+    io << opt.call(icon)
+    io << opt.call(rich_spans)
+    io << net.call(blocks.size.to_s)
+    blocks.each { |hash| io << net.call(hash) }
+    io << net.call(children.size.to_s)
+    children.each { |hash| io << net.call(hash) }
+  end
+end
+
 describe Burl::Merkle do
   describe "the serialisation" do
     it "cannot be confused about where one field ends and the next begins" do
@@ -197,6 +234,83 @@ describe Burl::Merkle do
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text[0, text.size - 3]) }
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text + "junk") }
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v3,") }
+    end
+
+    # #387. This repository's own `burl.burl` holds exactly one object
+    # with `kind = 'note'` and a body tagged `burl-note-v2`
+    # (`f7c4e393...`, 15295 bytes) -- unreachable from `live`, so
+    # ordinary editing never meets it, and reachable from nine
+    # `history:` roots, which are the "undo that delete" targets a
+    # person reaches for on purpose. `.parse_note` raised on it, and
+    # took the whole revert down with it.
+    it "reads a superseded burl-note-v2 body forward" do
+      blocks = block_hashes("first\nsecond")
+      v2 = v2_note_body(title: "START HERE", icon: "✓", blocks: blocks)
+
+      # The fixture is only a fixture if it really is v2, so both halves
+      # are asserted rather than trusted: the tag, and *one fewer byte*
+      # than the v3 serialisation of the same note -- the single `-`
+      # marker standing for the `extension` v2 does not have. A fixture
+      # that had quietly become v3 would make every claim below pass for
+      # the wrong reason, which is the shape of failure this ticket is
+      # about in the first place.
+      v2.should start_with("12:burl-note-v2,")
+      v3 = Burl::Merkle.serialize_note(
+        sample_row(title: "START HERE", icon: "✓"), nil, blocks, [] of String)
+      v3.should start_with("12:burl-note-v3,")
+      v2.bytesize.should eq(v3.bytesize - 1)
+
+      parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(v2), v2)
+      parsed.stable_id.should eq("a" * 32)
+      parsed.parent_stable_id.should be_nil
+      parsed.sort_key.should eq("V1a4kQ")
+      parsed.title.should eq("START HERE")
+      parsed.format.should eq("markdown")
+      parsed.icon.should eq("✓")
+      parsed.rich_spans.should be_nil
+      parsed.blocks.should eq(blocks)
+      parsed.children.should be_empty
+      # The field v3 added, and the only honest answer for bytes written
+      # before the column existed.
+      parsed.extension.should be_nil
+    end
+
+    # The control that makes the example above mean something: widening
+    # to one *known* superseded tag is not widening to any tag. This is
+    # the half of the exact-tag check that was ever a backstop -- bytes
+    # this build cannot interpret -- and it is untouched.
+    it "still refuses a note tag it does not know" do
+      %w(burl-note-v1 burl-note-v4 burl-note-v30).each do |tag|
+        text = v2_note_body.sub("12:burl-note-v2,", "#{tag.bytesize}:#{tag},")
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v3 object/) do
+          Burl::Merkle.parse_note("x", text)
+        end
+      end
+    end
+
+    # The limit, pinned here rather than left in a comment. Reading a v2
+    # body forward makes the tree **readable**, not **reproducible**:
+    # `Merkle#rebuild!` re-serialises from rows and always writes
+    # `NOTE_TAG`, so the note takes a new hash and every root naming it
+    # takes one too. That is why `Checkout.revert!`'s `rebuilt == target`
+    # equality still fails on those nine history roots -- now with a
+    # `Checkout::Error` where it used to raise a `Merkle::Error`.
+    # Measured on the real object rather than argued: `f7c4e393...`
+    # re-serialises to `d526d0e9...`, which is in no store anywhere.
+    it "does not make a v2 tree reproducible, only readable" do
+      blocks = block_hashes("first\nsecond")
+      v2 = v2_note_body(title: "START HERE", icon: "✓", blocks: blocks)
+      parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(v2), v2)
+
+      reserialised = Burl::Merkle.serialize_note(
+        sample_row(stable_id: parsed.stable_id, sort_key: parsed.sort_key,
+          title: parsed.title, format: parsed.format,
+          extension: parsed.extension, icon: parsed.icon,
+          rich_spans: parsed.rich_spans),
+        parsed.parent_stable_id, parsed.blocks, parsed.children)
+
+      reserialised.should start_with("12:burl-note-v3,")
+      Burl::Merkle.digest(reserialised).should_not eq(parsed.hash)
     end
   end
 
