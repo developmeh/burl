@@ -660,11 +660,13 @@ describe Burl::UI::Settings do
   # `Raylib.window_maximized?`, which no spec here can reach and which
   # the live xdotool/wmctrl pass is the proof of instead.
   describe "the remembered window size" do
-    it "defaults to 800x450, the pair ui.cr used to hardcode" do
+    it "defaults to 1440x900, which #461 chose and #331's clamp makes safe" do
       with_temp_path do |path|
         File.exists?(path).should be_false
         settings = Burl::UI::Settings.load(path)
-        settings.window_size.should eq({800, 450})
+        # The literal as well as the constants: a spec that compared the
+        # constants only to themselves would pass whatever they became.
+        settings.window_size.should eq({1440, 900})
         settings.window_size.should eq({Burl::UI::Settings::DEFAULT_WINDOW_WIDTH,
                                         Burl::UI::Settings::DEFAULT_WINDOW_HEIGHT})
       end
@@ -719,7 +721,10 @@ describe Burl::UI::Settings do
         File.write(path, %({"font_size":14}))
         settings = Burl::UI::Settings.load(path)
         settings.font_size.should eq(14)
-        settings.window_size.should eq({800, 450})
+        # #461's pair, not the 800x450 such a file would have opened at
+        # before it: a settings.json with no window keys has no opinion
+        # to preserve, so it gets whatever the current default is.
+        settings.window_size.should eq({1440, 900})
       end
     end
   end

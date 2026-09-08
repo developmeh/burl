@@ -402,12 +402,35 @@ module Burl
       # The size burl opens its window at, and the floor a stored size
       # may never take it below (ticket #331).
       #
-      # 800x450 is not a new number: it is the pair `ui.cr` hardcoded at
-      # `InitWindow`, moved here so that "the size to open at" has one
-      # name whether it came from a previous session or from a first run
-      # that has none. That is what lets `#remember_window_size!`
-      # (app.cr) treat "keep whatever is stored" and "fall back to the
-      # default" as one sentence rather than two branches.
+      # One name for "the size to open at" whether it came from a
+      # previous session or from a first run that has none. That is what
+      # lets `#remember_window_size!` (app.cr) treat "keep whatever is
+      # stored" and "fall back to the default" as one sentence rather
+      # than two branches.
+      #
+      # **1440x900 since #461**, decided by Paul: *"1440 or something,
+      # unless the screen is too small"*. The second half of that
+      # sentence is not a second feature -- it is #331's monitor clamp
+      # in `ui.cr`, which already ran on every stored size and now earns
+      # its keep on the default too: the window opens at this pair and
+      # is shrunk to the display when the display is smaller. So this
+      # constant does not have to be the smallest screen anybody might
+      # own, which is the trade the old value was implicitly making.
+      #
+      # What it replaces is 800x450, the pair `ui.cr` hardcoded at
+      # `InitWindow` before #331 moved it here. That number was never a
+      # judgement about a comfortable window; it was a literal that
+      # nothing had revisited. The one place it *was* load-bearing --
+      # the 295 render goldens -- stopped inheriting it in #460 and
+      # names its own `HARNESS_WINDOW=800x450`, which is what makes
+      # moving this a one-line change rather than a re-photograph of
+      # the whole corpus.
+      #
+      # Nothing about the minimum moves with it. `MIN_WINDOW_*` below is
+      # still 500x300, every floating panel's height budget is still
+      # written against that, and the render suite still photographs
+      # scenarios there. This changes what burl *opens* at, not what it
+      # must survive.
       #
       # The floor is `Raylib.set_window_min_size`'s, which `ui.cr` still
       # installs -- from these constants now, so there is one source
@@ -419,10 +442,10 @@ module Burl
       # settings panel is sized against this floor meaning something --
       # below it the panel goes back over the footer -- so a preferences
       # file must not be able to undercut it.
-      DEFAULT_WINDOW_WIDTH  = 800
-      DEFAULT_WINDOW_HEIGHT = 450
-      MIN_WINDOW_WIDTH      = 500
-      MIN_WINDOW_HEIGHT     = 300
+      DEFAULT_WINDOW_WIDTH  = 1440
+      DEFAULT_WINDOW_HEIGHT =  900
+      MIN_WINDOW_WIDTH      =  500
+      MIN_WINDOW_HEIGHT     =  300
       # What the panel's spinner may write (#330).
       #
       # The ceiling is `Pacer::ACTIVE_FPS`: an idle target above the

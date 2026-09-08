@@ -605,8 +605,9 @@ module Burl
       #
       # **Measured before it was committed to, as #164 and #166 were, and
       # then measured again against the running binary at four window
-      # sizes rather than only in arithmetic.** At burl's default 800x450
-      # the content area is 430px (`content_h`); the demo's todo.txt note
+      # sizes rather than only in arithmetic.** At the 800x450 the render
+      # suite photographs -- burl's own default until #461 -- the content
+      # area is 430px (`content_h`); the demo's todo.txt note
       # -- no backlinks, two attachments, one link out -- puts this
       # section's top at 222 and its bottom at 332, with 98px to spare.
       # What opens *past* the section is budgeted separately, by the
