@@ -85,6 +85,41 @@ module Burl
         stable_id: #{stable_id}
         REF
       end
+
+      # The same note as a `burl://` URL (#458, #481).
+      #
+      # The other half of `.clipboard_text` rather than a replacement
+      # for it: that block is for a reader -- a person or an agent --
+      # who wants to *know* which note this is, and carries the database
+      # path and the integer id because those are what a human
+      # cross-checks against. This is for something that wants to
+      # *follow* it.
+      #
+      # **`stable_id`, never the integer `id`.** The integer is
+      # per-file: it means nothing in another database and nothing after
+      # a drain renumbers around it, so a link built on it breaks
+      # exactly when a link becomes useful, which is when it leaves the
+      # machine that made it. The 32-hex `stable_id` is the identity
+      # that already travels in the merkle tree and in
+      # `[[Title::stable_id]]` links, and it is what makes a reference
+      # "semi perm" in Paul's words rather than semi-permanent-looking.
+      #
+      # No file component, deliberately, and this is the part to
+      # revisit rather than to copy: the address names a note inside
+      # *some* database, which is enough for a link followed inside the
+      # burl that is already open on it and is not enough for one that
+      # has to decide which `.burl` to open first. #482 is where that
+      # decision lives; until it is made, adding a path here would be
+      # inventing the answer in the one place that is hardest to change
+      # later, because it is the part that gets pasted into other
+      # people's notes.
+      #
+      # The line half of #458 extends this rather than replacing it --
+      # a block `stable_id` or a line number appended -- so the
+      # note-level form has to stay a valid link on its own.
+      def self.link(stable_id : String) : String
+        "burl://note/#{stable_id}"
+      end
     end
   end
 end

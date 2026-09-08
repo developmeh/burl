@@ -78,4 +78,41 @@ describe Burl::UI::NoteRef do
       end
     end
   end
+
+  # #481/#458's address half, which is the part that outlives the menu
+  # it is reached from -- a link gets pasted into other people's notes
+  # and read back months later, and that is what "semi perm" asks of it.
+  describe ".link" do
+    it "addresses the note by its stable_id" do
+      Burl::UI::NoteRef.link("0de00000000000000000000000000002")
+        .should eq("burl://note/0de00000000000000000000000000002")
+    end
+
+    # **The integer id must not appear**, and this is the assertion that
+    # says why the two clipboard shapes are different functions rather
+    # than one with a flag. `.clipboard_text` above carries the id, the
+    # database path and the title on purpose, for a reader who wants to
+    # check which note this is. A *link* carrying any of them breaks the
+    # moment it leaves this machine -- the id is per-file, the path is
+    # per-machine -- which is exactly when a link is worth having.
+    it "carries neither the integer id nor a database path" do
+      link = Burl::UI::NoteRef.link("0de00000000000000000000000000002")
+      link.should_not contain("id 2")
+      link.should_not contain(".burl")
+      link.should_not contain("database")
+    end
+
+    # A real identity rather than the fixture's, so the shape is not
+    # asserted only against a hand-written constant that happens to be
+    # 32 characters.
+    it "builds a followable link for a freshly created note" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(parent_id: nil, title: "Real note")
+        Burl::UI::NoteRef.link(note.stable_id)
+          .should eq("burl://note/#{note.stable_id}")
+        note.stable_id.should match(/\A[0-9a-f]{32}\z/)
+      end
+    end
+  end
 end

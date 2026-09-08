@@ -174,6 +174,36 @@ describe Burl::UI::Footer do
     end
   end
 
+  # #481's other branch. The pair matters more than either message: the
+  # clipboard is invisible, `Copy reference >` now writes two different
+  # things, and the acknowledgement is the only thing on screen that
+  # says which one ran.
+  describe ".copied_note_link" do
+    it "says link where the other says reference" do
+      Burl::UI::Footer.copied_note_link(2_i64, "Getting started")
+        .should eq(%(copied link to "Getting started" - note 2))
+    end
+
+    # The property, rather than two example strings that happen to
+    # differ: a person who picked the wrong branch finds out from this
+    # word and from nothing else, so the two messages must never
+    # converge. A future edit that made both say "copied reference"
+    # would leave both specs above passing.
+    it "never reads the same as the reference message" do
+      Burl::UI::Footer.copied_note_link(2_i64, "Getting started")
+        .should_not eq(Burl::UI::Footer.copied_note_ref(2_i64, "Getting started"))
+    end
+
+    # It names the id, not the `stable_id` the link actually carries --
+    # 32 hex characters would crowd out the title and could not be
+    # truncated, since every character of an identity is load-bearing.
+    # What was copied is on the clipboard; this says which note.
+    it "names the readable id rather than the identity in the URL" do
+      Burl::UI::Footer.copied_note_link(2_i64, "Getting started")
+        .should contain("note 2")
+    end
+  end
+
   # #313. The two callers are `App#save_now!` (Ctrl+S) and
   # `App#resolve_current!` (an answer to a merge conflict), which is why
   # the verb is a parameter: one cause, one sentence, two gestures.

@@ -267,6 +267,38 @@ context-menu-over-row	right-click:10:31
 # golden now carries this entry; this one is about what the action does.
 context-menu-copy-reference	expand-all,down,clipboard:not the note reference,copy-note-ref,rename,paste
 
+# **#481: `Copy reference >` open, showing its two branches.** The
+# first submenu the context menu has ever had, so this frame is the
+# only evidence of the shape -- the `menu` manifest field is the File
+# menu's rows alone and has nothing to say about this one.
+#
+# Reached through the named `copy-ref-submenu` action rather than a
+# second click at a literal pixel, on #464: a coordinate aimed at a
+# row silently stops naming that row the moment anything above it
+# moves, and this menu grew a row as recently as `Icon...`.
+context-menu-copy-ref-submenu	right-click:10:31,copy-ref-submenu
+
+# **The same submenu where it does not fit on the right.** At a menu
+# opened 110px further across, the parent runs to 290 and 96 more
+# would be 386 against a 380px tree pane -- six pixels short -- so it
+# flips to the left of its parent instead of hanging outside the
+# declared `tree` region. Six pixels is exactly the margin that makes
+# this worth its own frame: the placement that is correct at one
+# divider position is off-pane at another, and only a golden says
+# which one this build chose.
+context-menu-copy-ref-submenu-flipped	right-click:120:35,copy-ref-submenu
+
+# **#481: what `as link` actually writes.** The submenu round trip,
+# the same shape `context-menu-copy-reference` uses for the other
+# branch: seed the clipboard with something else, dispatch the entry,
+# then open Rename and paste, because the clipboard has no manifest
+# field and a golden of a menu proves nothing about what it wrote.
+#
+# The URL is assertable because the demo seed's `stable_id`s are
+# literal (`DEMO_STABLE_IDS`) rather than generated -- note 2 is
+# `0de0...0002` on every machine and every run.
+context-menu-copy-ref-link	expand-all,down,clipboard:not the link,copy-note-ref-link,rename,paste
+
 # The switch with no menu in front of it, so the golden is nothing but
 # the rendering change: `Welcome` is seeded as markdown with the body
 # `Start here.`, and as todo.txt that same line becomes an unfinished

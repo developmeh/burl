@@ -1155,6 +1155,28 @@ module Burl
           # name and then pastes the result back to prove what it wrote.
           "copy-note-ref" => -> { copy_selected_note_ref! },
 
+          # #481's other branch, and the row that opens the branch.
+          #
+          # `copy-note-ref` keeps its name and its behaviour rather than
+          # becoming `copy-note-ref-info`: it is what
+          # `context-menu-copy-reference` drives, it is what the row did
+          # before there was a submenu, and renaming it would have
+          # rewritten a scenario to prove the same thing about the same
+          # code. The submenu's `as info` row dispatches this exact
+          # name.
+          #
+          # `copy-ref-submenu` is in this table for the reason the
+          # comment above gives about `copy-note-ref` -- being here is
+          # what makes it scriptable -- and it is the one entry whose
+          # effect is to leave a menu *open*. That is why
+          # `#update_context_menu` intercepts it before its
+          # unconditional close rather than letting it arrive here on
+          # the click path; a scenario reaches it through this name, a
+          # person reaches it through the row, and both end in
+          # `#open_copy_ref_submenu!`.
+          "copy-note-ref-link" => -> { copy_selected_note_link! },
+          "copy-ref-submenu" => -> { open_copy_ref_submenu! },
+
           # Format switching (ticket #2). One entry per format for the
           # same reason the four above are one per button: every entry
           # here is zero-argument, so "make this note todo.txt" and

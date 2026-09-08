@@ -239,6 +239,29 @@ module Burl
         %(copied reference to "#{title}"#{SEPARATOR}note #{id})
       end
 
+      # The same acknowledgement for the other row of `Copy reference >`
+      # (#481): `copied link to "Getting started" - note 2`.
+      #
+      # **A second message rather than a parameter on the first**, and
+      # the reason is the whole point of the submenu: the clipboard is
+      # invisible, the two rows write *different things*, and a person
+      # who picked the wrong one has no way to find out except by
+      # pasting. An acknowledgement that said `copied reference` for
+      # both would be technically true and would answer the one question
+      # this feedback exists to answer with the one word that does not
+      # distinguish them.
+      #
+      # It still names the id rather than the `stable_id` the link
+      # actually carries. That looks inconsistent and is not: the id is
+      # what `.copied_note_ref` above put here for #154's reason -- it is
+      # the short number a person can check a note by -- and a 32-hex
+      # string in the footer would be unreadable, untruncatable (every
+      # character is load-bearing) and would crowd out the title. What
+      # was copied is on the clipboard; what this says is *which note*.
+      def self.copied_note_link(id : Int64, title : String) : String
+        %(copied link to "#{title}"#{SEPARATOR}note #{id})
+      end
+
       # `attached "shot.png" to "Getting started"` (ticket #269).
       #
       # The acknowledgement for a file dropped onto the window, which like

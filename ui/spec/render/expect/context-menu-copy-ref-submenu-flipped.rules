@@ -1,0 +1,31 @@
+# **The submenu flipped to the left of its parent (#481).**
+#
+# `context-menu-copy-ref-submenu` next door is the ordinary placement.
+# This is the same gesture 110px further across, where the arithmetic
+# runs out: the parent menu sits at x=120 and is `CONTEXT_MENU_WIDTH`
+# wide, so its right edge is 290, and 290 + `CONTEXT_SUBMENU_WIDTH` is
+# 386 against a 380px tree pane. **Six pixels short**, and the submenu
+# goes to the parent's left instead.
+#
+# Six pixels is why this deserves a frame of its own rather than a line
+# in the other file. The placement that is correct at one divider
+# position is off-pane at another, ink outside the declared `tree`
+# region fails every scenario in the corpus at once, and nothing but a
+# golden says which side this build actually chose. The first run of
+# this scenario opened at x=120 and photographed the flip while its
+# `.rules` claimed the submenu "opens to the *right* of its parent" --
+# the comment was written from the design and not from the picture, and
+# the picture was the thing that was true.
+#
+# **Flipping rather than shifting left until it fits**: a submenu shoved
+# just inside the pane would sit over its parent's labels, and the one
+# thing a person needs while choosing a branch is to still see the row
+# they opened. Flipped, the two boxes are flush -- the submenu's right
+# edge is the parent's left edge -- so they still read as one gesture.
+rows 2
+selected 1
+mode ContextMenu
+format todotxt
+row 1 title Second root note
+row 1 rendered_as occluded
+row 0 rendered_as text
