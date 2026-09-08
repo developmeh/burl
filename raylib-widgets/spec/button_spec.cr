@@ -239,4 +239,84 @@ describe RaylibWidgets::ButtonRow do
     a.pressed?.should be_false
     b.pressed?.should be_false
   end
+  # --- #100's toggled state (ADR-0020) --------------------------------
+  #
+  # Three values because two would have to lie: ADR-0020 says a selection
+  # whose runs disagree about bold is "neither on nor off", and that
+  # calling it off "would make one press wipe styling the user cannot
+  # see". These assert the *shape* of that -- the widget stores what the
+  # owner worked out and never works it out itself, which it could not:
+  # deciding whether runs agree needs text, and this shard has none.
+
+  it "starts Off, and Off is the only default" do
+    b = Button.new("B", "rich-bold")
+    b.toggled.should eq(Button::Toggle::Off)
+    b.toggled.off?.should be_true
+    b.toggled.indeterminate?.should be_false
+  end
+
+  it "carries all three values the owner can report" do
+    b = Button.new("B", "rich-bold")
+    b.toggled = Button::Toggle::On
+    b.toggled.on?.should be_true
+    b.toggled = Button::Toggle::Indeterminate
+    b.toggled.indeterminate?.should be_true
+    b.toggled.on?.should be_false
+    b.toggled.off?.should be_false
+  end
+
+  it "does not let a lit button stop being clickable" do
+    # ADR-0020: "pressing a lit button clears". A toggle that gated the
+    # hit test would make the on state a trap -- lit, and no way to
+    # unlight it.
+    b = Button.new("B", "rich-bold", width: 20, height: 20)
+    b.place(10, 10)
+    b.toggled = Button::Toggle::On
+    b.hit?(15, 15).should be_true
+    b.click(15, 15).should eq("rich-bold")
+    b.toggled = Button::Toggle::Indeterminate
+    b.click(15, 15).should eq("rich-bold")
+  end
+
+  it "keeps toggled when it is disabled, unlike hover and press" do
+    # The difference is what each state is a fact about. Hover and press
+    # describe a pointer that has gone away; toggled describes the
+    # document, and a greyed-out B over a bold selection is still
+    # correctly lit. Clearing it here would make a disabled button lie
+    # about the thing it reports.
+    b = Button.new("B", "rich-bold", width: 20, height: 20)
+    b.place(10, 10)
+    b.hover(15, 15)
+    b.press(15, 15)
+    b.toggled = Button::Toggle::On
+    b.enabled = false
+    b.hovered?.should be_false
+    b.pressed?.should be_false
+    b.toggled.on?.should be_true
+  end
+
+  it "keeps toggled across clear_state, which drops gestures only" do
+    b = Button.new("B", "rich-bold", width: 20, height: 20)
+    b.place(10, 10)
+    b.hover(15, 15)
+    b.press(15, 15)
+    b.toggled = Button::Toggle::Indeterminate
+    b.clear_state
+    b.hovered?.should be_false
+    b.pressed?.should be_false
+    b.toggled.indeterminate?.should be_true
+  end
+
+  it "leaves toggled alone through a whole press-release gesture" do
+    # The owner sets it from the document; nothing the pointer does may
+    # move it. A button that lit itself on click would be reporting its
+    # own gesture back as a fact about the text.
+    b = Button.new("B", "rich-bold", width: 20, height: 20)
+    b.place(10, 10)
+    b.toggled = Button::Toggle::On
+    b.press(15, 15).should be_true
+    b.toggled.on?.should be_true
+    b.release(15, 15).should eq("rich-bold")
+    b.toggled.on?.should be_true
+  end
 end
