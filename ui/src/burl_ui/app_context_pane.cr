@@ -281,8 +281,6 @@ module Burl
       # appears.
       @drawn_task_filter = ""
 
-      CONTEXT_PANE_W = 170
-
       # Chrome, so a fixed size rather than `@settings.font_size` -- the
       # same call the footer makes (`FOOTER_FONT_SIZE`), and here it is
       # load-bearing rather than stylistic: this column's width does not
@@ -349,10 +347,20 @@ module Burl
       # with it -- expressed there as the left group's fixed width, which
       # is the same sentence said from the other side.
       #
-      # `CONTEXT_PANE_W` stays here, because this file is what that
-      # number is about, and is handed to the layout as an argument
-      # rather than restated inside it. One of it, in the file that owns
-      # it.
+      # `CONTEXT_PANE_W` used to stay here, because this file is what
+      # that number is about. #451 made the column resizable and the
+      # number stopped being a constant: the width is
+      # `Settings#context_pane_width` now, defaulting to 220, and the
+      # frame's own value comes from `App#effective_context_pane_w`,
+      # which puts the stored width through
+      # `Layout.context_pane_width`'s window clamp. The bounds moved to
+      # `settings.cr` with it, for the reason `MIN_WINDOW_WIDTH` lives
+      # there: they are what a hand-edited file is clamped against.
+      #
+      # `Settings::MIN_CONTEXT_PANE_W` is 170 -- this file's old
+      # constant, kept as the floor rather than retired, because every
+      # committed golden and #441's lens row were fitted to the 158px it
+      # leaves inside.
 
       # --- vertical geometry: where each section starts ------------------
       #

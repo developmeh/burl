@@ -176,6 +176,46 @@ PANE_CASES = [
   {1280, 10, 380},
 ]
 
+# #451's window clamp on the CONTEXT column -- the arithmetic note 81
+# got wrong three times, in a form that can disagree with the code.
+#
+# `{window_w, requested, want}`, with the other four arguments held at
+# burl's own values (tree 200, gap 20, body 90, column 170) and
+# spelled out rather than read off `App`'s constants, for `PANE_CASES`'
+# reason directly above: an expectation computed from the same
+# constants as the code under test cannot contradict it. The ceiling
+# works out as `window_w - 330`.
+CONTEXT_WIDTH_CASES = [
+  # Room to spare: the request comes back untouched. The clamp never
+  # *widens* a column to fill a window.
+  {1440, 220, 220},
+  {1920, 700, 700},
+  # The boundary. 550 - 330 = 220, so 550 is the narrowest window that
+  # grants a 220px column whole, and one pixel less takes exactly one
+  # pixel off. 220 is the width #451's second commit makes the default;
+  # the clamp does not care which width is the default, and these cases
+  # are written so that it never has to.
+  {551, 220, 220},
+  {550, 220, 220},
+  {549, 220, 219},
+  # burl's own narrowest window. The default does not fit, and the
+  # column falls back to its floor -- a geometry the whole render
+  # corpus has been drawn at -- rather than to something in between
+  # that nothing has ever photographed.
+  {500, 220, 170},
+  {500, 170, 170},
+  # Narrower than `MIN_WINDOW_WIDTH`, which `set_window_min_size`
+  # should make unreachable. If one ever arrives anyway the floor has
+  # to beat the ceiling, or the column collapses toward nothing at the
+  # moment it is least affordable to lose.
+  {300, 220, 170},
+  {1, 220, 170},
+  # A stored width under the floor -- a hand-edited settings.json, or
+  # a future build with a smaller minimum -- is raised rather than
+  # honoured.
+  {1440, 100, 170},
+]
+
 describe Burl::UI::Layout do
   describe ".pane_row" do
     PANE_CASES.each do |(window_w, window_h, tree_pane_width)|
@@ -237,6 +277,31 @@ describe Burl::UI::Layout do
           tree_pane_width: 380, divider_gap: 20, context_pane_w: 170)
         panes.body.w.should eq 800 + i - 380 - 210
       end
+    end
+  end
+
+  describe ".context_pane_width" do
+    CONTEXT_WIDTH_CASES.each do |(window_w, requested, want)|
+      it "draws a #{requested}px column as #{want} in a #{window_w}px window" do
+        Burl::UI::Layout.context_pane_width(
+          window_w: window_w, requested: requested,
+          tree_min: 200, divider_gap: 20, body_min: 90, column_min: 170,
+        ).should eq want
+      end
+    end
+
+    it "leaves the body pane exactly 90 at burl's narrowest window" do
+      # Where `body_min: 90` comes from, asserted against the layout
+      # rather than restated from the same arithmetic: at 500x300 with
+      # the tree and the column both at their minimums, `pane_row`
+      # hands the body 90 -- `500 - 170 - 200 - 40`, the second 20
+      # being the gutter that three readings of this missed.
+      #
+      # If this ever fails, `App::BODY_PANE_MIN_WIDTH` is wrong and
+      # #451's clamp is defending a number the layout does not produce.
+      panes = Burl::UI::Layout.pane_row(window_w: 500, content_h: 280,
+        tree_pane_width: 200, divider_gap: 20, context_pane_w: 170)
+      panes.body.w.should eq 90
     end
   end
 

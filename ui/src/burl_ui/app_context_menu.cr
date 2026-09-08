@@ -169,7 +169,8 @@ module Burl
       #
       # **A menu section rather than a third button in the CONTEXT
       # column's lens row**, and the arithmetic decided it before the
-      # taste did. That row is `CONTEXT_PANE_W - 2 * CONTEXT_PAD` = 158
+      # taste did. That row is `Settings::MIN_CONTEXT_PANE_W - 2 *
+      # CONTEXT_PAD` = 158 at the column's narrowest (#451)
       # pixels wide and already carries #296's filter and #325's
       # Matrix/List toggle at `TASKS_FILTER_BTN_W` + `MATRIX_VIEW_BTN_W`
       # + a gap = 130 of them. There is no third 62px button, and

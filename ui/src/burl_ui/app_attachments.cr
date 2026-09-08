@@ -62,7 +62,8 @@ module Burl
     #     the mockup does not draw.
     #   - **Right-click arms, right-click again removes.** Not a small
     #     `x` per row: this column is 170px wide and already truncates
-    #     real filenames (see `CONTEXT_PANE_W`), so a per-row target
+    #     real filenames (see `Settings::MIN_CONTEXT_PANE_W`), so a
+    #     per-row target
     #     would cost every row several characters permanently to make a
     #     destructive 8px box that sits one pixel from "open this file".
     #     Not a raygui confirm button either -- raygui reads raylib's

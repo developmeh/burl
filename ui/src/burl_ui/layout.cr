@@ -250,12 +250,56 @@ module Burl
         existing
       end
 
+      # The width the CONTEXT column may actually take in a window this
+      # wide (#451).
+      #
+      # `requested` is what the person dragged the column to and what
+      # `Settings` has on disk; the return is what this frame draws.
+      # They differ only when the window cannot afford the request, and
+      # the stored value is deliberately left alone when they do -- so
+      # squeezing burl and widening it again gives back the column the
+      # person chose rather than the one their smallest window allowed.
+      #
+      # ## Where the ceiling comes from
+      #
+      # `#pane_row` below lays the left group out as
+      # `TREE -> DIVIDER(gap) -> BODY(grow) -> GUTTER(gap)`, so the
+      # editor gets what is left of `window_w - context_w` after the
+      # tree and **two** gaps. The gutter being a second `DIVIDER_GAP`
+      # is the term that is easy to miss -- it was missed three times
+      # while this ticket was scoped, producing a `body_min` of 128 and
+      # an imaginary 2px divider. `clay_layout_spec.cr` transcribes the
+      # pre-#211 hand arithmetic and says the same thing independently:
+      # `body_pane_width = context_pane_x - DIVIDER_GAP - body_pane_x`.
+      #
+      # At burl's narrowest window -- 500 wide, tree at its own 200
+      # minimum -- a 170px column therefore leaves the editor exactly
+      # `500 - 170 - 200 - 40 = 90`. That is where a caller's `body_min`
+      # comes from, and it is a floor rather than a judgement:
+      # **this layout has never had a body minimum at all**, only Clay's
+      # `grow(min: 1)`, and whether 90px is a *usable* editor is a
+      # separate question nobody has answered. What the number
+      # guarantees is narrower and is enough: widening the column can
+      # never take the editor below what the narrowest supported window
+      # already gave it.
+      #
+      # The floor beats the ceiling where they cross, which is what
+      # holds the column at `column_min` in a window too narrow to
+      # satisfy both instead of collapsing it toward nothing.
+      def self.context_pane_width(window_w : Int32, requested : Int32,
+                                  tree_min : Int32, divider_gap : Int32,
+                                  body_min : Int32, column_min : Int32) : Int32
+        ceiling = window_w - tree_min - 2 * divider_gap - body_min
+        requested.clamp(column_min, {ceiling, column_min}.max)
+      end
+
       # The pane row for one frame.
       #
       # Every input is passed in rather than read off a constant here:
-      # `DIVIDER_GAP` and `CONTEXT_PANE_W` belong to `App` and
-      # `app_context_pane.cr`, and a second copy of either in this file
-      # would be the bug this ticket exists to remove, one level up.
+      # `DIVIDER_GAP` belongs to `App` and the column's width belongs
+      # to `Settings` (since #451 it is a preference, not a constant),
+      # and a second copy of either in this file would be the bug this
+      # ticket exists to remove, one level up.
       def self.pane_row(window_w : Int32, content_h : Int32, tree_pane_width : Int32,
                         divider_gap : Int32, context_pane_w : Int32) : Panes
         # The one piece of arithmetic left, and the one burl's own comment

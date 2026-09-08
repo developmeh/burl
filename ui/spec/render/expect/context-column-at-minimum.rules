@@ -1,0 +1,31 @@
+# #451: the CONTEXT column dragged back to its floor.
+#
+# `context-split-drag:100` asks for a column narrower than any that has
+# ever been drawn; `Splitter`'s own `min` gives 170 instead. That is
+# `Settings::MIN_CONTEXT_PANE_W`, this column's width for the whole of
+# burl's life before this ticket, and the width every committed golden
+# and #441's three-button lens row were fitted to.
+#
+# 630 is where the column starts at 800x450 at that width, which is
+# every golden in this corpus today and, once #451's second commit
+# makes the default 220, will be the geometry a *squeezed* window falls
+# back to. Either way it is asserted from the manifest rather than
+# assumed -- the number below is what the layout produced, not a claim
+# the rule is making about it.
+#
+# What the frame is really for is the refusal: `Splitter`'s `min` is
+# the thing standing between a drag and a column narrower than
+# anything ever drawn, and no other scenario asks it to.
+#
+# The pair with `context-column-widened`: same script, same note, one
+# drag in each direction, and between them they say the column moves
+# and stops.
+region tree 0 0 380 430
+region body 400 0 210 430
+region context 629 0 171 430
+rows 6
+selected 1
+mode EditBody
+row 1 title Getting started
+backlinks A nested note, Second root note
+attachments none

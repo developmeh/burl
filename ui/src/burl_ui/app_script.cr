@@ -16,8 +16,8 @@ module Burl
     # table. The exceptions are the steps that take arguments and so
     # cannot be zero-argument table entries -- `click:x:y`,
     # `right-click:x:y`, `add-cursor:x:y`, `select:`, `drag:`,
-    # `drag-hover:`, `split-drag:`, `type:`, `clipboard:`, `wait:`,
-    # `attach:`, `remove-attachment:` -- each of
+    # `drag-hover:`, `split-drag:`, `context-split-drag:`, `type:`,
+    # `clipboard:`, `wait:`, `attach:`, `remove-attachment:` -- each of
     # which calls the same handler a real mouse or keyboard would
     # reach.
     #
@@ -319,6 +319,34 @@ module Burl
           recompute_layout!
           return
         end
+        # "context-split-drag:w" -- the same gesture on the CONTEXT
+        # column's divider (#451): press where its edge currently is,
+        # move while held, release. `split-drag:` directly above covers
+        # why this is three `Splitter#update` calls and not an
+        # assignment, and why `recompute_layout!` has to follow.
+        #
+        # A **width**, not an x, because `@context_splitter` is driven
+        # in width space -- see its construction in `App#initialize`.
+        # So a scenario that wants a 300px column says
+        # `context-split-drag:300` and never has to know how wide the
+        # window it is being photographed in happens to be, which is
+        # what keeps such a scenario readable beside the `800x450` and
+        # `500x300` ones in `scenarios.tsv`.
+        #
+        # Clamped through `#context_pane_ceiling` exactly as the live
+        # pointer is in `#drive_splitters!`, so a scenario cannot
+        # photograph a column this window could not afford and no real
+        # drag could have produced. A step that could do that would be
+        # `split-drag:`'s own objection -- a layout no user can reach --
+        # in a second place.
+        if step.starts_with?("context-split-drag:")
+          w = step[19..].to_i.clamp(0, context_pane_ceiling)
+          @context_splitter.update(@context_splitter.position, true)
+          @context_splitter.update(w, true)
+          @context_splitter.update(w, false)
+          recompute_layout!
+          return
+        end
         # "right-click:x:y" -- opens the tree context menu on the row
         # at (x,y), through the very same `open_context_menu_at` a real
         # right-click in `#handle_tree_mouse` calls. Same shape and same
@@ -522,7 +550,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text"
           Raylib.close_window
           @db.close
           exit 2
