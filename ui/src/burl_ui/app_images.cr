@@ -1,4 +1,5 @@
 require "./app"
+require "./attachment_refs"
 require "./inline_images"
 require "./inline_drops"
 require "./texture_cache"
@@ -198,7 +199,7 @@ module Burl
                                size : Int32, bold : Bool, strike : Bool) : Nil
         url = node.url
         alt = image_alt(node, size)
-        attachment = InlineImages.resolve(@attachments, url)
+        attachment = AttachmentRefs.resolve(@attachments, url)
         unless attachment
           spans << unavailable_image_span(alt, url.presence || "(no source)",
             ImageFailure::Missing, size, bold, strike)

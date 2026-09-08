@@ -554,7 +554,7 @@ module Burl
       #     said about a list rather than a scalar, and the first entry
       #     here that another *process* can move. `#append_image`
       #     (app_images.cr) reads `@attachments` twice for every inline
-      #     image -- `InlineImages.resolve` picks the row a
+      #     image -- `AttachmentRefs.resolve` picks the row a
       #     `![](x.png)` names, and `Attachment#absent?` decides between
       #     a thumbnail and the `[image absent: x.png]` run (#335,
       #     ADR-0037 SS4) -- while `#refresh_attachments` re-runs that

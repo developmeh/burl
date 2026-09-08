@@ -16,7 +16,7 @@ module Burl
     # A dropped file is attached with the real threshold policy
     # (`Attachments#add_file`), and the body gets the tag that renders it:
     # `![filename](filename)` for a *dropped* file. The filename is the
-    # resolver's own match key (`InlineImages.resolve` looks a bare filename
+    # resolver's own match key (`AttachmentRefs.resolve` looks a bare filename
     # up exactly, then by basename, then case-insensitively), so a tag
     # written here resolves on the very next layout pass -- the picture is
     # on screen the frame after the drop lands, read back out of the
