@@ -1191,6 +1191,35 @@
           touch $out
         '';
 
+        # `checks.burl-merge-input`: the merge editor's Resolution pane
+        # is still wired to a keyboard (#455).
+        #
+        # Third of the same shape as `burl-help-keys` above and
+        # `burl-gl-primitives` below, and the one with the least choice
+        # about it. `Burl::UI::App` *can* be constructed in a spec --
+        # `ui.cr` builds it before `Raylib.init_window` -- but with no
+        # window `Raylib.get_char_pressed` returns 0 and every
+        # `KeyboardKey#pressed?` returns false, so a spec over the input
+        # path would pass identically with the path deleted. And
+        # `BURL_UI_SCRIPT` dispatches into `App#build_actions` without
+        # touching raylib's keyboard, so no render scenario can tell a
+        # pane that takes text from one that does not. That blindness is
+        # why #455 survived from #215.
+        #
+        # `merge_editor_input_spec.cr` covers the one seam that is pure
+        # mode dispatch; this covers the four that are not. The script's
+        # own header carries the rest, including that it was run against
+        # the two files as they stood at d498d8d -- the commit before the
+        # fix -- where all five assertions fail.
+        burl-merge-input = pkgs.runCommand "burl-merge-input" { } ''
+          mkdir -p src/burl_ui
+          cp ${./src/burl_ui/app_merge_editor.cr} src/burl_ui/app_merge_editor.cr
+          cp ${./src/burl_ui/app_text_field.cr} src/burl_ui/app_text_field.cr
+          cp ${./merge-input-check.sh} merge-input-check.sh
+          bash merge-input-check.sh
+          touch $out
+        '';
+
         # `checks.burl-gl-primitives`: no raylib primitive whose pixel
         # coverage is decided by a device-space tie-break, outside a
         # named allowlist (#349).
