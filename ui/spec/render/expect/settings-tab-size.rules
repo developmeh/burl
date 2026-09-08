@@ -23,4 +23,4 @@ setting spellcheck true
 # Unchanged by a spinner press: the panel is as tall as it is whatever
 # the numbers in it say. Same rectangle `settings-open.rules` pins, and
 # the two moving apart would mean the row grew rather than the value.
-region settings_panel 39 59 302 306
+region settings_panel 39 59 302 332

@@ -41,6 +41,7 @@ setting tab_size 4
 # picture is identical either way by design.
 setting composite_frames true
 setting idle_fps 15
+setting image_scale_percent 100
 
 # Ten rows, all ten on screen, at this window (#330). The panel scrolls
 # only where it has to -- 430px of content minus the 44px popup is room
@@ -52,7 +53,7 @@ setting idle_fps 15
 # baseline `settings-small-window` and `settings-small-window-scrolled`
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
-settings_scroll 0 10 10
+settings_scroll 0 11 11
 
 # **Eight rows, and the ninth is deliberately absent.** This file used
 # to carry two more directives here:
@@ -100,4 +101,4 @@ settings_scroll 0 10 10
 # scrolls, which is #330 and is checked in `settings-small-window` and
 # `settings-small-window-scrolled`. This number is what the panel is at
 # a window with room for all ten.
-region settings_panel 39 59 302 306
+region settings_panel 39 59 302 332

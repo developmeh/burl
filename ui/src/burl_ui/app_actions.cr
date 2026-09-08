@@ -538,14 +538,16 @@ module Burl
           "settings-scroll-down" => -> { scroll_settings!(1) },
           "settings-scroll-up"   => -> { scroll_settings!(-1) },
           # #261's thumbnail scale, in the same stepping-verb shape as
-          # every setting above it -- and, for now, the *only* surface
-          # it has. The others are here because a render scenario cannot
-          # manufacture the click that drives a spinner; this one is
-          # here because there is no spinner to click yet. See
-          # `#set_image_scale_percent!` (app_settings.cr) for why the
-          # panel row waits on #256. The entry costs nothing either way:
-          # when that row lands it meets these two at the same
-          # committing method the other seven rows meet theirs at.
+          # every setting above it, and here for the same reason they
+          # are: a render scenario cannot manufacture the click that
+          # drives a spinner.
+          #
+          # These two were the *only* surface until the panel row landed
+          # -- `#set_image_scale_percent!` (app_settings.cr) records why
+          # it waited on #256 and what closed it -- and they now meet
+          # `SETTINGS_ROW_IMAGE_SCALE` at the same committing method the
+          # other rows meet theirs at, which is what the entry was
+          # written to cost nothing either way.
           #
           # `Settings::IMAGE_SCALE_STEP_PERCENT` rather than the 1 the
           # verbs above step by, because the range is ninety-one values

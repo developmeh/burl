@@ -327,6 +327,24 @@ module Burl
       SETTINGS_ROW_COMPOSITE = SETTINGS_ROW_PAST_PREFS + SETTINGS_SHADER_ROWS
       SETTINGS_ROW_IDLE_FPS  = SETTINGS_ROW_COMPOSITE + 1
 
+      # #261's thumbnail scale, and **appended rather than placed beside
+      # `SETTINGS_ROW_TAB_SIZE` where it belongs by subject.** Every row
+      # above this one has committed goldens keyed to its index; the
+      # shader row's own comment records its number moving twice because
+      # later work slotted rows in above it, and calls surviving that
+      # "exactly the situation an appended row is supposed to survive".
+      # Appending costs one row's pixels. Inserting costs every row
+      # below the insertion, in every settings golden, for a tidier
+      # reading order.
+      #
+      # It waited on #256 -- the panel was already 32px taller than a
+      # 500x300 window allows, and a ninth form row made it 58 -- and
+      # #330 answered that by making the panel scroll. So this row is
+      # the eleventh of eleven and the ninth of them is the last one
+      # visible at the minimum window; `Overlay::Scroll` decides the
+      # rest, which is the arrangement that made rows cheap again.
+      SETTINGS_ROW_IMAGE_SCALE = SETTINGS_ROW_IDLE_FPS + 1
+
       # **This is the count the panel outgrew, and #330 is why that is
       # no longer the same thing as the count it draws.**
       #
@@ -341,7 +359,7 @@ module Burl
       # The two are still the same number at every window with room for
       # them, which is every other render scenario in the suite, so the
       # scrollbar is absent and no committed golden gains one.
-      SETTINGS_FORM_ROWS = SETTINGS_ROW_IDLE_FPS + 1
+      SETTINGS_FORM_ROWS = SETTINGS_ROW_IMAGE_SCALE + 1
 
       # The scroll bar's width, and the reason it is 8 rather than
       # anything raygui would have chosen: it has to fit in the margin
@@ -503,20 +521,19 @@ module Burl
       # changed would be the classic memo bug wearing this feature's
       # clothes.
       #
-      # **No settings-panel row calls this yet, and that is #256 rather
-      # than an oversight.** Every other `set_*!` in this file is
-      # reached from two surfaces -- a named action, and a raygui
-      # control read back in `#draw_settings_panel` -- and this one has
-      # only the first. The panel is already 32 pixels taller than the
-      # 280 a 500x300 window has for it (`SETTINGS_ROW_TAB_SIZE`
-      # measured that on the way past and shipped anyway); a ninth form
-      # row makes it 58, and the fix is a scrolling, shorter or
-      # unanchored panel -- a decision about the whole surface, which is
-      # what #256 is open to take. A second ticket guessing at that
-      # decision while it is being taken is worth less than the row it
-      # would add. The storage, the clamp, the bounds arithmetic and the
-      # verbs are all here, so the row is one `Raygui.spinner` and a
-      # `SETTINGS_ROW_IMAGE_SCALE` the day the panel has room for it.
+      # Reached from both surfaces now, like every other `set_*!` here:
+      # a named action, and a raygui control read back in
+      # `#draw_settings_panel`.
+      #
+      # **It had only the first for a while, and that was #256 rather
+      # than an oversight.** The panel was already 32 pixels taller than
+      # the 280 a 500x300 window has for it, a ninth form row made it
+      # 58, and the fix was a decision about the whole surface rather
+      # than something a second ticket should guess at. #330 took that
+      # decision -- the panel scrolls -- and #256 closed, which is what
+      # made `SETTINGS_ROW_IMAGE_SCALE` one spinner rather than an
+      # argument. The storage, the clamp, the bounds arithmetic and the
+      # verbs had all been waiting here for it.
       private def set_image_scale_percent!(percent : Int32) : Nil
         return if percent == @settings.image_scale_percent
         @settings.set_image_scale_percent!(percent)
@@ -1355,6 +1372,24 @@ module Burl
             Pointer(LibC::Char).null, pointerof(idle_fps),
             Settings::MIN_IDLE_FPS, Settings::MAX_IDLE_FPS, false)
           set_idle_fps!(idle_fps)
+        when SETTINGS_ROW_IMAGE_SCALE
+          # #261's last missing piece: the storage, the clamp, the
+          # bounds arithmetic and the stepping verbs all shipped with
+          # #87's revision, and this is the surface that lets somebody
+          # who is not a render scenario choose a value.
+          #
+          # `(%)` for `"Autosave (s)"` and `"Link above (MB)"`'s reason
+          # -- a bare 100 beside "Image scale" names no unit, and this
+          # one has two plausible ones. The percentage is of the
+          # *bound*, not of the image: 100 is "as large as the pane and
+          # the eight-row cap allow", which is why the range stops
+          # there. See `App#image_max_width`.
+          draw_settings_label("Image scale (%)", row)
+          image_scale = @settings.image_scale_percent
+          Raygui.spinner(settings_control_bounds(row),
+            Pointer(LibC::Char).null, pointerof(image_scale),
+            Settings::MIN_IMAGE_SCALE_PERCENT, Settings::MAX_IMAGE_SCALE_PERCENT, false)
+          set_image_scale_percent!(image_scale)
         else
           raise "burl: settings form row #{row} has nothing to draw"
         end

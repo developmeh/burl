@@ -2,28 +2,38 @@
 #
 # ## Why there are two of these frames
 #
-# `settings-small-window` photographs rows 0..8 of ten. That is also
+# `settings-small-window` photographs rows 0..8 of eleven. That is also
 # what a panel whose scroll offset had quietly stopped moving would
-# photograph, and what a panel that had simply dropped rows 9 and 10
+# photograph, and what a panel that had simply dropped the rows past 8
 # would photograph, and neither of those is a picture anybody would
-# look at twice. This frame is rows 1..9: "Font size" has gone off the
-# top, "Slow when idle" and "Idle fps" are on screen, and the thumb is
-# at the bottom of its track.
+# look at twice. This frame is rows 2..10: "Font size" and "Autosave"
+# have gone off the top, "Idle fps" and "Image scale (%)" are on
+# screen, and the thumb is at the bottom of its track.
 #
 # The pair is the assertion. One says the panel starts where it should;
 # the other says it can be moved, that moving it reaches the row that
 # could not otherwise be seen, and that the row which left the top is
 # the one that was above the fold rather than an arbitrary one.
 #
-# ## `settings-scroll-down` twice, and the second one matters
+# ## `settings-scroll-down` three times, and the last one matters
 #
-# `max_offset` is 1 here -- ten rows, nine visible -- so the second step
-# does nothing, and *that* is what it is for. The wheel, the bar's drag
-# and this action all go through `App#scroll_settings!` and therefore
-# through the one clamp in `Overlay::Scroll.fit`; an action that stepped
-# the raw offset would be a fourth opinion about where the end of the
-# form is, and it would show up here as `settings_scroll 2 9 10` or as a
-# panel with a blank row at the bottom.
+# `max_offset` is 2 here -- eleven rows, nine visible -- so the third
+# step does nothing, and *that* is what it is for. The wheel, the bar's
+# drag and this action all go through `App#scroll_settings!` and
+# therefore through the one clamp in `Overlay::Scroll.fit`; an action
+# that stepped the raw offset would be a fourth opinion about where the
+# end of the form is, and it would show up here as
+# `settings_scroll 3 9 11` or as a panel with a blank row at the bottom.
+#
+# **The step count has to track `max_offset`, and #261 is why that is
+# written down rather than assumed.** This scenario ran two steps while
+# the form had ten rows and `max_offset` was 1. Adding the image-scale
+# row made `max_offset` 2, at which point two steps reached the end
+# *legitimately* and the frame read `settings_scroll 2 9 11` -- the
+# value this comment had just finished naming as the signature of a
+# missing clamp. Both a clamped and an unclamped build produce it. The
+# proof survives only because a third step was added with the row.
+# **Whoever appends row twelve owes this scenario a fourth.**
 #
 # ## Where the four sites are checked
 #
@@ -44,9 +54,9 @@
 # - The **manifest** is `settings_scroll`.
 mode Settings
 region settings_panel 39 1 302 280
-settings_scroll 1 9 10
+settings_scroll 2 9 11
 
-# Unchanged by scrolling, all ten of them, which is the point of saying
+# Unchanged by scrolling, all eleven of them, which is the point of saying
 # so: scrolling is a change to what is on screen and to nothing else.
 # A build that committed a value as a row went past -- the shape of bug
 # a spinner read back through a stale pointer would produce -- would
@@ -61,3 +71,4 @@ setting spellcheck true
 setting tab_size 4
 setting composite_frames true
 setting idle_fps 15
+setting image_scale_percent 100

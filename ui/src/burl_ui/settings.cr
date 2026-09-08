@@ -283,10 +283,35 @@ module Burl
       # spans ninety-one, so a verb stepping by 1 would need fifty
       # presses to halve a thumbnail. A percentage is also the one
       # number in this file nobody wants to the unit -- "half size" is a
-      # decision somebody makes and "63%" is not. The panel row this
-      # setting is waiting on (#256, and see `app_settings.cr`) inherits
-      # the same step, so the spinner and the keyboard cannot end up
-      # disagreeing about what one press means.
+      # decision somebody makes and "63%" is not.
+      #
+      # **This constant is the keyboard's step and only the keyboard's.**
+      # It was written while the panel row was still hypothetical, and
+      # claimed the row would "inherit the same step, so the spinner and
+      # the keyboard cannot end up disagreeing about what one press
+      # means". The row exists now (`SETTINGS_ROW_IMAGE_SCALE`) and that
+      # is not what happens: a `Raygui.spinner`'s arrows move its value
+      # by raygui's own increment, which this constant does not reach.
+      # What the two surfaces *do* share is the committing method and
+      # the clamp -- `#set_image_scale_percent!` -- so they cannot
+      # disagree about which values are legal, only about how far one
+      # press travels.
+      #
+      # **Paul has since decided they should match, with the spinner
+      # moving to ten rather than the keyboard to one -- that is #467.**
+      # It is not done here because the obvious implementation
+      # (translate raygui's delta into a ten) is correct only if an
+      # arrow press is the only thing that can change the spinner's
+      # value, and that is a property of *raygui* rather than of burl.
+      # burl's six spinner call sites all pass `editMode: false` and
+      # never use the return that would toggle it, which is checkable
+      # here; what raygui does with that is not, from a worktree where
+      # `ui/lib` is not vendored. #467 carries the xdotool pass that
+      # settles it, plus the open question of what an arrow should do
+      # from an off-grid value.
+      #
+      # So this says what is verifiable and stops, which is the whole
+      # reason the sentence it replaced went stale.
       IMAGE_SCALE_STEP_PERCENT = 10
 
       # Whether the body editor checks spelling (ADR-0022, ticket #117).
@@ -1067,9 +1092,9 @@ module Burl
       end
 
       # #261's thumbnail scale, clamped in the setter for the reason
-      # every other number here is: the row it is waiting on will be a
-      # `Raygui.spinner`, and a spinner hands back whatever was typed
-      # into it.
+      # every other number here is: the panel row is a `Raygui.spinner`
+      # (`SETTINGS_ROW_IMAGE_SCALE`), and a spinner hands back whatever
+      # was typed into it.
       def set_image_scale_percent!(percent : Int32) : Nil
         @image_scale_percent = percent.clamp(MIN_IMAGE_SCALE_PERCENT, MAX_IMAGE_SCALE_PERCENT)
       end
