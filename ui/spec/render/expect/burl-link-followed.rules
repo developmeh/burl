@@ -1,0 +1,44 @@
+# **#458: a `burl://` address followed to a note *and a line*.**
+#
+# Paul: "the url contains a note and a line number or line hash and a
+# note hash either one and the caret moves to the note and line
+# described". This is the second half -- the caret actually moving --
+# and it is the half that makes the address worth having rather than a
+# prettier way to say "note 6".
+#
+# `burl://note/0de00000000000000000000000000006#L3` names the todo.txt
+# fixture by its `stable_id` and its third line by number.
+#
+# **The CONTEXT column's TODO section is what proves the caret landed,
+# and it is the only thing in the manifest that can.** There is no
+# body-caret field; that section is per-*line* -- it reports the
+# priority, due date, project, context and pairs of the line the caret
+# is on -- so `+burl` and `@desk` below are the third line of the
+# fixture and nothing else is. Line 1 would report `@phone` and
+# `+family`, which is what makes this an assertion about position
+# rather than about the note.
+mode EditBody
+format todotxt
+
+# Note 6, revealed by `#navigate_to!` from a tree that was never
+# expanded by the script: the address did the revealing, which is part
+# of what following a link has to do.
+selected 1
+row 1 title Second root note
+
+# The whole section is drawn, because the caret is on a real todo.txt
+# line -- `todo_labels none` is what a markdown note reports and would
+# be the symptom of having landed in the wrong note.
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+
+# **Line 3, stated twice over.** `Write the +burl design addendum
+# @desk, see [[Getting started]]` is the only line of the fixture
+# carrying both of these; the two together cannot be produced by any
+# other line, which is why both are asserted rather than one.
+todo_project +burl
+# `@desk,` with the comma: the fixture line reads `... @desk, see
+# [[Getting started]]`, and todo.txt has no notion of punctuation
+# ending a token, so the context tag really is `@desk,`. Recorded as
+# measured rather than as the `@desk` this file first asserted -- the
+# tidier spelling was mine, not burl's.
+todo_context @desk,

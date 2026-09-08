@@ -1194,9 +1194,26 @@ module Burl
       # cannot reach here from the editing view anyway -- the source
       # view's scanner only ever finds the two allowed schemes -- but
       # this must not be the one path that assumes that.
+      #
+      # **Two destinations now, and the split is a security boundary
+      # rather than a convenience (#458).** `ExternalLinks` scans for
+      # `Platform::LINK_SCHEMES`, which is the opener's allowlist plus
+      # `burl` -- so what it hands back is no longer guaranteed to be
+      # something the OS may be asked to launch. A `burl://` address is
+      # resolved *here*, against the database already open, and never
+      # reaches `Platform.open_url`; if it did, a note body could ask
+      # the desktop to launch whatever has registered that scheme, which
+      # is exactly what `URL_SCHEMES`' comment refuses to allow.
+      #
+      # Ours first, because the test is exact -- `NoteRef.parse` returns
+      # nil for everything that is not one of ours -- and because a
+      # `burl://` run that fell through to `#open_url` would be refused
+      # by the allowlist and silently do nothing: a link drawn live,
+      # coloured live, and inert.
       private def follow_external_link_at?(px : Int32, py : Int32) : Bool
         return false unless target = body_link_at(px, py)
         return false unless target.is_a?(ExternalLinks::Ref)
+        return true if follow_burl_link!(target.url)
         Platform.open_url(target.url)
       end
 

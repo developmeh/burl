@@ -299,6 +299,27 @@ context-menu-copy-ref-submenu-flipped	right-click:120:35,copy-ref-submenu
 # `0de0...0002` on every machine and every run.
 context-menu-copy-ref-link	expand-all,down,clipboard:not the link,copy-note-ref-link,rename,paste
 
+# **#458: following a burl:// address to a note and a line.** The
+# caret lands on line 3 of the todo.txt fixture, which the CONTEXT
+# column's per-line TODO section then reports -- that section is the
+# only thing in the manifest that moves with the caret, so it is what
+# makes "the caret went to the right line" assertable rather than
+# merely photographed.
+#
+# Driven through `follow-link:`, which enters `App#follow_burl_link!`
+# -- the same method the click path calls. What it does not exercise
+# is the hit test that finds the link in body text; the frame below
+# draws one instead.
+burl-link-followed	follow-link:burl://note/0de00000000000000000000000000006#L3
+
+# **#458: a burl:// address drawn in a note body.** The other half:
+# `ExternalLinks` now scans `Platform::LINK_SCHEMES`, so a reference
+# pasted into a note is coloured and clickable the way an http one
+# is. Without this frame the scanner change is invisible -- the
+# follow path above is reached by name and would pass with the
+# scheme still unrecognised in text.
+burl-link-in-body	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com,paste,escape
+
 # The switch with no menu in front of it, so the golden is nothing but
 # the rendering change: `Welcome` is seeded as markdown with the body
 # `Start here.`, and as todo.txt that same line becomes an unfinished

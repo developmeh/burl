@@ -50,12 +50,23 @@ module Burl
     #     (see https://z.io/a(b))        -> "https://z.io/a(b)" then the outer ")"
     #     xhttps://nope                  -> nothing: a scheme must start a word
     #
-    # Only the two schemes `Platform::URL_SCHEMES` allows are looked for
-    # at all, so nothing this returns can be refused later -- `file:` and
-    # `javascript:` are not *found and rejected*, they are simply not
-    # syntax here. The allowlist still lives in `Platform` and is still
-    # what the opener asks, because the *other* producer (cmark) can and
-    # does hand back a `javascript:` destination.
+    # Only the schemes `Platform::LINK_SCHEMES` names are looked for at
+    # all, so `file:` and `javascript:` are not *found and rejected*,
+    # they are simply not syntax here. The opener's allowlist still
+    # lives in `Platform` and is still what the opener asks, because the
+    # *other* producer (cmark) can and does hand back a `javascript:`
+    # destination.
+    #
+    # **`LINK_SCHEMES` is not `URL_SCHEMES`, and since #458 that
+    # difference is load-bearing.** This module used to read the
+    # opener's allowlist directly, which was correct only while every
+    # scheme burl could draw was also one it could launch. `burl://` is
+    # neither: it is found here so a reference pasted into a note is
+    # clickable, and it never reaches `#open_url` because burl resolves
+    # it itself (`App#follow_burl_link!`). A `Ref` this returns is
+    # therefore no longer guaranteed to be launchable -- the caller
+    # routes on the scheme, and `#follow_external_link_at?` is where
+    # that decision is written down.
     module ExternalLinks
       # Where a URL run sits in the text it was scanned from.
       #
@@ -175,7 +186,7 @@ module Burl
       # `Platform.openable_url?` accepts it, so refusing to *find* it
       # here would make the two halves disagree about the same string.
       private def self.scheme_at?(chars : Array(Char), i : Int32) : Int32?
-        Platform::URL_SCHEMES.each do |scheme|
+        Platform::LINK_SCHEMES.each do |scheme|
           size = scheme.size
           next if i + size + 3 > chars.size
           next unless chars[i + size] == ':' && chars[i + size + 1] == '/' && chars[i + size + 2] == '/'

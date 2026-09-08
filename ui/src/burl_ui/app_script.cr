@@ -528,6 +528,26 @@ module Burl
           RaylibWidgets::Clipboard.write(step[10..].gsub("\\n", "\n"))
           return
         end
+        # "follow-link:burl://note/<id>#L3" -- follow a burl address
+        # (#458) as though it had been clicked in a body.
+        #
+        # A parameterised step rather than an entry in `@actions`,
+        # because every action in that table is zero-argument and this
+        # one is entirely about its argument -- the same reason
+        # `clipboard:` and `right-click:` are steps.
+        #
+        # It enters through `App#follow_burl_link!`, which is the method
+        # the click path calls, so a scenario exercises the resolution
+        # and the caret move rather than a parallel copy of them. What
+        # it deliberately does *not* exercise is the hit test that finds
+        # the link in body text: `#follow_external_link_at?` needs a
+        # pixel, and a scenario aiming at one would be #464's bug. The
+        # colouring and the hit test are covered by the frame that draws
+        # a `burl://` run instead.
+        if step.starts_with?("follow-link:")
+          follow_burl_link!(step[12..])
+          return
+        end
         # "wait:5" -- advances the autosave clocks by that many
         # seconds of *synthetic* time, without acting on the result.
         # The next `#update` ticks them again with a real frame's `dt`,
