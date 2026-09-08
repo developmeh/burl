@@ -220,8 +220,8 @@ module Burl
         end
       end
 
-      HEX32 = /\A[0-9a-f]{32}\z/
-      DIGITS = /\A[0-9]+\z/
+      HEX32       = /\A[0-9a-f]{32}\z/
+      DIGITS      = /\A[0-9]+\z/
       LINE_NUMBER = /\AL([0-9]+)\z/
 
       PREFIX = "burl://note/"

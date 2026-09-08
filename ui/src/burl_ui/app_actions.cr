@@ -1175,7 +1175,7 @@ module Burl
           # person reaches it through the row, and both end in
           # `#open_copy_ref_submenu!`.
           "copy-note-ref-link" => -> { copy_selected_note_link! },
-          "copy-ref-submenu" => -> { open_copy_ref_submenu! },
+          "copy-ref-submenu"   => -> { open_copy_ref_submenu! },
 
           # #457. The footer's marked-line count is a click target now,
           # and this is where the gesture resolves: `#handle_click`
