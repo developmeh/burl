@@ -482,17 +482,48 @@ module Burl
           @context_submenu.close
         end
 
-        action = @context_menu.click(mx, my)
-
-        # The one entry that does not close the menu, because opening a
-        # submenu is not leaving one. Placed before the unconditional
-        # close below rather than inside the action table, for the
-        # reason that close exists: every other row either acts and
-        # dismisses or dismisses, and this row does neither.
-        if action == CONTEXT_MENU_COPY_REF_ACTION
-          open_copy_ref_submenu!
-          return
+        # **Peeked with `#index_at`, not asked with `#click`, and that
+        # distinction is the whole of a bug this shipped with for one
+        # commit.** `PopupMenu#click` calls `#close` *unconditionally*
+        # -- on a hit, on a miss, on a heading -- because for every
+        # other row in this menu pressing one is leaving the menu. So
+        # asking it about the submenu row dismissed the parent, and
+        # `#open_copy_ref_submenu!`'s `return unless @context_menu.open?`
+        # then found a closed menu and opened nothing. A real click on
+        # `Copy reference >` did exactly nothing.
+        #
+        # **No scenario can see it, and that is structural rather than an
+        # oversight in the scenarios.** `context-menu-copy-ref-submenu`
+        # drives the named `copy-ref-submenu` action -- deliberately, on
+        # #464 -- and that path never reaches `#click`. Nor can any
+        # other: a scripted `click:x:y` calls `App#handle_click`, while
+        # a press on this menu is read here, off
+        # `Raylib::MouseButton::Left.pressed?`, which `BURL_UI_SCRIPT`
+        # has no way to simulate. **The context menu's click path is
+        # unreachable from the render harness by construction**, which
+        # is CLAUDE.md's "scripted scenarios are structurally blind to
+        # bugs that only exist there" in its exact documented form.
+        #
+        # A scenario was written to press the row and then deleted,
+        # because it could not fail the way the feature broke -- it
+        # asserted the same `mode` and the same tree rows whether the
+        # submenu opened or not, which is #205's "a scenario that
+        # asserts nothing" wearing a click. What replaced it is a real
+        # `xdotool` press on a real display, and the `context_submenu`
+        # manifest field, which at least makes *what the submenu holds*
+        # assertable on the frames that can reach it.
+        #
+        # The submenu row is therefore the one row whose press is
+        # resolved before the menu is consulted about it, because it is
+        # the one row that does not mean "I am done with this menu".
+        if index = @context_menu.index_at(mx, my)
+          if @context_menu.entries[index].action == CONTEXT_MENU_COPY_REF_ACTION
+            open_copy_ref_submenu!
+            return
+          end
         end
+
+        action = @context_menu.click(mx, my)
 
         # Closed either way, and *before* dispatching: "rename" puts the
         # app into `Mode::Rename`, and closing afterwards would stomp

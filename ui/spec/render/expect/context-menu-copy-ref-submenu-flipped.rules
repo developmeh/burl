@@ -29,3 +29,9 @@ format todotxt
 row 1 title Second root note
 row 1 rendered_as occluded
 row 0 rendered_as text
+
+# The two branches, as the submenu holds them (#481). This is the
+# structural half the golden cannot give: a pixel diff says a small box
+# beside the menu changed, and this says it holds `as info` and `as
+# link` and nothing else.
+context_submenu as info, as link
