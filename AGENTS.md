@@ -35,7 +35,7 @@ conversation, a handoff note, or a scan of the tracker.
 - [ ] `#392` Stop compact! losing reclaim across drains; do #446 first
 - [ ] `#417` Derive @body_base from the rows flush_body! wrote
 - [ ] `#457` Say which note a marked line is in; the footer names a count, not a place
-- [ ] `#456` Give a write conflict whose block was deleted a surface, or retire it
+- [ ] `#459` Rewrite #25, #26, #27, #31, #119 against the search design and the shipped lenses
 - [ ] `-` Answer note 79's five remaining Merkle questions — needs Paul
 - [ ] `-` Answer note 83's UI review, 33 entries — needs Paul
 - [ ] `-` Answer note 81's search build order, then schedule it
