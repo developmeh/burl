@@ -1,3 +1,26 @@
+# **Pinned to 850x450 for this file's own reason, which is not the
+# other two groups' (#451).** 850 = 380 tree + 40 gaps + 210 body + 220
+# column, so `split-drag:490` leaves the **100px** body pane the
+# paragraph below computes against. At the harness's 800x450 with the
+# widened column the same drag leaves 50px, and `Footer.truncate` cuts
+# `CALENDAR_SMALL_LABEL` to `Too s..` -- so the frame whose whole
+# subject is burl *saying* the pane is too small would have recorded
+# burl failing to say it.
+#
+# That truncation is not new and not a #451 regression: the label's
+# contract is that it fits the **widest** pane that can be in this
+# state (139px, by the refusal's own arithmetic), and a 50px pane has
+# always cut it. What #451 changed is which panes are reachable at a
+# given divider position. Filed as #466 -- and note that
+# `MATRIX_NARROW_LABEL`, one file over, warns in its own comment about
+# exactly this: "a message that has thrown away the half that said what
+# to do".
+#
+# **Nine scenarios are pinned at 850x450 for three unrelated reasons.**
+# This one is the refusal label. The matrix scroll family is a row/notch
+# alignment; the four calendar bracket frames are an all-or-nothing fit
+# vote. Same number, three causes -- do not consolidate them.
+#
 # The divider at 490 leaves a 100px body pane, whose seventh is 14px --
 # under `CALENDAR_MIN_COL_PX`, which is the least a column can be and
 # still hold a two-digit day number.

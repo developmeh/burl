@@ -62,7 +62,7 @@ body_text (A) Ship the release due:2026-09-04 ike:do\n(A) 2026-08-23 Write the A
 #     put the horizontal rule under row five and twenty tasks would
 #     have put it under row twenty. A fifth task in DO changes a row of
 #     this string now, and moves nothing.
-body_drawn DO 1SCHEDULE 1\n[ ] (A) Ship[ ] (A) Write\nthe releasethe ADR\ndue:2026-0..ike:schedule\nike:do\n\n\n\n\n\nDELEGATE 1DROP 1\n[ ] (C) Answer[ ] (C) Tidy\nthe surveythe bench dir\nike:delegateike:drop\n\n\n\n\n
+body_drawn DO 1SCHEDU..\n[ ] (A)[ ] (A)\nShip theWrite the\nreleaseADR\ndue:202..ike:sche..\nike:do\n\n\n\n\nDELEGA..DROP 1\n[ ] (C)[ ] (C)\nAnswerTidy the\nthebench dir\nsurveyike:drop\nike:dele..\n\n\n
 
 # Nineteen, which is `#body_visible_rows` at 800x450 and is now a fact
 # about the *window* rather than about this note (#332). The grid is

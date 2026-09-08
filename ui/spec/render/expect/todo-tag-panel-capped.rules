@@ -21,5 +21,5 @@ selected 5
 mode EditBody
 format todotxt
 todo_context @phone
-todo_tag_panel REMOVE @phone | ADD @c01 @c02 @c03 @c04 @c05 @c06 @c07 @c08 (4 more)
+todo_tag_panel REMOVE @phone | ADD @c01 @c02 @c03 @c04 @c05 @c06 @c07 @c08 @c09 @c10 (2 more)
 body_text Buy milk @c01 @c02 @c03 @c04 @c05 @c06 @c07 @c08 @c09 @c10 @c11 @c12 +burl\n(A) Call Mom @phone +family

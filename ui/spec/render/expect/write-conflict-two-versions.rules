@@ -21,4 +21,4 @@ write_conflict_mine mine again
 body_text mine again
 # One row taller than the single-version panel, at the same anchor:
 # the list grows downward from the line, it does not re-centre.
-region line_conflict_panel 401 29 208 138
+region line_conflict_panel 401 29 158 138

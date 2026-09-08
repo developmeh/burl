@@ -28,5 +28,5 @@ mode ThemeEditor
 theme burl
 theme_slot 0 #f5f5f5
 region tree 0 0 200 430
-region body 220 0 390 430
+region body 220 0 340 430
 region theme_editor 39 23 302 252

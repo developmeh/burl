@@ -66,7 +66,7 @@ footer_save unsaved - autosave in 2s
 # row past where the drag stopped. Two bands, and both of these two
 # pixels are still inside them at #209's wider wrap: the bands got
 # longer, not shorter, which is the whole direction of that change.
-body_selection 2
+body_selection 3
 body_selection_covers 410 36
 body_selection_covers 500 58
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.

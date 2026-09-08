@@ -13,15 +13,32 @@
 # left ADD and joined REMOVE in one gesture, and ADD is now `(none)`
 # because the note's whole vocabulary is on this line.
 #
-# The *row* above it is the case the count exists for: three contexts do
-# not fit a 96px box, so it drops the last whole tag rather than half of
-# one and says `(3)`. The panel is where all three stay legible, which
-# is the division of labour between the two -- the row summarises, the
-# editor edits.
+# The *row* above it used to be the case the count exists for: at the
+# 170px CONTEXT column three contexts did not fit a 96px box, so the row
+# dropped the last whole tag rather than half of one and said `(3)`.
+# **Since #451 widened the column's default to 220 all three fit and
+# this frame no longer shows a count.** What it illustrated is unchanged
+# -- the panel is where all three stay legible, which is the division of
+# labour between the two: the row summarises, the editor edits.
+#
+# The count was not recoverable here the way `todo-tags-counted`'s was,
+# by widening the fixture: this scenario has **two** subjects, and a
+# fourth context would preserve the count by destroying the other one --
+# `todo-context-tag-add` adds *the one* context the note has that this
+# line lacks, and ADD reading `(none)` afterwards depends on there
+# having been exactly one. When a fixture change would trade one subject
+# for another, the prose is what gives way.
+#
+# **The `(N)` convention is not lost from the corpus**, so a reader
+# meeting this amendment can see where it went rather than wonder
+# whether it was dropped: `todo-tags-counted` (`(4)`, and its fixture
+# *was* widened to keep it), `todo-pairs-added`, `todo-ike-assigned` and
+# `todo-ike-moved` (all still `(4)`), and `todo-tag-panel-capped`
+# (`(2 more)`, the panel's own cap).
 rows 6
 selected 5
 mode EditBody
 format todotxt
-todo_context @phone @home (3)
+todo_context @phone @home @errands
 todo_tag_panel REMOVE @phone @home @errands | ADD (none)
 body_text Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent @errands

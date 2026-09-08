@@ -986,7 +986,7 @@ todotxt-indented-tasks	expand-all,down,down,down,down,down,edit-body,select-all,
 # `TodoLine#to_line` writes `Layout#indent` back in front of the `x`
 # and its date, so a task ticked at an indent round-trips through a
 # real write with its indentation intact.
-todotxt-indented-task-ticked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n    (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone,paste,escape,click:424:40
+todotxt-indented-task-ticked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Plan the release +burl\n    (A) Draft the notes @desk\n    x 2026-08-01 Freeze the schema +burl\n        Ask Paul which version this lands in @phone,paste,escape,click:424:73
 
 # Ticket #321, and the frame the two scenarios above could not be: an
 # indented todo.txt line in the *editor*, drawn as prose rather than as
@@ -1148,7 +1148,7 @@ matrix-drag-into-the-gap	expand-all,down,down,down,down,down,edit-body,select-al
 # thing drawing it -- which is the only state in which any of this is
 # observable at all. It stays one task per line and one word per task
 # so that `body_drawn` reads as a list of which rows are on screen.
-matrix-tall	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view
+matrix-tall	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view	4	850x450
 
 # One notch of the wheel over DO, which is `MATRIX_WHEEL_ROWS` and so
 # three rows rather than one -- the same `-(wheel * 3).to_i` the tree,
@@ -1167,7 +1167,7 @@ matrix-tall	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(
 #     was drawn for exactly this and it is load-bearing now rather than
 #     a consolation: it is the only thing in the frame that says there
 #     is more below the fold.
-matrix-scrolled	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:430:41:1
+matrix-scrolled	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:430:41:1	4	850x450
 
 # The other half of "the quadrant under the pointer", and the half that
 # needs a rule because it is invisible: three notches turned over the
@@ -1181,7 +1181,7 @@ matrix-scrolled	expand-all,down,down,down,down,down,edit-body,select-all,clipboa
 # rather than three scenarios: they assert one decision, and it is the
 # decision that a pointer outside the four cells scrolls *nothing*
 # rather than falling back to whichever cell was scrolled last.
-matrix-wheel-off-the-cells	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:505:41:1,matrix-wheel:430:19:1,matrix-wheel:430:217:1
+matrix-wheel-off-the-cells	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:505:41:1,matrix-wheel:430:19:1,matrix-wheel:430:217:1	4	850x450
 
 # A drag out of a scrolled cell, which is the trap #332 shares with
 # #296 and #327: the offset is applied when the row is laid out, so a
@@ -1199,7 +1199,7 @@ matrix-wheel-off-the-cells	expand-all,down,down,down,down,down,edit-body,select-
 # and Zulu is line 8, not because it was dropped there second. The
 # other half is that DO's header falls to 6 while its offset stays at
 # 3 -- the cell scrolled by a person is not re-homed by an edit.
-matrix-drag-across-a-scroll	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:430:41:1,matrix-drag:430:63:560:261
+matrix-drag-across-a-scroll	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Alpha ike:do\n(A) Bravo ike:do\n(A) Charlie ike:do\n(A) Delta ike:do\n(A) Echo ike:do\n(A) Foxtrot ike:do\n(A) Golf ike:do\n(C) Zulu ike:drop,paste,escape,toggle-matrix-view,matrix-wheel:430:41:1,matrix-drag:430:63:560:261	4	850x450
 
 # The narrow end, and the decision #332 had to make rather than inherit
 # (`MATRIX_MIN_COL_PX`). The divider at 490 leaves a 100px body pane,
@@ -1798,7 +1798,7 @@ body-word-moved	edit-body,type:alpha beta gamma,word-left,word-left,select-word-
 # pass that recorded nothing. The click lands on `Getting started`,
 # which `#navigate_to!` has to reveal from inside a collapsed-by-default
 # parent, and the frame is that note: one line of body, two backlinks.
-link-clicked-in-view	expand-all,down,down,down,click:465:131
+link-clicked-in-view	expand-all,down,down,down,click:465:153
 
 # The same link in the *source* view, reached by switching the note to
 # `plain` so the raw text is what is on screen (ticket #2's format
@@ -1816,7 +1816,7 @@ link-clicked-in-view	expand-all,down,down,down,click:465:131
 # row of each other: this is now the same row of the same paragraph as
 # `link-clicked-in-view` above, one renderer over, which is what the
 # pair was always trying to say.
-link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:540:131
+link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:465:175
 
 # ...and the other half of the rule, which is the half that makes it a
 # rule rather than a special case: the identical pixel, clicked while
@@ -1824,7 +1824,7 @@ link-clicked-in-source	expand-all,down,down,down,set-format-plain,click:540:131
 # `body_link_covers` is what makes this frame an assertion instead of an
 # absence -- it says the click really was on the link, so "nothing
 # happened" is the rule holding rather than the click missing.
-link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:540:131
+link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:465:175
 
 # The wikilink dropdown (ticket #41). Typing `[[` in the body opens a
 # filtered list of notes at the caret; this photographs it mid-word, with
@@ -1968,7 +1968,7 @@ richtext-bound-link-hidden-in-view	expand-all,down,down,down,down,edit-body,type
 # stop at its edge. The clipping cases (a stored span that starts or
 # ends inside a hidden run) are reachable only from hand-edited
 # `rich_spans`, and are specced directly in `ui/spec/rich_text_spec.cr`.
-richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],select:400:40:900:62,rich-bold
+richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],select:400:40:900:84,rich-bold
 
 # Syntax highlighting inside a fenced code block, in the *structural*
 # view (ticket #85). Until this, rendering a markdown note lost colour
@@ -2877,7 +2877,7 @@ todo-no-task-under-caret	expand-all,down,down,down,down,down,edit-body,select-al
 # from raygui, so the count moved to where the tags are and the label
 # went back to being a label. The frame is the same question either way:
 # does this section admit to the whole set?
-todo-tags-counted	expand-all,down,down,down,down,down,edit-body,select-all,type:(A) Call Mom @phone @home @work +family +urgent
+todo-tags-counted	expand-all,down,down,down,down,down,edit-body,select-all,type:(A) Call Mom @phone @home @work @errands +family +urgent
 
 # --- ticket #183: the tag set editor ----------------------------------
 #
@@ -2916,7 +2916,7 @@ todo-tag-removed	expand-all,down,down,down,down,down,edit-body,select-all,clipbo
 # above *and* from `#with_context(nil)`, which takes the first context
 # on the line -- so a hit test that resolved every chip to index 0 would
 # pass both of those and fail only this.
-todo-tag-chip-clicked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,click:700:360
+todo-tag-chip-clicked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,click:650:360
 # The PROJECT row's editor, which is the other half of #183's "one
 # control or two": one panel, two rows, and which row it is serving is
 # state. Opened straight from the CONTEXT one being open, so this frame
@@ -3098,7 +3098,7 @@ todo-ike-unassigned	expand-all,down,down,down,down,down,edit-body,select-all,cli
 # opened -- BURL_UI_NO_LAUNCH stubs the `execve` (see ui/src/ui.cr) --
 # so what this proves is the allowlist, the hit test and the gesture,
 # same division `attachment-opened.rules` draws around `xdg-open`.
-todotxt-url-clicked-in-view	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Read https://ex.test/a for details,paste,escape,click:490:21
+todotxt-url-clicked-in-view	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Read https://ex.test/a for details,paste,escape,click:456:43
 
 # Import from a copy..., pointed at the file the session was saved *from*
 # -- and the answer is "nothing to drain", not a refusal (#195).
@@ -3704,7 +3704,7 @@ body-image-in-table	expand-all,down,down,attach:%IMAGE%,edit-body,clipboard:| Sh
 # `toggle-completed-tasks` step for `todotxt-task-ticked`'s reason: the
 # named action is reachable either way and only the click passes
 # through the hit test.
-tasks-hidden	expand-all,down,down,down,down,down,click:650:277
+tasks-hidden	expand-all,down,down,down,down,down,click:600:277
 
 # **The scenario the ticket is actually about.**
 #
@@ -3720,7 +3720,7 @@ tasks-hidden	expand-all,down,down,down,down,down,click:650:277
 # through `body_text` that the third task is what got the `x`. A build
 # that renumbers passes every pixel rule in this file and fails that
 # one line.
-tasks-hidden-task-ticked	expand-all,down,down,down,down,down,click:650:277,click:406:54
+tasks-hidden-task-ticked	expand-all,down,down,down,down,down,click:600:277,click:406:54
 
 # The other grammar. `Burl::Tasks` reads GFM `- [ ]` items in a markdown
 # note as well as todo.txt lines (#273), #293's counts already say so,
@@ -3785,7 +3785,7 @@ markdown-legacy-untouched	expand-all,down,down,down,set-format-plain,edit-body,s
 # The edited line is the ticked one on purpose: adoption is the one
 # write that runs checkbox to text, so `- [x] read the ticket now`
 # gains the `x` and the two dates its box had been claiming on its own.
-markdown-legacy-edited-adopts	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,click:560:35,type: now,escape
+markdown-legacy-edited-adopts	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,edit-body,click:555:35,type: now,escape
 
 # The flush's other direction of travel, on a line that is already
 # adopted: a box hand-ticked in the editor is corrected on the next
@@ -4077,7 +4077,7 @@ write-conflict-resolved	expand-all,edit-body,select-all,clipboard:base line,past
 # marked" assertable at all: colour does not reach `body_drawn`, and a
 # golden cannot tell a ringed 23rd from a ringed 22nd.
 calendar-list	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape
-calendar-grid	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar
+calendar-grid	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar	4	850x450
 
 # The way back, through the same menu section. A view that could be
 # entered and not left would be a format wearing a view's name, so this
@@ -4111,14 +4111,14 @@ view-menu-open	expand-all,down,down,down,down,down,open-view-menu
 # One month per notch and not `MATRIX_WHEEL_ROWS` of them: every other
 # wheel in burl multiplies by three because it is moving a list by rows,
 # and a month is a page.
-calendar-paged	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,calendar-wheel:430:100:1
+calendar-paged	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,calendar-wheel:430:100:1	4	850x450
 
 # (430, 250) is inside the agenda, so the same notch scrolls the list
 # three rows and leaves August on screen. The count beside `DUE` is
 # load-bearing here for `matrix-scrolled`'s reason: once the agenda is
 # taller than its band, that number is the only thing in the frame
 # saying there is more below the fold.
-calendar-agenda-scrolled	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,calendar-wheel:430:250:1
+calendar-agenda-scrolled	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,calendar-wheel:430:250:1	4	850x450
 
 # The demo fixture itself, which carries no `due:` on any line, in the
 # calendar. A full grid with no counts anywhere, `0/0` withheld from the
@@ -4128,7 +4128,12 @@ calendar-agenda-scrolled	expand-all,down,down,down,down,down,edit-body,select-al
 # can be chosen. It is also the only scenario here whose `body_text` is
 # `demo_seed.cr`'s own, so it fails if that fixture ever changes
 # underneath the feature.
-calendar-unassigned	expand-all,down,down,down,down,down,set-view-calendar
+calendar-unassigned	expand-all,down,down,down,down,down,set-view-calendar	4	850x450
+# `calendar-today-unbracketed` is `calendar-grid`'s script at the
+# harness default, where the brackets do not fit and are dropped from
+# every cell (#451). The four pinned at 850x450 above cover the branch
+# where they do fit; this one covers the branch where they do not.
+calendar-today-unbracketed	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar
 
 # The small end. The divider at 490 leaves a 100px body pane, whose
 # seventh is 14px -- under `CALENDAR_MIN_COL_PX`, which is the least a
@@ -4140,4 +4145,4 @@ calendar-unassigned	expand-all,down,down,down,down,down,set-view-calendar
 # are in an agenda underneath and not in the cells. With text in the
 # cells the minimum would have to be `MATRIX_MIN_COL_PX` and this frame
 # would be what the default window showed.
-calendar-too-small	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,split-drag:490
+calendar-too-small	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,split-drag:490	4	850x450

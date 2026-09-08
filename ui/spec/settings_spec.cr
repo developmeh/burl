@@ -735,17 +735,22 @@ describe Burl::UI::Settings do
   # override this width without changing it, living in `App` and
   # `Layout` where a display is needed to reach them.
   describe "the remembered CONTEXT column width" do
-    it "defaults to 170, the width the column has always had" do
+    it "defaults to 220, with 170 surviving as the minimum" do
       with_temp_path do |path|
         File.exists?(path).should be_false
         settings = Burl::UI::Settings.load(path)
         # The literal as well as the constant, for the reason the window
-        # size's own default spec gives. **This is the number #451's
-        # second commit changes to 220**, and this spec failing is what
-        # that commit should look like from here -- see
-        # `DEFAULT_CONTEXT_PANE_W` for why the widening is not in the
-        # same commit as the widget.
-        settings.context_pane_width_clamped.should eq 170
+        # size's own default spec gives.
+        #
+        # **This spec is what #451's two commits were split around.** The
+        # mechanism commit asserted 170 here and said in this comment
+        # that the second commit would change it to 220; the second
+        # commit duly failed on this line first. That is the spec doing
+        # its job -- the default cannot move quietly, because a literal
+        # says out loud that it moved. `MIN_CONTEXT_PANE_W` is still 170
+        # and still the floor a squeezed window falls back to, which is
+        # what keeps every golden recorded at that width meaningful.
+        settings.context_pane_width_clamped.should eq 220
         settings.context_pane_width_clamped
           .should eq Burl::UI::Settings::DEFAULT_CONTEXT_PANE_W
       end
@@ -785,12 +790,19 @@ describe Burl::UI::Settings do
     end
 
     it "loads a settings.json written before this field existed" do
-      # Every file on disk before #451, which is every file on disk.
+      # Every file on disk before #451, which is every file on disk --
+      # and this is the existing-installs consequence stated as a test.
+      # A `settings.json` with no `context_pane_width` key takes the
+      # declaration default, so **every existing user opens with a 220
+      # column on their next launch**, including everyone who has never
+      # touched the splitter this ticket added. That is intended, and it
+      # is #461's shape one ticket later: a default change is a change
+      # to installs, not only to first runs.
       with_temp_path do |path|
         File.write(path, %({"font_size":14}))
         settings = Burl::UI::Settings.load(path)
         settings.font_size.should eq(14)
-        settings.context_pane_width_clamped.should eq 170
+        settings.context_pane_width_clamped.should eq 220
       end
     end
   end

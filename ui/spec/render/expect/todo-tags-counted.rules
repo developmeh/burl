@@ -31,7 +31,7 @@ format todotxt
 row 5 title Second root note
 todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
 todo_project +family +urgent
-todo_context @phone @home (3)
+todo_context @phone @home @work (4)
 todo_pairs (none)
 todo_tag_panel
-body_text (A) Call Mom @phone @home @work +family +urgent
+body_text (A) Call Mom @phone @home @work @errands +family +urgent

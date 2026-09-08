@@ -15,7 +15,7 @@ rows 6
 selected 5
 mode EditBody
 format todotxt
-todo_pairs rec:1m id:7 (4)
+todo_pairs rec:1m id:7 t:2026-09-05 (4)
 todo_pairs_panel REMOVE rec:1m id:7 t:2026-09-05 est:2h | IKE DO SCHEDULE DELEGATE DROP | SET
 field_text none
 field_caret 0

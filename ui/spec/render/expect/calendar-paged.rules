@@ -1,3 +1,28 @@
+# **Pinned to 850x450 for the brackets, and that is a different reason
+# from the other files at this width (#451).** 850 = 380 tree + 40 gaps
+# + 210 body + 220 column, the body width this file was written
+# against.
+#
+# `app_calendar.cr:467` votes all-or-nothing on whether today's `[23]`
+# fits *every* cell, and drops the brackets from all of them if not --
+# deliberately, because a grid that bracketed some days and not others
+# "looks like the counting having failed rather than like a column that
+# ran out of room". At the harness's 800x450 with the widened column
+# they no longer fit, so today would be marked by `Palette.marker`
+# alone. `CALENDAR_TODAY_OPEN` explains why that is not good enough to
+# assert on: a colour is invisible to `body_drawn`, so a golden "cannot
+# tell 'today is marked' from 'some day is marked'".
+#
+# The four frames that assert `[23]` -- `calendar-grid`,
+# `calendar-paged`, `calendar-unassigned`, `calendar-agenda-scrolled`
+# -- are pinned together here; `calendar-today-unbracketed` sits at the
+# harness default and photographs the other branch on purpose.
+#
+# **Nine scenarios are pinned at 850x450 for three unrelated reasons.**
+# This group is the bracket fit vote. The matrix scroll family is a
+# row/notch alignment. `calendar-too-small` is a refusal label's own
+# arithmetic. Same number, three causes -- do not consolidate them.
+#
 # One notch of the wheel over the grid, at (430, 100) -- grid row 4, a
 # week row.
 #

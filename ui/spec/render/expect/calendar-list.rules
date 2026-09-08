@@ -25,8 +25,8 @@ body_text (A) Ship the release due:2026-08-25\n(B) 2026-08-23 Draft the summary 
 # the two whose `due:` is not a date and the one that has none: the
 # list draws the file, and it is the calendar that has to decide where
 # things go.
-body_drawn [ ] (A) Ship the release\ndue:2026-08-25\n[ ] (B) Draft the summary\ndue:2026-08-25\n[ ] Water the plants rec:1m\ndue:2026-08-31\n[ ] (C) File the receipts\ndue:2026-07-28\n[ ] Send the invoice\ndue:2026-09-02\n[ ] Pay the tax\ndue:2026-12-01\n[ ] Book flights due:tomorrow\n[ ] Renew the passport\ndue:2026-13-45\n[ ] Tidy the bench dir
-body_lines 16
+body_drawn [ ] (A) Ship the release\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25\n[ ] Water the plants\nrec:1m\ndue:2026-08-31\n[ ] (C) File the receipts\ndue:2026-07-28\n[ ] Send the invoice\ndue:2026-09-02\n[ ] Pay the tax\ndue:2026-12-01\n[ ] Book flights\ndue:tomorrow\n[ ] Renew the\npassport\ndue:2026-13-45\n[ ] Tidy the bench dir
+body_lines 20
 
 # The calendar's own state, asserted from *outside* the calendar. The
 # month is today's whether or not anybody is looking at it, which is

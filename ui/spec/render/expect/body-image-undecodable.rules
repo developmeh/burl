@@ -20,8 +20,8 @@ row 2 title Examples
 body_text ![The outline](attach-me.txt) and prose after it
 # Three, for the reason `body-image-missing.rules` gives: a failure
 # reserves no rows.
-body_lines 3
+body_lines 4
 # Twice, for the reason `body-image-missing.rules` gives at length: the
 # run wraps, and a wrapped run is recorded once per row.
-body_images attach-me.txt:not an image, attach-me.txt:not an image
+body_images attach-me.txt:not an image, attach-me.txt:not an image, attach-me.txt:not an image
 attachments attach-me.txt (2.0 KB)

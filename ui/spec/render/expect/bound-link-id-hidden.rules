@@ -24,7 +24,7 @@
 mode EditBody
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Start here.
 body_lines 2
-body_links Getting started
+body_links Getting started, Getting started
 links_out none
 format markdown
 footer_chip src

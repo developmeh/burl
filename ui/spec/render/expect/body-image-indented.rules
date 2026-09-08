@@ -30,11 +30,11 @@ row 2 title Examples
 format markdown
 body_text - Screens\n  - Desktop\n    - ![Wide card](wide-card.png) and prose after it\n
 body_images wide-card.png:drawn
-body_image_size wide-card.png 180 45
+body_image_size wide-card.png 130 32
 # Six: two list items, the item the picture is on, the two rows reserved
 # under it (45 pixels is three `ROW_HEIGHT` rows, so two more than the
 # one it sits on), and the prose that no longer fits beside it. The
 # reservation is the same `#image_rows_under` the table cell one row of
 # this ticket over uses, which is the point of it being a method.
-body_lines 6
+body_lines 5
 attachments wide-card.png (1.9 KB)
