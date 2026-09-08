@@ -2788,6 +2788,16 @@ tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks
 # `.rules` says so.
 tasks-markdown-checkboxes	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape
 
+# **#469: the aggregate and its filtered view must agree about which
+# grammars exist.** The unfiltered list is todotxt-only on purpose; the
+# filtered branch four lines below passed no `source:` and nil means
+# *both*, so an adopted markdown checkbox sharing a tag with a todotxt
+# task appeared under the chip and was absent from "all". The demo
+# seed's markdown note carries no checkboxes and no tags, so no
+# existing frame could produce the collision -- this one writes it,
+# reusing `tasks-markdown-checkboxes` paste with `+burl` on it.
+tasks-markdown-tag-filtered	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR +burl\n- [x] read the ticket,paste,escape,tasks,tasks-filter-next
+
 # --- ticket #178: the TODO section, and the first per-line controls ---
 #
 # `app_todo_context.cr` puts priority/due/project/context in the CONTEXT

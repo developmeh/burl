@@ -335,13 +335,30 @@ module Burl
         # A filter naming a tag the file no longer has would leave a chip
         # lit over an empty list with nothing on screen explaining why.
         @tasks_filter = TaskList.surviving_filter(@tasks_filter, @tasks_tags)
+        # `source:` on both, restating the paragraph above rather than
+        # inheriting it (#469). `Tasks#all` defaults `source` to nil and
+        # nil means *both* grammars, as its own comment says -- so these
+        # two calls used to widen the universe that `all` above had
+        # deliberately narrowed, and an adopted markdown checkbox
+        # carrying `+burl` was hidden from "all" and appeared the moment
+        # the `+burl` chip was lit. "All" and a filter of "all"
+        # disagreed, in the direction that shows more.
+        #
+        # The comment above names this outcome while arguing against it
+        # -- listing markdown tasks here is "a feature that deserves its
+        # own drawing pass, not a side effect of a filter default" -- so
+        # the disagreement was resolved towards the branch that had a
+        # stated reason. `tasks-markdown-tag-filtered` is the frame that
+        # holds it: without these two arguments it draws three rows, and
+        # the extra one is *blank*, because a markdown task goes through
+        # none of the `+tag` colouring the panel draws every row with.
         @tasks = case tag = @tasks_filter
                  in Nil then all
                  in TaskList::Tag
                    if tag.kind.project?
-                     reader.all(project: tag.name)
+                     reader.all(project: tag.name, source: Burl::Tasks::FORMAT)
                    else
-                     reader.all(context: tag.name)
+                     reader.all(context: tag.name, source: Burl::Tasks::FORMAT)
                    end
                  end
         @tasks_rows = TaskList.build(@tasks)
