@@ -824,6 +824,98 @@ name where it does so. A conflict does not block the drain.
 survey. What remains of §6 is #455 and #401, both of which have their
 own tickets.
 
+## Amendment, 2026-09-08: the population is no longer one
+
+The 2026-08-25 addendum above asks what belongs in the tree at all,
+answers it with a rule — the tree is over notes, and everything in it
+hangs off one — and then declines to build the second-child-kind
+mechanism a database-level fact would need. Its argument for declining
+is a count:
+
+> **The population is one.** "The next database-level fact will follow,
+> so build the mechanism now" is the strongest argument for doing this,
+> and it does not survive counting the candidates.
+
+**It is two, and arguably four.**
+[#49](https://todo.sr.ht/~ninjapanzer/burl/49) — portable per-file
+settings — is a second: a `file_settings` table is a database-level fact
+somebody authored, hanging off no note. Inside the same ticket, the
+expected peer set is a third by the same test, and embedded font blobs a
+fourth, made worse by the fact that neither attachment tier will hold
+them (`sqlar`'s `CHECK (name = 'notes/' || note_id || ...)` and
+`note_files_gc_delete` both refuse a blob no note owns), so they cannot
+even reach a note in one hop the way #60's attachments do.
+
+**Nothing here was wrong when it was written.** The count was taken
+against `schema.sql` as it stood, it was honest, and the tree overtook
+it — the same species as
+[#69](https://todo.sr.ht/~ninjapanzer/burl/69), whose "what already
+exists / what is missing" inventory was accurate on the day and fiction
+three weeks later. Recorded as an amendment rather than an edit for that
+reason: the argument is worth reading in the state it was made.
+
+### What this changes, and what it does not
+
+**Only the count changes. The decision it supported was about
+`dictionary`**, and the four reasons behind that decision transfer
+differently — so they are taken one at a time rather than tallied, which
+is both more useful and checkable:
+
+- **Reason 1 — "the hash is half the mechanism; the drain is the other
+  half" — transfers, and it is the structural one.** It is *phrased*
+  with a word set as its example, but the principle is not about words:
+  *the tree is over notes because the drain is over notes.* That holds
+  for any database-level fact, `file_settings` included. Re-measured
+  2026-09-08 while reading #49 — `Merkle.serialize_note`'s field list is
+  `stable_id`, parent, `sort_key`, `title`, `format`, `extension`,
+  `icon`, `rich_spans`, blocks, children, with nothing database-level in
+  it; `import.cr` contains **zero** `sqlar` or attachment references, so
+  a drain does not carry them at all; and `merge_conflicts` names a
+  note. **Anything database-level joining the tree needs the first
+  non-note path through all of that**, and that obstacle is exactly as
+  large as it was in August.
+- **Reason 2 — "the smaller of the two open gaps, and it would go
+  first" — does not transfer.** It is an explicit dictionary-versus-
+  attachments comparison, and "the dictionary gap costs *squiggles*" is
+  a cost argument about words. `file_settings` is neither of the two
+  things being weighed.
+- **Reason 3 — "a copy already forks with the words" — transfers in
+  form, and argues against needing the hash at all.** A copy forks with
+  the settings too, so [0010](0010-single-portable-file.md)'s
+  portability delivers #49's headline — open it on another machine and
+  it looks the same — with no hashing involved. What a copy does not
+  carry is a change made *after* the fork, which the addendum correctly
+  calls a sync question rather than a portability one.
+- **Reason 4 — "the words are a convenience, not anybody's content" —
+  does not transfer.** It is false of a peer set and arguable about a
+  font somebody chose for a notebook.
+
+**So this amendment decides nothing about #49.** It records that the
+count is no longer one and that `dictionary`'s decision does not follow
+from that count alone. A ticket wanting a second child kind under the
+forest root inherits neither a yes nor a no: it has to argue **reason
+1** on its own merits, and reason 1 is untouched. That is a smaller
+obstacle than "the population is one" implied — the mechanism now has
+more than one candidate to pay for — and a larger one than "the count
+changed" might suggest, because the count was never the hard part.
+
+### One question this does not answer, flagged so it is not lost
+
+`notes.view` (#325, `to_v14`) put note-level *presentation* state
+deliberately outside the content hash, and `schema.sql` gives the
+reason: *"two files whose only difference is that one of them is looking
+at the matrix have not disagreed about anything a merge could resolve,
+and every answer to that non-conflict is somebody else's screen changing
+under them."* #49 proposes the opposite for a pinned font, on the
+grounds that otherwise "two devices silently disagree about presentation
+forever" — and #49 was filed three weeks before `view` landed.
+
+Both cannot be right about presentation state. Whoever builds #49 owes
+either an argument for why a font differs from a view, or an explicit
+acceptance that resolving a settings difference changes somebody's
+screen. It is not settled here because it is not a question about what
+belongs in the tree; it is a question about what a merge should do once
+something is in it.
 ## Consequences
 
 **What this buys.** Rename stops breaking links, and `resolve_title`'s
