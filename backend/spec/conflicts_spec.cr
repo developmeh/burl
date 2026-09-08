@@ -334,6 +334,74 @@ describe Burl::Conflicts do
     end
   end
 
+  # Ticket #415. Two resolver surfaces exist on one file -- the panel
+  # (`app_conflicts.cr`, from a cached list) and `burl-backend resolve`
+  # -- and both could pass `pending`'s "still unresolved" read on the
+  # same row. The stamp then carried no `resolved_at IS NULL` and nothing
+  # checked it had changed a row, so the queue recorded whichever stamp
+  # landed second whatever the applies had done: a Mine after a Theirs
+  # wrote `mine` on a row whose note holds theirs.
+  # `Database#with_exclusive_file`'s flock is save-scoped, not
+  # session-scoped, so it never serialised this.
+  describe "claiming a row to resolve it" do
+    # **The discriminating example, and the reason `.claim_resolution!`
+    # is reachable at all.** The example above resolves twice through
+    # `#resolve!` and is turned away by the `pending` read, so it is a
+    # test of the read and passes just as well against a build whose
+    # stamp has no guard. The race needs a second writer between that
+    # read and the stamp, and nothing outside `#resolve!` can get in
+    # there. Called directly, the stamp can be asked on its own: the
+    # second claim must be refused, and it is refused by this `UPDATE`
+    # rather than by anything upstream of it.
+    it "lets exactly one caller claim a row" do
+      with_queued_conflict do |home, _, _|
+        row = home.pending_conflicts.first
+
+        Burl::Conflicts.claim_resolution!(
+          home, row.id, Burl::Conflicts::Resolution::Theirs).should be_true
+        # The same row, claimed again as if by the other surface, which
+        # read the queue before the line above ran.
+        Burl::Conflicts.claim_resolution!(
+          home, row.id, Burl::Conflicts::Resolution::Mine).should be_false
+
+        # And the first answer is what the queue kept. Without the guard
+        # this reads "mine", which is the defect: the row would record
+        # the opposite of what was applied.
+        home.db.scalar("SELECT resolution FROM merge_conflicts WHERE id = ?", row.id)
+          .as(String).should eq("theirs")
+      end
+    end
+
+    # The end-to-end shape #415 asks for: the same row from two
+    # `Database` handles on one file, reading back the note as well as
+    # the stamp. Sequential rather than interleaved -- so this is the
+    # *outcome* claim, and the example above is the mechanism claim.
+    it "keeps one answer when a second handle resolves the same row" do
+      with_queued_conflict do |home, _, note_id|
+        second = Burl::Database.open(home.path)
+        begin
+          row = home.pending_conflicts.first
+          home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+          theirs_body = Burl::Notes.new(home.db).find(note_id).not_nil!.body
+
+          expect_raises(Burl::Conflicts::Error) do
+            second.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
+          end
+
+          # The stamp still names the answer that was applied, and the
+          # note still holds it -- read through the *second* handle, so
+          # this is what the losing resolver would show a person.
+          second.db.scalar("SELECT resolution FROM merge_conflicts WHERE id = ?", row.id)
+            .as(String).should eq("theirs")
+          Burl::Notes.new(second.db).find(note_id).not_nil!.body.should eq(theirs_body)
+          second.pending_conflicts.should be_empty
+        ensure
+          second.close
+        end
+      end
+    end
+  end
+
   it "counts without building the list" do
     with_queued_conflict do |home, _, _|
       home.pending_conflict_count.should eq(1)

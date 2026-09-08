@@ -412,13 +412,77 @@ module Burl
         sync_incoming_links!(db, row)
       end
 
-      db.db.exec(<<-SQL, resolution.to_column, id)
-        UPDATE merge_conflicts
-        SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution
-        WHERE id = :id
-        SQL
+      # Ticket #415. The read that decided this row was open is
+      # `pending(db)` at the top of this method, and the stamp used to be
+      # a bare `UPDATE ... WHERE id = :id` in no window at all, with
+      # nothing holding the write lock in between and nothing checking
+      # that it changed a row. There are two resolver surfaces on one
+      # file -- the panel and `burl-backend resolve` -- so both could
+      # pass that read on the same row, and the queue then recorded
+      # whichever stamp landed second regardless of which apply landed
+      # second. `Database#with_exclusive_file`'s flock is save-scoped
+      # rather than session-scoped, so it never serialised this.
+      #
+      # So the open test is re-asked here, as part of the write that
+      # depends on it: `AND resolved_at IS NULL` makes the stamp a
+      # compare-and-swap, and one row changed is the proof that this
+      # resolver is the one that claimed it. Inside a `WriteTransaction`
+      # rather than bare, because that is the refusal discipline every
+      # other write on this file follows (#316, #319, #341's sixteen).
+      #
+      # **After the apply, deliberately, and it leaves one hole open.**
+      # A guarded claim *before* the apply would stamp `theirs` and then
+      # leave theirs half-applied if a `Notes` mutator refused partway,
+      # which is worse than what this fixes. The price of claiming after
+      # is that a `Theirs` losing the race has already written theirs'
+      # scalars by the time it finds the row taken: the note holds
+      # theirs, the queue honestly records the other resolver's answer,
+      # and the raise is what tells somebody the two disagree. Closing
+      # that would mean holding one window across `Notes#rename`,
+      # `#set_extension` and `#move`, each of which opens its own --
+      # the restructuring #415 deliberately leaves out, and which
+      # `WriteTransaction.open` already steps aside for when handed a
+      # `DB::Connection` if it is ever done.
+      unless claim_resolution!(db, id, resolution)
+        raise Error.new(
+          "conflict #{id} was resolved by another writer before this answer could be " \
+          "recorded; the queue keeps that answer, not this one. Re-read the conflict " \
+          "list before deciding again")
+      end
 
       retire_pins_if_drained(db, row.import_id)
+    end
+
+    # Stamp `id` as resolved, and say whether **this** caller is the one
+    # that did it. False means somebody else got there first and their
+    # answer stands.
+    #
+    # ## Why this is reachable on its own
+    #
+    # It is not a helper extracted for tidiness; it is the only way the
+    # guard can be *asserted*. The race it closes needs another writer to
+    # land between `#resolve!`'s `pending` read and this write, and
+    # nothing a spec can do from outside `#resolve!` gets in there --
+    # call `#resolve!` twice and the second is turned away by the read,
+    # exactly as `conflicts_spec`'s "refuses an id that is not an
+    # unresolved row" already shows, which is a test of the read and
+    # never of the stamp. A spec driving that path against a build with
+    # no guard here passes just the same, so it cannot be the evidence
+    # that this works.
+    #
+    # Called twice directly, it can be. `conflicts_spec` does exactly
+    # that, and the second call returning **false** is a claim about this
+    # `UPDATE` rather than about the read above it.
+    def self.claim_resolution!(db : Database, id : Int64,
+                               resolution : Resolution) : Bool
+      changed = WriteTransaction.open(db.db) do |conn|
+        conn.exec(<<-SQL, resolution.to_column, id).rows_affected
+          UPDATE merge_conflicts
+          SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = :resolution
+          WHERE id = :id AND resolved_at IS NULL
+          SQL
+      end
+      changed == 1
     end
 
     # The link re-sync `Theirs` and `Edited` share: either one writes new
