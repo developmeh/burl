@@ -418,8 +418,15 @@ module Burl
     # documents the window and what has been done about it;
     # `#publish_copy_to` is where a sync client or a backup daemon is
     # pointed instead (ADR-0017).
+    #
+    # The checkpoint cascade runs here, before the file work and outside
+    # the lock, and `#prune_checkpoints_if_due!` argues for both. It is
+    # the one line that makes ADR-0026's tiering execute at all: until
+    # it, the only caller was `#compact!`, whose own gate could not open
+    # until the pruning had already happened (ticket #446).
     def save : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
+      prune_checkpoints_if_due!
       with_exclusive_file { |file| rebuild_lean_tail(file) }
     end
 
@@ -838,6 +845,62 @@ module Burl
               @db.scalar("PRAGMA page_size").as(Int64)
       return false if total.zero?
       free.to_f / total.to_f >= min_ratio
+    end
+
+    # How many checkpoint roots the tiering policy would retire right
+    # now (ticket #446). `Merkle#retirable_checkpoints` carries the
+    # argument for why this question exists beside `#needs_compaction?`
+    # rather than inside it; the short version is that the two gates
+    # guard costs an order of magnitude apart and only one of them can
+    # be asked about bytes without asking about its own effect.
+    def retirable_checkpoints(dense_hours : Int32 = CHECKPOINT_DENSE_HOURS,
+                              daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
+                              monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS) : Int64
+      @merkle.retirable_checkpoints(dense_hours, daily_keep_days, monthly_keep_days)
+    end
+
+    # Run the checkpoint cascade if it has anything to retire, and
+    # report how many rows went. `#save` calls this; ticket #446 is why.
+    #
+    # ## Why `#save` and not the autosave tick
+    #
+    # `#save` is the one place every writer in the project passes
+    # through -- `App#save_or_compact!` and `#shutdown!`, `burl-mcp`'s
+    # tool writes, the CLI's verbs, `serve/host.cr`'s drain, and
+    # `Import.apply!`'s save of the copy. Hanging maintenance off the
+    # UI's tick instead would have left a notebook that is only ever
+    # written by an assistant growing exactly as it does today, and this
+    # repo's own `burl.burl` is that notebook.
+    #
+    # Before the file work rather than inside it, and that ordering is
+    # load-bearing: `#rebuild_lean_tail`'s `wal_checkpoint(TRUNCATE)` is
+    # what puts these deletes into the `.burl` itself, so a prune after
+    # it would sit in the WAL until something else flushed.
+    #
+    # ## Why a refused pass is not a failed save
+    #
+    # `Merkle#prune_checkpoints!` opens a write window, so a peer
+    # holding the file's write lock can refuse it (`WriteRefused`,
+    # #315) -- and a `#save` that has never raised that must not start,
+    # because the callers that rescue it are shaped for a *write of the
+    # user's own*, not for housekeeping. Nothing is lost by deferring:
+    # the pass is idempotent, the cutoffs are wall-clock rather than
+    # cursor-based, and there is always a next save. The rescue is
+    # `WriteRefused` alone and deliberately not `SQLite3::Exception`,
+    # for the reason that type exists at all -- a bare rescue here would
+    # swallow burl's own bugs in the cascade and report them as a quiet
+    # file that never shrinks, which is the failure this ticket already
+    # is.
+    def prune_checkpoints_if_due!(dense_hours : Int32 = CHECKPOINT_DENSE_HOURS,
+                                  daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
+                                  monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS) : Int64
+      return 0_i64 if retirable_checkpoints(dense_hours, daily_keep_days,
+                        monthly_keep_days).zero?
+      begin
+        @merkle.prune_checkpoints!(dense_hours, daily_keep_days, monthly_keep_days)
+      rescue WriteRefused
+        0_i64
+      end
     end
 
     # Hand the freelist back to the filesystem: a full `VACUUM`, then

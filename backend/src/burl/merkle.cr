@@ -1070,6 +1070,89 @@ module Burl
       dropped
     end
 
+    # How many `kind = 'checkpoint'` rows `#prune_checkpoints!` would
+    # retire if it ran right now -- the gate that makes the tiering
+    # actually execute (ticket #446), and a read rather than a write.
+    #
+    # ## Why a gate of its own, rather than the one that already existed
+    #
+    # `Database#needs_compaction?` was the only thing standing between a
+    # `.burl` and this cascade, and it could never open. It sums the
+    # freelist and `#garbage_bytes`; retained checkpoint roots are
+    # exactly what keeps their objects *reachable*; so there is no
+    # garbage to measure until the pruning that gate guards has already
+    # run. Measured on this repo's own 66.6 MB `burl.burl`:
+    # `garbage_bytes` 0, reclaimable share 0.0038 against a 0.25
+    # threshold -- while a forced `compact!` freed 37.1 MB, 56% of the
+    # file. **The gate was measuring the output of an action only it
+    # could start**, and the fingerprint was days past the dense window
+    # carrying 100-190 roots where policy says one.
+    #
+    # So this asks the opposite question -- *is there work* rather than
+    # *is there already a result* -- and it asks it only about the cheap
+    # half. Dropping a name is three small `DELETE`s over a table policy
+    # keeps at a few hundred rows; it is `#gc!` and the `VACUUM` after it
+    # that are worth a byte threshold, and those keep the one they have.
+    # Pruning first is what makes that threshold *honest*: the objects
+    # the retired roots were holding become garbage, `#garbage_bytes`
+    # finally counts them, and `#needs_compaction?` opens on its own
+    # terms and for its own reasons.
+    #
+    # ## Why this is exact, and the one thing it assumes
+    #
+    # One term per pass of `#prune_checkpoints_now!`, each a count rather
+    # than a simulation -- possible because every pass collapses a bucket
+    # to a single survivor:
+    #
+    # - the dense pass keeps the newest row per **day** past its cutoff,
+    #   so it deletes `rows - distinct days`;
+    # - the daily pass then sees exactly one row per day (its cutoff is
+    #   older than the dense one, so the dense pass has already been over
+    #   every row it can see) and keeps the newest per **month**, so it
+    #   deletes `distinct days - distinct months`;
+    # - the ceiling drops whatever the monthly pass left standing, which
+    #   is one row per month past it.
+    #
+    # The assumption is the tier ordering the cascade already requires --
+    # the dense cutoff newer than the daily one, the daily newer than the
+    # ceiling. Inverted parameters would make this count wrong; they
+    # would also make `#prune_checkpoints!` itself mean nothing, so it is
+    # that method's assumption rather than a new one.
+    #
+    # Only a lower bound of *zero* would be a bug here, and the shape
+    # rules it out: a nonzero pass contributes a positive term and no
+    # term is ever negative.
+    def retirable_checkpoints(dense_hours : Int32, daily_keep_days : Int32,
+                              monthly_keep_days : Int32) : Int64
+      # A `.burl` older than the schema that introduced `merkle_roots`
+      # has no checkpoints to tier, and `Database#save` is one of the
+      # things that runs *before* `Migrate.run` has given it the table --
+      # `merkle_spec.cr`'s "gives a v1 .burl its first tree" is that
+      # sequence exactly. Asked rather than rescued, because the only
+      # error worth swallowing here is this one and a `rescue` could not
+      # tell it from a broken query.
+      return 0_i64 if @db.scalar(
+                        "SELECT COUNT(*) FROM sqlite_master " \
+                        "WHERE type = 'table' AND name = 'merkle_roots'"
+                      ).as(Int64).zero?
+      @db.query_one(<<-SQL, dense_hours, daily_keep_days, monthly_keep_days, as: Int64)
+        SELECT
+          (SELECT COUNT(*) - COUNT(DISTINCT date(created_at))
+             FROM merkle_roots
+            WHERE kind = 'checkpoint'
+              AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours'))
+        + (SELECT COUNT(DISTINCT date(created_at))
+                - COUNT(DISTINCT strftime('%Y-%m', created_at))
+             FROM merkle_roots
+            WHERE kind = 'checkpoint'
+              AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days'))
+        + (SELECT COUNT(DISTINCT strftime('%Y-%m', created_at))
+             FROM merkle_roots
+            WHERE kind = 'checkpoint'
+              AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :ceiling || ' days'))
+        SQL
+    end
+
     record Root,
       name : String,
       hash : String,

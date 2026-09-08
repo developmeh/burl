@@ -385,6 +385,130 @@ describe Burl::Database do
     end
   end
 
+  # Ticket #446: the checkpoint cascade ADR-0026 describes had exactly
+  # one caller -- `#compact!` -- behind a gate that could not open until
+  # the cascade had already run. `#needs_compaction?` sums the freelist
+  # and `#garbage_bytes`, and a retained checkpoint root is precisely
+  # what keeps its objects reachable, so the gate was measuring the
+  # output of an action only it could start. Measured on this repo's own
+  # `burl.burl` at 66.6 MB: `garbage_bytes` 0, share 0.0038 against a
+  # 0.25 threshold, and a forced `compact!` freeing 37.1 MB of it.
+  #
+  # The property none of the examples above stated, and the one this
+  # ticket is: **a day older than the dense window ends with one
+  # checkpoint root, without anybody calling `#compact!`.**
+  describe "checkpoint tiering off an ordinary #save (#446)" do
+    it "collapses every closed day to one root, and only then is there garbage to measure" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        6.times { |i| notes.create(nil, "Note #{i}", body: "body #{i}") }
+
+        names = [] of String
+        db.db.query("SELECT name FROM merkle_roots WHERE kind = 'checkpoint' " \
+                    "ORDER BY created_at, name") do |rs|
+          rs.each { names << rs.read(String) }
+        end
+        names.size.should be >= 3
+
+        # Three closed days, spread over however many checkpoints the
+        # writes above actually minted -- the shape the ticket measured
+        # (100-190 roots on a day where policy says one), in miniature.
+        # Relative to `Time.utc` rather than to fixed dates, so the
+        # example does not quietly stop being about a *past* day.
+        days = [5, 4, 3].map { |n| (Time.utc - n.days).at_beginning_of_day }
+        names.each_with_index do |name, i|
+          stamp = days[i * 3 // names.size] + i.minutes
+          db.db.exec("UPDATE merkle_roots SET created_at = :ts WHERE name = :name",
+            stamp.to_s("%Y-%m-%dT%H:%M:%S.000Z"), name)
+        end
+
+        # The premise, asserted rather than assumed: nothing is
+        # unreachable, so the byte gate has nothing to see and would
+        # never have started the pruning below.
+        db.garbage_bytes.should eq(0)
+        db.needs_compaction?.should be_false
+        db.retirable_checkpoints.should eq(names.size - 3)
+
+        db.save
+
+        surviving = [] of String
+        db.db.query("SELECT created_at FROM merkle_roots WHERE kind = 'checkpoint' " \
+                    "ORDER BY created_at") do |rs|
+          rs.each { surviving << rs.read(String) }
+        end
+        surviving.size.should eq(3)
+        surviving.map { |ts| ts[0, 10] }.uniq.size.should eq(3)
+        db.retirable_checkpoints.should eq(0)
+
+        # And the point of doing it: the objects those roots were
+        # holding are garbage now, so `#needs_compaction?` is finally
+        # being asked a question it can answer for itself.
+        db.garbage_bytes.should be > 0
+      end
+    end
+
+    it "leaves the dense window, the live root, a pin and history alone" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Root", body: "one")
+        notes.set_body(note.id, "two")
+        db.merkle.pin!("fork:spec", db.merkle.root_hash)
+        retained = db.merkle.retain!("spec")
+        before = db.merkle.roots("checkpoint").size
+        before.should be > 1
+
+        db.save
+
+        # Every checkpoint here was minted moments ago, so all of them
+        # are inside `CHECKPOINT_DENSE_HOURS` and none may go.
+        db.merkle.roots("checkpoint").size.should eq(before)
+        db.merkle.roots("live").size.should eq(1)
+        db.merkle.roots("pin").map(&.name).should contain("fork:spec")
+        db.merkle.roots("history").map(&.name).should contain(retained)
+      end
+    end
+
+    # `Merkle#retirable_checkpoints` claims to be exact rather than a
+    # heuristic, which is what lets `#prune_checkpoints_if_due!` skip the
+    # write when it returns zero. Checked against all three tiers at
+    # once, because the middle term is the one whose arithmetic depends
+    # on the pass before it having already run.
+    it "counts and collapses the daily and monthly tiers too" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        db.db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+        hash = db.merkle.root_hash
+
+        # Two days inside one month older than the daily window, and two
+        # distinct months past the ten-year ceiling. Anchored on the
+        # first of a month so "+5 days" cannot cross into the next one.
+        yearly = (Time.utc - 400.days).at_beginning_of_month
+        ancient = (Time.utc - 4000.days).at_beginning_of_month
+        stamps = [yearly, yearly, yearly + 5.days,
+                  ancient, ancient, ancient + 40.days]
+        stamps.each_with_index do |stamp, i|
+          db.db.exec("INSERT INTO merkle_roots (name, hash, kind, created_at) " \
+                     "VALUES (:name, :hash, 'checkpoint', :ts)",
+            "checkpoint:spec#{i}", hash,
+            (stamp + i.minutes).to_s("%Y-%m-%dT%H:%M:%S.000Z"))
+        end
+
+        # 6 rows over 4 days -> the dense pass drops 2; 4 days over 3
+        # months -> the daily pass drops 1; 2 months past the ceiling ->
+        # the last pass drops 2. One survivor, and it is the newest row
+        # of the month that is only a year old.
+        db.retirable_checkpoints.should eq(5)
+
+        db.save
+
+        left = db.merkle.roots("checkpoint")
+        left.size.should eq(1)
+        left.first.created_at[0, 7].should eq(yearly.to_s("%Y-%m"))
+        db.retirable_checkpoints.should eq(0)
+      end
+    end
+  end
+
   # The `.burl` file's own lifecycle: the copy the "Save a copy..." menu
   # entry writes, and the markdown directory "Export Markdown..." writes.
   # `#save` itself is covered indirectly by every other spec here (every
