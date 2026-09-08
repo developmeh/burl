@@ -1016,6 +1016,119 @@ a wrong base and a right one print the same twelve characters — and
 `kind` is the half that carries the suspicion: a `checkpoint` is a tree
 home saved, a `pin` is one an import or a copy-out named.
 
+## Amendment, 2026-09-08: a consumed record advances, or ages out
+
+Ticket [#392](https://todo.sr.ht/~ninjapanzer/burl/392). The amendment
+two above ends by asking #361's question of `import:<id>:consumed` --
+what happens if nobody retires it -- and answers "nobody has to", on the
+grounds that the record is not bookkeeping *about* a fact but **is** the
+fact, so it lives exactly as long as what it states. It then adds, in
+the same paragraph, that it "is not a fourth hazard of the #361 kind: it
+names a root object, not a whole tree kept alive on somebody's behalf."
+
+**That last sentence is false and it is the whole ticket.** A pinned
+root is a garbage-collection root; naming a root object is exactly how
+a whole tree is kept alive. So "one pinned root per discovered drain"
+is one *retained tree* per drain, and a `cp` workflow draining the same
+file daily does not accrete a row a day, it accretes a tree a day,
+permanently, while `Database#compact!` quietly loses the ability to
+reclaim anything those trees reach and reports nothing.
+
+The first half of the answer is still right, and it is what makes this
+hard: the record cannot be retired at the moment of consumption, because
+that is #375 -- delete the name and `discover_base` cannot find the
+consumed root, so the next drain replays a merge it already did and
+re-queues conflicts somebody already answered.
+
+### What was missing was that the fact advances
+
+`fork:<copy_id>` has no such problem because it moves: one row per
+lineage, advanced by `Import.apply!`. A discovered source was taken to
+have no lineage key -- that being what makes it discovered -- so neither
+mechanism seemed available.
+
+It does have one, derived rather than stamped: **the tree it was last
+drained at.** That is not a new invention, it is what this ADR has
+called the discovered source's key since #195 ("the tree is the key
+instead"), and it is what `discover_base` resolves a drain's `base` to,
+on the same "a tree both files name" test that makes any base honest. So
+a `base` that *is* a consumed record is **this source's previous
+record**, and the record written now states the same fact about a later
+tree. Nothing is retired at the moment of consumption; one record is
+superseded by its successor, exactly as the fork pin advances.
+
+### Paul's decision, 2026-09-08 (note 79, Q6): both halves
+
+- **Advance where the source is identifiable.** The next drain replaces
+  the previous consumed record. One tree per source rather than one per
+  drain.
+- **Age out where it is not.** A source that never comes back has
+  nothing to supersede its record, so those are pruned on
+  `Database::CONSUMED_KEEP_DAYS`, **the same number as
+  `CHECKPOINT_DAILY_KEEP_DAYS`**. Past that window the checkpoints such
+  a drain would fall back to are themselves down to one a month, so a
+  record older than it is outliving the granularity of the history it
+  exists to improve on. That is what makes the bound predictable rather
+  than tuned.
+
+The cost, stated because it is real and was accepted: a copy returning
+after longer than the window re-drains from the fork point and re-asks a
+conflict it once answered. Bounded re-asking is the price of bounded
+garbage, and it can only bite the population that had no identity to
+advance -- an advancing record is restamped by `#pin!` on every drain,
+so its clock reads "when this source was last seen" and the window never
+starts running.
+
+**A sibling left behind is the advance's cost, and it is not a new
+one.** A `cp` of the source taken before the superseded drain comes back
+to a home that no longer names its tree, and drains from an older base.
+That is precisely what advancing `fork:<copy_id>` already does to a
+stamped lineage's siblings (the #218 and #224 amendments above), and it
+is accepted here for the same reason. It is also *consistent* rather
+than merely tolerated: under tree identity, a file standing at a
+superseded tree is the same source, and merging their records is what
+the key means.
+
+### The revert half changes verb
+
+`Checkout.unwind_imports` deleted `import:<id>:consumed`, and that was
+right while every drain left a record of its own -- this import's went,
+the previous drain's stood. With one advancing record a deletion would
+take the previous drain's fact with it, sending the next drain back past
+work it had already done: #375 through the revert door. So it **rewinds
+to `base`** when `base` is a tree some earlier discovered drain
+consumed, and deletes when it is not, because then this import was the
+source's first drain and there is nothing behind it. The `imports` table
+answers which -- legitimately, because #375's warning is that
+`imports.theirs_root` cannot *find* a base, and this is a decision made
+with the name already in hand.
+
+### Lifetimes, restated
+
+- `fork:<copy_id>` -- a stamped lineage's consumed record. Until the
+  next drain of that lineage advances it, or `forget_copy!` drops it.
+- `import:<id>:consumed` -- a discovered source's consumed record. Until
+  the next drain of the same source supersedes it, that import is
+  unwound, or `CONSUMED_KEEP_DAYS` passes with neither happening.
+  Retired by `Import.apply!`'s advance, `Checkout.unwind_imports`'
+  rewind, and `Merkle#prune_consumed_records!`.
+- `import:<id>:base`, `import:<id>:theirs` -- unchanged. Until the
+  import's last conflict resolves.
+
+### What this does not do
+
+**It repairs no existing pin.** The advance supersedes the record a
+drain's `base` names, and a pre-#392 chain's older records sit at trees
+that are nobody's base any more, so nothing will ever supersede them.
+They are cleared by the age bound and by nothing faster. A file carrying
+a long accumulated chain therefore keeps it for up to
+`CONSUMED_KEEP_DAYS` -- growth stops immediately, the backlog drains
+slowly. Measured on this repo's own `burl.burl`: zero `import:%`
+records and zero `imports` rows, so the backlog there is empty and the
+ticket's cost was always about the `cp` workflow rather than this file.
+
+The schema is untouched, again: `kind = 'pin'` still covers it and the
+name is still where the fact lives.
 ## More information
 
 - Tickets: [#153](https://todo.sr.ht/~ninjapanzer/burl/153) (retention,

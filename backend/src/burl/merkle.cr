@@ -1153,6 +1153,73 @@ module Burl
         SQL
     end
 
+    # A discovered source's consumed record, aged out (ticket #392, and
+    # Paul's decision of 2026-09-08 -- "advance where the source is
+    # identifiable, age out where it is not").
+    #
+    # `Import.apply!` handles the identifiable population: a source's
+    # next drain supersedes its previous consumed record, so a file
+    # drained daily keeps one retained tree rather than accreting one a
+    # day. What that rule cannot reach is a source that **never comes
+    # back**. Its record is the only thing that would ever have
+    # superseded itself, so it stands forever, and a pinned root is a
+    # GC root -- one whole retained tree per stranger, permanently.
+    #
+    # ## Why the age is `CHECKPOINT_DAILY_KEEP_DAYS` and not a number
+    #
+    # A record states "these bytes were drained, up to this tree". It is
+    # worth keeping exactly as long as the alternative is worse than
+    # re-merging, and the alternative is a drain from whatever base
+    # `.discover_base` finds instead -- which is a *checkpoint*. Past
+    # the daily window those are being collapsed to one a month by
+    # `#prune_checkpoints!`, so a consumed record older than that is
+    # outliving the granularity of the history it would have been
+    # drained against anyway. Matching the two makes the bound
+    # principled rather than tuned, which is the property a person has
+    # to be able to predict.
+    #
+    # The cost, stated because it is real and was accepted: a copy that
+    # returns after longer than this re-drains from the fork point and
+    # re-asks a conflict it once answered. Bounded re-asking is the
+    # price of bounded garbage, and it can only ever bite the population
+    # that had no identity to advance -- an advancing source's record is
+    # restamped by `#pin!` on every drain, so its clock is "when this
+    # source was last seen" and the window never starts running.
+    #
+    # `LIKE` rather than a `kind` of its own, for `Merkle.merge_base_pin?`'s
+    # reason: the name is where the fact lives, built by interpolation in
+    # `Import.apply!`, and a fourth `kind` would be a schema migration
+    # for a distinction only these two methods ask about.
+    def retirable_consumed_records(max_age_days : Int32) : Int64
+      return 0_i64 if @db.scalar(
+                        "SELECT COUNT(*) FROM sqlite_master " \
+                        "WHERE type = 'table' AND name = 'merkle_roots'"
+                      ).as(Int64).zero?
+      @db.scalar(<<-SQL, max_age_days).as(Int64)
+        SELECT COUNT(*) FROM merkle_roots
+        WHERE name LIKE 'import:%:consumed'
+          AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+        SQL
+    end
+
+    # Drop the records `#retirable_consumed_records` counted. Returns how
+    # many went, matching `#prune_history!`'s convention.
+    #
+    # Dropping a name frees nothing by itself, exactly as the two passes
+    # above it free nothing: it makes objects *collectable*, and the
+    # `gc!`/`VACUUM` that `Database#compact!` composes after it are what
+    # turn that into bytes. Three steps, each useless without the next
+    # (ADR-0014, ADR-0026).
+    def prune_consumed_records!(max_age_days : Int32) : Int64
+      transactional do
+        @db.exec(<<-SQL, max_age_days).rows_affected
+          DELETE FROM merkle_roots
+          WHERE name LIKE 'import:%:consumed'
+            AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')
+          SQL
+      end
+    end
+
     record Root,
       name : String,
       hash : String,

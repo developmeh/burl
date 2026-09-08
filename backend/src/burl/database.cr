@@ -427,6 +427,7 @@ module Burl
     def save : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       prune_checkpoints_if_due!
+      prune_consumed_records_if_due!
       with_exclusive_file { |file| rebuild_lean_tail(file) }
     end
 
@@ -783,6 +784,17 @@ module Burl
     CHECKPOINT_DAILY_KEEP_DAYS   =  365
     CHECKPOINT_MONTHLY_KEEP_DAYS = 3650
 
+    # How long a discovered source's `import:<id>:consumed` record
+    # survives without being superseded (ticket #392). Deliberately the
+    # same number as `CHECKPOINT_DAILY_KEEP_DAYS` rather than one of its
+    # own: past that window the checkpoints such a record would be
+    # drained against are themselves down to one a month, so a record
+    # older than it is outliving the history it exists to improve on.
+    # `Merkle#retirable_consumed_records` carries the argument, and why
+    # the population this bounds is only ever the sources that never
+    # came back.
+    CONSUMED_KEEP_DAYS = CHECKPOINT_DAILY_KEEP_DAYS
+
     # Pages SQLite has freed but kept -- a removed attachment's blob,
     # mostly -- expressed as the bytes they occupy in the file.
     #
@@ -903,6 +915,35 @@ module Burl
       end
     end
 
+    # How many consumed records the age bound would retire right now
+    # (ticket #392) -- `#prune_consumed_records_if_due!`'s gate, and the
+    # same shape as `#retirable_checkpoints` above for the same reason:
+    # the pruning is cheap and the question that starts it must not be
+    # a question about its own result.
+    def retirable_consumed_records(max_age_days : Int32 = CONSUMED_KEEP_DAYS) : Int64
+      @merkle.retirable_consumed_records(max_age_days)
+    end
+
+    # Age out the consumed records nothing has superseded, and report
+    # how many went. `#save` calls this beside
+    # `#prune_checkpoints_if_due!`, which is what Paul's "pruned with
+    # the checkpoints" means mechanically -- the two are separate passes
+    # over separate populations with separate clocks, and folding them
+    # into one gate would mean a count that could not say which of the
+    # two had work.
+    #
+    # The `WriteRefused` rescue is `#prune_checkpoints_if_due!`'s, for
+    # its reason: housekeeping a peer's write lock turned away is
+    # deferred to the next save, never a failure of the save.
+    def prune_consumed_records_if_due!(max_age_days : Int32 = CONSUMED_KEEP_DAYS) : Int64
+      return 0_i64 if retirable_consumed_records(max_age_days).zero?
+      begin
+        @merkle.prune_consumed_records!(max_age_days)
+      rescue WriteRefused
+        0_i64
+      end
+    end
+
     # Hand the freelist back to the filesystem: a full `VACUUM`, then
     # the ordinary `#save` sequence (ADR-0014).
     #
@@ -985,12 +1026,18 @@ module Burl
                  history_max_age_days : Int32 = HISTORY_KEEP_MAX_DAYS,
                  checkpoint_dense_hours : Int32 = CHECKPOINT_DENSE_HOURS,
                  checkpoint_daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
-                 checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS) : Nil
+                 checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS,
+                 consumed_keep_days : Int32 = CONSUMED_KEEP_DAYS) : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
       with_exclusive_file do |file|
         @merkle.prune_history!(history_keep, history_max_age_days)
         @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
           checkpoint_monthly_keep_days)
+        # #392's age bound, here as well as on `#save` for
+        # `#prune_history!`'s reason: this is already the moment the
+        # file is being rewritten, and a name dropped anywhere else
+        # frees nothing until a `gc!`/`VACUUM` follows it.
+        @merkle.prune_consumed_records!(consumed_keep_days)
         @merkle.gc!
         @db.exec "VACUUM"
         rebuild_lean_tail(file)

@@ -473,9 +473,12 @@ module Burl
     #   the next drain of that lineage advances it, or `forget_copy!`
     #   drops it. Retired by `Import.apply!`'s pin advance.
     # - `import:<id>:consumed` — a *discovered* source's consumed
-    #   record, written on every discovered drain. Until that import is
-    #   unwound. Retired by `Checkout.unwind_imports`, and by nothing
-    #   else — not by this method, which is the whole of #375.
+    #   record, written on every discovered drain. Until the next drain
+    #   of the same source supersedes it (#392), that import is unwound,
+    #   or `CONSUMED_KEEP_DAYS` passes with neither happening. Retired
+    #   by `Import.apply!`'s advance, by `Checkout.unwind_imports`'
+    #   rewind, and by `Merkle#prune_consumed_records!` — and by nothing
+    #   else, in particular not by this method, which is #375.
     # - `import:<id>:base`, `import:<id>:theirs` — the base and theirs
     #   trees `Checkout.unwind_imports` needs, written only when the
     #   import queued something. Until the import's last conflict
@@ -483,10 +486,19 @@ module Burl
     #
     # **And if nobody retires `import:<id>:consumed`** — #361's question
     # of any new pin, since one needing hand-retirement is an unbounded
-    # leak that reports as nothing. Nobody has to. It is not bookkeeping
-    # *about* a fact, it **is** the fact, so it lives exactly as long as
-    # what it states: one named root per discovered drain, on the same
-    # terms `fork:<copy_id>` already carries for a stamped one.
+    # leak that reports as nothing. This paragraph used to answer
+    # "nobody has to", on the grounds that the record is not bookkeeping
+    # *about* a fact but **is** the fact, so it lives exactly as long as
+    # what it states. The first half of that is still true and is what
+    # stops the obvious fix; the conclusion was wrong, and #392 is the
+    # bill. One named root per *drain* is one retained tree per drain,
+    # because a pinned root is a GC root — so a file drained daily cost
+    # `compact!` a whole tree a day, permanently, with nothing reporting
+    # it. What was missing was the observation that the fact itself
+    # advances: the next drain of the same source states the same thing
+    # about a later tree, which supersedes rather than retires. That
+    # leaves only sources that never return, and those age out on
+    # `CONSUMED_KEEP_DAYS`.
     private def self.retire_pins_if_drained(db : Database, import_id : String) : Nil
       remaining = db.db.scalar(
         "SELECT COUNT(*) FROM merge_conflicts WHERE import_id = :id AND resolved_at IS NULL",

@@ -71,6 +71,43 @@ private def block_sid(db : Burl::Database, title : String, index : Int32) : Stri
   Burl::Blocks.new(db.db).of(note_titled(db, title).id)[index].stable_id
 end
 
+# Every `import:<id>:consumed` record home currently holds (#392). The
+# name is the fact -- there is no `kind` of its own, for
+# `Merkle.merge_base_pin?`'s reason -- so this is a `LIKE`, and it is a
+# helper rather than an inline query because three examples ask it and
+# the ticket is entirely about how many rows come back.
+private def consumed_records(db : Burl::Database) : Array(String)
+  rows = [] of String
+  db.db.query("SELECT name FROM merkle_roots WHERE name LIKE 'import:%:consumed' " \
+              "ORDER BY created_at, name") do |rs|
+    rs.each { rows << rs.read(String) }
+  end
+  rows
+end
+
+# One round of "the copy moved on, drain it" against a discovered
+# source, with home moving on too.
+#
+# **Home's own edit is load-bearing rather than colour.** With home
+# passive the merge result *is* theirs' tree, so home ends up naming
+# theirs' root as its own live root and its own checkpoint -- and the
+# reclaim example would then be asserting that a reachable object had
+# been collected, which is not its claim and would fail for the right
+# reason at the wrong time. Diverging keeps every `theirs_root` a tree
+# that only the consumed record names.
+private def drain_round(home : Burl::Database, raw_path : String,
+                        sid : String, round : Int32) : Burl::Import::Result
+  with_copy(raw_path) do |_, _, blocks|
+    blocks.set_text(sid, "on the train, round #{round}")
+  end
+  Burl::Blocks.new(home.db).set_text(
+    block_sid(home, "Beta", 0), "(A) task, at the desk #{round}")
+  home.save
+  result = home.import_from!(raw_path)
+  result.nothing_to_do.should be_false
+  result
+end
+
 # Move a note's block from one position to another, through the real
 # verb. `Blocks#reorder` is *handed* the ordinals it mints between, so
 # they are read fresh here and taken from the note minus the block being
@@ -1094,6 +1131,138 @@ describe Burl::Import do
             "import:#{import_id}:%").should eq(0)
           home.import_from!(raw_path).nothing_to_do.should be_false
           expect_coherent(home)
+        end
+      end
+    end
+
+    # #392. `import:<id>:consumed` is a pin, a pinned root is a GC root
+    # (#361), and the id is per *drain* -- so a `cp` workflow draining
+    # the same file daily did not accrete a row a day, it accreted a
+    # whole retained tree a day, permanently, and `Database#compact!`
+    # quietly stopped being able to reclaim anything they reached.
+    #
+    # The fix cannot be to retire the pin at the moment of consumption:
+    # that is #375 exactly, and the two examples above are what it
+    # breaks. What makes an advance available instead is that a
+    # discovered source is not identityless after all -- it is
+    # identified by the tree it was last drained at, which is precisely
+    # what `.discover_base` resolved this drain's `base` to. A base that
+    # *is* a consumed record is this source's previous one, and the
+    # record written now states the same fact about a later tree. So
+    # nothing is retired; one record is superseded by its successor, the
+    # way `fork:<copy_id>` advances for a stamped lineage.
+    #
+    # Paul's decision, 2026-09-08 (note 79, Q6): advance where the
+    # source is identifiable, age out where it is not. The age half is
+    # `Merkle#prune_consumed_records!` and lives in `database_spec.cr`,
+    # because it is a retention bound rather than a drain rule.
+    describe "392: a discovered source's consumed record advances" do
+      it "keeps one record across repeated drains, and one per source across two" do
+        with_fork do |home, _, _|
+          with_scratch_path do |raw_path|
+            with_scratch_path do |other_path|
+              home.save
+              File.copy(home.path, raw_path)
+              File.copy(home.path, other_path)
+              sid = block_sid(home, "Alpha", 1)
+
+              3.times do |round|
+                result = drain_round(home, raw_path, sid, round)
+                theirs = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
+                  result.import_id.not_nil!).as(String)
+
+                # The whole ticket in one assertion: the count does not
+                # depend on the round.
+                names = consumed_records(home)
+                names.size.should eq(1)
+                home.merkle.root_hash_named(names.first).should eq(theirs)
+              end
+
+              # ...and the counting is not vacuous. A *second* source,
+              # forked from home before any of that and so standing at a
+              # tree the first source's record does not name, gets a
+              # record of its own -- the presence this absence is only
+              # meaningful against.
+              with_copy(other_path) do |_, _, blocks|
+                blocks.set_text(sid, "a second source entirely")
+              end
+              home.import_from!(other_path).nothing_to_do.should be_false
+              consumed_records(home).size.should eq(2)
+              expect_coherent(home)
+            end
+          end
+        end
+      end
+
+      it "lets compact! reclaim the tree a superseded record was holding" do
+        with_fork do |home, _, _|
+          with_scratch_path do |raw_path|
+            home.save
+            File.copy(home.path, raw_path)
+            sid = block_sid(home, "Alpha", 1)
+
+            first = drain_round(home, raw_path, sid, 0)
+            first_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
+              first.import_id.not_nil!).as(String)
+            second = drain_round(home, raw_path, sid, 1)
+            second_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
+              second.import_id.not_nil!).as(String)
+            first_root.should_not eq(second_root)
+
+            # Superseded: no row names it any more, and the object is
+            # still there because dropping a name frees nothing on its
+            # own. Both halves stated, because the second is what makes
+            # the compact below the thing under test.
+            home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE hash = :h",
+              first_root).should eq(0)
+            home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h",
+              first_root).should eq(1)
+
+            home.compact!(history_keep: 0, history_max_age_days: 0)
+
+            home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h",
+              first_root).should eq(0)
+            # The control that makes that absence mean something: the
+            # record that was *not* superseded came through the same
+            # compaction holding its tree, so what was collected was the
+            # supersession and not the collector's appetite.
+            home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h",
+              second_root).should eq(1)
+            home.merkle.root_hash_named("import:#{second.import_id}:consumed")
+              .should eq(second_root)
+            expect_coherent(home)
+          end
+        end
+      end
+
+      # The revert half. Deleting the record was right while every drain
+      # left one of its own -- this import's went, the previous drain's
+      # stood. Once a source keeps a single advancing record, a deletion
+      # would take the previous drain's fact with it and send the next
+      # drain back past work it had already done, which is #375 arriving
+      # through the revert door. So it rewinds, exactly as the fork pin
+      # does for a stamped copy.
+      it "reverting a drain rewinds the record to the previous drain" do
+        with_fork do |home, _, _|
+          with_scratch_path do |raw_path|
+            home.save
+            File.copy(home.path, raw_path)
+            sid = block_sid(home, "Alpha", 1)
+
+            first = drain_round(home, raw_path, sid, 0)
+            first_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
+              first.import_id.not_nil!).as(String)
+            second = drain_round(home, raw_path, sid, 1)
+            second_id = second.import_id.not_nil!
+
+            snapshot = home.merkle.roots("history").find { |r| r.reason == "import #{second_id}" }
+            home.revert_to!(snapshot.not_nil!.name)
+
+            names = consumed_records(home)
+            names.size.should eq(1)
+            home.merkle.root_hash_named(names.first).should eq(first_root)
+            expect_coherent(home)
+          end
         end
       end
     end

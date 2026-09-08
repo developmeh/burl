@@ -509,6 +509,68 @@ describe Burl::Database do
     end
   end
 
+  # #392's second half, and the half `import_spec.cr` cannot state:
+  # `Import.apply!`'s advance reaches every source that comes back, and
+  # a source that never comes back is exactly the one it cannot reach.
+  # Its record would otherwise stand forever holding a whole tree, so it
+  # ages out on `CONSUMED_KEEP_DAYS` -- the same number as
+  # `CHECKPOINT_DAILY_KEEP_DAYS`, because past that window the
+  # checkpoints such a drain would fall back to are themselves down to
+  # one a month.
+  #
+  # Driven through `#save` rather than `#compact!`, because the whole
+  # point of #446 is that `#compact!` is not what runs on an ordinary
+  # notebook.
+  describe "consumed records age out on #save (#392)" do
+    it "drops one nothing superseded, keeps a fresh one, and reclaims the tree" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Root", body: "one")
+        stale_tree = db.merkle.root_hash
+        notes.create(nil, "Second", body: "two")
+        live_tree = db.merkle.root_hash
+        stale_tree.should_not eq(live_tree)
+
+        # Two records over two different trees: one a drain would have
+        # left a year ago, one from this morning. Written through
+        # `#pin!` rather than raw SQL so they are the rows the drain
+        # writes, restamped clock included.
+        db.merkle.pin!("import:stale:consumed", stale_tree)
+        db.merkle.pin!("import:fresh:consumed", live_tree)
+        db.db.exec("UPDATE merkle_roots SET created_at = :ts WHERE name = :name",
+          (Time.utc - (Burl::Database::CONSUMED_KEEP_DAYS + 1).days)
+            .to_s("%Y-%m-%dT%H:%M:%S.000Z"),
+          "import:stale:consumed")
+
+        db.retirable_consumed_records.should eq(1)
+
+        db.save
+
+        db.merkle.root_hash_named("import:stale:consumed").should be_nil
+        # The presence half. A bound that dropped both would pass an
+        # assertion about the stale one and be a different bug.
+        db.merkle.root_hash_named("import:fresh:consumed").should eq(live_tree)
+        db.retirable_consumed_records.should eq(0)
+
+        # And the point of dropping it: the tree it was holding is
+        # collectable now, where the one still recorded is not.
+        #
+        # `checkpoint_dense_hours: 0` because every write above also
+        # left a checkpoint, and `stale_tree` is one of the trees they
+        # name -- so without collapsing today's bucket this would be
+        # asserting that the *checkpoint* had been retired and reading
+        # the answer as the consumed record's. Measured: the example
+        # failed here first, with the record correctly gone. The tiers
+        # are `merkle_spec.cr`'s and `#compact!`'s to prove; all this
+        # needs is for nothing else to be holding the tree.
+        db.compact!(history_keep: 0, history_max_age_days: 0,
+          checkpoint_dense_hours: 0)
+        db.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", stale_tree).should eq(0)
+        db.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", live_tree).should eq(1)
+      end
+    end
+  end
+
   # The `.burl` file's own lifecycle: the copy the "Save a copy..." menu
   # entry writes, and the markdown directory "Export Markdown..." writes.
   # `#save` itself is covered indirectly by every other spec here (every
