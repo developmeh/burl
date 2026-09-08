@@ -1,4 +1,5 @@
 require "burl-backend/burl"
+require "./attachment_refs"
 require "./platform"
 
 module Burl
@@ -280,6 +281,17 @@ module Burl
     # asking it. That is the compiler pointing at exactly the places
     # where "does this link resolve" means two different questions, which
     # is the property a second field would have let go unasked.
-    alias LinkTarget = Burl::WikiLinks::Ref | ExternalLinks::Ref
+    # **The third member is #93's attachment reference**, and it is a
+    # member rather than a second field for the reason
+    # `app_structured_view.cr` gives when it argues the *opposite* way
+    # about `action`: `LinkTarget` is where a run points, and a
+    # checkbox "does not resolve, cannot dangle, and goes nowhere", so a
+    # checkbox is an `action`. An attachment reference answers all three
+    # -- it resolves (a destination against the note's attachment list),
+    # it can dangle (a destination matching nothing, or a `shortcut`
+    # whose external file has moved), and it goes somewhere (the OS
+    # handler). The rule was written for the other answer and this case
+    # meets it three times, which is why it lives here.
+    alias LinkTarget = Burl::WikiLinks::Ref | ExternalLinks::Ref | AttachmentRefs::Ref
   end
 end

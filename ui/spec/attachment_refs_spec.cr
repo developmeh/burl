@@ -94,4 +94,48 @@ describe Burl::UI::AttachmentRefs do
       Burl::UI::AttachmentRefs.resolve(list, "https://example.com/a.png").should be_nil
     end
   end
+  # --- #93's Ref: the value, not the resolution -----------------------
+  #
+  # A `Ref` keeps the destination **as written**, for the reason
+  # `WikiLinks::Ref` keeps its target: what a run names may resolve to
+  # different things -- or to nothing -- as attachments come and go
+  # while the app is open. So these assert the value's own behaviour,
+  # and the resolving is `.resolve`'s above.
+  describe Burl::UI::AttachmentRefs::Ref do
+    it "shows the label when there is one and the destination otherwise" do
+      Burl::UI::AttachmentRefs::Ref.new("notes.pdf", "The notes").display
+        .should eq("The notes")
+      Burl::UI::AttachmentRefs::Ref.new("notes.pdf", nil).display
+        .should eq("notes.pdf")
+    end
+
+    it "keeps the destination it was written with, unresolved" do
+      # `img/notes.pdf` resolves by basename, but the Ref is not the
+      # place that happens -- it reports what the author typed, so a
+      # manifest or a status line can quote the note rather than the
+      # database.
+      ref = Burl::UI::AttachmentRefs::Ref.new("img/notes.pdf", nil)
+      ref.destination.should eq("img/notes.pdf")
+      ref.display.should eq("img/notes.pdf")
+    end
+
+    it "answers the half-open question a click asks" do
+      # Mirrors `ExternalLinks::Ref#on?` exactly: the last character is
+      # inside the run and the one past it is not.
+      ref = Burl::UI::AttachmentRefs::Ref.new("a.pdf", nil, start: 10, size: 5)
+      ref.end_index.should eq(15)
+      ref.on?(10).should be_true
+      ref.on?(14).should be_true
+      ref.on?(15).should be_false
+      ref.on?(9).should be_false
+    end
+
+    it "is unreachable until it is placed, like an unplaced button" do
+      # The default `start: -1, size: 0` is a run nothing is inside,
+      # which is the honest reading of "produced but not positioned".
+      ref = Burl::UI::AttachmentRefs::Ref.new("a.pdf", nil)
+      ref.on?(0).should be_false
+      ref.on?(-1).should be_false
+    end
+  end
 end

@@ -51,6 +51,41 @@ module Burl
     # an attachment either -- `shortcuts` is burl's way to point at a
     # file on disk, and it has a filename like every other attachment.
     module AttachmentRefs
+      # A body run pointing at an attachment of the note it is in (#93).
+      #
+      # **The destination as written, not the attachment it resolves
+      # to.** `WikiLinks::Ref` keeps its `target` and `ExternalLinks::Ref`
+      # keeps its `url` on the same terms: a `Ref` is a value produced by
+      # reading text, and what it names may resolve to different things
+      # -- or to nothing -- as attachments are added and removed while
+      # the app is open. Resolving is `.resolve` below, at the moment
+      # somebody asks, against the list the note has *then*.
+      #
+      # `start`/`size` and the two half-open questions mirror the other
+      # two `LinkTarget` members exactly, because the source view's token
+      # scanning asks the same things of all three.
+      record Ref, destination : String, label : String?,
+        start : Int32 = -1, size : Int32 = 0 do
+        # Character index one past the last character of the run.
+        def end_index : Int32
+          start + size
+        end
+
+        # Is `pos` *inside* this run? Half-open, which is what a click
+        # asks -- `ExternalLinks::Ref#on?`'s split, for its reason.
+        def on?(pos : Int32) : Bool
+          pos >= start && pos < end_index
+        end
+
+        # What a reader should see: the label when there is one, the
+        # destination otherwise -- `WikiLinks::Ref#display`'s rule, so a
+        # chip drawn with no label still says something a person can
+        # read.
+        def display : String
+          label || destination
+        end
+      end
+
       # Whether `url` is something this file will even look for.
       #
       # A scheme (`https:`, `data:`, `file:`) or a leading `/` means the

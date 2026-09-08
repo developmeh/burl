@@ -311,6 +311,12 @@ module Burl
         case target
         in Burl::WikiLinks::Ref then target.target
         in ExternalLinks::Ref   then target.url
+          # The destination as written, which is what the other two
+          # report and what a `.rules` author can read off the note.
+          # Attachment chips do not appear in `body_links` -- see
+          # `#write_manifest` -- so this arm is here for exhaustiveness
+          # and for whichever manifest field does report them.
+        in AttachmentRefs::Ref then target.destination
         end
       end
 
@@ -332,6 +338,20 @@ module Burl
         case target
         in Burl::WikiLinks::Ref then !dangling_link?(target)
         in ExternalLinks::Ref   then Platform.openable_url?(target.url)
+          # A third way to fail, and it is the wikilink's kind rather
+          # than the URL's: whether an attachment reference goes
+          # anywhere is a fact about *this database* and changes while
+          # the app is open, so it is asked every time rather than
+          # decided from the string. Two ways to come back false -- the
+          # destination names no attachment of this note, or it names
+          # one whose bytes are gone (`Attachment#absent?`, which the
+          # CONTEXT column already draws differently).
+        in AttachmentRefs::Ref
+          if attachment = AttachmentRefs.resolve(@attachments, target.destination)
+            !attachment.absent?
+          else
+            false
+          end
         end
       end
 
@@ -975,6 +995,21 @@ module Burl
           # this.
           return false unless id = @notes.resolve_ref(target)
           navigate_to!(id)
+          true
+        in AttachmentRefs::Ref
+          # #93's chip. A destination that resolves to nothing falls
+          # through to the ordinary click below, which is exactly what a
+          # dangling `[[wikilink]]` does one arm up and for the same
+          # reason: a note is edited before it is complete, and a
+          # reference to an attachment somebody has not added yet is
+          # ordinary text until they do.
+          #
+          # An attachment that resolves but is *absent* is not that
+          # case: it is handled, loudly, by `#open_attachment!` saying
+          # so in the footer -- so this returns true, because something
+          # visible happened.
+          return false unless attachment = AttachmentRefs.resolve(@attachments, target.destination)
+          open_attachment!(attachment)
           true
         in ExternalLinks::Ref
           # The one place a note body reaches the operating system, and
