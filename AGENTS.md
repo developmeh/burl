@@ -61,9 +61,19 @@ agent needs into the briefing rather than making it fetch them.
 - **Priorities are the todo.txt `(A)` / `(B)` / `(C)` and they are the
   running order.** A is what a free session picks up. Re-rank rather
   than argue in the line.
-- **Owner is an `@context` tag or absent.** `@burl-09` means that
-  session holds it; no tag means unclaimed. This is the one place the
-  todo.txt grammar earns its keep — the owner is a filter, not a
-  column.
+- **Owner is an `owner:` key:value pair, or absent.** `owner:burl-09`
+  means that session holds it; `owner:none` or no pair means unclaimed.
+  This file said `@context` for one day and that was wrong: every line
+  on the list has used `owner:` since long before, so
+  `burl_task_list`'s `context` filter — the filter the `@context` rule
+  existed to justify — matched nothing at all. Caught by an
+  implementing lane reading the data instead of the rule. Filter with
+  `grep`, or read the pairs off `burl_task_list`'s `pairs` field.
+- **You tick your own subtasks; whoever merges ticks the ticket lines.**
+  A subtask closes when its work is committed, which is the agent's own
+  act. **A ticket line on this list is a parent** — it is what the
+  commit trailer closes on merge — so an agent ticking it before its
+  branch merges writes a false record. Report the commit; the merger
+  strikes the line.
 - **A line's address is `{note_id: 61, line: N}` and it goes stale the
   moment a line is inserted above it.** Re-list before you tick.
