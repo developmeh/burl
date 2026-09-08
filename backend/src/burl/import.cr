@@ -198,7 +198,11 @@ module Burl
   # `import:<id>:consumed`, written on every discovered drain whether it
   # queued anything or not. It used to be `import:<id>:theirs` wearing a
   # second hat, and #375 is what that cost: the conflict retirement above
-  # spent a record that had nothing to do with conflicts. Its lifetime,
+  # spent a record that had nothing to do with conflicts. Since #392 it
+  # **advances** rather than accumulating — the drain that finds a
+  # consumed record as its base supersedes it, so a source has one
+  # retained tree rather than one per drain — and a record nothing ever
+  # supersedes ages out on `Database::CONSUMED_KEEP_DAYS`. Its lifetime,
   # and everything else's, is tabulated in
   # `Conflicts.retire_pins_if_drained`.
   #
@@ -655,7 +659,49 @@ module Burl
             # conflict lifetime and a consumption lifetime; this is the
             # second name, and `unwind_imports` deletes it alongside the
             # other two, which is what keeps the revert argument true.
+            #
+            # **And it advances rather than accumulating (#392).** A
+            # pinned root is a GC root (#361), so a record per drain is
+            # a *retained tree* per drain -- a `cp` workflow draining
+            # the same file daily accretes one tree a day and
+            # `Database#compact!` quietly stops being able to reclaim
+            # anything they reach. The obvious lever is to retire this
+            # pin eagerly, and it is exactly #375: delete the name and
+            # the next drain replays a merge it already did.
+            #
+            # The way out is that a discovered source **does** have an
+            # identity, derived rather than stamped: the tree it was
+            # last drained at. That is what `.discover_base` just
+            # resolved `base` to, on the same "a tree both files name"
+            # test that makes a base honest at all -- so if `base` is
+            # itself a consumed record, it is *this source's* previous
+            # one, and the pin written above supersedes it. Deleting it
+            # here is not eager retirement: the fact it stated is still
+            # recorded, one tree further along, by the row that replaced
+            # it. Nothing is retired at the moment of consumption, which
+            # is the property #375 needs.
+            #
+            # One record per source rather than one per drain, on the
+            # same terms `fork:<copy_id>` already carries for a stamped
+            # lineage -- including the cost, which is the same cost:
+            # a `cp` sibling left behind at the superseded tree drains
+            # from an older base when it comes back. That was accepted
+            # for stamped lineages when the fork pin was made to advance
+            # (this ADR's #218/#224 amendments) and it is accepted here
+            # for the same reason, by Paul 2026-09-08.
+            #
+            # `name <> :self` cannot fire -- `.prepare` returns
+            # `nothing_to_do` when `theirs_root == base`, so the pin
+            # just written never names `base` -- and is there because a
+            # statement that deletes the row it just wrote would be a
+            # very quiet bug.
             store.pin!("import:#{import_id}:consumed", source.theirs_root)
+            conn.exec(<<-SQL, base, "import:#{import_id}:consumed")
+              DELETE FROM merkle_roots
+              WHERE name LIKE 'import:%:consumed'
+                AND hash = :base
+                AND name <> :self
+              SQL
           end
           unless conflicts.empty?
             store.pin!("import:#{import_id}:base", base)

@@ -99,10 +99,17 @@ module Burl
     # checkout just removed, so they go; the import-tied pins that held
     # the base and theirs trees go with them (they never held the
     # queue's three sides — an unresolved row is its own GC root, #361);
-    # a discovered source's `import:<id>:consumed` record goes too, and
-    # deleting it is the point rather than tidying — it is what makes
-    # those bytes drainable again, exactly as rewinding the fork pin is
-    # for a stamped copy. Before #375 that record shared the
+    # and a discovered source's `import:<id>:consumed` record rewinds
+    # rather than going, which since #392 is the same verb the fork pin
+    # uses rather than a different one. It used to be a deletion, and
+    # that was right while every drain left a record of its own: this
+    # import's record went and the previous drain's stood. #392 made a
+    # source keep one record that each drain advances, so a deletion
+    # would now take the previous drain's record with it and send the
+    # next drain back past work it had already done -- #375 through the
+    # revert door. Rewinding is what makes those bytes drainable again
+    # from the right place, exactly as rewinding the fork pin is for a
+    # stamped copy. Before #375 that record shared the
     # `import:<id>:theirs` name and got this for free, which was the
     # whole argument for sharing and the reason nobody noticed that
     # `Conflicts.retire_pins_if_drained` deleted it too, on a clock that
@@ -136,10 +143,62 @@ module Burl
       end
       rows.each do |(import_id, copy_id, base)|
         conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
-        conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs, :consumed)",
-          "import:#{import_id}:base", "import:#{import_id}:theirs",
-          "import:#{import_id}:consumed")
-        next unless copy_id
+        conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs)",
+          "import:#{import_id}:base", "import:#{import_id}:theirs")
+        unless copy_id
+          # The discovered half of the rewind, and it is the same shape
+          # as the stamped one below rather than a deletion (#392).
+          #
+          # Since #392 a discovered source keeps **one** consumed record
+          # and each drain supersedes the last, so deleting this one --
+          # which is all this used to do, and was right while every
+          # drain left its own -- would throw away the previous drain's
+          # record along with this drain's. The next drain of those
+          # bytes would then fall back past work it had already done and
+          # re-ask a question somebody answered, which is #375 arriving
+          # through the revert door.
+          #
+          # So: rewind to `base`, exactly as `fork:<copy_id>` rewinds,
+          # when `base` is itself a tree some earlier discovered drain
+          # consumed; delete when it is not, because then this import
+          # *was* this source's first drain and there is nothing behind
+          # it -- the case `import_spec.cr`'s "375: reverting an import
+          # releases the discovered source's record" is about, and the
+          # exact counterpart of the stamped branch's `original == base`
+          # test below.
+          #
+          # `imports` is the right table to ask, and only because of
+          # what is being asked. #375's warning is that
+          # `imports.theirs_root` cannot *find* a base -- `.prepare`
+          # only reaches the row once `discover_base` has already
+          # matched a name. Deciding whether a rewind has a target is a
+          # different question with the name in hand, and the row is
+          # provenance of a drain that really happened, which is
+          # precisely what makes it trustworthy here.
+          #
+          # Guarded on the object still being present for the reason the
+          # fork pin is: an unconflicted import leaves its base unpinned,
+          # so a `compact!` since may have collected it, and
+          # `merkle_roots.hash` references `objects`. A record that
+          # cannot rewind is deleted rather than left naming this
+          # import's tree, which would claim a drain that has just been
+          # undone.
+          rewindable =
+            conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64) &&
+              conn.query_one?(<<-SQL, base, import_id, as: Int64)
+                SELECT 1 FROM imports
+                WHERE copy_id IS NULL AND theirs_root = :base AND import_id <> :self
+                LIMIT 1
+                SQL
+          if rewindable
+            conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
+              base, "import:#{import_id}:consumed")
+          else
+            conn.exec("DELETE FROM merkle_roots WHERE name = :name",
+              "import:#{import_id}:consumed")
+          end
+          next
+        end
         if conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
           conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
             base, "fork:#{copy_id}")
