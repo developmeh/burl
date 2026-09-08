@@ -291,6 +291,56 @@ describe "history retention (ADR-0026)" do
       end
     end
 
+    # Ticket #438. `Merkle#retain!` runs before `BEGIN IMMEDIATE` on
+    # purpose (#317, so a revert refused under contention is refused as
+    # a typed `WriteRefused` at the verb's first write), which means the
+    # `ROLLBACK` cannot reach it. Every revert that raised used to leave
+    # a `history:` row reading "revert to X" for a revert that never
+    # happened -- a row that lies to #410's listing and holds a tree
+    # against `#gc!` until `#prune_history!` ages it out, occupying one
+    # of `HISTORY_KEEP_COUNT`'s slots in the meantime.
+    #
+    # This is deliberately not asserted through #387's `burl-note-v2`
+    # object, which is how the defect was found: it fires for *any*
+    # revert that raises inside the window, and a spec tied to one cause
+    # would stop covering it the day that cause is repaired.
+    it "leaves no history row behind when the revert raises" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Only", body: "note")
+
+        revert_rows = -> do
+          db.db.scalar(
+            "SELECT count(*) FROM merkle_roots WHERE reason LIKE 'revert to %'").as(Int64)
+        end
+
+        # The control, and it runs first: a revert that *succeeds*
+        # writes exactly one such row. Without it, the assertion below
+        # would pass just as well against a build that had stopped
+        # retaining anything at all -- an absence proves nothing unless
+        # the same probe can show a presence.
+        checkpoint = db.merkle.retain!("before edit")
+        notes.set_body(note.id, "second")
+        db.revert_to!(checkpoint)
+        revert_rows.call.should eq(1)
+
+        # A root whose tree cannot be resolved: the name points at a
+        # *block* object, so `Checkout.apply!` raises in
+        # `Merkle#root_children` before it has written anything. The
+        # foreign key on `merkle_roots.hash` is satisfied, so the
+        # fixture tests the verb rather than the schema.
+        block = db.db.scalar("SELECT hash FROM objects WHERE kind = 'block' LIMIT 1").as(String)
+        db.db.exec(<<-SQL, block)
+          INSERT INTO merkle_roots (name, hash, kind)
+          VALUES ('history:unresolvable', :hash, 'history')
+          SQL
+        expect_raises(Burl::Merkle::Error) { db.revert_to!("history:unresolvable") }
+
+        # Still one, not two.
+        revert_rows.call.should eq(1)
+      end
+    end
+
     it "is durable across close and reopen" do
       path = File.tempname("burl-spec", ".burl")
       begin
