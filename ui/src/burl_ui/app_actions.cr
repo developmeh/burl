@@ -1177,6 +1177,15 @@ module Burl
           "copy-note-ref-link" => -> { copy_selected_note_link! },
           "copy-ref-submenu" => -> { open_copy_ref_submenu! },
 
+          # #457. The footer's marked-line count is a click target now,
+          # and this is where the gesture resolves: `#handle_click`
+          # dispatches this *name* rather than calling the method, so a
+          # scenario reaches the same code without aiming at a
+          # rectangle whose x depends on how wide the filename is. That
+          # is #464's bug in the one place it would have been easiest to
+          # write.
+          "goto-next-marked-line" => -> { goto_next_marked_line! },
+
           # Format switching (ticket #2). One entry per format for the
           # same reason the four above are one per button: every entry
           # here is zero-argument, so "make this note todo.txt" and

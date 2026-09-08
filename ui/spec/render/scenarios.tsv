@@ -4082,6 +4082,17 @@ context-column-clamped-small	split-drag:200,expand-all,down,edit-body,context-sp
 # because the gutter is zero-width until a note has a mark in it.
 write-conflict-mark	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train
 
+# **#457: finding a marked line from somewhere else in the file.**
+# The same conflict `write-conflict-mark` sets up, then the selection
+# moved away, then the footer count clicked -- which is exactly the
+# situation Paul reported: the number was on screen and the note it
+# counted was not.
+#
+# Driven by the action name rather than by a click at the footer, on
+# #464: that rectangle's x depends on how wide the database filename
+# renders, so a scenario aiming at it would silently stop hitting it.
+marked-line-walk	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,goto-next-marked-line
+
 # The hover, which is #338's "shows both without entering a resolver".
 # Reached with `body-conflict-hover:0` because a script cannot move a
 # pointer -- see that action's comment, and the commit for what a real

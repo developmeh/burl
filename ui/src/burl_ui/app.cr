@@ -3174,6 +3174,21 @@ module Burl
         # commit and not cancel, and for the same-cell test that stops a
         # second click inside the focused cell resetting its caret.
         commit_table_cell_on_click!(px, py) if table_cell_focused?
+        # #457: the footer's marked-line count, checked before every
+        # pane arm because it is in none of them -- the footer is below
+        # `content_h`, so a press here would otherwise fall through to
+        # whichever arm's rectangle reaches furthest down.
+        #
+        # `#in_footer_marked?` is false on every frame that did not draw
+        # a count, so this costs one nil check when nothing is marked,
+        # which is almost always. It returns rather than falling
+        # through, for `#update_context_menu`'s reason: a click that
+        # both went somewhere *and* reselected a row underneath would
+        # make the gesture do two things.
+        if in_footer_marked?(px, py)
+          @actions["goto-next-marked-line"].call
+          return
+        end
         # The CONTEXT column, checked first because it is disjoint from
         # the other three. Before D5's interaction item there was no arm
         # for it at all and a press out here fell through to
