@@ -596,7 +596,7 @@
         # `gnumake` builds clay-cr's `ext/libclay.a` in the sandbox --
         # header-only C, so there is nothing prebuilt to copy. See
         # `buildClayArchive`.
-        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc pkgs.util-linux ]
+        nativeBuildInputs = [ pkgs.crystal pkgs.makeWrapper pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc ]
           ++ lib.optionals isLinux [ pkgs.librsvg ];
         buildInputs = [ pkgs.raylib pkgs.sqlite pkgs.cmark-gfm ] ++ hunspellInputs;
         LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
@@ -631,12 +631,47 @@
           # here rather than committed, so the in-app viewer and
           # `docs/man/burl-ui.1.scd` (#350) can never drift, and so a
           # sandboxed runtime binary never needs `mandoc`/`col` itself.
-          # `mandoc -T utf8 | col -bx` rather than `-T ascii`: measured,
-          # `-T utf8` piped to a file emits plain bytes with no overstrike
-          # or escape sequences either way, and `col -bx` is cheap
-          # insurance against ever piping this to a real terminal by hand.
+          # `mandoc -T utf8` still carries **overstrike**, and the two
+          # lines below are what remove it. This comment used to say the
+          # opposite -- that `-T utf8` "emits plain bytes with no
+          # overstrike or escape sequences either way" and that stripping
+          # was "cheap insurance" -- and that was wrong in the direction
+          # that matters: it described a load-bearing step as decorative,
+          # which is an invitation to delete it. Measured on this file
+          # (2026-09-08, mandoc from the pinned nixpkgs):
+          #
+          #     mandoc -T utf8            3687 bytes, 460 backspaces on 35 lines
+          #     overstrike stripped       2767 bytes, 0 backspaces
+          #
+          # Those 460 bytes would go straight into `App::HELP_TEXT`, and
+          # **no check would catch them**: `burl-help-keys` asserts every
+          # documented chord has a binding and the render goldens assert
+          # what is drawn, and a backspace is a perfectly drawable
+          # codepoint that simply makes the help text wrong.
+          #
+          # `sed` + `expand` rather than `col -bx` (#471). `col` is
+          # `util-linux`, whose Darwin build ships a reduced tool set
+          # without it -- `nix build .#burl-ui` failed on a Mac with
+          # `col: command not found`. `sed` and `expand` are stdenv
+          # everywhere, so `pkgs.util-linux` leaves both this derivation
+          # and `checks.burl-ui-spec`, which generates the same file the
+          # same way.
+          #
+          # The backspace is built with `printf` rather than written as
+          # `\x08`, which is a **GNU sed extension**: nixpkgs' stdenv
+          # provides GNU sed on Darwin so `\x08` would probably work, and
+          # "probably" is not something this build should depend on when
+          # a POSIX form costs one line. `expand -t8` reproduces `col`'s
+          # `-x`; there are zero tabs in the output today, so it is here
+          # for the reason `-x` was.
+          #
+          # Verified byte-identical to `col -bx` on Linux: 2767 bytes,
+          # `cmp` clean, for this form and for the `\x08` and `perl`
+          # variants alike.
           mkdir -p generated
-          scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 | col -bx > generated/burl-ui-help.txt
+          bs=$(printf '\010')
+          scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 \
+            | sed "s/.$bs//g" | expand -t8 > generated/burl-ui-help.txt
           crystal build src/ui.cr -o burl-ui --release
         '';
         # `--prefix`, not `--set`, for LD_LIBRARY_PATH: on NixOS the
@@ -1390,7 +1425,7 @@
               (lib.fileset.unions (uiCode ++ [ ./spec ]))
               ./spec/render;
           };
-          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc pkgs.util-linux ]
+          nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc ]
             ++ hunspellInputs;
           buildPhase = ''
             export HOME=$TMPDIR
@@ -1409,7 +1444,9 @@
             # proves nothing. Same generation line `packages.burl-ui`
             # runs, so both derivations test the one thing that ships.
             mkdir -p generated
-            scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 | col -bx > generated/burl-ui-help.txt
+            bs=$(printf '\010')
+            scdoc < ${../docs/man/burl-ui.1.scd} | mandoc -T utf8 \
+              | sed "s/.$bs//g" | expand -t8 > generated/burl-ui-help.txt
             crystal spec --no-color
           '';
           installPhase = "touch $out";
