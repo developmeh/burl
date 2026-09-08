@@ -1,3 +1,5 @@
+require "burl-backend/burl/paths"
+
 module Burl
   module UI
     # The one place burl hands a string to the operating system
@@ -240,6 +242,36 @@ module Burl
       rescue ex
         STDERR.puts "burl: could not run #{OPEN_COMMAND} for #{target}: #{ex.message}"
         false
+      end
+
+      # ## Where burl's per-user files live
+      #
+      # `Burl::Paths`, forwarded (#94). These three are the other half of
+      # the seam this module's header argues for -- and they are
+      # **forwarders, not a second opinion**: each is one call, so a
+      # future edit here that disagreed with the backend would have to be
+      # a deliberate act rather than a drift.
+      #
+      # The decision itself is in `backend/` because it cannot be here.
+      # `ui/` depends on `burl-backend` and not the reverse, so a
+      # `config_dir` defined in this module could never have served
+      # `Burl::DeviceId.path`, `Burl::Serve::HostKey.path`,
+      # `Burl::Serve::KnownHosts.path` or `Burl::Database.lock_dir` --
+      # four of the eight call sites #94 covers, one of them named in the
+      # ticket's own body. `Burl::Paths` carries the `XDG_*`-first rule
+      # and the reason it is a correctness rule rather than a
+      # convention; read it there before adding a platform branch
+      # anywhere.
+      def self.config_dir : String
+        Burl::Paths.config_dir
+      end
+
+      def self.cache_dir : String
+        Burl::Paths.cache_dir
+      end
+
+      def self.state_dir : String
+        Burl::Paths.state_dir
       end
     end
   end

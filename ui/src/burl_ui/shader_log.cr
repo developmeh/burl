@@ -1,3 +1,5 @@
+require "./platform"
+
 module Burl
   module UI
     # Which of the two ways a GLSL icon can fail to become a program
@@ -115,9 +117,12 @@ module Burl
         "shader-failures-#{time.to_s("%Y-%m-%d")}-#{pid}.log"
       end
 
+      # `Platform`'s since #94 -- see `Burl::Paths`, and in particular
+      # its note that the macOS mapping for state (`~/Library/Logs`) was
+      # chosen because both of today's callers write logs. This is one
+      # of the two.
       private def self.state_dir : String
-        base = ENV["XDG_STATE_HOME"]?.presence || File.join(Path.home.to_s, ".local", "state")
-        File.join(base, "burl")
+        Platform.state_dir
       end
 
       # Whether this session has written its header yet. Not "does the

@@ -1,0 +1,139 @@
+module Burl
+  # Where burl's per-user files live, for every base directory it uses
+  # (ticket #94).
+  #
+  # Before this, eight call sites across `backend/` and `ui/` each
+  # answered the question for themselves, in two different spellings of
+  # one idiom -- `ENV["XDG_CONFIG_HOME"]?.presence || ...` in `ui/`, and
+  # a three-line `base = nil if base.try(&.empty?)` version in
+  # `backend/`. They agreed, which is exactly why it was worth fixing
+  # now: `Burl::UI::Platform`'s own header makes the argument for the
+  # launcher half, that a *second* place making a platform decision is
+  # how one decision becomes two habits that can disagree, and this is
+  # that argument at five call sites for `XDG_CONFIG_HOME` alone.
+  #
+  # ## Why this is in the backend and not in `Burl::UI::Platform`
+  #
+  # The seam #94 describes is a UI module, and half its callers cannot
+  # reach it. `ui/shard.yml` depends on `burl-backend`; `backend/`
+  # depends on neither `ui/` nor raylib, and must not -- so a
+  # `Platform.config_dir` in `ui/` could never have served
+  # `Burl::DeviceId.path`, which is one of the two call sites the ticket
+  # itself names. `Burl::UI::Platform` forwards to this module for the
+  # UI's benefit; the decision is here, once.
+  #
+  # ## `XDG_*` is honoured on every platform. Only the fallback branches
+  #
+  # **This is a correctness rule, not a convention.** Every spec suite
+  # and every render scenario sandboxes itself by setting
+  # `XDG_CONFIG_HOME` (and the `BURL_UI_*` overrides beside it), which is
+  # the only thing standing between a check and somebody's real
+  # `~/.config/burl`. A platform branch that stopped consulting the
+  # variable -- the obvious shape, `{% if flag?(:darwin) %} Library/...
+  # {% else %} ENV[...] {% end %}` -- would silently start writing a
+  # developer's home directory during `nix flake check`, **and the check
+  # would still pass.** So the environment is read first, on every
+  # platform, and the compile-time branch decides only what to fall back
+  # to.
+  #
+  # ## The policy, restated from `Burl::UI::Platform`
+  #
+  # burl claims a platform when someone has run it there, not when the
+  # code compiles for it. `meta.platforms = lib.platforms.linux` stays.
+  # The darwin arms below make macOS *possible* and are unverified:
+  # nothing here has ever run on a Mac. A later reader should not mistake
+  # the branch for a claim.
+  #
+  # ## A directory is a compatibility surface
+  #
+  # `Database.lock_dir`'s comment says it plainly -- two burl versions
+  # that disagree about where the lock lives do not exclude each other --
+  # and the same holds more quietly for the rest: a version that moved
+  # `device_id` would mint a new device identity rather than read the old
+  # one. So #94 changed no answer on Linux. Every function here returns
+  # exactly the string its call sites returned before, and the darwin
+  # arms are new ground rather than a migration.
+  module Paths
+    # The directory name under each base. One constant because the three
+    # bases differ and this does not.
+    APP = "burl"
+
+    # `${XDG_CONFIG_HOME:-~/.config}/burl` -- `settings.json`,
+    # `device_id`, `serve_host_key`, `known_hosts`, `shader_trust.json`.
+    #
+    # macOS: `~/Library/Application Support/burl`.
+    def self.config_dir : String
+      File.join(config_base, APP)
+    end
+
+    # `${XDG_CACHE_HOME:-~/.cache}/burl` -- `Database`'s save locks, and
+    # the one base whose *contents* are regenerable rather than merely
+    # replaceable.
+    #
+    # macOS: `~/Library/Caches/burl`.
+    def self.cache_dir : String
+      File.join(cache_base, APP)
+    end
+
+    # `${XDG_STATE_HOME:-~/.local/state}/burl` -- the shader failure log
+    # and the crash reports.
+    #
+    # macOS: `~/Library/Logs/burl`, and that mapping is the least certain
+    # of the three. Apple has no state directory as such; the choice is
+    # between `~/Library/Logs` and `~/Library/Application Support`, and
+    # both of today's callers write logs -- `ShaderLog` literally, and a
+    # crash report in all but name -- so `Logs` is what they are. **A
+    # future non-log user of `#state_dir` should revisit this rather than
+    # inherit it**, because "state" is broader than "logs" and this
+    # answer was chosen for the two callers that exist.
+    def self.state_dir : String
+      File.join(state_base, APP)
+    end
+
+    # The three bases, environment first. `.presence` rather than a bare
+    # `?`: an `XDG_CONFIG_HOME=""` in the environment means "unset" to
+    # every other XDG consumer, and `backend/`'s three call sites spelled
+    # that out longhand (`base = nil if base.try(&.empty?)`) while
+    # `ui/`'s two used `.presence`. Same rule, one spelling now.
+    private def self.config_base : String
+      ENV["XDG_CONFIG_HOME"]?.presence || default_config_base
+    end
+
+    private def self.cache_base : String
+      ENV["XDG_CACHE_HOME"]?.presence || default_cache_base
+    end
+
+    private def self.state_base : String
+      ENV["XDG_STATE_HOME"]?.presence || default_state_base
+    end
+
+    # Compile-time rather than a runtime `case`, for the reason
+    # `Burl::UI::Platform` gives about the launcher: a build for one
+    # platform should not carry another's fallbacks, and a compile-time
+    # branch is the only kind that is *checked* -- the arm not taken
+    # still has to parse and typecheck.
+    private def self.default_config_base : String
+      {% if flag?(:darwin) %}
+        File.join(Path.home.to_s, "Library", "Application Support")
+      {% else %}
+        File.join(Path.home.to_s, ".config")
+      {% end %}
+    end
+
+    private def self.default_cache_base : String
+      {% if flag?(:darwin) %}
+        File.join(Path.home.to_s, "Library", "Caches")
+      {% else %}
+        File.join(Path.home.to_s, ".cache")
+      {% end %}
+    end
+
+    private def self.default_state_base : String
+      {% if flag?(:darwin) %}
+        File.join(Path.home.to_s, "Library", "Logs")
+      {% else %}
+        File.join(Path.home.to_s, ".local", "state")
+      {% end %}
+    end
+  end
+end

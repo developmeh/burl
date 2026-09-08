@@ -564,16 +564,31 @@ module Burl
 
     # Deliberately the same `XDG_CACHE_HOME`-or-`~/.cache` shape
     # `Settings` uses for `XDG_CONFIG_HOME`, rather than a second
-    # convention. HANDOFF.md records that macOS wants
-    # `~/Library/Application Support` and `~/Library/Caches` instead, and
-    # that burl does not do that anywhere yet; when it does, this moves
-    # with the rest rather than having already moved on its own.
+    # convention.
+    #
+    # **This is the "when it does" this comment used to promise.** It
+    # said macOS wants `~/Library/Application Support` and
+    # `~/Library/Caches`, that burl did not do that anywhere yet, and
+    # that when it did, this would "move with the rest rather than
+    # having already moved on its own". #94 is that moment:
+    # `Burl::Paths.cache_dir` now owns the decision for every base
+    # directory burl uses, and the darwin arm lives there beside the
+    # config and state ones instead of here on its own.
     #
     # Two burl versions that disagree about this directory would not
-    # exclude each other, so it is a compatibility surface, not a detail.
+    # exclude each other, so it is a compatibility surface, not a detail
+    # -- which is why #94 changed no answer on Linux. `Paths.cache_dir`
+    # returns exactly what the two lines here returned.
+    #
+    # **`Paths` is not the whole of #416**, and it is worth saying so
+    # here rather than leaving the next reader to assume it. That ticket
+    # is about two processes with different `XDG_CACHE_HOME` taking
+    # *different* locks on one `.burl`, and reading the environment is
+    # precisely what the seam does for every other caller and precisely
+    # what is wrong for this one. #94 makes #416 a one-place change; it
+    # does not make it a free one.
     def self.lock_dir : String
-      base = ENV["XDG_CACHE_HOME"]?.presence || File.join(Path.home.to_s, ".cache")
-      File.join(base, "burl", "locks")
+      File.join(Paths.cache_dir, "locks")
     end
 
     # ADR-0011's three steps, on an already-locked handle.

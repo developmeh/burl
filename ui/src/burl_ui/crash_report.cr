@@ -1,3 +1,4 @@
+require "./platform"
 require "./version"
 
 module Burl
@@ -117,12 +118,15 @@ module Burl
       # `DIR_ENV` overrides the whole path rather than just the base, so
       # a test names one directory and can assert nothing was written
       # anywhere else.
+      # The base is `Platform`'s since #94 -- see `Burl::Paths`, and its
+      # note that macOS state maps to `~/Library/Logs` because both of
+      # today's callers write logs. This is the other one: a crash report
+      # is a log in all but name.
       def self.crashes_dir : String
         if override = ENV[DIR_ENV]?.presence
           return override
         end
-        base = ENV["XDG_STATE_HOME"]?.presence || File.join(Path.home.to_s, ".local", "state")
-        File.join(base, "burl", "crashes")
+        File.join(Platform.state_dir, "crashes")
       end
 
       # The per-crash directory name: an ISO-ish local timestamp plus the

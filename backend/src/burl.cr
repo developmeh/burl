@@ -1,6 +1,7 @@
 require "./burl/version"
 require "./burl/zip_writer"
 require "./burl/sort_key"
+require "./burl/paths"
 require "./burl/device_id"
 require "./burl/write_audit"
 require "./burl/write_transaction"

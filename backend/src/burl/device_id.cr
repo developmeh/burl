@@ -58,11 +58,14 @@ module Burl
     # `${XDG_CONFIG_HOME:-~/.config}/burl/device_id`, matching what
     # `Burl::UI::Settings` does with `settings.json` in the same
     # directory.
+    #
+    # The directory is `Burl::Paths`' since #94 -- this method used to
+    # spell the `XDG_CONFIG_HOME`-or-`~/.config` rule itself, one of five
+    # places that did. The string is unchanged; what moved is who
+    # decides it, which is what makes the macOS answer a one-line change
+    # here instead of a fifth opinion.
     def self.path : String
-      base = ENV["XDG_CONFIG_HOME"]?
-      base = nil if base.try(&.empty?)
-      base ||= File.join(Path.home.to_s, ".config")
-      File.join(base, "burl", "device_id")
+      File.join(Paths.config_dir, "device_id")
     end
 
     private def self.read_or_create : String

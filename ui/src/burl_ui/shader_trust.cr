@@ -1,3 +1,4 @@
+require "./platform"
 require "json"
 require "digest/sha256"
 
@@ -79,9 +80,11 @@ module Burl
         ENV[ENV_VAR]?.presence || File.join(config_dir, "shader_trust.json")
       end
 
+      # `Platform`'s since #94 -- see `Burl::Paths`. `ENV_VAR` above
+      # still overrides the whole path, which is what keeps a spec out
+      # of a developer's real trust store.
       private def self.config_dir : String
-        base = ENV["XDG_CONFIG_HOME"]?.presence || File.join(Path.home.to_s, ".config")
-        File.join(base, "burl")
+        Platform.config_dir
       end
 
       # What identifies a `.burl` for trust purposes.

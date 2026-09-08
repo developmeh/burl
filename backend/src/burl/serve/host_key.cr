@@ -138,12 +138,11 @@ module Burl
       end
 
       # `${XDG_CONFIG_HOME:-~/.config}/burl/serve_host_key`, beside
-      # `device_id` and `settings.json`, for `DeviceId.path`'s reasons.
+      # `device_id` and `settings.json`, for `DeviceId.path`'s reasons --
+      # and through `Burl::Paths` since #94, so "beside" is a fact about
+      # one function rather than three that happened to agree.
       def self.path : String
-        base = ENV["XDG_CONFIG_HOME"]?
-        base = nil if base.try(&.empty?)
-        base ||= File.join(Path.home.to_s, ".config")
-        File.join(base, "burl", "serve_host_key")
+        File.join(Burl::Paths.config_dir, "serve_host_key")
       end
 
       # Read the key at `path`, minting one if there is none.
