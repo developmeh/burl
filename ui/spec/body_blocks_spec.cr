@@ -27,6 +27,17 @@ private def block_ids(notes : Burl::Notes, id : Int64) : Array(String)
   notes.blocks.of(id).map(&.stable_id)
 end
 
+# A second writer adding one line to a note, keeping every existing
+# block's identity (#417). Through `Blocks#reconcile` rather than
+# `Notes#set_body`, because `#replace_all` re-mints every `stable_id` in
+# the note and the scenario needs one foreign *insert* beside untouched
+# lines, not a whole note that reads as foreign.
+private def append_block(notes : Burl::Notes, id : Int64, text : String) : String
+  lines = notes.blocks.of(id).map { |block| {block.stable_id.as(String?), block.text} }
+  lines << {nil.as(String?), text}
+  notes.blocks.reconcile(id, lines).last
+end
+
 # The rowids, which is a strictly stronger question than the stable ids:
 # a row deleted and reinserted under the same name would pass the stable
 # id check and fail this one.
@@ -362,6 +373,90 @@ describe Burl::UI::BodyBlocks do
         merged.conflicts.should eq(0)
         notes.find(id).not_nil!.body.should eq("line one first second\ntail")
         editor.line_ids.should eq(block_ids(notes, id))
+      end
+    end
+
+    # #417, and the example directly above is where it hid: that one
+    # advances the base with `notes.blocks.of(id)` because that is what
+    # `App#flush_body!` used to do, and with only one writer the two
+    # answers are identical -- which is why the property held for a year
+    # while the window was open the whole time.
+    #
+    # The window is between `#merge_buffer`'s COMMIT and that re-read.
+    # A second writer landing in it puts its block into the *base*
+    # without putting it into the editor, and on the next flush
+    # `#merge_buffer` sees a base block the buffer does not name whose
+    # base and live text are equal, excludes it from `foreign`, and
+    # `#reconcile`'s doom-list deletes it as the person's own deletion.
+    # No conflict row and no signal -- the pre-#270 clobber, arriving
+    # through the path #270 was written to close.
+    #
+    # `merge.blocks` is read on the merge's own connection inside the
+    # transaction that wrote them, so there is no gap. This is #277's
+    # fix one layer up.
+    it "417: the base a flush hands back cannot name a write that landed after it" do
+      with_test_db do |db|
+        notes, id = note_with(db, "line one\ntail")
+        editor, base = Burl::UI::BodyBlocks.load(notes, id, notes.find(id).not_nil!.body)
+        editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, 8))
+        editor.insert_text(" first")
+
+        merged = Burl::UI::BodyBlocks.flush!(notes, id, editor, base)
+        merged.diverged.should be_false
+
+        # A second writer lands in exactly the old gap. Through
+        # `#reconcile` with the existing ids rather than `#set_body`,
+        # because `#replace_all` re-mints every `stable_id` and would
+        # make the whole note read as foreign -- this has to be one
+        # foreign *insert* beside two untouched lines.
+        foreign_id = append_block(notes, id, "from the assistant")
+
+        # The assertion the fix is: the base handed back describes the
+        # note as the flush left it, not as it stands now.
+        merged.blocks.map(&.stable_id).should_not contain(foreign_id)
+        notes.blocks.of(id).map(&.stable_id).should contain(foreign_id)
+
+        # ...so the next flush meets the block as foreign and keeps it.
+        editor.insert_text(" second")
+        again = Burl::UI::BodyBlocks.flush!(notes, id, editor, merged.blocks)
+        again.diverged.should be_true
+        notes.blocks.of(id).map(&.text).should contain("from the assistant")
+        notes.blocks.of(id).map(&.stable_id).should contain(foreign_id)
+      end
+    end
+
+    # The presence the example above is only meaningful against.
+    #
+    # "The foreign block survived" proves nothing unless the same
+    # sequence can be made to lose it, and this is the sequence: the
+    # identical scenario with the base taken the way `App#flush_body!`
+    # used to take it. It asserts a defect rather than a behaviour on
+    # purpose, and it is the only place in this file that re-reads the
+    # rows into a base -- if a change ever makes this example pass by
+    # keeping the block, the fix above has stopped being load-bearing
+    # and both should go together.
+    it "417: and the re-read it replaced loses that write, which is why" do
+      with_test_db do |db|
+        notes, id = note_with(db, "line one\ntail")
+        editor, base = Burl::UI::BodyBlocks.load(notes, id, notes.find(id).not_nil!.body)
+        editor.move_to(RaylibWidgets::TextEditor::Pos.new(0, 8))
+        editor.insert_text(" first")
+
+        Burl::UI::BodyBlocks.flush!(notes, id, editor, base).diverged.should be_false
+        foreign_id = append_block(notes, id, "from the assistant")
+
+        # The old line, verbatim: a fresh query, after the merge
+        # committed, absorbing a write the editor never saw.
+        stale_base = notes.blocks.of(id)
+        stale_base.map(&.stable_id).should contain(foreign_id)
+
+        editor.insert_text(" second")
+        again = Burl::UI::BodyBlocks.flush!(notes, id, editor, stale_base)
+
+        # Gone, silently: not diverged, no conflict queued, no row.
+        again.diverged.should be_false
+        again.conflicts.should eq(0)
+        notes.blocks.of(id).map(&.stable_id).should_not contain(foreign_id)
       end
     end
 

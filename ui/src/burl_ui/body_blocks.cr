@@ -125,6 +125,15 @@ module Burl
       # owner's obligation is the opposite one -- rebuild the buffer
       # (and its base) from the database, which `App#flush_body!` does
       # off the returned flag.
+      #
+      # The returned `BufferMerge` also carries `blocks`, the note's rows
+      # as this merge left them, and on the undiverged path that is what
+      # the caller advances its base to (#417). It is this file's own
+      # header rule kept on the way *out* as well as on the way in: a
+      # base captured anywhere other than the read that produced the
+      # buffer describes some other moment, and a re-read taken once the
+      # merge has committed is exactly such a moment -- one a second
+      # writer can land in.
       def self.flush!(notes : Notes, note_id : Int64, editor : RaylibWidgets::TextEditor,
                       base : Array(Blocks::Block)) : Blocks::BufferMerge
         lines = Array({String?, String}).new(editor.line_count)
