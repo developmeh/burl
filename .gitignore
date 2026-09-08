@@ -73,3 +73,14 @@ burl-testdrive.burl
 # anybody looked; the shape of the mistake is a scratchpad path
 # reproduced under the repo root, so the whole tree is output.
 /out=/
+
+# Point-in-time snapshots of the notebook, taken by hand before a risky
+# edit -- `burl-light.burl` was Paul's on 2026-09-07, and it is what
+# recovered note 61's list after a lossy conversion flattened it.
+#
+# Ignored for `/burl.burl`'s reason and one more: `just check` refuses on
+# untracked files, so a snapshot left in the root blocks the gate it was
+# taken to protect against needing.
+/burl-*.burl
+/burl-*.burl-shm
+/burl-*.burl-wal
