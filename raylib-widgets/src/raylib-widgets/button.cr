@@ -44,7 +44,7 @@ module RaylibWidgets
   # special case here at all; it simply means the owner is drawing
   # something other than text into the bounds.
   #
-  # ## The three states, and which of them an owner has to use
+  # ## The four states, and which of them an owner has to use
   #
   # `enabled` is the only one with a hit-testing consequence, and it is
   # `PopupMenu::Entry#clickable` by another name and for the same reason:
@@ -52,6 +52,12 @@ module RaylibWidgets
   # by the owner), because a control that vanishes when it cannot be used
   # makes the row it was in jump. What it must never do is resolve to an
   # action.
+  #
+  # `toggled` is the odd one and is described at its own declaration: it
+  # is a *report about the button's subject* rather than anything about
+  # the pointer, so it has no hit-testing consequence (a lit button must
+  # stay clickable -- ADR-0020's "pressing a lit button clears") and it
+  # survives both of the state-dropping paths below.
   #
   # `hovered` and `pressed` are presentation state the owner may feed and
   # may draw, and burl currently does neither -- see `#hover` and
@@ -74,12 +80,43 @@ module RaylibWidgets
     # spares every consumer a nil check on the hot path.
     UNPLACED = Bounds.new(0, 0, 0, 0)
 
+    # What the button's *subject* currently is -- the third state, and
+    # the only one in this class with three values rather than two.
+    #
+    # ADR-0020 is what it is for and what forces the third value: a rich
+    # toolbar button reports the **effective** style, and "a selection
+    # whose runs disagree -> indeterminate, drawn as neither on nor off
+    # (a mixed selection is not 'off', and saying 'off' would make one
+    # press wipe styling the user cannot see)". A two-valued toggle
+    # would have to pick a lie.
+    enum Toggle
+      Off
+      On
+      # Neither, and **not** a placeholder for "not known yet". An owner
+      # that has not worked out the answer leaves the button `Off`; this
+      # value means the answer *is* "the subject disagrees with itself".
+      Indeterminate
+    end
+
     getter label : String
     getter action : String
     getter bounds : Bounds
     getter? enabled : Bool
     getter? hovered : Bool
     getter? pressed : Bool
+
+    # Set by the owner, every frame, from whatever it is the button is
+    # about. **This class never derives it**, for the reason at the top
+    # of the file: deciding whether a selection's runs agree about bold
+    # needs the text, and this shard knows nothing about any. It is the
+    # same relationship `hovered` and `pressed` have -- the owner reads
+    # the world, the widget remembers the answer and the owner draws it
+    # -- with three values instead of two.
+    #
+    # Crystal gives an enum its own predicates, so a drawer asks
+    # `button.toggled.on?` / `.indeterminate?` and there is no boolean
+    # anywhere for the third state to be flattened into.
+    property toggled : Toggle
 
     # `width`/`height` rather than a `Bounds`, because a button's size is
     # a property of the button (its label has to fit) while its position
@@ -91,6 +128,7 @@ module RaylibWidgets
       @bounds = Bounds.new(0, 0, width, height)
       @hovered = false
       @pressed = false
+      @toggled = Toggle::Off
     end
 
     def width : Int32
@@ -121,6 +159,14 @@ module RaylibWidgets
     # A button that greys out under a pointer that was over it would
     # otherwise stay drawn as hovered for as long as the pointer did not
     # move, which is a highlight on a control that no longer responds.
+    #
+    # **`toggled` deliberately survives**, and the difference is what it
+    # is a fact *about*. `hovered` and `pressed` describe a pointer that
+    # has gone away; `toggled` describes the document. A greyed-out **B**
+    # over a bold selection is still correctly lit -- the style has not
+    # stopped being bold because the button stopped being pressable --
+    # and clearing it here would make a disabled button lie about the
+    # thing it reports.
     def enabled=(value : Bool) : Nil
       @enabled = value
       unless value
@@ -190,6 +236,12 @@ module RaylibWidgets
     # Drop any half-finished gesture -- what an owner calls when the
     # surface closes, the mode changes, or the window loses focus, all
     # of which end a press that will never get its release.
+    #
+    # **Not `toggled`, for `#enabled=`'s reason**: it is not a gesture,
+    # half-finished or otherwise. The owner recomputes it from the
+    # document every frame, so the honest thing for a surface that is
+    # closing is to leave the last true answer in place rather than to
+    # assert `Off`, which is a claim rather than an absence.
     def clear_state : Nil
       @hovered = false
       @pressed = false
