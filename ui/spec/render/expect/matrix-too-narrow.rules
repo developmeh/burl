@@ -43,7 +43,31 @@ body_text (A) Alpha ike:do\n(A) 2026-08-23 Bravo ike:do\n(A) 2026-08-23 Charlie 
 # at all, which is what makes the drag and the wheel inert here without
 # either of them having to ask whether the grid was drawn -- both
 # resolve against a list of cells and the list is empty.
-body_drawn Too n..
+#
+# **`Widen`, not `Too n..` (#466).** This line read `Too n..` until
+# now, and that is worth stating rather than quietly changing: the
+# corpus had pinned the defect as the expectation. This scenario's body
+# pane is 50px -- 800 - 490 divider - 40 gaps - 220 column -- which is
+# well under the 109px `MATRIX_NARROW_LABEL`'s own comment sizes it
+# against, so `Footer.truncate` cut it, and a frame whose entire
+# subject is burl *saying* it cannot draw the grid recorded burl
+# failing to say it. `MATRIX_NARROW_LABELS` is a ladder now and
+# `Footer.first_fitting` draws the longest rung that fits whole.
+#
+# **`Widen` rather than `Narrow`, because `Narrow` does not fit here** —
+# measured, after this line was first written as `Narrow` and the
+# harness refused it. Six letterforms are wider than `Too n..`, whose
+# space and two periods cost almost nothing, so the obvious shortening
+# of the label is not drawable at the one width that needs it. The rung
+# that fits says the remedy instead, which this view can do because it
+# refuses on one axis only. See `MATRIX_NARROW_LABELS`.
+#
+# It is the only scenario in the corpus that reaches a middle rung, so
+# it is the only golden that proves the ladder does anything. Do not
+# widen this frame or move its divider to tidy it: at 100px it would
+# draw `Too narrow` and stop testing #466 entirely, which is exactly
+# the way `calendar-too-small` next door stopped exercising it.
+body_drawn Widen
 body_lines 1
 
 # Untouched by the refusal. Somebody who scrolls DELEGATE, drags the

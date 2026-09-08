@@ -193,7 +193,44 @@ module Burl
       # arithmetic -- and "small" rather than "narrow" because unlike
       # the matrix this one refuses in both axes and a message naming
       # the wrong one sends the reader to the wrong edge.
+      #
+      # That arithmetic is about the **widest** pane that can be in this
+      # state and says nothing about the narrowest, which is where #466
+      # found it: `calendar-too-small` is pinned to 850x450 precisely so
+      # the drag leaves 100px, because at the harness's own 800x450 the
+      # same drag leaves 50px and `Footer.truncate` cut this to
+      # `Too s..` -- the frame whose entire subject is burl *saying* the
+      # pane is too small, photographing burl failing to say it.
       CALENDAR_SMALL_LABEL = "Too small"
+
+      # The same refusal for panes narrower than those two words fit,
+      # longest rung first (#466). `MATRIX_NARROW_LABELS` carries the
+      # argument for the ladder itself; this is the same one over the
+      # same `Footer.first_fitting`.
+      #
+      # **`Small` keeps the adjective where the matrix's rung keeps a
+      # verb, and that asymmetry is the point rather than an oversight.**
+      # That view refuses on one axis, so it can say `Widen` and be
+      # right. This one refuses in *both* -- `CALENDAR_MIN_COL_PX` and
+      # `CALENDAR_MIN_ROWS` -- so a remedy here would have to name an
+      # edge it does not know, which is precisely the "message naming
+      # the wrong one sends the reader to the wrong edge" the paragraph
+      # above rejects. It keeps the symptom because the symptom is the
+      # part it can state truthfully at this width.
+      #
+      # It fits, measured rather than assumed: `Small` draws whole at
+      # the 50px pane the 800x450 harness reaches, which is the width
+      # `calendar-too-small` is pinned away from. `Narrow` did not fit
+      # the same pane one file over, so neither word's fit predicts the
+      # other's -- the letterforms differ more than the character counts
+      # do.
+      #
+      # Not shared with the matrix's tuple even though the shape is
+      # identical: the two views refuse for different reasons and about
+      # different edges, and one constant naming both would be the
+      # message naming the wrong axis that this label's own paragraph
+      # above exists to prevent.
+      CALENDAR_SMALL_LABELS = {CALENDAR_SMALL_LABEL, "Small", "!"}
 
       # The rules, sharing the markdown table's two roles for
       # `MATRIX_RULE`'s reason: this is the same kind of thing a table
@@ -552,7 +589,7 @@ module Burl
       # inert here without having to ask whether the grid was drawn.
       # `MATRIX_MIN_COL_PX`'s shape one view over.
       private def calendar_small_layout(size : Int32) : CalendarLayout
-        label = Footer.truncate(CALENDAR_SMALL_LABEL, @body_pane_width) do |s|
+        label = Footer.first_fitting(CALENDAR_SMALL_LABELS, @body_pane_width) do |s|
           measure_text(s, size)
         end
         CalendarLayout.new(

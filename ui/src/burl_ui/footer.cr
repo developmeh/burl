@@ -528,6 +528,47 @@ module Burl
         ""
       end
 
+      # The first of `rungs` that fits `max_width` **whole**, or `""`
+      # when none of them does.
+      #
+      # For the refusal labels -- `MATRIX_NARROW_LABEL`,
+      # `CALENDAR_SMALL_LABEL` -- where `.truncate` above is not merely
+      # imperfect but actively wrong (#466). Those two strings exist to
+      # say *the pane cannot hold the view, move the divider*, and a
+      # truncation of one is not a shorter way of saying it: `Too n..`
+      # says nothing about what to do, and a reader cannot tell it from
+      # the view having failed to draw -- which is the one reading the
+      # label exists to prevent. A message that will not fit whole is
+      # better replaced than cut.
+      #
+      # So the caller supplies the shorter versions itself, longest
+      # first, and every rung is a message somebody wrote rather than a
+      # prefix of one. `MATRIX_NARROW_LABEL`'s own comment already names
+      # the half that has to survive -- "a message that has thrown away
+      # the half that said what to do" -- and that is the half a ladder
+      # can keep all the way down: `Too narrow`, then `Narrow`, then a
+      # mark saying a message is here that will not fit.
+      #
+      # **`""` rather than a truncation of the last rung** when even the
+      # shortest will not fit. Two reasons, and the second is the one
+      # that is not a preference: a cut glyph is not a message at all,
+      # and the body pane's region is declared at `@body_pane_width`
+      # (`app_regions.cr`), so ink wider than the budget is ink outside
+      # a declared region -- which fails every render scenario at once
+      # rather than merely looking wrong. `.truncate` reaches the same
+      # `""` by the same reasoning on a budget nothing fits.
+      #
+      # Not a flag on `.truncate`, for `.truncate_keeping`'s reason: its
+      # other callers hand it one string that genuinely is one thing and
+      # would all have to pass the flag saying so, and the fallback here
+      # -- draw nothing -- is a different decision from "cut the tail"
+      # rather than a parameter of it.
+      def self.first_fitting(rungs : Enumerable(String), max_width : Int32,
+                             & : String -> Int32) : String
+        rungs.each { |rung| return rung if yield(rung) <= max_width }
+        ""
+      end
+
       # `text` broken across as many lines of `max_width` as it needs,
       # up to `max_lines`, with everything past the cap folded into the
       # last line and `.truncate`d there.

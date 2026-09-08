@@ -397,6 +397,72 @@ describe Burl::UI::Footer do
     end
   end
 
+  # #466: the refusal labels' ladder. `.truncate` is right for a row
+  # that is one thing and wrong for a message whose whole job is to be
+  # read -- `Too n..` is not a shorter way of saying "too narrow", it is
+  # a string a reader cannot tell from the view having failed to draw.
+  describe ".first_fitting" do
+    # `.truncate`'s stand-in, unchanged, so the three read as one
+    # measuring convention: six pixels a character and two for an 'i'.
+    measure = ->(s : String) { s.chars.sum { |c| c == 'i' ? 2 : 6 } }
+
+    it "takes the longest rung when it fits" do
+      Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, 100) { |s| measure.call(s) }
+        .should eq("Too narrow")
+    end
+
+    # The case the ticket is about: the reader gets a whole message
+    # rather than `Too n..`, which says nothing about what to do.
+    #
+    # **The budget here is the stand-in's, not a pixel count from the
+    # app**, and the difference is not pedantry. `Narrow` was the rung
+    # this ladder was first written with, and it is *wider* than
+    # `Too n..` in the real font -- six letterforms against a string
+    # carrying a space and two periods -- so it could not be drawn at
+    # the one width that needs it. A spec measuring six pixels a
+    # character cannot find that, and did not; `matrix-too-narrow` did.
+    # What this file owns is the selection rule, and what the render
+    # corpus owns is which rung fits.
+    it "drops to a shorter whole message rather than cutting the longest" do
+      Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, 50) { |s| measure.call(s) }
+        .should eq("Widen")
+    end
+
+    it "reaches the last rung when nothing else fits" do
+      Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, 10) { |s| measure.call(s) }
+        .should eq("!")
+    end
+
+    # Not a truncation of the last rung: a cut glyph is not a message,
+    # and the body region is declared at `@body_pane_width`, so ink
+    # wider than the budget is ink outside a declared region.
+    it "draws nothing rather than cutting the last rung" do
+      Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, 1) { |s| measure.call(s) }
+        .should eq("")
+    end
+
+    # The property that makes the ladder worth having: no rung it can
+    # ever return carries `..`, at any width. A rung that did would be
+    # the ambiguity this method exists to remove, reintroduced by
+    # somebody adding a rung rather than by `.truncate`.
+    it "never returns a string marked as cut, at any width" do
+      (0..120).each do |w|
+        Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, w) { |s| measure.call(s) }
+          .should_not contain("..")
+      end
+    end
+
+    # And it never overflows: what it returns fits the budget it was
+    # given, or is empty. This is the half `.truncate` also promises and
+    # the half the render manifest depends on.
+    it "returns nothing wider than the budget" do
+      (0..120).each do |w|
+        drawn = Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, w) { |s| measure.call(s) }
+        measure.call(drawn).should be <= w unless drawn.empty?
+      end
+    end
+  end
+
   # #378 lifted this out of `App#browse_hint_lines`, where it had been
   # the app's only word wrap, so that the conflict resolver's refusal
   # could use it rather than grow a second copy beside it. Specced here
