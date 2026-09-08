@@ -1113,9 +1113,24 @@ module Burl
       # has had since #17, arrived at for the same reason.
       private def append_link(spans : Array(StyledSpan), node : Markdown::Node,
                               size : Int32, bold : Bool, strike : Bool) : Nil
+        url = node.url
+        # #93: a destination naming an attachment of this note is a
+        # chip, not a run of blue text. Asked before the children are
+        # walked, because a chip is one span carrying its own label and
+        # `#append_inline` would produce a run per styled fragment.
+        #
+        # A destination that names no attachment falls through to the
+        # ordinary link path below, which is #93's own answer to the
+        # question it left open -- "probably yes", because a note is
+        # edited before it is complete and a reference to an attachment
+        # somebody has not added yet should read as the text they typed.
+        if !url.empty? && (attachment = AttachmentRefs.resolve(@attachments, url))
+          append_attachment_chip(spans, node, url, attachment, size, bold, strike)
+          return
+        end
+
         first = spans.size
         append_inline(spans, node, Palette.link, size, bold, strike)
-        url = node.url
         return if url.empty?
         target = ExternalLinks::Ref.new(url)
         (first...spans.size).each do |i|
@@ -1124,6 +1139,45 @@ module Burl
           next if span.text.empty?
           spans[i] = span.copy_with(link: target)
         end
+      end
+
+      # #93's chip: one span that is its own background, its own label
+      # and its own link.
+      #
+      # **One span rather than a box plus a pinned label**, because
+      # `#span_width` answers `box.w` for a boxed span: the pen advances
+      # by the chip's width and nothing after it moves. Two spans would
+      # advance by the box *and* the label.
+      #
+      # The label is the link text as written, falling back to the
+      # destination -- `AttachmentRefs::Ref#display`'s rule, so
+      # `[](notes.pdf)` still says something a person can read. Its width
+      # is measured at the size it will be drawn at, for the reason every
+      # measurement in this file is: a span that measured at one size and
+      # drew at another is the cursor-misalignment bug in miniature.
+      #
+      # `state` is what a click will do, decided here because this is the
+      # frame that has the attachment in hand. An `absent` chip still
+      # draws -- the reference is real and the bytes are not -- and
+      # `#followable_link?` is what stops the pointer promising a follow
+      # for it.
+      private def append_attachment_chip(spans : Array(StyledSpan),
+                                         node : Markdown::Node, url : String,
+                                         attachment : Burl::Attachment,
+                                         size : Int32, bold : Bool,
+                                         strike : Bool) : Nil
+        # `#inline_spans` and join, which is `#image_alt`'s way of
+        # asking a node for its text and is the only one that survives
+        # a label carrying emphasis.
+        written = inline_spans(node, Palette.link, size).map(&.text).join.strip
+        ref = AttachmentRefs::Ref.new(url, written.presence)
+        label = ref.display
+        state = attachment.absent? ? CHIP_STATE_ABSENT : CHIP_STATE_OPENABLE
+        width = measure_text(label, size, bold) + 2 * CHIP_PAD_X
+        spans << StyledSpan.new(label, Palette.link, size, ref,
+          box: SpanBox.new(dy: 0, w: width, h: ROW_HEIGHT - 2),
+          chip: SpanChip.new(name: attachment.filename, state: state),
+          bold: bold, strike: strike)
       end
 
       # One run of literal text, with any `[[...]]` in it split out and

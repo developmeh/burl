@@ -3385,6 +3385,28 @@ conflict-settled-fields	save-as,browse-confirm,icon,icon-picker-down,icon-picker
 # `ROW_HEIGHT` rows -- so the golden also shows the reserved empty rows
 # under it and the paragraph that follows landing below them rather than
 # on top of them.
+# --- #93: a reference to an attachment, drawn as a chip -------------
+#
+# Three frames for one feature, and the two that are not the happy path
+# are the ones worth having. `body_chips` carries `name:state`, so a
+# chip that draws and a chip that will do something when clicked are
+# different assertions -- `body_images`' rule, for its reason.
+#
+# `%ATTACH%` is `attach-me.txt`, and it is the same fixture
+# `body-image-undecodable` uses one screen up -- deliberately. That
+# scenario types `![The outline](attach-me.txt)` and these type
+# `[The outline](attach-me.txt)`: the same attachment, one character
+# apart, an image embed against a link. cmark is what tells them apart
+# (`#append_image` against `#append_link`), so the `!` never reaches
+# burl as a character -- and `body-image-undecodable` is the frame that
+# would catch it if that ever stopped being true.
+body-chip-openable	expand-all,down,down,attach:%ATTACH%,edit-body,type:See [The outline](attach-me.txt) for details,escape
+# The destination names no attachment, so it stays an ordinary markdown
+# link -- #93's own answer to the question it left open, on the grounds
+# that a note is edited before it is complete. `body_chips none` beside
+# a `body_links` entry is what says the fallback happened rather than
+# the chip failing to draw.
+body-chip-not-attached	expand-all,down,down,edit-body,type:See [Nope](nope.pdf) for details,escape
 body-image-inline	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape
 
 # ...and the drop that attaches *and* tags in one gesture (#269), which

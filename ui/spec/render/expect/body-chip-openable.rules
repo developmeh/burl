@@ -1,0 +1,43 @@
+# #93: a body reference to an attachment, drawn as a chip.
+#
+# `[The outline](attach-me.txt)` against the note's own attachment list.
+# `%ATTACH%` is the 2 KB fixture the harness writes (`harness.sh:161`),
+# attached a step earlier, so the destination resolves and the chip is
+# `openable` -- which is what a click will do, not merely that a chip
+# was drawn.
+#
+# **One character from `body-image-undecodable`.** That scenario types
+# `![The outline](attach-me.txt)` -- the same fixture, the same
+# filename, an image embed rather than a link -- and gets a failure run
+# saying the file is not an image. cmark is what separates them
+# (`#append_image` against `#append_link`), so the `!` never reaches
+# burl as a character. The pair is the assertion: if that distinction
+# ever stopped holding, one of these two frames would move.
+# **The `absent` state is not photographed anywhere, and that is #468.**
+# A chip whose attachment has been stripped reports
+# `attach-me.txt:absent` and refuses the hand cursor, because
+# `#followable_link?` answers false for it -- implemented, reachable,
+# and consequential, with no frame proving any of it. The scenario that
+# would have proved it ended in the file browser instead, and would
+# have recorded a green golden asserting `openable` under the name
+# `absent`. Fixing that needs `%ATTACH%` written somewhere other than
+# the database's own directory, which touches every scenario using the
+# fixture; #468 carries it.
+rows 6
+selected 2
+mode Tree
+format markdown
+body_chips attach-me.txt:openable
+# **Empty, and that is the point of having both fields.** The chip's
+# span carries a `LinkTarget` like every other link in this pane, and
+# `body_links` deliberately does not report it -- otherwise a
+# `body_links 2` in some unrelated scenario would quietly start
+# counting attachment chips. Asserted here rather than left implicit
+# because "the chip is not in body_links" is exactly the kind of claim
+# a comment can make and a build can stop honouring.
+body_links
+body_images
+body_lines 2
+body_text See [The outline](attach-me.txt) for details
+body_drawn See The outline for\ndetails
+attachments attach-me.txt (2.0 KB)

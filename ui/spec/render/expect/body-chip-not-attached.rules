@@ -1,0 +1,32 @@
+# #93: a destination that names no attachment stays an ordinary link.
+#
+# The ticket left this open -- fall back to link text, or draw a broken
+# chip? -- and answered it "probably yes, since a note is edited before
+# it is complete". This is that answer: `nope.pdf` is attached to
+# nothing, so it renders as the markdown link it is.
+#
+# **`body_chips none` beside a live `body_links` entry is the whole
+# assertion, and neither line says it alone.** A frame where the
+# fallback worked and a frame where the chip renderer never ran are the
+# same picture, and `body_chips none` is true of both. What tells them
+# apart is that the link is still *there* and still points somewhere:
+# the reference was seen, was resolved, found nothing, and degraded to
+# the thing the author typed.
+#
+# The same trap one layer down cost this scenario a rewrite before it
+# ever ran: it first pointed at "Second root note", which is a
+# **todotxt** note, so the markdown renderer never ran at all. The
+# frame recorded happily and `body_chips none` was *true* -- of a
+# feature that had not fired. A scenario that proves a feature works
+# has to prove the feature ran first.
+rows 6
+selected 2
+mode Tree
+format markdown
+body_chips none
+body_links nope.pdf
+body_images
+body_lines 1
+body_text See [Nope](nope.pdf) for details
+body_drawn See Nope for details
+attachments none

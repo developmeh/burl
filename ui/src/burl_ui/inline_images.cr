@@ -3,46 +3,22 @@ require "burl-backend/burl"
 
 module Burl
   module UI
-    # The raylib-free half of ticket #87: which attachment an
-    # `![alt](outline.png)` names, and how big the thumbnail drawn for it
-    # is allowed to be.
+    # The raylib-free half of ticket #87: how big the thumbnail drawn
+    # for an `![alt](outline.png)` is allowed to be.
     #
     # Split from `app_images.cr` on exactly `external_links.cr`'s seam
     # and for its reason: everything here is a decision about strings and
     # integers, it is the part a spec can hold still, and it is the part
-    # #244 (inline audio) and #93 (a chip for any attachment) reuse
-    # without wanting a texture. `TextureCache` is the half that knows
-    # what a GPU is; `App#image_span` is the half that knows what a pane
-    # is wide.
+    # #244 (inline audio) reuses without wanting a texture.
+    # `TextureCache` is the half that knows what a GPU is;
+    # `App#image_span` is the half that knows what a pane is wide.
     #
-    # ## Resolution order, and what is deliberately not resolved
-    #
-    # A markdown image's `url` is a *source*, and burl's answer to "where
-    # is that source" is the note's own attachment list and nothing else.
-    # The order is:
-    #
-    #   1. the destination, matched against `Attachment#filename` exactly;
-    #   2. its basename, so `![](img/outline.png)` finds an attachment
-    #      called `outline.png` -- an author who typed a folder path is
-    #      describing where the file came from, not where burl keeps it;
-    #   3. the same two, case-insensitively, because the CONTEXT column's
-    #      ATTACHMENTS list is what the author is reading the name off
-    #      and `Outline.PNG` is a plausible transcription of it.
-    #
-    # Percent-escapes are decoded first (`%20` for a space is what every
-    # markdown editor writes), which is the one piece of URL syntax an
-    # attachment name can legitimately contain.
-    #
-    # **A destination with a scheme is refused before any of that.**
-    # `http://example.com/a.png` is a network fetch, and burl does not
-    # make one: a note that renders differently depending on whether a
-    # host answers is a note that cannot be read offline, and every byte
-    # burl draws should be a byte in the `.burl` (ADR-0010). Those
-    # degrade to the same unavailable-image run a missing attachment
-    # does, which says so rather than leaving the reader wondering.
-    # An absolute path is refused for the narrower reason that it is not
-    # an attachment either -- `shortcuts` is burl's way to point at a
-    # file on disk, and it has a filename like every other attachment.
+    # **Which attachment a destination names is `AttachmentRefs` now**
+    # (#93). This header used to name "#93 (a chip for any attachment)"
+    # as a future reuser of it, and that reuser arriving is what moved
+    # it: `docs/design/0004-bounded-contexts.md` keeps a boundary
+    # documented until a second consumer exists, and #87 plus #93 are
+    # two. Nothing about the resolving changed in the move.
     module InlineImages
       # How large a decoded image is allowed to be *on the GPU*, in each
       # dimension, before it is resized down on the CPU.
@@ -107,45 +83,6 @@ module Burl
           # identity for "there were no bytes here either".
           -1_i64
         end
-      end
-
-      # Whether `url` is something this file will even look for.
-      #
-      # A scheme (`https:`, `data:`, `file:`) or a leading `/` means the
-      # author is naming something outside the note's attachments, which
-      # is not a thing burl resolves -- see the module header.
-      def self.attachment_reference?(url : String) : Bool
-        return false if url.empty?
-        return false if url.starts_with?('/')
-        return false if url.matches?(/\A[a-zA-Z][a-zA-Z0-9+.\-]*:/)
-        true
-      end
-
-      # The attachment `url` names, or nil.
-      #
-      # `attachments` is the note's own list, in `Attachments#list`
-      # order; nothing here queries, so a caller that already has the
-      # list (`App#refresh_attachments` keeps one per frame) pays
-      # nothing to ask.
-      def self.resolve(attachments : Array(Burl::Attachment), url : String) : Burl::Attachment?
-        return nil unless attachment_reference?(url)
-        name = decode(url)
-        base = name.includes?('/') ? name.split('/').last : name
-        return nil if base.empty?
-        attachments.find { |a| a.filename == name } ||
-          attachments.find { |a| a.filename == base } ||
-          attachments.find { |a| a.filename.compare(base, case_insensitive: true).zero? }
-      end
-
-      # `URI.decode` with the one failure mode it has swallowed rather
-      # than raised on since forever: a lone `%` is not an escape, and a
-      # filename may well contain one. Nothing here is parsing a URL --
-      # only undoing the escaping a markdown editor applied to a
-      # filename -- so a string that does not decode is the string.
-      private def self.decode(url : String) : String
-        URI.decode(url)
-      rescue
-        url
       end
 
       # The drawn size of an image whose natural size is `nw` x `nh`,

@@ -713,9 +713,28 @@ module Burl
       # was the first gesture in this app to fail with a sentence
       # instead of silence, and a click that appears to do nothing is
       # indistinguishable from a click that missed the row.
+      # The CONTEXT column's half: a row index into the list it drew.
+      #
+      # Split from the value-addressed half below in #93, because a body
+      # chip names an attachment by *destination* and has no index to
+      # offer -- it resolves to an `Attachment` and opens that. One
+      # method taking either would be a method whose argument means two
+      # things; two methods sharing a body is the honest shape, and it
+      # keeps this one's bounds check where it belongs, with the list
+      # that can be out of date.
       private def open_attachment(index : Int32) : Nil
         return unless attachment = @attachments[index]?
+        open_attachment!(attachment)
+      end
 
+      # The half that knows what opening *is*, addressed by value.
+      #
+      # Every failure here is an ordinary state rather than an error:
+      # #93 says so and this method already behaved that way before it
+      # had a second caller -- an absent attachment says so in the
+      # footer, and a missing handler is `#launch_with_default_handler`'s
+      # problem and prints rather than raising.
+      private def open_attachment!(attachment : Burl::Attachment) : Nil
         if attachment.absent?
           @link_status = Footer.attachment_absent(attachment.filename)
           @link_status_frame = @frame

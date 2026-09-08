@@ -311,6 +311,12 @@ module Burl
         case target
         in Burl::WikiLinks::Ref then target.target
         in ExternalLinks::Ref   then target.url
+          # The destination as written, which is what the other two
+          # report and what a `.rules` author can read off the note.
+          # Attachment chips do not appear in `body_links` -- see
+          # `#write_manifest` -- so this arm is here for exhaustiveness
+          # and for whichever manifest field does report them.
+        in AttachmentRefs::Ref then target.destination
         end
       end
 
@@ -332,6 +338,20 @@ module Burl
         case target
         in Burl::WikiLinks::Ref then !dangling_link?(target)
         in ExternalLinks::Ref   then Platform.openable_url?(target.url)
+          # A third way to fail, and it is the wikilink's kind rather
+          # than the URL's: whether an attachment reference goes
+          # anywhere is a fact about *this database* and changes while
+          # the app is open, so it is asked every time rather than
+          # decided from the string. Two ways to come back false -- the
+          # destination names no attachment of this note, or it names
+          # one whose bytes are gone (`Attachment#absent?`, which the
+          # CONTEXT column already draws differently).
+        in AttachmentRefs::Ref
+          if attachment = AttachmentRefs.resolve(@attachments, target.destination)
+            !attachment.absent?
+          else
+            false
+          end
         end
       end
 
@@ -554,7 +574,7 @@ module Burl
       #     said about a list rather than a scalar, and the first entry
       #     here that another *process* can move. `#append_image`
       #     (app_images.cr) reads `@attachments` twice for every inline
-      #     image -- `InlineImages.resolve` picks the row a
+      #     image -- `AttachmentRefs.resolve` picks the row a
       #     `![](x.png)` names, and `Attachment#absent?` decides between
       #     a thumbnail and the `[image absent: x.png]` run (#335,
       #     ADR-0037 SS4) -- while `#refresh_attachments` re-runs that
@@ -975,6 +995,21 @@ module Burl
           # this.
           return false unless id = @notes.resolve_ref(target)
           navigate_to!(id)
+          true
+        in AttachmentRefs::Ref
+          # #93's chip. A destination that resolves to nothing falls
+          # through to the ordinary click below, which is exactly what a
+          # dangling `[[wikilink]]` does one arm up and for the same
+          # reason: a note is edited before it is complete, and a
+          # reference to an attachment somebody has not added yet is
+          # ordinary text until they do.
+          #
+          # An attachment that resolves but is *absent* is not that
+          # case: it is handled, loudly, by `#open_attachment!` saying
+          # so in the footer -- so this returns true, because something
+          # visible happened.
+          return false unless attachment = AttachmentRefs.resolve(@attachments, target.destination)
+          open_attachment!(attachment)
           true
         in ExternalLinks::Ref
           # The one place a note body reaches the operating system, and
@@ -2495,6 +2530,7 @@ module Burl
         # does.
         @drawn_body_links.clear
         @drawn_body_images.clear
+        @drawn_body_chips.clear
         @drawn_body_selection.clear
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it
@@ -2837,6 +2873,11 @@ module Burl
                 measure_text(run_text, @settings.font_size, run_bold), 1, color)
             end
             next unless ref
+            # #93: an attachment reference is reported by `body_chips`
+            # and never by `body_links`, wherever it is drawn. See the
+            # matching skip in `#draw_structured` for the argument; this
+            # is the same rule at the other site that builds this array.
+            next if ref.is_a?(AttachmentRefs::Ref)
             @drawn_body_links << DrawnLink.new(
               target: link_manifest_target(ref), x: run_x, y: y,
               w: measure_text(run_text, @settings.font_size, run_bold), h: ROW_HEIGHT)
