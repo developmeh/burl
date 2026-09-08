@@ -1,0 +1,38 @@
+# The "This file" section of the settings panel with two keys pinned
+# (ADR-0040 §4, ticket #49): `Font size: pinned [unpin]`, `Wrap at:
+# pinned [unpin]`, `Tab size: follows you [pin 4]`, `Theme: follows you
+# [pin burl]`, under a `This file` heading, under the person's own rows.
+#
+# Every number here was read off the recorded frame, not computed from
+# the layout constants (the panel's y moved from 59 to 21 as well as
+# growing, which arithmetic about rows would not have said), and the
+# harness refuses to record a golden this file rejects, so a wrong value
+# fails loudly at recording time rather than passing silently later.
+mode Settings
+theme burl
+
+# The pin state, off the manifest rather than off pixels -- the half a
+# photograph cannot say. `pinned font_size 18` reads as "the file pins
+# it, at 18"; the `setting` line below says only what the frame shows,
+# and would read the same if the person had chosen 18 themselves. The
+# two `none` lines are as load-bearing as the two values: a rule that
+# named only what is pinned would still pass if the section pinned
+# everything.
+pinned font_size 18
+pinned wrap_at window
+pinned tab_size none
+pinned theme none
+setting font_size 18
+setting wrap_at window
+setting tab_size 4
+
+# Sixteen rows exist since the section (eleven before it), fourteen fit
+# at this window, and five `settings-scroll-down`s clamp to the bottom:
+# offset 2 shows Theme through the section's last line.
+settings_scroll 2 14 16
+
+# The panel's rectangle: 410px is fourteen rows of 26 plus the popup
+# strip, and 21 rather than the anchored 60 is `overlay_budget.top_for`
+# pulling a panel taller than its anchor allows up to fit. Same numbers
+# as `settings-open` at this window since the section landed.
+region settings_panel 39 21 302 410

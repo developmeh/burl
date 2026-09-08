@@ -26,5 +26,5 @@ setting wrap_at window
 setting attachment_link_threshold_mb 50
 setting spellcheck true
 setting tab_size 4
-settings_scroll 0 11 11
-region settings_panel 39 59 302 332
+settings_scroll 0 14 16
+region settings_panel 39 21 302 410

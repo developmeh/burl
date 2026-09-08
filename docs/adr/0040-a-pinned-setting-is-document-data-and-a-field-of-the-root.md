@@ -173,6 +173,28 @@ would pin nothing on the next machine -- a key that half-works is worse
 than one that is absent. The palette travelling is a later slice, not a
 restriction.
 
+The pins are edited in a **"This file" section** under the person's own
+rows in the settings panel -- Paul's choice, 2026-09-08, over a toggle
+beside each row, because it keeps *follows me* and *travels with the
+file* visibly apart. Each line is a state and one action (`Font size:
+follows you · [pin 14]`, `Font size: pinned · [unpin]`); pin writes the
+current effective value, so "pin what?" is answered by the number in the
+button rather than by a value editor. **The section decides which layer
+a row writes to; the row always edits the value you can see**: while a
+key is pinned the row above shows the pin and editing it writes the
+file, because editing what you see and having nothing change is the one
+trap the design must not have. The section is the only place pin state
+changes.
+
+A known cost, recorded rather than compensated for: the panel is a
+fixed-row list sized by its row count, so five more rows put the section
+below the fold at the default window (16 rows against room for 14), and
+a section below the fold announces itself to nobody. "Four *follows you*
+lines tell a person the feature exists" was an argument for the
+section, and it is halved. Bottom rather than top because something is
+below the fold either way and the person's own rows are the common
+case; a second discoverability mechanism is scope nobody asked for.
+
 ### 5. The settings object is a field of the root, not a child
 
 `burl-tree-v1` is a tag, a child count and note hashes. `burl-tree-v2`
@@ -406,6 +428,16 @@ day, fiction three weeks later — and it is not created here.
 - **A settings conflict queued to the resolver.** Available only if a
   pin were a view (see Context); five surfaces, all note-shaped, for a
   disagreement between two scalar values.
+- **The pins on their own screen**, reached from the settings popup
+  rather than as a section of the panel. Leaves the fifteen settings
+  goldens still, at the price of a second mode with its own goldens and
+  a place a person has to know to look; it is what Paul did not choose
+  when he chose a section.
+- **A pin toggle beside each row.** The value and the pin as one
+  decision in one place, which was this document's recommendation; Paul
+  chose the section for the clearer separation, and the "row edits the
+  layer the section chose" rule above is what keeps that choice from
+  costing a control that visibly does nothing.
 
 ## More information
 

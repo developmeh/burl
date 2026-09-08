@@ -368,6 +368,16 @@ settings-save-on-close-off	settings,save-on-close-toggle
 settings-autosave-interval	settings,autosave-interval-increase
 settings-wrap-at-60	settings,wrap-at-next
 
+# ADR-0040's "This file" section (#49): the five rows under the person's
+# own, below the fold at this window -- 16 rows against room for 14 --
+# so the scenario scrolls to the bottom first. "pin-font-size" and
+# "pin-wrap-at" are the same committing verbs the section's buttons
+# call, for the reason every settings verb above exists: a scripted
+# step cannot manufacture a raygui click. The frame shows two pinned
+# lines and two that follow the person; the `.rules` asserts the pin
+# state off the manifest (`pinned`), not off the pixels.
+settings-pinned-for-file	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,pin-font-size,pin-wrap-at
+
 # D5's attachment row: a fifth form row, a spinner for the size past
 # which an attachment becomes a link to the file rather than a copy of
 # it (docs/design/mockups.html §3's "Link instead above [50] MB"). The

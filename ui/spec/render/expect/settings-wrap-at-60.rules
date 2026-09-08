@@ -22,3 +22,15 @@ setting save_on_close true
 setting attachment_link_threshold_mb 50
 setting spellcheck true
 setting tab_size 4
+
+# The panel's rows on screen and its rectangle, added with ADR-0040's
+# "This file" section (#49) -- and added *because* of it. Moving the
+# panel was a coverage probe: the thirteen settings frames that carried
+# these two lines refused the taller panel until their numbers were
+# read off the new frame, and this one accepted it silently, which said
+# nothing about the change and everything about this file. Same values
+# as `settings-open` at this window, both taken from the recorded frame
+# rather than computed (the y moved from 59 to 21 as well as the height
+# growing, which row arithmetic would not have said).
+settings_scroll 0 14 16
+region settings_panel 39 21 302 410

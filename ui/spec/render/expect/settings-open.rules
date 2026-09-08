@@ -53,7 +53,7 @@ setting image_scale_percent 100
 # baseline `settings-small-window` and `settings-small-window-scrolled`
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
-settings_scroll 0 11 11
+settings_scroll 0 14 16
 
 # **Eight rows, and the ninth is deliberately absent.** This file used
 # to carry two more directives here:
@@ -101,4 +101,12 @@ settings_scroll 0 11 11
 # scrolls, which is #330 and is checked in `settings-small-window` and
 # `settings-small-window-scrolled`. This number is what the panel is at
 # a window with room for all ten.
-region settings_panel 39 59 302 332
+#
+# **410, and 21 instead of 59** (ADR-0040, #49): the "This file" section
+# is five rows -- a heading and four pinnable keys -- so sixteen exist,
+# fourteen fit, and the panel grows to its budget and gains a bar. The
+# y moved too, which no row arithmetic predicted: `overlay_budget.top_for`
+# pulls a panel taller than its 60px anchor allows up to fit. Both
+# numbers were read off the recorded frame; the settings_scroll line
+# above (0 14 16) is the same fact from the scroll's side.
+region settings_panel 39 21 302 410

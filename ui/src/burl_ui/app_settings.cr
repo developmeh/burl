@@ -345,6 +345,43 @@ module Burl
       # rest, which is the arrangement that made rows cheap again.
       SETTINGS_ROW_IMAGE_SCALE = SETTINGS_ROW_IDLE_FPS + 1
 
+      # ## "This file" (ADR-0040 §4, ticket #49)
+      #
+      # A heading and one line per pinnable key, appended under the
+      # person's own rows -- Paul's choice on 2026-09-08, a separate
+      # section rather than a toggle beside each row, because it keeps
+      # *follows me* and *travels with the file* visibly apart. Each line
+      # is a state and one action: `Font size: follows you · [pin 14]`
+      # or `Font size: pinned · [unpin]`. Pin writes the current
+      # effective value -- the number in the button, so "pin what?" is
+      # answered without a value editor -- through `FileSettings#set!`;
+      # unpin deletes it and the row above falls back to settings.json.
+      #
+      # **The section decides which layer a row writes to; the row
+      # always edits the value you can see.** While a key is pinned the
+      # spinner above shows the pin (that is the overlay in `Settings`)
+      # and editing it writes the file -- editing what you see and having
+      # nothing change is the one trap this must not have. Unpinned, the
+      # row writes settings.json exactly as before. This section is the
+      # only place pin *state* changes.
+      #
+      # Appended, on the rule every row above was placed by: five rows
+      # take the form from 11 to 16, past the 14 an 800x450 window has
+      # room for, so the panel grows to its budget and gains a bar, and
+      # every settings golden re-recorded with this -- #187's and #330's
+      # shape, the change rather than drift. Bottom rather than top
+      # because something is below the fold either way and the person's
+      # own rows are the common case. **The cost owned**: a section
+      # below the fold announces itself to nobody, so the "four
+      # *follows you* lines tell a person the feature exists" argument
+      # is halved. Recorded rather than compensated for -- a second
+      # discoverability mechanism is scope nobody asked for.
+      SETTINGS_ROW_THIS_FILE     = SETTINGS_ROW_IMAGE_SCALE + 1
+      SETTINGS_ROW_PIN_FONT_SIZE = SETTINGS_ROW_THIS_FILE + 1
+      SETTINGS_ROW_PIN_WRAP_AT   = SETTINGS_ROW_PIN_FONT_SIZE + 1
+      SETTINGS_ROW_PIN_TAB_SIZE  = SETTINGS_ROW_PIN_WRAP_AT + 1
+      SETTINGS_ROW_PIN_THEME     = SETTINGS_ROW_PIN_TAB_SIZE + 1
+
       # **This is the count the panel outgrew, and #330 is why that is
       # no longer the same thing as the count it draws.**
       #
@@ -359,7 +396,7 @@ module Burl
       # The two are still the same number at every window with room for
       # them, which is every other render scenario in the suite, so the
       # scrollbar is absent and no committed golden gains one.
-      SETTINGS_FORM_ROWS = SETTINGS_ROW_IMAGE_SCALE + 1
+      SETTINGS_FORM_ROWS = SETTINGS_ROW_PIN_THEME + 1
 
       # The scroll bar's width, and the reason it is 8 rather than
       # anything raygui would have chosen: it has to fit in the margin
@@ -405,8 +442,46 @@ module Burl
       # what the font row has always done.
       private def set_font_size!(size : Int32) : Nil
         return if size == @settings.font_size
+        if @settings.pinned?("font_size")
+          pin_for_file!("font_size", size.clamp(Settings::MIN_FONT_SIZE, Settings::MAX_FONT_SIZE).to_s)
+          return
+        end
         @settings.set_font_size!(size)
         @settings.save
+      end
+
+      # ## Pins (ADR-0040 §4)
+      #
+      # The four `set_*!` methods above and below route through here
+      # when their key is pinned: the row edits the layer the section
+      # chose. `value` is the text `Burl::FileSettings` stores and
+      # `settings.json` would hold -- see `Settings#effective`.
+      #
+      # `@tail_autosaver.edited` on the Bool `set!`/`unset!` return, the
+      # way `@dictionary.learn` marks the file: a pin moves the root
+      # (`FileSettings` ends every write in `update_root!`), so the file
+      # is dirty exactly when the answer is true.
+      private def pin_for_file!(key : String, value : String? = @settings.effective(key)) : Nil
+        return unless value
+        return if key == "theme" && value == Settings::CUSTOM_THEME_OPTION
+        changed = @file_settings.set!(key, value)
+        @settings.pin!(key, value)
+        @tail_autosaver.edited if changed
+        Palette.current = settings_theme if key == "theme"
+      end
+
+      private def unpin_for_file!(key : String) : Nil
+        went = @file_settings.unset!(key)
+        @settings.unpin!(key)
+        @tail_autosaver.edited if went
+        Palette.current = settings_theme if key == "theme"
+      end
+
+      # Every pin the open file holds, onto the overlay. Called where the
+      # database is opened (`App#initialize`, `#reset_to!`), so the
+      # overlay is a function of the file the way `@dictionary` is.
+      private def load_pins! : Nil
+        @settings.pins = @file_settings.all.to_h { |pin| {pin.key, pin.value} }
       end
 
       private def set_autosave_interval!(seconds : Int32) : Nil
@@ -475,6 +550,19 @@ module Burl
       # be a scheme that is live but not stored, or stored but not live.
       private def set_theme_index!(index : Int32) : Nil
         return if index == @settings.theme_index
+        chosen = Settings::THEME_OPTIONS[index % Settings::THEME_OPTIONS.size]
+        if @settings.pinned?("theme")
+          # A pinned theme row edits the file -- except that `custom`
+          # cannot be pinned (its colours would not travel), so choosing
+          # it while pinned is the one edit that changes layer: the pin
+          # comes off and the person's own theme becomes custom.
+          if chosen == Settings::CUSTOM_THEME_OPTION
+            unpin_for_file!("theme")
+          else
+            pin_for_file!("theme", chosen)
+            return
+          end
+        end
         @settings.set_theme_index!(index)
         @settings.save
         Palette.current = settings_theme
@@ -482,6 +570,10 @@ module Burl
 
       private def set_wrap_at_index!(index : Int32) : Nil
         return if index == @settings.wrap_at_index
+        if @settings.pinned?("wrap_at")
+          pin_for_file!("wrap_at", Settings::WRAP_AT_OPTIONS[index % Settings::WRAP_AT_OPTIONS.size])
+          return
+        end
         @settings.set_wrap_at_index!(index)
         @settings.save
         # Nothing to push anywhere: `#update` reads `wrap_columns` afresh
@@ -507,6 +599,10 @@ module Burl
       # next Tab is already the new width.
       private def set_tab_size!(size : Int32) : Nil
         return if size == @settings.tab_size
+        if @settings.pinned?("tab_size")
+          pin_for_file!("tab_size", size.clamp(Settings::MIN_TAB_SIZE, Settings::MAX_TAB_SIZE).to_s)
+          return
+        end
         @settings.set_tab_size!(size)
         @settings.save
       end
@@ -1390,8 +1486,40 @@ module Burl
             Pointer(LibC::Char).null, pointerof(image_scale),
             Settings::MIN_IMAGE_SCALE_PERCENT, Settings::MAX_IMAGE_SCALE_PERCENT, false)
           set_image_scale_percent!(image_scale)
+        when SETTINGS_ROW_THIS_FILE
+          draw_settings_label("This file", row)
+        when SETTINGS_ROW_PIN_FONT_SIZE
+          draw_settings_pin_row(row, "font_size", "Font size", "font-size")
+        when SETTINGS_ROW_PIN_WRAP_AT
+          draw_settings_pin_row(row, "wrap_at", "Wrap at", "wrap-at")
+        when SETTINGS_ROW_PIN_TAB_SIZE
+          draw_settings_pin_row(row, "tab_size", "Tab size", "tab-size")
+        when SETTINGS_ROW_PIN_THEME
+          if !@settings.pinned?("theme") && @settings.theme == Settings::CUSTOM_THEME_OPTION
+            # A refusal a person can read, rather than a disabled button
+            # with the reason hidden in a tooltip (#466's family).
+            draw_settings_label("Theme: cannot pin custom", row)
+          else
+            draw_settings_pin_row(row, "theme", "Theme", "theme")
+          end
         else
           raise "burl: settings form row #{row} has nothing to draw"
+        end
+      end
+
+      # One line of the "This file" section: the key's state as its
+      # label, and one button whose text carries the value it would pin.
+      # `verb` is the action-name stem: `pin-font-size`/`unpin-font-size`,
+      # the same `App#build_actions` entries a render scenario drives,
+      # so a click and a script cannot diverge in what they persist.
+      private def draw_settings_pin_row(row : Int32, key : String, name : String, verb : String) : Nil
+        if @settings.pinned?(key)
+          draw_settings_label("#{name}: pinned", row)
+          @actions["unpin-#{verb}"].call if Raygui.button(settings_control_bounds(row), "unpin") != 0
+        else
+          draw_settings_label("#{name}: follows you", row)
+          value = @settings.effective(key) || return
+          @actions["pin-#{verb}"].call if Raygui.button(settings_control_bounds(row), "pin #{value}") != 0
         end
       end
 
