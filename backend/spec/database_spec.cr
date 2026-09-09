@@ -738,6 +738,197 @@ describe Burl::Database do
       end
     end
 
+    # Ticket #409. `#rebuild_lean_tail` checkpoints, truncates the file
+    # to the SQLite image size, and only then writes the tail -- and
+    # `#save`'s own comment says plainly that between those two the file
+    # on disk is not a valid polyglot. ADR-0017 measured that window with
+    # a `cp` racing a save loop. What nothing measured is the **writer**
+    # failing inside it.
+    #
+    # ## No kill is needed, and that is what makes this testable
+    #
+    # `RLIMIT_FSIZE` set part-way into the tail lets the truncate succeed
+    # -- it *shrinks* the file -- and makes the tail write, the only
+    # operation that pushes back past the image, the one that fails. The
+    # failure is forced into the window by construction rather than raced
+    # into it, so there is no "did the kill land inside the window"
+    # question to answer, and none of the flakiness a real SIGKILL would
+    # bring. `#sqlite_image_bytes` aims it off the file's own header
+    # rather than by opening the database, which is what that helper is
+    # for.
+    #
+    # The genuine kill-and-reopen legs #409 also asks for are **not**
+    # here: they need burl running in another process, and nobody has
+    # established that this derivation can spawn one. That is recorded on
+    # the ticket rather than guessed at.
+    #
+    # ## What this establishes, and what it does not
+    #
+    # **It is a reachability and behaviour pin, not a regression test for
+    # any guard, and that distinction was measured rather than guessed.**
+    # Two controls were run against it and neither makes it discriminate;
+    # both are recorded here so the next person does not repeat them.
+    #
+    # **Breaking `#lean_tail_current?`** -- `return true` unconditionally
+    # -- does fail this example, but at `tail.should be > 22` in the
+    # *setup*: with the guard gone the first save writes no tail either,
+    # so the fixture cannot be built and the example dies before reaching
+    # anything it claims to test. Red that looks like a working control.
+    #
+    # No better break exists, and the reason is structural: **writing the
+    # tail the first time and repairing a torn one are the same operation
+    # under the same condition.** There is no build where the first save
+    # writes a tail and a later save fails to repair one. The guard is
+    # also over-determined -- delete the exact-size test and the byte
+    # comparison below it calls `read_fully` on a short file, which
+    # *raises* rather than returning false. A mechanism that cannot fail
+    # silently and cannot independently regress is not a candidate for a
+    # regression test.
+    #
+    # **Breaking the truncate** -- `true_size - page_size`, the hazard
+    # `#save`'s own comment names as a header claiming pages the file no
+    # longer holds -- does **not** fail this example. It passes. SQLite
+    # tolerates the short file at this size because the lost page is not
+    # one these two notes need. That is a sub-finding worth not
+    # overclaiming: it shows the hazard survivable in one small case, not
+    # that it is safe. Its blast radius depends on whether the lost page
+    # is live, which a two-note fixture cannot reach.
+    #
+    # So what is left is worth having and is only this: the window is
+    # reachable on demand, and the file that comes out of it opens, keeps
+    # its rows, and is repaired by an ordinary save. "Documented window,
+    # no spec" otherwise reads like a defect waiting, and it is not one.
+    describe "a save that fails between the truncate and the tail (#409)" do
+      it "leaves every row readable, and the next save puts the tail back" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          notes.create(nil, "Kept", body: "one\ntwo")
+          db.save
+
+          image = sqlite_image_bytes(db.path)
+          tail = File.size(db.path) - image
+          tail.should be > 22
+
+          # Something to save, so the tail this rebuild would write
+          # differs and `#lean_tail_current?` cannot short-circuit the
+          # whole sequence before the truncate is even reached.
+          notes.create(nil, "Second", body: "three")
+
+          expect_raises(IO::Error) do
+            with_file_size_limit(image + tail // 2) { db.save }
+          end
+
+          # **The fixture fired.** Asserted rather than assumed, because
+          # everything below is only interesting about a file that is
+          # really in the state the window describes -- a failure that
+          # landed anywhere else would leave the tail intact and every
+          # claim after this would pass for the wrong reason.
+          File.size(db.path).should be < image + tail
+          torn = File.read(db.path).to_slice
+          String.new(torn[-22, 22][0, 4]).should_not eq("PK\x05\x06")
+
+          # SQLite is untouched by any of it: the truncate cuts at the
+          # image boundary, so every committed page is still there and
+          # the file still opens. This is the half `Database.open` never
+          # inspects -- it does not look at the tail at all.
+          reopened = Burl::Database.open(db.path)
+          begin
+            Burl::Notes.new(reopened.db).all.map(&.title).sort
+              .should eq(["Kept", "Second"])
+          ensure
+            reopened.close
+          end
+
+          # And the repair: an ordinary save notices the tail is not the
+          # one it would write and runs the full sequence. Read the
+          # describe block's controls before trusting this line as a
+          # guard test -- it pins the behaviour, and no break of
+          # `#lean_tail_current?` makes it fail *here* rather than in the
+          # setup above.
+          db.save
+          healed = File.read(db.path).to_slice
+          String.new(healed[-22, 22][0, 4]).should eq("PK\x05\x06")
+          String.new(healed).should contain("README.txt")
+        end
+      end
+    end
+
+    # Ticket #409, the other half. `#publish_copy_to` is the **only**
+    # verb that writes over a destination that already holds a file --
+    # `#save_copy_to` raises `AlreadyExistsError` first -- so it is the
+    # only place the claim "a failed publication leaves the existing
+    # destination intact" can be tested. That claim rested entirely on
+    # `rename(2)` being last in `#publish_atomically` and nobody having
+    # checked; `atomic_save_spec` covers this destination on the success
+    # path only.
+    #
+    # The temp-file assertion belongs here and is **not** blocked by #83,
+    # which is what the ticket says. #83 is about a *hard kill*, where no
+    # rescue runs. An `RLIMIT_FSIZE` failure is an exception, so
+    # `#publish_atomically`'s rescue deletes the temp -- and since #223
+    # `#write_polyglot_copy` removes its own partial output too, making
+    # that rescue a backstop rather than the only cleanup. Both paths are
+    # live here.
+    it "leaves an existing destination untouched when the publish fails (#409)" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Published", body: "the version that is out there")
+        db.save
+
+        with_scratch_path do |dest|
+          db.publish_copy_to(dest)
+          File.exists?(dest).should be_true
+          before = File.read(dest)
+
+          # Home moves on, so the publish that fails would have written
+          # different bytes -- otherwise "unchanged" could be true by
+          # coincidence rather than because the rename never happened.
+          notes.create(nil, "Written after publishing", body: "newer")
+          db.save
+
+          with_scratch_path do |probe|
+            db.save_copy_to(probe)
+            image = sqlite_image_bytes(probe)
+            tail = File.size(probe) - image
+            tail.should be > 22
+
+            stamps = db.published_copies.size
+            expect_raises(IO::Error) do
+              with_file_size_limit(image + tail // 2) { db.publish_copy_to(dest) }
+            end
+
+            # The destination is byte-for-byte what it was. `rename(2)`
+            # is last, so a publication that dies before it consumes
+            # nothing.
+            File.read(dest).should eq(before)
+
+            # And nothing is left lying beside it. The temp is
+            # `.<name>.publish-<pid>-<hex>`, so this matches on that
+            # prefix rather than on `.publish-` alone: `#with_scratch_path`
+            # hands out names in the shared temp directory, and a bare
+            # infix match would be reading somebody else's leftovers.
+            leaked = Dir.children(File.dirname(dest)).select do |name|
+              name.starts_with?(".#{File.basename(dest)}.publish-")
+            end
+            leaked.should be_empty
+            {"-wal", "-shm", "-journal"}.each do |sidecar|
+              File.exists?(dest + sidecar).should be_false
+            end
+
+            # `#stamp_fork!`'s rollback, asserted here so the file half
+            # and the row half stay one fact.
+            db.published_copies.size.should eq(stamps)
+          end
+
+          # Home is untouched and still whole -- the failure was all on
+          # the copy's side of the operation.
+          String.new(File.read(db.path).to_slice[-22, 22][0, 4]).should eq("PK\x05\x06")
+          Burl::Notes.new(db.db).all.map(&.title).sort
+            .should eq(["Published", "Written after publishing"])
+        end
+      end
+    end
+
     # #195. The copy is a drain source, and these three rows are the
     # whole of what makes it one: home records the fork point, home pins
     # the tree that fork point names, and the copy carries the id back.
