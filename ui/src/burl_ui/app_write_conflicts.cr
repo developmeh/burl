@@ -251,7 +251,12 @@ module Burl
         # because "2 marked lines" is what the footer counted and a walk
         # that stopped three times on one line would not match the
         # number that sent the person here.
-        blocks = rows.map(&.block_stable_id).uniq
+        # `uniq!` rather than `uniq`, which `checks.burl-lint` refuses
+        # (`Performance/ChainedCallWithNoBang`): `#map` has already built
+        # a fresh array that nothing else holds, so deduplicating it in
+        # place costs one allocation less and takes nothing away from
+        # anybody. `rows` itself is untouched either way.
+        blocks = rows.map(&.block_stable_id).uniq!
         @marked_walk = 0 if @marked_walk >= blocks.size
         block = blocks[@marked_walk]
         @marked_walk += 1
