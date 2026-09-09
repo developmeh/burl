@@ -141,7 +141,7 @@ describe Burl::Merkle do
       root = Burl::Merkle.serialize_root([] of String)
       note.should_not eq(root)
       note.should start_with("12:burl-note-v3,")
-      root.should start_with("12:burl-tree-v1,")
+      root.should start_with("12:burl-tree-v2,")
     end
 
     it "round-trips every field, blocks and children included" do
@@ -1408,7 +1408,7 @@ describe Burl::Merkle do
       matches.map { |m| m[1] }.select(&.includes?("'note'")).size.should eq(1)
       clause = matches.map { |m| m[1] }.find(&.includes?("'note'"))
       kinds = clause.not_nil!.scan(/'([a-z]+)'/).map(&.[1])
-      kinds.sort.should eq(%w[block note root])
+      kinds.sort.should eq(%w[block note root settings])
       kinds.each { |kind| Burl::Merkle.expected_tag(kind).should_not be_nil }
       Burl::Merkle.expected_tag("dictionary").should be_nil
     end

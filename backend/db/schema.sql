@@ -804,7 +804,15 @@ CREATE TABLE objects (
     -- at all. Block objects are tiny and dedupe hard: editing one line of
     -- a thousand-line note adds one ~60-byte object, where before it
     -- added a fresh copy of the whole body.
-    kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block')),
+    --
+    -- `'settings'` joined with `burl-tree-v2` (ADR-0040, ticket #49):
+    -- the file's pinned settings as one object, named by the root in a
+    -- field of its own rather than among its note children. The first
+    -- object kind that is not a note, a block, or the root over them,
+    -- and the reason it is one object rather than a field per key is
+    -- the same reason a note's blocks are: the root hashes one child
+    -- hash, and the diff descends into it only when that hash differs.
+    kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block', 'settings')),
     -- The **byte** length of `body`, stored: the same denormalisation
     -- `files.size_raw` above already makes, for a sharper reason.
     --
@@ -1187,6 +1195,45 @@ CREATE TABLE dictionary (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 
+-- ------------------------------------------------- per-file settings
+--
+-- The settings somebody pinned *for this file* (ADR-0040, ticket #49):
+-- a font size, a wrap column, a tab width that this notebook should
+-- open with wherever it opens. `settings.json` in the per-user config
+-- directory is where a preference that follows the *person* lives, and
+-- it is untouched; a key here wins over it, and a key nobody pinned is
+-- not here at all, so the chain `file > settings.json > default` costs
+-- nothing to anyone who never pins.
+--
+-- **Only `key` and `value` are in the Merkle hash.** `updated_at` and
+-- `device` are last-writer-wins evidence, outside it, exactly as
+-- `notes.updated_at` sits outside `Merkle.serialize_note`: two files
+-- whose pins agree have equal settings objects whenever and however
+-- each side arrived at them, and the two columns are consulted only
+-- when both sides changed one key from the same base to different
+-- values (ADR-0040 §6). A pin removed is a row deleted, and the fork
+-- base makes that a tombstone-free delete on a drain.
+--
+-- No CHECK on `key`, on `notes.view`'s reasoning two screens up: a key
+-- a newer burl writes must not stop an older one *opening* the file.
+-- The set this build will write is `Burl::FileSettings::PORTABLE_KEYS`;
+-- a key outside it is preserved through every drain and ignored by
+-- every reader. Nothing observed about a person's behaviour -- pane
+-- widths, recent paths, frame rates -- is ever written here (ADR-0040
+-- §1's boundary clause), and nothing secret ever is: credentials and
+-- this device's identity have no table in the file at all, which is
+-- what makes the split hard to get wrong rather than a flag to forget.
+--
+-- `value` is the JSON scalar `settings.json` would hold for the same
+-- key, as text, so the two ends of the precedence chain compare like
+-- with like.
+CREATE TABLE file_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    device     TEXT NOT NULL
+) STRICT;
+
 -- ------------------------------------------------------------- version
 --
 -- The schema version this file *is*, stamped into the database header so
@@ -1283,6 +1330,17 @@ CREATE TABLE dictionary (
 -- into it rather than by reading the warning first. `just check`
 -- caught nine examples this way before this line was bumped to match.
 --
+-- **18 is `file_settings`, and `'settings'` in `objects.kind`**
+-- (ADR-0040, ticket #49). Three things in one step, three probes:
+-- the table, the widened CHECK (`#widen_object_kinds`' rebuild again,
+-- with the list parameterised so `#to_v5`'s emitted DDL is byte for
+-- byte what it was), and the live root dropped -- because the root tag
+-- moves to `burl-tree-v2` and `#live_tree_current?` reads a *note's*
+-- tag, never the root's, so without the drop every existing file would
+-- keep a v1 root under a binary reading v2 (ADR-0016's 2026-09-08
+-- amendment corrects the addendum that said otherwise). Every file
+-- rehashes once on the open that lands it.
+--
 -- **Forgetting this line is what a bump actually costs**, and it is
 -- worth writing down where the next person will bump it. A build whose
 -- `Migrate::CURRENT_VERSION` is ahead of this stamp creates a file with
@@ -1293,4 +1351,4 @@ CREATE TABLE dictionary (
 -- file grows and its ZIP end-of-central-directory stops being where the
 -- tail says. Eight examples failed that way here, in five different
 -- spec files, and only three of them were about a version number.
-PRAGMA user_version = 17;
+PRAGMA user_version = 18;

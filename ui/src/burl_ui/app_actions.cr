@@ -400,8 +400,21 @@ module Burl
           # what decides their shape: stepping verbs rather than setters.
           # A `"wrap-at"` that took a value would need a second dispatch
           # mechanism for exactly one caller.
-          "font-increase"              => -> { set_font_size!(@settings.font_size + 1) },
-          "font-decrease"              => -> { set_font_size!(@settings.font_size - 1) },
+          "font-increase" => -> { set_font_size!(@settings.font_size + 1) },
+          "font-decrease" => -> { set_font_size!(@settings.font_size - 1) },
+          # ADR-0040's "This file" section (#49): pin the current
+          # effective value for the open file, or unpin it. Zero-argument
+          # for the reason above -- the value is what the row shows --
+          # and named per key because a scenario cannot manufacture the
+          # button click any more than it can a spinner's.
+          "pin-font-size"              => -> { pin_for_file!("font_size") },
+          "unpin-font-size"            => -> { unpin_for_file!("font_size") },
+          "pin-wrap-at"                => -> { pin_for_file!("wrap_at") },
+          "unpin-wrap-at"              => -> { unpin_for_file!("wrap_at") },
+          "pin-tab-size"               => -> { pin_for_file!("tab_size") },
+          "unpin-tab-size"             => -> { unpin_for_file!("tab_size") },
+          "pin-theme"                  => -> { pin_for_file!("theme") },
+          "unpin-theme"                => -> { unpin_for_file!("theme") },
           "autosave-interval-increase" => -> {
             set_autosave_interval!(@settings.autosave_interval_seconds + 1)
           },

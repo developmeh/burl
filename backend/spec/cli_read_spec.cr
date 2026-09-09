@@ -365,6 +365,12 @@ describe Burl::CLI do
       row["kind"].as_s.should eq("note")
       row["tag"].as_s.should eq("burl-note-v2")
       row["expected"].as_s.should eq(Burl::Merkle::NOTE_TAG)
+      # #387's own object: unreadable the day it was found, *stale* since
+      # `parse_note` learned to read `burl-note-v2` forward -- and still
+      # reported, which is the point of the split (ADR-0040 §5).
+      row["status"].as_s.should eq("stale")
+      section["unreadable"].as_i.should eq(0)
+      section["stale"].as_i.should eq(1)
     end
 
     it "does not invent kinds the database has no rows for" do

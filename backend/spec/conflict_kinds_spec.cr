@@ -213,7 +213,7 @@ describe "Burl::Import.assert_conflict_kinds!" do
       end.message.not_nil!
       message.should contain("theirs_hash")
       message.should contain("note object (burl-note-v3)")
-      message.should contain("root object (burl-tree-v1)")
+      message.should contain("root object (burl-tree-v2)")
       # Named in the words of the crash it prevents, so the two are
       # recognisable as one bug rather than as two.
       message.should contain("#358")

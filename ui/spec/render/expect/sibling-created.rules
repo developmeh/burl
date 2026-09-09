@@ -39,4 +39,4 @@ rename_select_all true
 footer_save unsaved - autosave in 5s
 # The note count follows the edit immediately -- it is read per frame, not
 # cached and invalidated (see `App#update`).
-footer_file scenario.burl - 258.1 KB - 7 notes
+footer_file scenario.burl - 270.1 KB - 7 notes

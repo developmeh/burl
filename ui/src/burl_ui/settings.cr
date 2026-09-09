@@ -629,6 +629,113 @@ module Burl
       property spellcheck : Bool = DEFAULT_SPELLCHECK
       property composite_frames : Bool = DEFAULT_COMPOSITE_FRAMES
       property idle_fps : Int32 = DEFAULT_IDLE_FPS
+
+      # ## Pinned for this file (ADR-0040 §4, ticket #49)
+      #
+      # The top of the chain `file > settings.json > default`, kept as an
+      # overlay on this object rather than as a second object: `@pins`
+      # holds what the open `.burl` pins, and the four getters below
+      # consult it before their own field. Every one of the ~70 readers
+      # of `font_size`/`wrap_at`/`theme`/`tab_size` across the UI sees
+      # the *effective* value without knowing a file can pin one, which
+      # is the whole reason the chain lives here and not at the call
+      # sites.
+      #
+      # **Never serialised.** `JSON::Field(ignore: true)` is what keeps
+      # a pin out of `settings.json`: the per-user file goes on holding
+      # what follows the person, the `.burl` holds what travels with the
+      # file, and `#save` cannot blur the two because it never sees the
+      # overlay. `App` fills it from `Burl::FileSettings` when a database
+      # opens and replaces it when another does.
+      #
+      # A pinned value the overlay cannot read -- a hand-edited or
+      # future-version `value` -- is skipped, so the key degrades one
+      # step down the chain rather than failing: the stance
+      # `#wrap_columns` already takes for a bad `wrap_at` in the per-user
+      # file, applied to the file's layer.
+      #
+      # `PINNABLE` spells `Burl::FileSettings::PORTABLE_KEYS` for itself,
+      # on the same terms `THEME_OPTIONS` spells `Theme::ALL`: this file
+      # has no dependencies past `json` and keeps it that way, and
+      # `settings_spec.cr` asserts the two lists agree.
+      PINNABLE = %w[font_size wrap_at tab_size theme]
+
+      # The one theme id a file cannot pin: its colours live in
+      # `custom_theme` here and would not travel with the name.
+      # `Burl::FileSettings#set!` refuses it at the write; this is the
+      # read side declining to honour one that arrived anyway.
+      CUSTOM_THEME_OPTION = "custom"
+
+      @[JSON::Field(ignore: true)]
+      @pins : Hash(String, String) = {} of String => String
+
+      def pins : Hash(String, String)
+        @pins
+      end
+
+      def pins=(rows : Hash(String, String)) : Nil
+        @pins = rows.dup
+      end
+
+      def pin!(key : String, value : String) : Nil
+        @pins[key] = value
+      end
+
+      def unpin!(key : String) : Nil
+        @pins.delete(key)
+      end
+
+      def pinned?(key : String) : Bool
+        @pins.has_key?(key)
+      end
+
+      # The effective values: the file's pin where it is readable, the
+      # person's field otherwise. These replace the getters `property`
+      # generated above; the setters and `#to_json` still see the field.
+      def font_size : Int32
+        if pinned = @pins["font_size"]?
+          if size = pinned.to_i?
+            return size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
+          end
+        end
+        @font_size
+      end
+
+      def wrap_at : String
+        if pinned = @pins["wrap_at"]?
+          return pinned if WRAP_AT_OPTIONS.includes?(pinned)
+        end
+        @wrap_at
+      end
+
+      def theme : String
+        if pinned = @pins["theme"]?
+          return pinned if THEME_OPTIONS.includes?(pinned) && pinned != CUSTOM_THEME_OPTION
+        end
+        @theme
+      end
+
+      def tab_size : Int32
+        if pinned = @pins["tab_size"]?
+          if size = pinned.to_i?
+            return size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
+          end
+        end
+        @tab_size
+      end
+
+      # The effective value of a pinnable key as the text a pin stores
+      # -- what "pin this" writes, and what `settings.json` would hold
+      # for the same key.
+      def effective(key : String) : String?
+        case key
+        when "font_size" then font_size.to_s
+        when "wrap_at"   then wrap_at
+        when "theme"     then theme
+        when "tab_size"  then tab_size.to_s
+        end
+      end
+
       # The `#rrggbb` values the `"custom"` scheme draws (seventeen
       # since #173, sixteen in a file written before it), and
       # the id of the scheme they were forked from (ticket #166).
@@ -767,11 +874,11 @@ module Burl
       end
 
       def increase_font! : Nil
-        set_font_size!(@font_size + 1)
+        set_font_size!(font_size + 1)
       end
 
       def decrease_font! : Nil
-        set_font_size!(@font_size - 1)
+        set_font_size!(font_size - 1)
       end
 
       def set_autosave_interval!(seconds : Int32) : Nil
@@ -795,8 +902,8 @@ module Burl
       # should cost the setting, not the app. Same tolerance
       # `Settings.load` already extends to a corrupt file as a whole.
       def wrap_columns : Int32?
-        return nil if @wrap_at == DEFAULT_WRAP_AT
-        columns = @wrap_at.to_i?
+        return nil if wrap_at == DEFAULT_WRAP_AT
+        columns = wrap_at.to_i?
         return nil unless columns && columns > 0
         columns
       end
@@ -805,7 +912,7 @@ module Burl
       # `Raygui.dropdown_box` takes and returns. An unknown value shows as
       # "window", matching what `#wrap_columns` does with it.
       def wrap_at_index : Int32
-        WRAP_AT_OPTIONS.index(@wrap_at) || 0
+        WRAP_AT_OPTIONS.index(wrap_at) || 0
       end
 
       # Which entry of `THEME_OPTIONS` the current value is. An unknown
@@ -818,7 +925,7 @@ module Burl
       # dropdown agrees with what is on screen rather than pointing at a
       # scheme that is not being drawn.
       def theme_index : Int32
-        THEME_OPTIONS.index(@theme) || 0
+        THEME_OPTIONS.index(theme) || 0
       end
 
       # The stored custom scheme's slots, or `nil` if there is not a
@@ -1069,7 +1176,7 @@ module Burl
       # a hand-edited file would otherwise reach the editor as an empty
       # indent string and make Tab silently dead.
       def tab_size_clamped : Int32
-        @tab_size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
+        tab_size.clamp(MIN_TAB_SIZE, MAX_TAB_SIZE)
       end
 
       # That width as the string the editor inserts. One place, because

@@ -544,6 +544,17 @@ module Burl
             # above is the *live* palette, which is the stronger claim
             # (a scheme selected but not applied would satisfy this
             # object and not that one), and one fact wants one field.
+            # What the open file pins (ADR-0040), key => value as text,
+            # beside the effective values below rather than mixed into
+            # them: `setting font_size 14` says what the frame shows,
+            # `pinned font_size 14` says *why* -- and only the second
+            # keeps meaning "this row is pinned" when the panel's layout
+            # moves, which is what a pixel assertion cannot do.
+            j.field "settings_pinned" do
+              j.object do
+                @settings.pins.each { |key, value| j.field key, value }
+              end
+            end
             j.field "settings" do
               j.object do
                 j.field "font_size", @settings.font_size

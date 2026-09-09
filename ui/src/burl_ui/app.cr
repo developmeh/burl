@@ -708,6 +708,9 @@ module Burl
       # spellcheck".
       @dictionary : Dictionary
       @speller : Spell::Checker?
+      # This file's pinned settings (ADR-0040): a function of the
+      # database, opened where `@dictionary` is and replaced with it.
+      @file_settings : FileSettings
 
       # A `Database#save` that has been announced in the footer and not
       # yet performed, plus the frame the announcement went up on.
@@ -1032,6 +1035,13 @@ module Burl
         # `#reopen_speller!` is what actually decides.
         @dictionary = Dictionary.new(@db.db)
         @speller = nil
+        # The file's pins (ADR-0040) go onto `@settings` before anything
+        # reads an effective value, and the palette is resolved again
+        # afterwards because the theme may be one of them -- the line
+        # above this block chose a scheme off settings.json alone.
+        @file_settings = FileSettings.new(@db.db, @db.merkle)
+        load_pins!
+        Palette.current = settings_theme
         # Wider than `PopupMenu`'s 160px default so both blocks of the
         # settings panel share one edge -- the form block's labels and
         # controls need the room, and a popup narrower than the form
@@ -1316,6 +1326,12 @@ module Burl
         # survive.
         @dictionary = Dictionary.new(db.db)
         reopen_speller!
+        # The previous file's pins do not survive the switch any more
+        # than its words do: the overlay is replaced whole, and the
+        # palette follows whatever this file pins or does not.
+        @file_settings = FileSettings.new(db.db, db.merkle)
+        load_pins!
+        Palette.current = settings_theme
         @tree = RaylibWidgets::TreeView(Note).new(notes.all)
         @ctl = EditController.new(notes, @tree)
         @mode = Mode::Tree

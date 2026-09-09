@@ -506,6 +506,13 @@ class Manifest
   # meant, and which a rule naming a setting then fails on rather than
   # passing vacuously.
   getter settings : Hash(String, String)
+  # What the open file pins (ADR-0040, #49), key => value as text. Empty
+  # for a file with no pins and for a manifest that predates the field;
+  # `pinned <key> none` on the second still fails because the `pinned`
+  # directive asks the frame to *have* the field, so an old frame cannot
+  # pass a "nothing pinned" rule vacuously.
+  getter settings_pinned : Hash(String, String)
+  getter? settings_pinned_present : Bool
   # Which rows of the settings form the frame had on screen (#330):
   # `{offset, visible, total}`, or all zeroes for a frame with no panel
   # up and for a manifest that predates the field. A rules file asking
@@ -639,6 +646,9 @@ class Manifest
     @theme_hex = theme.try(&.["hex"].as_s) || ""
     @settings = {} of String => String
     j["settings"]?.try(&.as_h.each { |k, v| @settings[k] = v.raw.to_s })
+    @settings_pinned = {} of String => String
+    @settings_pinned_present = !j["settings_pinned"]?.nil?
+    j["settings_pinned"]?.try(&.as_h.each { |k, v| @settings_pinned[k] = v.raw.to_s })
     scroll = j["settings_scroll"]?
     @settings_scroll = [
       scroll.try(&.["offset"].as_i) || 0,
@@ -1921,6 +1931,34 @@ class Rules
                        "no such setting (have: #{@manifest.settings.keys.join(", ")})"
         check "setting #{setting_key}: expected #{setting_want.inspect}, got #{setting_desc.inspect}" do
           setting_got == setting_want
+        end
+      when "pinned"
+        # `pinned <key> <value>` or `pinned <key> none` -- whether the
+        # open file pins a key, and to what (ADR-0040, #49). The `setting`
+        # rule above says what the frame shows; this says which layer it
+        # came from, which is the half a photograph of a pinned row
+        # cannot say: a `14` in a spinner looks the same whether the
+        # person chose it or the file did.
+        #
+        # Asked of the manifest rather than of pixels on #464's lesson,
+        # applied before the defect rather than after: the section that
+        # draws the pin state is below the fold at the default window and
+        # will move again the next time the panel gains a row, and a
+        # rule that reads "this row is pinned" keeps meaning that when it
+        # does.
+        pinned_key = parts[1]
+        pinned_want = parts[2..].join(' ')
+        pinned_got = @manifest.settings_pinned[pinned_key]?
+        pinned_desc = if !@manifest.settings_pinned_present?
+                        "no settings_pinned field in the manifest"
+                      elsif pinned_got
+                        pinned_got
+                      else
+                        "not pinned (pinned: #{@manifest.settings_pinned.keys.join(", ")})"
+                      end
+        check "pinned #{pinned_key}: expected #{pinned_want.inspect}, got #{pinned_desc.inspect}" do
+          @manifest.settings_pinned_present? &&
+            (pinned_want == "none" ? pinned_got.nil? : pinned_got == pinned_want)
         end
       when "settings_scroll"
         # `settings_scroll <offset> <visible> <total>` -- which rows of

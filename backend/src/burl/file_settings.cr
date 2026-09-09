@@ -1,0 +1,161 @@
+require "db"
+require "./device_id"
+require "./write_transaction"
+require "./merkle"
+
+module Burl
+  # The settings somebody pinned *for this file* (ADR-0040, ticket #49):
+  # the top of the precedence chain `file > settings.json > default`.
+  #
+  # Beside `Dictionary` in shape -- a class holding a `DB::Database`,
+  # every method a query, the only writer of its table -- and unlike it
+  # in the one way ADR-0040 §5 spells out: **every write here ends in the
+  # root being republished.** The pins are in the Merkle hash (they are
+  # the settings object the root names), so a `#set!` that did not move
+  # the root would be the "hashing was dropped from a save path" failure
+  # `Merkle#consistent?` exists to prove, and `file_settings_spec.cr`
+  # asserts it moves.
+  #
+  # ## What is a pin and what is not
+  #
+  # A pin is a statement a person makes about the file -- "this notebook
+  # opens at 14" -- and nothing else lands here. `PORTABLE_KEYS` is the
+  # set this build will write, and it is an allowlist in code rather
+  # than a CHECK on the column because the two lists have different
+  # jobs: the column has to accept a key a *newer* burl wrote (or the
+  # file could not be opened here at all, `notes.view`'s reasoning), and
+  # this list has to refuse a key that is not anybody's statement about
+  # the file -- a pane width the app observed, a recent-files list, a
+  # frame rate that belongs to this GPU. ADR-0040 §1's boundary clause
+  # is the rule; this constant is where it is enforced.
+  #
+  # A key outside the list that is already in the table is preserved
+  # through `#all`, `#pairs` and every drain, and never returned by
+  # `#get` -- which is what "ignored by every reader" means.
+  #
+  # ## Values are the JSON scalar as text
+  #
+  # `"14"`, `"window"`, `"burl"`: exactly what `settings.json` holds
+  # for the same key, so the UI's chain compares like with like and a
+  # value that came out of the file is not a different type from one
+  # that came out of the per-user file. Parsing is the reader's job,
+  # and a value it cannot read degrades to the next step of the chain
+  # rather than failing -- the same stance `Settings#wrap_columns`
+  # already takes for a hand-edited `settings.json`.
+  class FileSettings
+    # Slice 1 (ADR-0040 §4). `theme` is pinnable by shipped id only; the
+    # UI refuses to pin `custom`, whose seventeen colours live in
+    # `settings.json` and would not travel with the name.
+    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme]
+
+    # The one `theme` value `#set!` refuses. Spelled here rather than
+    # read from `ui/`'s `Settings::THEME_OPTIONS` because this shard
+    # cannot see that one, on the same terms `settings.cr` spells
+    # `Theme::ALL`'s ids for itself; a spec on the UI side holds the two
+    # spellings together.
+    CUSTOM_THEME = "custom"
+
+    # One row, evidence included. `updated_at` and `device` are outside
+    # the hash and are what a drain reads when both sides changed one
+    # key from the same base to different values (ADR-0040 §6).
+    record Pin,
+      key : String,
+      value : String,
+      updated_at : String,
+      device : String
+
+    def initialize(@db : DB::Database, @merkle : Merkle, @device : String = DeviceId.current)
+    end
+
+    def self.portable?(key : String) : Bool
+      PORTABLE_KEYS.includes?(key)
+    end
+
+    # The pinned value, or nil -- both for a key nobody pinned and for a
+    # key this build does not read, so the caller falls back one step
+    # either way.
+    def get(key : String) : String?
+      return nil unless FileSettings.portable?(key)
+      @db.query_one?("SELECT value FROM file_settings WHERE key = :key", key, as: String)
+    end
+
+    # Every row, known keys and unknown alike, in key order.
+    def all : Array(Pin)
+      pins = [] of Pin
+      @db.query("SELECT key, value, updated_at, device FROM file_settings ORDER BY key") do |rs|
+        rs.each do
+          pins << Pin.new(rs.read(String), rs.read(String), rs.read(String), rs.read(String))
+        end
+      end
+      pins
+    end
+
+    # The hashed projection: `(key, value)` in key order, which is what
+    # `Merkle.serialize_settings` is handed and what two files compare.
+    def pairs : Array({String, String})
+      all.map { |pin| {pin.key, pin.value} }
+    end
+
+    def size : Int32
+      @db.scalar("SELECT COUNT(*) FROM file_settings").as(Int64).to_i
+    end
+
+    # Pin `key` to `value` for this file. Returns whether the row
+    # changed: pinning the value that is already pinned writes nothing
+    # and moves no hash, for `Dictionary#learn`'s reason -- the caller is
+    # deciding whether the file is dirty, and a `true` that read as a
+    # change would cost a whole-file save per repeated click.
+    #
+    # Raises for a key outside `PORTABLE_KEYS`: an observed value
+    # reaching this method is a bug in the caller, not a preference.
+    # Raises likewise for `theme = custom` (ADR-0040 §4): the name of a
+    # palette that lives in `settings.json` and does not travel with it
+    # would pin nothing on the next machine, and a key that half-works
+    # is worse than one that is absent.
+    def set!(key : String, value : String) : Bool
+      unless FileSettings.portable?(key)
+        raise ArgumentError.new("#{key.inspect} is not a portable setting; " \
+                                "only #{PORTABLE_KEYS.join(", ")} may be pinned for a file (ADR-0040 §1)")
+      end
+      if key == "theme" && value == CUSTOM_THEME
+        raise ArgumentError.new("the custom theme cannot be pinned for a file: its colours live in " \
+                                "settings.json and would not travel with the name (ADR-0040 §4)")
+      end
+      WriteTransaction.open(@db) do |conn|
+        current = conn.query_one?("SELECT value FROM file_settings WHERE key = :key", key, as: String)
+        next false if current == value
+        conn.exec(<<-SQL, key, value, @device)
+          INSERT INTO file_settings (key, value, device)
+          VALUES (:key, :value, :device)
+          ON CONFLICT(key) DO UPDATE
+            SET value = excluded.value,
+                device = excluded.device,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          SQL
+        republish(conn)
+        true
+      end
+    end
+
+    # Remove the pin, so the key falls back to `settings.json` or the
+    # built-in default. Says whether a row went; nothing to remove is
+    # not an error, for `#set!`'s reason in reverse. Any key, known or
+    # not: a person may unpin what a newer burl pinned.
+    def unset!(key : String) : Bool
+      WriteTransaction.open(@db) do |conn|
+        went = conn.exec("DELETE FROM file_settings WHERE key = :key", key).rows_affected > 0
+        republish(conn) if went
+        went
+      end
+    end
+
+    # The write-path obligation `Notes` carries and `Dictionary` does
+    # not: end in the root. On the window's own connection, for
+    # `Notes#publishing`'s reason -- `Merkle#update_root!` opening its
+    # own transaction inside this one would wait on the lock this one
+    # holds.
+    private def republish(conn : DB::Connection) : Nil
+      @merkle.on_connection(conn) { @merkle.update_root! }
+    end
+  end
+end

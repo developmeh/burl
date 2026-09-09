@@ -818,3 +818,75 @@ describe Burl::UI::Settings do
     end
   end
 end
+
+# The file's layer of the chain (ADR-0040 §4, ticket #49): what the open
+# `.burl` pins wins over the person's field, never reaches the person's
+# file, and degrades one step down when it cannot be read.
+describe "Burl::UI::Settings pins" do
+  it "spells the same pinnable keys as the backend's PORTABLE_KEYS" do
+    Burl::UI::Settings::PINNABLE.should eq(Burl::FileSettings::PORTABLE_KEYS)
+    Burl::UI::Settings::CUSTOM_THEME_OPTION.should eq(Burl::FileSettings::CUSTOM_THEME)
+    Burl::UI::Settings::THEME_OPTIONS.last.should eq(Burl::UI::Settings::CUSTOM_THEME_OPTION)
+  end
+
+  it "answers the pin where there is one, and the person's field where there is not" do
+    settings = Burl::UI::Settings.new(font_size: 18, wrap_at: "window", tab_size: 4, theme: "burl")
+    settings.pins = {"font_size" => "14", "wrap_at" => "80"}
+    settings.font_size.should eq(14)
+    settings.wrap_at.should eq("80")
+    settings.wrap_columns.should eq(80)
+    settings.wrap_at_index.should eq(Burl::UI::Settings::WRAP_AT_OPTIONS.index("80"))
+    settings.tab_size.should eq(4)
+    settings.theme.should eq("burl")
+    settings.pinned?("font_size").should be_true
+    settings.pinned?("tab_size").should be_false
+    settings.effective("font_size").should eq("14")
+    settings.effective("tab_size").should eq("4")
+    settings.effective("recent_paths").should be_nil
+  end
+
+  it "never writes a pin into settings.json" do
+    with_temp_path do |path|
+      settings = Burl::UI::Settings.new(font_size: 18)
+      settings.pin!("font_size", "14")
+      settings.font_size.should eq(14)
+      settings.save(path)
+      # The person's field is what lands on disk, and no key for the overlay
+      # at all -- not a `pins` object, not the pinned value under its name.
+      on_disk = JSON.parse(File.read(path))
+      on_disk["font_size"].as_i.should eq(18)
+      on_disk.as_h.has_key?("pins").should be_false
+      reloaded = Burl::UI::Settings.load(path)
+      reloaded.font_size.should eq(18)
+      reloaded.pinned?("font_size").should be_false
+    end
+  end
+
+  it "degrades an unreadable pin one step down the chain rather than failing" do
+    settings = Burl::UI::Settings.new(font_size: 18, wrap_at: "60", tab_size: 4, theme: "burl")
+    settings.pins = {
+      "font_size" => "enormous", # not a number
+      "wrap_at"   => "42",       # not one of the options
+      "tab_size"  => "999",      # a number, clamped rather than dropped
+      "theme"     => "custom",   # the one id a file cannot pin
+    }
+    settings.font_size.should eq(18)
+    settings.wrap_at.should eq("60")
+    settings.tab_size.should eq(Burl::UI::Settings::MAX_TAB_SIZE)
+    settings.theme.should eq("burl")
+    settings.pins = {"theme" => "solarized-light"}
+    settings.theme.should eq("solarized-light")
+    settings.theme_index.should eq(Burl::UI::Settings::THEME_OPTIONS.index("solarized-light"))
+  end
+
+  it "steps the effective font size, not the person's, while pinned" do
+    settings = Burl::UI::Settings.new(font_size: 18)
+    settings.pin!("font_size", "12")
+    settings.increase_font!
+    # The step wrote the person's field from the effective value: the
+    # pin still wins on read, and unpinning reveals what was written.
+    settings.font_size.should eq(12)
+    settings.unpin!("font_size")
+    settings.font_size.should eq(13)
+  end
+end

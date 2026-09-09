@@ -352,6 +352,41 @@ module Burl
             SQL
         end
       end
+
+      # Correct only while `apply!` has exactly one caller, `revert!`,
+      # whose whole job is to make the file *be* the target: the DELETE
+      # inside has no WHERE. A second caller -- a drain, a partial
+      # checkout -- would inherit a line that empties the file's pins,
+      # and should not; measured 2026-09-08, `import.cr` names this
+      # method only in comments.
+      restore_settings(conn, pass, target)
+    end
+
+    # The target root's pins become the file's pins (ADR-0040 §7).
+    #
+    # Not tidiness. `revert!` rebuilds the tree afterwards and refuses
+    # unless the rebuilt root *is* the target, and since `burl-tree-v2`
+    # the root names the file's settings object -- so a checkout that
+    # left `file_settings` alone would rebuild a root carrying today's
+    # pins, not the target's, and refuse whenever a pin had moved since
+    # the root was recorded. Restoring them here is what makes the
+    # equality below hold for a v2 target at all; a `burl-tree-v1` target
+    # has no settings field, reads as no pins, and meets #479's equality
+    # for the same reason every pre-bump root does.
+    #
+    # Every row goes, known keys and unknown alike, because every row
+    # was in the hash. `device` is this one and `updated_at` is now: the
+    # person reverting is the writer, and a drain reading that evidence
+    # later is reading a true statement about who last set the value.
+    private def self.restore_settings(conn : DB::Connection, pass : Pass, target : String) : Nil
+      settings = pass.store.root_settings(target)
+      conn.exec "DELETE FROM file_settings"
+      return unless settings
+      settings.pairs.each do |(key, value)|
+        conn.exec(<<-SQL, key, value, pass.device)
+          INSERT INTO file_settings (key, value, device) VALUES (:key, :value, :device)
+          SQL
+      end
     end
 
     # One note of the target tree: write its row if it differs, recurse

@@ -54,7 +54,7 @@
 # - The **manifest** is `settings_scroll`.
 mode Settings
 region settings_panel 39 1 302 280
-settings_scroll 2 9 11
+settings_scroll 3 9 16
 
 # Unchanged by scrolling, all eleven of them, which is the point of saying
 # so: scrolling is a change to what is on screen and to nothing else.

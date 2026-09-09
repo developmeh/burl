@@ -916,6 +916,46 @@ acceptance that resolving a settings difference changes somebody's
 screen. It is not settled here because it is not a question about what
 belongs in the tree; it is a question about what a merge should do once
 something is in it.
+
+## Amendment, 2026-09-08: the second child kind is built, as a field of the root, and one claim above is corrected
+
+[0040](0040-a-pinned-setting-is-document-data-and-a-field-of-the-root.md)
+answers the two things the amendment above left open. Reason 1 — the
+drain is the other half of the mechanism — is argued there on its own
+merits for `file_settings` (#49) and turns out to be one merge
+function rather than five surfaces, because a pinned setting is not a
+view and per-key last-writer-wins is available. The question this
+amendment flagged ("whoever builds #49 owes either an argument for why
+a font differs from a view, or an explicit acceptance") is answered
+with the argument, ratified by Paul on 2026-09-08: a pin is an authored
+statement about the file and a view is state of the session.
+
+Two corrections to the 2026-08-25 addendum, both measured while
+building against it:
+
+- **"`Migrate`'s tag-guarded rehash already fires on exactly that and
+  needs no `user_version` bump" is false for a `ROOT_TAG` bump.**
+  `Migrate.live_tree_current?` reads the first *note* child's tag
+  (`Merkle.tag_prefix("note")`) and never the root's own. Moving
+  `burl-tree-v1` to `v2` alone rehashes nothing; the step that moves it
+  has to drop the `'live'` root (0025, rule 4). 0040 §8 has the
+  measurement, and the probe's narrowness is #439's.
+- **The second child kind does not need to be a child.** The sketch
+  above — "the root's children become the notes *and* one dictionary
+  object", with `Merkle::Diff` learning a non-note child — is more
+  expensive than putting the hash in its own field of the root object.
+  A field leaves `parse_root`, `Diff.between_roots`, `Checkout.apply!`
+  and `live_tree_current?` untouched while `object_edges` still carries
+  the hash for GC. 0040 §5 is the shape; if the dictionary is ever
+  revisited it should copy it.
+
+One thing the rule-1 argument predicted that did not happen: the §6
+ordering (titles before links) was expected to be the constraint a
+non-note step had to thread through `Import.apply!`. It is not in that
+path at all — the drain writes rows with plain SQL and the link pass
+runs after commit (0040 §6). The ordering is real and is enforced
+elsewhere.
+
 ## Consequences
 
 **What this buys.** Rename stops breaking links, and `resolve_title`'s
