@@ -1413,6 +1413,56 @@ describe "a refused write, on every mutator (#317)" do
   end
 end
 
+# Ticket #480. `Checkout.revert!` is the longest write this codebase
+# performs -- a whole-tree `apply!`, a settings restore, a full
+# `Merkle#rebuild!` and an import unwind -- and it hand-rolled its own
+# window: `db.db.using_connection` plus a raw `BEGIN IMMEDIATE`. Same
+# transaction, none of the discipline.
+#
+# **This is the example that decides whether that changed**, and it is
+# deliberately not an audit assertion. `WriteAudit`'s hook records only
+# when `sqlite3_get_autocommit` is non-zero -- outside *any*
+# transaction -- so a hand-rolled `BEGIN IMMEDIATE` satisfied it exactly
+# as well as a window, and an audit example here passed against the
+# unfixed build. Measured, not predicted; `write_audit_spec.cr`'s #341
+# example already says the same of `Import.apply!`.
+#
+# What does discriminate is the class. Before #480 a revert refused by
+# the other writer raised a bare `SQLite3::Exception` from that raw
+# `BEGIN IMMEDIATE`; `WriteTransaction.open` converts it. And the class
+# is not decoration -- `App#write_to_database!` and Ctrl+S both key on
+# it, so this asserts the property the app actually depends on rather
+# than a proxy for it.
+describe "a revert refused by the other writer (#480)" do
+  it "refuses as a typed WriteRefused rather than a bare SQLite error" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Only", body: "first")
+      checkpoint = db.merkle.retain!("before edit")
+      notes.set_body(note.id, "second")
+      db.save
+
+      holding_the_write_lock(db.path) do
+        expect_raises(Burl::WriteRefused) { db.revert_to!(checkpoint) }
+      end
+
+      # Nothing was written, and the retention did not survive the
+      # refusal either -- #438's row, now undone by the `ROLLBACK`
+      # rather than by a rescue arm, which is what makes it survive a
+      # kill as well as an exception.
+      Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("second")
+      db.db.scalar(
+        "SELECT count(*) FROM merkle_roots WHERE reason LIKE 'revert to %'")
+        .as(Int64).should eq(0)
+
+      # And the handle still works, which is #319's half: a refusal that
+      # poisoned the connection would make retrying pointless.
+      db.revert_to!(checkpoint)
+      Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("first")
+    end
+  end
+end
+
 # ADR-0011's iron rule, asked under the one condition that used to break
 # it silently (ticket #320).
 #
