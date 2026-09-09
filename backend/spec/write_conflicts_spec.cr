@@ -318,4 +318,88 @@ describe Burl::WriteConflicts do
       end
     end
   end
+
+  # #473. Found while scoping #457's listing: `#sweep!`'s three callers
+  # are `Blocks#reconcile`, `Blocks#replace_all` and `#resolve_line!`,
+  # and **a note deletion is none of them** -- while
+  # `blocks.note_id` is `ON DELETE CASCADE` and `write_conflicts` has no
+  # foreign key at all.
+  describe "a note deletion" do
+    it "retires the marks whose lines it took, rather than leaving them invisible" do
+      # Before this, the rows stayed `resolved_at IS NULL` with no block
+      # for `SELECT_PENDING`'s JOIN to find: unreachable from every
+      # count, gutter and resolver, and never stamped -- so `sqlite3`
+      # forensics could not tell them from work still to do. That is
+      # strictly worse than the state `#sweep!` exists for, which at
+      # least ends up labelled.
+      with_test_db do |db|
+        notes, id = note_with(db, "shared\ntail")
+        collide!(notes, id, "mine", "theirs")
+        db.write_conflict_count.should eq(1)
+
+        notes.delete(id)
+
+        db.write_conflict_count.should eq(0)
+        # ...and gone *because it was retired*, not because a JOIN
+        # stopped matching. That distinction is the whole ticket, so it
+        # is asserted against the raw row rather than through the
+        # counting API, which cannot tell the two apart.
+        resolution = db.db.query_one(
+          "SELECT resolution FROM write_conflicts", as: String?)
+        resolution.should eq("stranded")
+      end
+    end
+
+    # **The half that makes the sweep safe rather than destructive.** A
+    # delete in burl is undoable, and `Blocks#restore_all` puts every
+    # block back under its original `stable_id` (#40). Without
+    # `WriteConflicts.revive!` the rows would sit stamped `'stranded'`
+    # while the lines they belong to were on screen again -- a worse lie
+    # than the one this ticket fixes, because now there is something to
+    # point at.
+    #
+    # This is also the behaviour that existed *by accident* before
+    # #473: the rows were never swept, so an undo brought the marks back
+    # by doing nothing. The fix had to keep that, not just stop the leak.
+    it "gives the marks back when the delete is undone" do
+      with_test_db do |db|
+        notes, id = note_with(db, "shared\ntail")
+        collide!(notes, id, "mine", "theirs")
+
+        note = notes.find(id).not_nil!
+        blocks = notes.subtree_blocks(id)
+        notes.delete(id)
+        db.write_conflict_count.should eq(0)
+
+        notes.restore(note, blocks: blocks)
+
+        db.write_conflict_count.should eq(1)
+        db.db.query_one("SELECT resolution FROM write_conflicts", as: String?)
+          .should be_nil
+      end
+    end
+
+    # An answer somebody actually gave is not a stranding and must not
+    # be revived: reviving it would re-ask a closed question. The same
+    # asymmetry `#sweep!` keeps when it declines to record `'mine'` for
+    # a line that was merely deleted.
+    it "does not revive a conflict a person had already answered" do
+      with_test_db do |db|
+        notes, id = note_with(db, "shared\ntail")
+        block = collide!(notes, id, "mine", "theirs")
+        Burl::WriteConflicts.resolve_line!(
+          db, block, Burl::WriteConflicts::Resolution::Mine)
+        db.write_conflict_count.should eq(0)
+
+        note = notes.find(id).not_nil!
+        blocks = notes.subtree_blocks(id)
+        notes.delete(id)
+        notes.restore(note, blocks: blocks)
+
+        db.write_conflict_count.should eq(0)
+        db.db.query_one("SELECT resolution FROM write_conflicts", as: String?)
+          .should eq("mine")
+      end
+    end
+  end
 end

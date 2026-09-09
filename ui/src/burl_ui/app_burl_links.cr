@@ -1,0 +1,129 @@
+require "./app"
+require "./note_ref"
+
+module Burl
+  module UI
+    # Following a `burl://` address (#458): resolve it against this
+    # database and move the caret to what it names.
+    #
+    # `NoteRef` owns the *spelling* -- what a link says and how to read
+    # it -- and it is deliberately raylib-free so the grammar is specced
+    # without a window. This file owns the other half: turning a parsed
+    # address into a note, a line and a caret, which needs the tree, the
+    # body editor and the mode, none of which a pure module should know
+    # about.
+    #
+    # ## This is the in-app half, and it is the whole of what burl can
+    # ## promise today
+    #
+    # A link followed *inside* burl needs no operating system involved:
+    # the note is in the database already open, so resolving it is two
+    # queries and a caret move. A link followed from outside -- a
+    # terminal, a browser, the MCP's output pasted somewhere else -- has
+    # to reach a running burl or start one, and **nothing in the tree
+    # can do that**: no `x-scheme-handler` is registered on any
+    # platform, `ui.cr` expands `ARGV[0]` into a filesystem path before
+    # anything could parse a URL out of it, and there is no IPC at all.
+    # That is #482, filed rather than guessed at, and it is why nothing
+    # here calls `Platform.open_url`.
+    #
+    # **Never `Platform.open_url`, and not merely because it would
+    # fail.** Its `URL_SCHEMES` allowlist is `{"http", "https"}` and its
+    # comment argues at length against growing it, because handing a
+    # scheme to the desktop means handing it to whatever application
+    # registered that scheme -- an open set burl cannot enumerate. A
+    # `burl://` link is the one case that needs none of that: burl
+    # resolves it itself, against its own open file, and the allowlist
+    # stays two entries long.
+    class App
+      # Follow `url` if it is one of ours. Returns whether it was.
+      #
+      # A boolean rather than a raise or a footer message, because the
+      # caller is a hit test: `#follow_burl_link_at?` asks "was this
+      # click a burl link" of every click that lands on body text, and
+      # "no" is the ordinary answer.
+      #
+      # **Every failure below is a `false`, not a partial jump.** A link
+      # naming a note that is not in this file, or a line that no longer
+      # exists, moves nothing -- because the alternative is landing
+      # somewhere plausible and wrong, which reads exactly like a link
+      # that worked. `NoteRef.parse` takes the same position about
+      # spelling and this takes it about resolution.
+      def follow_burl_link!(url : String) : Bool
+        return false unless target = NoteRef.parse(url)
+        return false unless note_id = resolve_burl_note(target)
+
+        navigate_to!(note_id)
+        # Unconditional, exactly as `#open_selected_task!` does it and
+        # for its reason: `#navigate_to!` returns early when the pane is
+        # already showing this note, and a link *into the note you are
+        # reading* is a normal thing to follow. Without this a scripted
+        # step -- which all run before the first frame -- would move the
+        # caret in an editor still holding the previous note's text.
+        sync_body_to_selection!
+        return false unless @tree.selected_row
+
+        # A note-level link stops here, in whatever mode the reader was
+        # in. Entering the editor for `burl://note/<id>` would be an
+        # opinion the address did not express: it named a note, not a
+        # position in one, and dropping somebody into edit mode is a
+        # gesture they did not make. A link *with* a line has expressed
+        # that opinion, and there is no caret to see outside the editor
+        # -- which is #476's complaint about nav mode, one surface over.
+        return true unless target.line?
+        return true unless line = resolve_burl_line(target, note_id)
+
+        @mode = Mode::EditBody
+        # Clamped for `#open_selected_task!`'s reason: resolving the
+        # line and moving the caret are two moments, and a note that
+        # lost lines in between should land at the end rather than
+        # raise.
+        line = line.clamp(0, {@body_editor.line_count - 1, 0}.max)
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(line, 0))
+        true
+      end
+
+      # The note half. `nil` when this database does not hold it, which
+      # is the ordinary outcome for a link that came from somebody
+      # else's file -- and the reason the address carries no path is
+      # that burl has no way to open theirs (#482).
+      private def resolve_burl_note(target : NoteRef::Target) : Int64?
+        if stable_id = target.note_stable_id
+          Burl::Notes.new(@db.db).resolve_stable_id(stable_id)
+        elsif id = target.note_id
+          # Checked rather than trusted: an integer id is a number
+          # somebody may have typed, and `#navigate_to!` on an id this
+          # file does not have would reveal nothing and leave the caret
+          # move below acting on the previous note.
+          @db.db.query_one?("SELECT id FROM notes WHERE id = :id", id, as: Int64)
+        end
+      end
+
+      # The line half. A thin adapter: it fetches this note's block
+      # identities in ordinal order and hands them to
+      # `NoteRef.line_index`, which owns the arithmetic.
+      #
+      # The split is not tidiness. A block `stable_id` is *generated*,
+      # so no render scenario can contain one -- the demo fixture's
+      # note identities are literal exactly so goldens can name them and
+      # there is no equivalent for blocks. Keeping the resolution in
+      # `App`, which needs a window and cannot be unit-tested, would
+      # have left the hash spelling of #458's line address with no
+      # execution coverage anywhere: a parser spec proving the string
+      # parses, and nothing proving it finds a line. `NoteRef` is
+      # raylib-free, so `note_ref_spec.cr` resolves against identities a
+      # real `Blocks` generated.
+      #
+      # It is also the whole argument for preferring the hash over the
+      # number. A line number names a position, so inserting a line
+      # above it silently moves what it points at; a block `stable_id`
+      # names the line itself and survives. The MCP's task tools warn
+      # about the same asymmetry in the same words.
+      private def resolve_burl_line(target : NoteRef::Target, note_id : Int64) : Int32?
+        return nil unless target.line?
+        ids = Burl::Blocks.new(@db.db).of(note_id).map(&.stable_id)
+        NoteRef.line_index(target, ids)
+      end
+    end
+  end
+end

@@ -134,9 +134,55 @@ module Burl
       # MATRIX_GUTTER_PX`, by the refusal's own arithmetic. A sentence
       # here would be truncated to `Pane too n..` in every frame that
       # could contain it, which is a message that has thrown away the
-      # half that said what to do. `Footer.truncate` still guards the
-      # narrower end, where nothing legible is possible either way.
+      # half that said what to do.
+      #
+      # **And below that width it threw the same half away (#466).**
+      # This paragraph used to end "`Footer.truncate` still guards the
+      # narrower end, where nothing legible is possible either way",
+      # which was wrong in both halves. `matrix-too-narrow` reaches this
+      # view at a **50px** body pane -- 800 - 490 divider - 40 gaps -
+      # 220 column -- where `Footer.truncate` drew `Too n..`; and the
+      # corpus had recorded that as correct, in
+      # `matrix-too-narrow.rules`' own `body_drawn`. Something legible
+      # was possible there all along. It just had to be a shorter
+      # message rather than a cut one, which is what
+      # `MATRIX_NARROW_LABELS` below is.
       MATRIX_NARROW_LABEL = "Too narrow"
+
+      # The same refusal for panes that will not hold those two words,
+      # longest rung first (#466).
+      #
+      # `Footer.first_fitting` draws the first rung that fits **whole**,
+      # so every reachable width shows a message somebody wrote rather
+      # than a prefix of one.
+      #
+      # **`Widen`, and the first three guesses at this rung were all too
+      # wide to draw.** `Narrow` was the obvious middle rung and does not
+      # fit: measured at the 50px pane `matrix-too-narrow` reaches, six
+      # letterforms are wider than `Too n..`, whose space and two periods
+      # are nearly free. `narrow` does not fit either. That is worth
+      # recording because the arithmetic that suggests otherwise --
+      # counting characters -- is the flat px-per-character guess
+      # `Footer.truncate`'s own comment says this codebase has already
+      # had to find by hand once, and it was made again here.
+      #
+      # So this rung says the **remedy** where the top rung says the
+      # symptom, which is the trade the width forces and is also the
+      # better half to keep: this view refuses on one axis only (half the
+      # pane will not hold a column), so "widen" is unambiguous and is
+      # exactly the "half that said what to do" the paragraph above
+      # mourns. `CALENDAR_SMALL_LABELS` keeps an adjective instead for
+      # the reason stated there -- it refuses in *both* axes, so it does
+      # not know which edge to name and must not guess.
+      #
+      # `!` last, and deliberately **not** `..`: the mark of a cut
+      # string is the one mark that would restore the ambiguity this
+      # ladder exists to remove. It claims only that a message is here
+      # and the pane will not hold it, which at a pane this narrow is
+      # the whole of what is true. It has unit coverage and no golden --
+      # no scenario reaches a body pane under `Widen`'s width, and one
+      # dragged that far would be photographing a sliver.
+      MATRIX_NARROW_LABELS = {MATRIX_NARROW_LABEL, "Widen", "!"}
 
       # The rules. Both are filled rectangles, never `draw_line` or
       # `draw_rectangle_lines`: HANDOFF.md records those primitives
@@ -861,7 +907,7 @@ module Burl
       # either of them having to ask whether the grid was drawn.
       # `MATRIX_MIN_COL_PX` argues for the refusal itself.
       private def matrix_narrow_layout(size : Int32, split_x : Int32) : MatrixLayout
-        label = Footer.truncate(MATRIX_NARROW_LABEL, @body_pane_width) do |s|
+        label = Footer.first_fitting(MATRIX_NARROW_LABELS, @body_pane_width) do |s|
           measure_text(s, size)
         end
         MatrixLayout.new(

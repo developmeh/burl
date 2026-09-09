@@ -435,6 +435,44 @@ module Burl
         SQL
     end
 
+    # `#sweep!`'s inverse, for a block that has come back (#473).
+    #
+    # **Undo is the only caller and the only reason this exists.**
+    # `Notes#delete` sweeps, because a note deletion cascades its blocks
+    # away and would otherwise leave rows that are permanently invisible
+    # and permanently unanswerable -- the state the sweep's own comment
+    # calls bookkeeping. But a delete in burl is undoable, and
+    # `Blocks#restore_all` puts every block back **under its original
+    # `stable_id`** (#40, so the content hash survives the round trip).
+    # Without this the marks would not come back with them: the rows
+    # would sit stamped `'stranded'` while the lines they belong to were
+    # on screen again, which is a worse lie than the one #473 fixed,
+    # because now there is something to point at.
+    #
+    # **Only `'stranded'` rows.** A row a person actually answered is
+    # `'mine'`, `'theirs'` or `'edited'`, and reviving one of those would
+    # re-ask a question somebody has already closed -- the exact thing
+    # `#sweep!` refuses to do in the other direction when it declines to
+    # record `'mine'` for a line that was merely deleted.
+    #
+    # Scoped to the ids handed in rather than "every stranded row whose
+    # block exists again", which would be the tempting one-query version
+    # and is wrong: two notes can be deleted and only one restored, and a
+    # block identity is unique, so a query over the whole table would
+    # revive marks belonging to a note still in the bin.
+    def self.revive!(session : DB::Database | DB::Connection,
+                     block_stable_ids : Enumerable(String)) : Int32
+      ids = block_stable_ids.to_a
+      return 0 if ids.empty?
+      placeholders = Array.new(ids.size, "?").join(", ")
+      session.exec(<<-SQL, args: ids).rows_affected.to_i
+        UPDATE write_conflicts
+        SET resolved_at = NULL, resolution = NULL
+        WHERE resolution = 'stranded'
+          AND block_stable_id IN (#{placeholders})
+        SQL
+    end
+
     # The link re-sync `Theirs` and `Edited` share, mirroring
     # `Conflicts.sync_incoming_links!`: either one writes new text into a
     # block, so a `[[Wiki link]]` that arrives with it has to become a

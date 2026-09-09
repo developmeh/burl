@@ -239,6 +239,29 @@ module Burl
         %(copied reference to "#{title}"#{SEPARATOR}note #{id})
       end
 
+      # The same acknowledgement for the other row of `Copy reference >`
+      # (#481): `copied link to "Getting started" - note 2`.
+      #
+      # **A second message rather than a parameter on the first**, and
+      # the reason is the whole point of the submenu: the clipboard is
+      # invisible, the two rows write *different things*, and a person
+      # who picked the wrong one has no way to find out except by
+      # pasting. An acknowledgement that said `copied reference` for
+      # both would be technically true and would answer the one question
+      # this feedback exists to answer with the one word that does not
+      # distinguish them.
+      #
+      # It still names the id rather than the `stable_id` the link
+      # actually carries. That looks inconsistent and is not: the id is
+      # what `.copied_note_ref` above put here for #154's reason -- it is
+      # the short number a person can check a note by -- and a 32-hex
+      # string in the footer would be unreadable, untruncatable (every
+      # character is load-bearing) and would crowd out the title. What
+      # was copied is on the clipboard; what this says is *which note*.
+      def self.copied_note_link(id : Int64, title : String) : String
+        %(copied link to "#{title}"#{SEPARATOR}note #{id})
+      end
+
       # `attached "shot.png" to "Getting started"` (ticket #269).
       #
       # The acknowledgement for a file dropped onto the window, which like
@@ -525,6 +548,47 @@ module Burl
           return candidate if yield(candidate) <= max_width
           n -= 1
         end
+        ""
+      end
+
+      # The first of `rungs` that fits `max_width` **whole**, or `""`
+      # when none of them does.
+      #
+      # For the refusal labels -- `MATRIX_NARROW_LABEL`,
+      # `CALENDAR_SMALL_LABEL` -- where `.truncate` above is not merely
+      # imperfect but actively wrong (#466). Those two strings exist to
+      # say *the pane cannot hold the view, move the divider*, and a
+      # truncation of one is not a shorter way of saying it: `Too n..`
+      # says nothing about what to do, and a reader cannot tell it from
+      # the view having failed to draw -- which is the one reading the
+      # label exists to prevent. A message that will not fit whole is
+      # better replaced than cut.
+      #
+      # So the caller supplies the shorter versions itself, longest
+      # first, and every rung is a message somebody wrote rather than a
+      # prefix of one. `MATRIX_NARROW_LABEL`'s own comment already names
+      # the half that has to survive -- "a message that has thrown away
+      # the half that said what to do" -- and that is the half a ladder
+      # can keep all the way down: `Too narrow`, then `Narrow`, then a
+      # mark saying a message is here that will not fit.
+      #
+      # **`""` rather than a truncation of the last rung** when even the
+      # shortest will not fit. Two reasons, and the second is the one
+      # that is not a preference: a cut glyph is not a message at all,
+      # and the body pane's region is declared at `@body_pane_width`
+      # (`app_regions.cr`), so ink wider than the budget is ink outside
+      # a declared region -- which fails every render scenario at once
+      # rather than merely looking wrong. `.truncate` reaches the same
+      # `""` by the same reasoning on a budget nothing fits.
+      #
+      # Not a flag on `.truncate`, for `.truncate_keeping`'s reason: its
+      # other callers hand it one string that genuinely is one thing and
+      # would all have to pass the flag saying so, and the fallback here
+      # -- draw nothing -- is a different decision from "cut the tail"
+      # rather than a parameter of it.
+      def self.first_fitting(rungs : Enumerable(String), max_width : Int32,
+                             & : String -> Int32) : String
+        rungs.each { |rung| return rung if yield(rung) <= max_width }
         ""
       end
 

@@ -1,0 +1,39 @@
+# **#458: a `burl://` address written in a note body is a link.**
+#
+# The other half of following one. `ExternalLinks` scans for
+# `Platform::LINK_SCHEMES` since #458 -- the opener's allowlist plus
+# `burl` -- so a reference pasted into a note is found, coloured and
+# hit-tested exactly as an `http` one is. Without this frame the
+# scanner change would be invisible: `burl-link-followed` next door
+# reaches the follow path *by name*, and would pass with the scheme
+# still unrecognised in text.
+#
+# **Both schemes in one body on purpose.** The `https://example.com`
+# beside it is the control: if the two ever stop being drawn the same
+# way, this frame says which one moved. A `burl://` run that lost its
+# colour would still pass every rule below, so the golden is doing that
+# half of the work -- which is the honest division here, since the
+# manifest has no field for the colour of a run.
+#
+# **`Platform::URL_SCHEMES` is deliberately unchanged**, and that is the
+# point of the split: the scanner's vocabulary grew and the opener's
+# allowlist did not, so this body can draw a `burl://` link and still
+# cannot ask the desktop to launch one. `#follow_external_link_at?`
+# resolves ours before `#open_url` is ever reached.
+mode Tree
+format todotxt
+
+# The paste replaced the whole body. Asserted as the exact bytes
+# because the address is the subject: a truncation or an escaping
+# change here would be a link that no longer parses, and `body_drawn`
+# below shows it wrapping across four rows without those bytes moving.
+body_text see burl://note/0de00000000000000000000000000002 and https://example.com
+body_drawn [ ] see\nburl://note/0de00000000000000000000000000002\nand\nhttps://example.com
+
+# **No outbound edge.** A `burl://` link is not a `[[Wiki link]]`: it
+# addresses a note and does not claim a relationship between two, so
+# `LINKS OUT` stays empty and the backlink graph is untouched. Worth
+# asserting rather than assuming -- making every pasted address an edge
+# would rewrite somebody's graph as a side effect of pasting a URL, and
+# that would be a decision nobody made.
+links_out none

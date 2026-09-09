@@ -267,6 +267,59 @@ context-menu-over-row	right-click:10:31
 # golden now carries this entry; this one is about what the action does.
 context-menu-copy-reference	expand-all,down,clipboard:not the note reference,copy-note-ref,rename,paste
 
+# **#481: `Copy reference >` open, showing its two branches.** The
+# first submenu the context menu has ever had, so this frame is the
+# only evidence of the shape -- the `menu` manifest field is the File
+# menu's rows alone and has nothing to say about this one.
+#
+# Reached through the named `copy-ref-submenu` action rather than a
+# second click at a literal pixel, on #464: a coordinate aimed at a
+# row silently stops naming that row the moment anything above it
+# moves, and this menu grew a row as recently as `Icon...`.
+context-menu-copy-ref-submenu	right-click:10:31,copy-ref-submenu
+
+# **The same submenu where it does not fit on the right.** At a menu
+# opened 110px further across, the parent runs to 290 and 96 more
+# would be 386 against a 380px tree pane -- six pixels short -- so it
+# flips to the left of its parent instead of hanging outside the
+# declared `tree` region. Six pixels is exactly the margin that makes
+# this worth its own frame: the placement that is correct at one
+# divider position is off-pane at another, and only a golden says
+# which one this build chose.
+context-menu-copy-ref-submenu-flipped	right-click:120:35,copy-ref-submenu
+
+# **#481: what `as link` actually writes.** The submenu round trip,
+# the same shape `context-menu-copy-reference` uses for the other
+# branch: seed the clipboard with something else, dispatch the entry,
+# then open Rename and paste, because the clipboard has no manifest
+# field and a golden of a menu proves nothing about what it wrote.
+#
+# The URL is assertable because the demo seed's `stable_id`s are
+# literal (`DEMO_STABLE_IDS`) rather than generated -- note 2 is
+# `0de0...0002` on every machine and every run.
+context-menu-copy-ref-link	expand-all,down,clipboard:not the link,copy-note-ref-link,rename,paste
+
+# **#458: following a burl:// address to a note and a line.** The
+# caret lands on line 3 of the todo.txt fixture, which the CONTEXT
+# column's per-line TODO section then reports -- that section is the
+# only thing in the manifest that moves with the caret, so it is what
+# makes "the caret went to the right line" assertable rather than
+# merely photographed.
+#
+# Driven through `follow-link:`, which enters `App#follow_burl_link!`
+# -- the same method the click path calls. What it does not exercise
+# is the hit test that finds the link in body text; the frame below
+# draws one instead.
+burl-link-followed	follow-link:burl://note/0de00000000000000000000000000006#L3
+
+# **#458: a burl:// address drawn in a note body.** The other half:
+# `ExternalLinks` now scans `Platform::LINK_SCHEMES`, so a reference
+# pasted into a note is coloured and clickable the way an http one
+# is. Without this frame the scanner change is invisible -- the
+# follow path above is reached by name and would pass with the
+# scheme still unrecognised in text.
+burl-link-in-body	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:see burl://note/0de00000000000000000000000000002 and https://example.com,paste,escape
+
 # The switch with no menu in front of it, so the golden is nothing but
 # the rendering change: `Welcome` is seeded as markdown with the body
 # `Start here.`, and as todo.txt that same line becomes an unfinished
@@ -2788,6 +2841,16 @@ tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks
 # `.rules` says so.
 tasks-markdown-checkboxes	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape
 
+# **#469: the aggregate and its filtered view must agree about which
+# grammars exist.** The unfiltered list is todotxt-only on purpose; the
+# filtered branch four lines below passed no `source:` and nil means
+# *both*, so an adopted markdown checkbox sharing a tag with a todotxt
+# task appeared under the chip and was absent from "all". The demo
+# seed's markdown note carries no checkboxes and no tags, so no
+# existing frame could produce the collision -- this one writes it,
+# reusing `tasks-markdown-checkboxes` paste with `+burl` on it.
+tasks-markdown-tag-filtered	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR +burl\n- [x] read the ticket,paste,escape,tasks,tasks-filter-next
+
 # --- ticket #178: the TODO section, and the first per-line controls ---
 #
 # `app_todo_context.cr` puts priority/due/project/context in the CONTEXT
@@ -4018,6 +4081,17 @@ context-column-clamped-small	split-drag:200,expand-all,down,edit-body,context-sp
 # starts 16px further right than it does in every other body frame,
 # because the gutter is zero-width until a note has a mark in it.
 write-conflict-mark	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train
+
+# **#457: finding a marked line from somewhere else in the file.**
+# The same conflict `write-conflict-mark` sets up, then the selection
+# moved away, then the footer count clicked -- which is exactly the
+# situation Paul reported: the number was on screen and the note it
+# counted was not.
+#
+# Driven by the action name rather than by a click at the footer, on
+# #464: that rectangle's x depends on how wide the database filename
+# renders, so a scenario aiming at it would silently stop hitting it.
+marked-line-walk	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,goto-next-marked-line
 
 # The hover, which is #338's "shows both without entering a resolver".
 # Reached with `body-conflict-hover:0` because a script cannot move a

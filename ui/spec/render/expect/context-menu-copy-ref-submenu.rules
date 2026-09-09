@@ -1,0 +1,43 @@
+# **The first submenu in burl (#481)**, in its ordinary placement: to the
+# right of `Copy reference >`, level with the row that opened it.
+#
+# Paul asked for "either by info or a link so a expanding submenu". The
+# two rows are alternatives rather than a current value, which is what
+# makes a submenu right here and wrong for `Format:` and `View:` --
+# those exist to show which format and which view the note is *in*, and
+# `CONTEXT_MENU_FORMATS`' own comment rejects a submenu for precisely
+# that reason. Note 83 entry 5's W5 wireframe draws `View >` anyway; the
+# disagreement is recorded in `CONTEXT_MENU_COPY_REF_ENTRIES` and is not
+# settled here.
+#
+# Reached through the named `copy-ref-submenu` action rather than a
+# second click at a literal pixel, on #464: a coordinate aimed at a row
+# stops naming that row the moment anything above it moves, and this
+# menu gained `Icon...` recently enough for that to be a live risk.
+#
+# **This frame is the only structural evidence the submenu's rows are
+# what they should be.** The `menu` manifest field is the File menu's
+# and nothing else, so neither the parent's entries nor these two appear
+# in any assertion below -- the golden is the assertion, which is the
+# same coverage `context-menu-open` has for the parent and is worth
+# knowing before trusting a green run here.
+#
+# What *is* checked structurally, and matters more than it looks:
+# `rules.cr` fails any frame with a non-empty `menu_overflow`,
+# unconditionally and with no rules file opting in. So `Copy reference >`
+# gaining its marker is measured against the 170px menu by every frame
+# that opens this menu, not only by this one -- which is how the label
+# was sized at all, rather than by counting characters.
+rows 2
+selected 1
+mode ContextMenu
+row 1 title Second root note
+row 1 rendered_as occluded
+row 0 title Welcome
+row 0 rendered_as text
+
+# The two branches, as the submenu holds them (#481). This is the
+# structural half the golden cannot give: a pixel diff says a small box
+# beside the menu changed, and this says it holds `as info` and `as
+# link` and nothing else.
+context_submenu as info, as link

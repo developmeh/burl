@@ -1,0 +1,36 @@
+# **What `Copy reference > as link` writes (#481).** The other branch's
+# round trip, built exactly like `context-menu-copy-reference` next
+# door: seed the clipboard with something that is not the answer,
+# dispatch the entry, then open Rename and paste, so the assertion is
+# the string burl actually put on the clipboard rather than a golden of
+# a menu row.
+#
+# The two scenarios together are what make the submenu a real choice
+# rather than two rows that do the same thing: this one asserts a URL,
+# that one asserts the readable block, and neither would notice if the
+# other's row were wired to it.
+mode Rename
+
+# `burl://note/<stable_id>`, and the `stable_id` rather than the integer
+# id is the whole design of #458's address: the integer is per-file and
+# means nothing once the link leaves the machine that made it, which is
+# when a link becomes useful. Assertable because `DEMO_STABLE_IDS` are
+# literal -- note 2 is `0de0...0002` on every machine and every run --
+# and a generated identity would have made this frame unrecordable.
+#
+# No database path in it, deliberately: see `NoteRef.link`, and #482 for
+# the question that would add one. If a path ever appears here it should
+# arrive with that ticket's answer, not as a convenience.
+rename_text burl://note/0de00000000000000000000000000002
+rename_select_all false
+
+# `copied link to`, not `copied reference to` (`Footer.copied_note_link`).
+# The clipboard is invisible and the two rows write different things, so
+# the acknowledgement naming which branch ran is the only way a person
+# who picked the wrong one finds out without pasting. A frame where this
+# said `reference` would be the submenu quietly having one outcome.
+footer_file copied link to "Getting started" - note 2
+
+rows 6
+selected 1
+row 1 title Getting started

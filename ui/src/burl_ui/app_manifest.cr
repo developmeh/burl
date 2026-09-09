@@ -801,6 +801,34 @@ module Burl
             j.field "menu" do
               j.array { @file_menu.entries.each { |e| j.string e.label } }
             end
+            # The tree context menu's submenu, when one is open (#481).
+            #
+            # **Added because a scenario could not fail the way the
+            # feature broke.** `Copy reference >` resolved its press
+            # through `PopupMenu#click`, which closes the menu on *any*
+            # press -- so a real click dismissed the parent and opened
+            # nothing. No rule could see that: nothing in this manifest
+            # described this menu at all, and the frame was asserted
+            # through `mode`, `rows` and the tree, every one of which is
+            # identical whether the submenu opened or not. The only
+            # witness was a golden that did not exist yet.
+            #
+            # `menu` above stays the File menu's alone -- widening it
+            # would move fifteen expectations for no gain -- so this is
+            # a second field rather than a change to the first.
+            #
+            # Empty on every frame with no submenu up, which is nearly
+            # all of them, so a rules file that says nothing about it
+            # asserts nothing about it. Labels as the menu holds them,
+            # on `menu`'s own contract; `menu_overflow` below is what
+            # reports a row that could not be *drawn* in full, and
+            # keeping the two apart is what lets this one be an
+            # assertion about which branches exist.
+            j.field "context_submenu" do
+              j.array do
+                @context_submenu.entries.each { |e| j.string e.label } if @context_submenu.open?
+              end
+            end
             # The labels any popup this frame drew could not draw in
             # full (#342), untruncated. Empty on every healthy frame.
             #

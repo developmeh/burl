@@ -80,6 +80,37 @@ module Burl
       # correct on a machine nobody here has seen.
       URL_SCHEMES = {"http", "https"}
 
+      # The schemes a note body's text is *scanned* for, which is a
+      # different question from the one above and was the same constant
+      # until #458.
+      #
+      # **Two roles were sharing one list and they pull opposite ways.**
+      # `URL_SCHEMES` answers "may this be handed to the OS", and its
+      # whole argument is that it must stay short. `ExternalLinks` was
+      # asking it a second question -- "does a run of text starting here
+      # look like a link" -- and the two agreed only because every
+      # scheme burl could draw was also one it could launch.
+      #
+      # `burl://` breaks that: it must be *found* in body text, so a
+      # reference pasted into a note is clickable, and it must **never**
+      # reach `#open_url`, because burl resolves it itself against the
+      # database already open (`App#follow_burl_link!`). Adding it to
+      # the allowlist above would have made a note body able to ask the
+      # desktop to launch whatever has registered `burl:` -- which on a
+      # machine where #482 is done is burl, and on any other machine is
+      # an open question. That is exactly the reasoning the allowlist
+      # exists to enforce, so the allowlist does not grow.
+      #
+      # Kept as a superset rather than a separate list of one: a scheme
+      # that can be opened can obviously be drawn, so deriving this from
+      # that is what stops the two drifting when the next one is added.
+      LINK_SCHEMES = URL_SCHEMES + {NOTE_SCHEME}
+
+      # burl's own scheme (#458). Named here rather than in `NoteRef`
+      # because the scanner above and the address module both need it
+      # and neither owns the other.
+      NOTE_SCHEME = "burl"
+
       # How a target is actually spawned -- swappable, because a spec
       # must not open a browser.
       #

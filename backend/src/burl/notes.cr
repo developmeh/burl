@@ -365,6 +365,20 @@ module Burl
         # had to capture anything -- ticket #10.
         sync_links!(restored.id, restored.body)
         resync_referrers!(restored.title)
+        # ...and the *marks*, on the same reasoning one table over
+        # (#473). `#delete` now sweeps this note's unresolved write
+        # conflicts to `'stranded'`, because the cascade takes their
+        # blocks and leaves them invisible and unanswerable. Undo has to
+        # put them back, or a delete would become the one gesture that
+        # silently discards somebody else's unanswered line -- and it
+        # can, because `#restore_all` above reinstates every block under
+        # its original `stable_id`.
+        #
+        # Only meaningful on the `blocks` branch: the `#replace_all`
+        # branch mints fresh identities, so there is nothing for a mark
+        # to be about. Passing the ids either way would be harmless and
+        # would also be a claim this method cannot make.
+        WriteConflicts.revive!(@db, blocks.map(&.stable_id)) if blocks
       end
       # A restored note comes back with its original `stable_id`, so it
       # hashes to exactly what it hashed to before the delete -- an undo
@@ -1123,6 +1137,31 @@ module Burl
       # `DELETE` that affects no rows (ticket #317).
       WriteTransaction.open(@db) do |conn|
         conn.exec "DELETE FROM notes WHERE id = :id", id
+        # #473. `blocks.note_id` is `ON DELETE CASCADE`, so the statement
+        # above takes every block of this note and its whole subtree with
+        # it -- and `write_conflicts` has no foreign key at all, so its
+        # rows simply stay. Unresolved, with no block left for
+        # `SELECT_PENDING`'s JOIN to find, they are invisible to every
+        # count, gutter and resolver in the app *and* are never retired:
+        # `#sweep!`'s three existing callers are `Blocks#reconcile`,
+        # `Blocks#replace_all` and `#resolve_line!`, and a note deletion
+        # is none of them.
+        #
+        # That is strictly worse than the state `#sweep!` was written
+        # for. A row stranded by an edit at least ends up stamped
+        # `'stranded'`, which is what lets `sqlite3` forensics tell
+        # "invisible and finished" apart from "work still to do"; these
+        # got neither the visibility nor the stamp.
+        #
+        # **Inside this transaction and after the `DELETE`**, on #315's
+        # rule and on `#sweep!`'s own: it has to see the blocks already
+        # gone, and it has to run on the connection that removed them.
+        #
+        # `#restore` undoes this with `WriteConflicts.revive!` -- the
+        # marks come back with the lines, because a delete here is
+        # undoable and `Blocks#restore_all` puts every block back under
+        # its original `stable_id`.
+        WriteConflicts.sweep!(conn)
       end
       @merkle.touch!(row.try(&.[0]))
     end

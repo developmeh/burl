@@ -16,6 +16,17 @@
 # exactly this: "a message that has thrown away the half that said what
 # to do".
 #
+# **#466 is fixed, and this pin now buys something different.** The
+# label is a ladder (`CALENDAR_SMALL_LABELS`, read by
+# `Footer.first_fitting`), so the 800x450 frame this file was pinned
+# away from would draw `Small` rather than `Too s..` -- a whole message
+# rather than a cut one. The pin stays, and its reason is now the
+# positive one: 100px is where the **longest** rung fits, so this is
+# the frame that photographs the full sentence. `matrix-too-narrow` is
+# the one that photographs a middle rung, at 50px. Keep them at
+# different widths on purpose; making them agree would leave the ladder
+# with one rung under test.
+#
 # **Nine scenarios are pinned at 850x450 for three unrelated reasons.**
 # This one is the refusal label. The matrix scroll family is a row/notch
 # alignment; the four calendar bracket frames are an all-or-nothing fit

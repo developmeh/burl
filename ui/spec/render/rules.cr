@@ -337,6 +337,11 @@ class Manifest
   # The system menu's rows, as drawn -- empty on every frame where it
   # is closed, and for any manifest that predates ticket #11.
   getter menu : Array(String)
+  # The tree context menu's submenu rows (#481), as the menu holds
+  # them -- empty on every frame with none open, and for any manifest
+  # recorded before the field existed. See the `context_submenu` rule
+  # for why it is a field rather than something a golden covers.
+  getter context_submenu : Array(String)
   # Labels any popup on this frame could not draw inside its own box
   # (#342), untruncated. Empty on a healthy frame -- and empty for every
   # manifest recorded before the field existed, which is the honest
@@ -554,6 +559,7 @@ class Manifest
     @todo_pairs_panel = todo_tags.try(&.["pairs_panel"]?.try(&.as_s)) || ""
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @context_submenu = j["context_submenu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_overflow = j["menu_overflow"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
@@ -2529,6 +2535,26 @@ class Rules
         expected_menu = want_menu.split(',').map(&.strip).reject(&.empty?)
         check "menu: expected #{expected_menu.inspect}, got #{@manifest.menu.inspect}" do
           @manifest.menu == expected_menu
+        end
+      when "context_submenu"
+        # The tree context menu's submenu (#481), spelled like `menu`
+        # above: `context_submenu as info, as link`, or
+        # `context_submenu none` for a frame with none open.
+        #
+        # **This rule exists because a scenario could not fail the way
+        # the feature broke.** `Copy reference >` resolved its press
+        # through `PopupMenu#click`, which closes the menu on any press,
+        # so a real click dismissed the parent and opened nothing -- and
+        # `mode`, `rows`, `selected` and every tree row read identically
+        # whether the submenu opened or not. There was no rule that
+        # could go red, and the only other witness was a golden that had
+        # not been recorded yet.
+        want_sub = line.split(' ', 2)[1]? || ""
+        want_sub = "" if want_sub == "none"
+        expected_sub = want_sub.split(',').map(&.strip).reject(&.empty?)
+        check "context_submenu: expected #{expected_sub.inspect}, " \
+              "got #{@manifest.context_submenu.inspect}" do
+          @manifest.context_submenu == expected_sub
         end
       when "hint"
         # The file browser's hint line, as the panel holds it *before*

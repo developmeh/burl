@@ -112,9 +112,49 @@ module Burl
         {label: "New child", action: "create-child"},
         {label: "Rename", action: "rename"},
         {label: "Icon...", action: "icon"},
-        {label: "Copy reference", action: "copy-note-ref"},
+        {label: "Copy reference >", action: CONTEXT_MENU_COPY_REF_ACTION},
         {label: "Delete", action: "delete"},
       ]
+
+      # `Copy reference`'s two shapes (#481), and the first submenu this
+      # menu has ever had.
+      #
+      # Paul asked for "either by info or a link so a expanding
+      # submenu". The two rows are genuinely alternatives -- one writes
+      # `NoteRef.clipboard_text`, the block a person or an agent reads,
+      # the other writes `NoteRef.link`, the URL something follows --
+      # and neither is a *current value*, which is the distinction that
+      # decides whether a submenu is the right shape at all.
+      #
+      # **That distinction is why this does not generalise to `Format:`
+      # and `View:`, and #481 says it should.** Those two groups exist
+      # to show which format and which view the note is *in*, with `[x]`
+      # markers; `CONTEXT_MENU_FORMATS`' own comment rejects a submenu
+      # for exactly that reason -- "a submenu would hide the one thing
+      # this feature exists to show behind a hover". Note 83 entry 5
+      # records the W5 wireframe drawing `View >`, so there are two
+      # documents disagreeing, and this file's is the one with a
+      # measured reason under it. The mechanism below is general enough
+      # to carry them if that argument is ever settled the other way; it
+      # is deliberately not a claim that it should be.
+      #
+      # `as info` first: it is what the row did before #481, so a person
+      # with the old muscle memory who opens the submenu and takes the
+      # top row gets what they used to get.
+      CONTEXT_MENU_COPY_REF_ACTION = "copy-ref-submenu"
+
+      CONTEXT_MENU_COPY_REF_ENTRIES = [
+        {label: "as info", action: "copy-note-ref"},
+        {label: "as link", action: "copy-note-ref-link"},
+      ]
+
+      # Narrower than its parent because its rows are two words and the
+      # parent's are verbs with objects. Not `CONTEXT_MENU_WIDTH`
+      # halved or any other derivation of it: the two menus are sized by
+      # what they hold, and a submenu that inherited the parent's width
+      # would be a 170px box holding `as info`, drawn over the tree, for
+      # no reason but symmetry.
+      CONTEXT_SUBMENU_WIDTH = 96
 
       # The order `notes.format`'s values are offered in, and *only* the
       # order -- ticket #170's distinction, and the reason this is no
@@ -284,6 +324,26 @@ module Burl
       # before it and what keeps this file self-contained.
       @context_menu : RaylibWidgets::PopupMenu = RaylibWidgets::PopupMenu.new(row_height: CONTEXT_MENU_ROW_H, width: CONTEXT_MENU_WIDTH)
 
+      # The submenu (#481), as a **second `PopupMenu`** rather than a
+      # nesting notion added to the widget.
+      #
+      # `PopupMenu`'s own header states its charter: a pure
+      # hit-testing/geometry widget that "decides *which* entry a click
+      # landed on, never *what happens* when it does", used for two
+      # placements already -- at the cursor for a context menu, below a
+      # label for a menu bar -- with "only where it opens differs" as
+      # the whole difference between them. A submenu is a third
+      # placement: beside a row. Teaching the widget about parents and
+      # children would put a tree in the one class whose value is that
+      # it holds a flat list, and every consumer's `bounds_for`,
+      # `index_at` and drawing loop would gain a case for a row that is
+      # not a row.
+      #
+      # Two instances cost one extra hit test in `#update_context_menu`
+      # and one extra draw call, and they cost the widget nothing at
+      # all.
+      @context_submenu : RaylibWidgets::PopupMenu = RaylibWidgets::PopupMenu.new(row_height: CONTEXT_MENU_ROW_H, width: CONTEXT_SUBMENU_WIDTH)
+
       # Right-click on a tree row: select it, then open the menu at the
       # pointer. Selecting first is deliberate and matches every other
       # context menu -- the entries all act on "the selected note"
@@ -394,7 +454,76 @@ module Burl
         end
 
         return unless Raylib::MouseButton::Left.pressed?
-        action = @context_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+
+        # **The submenu is asked first, because it is drawn on top.**
+        # The two menus overlap wherever the submenu covers its parent's
+        # rows, and a press in that overlap belongs to whatever the
+        # person can see. Asking the parent first would dispatch the row
+        # *underneath* the submenu -- and since the submenu opens beside
+        # `Copy reference`, the row underneath is usually `Delete`.
+        #
+        # A press that hits the submenu's box but no live row falls
+        # through to the parent below by design: `PopupMenu#click`
+        # cannot distinguish "outside my box" from "inside it and on
+        # nothing", and there is nothing in this submenu that is not a
+        # live row, so the case is unreachable rather than handled.
+        if @context_submenu.open?
+          if action = @context_submenu.click(mx, my)
+            close_context_menu
+            dispatch_context_menu_action(action)
+            return
+          end
+          # Anything else closes the submenu and leaves the parent open:
+          # a person who opened the wrong branch gets the menu back
+          # rather than having to right-click again. `#close` on the
+          # widget rather than `#close_context_menu`, which would take
+          # the parent with it.
+          @context_submenu.close
+        end
+
+        # **Peeked with `#index_at`, not asked with `#click`, and that
+        # distinction is the whole of a bug this shipped with for one
+        # commit.** `PopupMenu#click` calls `#close` *unconditionally*
+        # -- on a hit, on a miss, on a heading -- because for every
+        # other row in this menu pressing one is leaving the menu. So
+        # asking it about the submenu row dismissed the parent, and
+        # `#open_copy_ref_submenu!`'s `return unless @context_menu.open?`
+        # then found a closed menu and opened nothing. A real click on
+        # `Copy reference >` did exactly nothing.
+        #
+        # **No scenario can see it, and that is structural rather than an
+        # oversight in the scenarios.** `context-menu-copy-ref-submenu`
+        # drives the named `copy-ref-submenu` action -- deliberately, on
+        # #464 -- and that path never reaches `#click`. Nor can any
+        # other: a scripted `click:x:y` calls `App#handle_click`, while
+        # a press on this menu is read here, off
+        # `Raylib::MouseButton::Left.pressed?`, which `BURL_UI_SCRIPT`
+        # has no way to simulate. **The context menu's click path is
+        # unreachable from the render harness by construction**, which
+        # is CLAUDE.md's "scripted scenarios are structurally blind to
+        # bugs that only exist there" in its exact documented form.
+        #
+        # A scenario was written to press the row and then deleted,
+        # because it could not fail the way the feature broke -- it
+        # asserted the same `mode` and the same tree rows whether the
+        # submenu opened or not, which is #205's "a scenario that
+        # asserts nothing" wearing a click. What replaced it is a real
+        # `xdotool` press on a real display, and the `context_submenu`
+        # manifest field, which at least makes *what the submenu holds*
+        # assertable on the frames that can reach it.
+        #
+        # The submenu row is therefore the one row whose press is
+        # resolved before the menu is consulted about it, because it is
+        # the one row that does not mean "I am done with this menu".
+        if index = @context_menu.index_at(mx, my)
+          if @context_menu.entries[index].action == CONTEXT_MENU_COPY_REF_ACTION
+            open_copy_ref_submenu!
+            return
+          end
+        end
+
+        action = @context_menu.click(mx, my)
 
         # Closed either way, and *before* dispatching: "rename" puts the
         # app into `Mode::Rename`, and closing afterwards would stomp
@@ -409,11 +538,64 @@ module Burl
         # dismissing one destructive by accident.
         close_context_menu
         return unless action
+        dispatch_context_menu_action(action)
+      end
 
+      # Shared by the parent menu and the submenu, so a row added to
+      # either cannot reach the app by a path that skips the check
+      # below. The raise is #481's reason for extracting this: two
+      # dispatch sites are two places for a submenu row to be silently
+      # dropped, and a menu entry naming an action that does not exist
+      # is a typo the compiler cannot see.
+      private def dispatch_context_menu_action(action : String) : Nil
         unless act = @actions[action]?
           raise "burl: context menu entry #{action.inspect} has no matching action"
         end
         act.call
+      end
+
+      # Open `Copy reference >`'s submenu beside its own row (#481).
+      #
+      # The single entry point for both the click in
+      # `#update_context_menu` and the scripted `"copy-ref-submenu"`
+      # action, on `#open_context_menu_at`'s rule -- a scenario that
+      # reached this by clicking a literal pixel would be #464's bug,
+      # where a coordinate silently stops naming the thing it was
+      # aimed at.
+      #
+      # **It flips to the parent's left when the right will not fit.**
+      # The parent is already clamped into the tree pane because ink
+      # outside the declared `tree` region fails every render scenario
+      # at once, and a submenu hanging off its right edge is the same
+      # failure one box over -- the clamp cannot be inherited, because
+      # what fits is a question about a different width at a different
+      # x. Flipping rather than clamping-to-fit: a submenu shoved left
+      # until it fits would sit *over* its parent's labels, and the one
+      # thing a person needs while choosing a branch is to see which
+      # branch they came from.
+      def open_copy_ref_submenu! : Nil
+        return unless @context_menu.open?
+        return unless index = CONTEXT_MENU_ENTRIES.index { |e| e[:action] == CONTEXT_MENU_COPY_REF_ACTION }
+
+        row = @context_menu.bounds_for(index)
+        entries = CONTEXT_MENU_COPY_REF_ENTRIES.map do |entry|
+          RaylibWidgets::PopupMenu::Entry.new(entry[:label], entry[:action])
+        end
+
+        right = row.x + CONTEXT_MENU_WIDTH
+        x = if right + CONTEXT_SUBMENU_WIDTH <= @tree_pane_width
+              right
+            else
+              row.x - CONTEXT_SUBMENU_WIDTH
+            end
+        # Still clamped after the flip: a tree pane narrower than the
+        # submenu has no side that fits, and 0 is the only honest answer
+        # left. `#menu_overflow` and the region rules are what would
+        # catch it if that ever stopped being true.
+        x = x.clamp(0, {@tree_pane_width - CONTEXT_SUBMENU_WIDTH, 0}.max)
+        y = row.y.clamp(0, {content_h - entries.size * CONTEXT_MENU_ROW_H, 0}.max)
+
+        @context_submenu.open_at(x, y, entries)
       end
 
       # Ticket #2: switch the selected note's format.
@@ -534,6 +716,27 @@ module Burl
         @link_status_frame = @frame
       end
 
+      # `Copy reference > as link` (#481): the same note as a `burl://`
+      # URL rather than as the readable block above.
+      #
+      # A sibling of `#copy_selected_note_ref!` rather than a flag on
+      # it, matching `Footer.copied_note_link` next to
+      # `.copied_note_ref` and the two menu rows themselves: every
+      # entry in `@actions` is zero-argument, so "copy it as info" and
+      # "copy it as a link" are two verbs here for the same reason the
+      # five format entries are five verbs and not one with a parameter.
+      #
+      # `note.stable_id` and nothing else -- see `NoteRef.link` for why
+      # the integer id and the database path are deliberately not in the
+      # URL, and #482 for the question that would add a path to it.
+      def copy_selected_note_link! : Nil
+        return unless row = @tree.selected_row
+        note = row.item
+        RaylibWidgets::Clipboard.write(NoteRef.link(note.stable_id))
+        @link_status = Footer.copied_note_link(note.id, note.title)
+        @link_status_frame = @frame
+      end
+
       # No flush, no save, nothing else: this menu never touches body or
       # text state, so dismissing it is purely a mode change (unlike
       # `"escape"` out of `EditBody`, which has an unsaved buffer to
@@ -544,7 +747,13 @@ module Burl
       # has already closed it on the press path, but the escape path has
       # not, and a menu left `open?` would keep answering hit tests for
       # rows nothing is drawing any more.
+      # The submenu closes with its parent and never outlives it (#481).
+      # Unconditional for the same reason the parent's `#close` is: a
+      # widget left `open?` keeps answering hit tests for rows nothing
+      # draws, and `#update_context_menu` asks the submenu *first*, so a
+      # stale-open submenu would swallow presses aimed at the tree.
       private def close_context_menu : Nil
+        @context_submenu.close
         @context_menu.close
         @mode = Mode::Tree
       end
@@ -552,8 +761,15 @@ module Burl
       # The same one call `#draw_file_menu` is, and gated on the mode by
       # its caller like every other overlay: nothing here is owed a
       # per-frame teardown, so the mode is the whole answer.
+      #
+      # Submenu last, so it is drawn over its parent -- the same order
+      # `#update_context_menu` hit-tests in, and the two have to agree
+      # or a person would be clicking one menu and hitting another.
+      # `PopupMenu#menu_bounds` on a closed widget is not consulted:
+      # `draw_popup_menu` is only reached through this guard.
       def draw_context_menu : Nil
         draw_popup_menu(@context_menu)
+        draw_popup_menu(@context_submenu) if @context_submenu.open?
       end
     end
   end

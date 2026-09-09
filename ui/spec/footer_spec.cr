@@ -174,6 +174,36 @@ describe Burl::UI::Footer do
     end
   end
 
+  # #481's other branch. The pair matters more than either message: the
+  # clipboard is invisible, `Copy reference >` now writes two different
+  # things, and the acknowledgement is the only thing on screen that
+  # says which one ran.
+  describe ".copied_note_link" do
+    it "says link where the other says reference" do
+      Burl::UI::Footer.copied_note_link(2_i64, "Getting started")
+        .should eq(%(copied link to "Getting started" - note 2))
+    end
+
+    # The property, rather than two example strings that happen to
+    # differ: a person who picked the wrong branch finds out from this
+    # word and from nothing else, so the two messages must never
+    # converge. A future edit that made both say "copied reference"
+    # would leave both specs above passing.
+    it "never reads the same as the reference message" do
+      Burl::UI::Footer.copied_note_link(2_i64, "Getting started")
+        .should_not eq(Burl::UI::Footer.copied_note_ref(2_i64, "Getting started"))
+    end
+
+    # It names the id, not the `stable_id` the link actually carries --
+    # 32 hex characters would crowd out the title and could not be
+    # truncated, since every character of an identity is load-bearing.
+    # What was copied is on the clipboard; this says which note.
+    it "names the readable id rather than the identity in the URL" do
+      Burl::UI::Footer.copied_note_link(2_i64, "Getting started")
+        .should contain("note 2")
+    end
+  end
+
   # #313. The two callers are `App#save_now!` (Ctrl+S) and
   # `App#resolve_current!` (an answer to a merge conflict), which is why
   # the verb is a parameter: one cause, one sentence, two gestures.
@@ -394,6 +424,72 @@ describe Burl::UI::Footer do
 
     it "gives up on an impossibly narrow budget rather than looping" do
       Burl::UI::Footer.truncate("abcdef", 1) { |s| measure.call(s) }.should eq("")
+    end
+  end
+
+  # #466: the refusal labels' ladder. `.truncate` is right for a row
+  # that is one thing and wrong for a message whose whole job is to be
+  # read -- `Too n..` is not a shorter way of saying "too narrow", it is
+  # a string a reader cannot tell from the view having failed to draw.
+  describe ".first_fitting" do
+    # `.truncate`'s stand-in, unchanged, so the three read as one
+    # measuring convention: six pixels a character and two for an 'i'.
+    measure = ->(s : String) { s.chars.sum { |c| c == 'i' ? 2 : 6 } }
+
+    it "takes the longest rung when it fits" do
+      Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, 100) { |s| measure.call(s) }
+        .should eq("Too narrow")
+    end
+
+    # The case the ticket is about: the reader gets a whole message
+    # rather than `Too n..`, which says nothing about what to do.
+    #
+    # **The budget here is the stand-in's, not a pixel count from the
+    # app**, and the difference is not pedantry. `Narrow` was the rung
+    # this ladder was first written with, and it is *wider* than
+    # `Too n..` in the real font -- six letterforms against a string
+    # carrying a space and two periods -- so it could not be drawn at
+    # the one width that needs it. A spec measuring six pixels a
+    # character cannot find that, and did not; `matrix-too-narrow` did.
+    # What this file owns is the selection rule, and what the render
+    # corpus owns is which rung fits.
+    it "drops to a shorter whole message rather than cutting the longest" do
+      Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, 50) { |s| measure.call(s) }
+        .should eq("Widen")
+    end
+
+    it "reaches the last rung when nothing else fits" do
+      Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, 10) { |s| measure.call(s) }
+        .should eq("!")
+    end
+
+    # Not a truncation of the last rung: a cut glyph is not a message,
+    # and the body region is declared at `@body_pane_width`, so ink
+    # wider than the budget is ink outside a declared region.
+    it "draws nothing rather than cutting the last rung" do
+      Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, 1) { |s| measure.call(s) }
+        .should eq("")
+    end
+
+    # The property that makes the ladder worth having: no rung it can
+    # ever return carries `..`, at any width. A rung that did would be
+    # the ambiguity this method exists to remove, reintroduced by
+    # somebody adding a rung rather than by `.truncate`.
+    it "never returns a string marked as cut, at any width" do
+      (0..120).each do |w|
+        Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, w) { |s| measure.call(s) }
+          .should_not contain("..")
+      end
+    end
+
+    # And it never overflows: what it returns fits the budget it was
+    # given, or is empty. This is the half `.truncate` also promises and
+    # the half the render manifest depends on.
+    it "returns nothing wider than the budget" do
+      (0..120).each do |w|
+        drawn = Burl::UI::Footer.first_fitting({"Too narrow", "Widen", "!"}, w) { |s| measure.call(s) }
+        measure.call(drawn).should be <= w unless drawn.empty?
+      end
     end
   end
 

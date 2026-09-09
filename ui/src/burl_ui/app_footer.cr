@@ -140,6 +140,26 @@ module Burl
         px >= x && px < x + w && py >= y && py < y + h
       end
 
+      # The marked-line count's rectangle (#457), or `nil` on a frame
+      # that did not draw one -- nothing marked, or the count truncated
+      # out of the file zone.
+      #
+      # Set by `#draw_footer` rather than computed here, unlike
+      # `#footer_menu_bounds` next door, and the asymmetry is the point:
+      # that button's rectangle is a pure function of the window, while
+      # this one depends on the *text that was drawn* after truncation.
+      # A version of this that recomputed it would be re-deriving
+      # `Footer.file_details`' composition and could disagree with the
+      # pixels -- which for a click target means a click that lands on
+      # nothing, or on the filename.
+      @footer_marked_bounds : Tuple(Int32, Int32, Int32, Int32)? = nil
+
+      def in_footer_marked?(px : Int32, py : Int32) : Bool
+        return false unless b = @footer_marked_bounds
+        x, y, w, h = b
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
       # `BURL_UI_CLOCK` pins what the `saved HH:MM` indicator prints, the
       # same testability pattern `BURL_UI_SETTINGS`/`SCREENSHOT`/
       # `MANIFEST`/`SCRIPT` already use -- and this one is not optional
@@ -511,6 +531,37 @@ module Burl
         # least checkable by eye.
         record_region("footer.file", file_x, y + 2,
           measure_text(file_text, FOOTER_FONT_SIZE), FOOTER_H - 4)
+
+        # #457: the marked-line count is a target, not just a number.
+        #
+        # **Measured out of the string that was actually drawn**, which
+        # is the only honest way to do it: `file_text` above is
+        # `Footer.truncate`d to whatever room the chips left, so on a
+        # narrow window the count may be cut in half or gone entirely.
+        # A rectangle computed from the untruncated details would claim
+        # pixels the footer never drew into -- exactly the mistake the
+        # `footer.file` region's own comment describes -- and would put
+        # a live click target over a filename.
+        #
+        # `#index` on the drawn text rather than an arithmetic offset
+        # into the fields: the zone is built from several fields joined
+        # by `SEPARATOR`, and re-deriving where this one starts would be
+        # a second copy of `Footer.file_details`' composition that could
+        # disagree with it. Finding the substring cannot.
+        #
+        # Absent when nothing is marked, so the region is not a promise
+        # of a rectangle that is empty almost always.
+        marked = Footer.marked_line_count(@queued_write_conflicts)
+        offset = @queued_write_conflicts > 0 ? file_text.index(marked) : nil
+        @footer_marked_bounds =
+          if offset
+            prefix_w = measure_text(file_text[0, offset], FOOTER_FONT_SIZE)
+            {file_x + prefix_w, y + 2,
+             measure_text(marked, FOOTER_FONT_SIZE), FOOTER_H - 4}
+          end
+        if b = @footer_marked_bounds
+          record_region("footer.marked", b[0], b[1], b[2], b[3])
+        end
 
         # Recorded as drawn, for `#write_manifest` -- the truncated
         # string, not the one that was asked for, on the same "the
