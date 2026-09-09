@@ -1,5 +1,6 @@
 require "db"
 require "./merkle"
+require "./write_transaction"
 require "./sort_key"
 require "./device_id"
 require "./notes"
@@ -34,7 +35,18 @@ module Burl
   # ## Write discipline
   #
   # Everything structural happens on one connection inside one
-  # `BEGIN IMMEDIATE`, ending with a full `Merkle#rebuild!` and a
+  # `Burl::WriteTransaction` window (ticket #480; it was a hand-rolled
+  # `using_connection` plus a raw `BEGIN IMMEDIATE` -- the same
+  # transaction and none of the discipline, on the longest write this
+  # codebase performs). **`WriteAudit` never saw that and could not
+  # have**: its hook records only when `sqlite3_get_autocommit` is
+  # non-zero, which is outside *any* transaction, so a hand-rolled
+  # `BEGIN IMMEDIATE` satisfied it exactly as well as a window. That is
+  # why `Checkout` appears nowhere in `write_audit.cr`'s inventory --
+  # not an oversight, nothing to report. `write_audit_spec.cr`'s #341
+  # example says the same of `Import.apply!`.
+  #
+  # The window ends with a full `Merkle#rebuild!` and a
   # comparison of the rebuilt root against the target — a checkout that
   # cannot reproduce its target rolls back rather than committing an
   # approximation. "Reproduce" is *the same tree*, not the same bytes,
@@ -70,44 +82,48 @@ module Burl
       retained = merkle.retain!("revert to #{name}")
 
       begin
-        db.db.using_connection do |conn|
-          conn.exec "BEGIN IMMEDIATE"
-          begin
-            apply!(conn, target, device)
-            store = Merkle.new(conn)
-            rebuilt = store.rebuild!
-            unless rebuilt == target
-              # Ticket #479. The cheap comparison has failed, which used
-              # to end the verb. It has two causes and they deserve
-              # opposite answers: the checkout really did not reproduce
-              # the target, or the target is spelled in an older
-              # serialisation than this build writes and could not have
-              # been reproduced byte for byte by anything.
-              #
-              # `Merkle#restated` tells them apart -- it is the identity
-              # on a tree that is already current, so this second
-              # comparison is the first one for every file that has not
-              # lived through a bump, and it is only reached at all once
-              # the first has failed. See its header for why that is a
-              # correction rather than a relaxation.
-              expected = store.restated(target)
-              unless rebuilt == expected
-                raise Error.new(
-                  "checkout of #{name} rebuilt to #{rebuilt}, not #{expected} — rolled back")
-              end
+        # Ticket #480. This was `db.db.using_connection` plus a raw
+        # `conn.exec "BEGIN IMMEDIATE"` and a hand-rolled
+        # `COMMIT`/`ROLLBACK` pair -- the same transaction, and none of
+        # the discipline every other writer on this file follows. What
+        # `.open` adds, on the longest write this codebase performs:
+        # `reset_statements` before the `BEGIN`, so a statement an
+        # earlier refusal left active is not paid for here (#316); a
+        # typed `Burl::WriteRefused` when the `BEGIN` is refused or the
+        # `COMMIT` does not commit, which is the class
+        # `App#write_to_database!` and Ctrl+S both act on (#319); and
+        # the statement reset *after* a refusal, before the connection
+        # returns to the pool, which is what stops every later read on
+        # it answering out of one frozen snapshot.
+        #
+        # The `rescue` below is unchanged and still needed. The
+        # retention above stays outside this window, and #438's argument
+        # for that survives #480 -- see the note on `#retain!` there.
+        WriteTransaction.open(db.db) do |conn|
+          apply!(conn, target, device)
+          store = Merkle.new(conn)
+          rebuilt = store.rebuild!
+          unless rebuilt == target
+            # Ticket #479. The cheap comparison has failed, which used
+            # to end the verb. It has two causes and they deserve
+            # opposite answers: the checkout really did not reproduce
+            # the target, or the target is spelled in an older
+            # serialisation than this build writes and could not have
+            # been reproduced byte for byte by anything.
+            #
+            # `Merkle#restated` tells them apart -- it is the identity
+            # on a tree that is already current, so this second
+            # comparison is the first one for every file that has not
+            # lived through a bump, and it is only reached at all once
+            # the first has failed. See its header for why that is a
+            # correction rather than a relaxation.
+            expected = store.restated(target)
+            unless rebuilt == expected
+              raise Error.new(
+                "checkout of #{name} rebuilt to #{rebuilt}, not #{expected} — rolled back")
             end
-            unwind_imports(conn, target)
-            conn.exec "COMMIT"
-          rescue ex
-            begin
-              conn.exec "ROLLBACK"
-            rescue
-              # A failure that already aborted the transaction leaves
-              # nothing to roll back; the original exception is the
-              # interesting one and must not be replaced by this.
-            end
-            raise ex
           end
+          unwind_imports(conn, target)
         end
       rescue ex
         # Ticket #438. The `#retain!` above is deliberately *outside*
