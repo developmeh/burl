@@ -942,7 +942,18 @@ module Burl
     def restated(hash : String) : String
       case kind = object_kind(hash)
       when "root"
-        Merkle.digest(Merkle.serialize_root(root_children(hash).map { |child| restated(child) }))
+        # The settings field rides along (ADR-0040 §5): a `burl-tree-v2`
+        # root names its pins, and restating it without them would spell
+        # a *different* forest -- one with no pins -- so a stale v2 target
+        # with pins would fail here on a comparison, exactly the shape
+        # this method exists to remove. A v1 root has no field and reads
+        # as nil, which is what `#rebuild!` spells after
+        # `Checkout.restore_settings` cleared the table for it.
+        root = root_object(hash)
+        Merkle.digest(Merkle.serialize_root(root.children.map { |child| restated(child) },
+          root.settings.try { |settings| restated(settings) }))
+      when "settings"
+        Merkle.digest(Merkle.serialize_settings(settings_object(hash).pairs))
       when "note"
         note = note_object(hash)
         row = Row.new(id: 0_i64, parent_id: nil, stable_id: note.stable_id,

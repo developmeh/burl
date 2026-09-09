@@ -286,15 +286,46 @@ describe Burl::FileSettings do
       end
     end
 
-    # #479: `revert!` asserts `rebuilt == target`, and a root recorded
-    # before `burl-tree-v2` is a v1 object that no rebuild can
-    # reproduce -- `to_v18` is the first serialisation bump since that
-    # equality was written, so it fires on every existing file's
-    # retained history. Un-pend when #479 lands; it should assert that
-    # reverting to a v1 root (planted with `plant_v1_root!` and retained
-    # under a name) succeeds, leaves the notes as they were under it,
-    # leaves `file_settings` empty, and names a v2 live root.
-    pending "reverts to a burl-tree-v1 root once #479 compares by content rather than by hash"
+    # #479 landed `Merkle#restated`: a target recorded under an older tag
+    # is compared by what it means, not by its bytes. A `burl-tree-v1`
+    # root is the first case that check meets in every existing file's
+    # retained history, since `to_v18` is the first serialisation bump
+    # after the equality was written.
+    it "reverts to a burl-tree-v1 root: the rebuilt v2 root is the restated target" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Kept", body: "under the old root")
+        v1 = plant_v1_root!(db)
+        old = db.merkle.retain!("recorded before v18", v1)
+        # Diverge: a new note and a pin, both to be undone.
+        notes.create(nil, "Later")
+        settings_for(db).set!("font_size", "14")
+        db.merkle.root_hash.should_not eq(v1)
+
+        Burl::Checkout.revert!(db, old, device: "dev-revert")
+        notes.all.map(&.title).should eq(["Kept"])
+        settings_for(db).size.should eq(0)
+        live = db.merkle.stored_root_hash.not_nil!
+        live.should_not eq(v1)
+        db.merkle.object(live).not_nil!.should start_with("12:burl-tree-v2,-")
+        db.merkle.restated(v1).should eq(live)
+        db.merkle.consistent?.should be_true
+      end
+    end
+
+    it "restated keeps a v2 root's settings field, so a stale target with pins still compares equal" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "A note")
+        settings_for(db).set!("font_size", "14")
+        root = db.merkle.root_hash
+        # Current objects restate to themselves -- pins included. Without
+        # the settings field in `#restated`'s root arm this would be a
+        # different forest, one with no pins.
+        db.merkle.restated(root).should eq(root)
+        settings_hash = db.merkle.root_settings(root).not_nil!.hash
+        db.merkle.restated(settings_hash).should eq(settings_hash)
+      end
+    end
   end
 
   # §8 -- the migration, and the claim it corrects. The `objects.kind`
