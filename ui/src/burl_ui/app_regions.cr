@@ -119,7 +119,18 @@ module Burl
         # the same condition, and these two are one decision written
         # twice: ink outside a declared region fails every scenario at
         # once.
-        if @body_note_id
+        #
+        # ...and the pane's third state (#495, ADR-0041 §2): a held
+        # reference draws in the same rectangle and is declared as
+        # `body.results`, *instead of* `body`, on the predicate that gates
+        # the draw. Not `body` as well, because the rules keyed to that
+        # name assert an editor (`body_lines` off a buffer, `EditBody`
+        # declares one) and there is none on these frames; the tree
+        # still holds a selection underneath, and its buffer is loaded,
+        # but nothing draws it while the reference is shown.
+        if virtual_note_shown?
+          emit.call("body.results", @body_pane_x, 0, @body_pane_width, content_h)
+        elsif @body_note_id
           emit.call("body", @body_pane_x, 0, @body_pane_width, content_h)
         end
         # The CONTEXT column, declared unconditionally for the same reason

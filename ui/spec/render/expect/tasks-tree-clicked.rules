@@ -7,3 +7,7 @@ row 1 title Second root note
 body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
 
 rows 2
+
+# ...and the pane is `body` again: the reference left it, and what is
+# declared is the selection's buffer, which never went anywhere.
+region body 400 0 160 430

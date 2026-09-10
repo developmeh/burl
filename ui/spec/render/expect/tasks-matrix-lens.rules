@@ -17,3 +17,7 @@ task_counts 5 open - 0 done
 # rows the pane can show, so this is the grid as photographed.
 body_lines 15
 body_drawn DO 1SCHEDU..\n[ ] (A)[ ] (A)\nShip theWrite the\nreleaseADR\ndue:202..ike:sche..\nike:do\n\n\nDELEGA..DROP 1\n[ ] (C)[ ] (C)\nAnswerTidy the\nthebench dir\nsurveyike:drop\nike:dele..\n
+
+# The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
+# held reference is the third state, and no editor rule is asked here.
+region body.results 400 0 160 430

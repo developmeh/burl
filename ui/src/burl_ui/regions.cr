@@ -129,6 +129,7 @@ module Burl
         tree.rename_field
         body
         body.caret
+        body.results
         context
         context.backlinks
         context.attachments
@@ -196,7 +197,6 @@ module Burl
         context.filters.scope
         drawer
         drawer.search
-        body.results
       ]
 
       # Is this a name this build knows?

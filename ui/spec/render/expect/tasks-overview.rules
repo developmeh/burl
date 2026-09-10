@@ -30,3 +30,7 @@ body_text Start here.
 # tasks through `#todo_spans`, `[x]` for the done one.
 body_drawn Second root note\n[ ] (A) Call Mom\n@phone +family\n[x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
 body_lines 11
+
+# The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
+# held reference is the third state, and no editor rule is asked here.
+region body.results 400 0 160 430

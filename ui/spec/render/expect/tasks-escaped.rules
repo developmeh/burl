@@ -10,3 +10,7 @@ body_text Start here.
 body_drawn Start here.
 body_lines 1
 rows 2
+
+# ...and the pane is `body` again: the reference left it, and what is
+# declared is the selection's buffer, which never went anywhere.
+region body 400 0 160 430
