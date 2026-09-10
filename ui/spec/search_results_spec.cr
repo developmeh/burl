@@ -410,21 +410,21 @@ describe Burl::UI::SearchResults do
       end
     end
 
-    it "does NOT yet set it on a context row, and that is #364's gap" do
-      # Paul ruled that the gesture is about **where the click
-      # happens**, so a context row -- a line of the note the person
-      # can see and point at -- should carry one. It does not, and the
-      # reason is one line in `SearchSource.task_hits`:
+    it "sets it on a context row, not only on the hit" do
+      # Paul ruled the gesture is about **where the click happens**, so
+      # a context row -- a line of the note the person can see and
+      # point at -- carries one.
       #
-      #     section.lines.select { |line| line.reasons.any?(&.task_line?) }
-      #
-      # The projection is scoped by **why the engine returned the
-      # line**, which is the exact distinction the ruling rejects. A
-      # context line has no reasons at all, so it is absent.
-      #
-      # Pinned as the current behaviour rather than left failing: a
-      # red spec is not a message, and this one says where the fix
-      # belongs the day somebody widens the projection.
+      # This spec was pinned inverted for one commit, asserting that it
+      # did not, and naming the single line responsible:
+      # `SearchSource.task_hits` selected on
+      # `line.reasons.any?(&.task_line?)`, scoping the projection by
+      # **why the engine returned the line**. The widening replaced
+      # that selection with `drawn` -- every line the document draws --
+      # and moved the reason test into a separate mask that only the
+      # lens layout consults. The inversion matches the cause the old
+      # comment named, which is the half worth checking: a spec that
+      # flips for a reason nobody predicted is a finding, not a fix.
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         notes.create(nil, "Todo", format: "todotxt", body: <<-BODY)
@@ -437,15 +437,15 @@ describe Burl::UI::SearchResults do
         rows = Results.rows(note.document.not_nil!, nil, note.tasks)
         context = rows.select { |r| r.kind.context? }
         context.should_not be_empty
-        context.none?(&.task?).should be_true
+        context.each { |row| row.task?.should be_true }
       end
     end
 
-    it "does NOT yet set it on a body-kind hit, the same gap" do
-      # The invisible distinction, measured. Two identical lines, one
+    it "sets it whatever kind produced the hit" do
+      # The invisible distinction, closed. Two identical lines, one
       # searched with kinds=[Tasks] and one with kinds=[Body]: the
-      # reader cannot tell them apart on screen and the gesture
-      # currently can. Same one-line cause as above.
+      # reader cannot tell them apart on screen, so the gesture must
+      # not either. Same widening, same one-line cause as above.
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         notes.create(nil, "Todo", format: "todotxt", body: "write the docs +burl")
@@ -458,7 +458,7 @@ describe Burl::UI::SearchResults do
             .find { |r| r.kind.hit? }.not_nil!
         }
         task_row.call(by_task).task?.should be_true
-        task_row.call(by_body).task?.should be_false
+        task_row.call(by_body).task?.should be_true
       end
     end
 
