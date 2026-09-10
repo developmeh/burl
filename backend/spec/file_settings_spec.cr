@@ -356,7 +356,11 @@ describe Burl::FileSettings do
         db.db.exec "PRAGMA user_version = 17"
         plant_v1_root!(db)
         Burl::Migrate.run(db.db).should be_true
-        db.db.scalar("PRAGMA user_version").should eq(18)
+        # The ladder ran to the head, whatever the head is: a literal here
+        # is only right while 18 is the newest step, and the next bump fails
+        # this example about a feature it did not touch. What proves `to_v18`
+        # itself is the table and the folded pins asserted below.
+        db.db.scalar("PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION.to_i64)
         settings = settings_for(db)
         settings.size.should eq(0)
         settings.set!("font_size", "14").should be_true

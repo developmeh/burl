@@ -274,7 +274,12 @@ CREATE VIRTUAL TABLE notes_fts USING fts5(
 -- A smart view (`format = 'view'`, #500) is never indexed: Find is a
 -- selection surface and a view is hidden from all of them. The WHEN on
 -- insert and delete, and the two guarded statements on update, are one
--- rule written where the index is filled.
+-- rule written where the index is filled. **A saved search is never a
+-- search result**, and this is one of three places that enforce it as
+-- one rule: these triggers for Find, `Search.run` reading `Notes#all`
+-- for the drawer, and `Tasks#all` selecting by format for the task
+-- list. A fourth listing surface joins that rule; it does not discover
+-- it by accident.
 CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes WHEN new.format != 'view' BEGIN
     INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
 END;

@@ -72,6 +72,28 @@ describe "a smart view (#500)" do
     end
   end
 
+  it "is never a sibling: the previous root by the verbs' list is the visible one, not a view" do
+    # The arrangement that could lose a note (burl-41, 2026-09-10): a view
+    # kept at the root sorts after every root that existed, and a root
+    # created afterwards -- an assistant's `burl_note_create` with no
+    # `after_id`, or a drain -- sorts after the view. `#children` is what
+    # the tree verbs walk for a note's neighbours, so with the view in it,
+    # indenting that note would make the view its parent and the note
+    # would vanish from a tree that never draws its parent.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      first = notes.create(nil, "First")
+      view = notes.create(nil, "Kept", body: VIEW_BODY, format: Burl::Note::VIEW_FORMAT)
+      late = notes.create(nil, "Late")
+      # The hazard exists: the view really sits between them by sort key.
+      [first.sort_key, view.sort_key, late.sort_key].should eq([first.sort_key, view.sort_key, late.sort_key].sort)
+      siblings = notes.children(nil)
+      siblings.map(&.title).should eq(["First", "Late"])
+      idx = siblings.index! { |n| n.id == late.id }
+      siblings[idx - 1].id.should eq(first.id)
+    end
+  end
+
   it "travels to a published copy as a view, and the copy hides it too" do
     with_view_fork do |home, copy_path, _|
       with_copy(copy_path) do |copy, notes, _|
