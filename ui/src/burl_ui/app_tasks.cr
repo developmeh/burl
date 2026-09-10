@@ -711,6 +711,45 @@ module Burl
         # `#toggle_todo!` branches to `#toggle_virtual_task!`.
         return if trigger_body_action_at?(px, py)
         return unless (ref = @shown) && ref.lens.nil?
+        # A results document answers its own clicks (#498).
+        #
+        # Its rows are **lines of notes**, so a click means "take me
+        # there": `#open_results_row!` re-resolves the address by text
+        # and opens the note where the line is now. A row with no
+        # address -- a header sentence, a blank, a widening -- is not
+        # a place, so nothing happens.
+        #
+        # ## The ordering here is temporary and #364 revises it
+        #
+        # This returns before the tag check below, which **inverts**
+        # the gesture rule that check states: #17 says a tag inside a
+        # row wins over the row itself. Paul ruled on #364
+        # (2026-09-10) that "clicking in a search is a filter", which
+        # is this very pane -- so the tag has to win here too, and the
+        # correct order is tag first, then this jump.
+        #
+        # It is written jump-only for now because the tag branch
+        # cannot work on a document yet: `@virtual_rows` is the task
+        # projection's table and the arm below indexes it, while the
+        # document arm never fills it. Reordering without a row model
+        # for a document would reach a `nil` index and do nothing,
+        # which looks identical to the tag gesture being deliberately
+        # off.
+        #
+        # So: a temporary ordering, not a decision. What the early
+        # return does today is stop the tag gesture retargeting the
+        # *task list's* reference from inside a search result --
+        # burl-ca measured that on master, where clicking `+burl` in a
+        # result leaves the result alone and mints a second
+        # `TASKS +burl`. That is a symptom of the same missing
+        # question ("which reference is this on?"), and #364 answers
+        # it properly by asking; this only avoids asking it wrong.
+        if ref.document
+          if (hit = results_row_at(px, py)) && hit.jumpable?
+            open_results_row!(hit)
+          end
+          return
+        end
         row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
         return unless index = @virtual_rows[row]?
         # A tag inside the row wins over the row itself, which is the
