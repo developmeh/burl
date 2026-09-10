@@ -1,0 +1,222 @@
+require "raylib-cr"
+require "./app"
+require "./results"
+
+module Burl
+  module UI
+    # The results document, drawn (#498).
+    #
+    # `results.cr` decides **which rows exist, in what order, and what
+    # the gutter says**; this turns them into `StyledLine`s and owns
+    # every pixel. The split is `task_list.cr`/`app_tasks.cr`'s and
+    # exists for the same reason, with one of its own: the failure a
+    # numbered document is most likely to have is an off-by-one, and a
+    # golden of this pane and a golden of the same pane with every
+    # line number one too small are the same photograph. So the
+    # arithmetic is specced next door and only the ink is here.
+    #
+    # ## Its own file rather than an arm of `app_tasks.cr`
+    #
+    # Assigned so by burl-41. `app_tasks.cr` draws the task list and
+    # is the other lane's this wave; the results document is a
+    # different producer over a different model, and the `app_*.cr`
+    # family is what this codebase does with a producer that has its
+    # own file's worth of reasons. The dispatch that chooses between
+    # them stays in `#virtual_lines` -- one place decides what the
+    # pane draws, and a second dispatcher here would be a fork of that
+    # decision.
+    #
+    # ## Matches are coloured, not boxed
+    #
+    # Note 81 §2 says "matches boxed inline", describing Sublime. Two
+    # things make a coloured run the burl-native rendering of that
+    # intent rather than a shortcut. A `StyledSpan` with a `box` draws
+    # a **filled rectangle instead of** its text
+    # (`#draw_structured`'s third branch), so a box behind a match is
+    # not a thing this view can express without new span machinery in
+    # a shared file. And burl already made this call once: the chip
+    # rows draw "a filled band for the lit one rather than an outlined
+    # box for each, for the reason HANDOFF records about
+    # `draw_rectangle_lines`". Raised as a visible difference from the
+    # reference rather than absorbed.
+    class App
+      # The gap between the gutter column and the text column.
+      RESULTS_GUTTER_GAP = 8
+
+      # Themed rather than raw `Raylib::` constants, unlike
+      # `app_tasks.cr`'s greys next door -- that file says its own
+      # colours stay raw until #173 and this one has no such history
+      # to keep. Every colour below is a `Palette` role, so
+      # `Palette.generation` in the memo key is what invalidates these
+      # lines when a theme changes.
+      #
+      # `strong` for a matched run is the same role `**bold**` uses:
+      # the run the person asked about is the emphasised part of the
+      # line. `link` for a widening is literal -- it is a row you
+      # click to run a different search.
+      private def results_face(kind : Results::Kind) : Raylib::Color
+        case kind
+        in Results::Kind::Header, Results::Kind::Skipped,
+           Results::Kind::Notice, Results::Kind::Blank
+          Palette.muted
+        in Results::Kind::Dropped
+          # Louder than the other sentences on purpose: it is the one
+          # that reports something the person had and no longer has.
+          Palette.strong
+        in Results::Kind::Section
+          Palette.heading
+        in Results::Kind::Hit
+          Palette.text
+        in Results::Kind::Context
+          Palette.muted
+        in Results::Kind::Widening
+          Palette.link
+        end
+      end
+
+      # The document as drawable lines.
+      #
+      # Takes a `Burl::Search::Document` rather than a
+      # `VirtualNote::Reference`, which is not an oversight: the
+      # renderer needs a document and nothing else, and typing it that
+      # way is what let this be written and compiled before #496's
+      # `Reference#document` existed. The one-line reference wrapper
+      # lands with the rebase onto it.
+      #
+      # **Rows do not wrap.** Every other producer in this pane calls
+      # `#append_wrapped`, and this one deliberately does not: a
+      # wrapped line would need its gutter number repeated or blanked
+      # on the continuation row, and both break the correspondence
+      # between a number in the gutter and a line in the note, which
+      # is the whole of what makes this a document. A long line meets
+      # the pane's scissor, exactly as an over-wide table already
+      # does. Horizontal scrolling is a real question and is nobody's
+      # ticket yet.
+      private def results_lines(document : Burl::Search::Document,
+                                dropped : Results::Dropped? = nil) : Array(StyledLine)
+        rows = Results.rows(document, dropped)
+        @results_rows = rows
+        size = @settings.font_size
+        # Measured, never counted. `Results.gutters` returns the
+        # strings for exactly this reason -- a character count is only
+        # a width if the digits are tabular, and DejaVuSans makes no
+        # such promise.
+        gutter_w = Results.gutters(rows).max_of? { |g| measure_text(g, size) } || 0
+        text_x = gutter_w.zero? ? 0 : gutter_w + RESULTS_GUTTER_GAP
+        rows.map { |row| results_line(row, size, gutter_w, text_x) }
+      end
+
+      private def results_line(row : Results::Row, size : Int32,
+                               gutter_w : Int32, text_x : Int32) : StyledLine
+        return StyledLine.new([] of StyledSpan, 0) if row.kind.blank?
+
+        spans = [] of StyledSpan
+        unless row.gutter.empty?
+          # Right-aligned inside the column, so the digits line up
+          # against the text rather than against the pane. A pinned
+          # `x` is relative to the line's left edge -- #84's model.
+          spans << StyledSpan.new(row.gutter, Palette.muted, size,
+            x: gutter_w - measure_text(row.gutter, size))
+        end
+
+        face = results_face(row.kind)
+        # A section title and the document's own sentences are chrome
+        # about the list; a line of a note is the list. Same split
+        # `#virtual_list_lines` makes between its note headers and its
+        # tasks.
+        body = row.kind.hit? || row.kind.context?
+        run_size = body ? size : MENU_FONT_SIZE
+        runs = results_runs(row, face, run_size)
+        runs = runs.map_with_index do |span, i|
+          i.zero? && text_x > 0 && body ? span.copy_with(x: text_x) : span
+        end
+        spans.concat(runs)
+        StyledLine.new(spans, 0)
+      end
+
+      # One row's text, split so the matched runs can be coloured.
+      #
+      # The spans arrive disjoint and ascending -- `Search`'s `#merge`
+      # guarantees it -- so this is one pass with no sorting and no
+      # overlap test, which is the property that makes carrying them
+      # on the model worth anything.
+      #
+      # Character offsets, not bytes, and `String#[]` is char-indexed
+      # in Crystal, so the two agree without a conversion. A span past
+      # the end of the text is clamped rather than raising: the only
+      # way to get one is a document drawn against a note that changed
+      # under it, which is a stale view rather than a bug, and it is
+      # already reported as one.
+      private def results_runs(row : Results::Row, face : Raylib::Color,
+                               size : Int32) : Array(StyledSpan)
+        text = row.text
+        return [StyledSpan.new(text, face, size)] if row.spans.empty?
+        runs = [] of StyledSpan
+        cursor = 0
+        row.spans.each do |span|
+          start = span.start.clamp(0, text.size)
+          finish = span.finish.clamp(start, text.size)
+          next if finish == start
+          runs << StyledSpan.new(text[cursor...start], face, size) if start > cursor
+          runs << StyledSpan.new(text[start...finish], Palette.strong, size, bold: true)
+          cursor = finish
+        end
+        runs << StyledSpan.new(text[cursor..], face, size) if cursor < text.size
+        runs
+      end
+
+      # The row a click landed on, or nil.
+      #
+      # Against `@results_rows`, which `#results_lines` writes on
+      # every layout, and on the same `ROW_HEIGHT` grid
+      # `#place_structured` places against -- one row of the model is
+      # one row of the grid here, because nothing wraps.
+      def results_row_at(px : Int32, py : Int32) : Results::Row?
+        return nil if py < body_text_top || py >= content_h
+        return nil if px < @body_pane_x || px >= @body_pane_x + @body_pane_width
+        index = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
+        @results_rows[index]?
+      end
+
+      # Follow a row: open the note it names, at the line it names
+      # *now*.
+      #
+      # Section 11 item 7's click-time re-resolution, and the reason
+      # `Search.reresolve` exists. The address carries the text the
+      # row was drawn with, so a line that moved since the document
+      # ran is found by that text, an ambiguous one falls back to the
+      # note's top, and a note that is gone is not navigated to at
+      # all.
+      #
+      # The footer sentence the design asks for is only said when the
+      # line actually moved, which is why the answer is compared
+      # against the address rather than assumed: re-resolving to the
+      # same line is the ordinary case and saying so every time would
+      # make the notice meaningless.
+      def open_results_row!(row : Results::Row) : Nil
+        return unless address = row.address
+        line = Burl::Search.reresolve(@notes, address.note_id, address.line, address.text)
+        unless line
+          @virtual_notice = RESULTS_NOTE_GONE
+          return
+        end
+        @virtual_notice = line == address.line ? nil : RESULTS_LINE_MOVED
+        hide_reference!
+        navigate_to!(address.note_id)
+        # `navigate_to!` returns early when the pane already shows this
+        # note, so the sync is unconditional -- `#open_selected_task!`
+        # explains why a script needs it.
+        sync_body_to_selection!
+        return unless @tree.selected_row
+        @mode = Mode::EditBody
+        target = line.clamp(0, {@body_editor.line_count - 1, 0}.max)
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(target, 0))
+      end
+
+      # ASCII, for `task_list.cr`'s reason: the font atlas is raylib's
+      # default 95 glyphs.
+      RESULTS_LINE_MOVED = "line moved - opened where the text is now"
+      RESULTS_NOTE_GONE  = "that note is gone"
+    end
+  end
+end
