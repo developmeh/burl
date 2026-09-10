@@ -16,8 +16,12 @@ search_kinds titles, body, tasks, tags
 region body.results 400 0 160 372
 selected 5
 
-# What the pane drew: the projection, through the list lens.
-body_drawn Second root note\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
-body_lines 7
+# What the pane drew: the projection, through the list lens. Every
+# todotxt task line the document draws is addressable, so `Buy milk`
+# -- the context row above the first hit, drawn but not itself a hit --
+# is in the list too; the matrix and calendar would leave it out
+# (`VirtualNote#lens?`).
+body_drawn Second root note\n[x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
+body_lines 9
 search_status Searching 6 notes for "burl" - 2 hits in 1 note
 region drawer.search 349 378 369 22

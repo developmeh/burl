@@ -84,13 +84,43 @@ module Burl
       # with two context lines never has to pretend to be one.
       getter document : Burl::Search::Document?
 
+      # **Two sets, and they are not the same thing.** `#tasks` is the
+      # widest set: every todotxt task line the document draws, hit or
+      # context row, whatever kind put it on screen -- because the
+      # gesture on a search view (Paul, 2026-09-10: a click on a token
+      # filters, and a context row is clickable too) addresses lines a
+      # reader cannot tell apart, and an address that is not in the array
+      # cannot be reached by any care in the caller. `#lens?` is the
+      # narrower set: the lines a task kind matched, which is what the
+      # matrix and the calendar lay out -- a calendar of tasks that merely
+      # sit *next to* a hit is not what note 81 §3 buys. `#source` keeps
+      # one line per task in `#tasks`, so a lens index and an address
+      # index stay one number (§3's invariant); the lenses skip by asking
+      # this, never by the document shrinking under them. A note with no
+      # mask -- the task list -- lays out everything it addresses.
       def initialize(@title : String, @tasks : Array(Burl::Tasks::Task),
-                     @document : Burl::Search::Document? = nil)
+                     @document : Burl::Search::Document? = nil,
+                     @lens_mask : Array(Bool)? = nil)
         @sections = VirtualNote.sections_of(@tasks)
+      end
+
+      # Does the `index`-th task belong in a lens's layout? See the
+      # initializer. A search note answers false for a body-kind hit on a
+      # task line and for a context row; nil past the end is false.
+      def lens?(index : Int32) : Bool
+        (mask = @lens_mask) ? (mask[index]? || false) : true
       end
 
       def count : Int32
         @tasks.size
+      end
+
+      # How many hits the result has, which is not `#count` (#497): a
+      # search's hits are the document's, and `#tasks` also holds the
+      # context rows a click can reach. The task list has no document and
+      # every task is a hit. The reference row shows this number.
+      def hit_count : Int32
+        (doc = @document) ? doc.hit_count : @tasks.size
       end
 
       def empty? : Bool
@@ -267,7 +297,8 @@ module Burl
         def build(db : DB::Database) : VirtualNote
           notes = Burl::Notes.new(db)
           document = Burl::Search.run(notes, @query)
-          VirtualNote.new(label, SearchSource.task_hits(notes, document), document)
+          tasks, mask = SearchSource.task_hits(notes, document)
+          VirtualNote.new(label, tasks, document, mask)
         end
 
         # `SEARCH "invoice" +burl`: the panel's word, then the subject the
@@ -328,17 +359,29 @@ module Burl
         # drawn, and then two answers for one line. One scan per note
         # with task hits, and the task is the same object the task list
         # would hand out.
-        def self.task_hits(notes : Burl::Notes, document : Burl::Search::Document) : Array(Burl::Tasks::Task)
+        #
+        # Two answers from one walk (see `VirtualNote#initialize`): every
+        # todotxt task on a line the document *draws* -- a hit of any
+        # kind, or a context row -- goes into the tasks, and the mask says
+        # which of them a task kind actually matched. Scoping the tasks by
+        # reason was the defect burl-a1 found on 2026-09-10: a `Body` hit
+        # on a task line, and a context row, were not in the array a
+        # results row's `task_index` points into.
+        def self.task_hits(notes : Burl::Notes, document : Burl::Search::Document) : {Array(Burl::Tasks::Task), Array(Bool)}
           tasks = [] of Burl::Tasks::Task
+          mask = [] of Bool
           document.sections.each do |section|
-            hit = section.lines.select { |line| line.reasons.any?(&.task_line?) }.map(&.number)
-            next if hit.empty?
+            drawn = section.lines.map(&.number)
+            next if drawn.empty?
+            by_task_kind = section.lines.select { |line| line.reasons.any?(&.task_line?) }.map(&.number)
             next unless (note = notes.find(section.note_id)) && note.format == Burl::Tasks::FORMAT
             Burl::Tasks.of_body(note.id, note.title, note.body, note.format).each do |task|
-              tasks << task if hit.includes?(task.line)
+              next unless drawn.includes?(task.line)
+              tasks << task
+              mask << by_task_kind.includes?(task.line)
             end
           end
-          tasks
+          {tasks, mask}
         end
       end
 
@@ -389,6 +432,11 @@ module Burl
         # that is not a search (#496). What #498 renders.
         def document : Burl::Search::Document?
           @note.document
+        end
+
+        # The row's count (#497): hits, not addressable lines.
+        def hit_count : Int32
+          @note.hit_count
         end
       end
     end

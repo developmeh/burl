@@ -288,7 +288,7 @@ module Burl
       # about.
       private def draw_reference_row(x : Int32, y : Int32,
                                      ref : VirtualNote::Reference) : Nil
-        tail = ReferenceRow.tail(ref.note.count)
+        tail = ReferenceRow.tail(ref.hit_count)
         tail_w = measure_text(tail, CONTEXT_FONT_SIZE)
         right = @window_w - CONTEXT_PAD
         # The head gets what the tail leaves, less one pad so the two

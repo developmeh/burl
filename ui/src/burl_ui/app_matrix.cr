@@ -766,6 +766,9 @@ module Burl
         end
         Todotxt.parse(BodyDisplay.strip(source)).each_with_index do |todo, index|
           next if hide && todo.done
+          # A shown search reference lays out only the lines a task kind
+          # matched (#498, `VirtualNote#lens?`); the index is untouched.
+          next unless virtual_lens_index?(index)
           next unless quadrant = Ike.of(todo)
           buckets[quadrant] << {index, todo}
         end
