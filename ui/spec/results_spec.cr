@@ -122,6 +122,22 @@ describe Burl::UI::Results do
       end
     end
 
+    it "boxes the title and lists the lines when both matched" do
+      # The combined state, which neither of the two around it
+      # reaches: a section row carrying spans *and* having hit lines
+      # under it. A renderer that treated `title_hit` as "this
+      # section has no lines" would draw the title and drop the body
+      # hits, and the two single-sided specs would both still pass.
+      with_notes do |notes|
+        notes.create(nil, "sqlite notes", body: "one\nchose sqlite here\nthree")
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+        section = rows.find { |r| r.kind.section? }.not_nil!
+        section.spans.map(&.start).should eq([0])
+        rows.select { |r| r.kind.hit? }.map(&.gutter).should eq(["2:"])
+        rows.select { |r| r.kind.context? }.map(&.gutter).should eq(["1", "3"])
+      end
+    end
+
     it "leaves a section's spans empty when only the body matched" do
       with_paragraph do |notes, _|
         rows_for(notes, Q.new(text: "sqlite", kinds: [SKind::Body]))
