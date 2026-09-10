@@ -1,0 +1,40 @@
+# #501: the CONTEXT column at burl's real default, whole.
+#
+# Note 81 §14 Q7, decided by Paul as **both**: the 800x450 corpus stays
+# and is a minimum-geometry suite -- #460 severed it from the app's
+# default for good -- and a handful of frames also render at the 1440
+# default so the intended picture is photographed too.
+#
+# **This is the picture no minimum-geometry frame can supply.** The
+# todotxt note in EditBody draws five sections at once, and the
+# arithmetic below is why that matters: the last one ends at 360 + 66 =
+# **426**, against a viewport of 880. At 800x450 the same column has
+# 430 to work with and scrolls -- `context-scroll-overflow` is the
+# 500x300 proof and `context-scroll-to-tasks` is what reaching the
+# bottom costs there. Here nothing scrolls and the reader sees the
+# column as designed.
+#
+# `context_scroll 0` is that said as an assertion rather than left to
+# the eye: a frame that had quietly scrolled would still draw five
+# sections and pass every other rule in this file.
+mode EditBody
+format todotxt
+context_scroll 0
+task_counts 3 open - 1 done
+todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
+
+# `context` is **880** tall: 900 less the 20px footer, with no drawer
+# open. Its pair is `search-submitted-at-default`, the same window with
+# the drawer up, where it is 822 -- exactly 58 less. See that file.
+#
+# The column starts at x=1219, so it runs to 1440 and the harness's
+# Xvfb screen edge at 1280 falls **inside** it. That is fine and was
+# measured rather than assumed: a window may exceed the Xvfb screen,
+# and the framebuffer is still the window's size with real contents in
+# it. Nothing in the corpus had crossed 1000px before this ticket.
+region context 1219 0 221 880
+region context.backlinks 1220 28 220 44
+region context.attachments 1220 78 220 88
+region context.links_out 1220 172 220 44
+region context.todo 1220 222 220 132
+region context.tasks 1220 360 220 66

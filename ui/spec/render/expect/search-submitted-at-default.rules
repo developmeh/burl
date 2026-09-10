@@ -1,0 +1,32 @@
+# #501: the drawer, the column and a populated body in one frame at the
+# real default.
+#
+# **Named for the geometry, not for the results.** #498 replaces what
+# the main pane draws for a reference with a real results document --
+# per-note sections, line numbers, context lines -- and when it lands
+# this frame's *content* moves while its premise does not. That is
+# honest churn. The results-document frame §14 Q7 also names is
+# deferred to that ticket rather than photographed here, because
+# recording #495's task projection where #498's document is about to go
+# would be recording churn as coverage.
+#
+# What this frame is for is the three surfaces together at 1440x900:
+# the drawer open across the bottom, SEARCHES and FILTERS at the top of
+# the column, and the reference drawn in the pane.
+mode Search
+format todotxt
+searches SEARCH "burl"  2 x
+filters titles, body, tasks, tags
+
+# **822, and the pair with `context-sections-at-default`'s 880 is the
+# assertion.** Same window, same note, one difference -- the drawer --
+# and exactly 58px between them. At 800x450 the same subtraction gives
+# 372. Two window sizes, neither the one the reflow was written
+# against, same term: `content_h` is a layout quantity and not a number
+# tuned to the frame it was born in.
+region context 1219 0 221 822
+region context.searches 1220 28 220 44
+region context.filters 1220 78 220 44
+region context.filters.kinds 1220 100 220 22
+region context.backlinks 1220 128 220 44
+region context.tasks 1220 322 220 66

@@ -4448,3 +4448,26 @@ searches-regex-glyph	expand-all,search,search-match-next,type:burl,search-submit
 # frame showing every kind would pass against something that printed
 # `ALL_KINDS` and never read the query at all.
 searches-kinds-filtered	search,search-kind-titles,search-kind-body,type:burl,search-submit
+# #501: the search drawer at burl's real default (note 81 section 14
+# Q7, Paul: both). The corpus stays at 800x450 and is a
+# minimum-geometry suite; these few frames photograph the intended
+# picture at the size the app has actually opened at since #461.
+search-drawer-at-default	search,type:burl	4	1440x900
+# #501: the CONTEXT column at the real default, with as many sections
+# drawn at once as this corpus has. The todotxt note in EditBody gives
+# BACKLINKS, ATTACHMENTS, LINKS OUT, TODO and TASKS together; at
+# 800x450 that column scrolls and no single frame can show it whole
+# (`context-scroll-overflow` is the 500x300 proof), and at 900 tall it
+# fits with room over. That is the picture §14 Q7 asks for and the one
+# no minimum-geometry frame can supply.
+context-sections-at-default	expand-all,down,down,down,down,down,edit-body	4	1440x900
+# #501: a submitted search at the default -- the drawer, the SEARCHES
+# and FILTERS sections, and a populated body in one frame.
+#
+# **Named for the geometry, not for the results.** #498 replaces what
+# the main pane draws for a reference with a real results document, and
+# when it does this frame's content moves while its premise does not.
+# The results-document frame §14 Q7 also names is deferred to that
+# ticket, because photographing #495's task projection where #498's
+# document is about to go would record churn as coverage.
+search-submitted-at-default	expand-all,down,down,down,down,down,search,type:burl,search-submit	4	1440x900
