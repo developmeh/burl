@@ -745,7 +745,7 @@ describe Burl::Search do
         note = notes.create(nil, "Todo", format: "todotxt", body: "mow the lawn +home")
         notes.set_body(note.id, "call the bank +work\nmow the lawn +home")
         lines = Burl::Blocks.split(notes.find(note.id).not_nil!.body)
-        address = Burl::TaskWrite::Address.new(note_id: note.id, line: 0,
+        address = Burl::LineAddress.new(note_id: note.id, line: 0,
           text: "mow the lawn +home")
         Search.reresolve(notes, note.id, 0, "mow the lawn +home")
           .should eq(Burl::TaskWrite.locate(lines, address))

@@ -785,7 +785,7 @@ module Burl
       note = notes.find(note_id)
       return nil unless note
       lines = Burl::Blocks.split(note.body)
-      address = Burl::TaskWrite::Address.new(note_id: note_id, line: line, text: text)
+      address = Burl::LineAddress.new(note_id: note_id, line: line, text: text)
       Burl::TaskWrite.locate(lines, address) || 0
     end
 

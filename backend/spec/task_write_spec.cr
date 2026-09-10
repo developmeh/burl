@@ -25,17 +25,17 @@ private def plant(db : Burl::Database, body : String = WRITE_BODY,
   {notes, notes.create(nil, "Chores", body, format: format)}
 end
 
-private def address(db : Burl::Database, note_id : Int64, index : Int32) : Burl::TaskWrite::Address
-  Burl::TaskWrite::Address.of(Burl::Tasks.new(db.db).of(note_id)[index])
+private def address(db : Burl::Database, note_id : Int64, index : Int32) : Burl::LineAddress
+  Burl::LineAddress.of(Burl::Tasks.new(db.db).of(note_id)[index])
 end
 
 describe Burl::TaskWrite do
-  describe "Address.of" do
+  describe "LineAddress.of" do
     it "carries the line's own bytes, which is what the guard compares" do
       tasks = Burl::Tasks.of_body(7_i64, "Chores", WRITE_BODY)
       lines = Burl::Blocks.split(WRITE_BODY)
       tasks.each do |task|
-        a = Burl::TaskWrite::Address.of(task)
+        a = Burl::LineAddress.of(task)
         a.note_id.should eq(7_i64)
         a.line.should eq(task.line)
         a.text.should eq(lines[task.line])
@@ -222,7 +222,7 @@ describe Burl::TaskWrite do
     it "answers Missing for a note that is not there" do
       with_test_db do |db|
         notes, _ = plant(db)
-        a = Burl::TaskWrite::Address.new(999_i64, 0, "Call Mom")
+        a = Burl::LineAddress.new(999_i64, 0, "Call Mom")
         Burl::TaskWrite.new(notes).complete(a, true, "2026-09-10").status
           .should eq(Burl::TaskWrite::Status::Missing)
       end
@@ -232,7 +232,7 @@ describe Burl::TaskWrite do
       with_test_db do |db|
         notes, note = plant(db, "- [ ] Call Mom\n", "markdown")
         task = Burl::Tasks.new(db.db).of(note.id).first
-        a = Burl::TaskWrite::Address.of(task)
+        a = Burl::LineAddress.of(task)
         Burl::TaskWrite.new(notes).complete(a, true, "2026-09-10").status
           .should eq(Burl::TaskWrite::Status::Missing)
         notes.find(note.id).not_nil!.body.should eq("- [ ] Call Mom\n")

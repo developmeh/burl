@@ -92,7 +92,7 @@ module Burl
 
       # One drawable row.
       #
-      # `address` is `Burl::TaskWrite::Address` rather than a record of
+      # `address` is `Burl::LineAddress` rather than a record of
       # this module's own, and that is the same call the re-resolution
       # rule made: the triple is `{note_id, line, text}`, it is exactly
       # what `Search.reresolve` takes, and a second identical record
@@ -108,7 +108,7 @@ module Burl
         text : String,
         gutter : String = "",
         spans : Array(Burl::Search::Span) = NO_SPANS,
-        address : Burl::TaskWrite::Address? = nil,
+        address : Burl::LineAddress? = nil,
         widening : Burl::Search::Widening? = nil do
         def hit? : Bool
           kind.hit?
@@ -170,7 +170,7 @@ module Burl
       private def self.section_row(section : Burl::Search::Section) : Row
         Row.new(kind: Kind::Section, text: section.title,
           spans: section.title_hit ? section.title_spans : NO_SPANS,
-          address: Burl::TaskWrite::Address.new(
+          address: Burl::LineAddress.new(
             note_id: section.note_id, line: 0, text: ""))
       end
 
@@ -189,7 +189,7 @@ module Burl
           text: line.text,
           gutter: line.hit? ? "#{line.display_number}:" : line.display_number.to_s,
           spans: line.spans,
-          address: Burl::TaskWrite::Address.new(
+          address: Burl::LineAddress.new(
             note_id: section.note_id, line: line.number, text: line.text))
       end
 

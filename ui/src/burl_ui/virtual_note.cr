@@ -151,9 +151,9 @@ module Burl
       # tick or a quadrant drag on it has to write through
       # (`Burl::TaskWrite`). Nil past the end, which is a stale index
       # from a view built before a rescan.
-      def address(index : Int32) : Burl::TaskWrite::Address?
+      def address(index : Int32) : Burl::LineAddress?
         task = @tasks[index]?
-        task ? Burl::TaskWrite::Address.of(task) : nil
+        task ? Burl::LineAddress.of(task) : nil
       end
 
       def task(index : Int32) : Burl::Tasks::Task?

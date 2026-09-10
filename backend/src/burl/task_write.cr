@@ -1,5 +1,6 @@
 require "todotxt"
 require "./blocks"
+require "./line_address"
 require "./notes"
 require "./tasks"
 require "./task_dates"
@@ -37,7 +38,7 @@ module Burl
   # moment a line is inserted above it -- `mcp/tools.cr` says so at
   # length. A tick through a stale address completes the wrong task; a
   # quadrant drag through one rewrites the wrong task's `ike:` pair,
-  # which is why #442 singled the drag out. So an `Address` here is the
+  # which is why #442 singled the drag out. So a `LineAddress` here is the
   # pair *plus the line as the view showed it*, and `#rewrite` refuses
   # to touch a line that no longer says that. What the person clicked
   # is what gets written, or nothing is.
@@ -58,18 +59,6 @@ module Burl
   # provably showing a line the note does not have, and the honest
   # response is to rebuild it, not to retry.
   class TaskWrite
-    # What a view read: which note, which line of `Blocks.split(body)`,
-    # and the exact bytes on it at the time. `text` is `Task#raw` --
-    # `todo.to_line` for a todotxt task -- which `Burl::Tasks` documents
-    # as byte-identical to the body's own line until something changes
-    # a field.
-    record Address, note_id : Int64, line : Int32, text : String do
-      # The address `task` was read at.
-      def self.of(task : Tasks::Task) : Address
-        new(task.note_id, task.line, task.raw)
-      end
-    end
-
     enum Status
       # The line was rewritten and the note published.
       Written
@@ -130,7 +119,7 @@ module Burl
     # out: the render harness mints every block seconds before a
     # scenario runs, so an inferred date there is the real clock and a
     # committed expectation would expire at midnight.
-    def complete(address : Address, done : Bool, today : String,
+    def complete(address : LineAddress, done : Bool, today : String,
                  infer_creation : Bool = true) : Result
       rewrite(address) do |todo, stable_id|
         if todo.done == done
@@ -148,7 +137,7 @@ module Burl
     # matrix with nil -- `App#assign_matrix_task!` for a line that is
     # not in the buffer. `Ike.assign` is idempotent, so a drag that
     # ended where it started is `Status::Unchanged`.
-    def assign(address : Address, quadrant : String?) : Result
+    def assign(address : LineAddress, quadrant : String?) : Result
       rewrite(address) { |todo, _| Ike.assign(todo, quadrant) }
     end
 
@@ -157,7 +146,7 @@ module Burl
     # line's `blocks.stable_id` (nil when the note has never been
     # hashed and the base is unavailable), which is what `#complete`'s
     # creation date is read off.
-    def rewrite(address : Address, & : Todotxt::TodoLine, String? -> Todotxt::TodoLine) : Result
+    def rewrite(address : LineAddress, & : Todotxt::TodoLine, String? -> Todotxt::TodoLine) : Result
       pair = @notes.find_with_hash(address.note_id)
       return Result.new(Status::Missing) unless pair
       note, base_hash = pair
@@ -209,7 +198,7 @@ module Burl
     #
     # It takes no state, so making it a class method costs nothing and
     # spares the caller a `TaskWrite` it has no other use for.
-    def self.locate(lines : Array(String), address : Address) : Int32?
+    def self.locate(lines : Array(String), address : LineAddress) : Int32?
       return address.line if lines[address.line]? == address.text
       found = nil.as(Int32?)
       lines.each_with_index do |line, index|

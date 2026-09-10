@@ -439,7 +439,7 @@ module Burl
       # why. Either way the source re-runs, because the note this pane
       # holds is a reading and the file just moved.
       private def after_virtual_write!(result : Burl::TaskWrite::Result,
-                                       address : Burl::TaskWrite::Address) : Nil
+                                       address : Burl::LineAddress) : Nil
         case result.status
         in .written?
           @virtual_notice = nil
