@@ -4406,3 +4406,39 @@ search-toggle-clicked	search,click:125:389
 search-field-clicked	search,search-focus-next,click:500:389
 search-scope-dropped	right-click:120:35,search-in-note,search-focus-next,search-scope-drop
 search-pasted	search,clipboard:burl,paste
+# #497: the view menu clamped up onto the section it belongs to.
+# 500x300 -- ui.cr's stated minimum -- scrolled so TASKS is at the
+# bottom of the column. `#open_view_menu_at` clamps the popup to
+# `content_h - entries * CONTEXT_MENU_ROW_H`, which pushes it up over
+# TASKS' own three rows. Before #497 moved `draw_view_menu` below
+# `draw_context_pane`, those rows were painted straight through it.
+view-menu-clamped	expand-all,down,down,down,down,down,edit-body,context-wheel:420:150:9,open-view-menu	4	500x300
+# #497: the SEARCHES section at the column's 170 minimum. Note 81 §14 Q1
+# is explicit that every width from 170 up must draw everything -- 170
+# is what a squeezed window falls back to, never a second design -- so
+# the reference row has to fit its query, its count and its `x` into
+# 158px of inside. This is the frame that says whether it does.
+searches-at-minimum	tasks,context-split-drag:100
+# ...and the `x` clicked, which removes the reference. The row is at
+# y=50 (SEARCHES' header is at 28) and the affordance is the last
+# ~20px of the row's text area, so 785:55 at the 220 default.
+# Removing the only reference takes the whole section with it, which is
+# `#searches_section_visible?` and the same rule TASKS keeps.
+searches-removed	tasks,escape,click:785:55
+# #497: a real search reference in SEARCHES, and FILTERS under it.
+#
+# `search-in-note` off the tree's menu puts `Second root note` in the
+# scope (#499), then the query runs. The row is `burl in Second root
+# no..  N x` -- the scope truncated, which is what §14 Q4 put in the
+# row and what `ReferenceRow` sacrifices first -- and FILTERS below it
+# carries the same scope untruncated, which is the recovery that makes
+# the truncation safe.
+searches-scoped	right-click:120:35,search-in-note,type:burl,search-submit
+# ...the same at the column's 170 minimum, where the scope has far less
+# room and the row has to stay legible anyway (§14 Q1).
+searches-scoped-at-minimum	right-click:120:35,search-in-note,type:burl,search-submit,context-split-drag:100
+# A regex query, for the `.re` kind glyph the row carries beside the
+# query (§11 item 6). The glyph is about how the text left of it is
+# matched, which is why it rides with the query rather than at the far
+# end of the row.
+searches-regex-glyph	expand-all,search,search-match-next,type:burl,search-submit

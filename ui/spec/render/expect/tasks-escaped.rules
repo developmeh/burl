@@ -14,3 +14,18 @@ rows 2
 # ...and the pane is `body` again: the reference left it, and what is
 # declared is the selection's buffer, which never went anywhere.
 region body 400 0 160 430
+
+# #497: escape hides the reference; it does not remove it.
+#
+# `#hide_reference!` says so -- "the reference is still held (#497
+# lists it); only the display changes" -- and this is the line that
+# holds it to that. The pane is back to the note, `mode` is `Tree`, and
+# the row is still in the column waiting to be jumped back to, which is
+# the entire point of §3's "something holds them, rather than the pane
+# remembering".
+#
+# **The control for `searches-removed`.** That scenario is this script
+# plus one click on the `x`, and it asserts `searches none`. The two
+# together are what say the click removed the reference rather than the
+# escape having already done it.
+searches TASKS  4 x

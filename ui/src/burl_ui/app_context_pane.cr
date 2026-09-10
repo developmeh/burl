@@ -467,6 +467,12 @@ module Burl
       # tells you they are exclusive.
       def context_sections : Array(ContextSection)
         list = [] of ContextSection
+        # #497 first, and `app_searches.cr` argues the position: every
+        # other section here is about the selected note, this one is
+        # about the session, and it is the one whose purpose is to be
+        # found again after you have gone somewhere else.
+        list << searches_section if searches_section_visible?
+        list << filters_section if filters_section_visible?
         list << backlinks_section
         list << attachments_section
         list << links_out_section
@@ -627,7 +633,13 @@ module Burl
       # (#332 makes the same idempotency argument for calling `#update`
       # from inside a layout pass.)
       def context_content_h : Int32
-        below_origin = context_tasks_top - context_backlinks_top
+        # From `#context_searches_top`, the column's origin, rather than
+        # from BACKLINKS -- which stopped being the origin when #497 put
+        # SEARCHES above it. Measuring from BACKLINKS would leave the two
+        # sections above it out of the scrollable height entirely, so the
+        # bottom of a long column would be unreachable by exactly their
+        # height.
+        below_origin = context_tasks_top - context_searches_top
         below_origin += context_tasks_height if tasks_section_visible?
         (CONTEXT_ORIGIN_Y - context_view_top) + below_origin
       end
@@ -680,10 +692,24 @@ module Burl
         top >= context_view_top && top + h <= content_h
       end
 
-      # Under the column header and its rule, less however far the
-      # column has been scrolled. **The one place the offset is spent.**
+      # Under whatever #497 put above it, and under the column header and
+      # its rule when it put nothing.
+      #
+      # **This is no longer where the offset is spent.**
+      # `#context_searches_top` is the column's origin now and carries
+      # the subtraction; every expression below it inherits the offset
+      # through the chain rather than subtracting a second time, which is
+      # #327's one-subtraction rule intact and moved up two sections.
+      #
+      # The two arms are the two sections that can precede it, and
+      # `#context_filters_top` is deliberately doing double duty: it is
+      # where FILTERS goes *and* where the column resumes when FILTERS is
+      # absent. One expression rather than two that would have to be kept
+      # equal.
       def context_backlinks_top : Int32
-        CONTEXT_ORIGIN_Y - @context_scroll.offset
+        return CONTEXT_ORIGIN_Y - @context_scroll.offset unless searches_section_visible?
+        return context_filters_top unless filters_section_visible?
+        context_filters_top + filters_section.height(ROW_HEIGHT) + CONTEXT_SECTION_GAP
       end
 
       # ATTACHMENTS' own top is `app_attachments.cr`'s
@@ -808,6 +834,27 @@ module Burl
           emit.call(section.id, top, h)
         end
 
+        # FILTERS' rows get a region each (#497) -- the one place in this
+        # column where #492's names go three segments deep.
+        #
+        # Everywhere else a section's row area is one rectangle, and
+        # `regions.cr` argues why: N backlinks are N rows of one region,
+        # so a binding survives the list changing length. FILTERS is the
+        # exception because its rows are not a list, they are **named
+        # fields**, which is why note 81 §11 item 10 names them
+        # individually. `context.filters.scope` is one thing a
+        # decoration might tint and `context.filters.kinds` a different
+        # one; the same claim about two backlinks would be nonsense.
+        #
+        # Each declares itself only on a frame that draws it, which is
+        # why `context.filters.kinds` is still in `RESERVED`: nothing
+        # produces a kinds row until `Source#kind_labels` lands.
+        if filters_section_visible? && (ftop = context_section_top("context.filters"))
+          filters_rows.each_with_index do |row, index|
+            emit.call(row[0], ftop + (index + 1) * ROW_HEIGHT, ROW_HEIGHT)
+          end
+        end
+
         sections
       end
 
@@ -898,6 +945,8 @@ module Burl
       # is a rectangle a draw wrote down.
       def context_section_top(id : String) : Int32?
         case id
+        when "context.searches"    then searches_section_visible? ? context_searches_top : nil
+        when "context.filters"     then filters_section_visible? ? context_filters_top : nil
         when "context.backlinks"   then context_backlinks_top
         when "context.attachments" then context_attachments_top
         when "context.links_out"   then context_links_out_top
@@ -1634,6 +1683,8 @@ module Burl
       # harness fails any frame with ink outside a declared region.
       private def draw_context_pane : Nil
         @drawn_backlinks.clear
+        @drawn_searches.clear
+        @drawn_filters.clear
         @drawn_links_out.clear
         @drawn_attachments.clear
         # Cleared here rather than in `#draw_tasks_section`, which the
@@ -1691,6 +1742,9 @@ module Burl
         # only illustrative about. What is *not* arbitrary is LINKS OUT
         # staying at the bottom: an empty section is worth drawing, and
         # not worth putting above two full ones.
+        # #497 first, in the order `#context_sections` lists them.
+        draw_searches_section(x)
+        draw_filters_section(x)
         draw_context_section(x, context_backlinks_top, backlinks_section,
           @backlinks.map(&.title), CONTEXT_BACKLINK_MARKER, record: @drawn_backlinks)
         # The one section that is no longer a list of strings -- it has

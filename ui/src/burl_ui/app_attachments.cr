@@ -655,6 +655,14 @@ module Burl
           expand_context_section!(section)
           return
         end
+        # #497's reference rows, with the other section row grids and
+        # after the chevron above -- a header is row 0 of its section and
+        # a reference is row 1 or later, so the two bands are disjoint and
+        # this is placement rather than precedence. After
+        # `#handle_todo_click` for the reason the chevron is: TODO's
+        # floating panels overhang downwards across whatever is beneath
+        # them, and an open list is over everything.
+        return if handle_searches_click(px, py)
         # #296's show/hide-completed button (`app_context_pane.cr`),
         # which is *not* in that band: it is the last row of the TASKS
         # section, under whichever of the three above is drawn. Asked

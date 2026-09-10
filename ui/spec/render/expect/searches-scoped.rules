@@ -1,0 +1,40 @@
+# #497: a real search reference, listed, with its scope in the row.
+#
+# `search-in-note` off the tree's menu (#499) puts `Second root note`
+# in the scope, then the query runs and #495's `Reference` machinery
+# holds the result. This is the frame that makes note 81 §3's
+# "something holds them, rather than the pane remembering" a row on
+# screen rather than an argument.
+#
+# **`searches` is asserted after truncation, which is the whole point of
+# §14 Q4.** Paul took the scope into the row against the
+# recommendation, so what the row can actually say at a given width is
+# the decision under test: `in Second root n..` is 208px of column
+# spending what it has on the scope, and `searches-scoped-at-minimum`
+# is the same reference at 170 where it shortens to `in Seco..`. A rule
+# against the untruncated string would pass at both and prove neither.
+#
+# **`filters Second root note` is the untruncated half**, and it is
+# what makes the truncation safe rather than lossy: the row sacrifices
+# the scope precisely because FILTERS below it can be read for the
+# whole thing when the row is selected. The two lines are one decision
+# seen from both ends.
+mode Search
+searches SEARCH "burl" in Second root n..  2 x
+filters Second root note
+
+# `context` is **372 tall, not 430**, and that is #496's drawer taking
+# 58px off `content_h` while it is open (§14 Q2's reflow). Asserted
+# here because it is the one frame in this lane that proves the CONTEXT
+# column follows another lane's reflow rather than assuming a fixed
+# height -- every section below reads `content_h` at use, so the whole
+# column moved up with it and nothing here needed to know.
+region context 579 0 221 372
+region context.searches 580 28 220 44
+region context.filters 580 78 220 44
+# The scope field's own rectangle. This is the one place in this column
+# where #492's names go three segments deep, and `regions.cr` argues
+# why: FILTERS' rows are named *fields*, not a list, so each is a target
+# a decoration can bind on its own. `context.filters.kinds` is still in
+# RESERVED because nothing draws a kinds row yet.
+region context.filters.scope 580 100 220 22

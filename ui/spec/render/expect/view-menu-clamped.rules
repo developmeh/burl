@@ -1,0 +1,30 @@
+# #497: the frame that makes the view menu's draw order observable.
+#
+# `#open_view_menu_at` clamps its top edge to
+# `content_h - entries * CONTEXT_MENU_ROW_H`. At 500x300 that is 214 --
+# and `region context.tasks` below says 214 too. **The popup and the
+# section whose button opened it occupy the identical rectangle**, so
+# drawn before `#draw_context_pane` (where it lived until #497) the
+# section's own three rows are painted straight through the menu's
+# background.
+#
+# **Every rule in this file passes either way**, which is exactly why
+# the frame is worth recording: the manifest, the mode and the overlay
+# bounds all describe what was *asked for*, and only the golden sees
+# what reached the framebuffer. #494 met the same thing one section up.
+#
+# `context_scroll 8` rather than `context-scroll-to-tasks`' 146, and
+# the difference is the scenario's premise rather than a surprise:
+# `open-view-menu` leaves `Mode::EditBody`, `#todo_section_visible?` is
+# gated on `editing_body?`, so the 132px TODO section goes with it and
+# the column has far less to scroll. TASKS lands at the clamp anyway,
+# which is the state this frame needs.
+mode ViewMenu
+format todotxt
+context_scroll 8
+task_counts 3 open - 1 done
+# The overlap, said in coordinates. If either number ever moves, this
+# scenario has stopped testing what it was written for -- the menu
+# would be somewhere the column does not draw, and the golden would go
+# on passing while proving nothing.
+region context.tasks 330 214 170 66

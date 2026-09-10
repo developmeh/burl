@@ -1,0 +1,22 @@
+# #497: the `x` clicked, and the section that went with it.
+#
+# "Removable like an attachment: created by searching, listed,
+# explicitly removed" (note 81 §3). `#remove_reference!` is #495's and
+# says of itself that this `x` calls it; this is the frame where it
+# does.
+#
+# **The whole section is gone, not just the row.** That is
+# `#searches_section_visible?`, which is `#tasks_section_visible?`'s
+# rule one section up: a permanent `(none)` at the top of the column
+# would cost every section under it 44 real pixels to say what the
+# column can already be read for. So BACKLINKS is back at
+# `CONTEXT_ORIGIN_Y` and the column is exactly what it is on a session
+# that never opened the task list.
+#
+# `escape` before the click is what makes this a test of the `x` rather
+# than of two things at once: it hides the reference without removing
+# it, so the pane is back to the note and the only thing the click
+# changes is the list.
+mode Tree
+searches none
+region context.backlinks 580 28 220 44

@@ -319,6 +319,20 @@ module Burl
             j.field "backlinks" do
               j.array { @drawn_backlinks.each { |t| j.string t } }
             end
+            # #497's SEARCHES rows and the FILTERS rows under them, on
+            # `backlinks`' contract exactly: the strings that were
+            # actually inked, after truncation, so a rule reads what the
+            # frame drew rather than what it was asked to draw. That is
+            # the whole point for these two -- the reference row's
+            # subject is what survives being fitted into 158 or 208
+            # pixels, and a rule against the untruncated text would pass
+            # at every width.
+            j.field "searches" do
+              j.array { @drawn_searches.each { |t| j.string t } }
+            end
+            j.field "filters" do
+              j.array { @drawn_filters.each { |t| j.string t } }
+            end
             # #327: how far the CONTEXT column is scrolled, in pixels
             # from the top of its content.
             #

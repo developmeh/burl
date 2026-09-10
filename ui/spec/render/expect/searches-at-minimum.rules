@@ -1,0 +1,24 @@
+# #497: the reference row at the column's floor.
+#
+# Note 81 §14 Q1: **every width from 170 up must draw everything.** 170
+# is what a squeezed window falls back to, never a second design, and
+# 158px of inside is what the row has to fit a query, a count and an
+# `x` into. `searches` reports the row **as drawn, after truncation**,
+# which is the only assertion that can tell "it fits" from "it was cut
+# to nothing".
+#
+# `TASKS  4 x` untruncated at 158px is the answer for this reference,
+# and it is the interesting answer rather than a trivial one: the task
+# list's label is short, so what this frame proves is that the *layout*
+# leaves room for the right-aligned tail rather than that the string
+# happened to be small. A search with a long query truncates its scope
+# first -- `reference_row_spec.cr` covers that rule at every width from
+# 4 to 40 units.
+mode Tasks
+searches TASKS  4 x
+# The section at 170, one pixel narrower than `context`'s 171 for the
+# column's vertical rule -- the same relationship every other section
+# in this column has, at a width nothing else in the corpus draws
+# SEARCHES at.
+region context 629 0 171 430
+region context.searches 630 28 170 44
