@@ -1,57 +1,32 @@
 # The whole `.burl`'s tasks in one place (#180) -- Ctrl/Cmd+T, or the
-# File menu's "Tasks" row, dispatching the same `tasks` action.
-#
-# The panel replaces the outline column's *contents*, exactly as Find
-# does, so this is a `Tasks` frame with the divider, the body pane, the
-# CONTEXT column and the footer all untouched beside it.
+# File menu's "Tasks" row -- drawn as a virtual note in the main pane
+# (#495, ADR-0041). The outline column is the tree, untouched: `rows`
+# and `selected` are the tree's, exactly as they were before the key
+# was pressed, which is the claim that a held reference changes the
+# pane and not the selection.
 mode Tasks
 footer_chip tasks
 
-# Four tasks, from the one todotxt note the demo fixture has, under a
-# `Second root note` header. Only the tasks are rows: a note header is a
-# label about the list and is deliberately not in the manifest's row
-# array, which is what makes `tasks_count 4` and `rows 4` agree here
-# rather than being 4 and 5. (Same policy `find-query.rules` states for
-# its section headers.)
+# Four tasks, from the one todotxt note the demo fixture has. The count
+# is the manifest's `tasks` block; the rows the aggregate drew are
+# `body_drawn`, under a header per note, through the body pane's own
+# `#todo_spans` so a task looks the same here as in the note it came
+# from -- the `[ ]`/`[x]` box especially.
 tasks_count 4
-rows 4
-
-# Drawn with the body pane's own `#todo_spans`, so a task looks the same
-# in the aggregate as it does in the note it came from -- the `[ ]`/`[x]`
-# box especially, which is how a completed task is told apart at a glance
-# in a list that shows both.
-#
-# Row 2 ends in `..`, and that is the feature rather than a defect: a
-# task line is prose, not a note title, so it will be wider than a 372px
-# column. It is *cut* rather than clipped by a scissor (which is what the
-# tree does to a long title) because `rules.cr` checks every drawn row's
-# text box is inside the panel -- so what the manifest reports and what
-# reached the framebuffer are the same string. `Footer.truncate`'s `..`
-# is the mark that it happened.
-row 0 title [ ] (A) Call Mom @phone +family
-row 1 title [x] Buy milk @errands
-row 2 title [ ] Write the +burl design addendum @desk, see [..
-row 3 title [ ] (B) Review the render goldens +burl
-
-# The tag vocabulary, derived from the tasks and stored nowhere.
-# Projects first, then contexts, each sorted. `@desk,` really does end in
-# a comma: todo.txt's context token is `\S+`, matching is exact, and a
-# filter UI that quietly trimmed it would be answering a question about
-# the file with a claim about itself.
 tasks_filter all
+# The tag vocabulary, derived from the tasks and stored nowhere.
+# `@desk,` really does end in a comma: todo.txt's context token is
+# `\S+`, matching is exact, and a filter UI that quietly trimmed it
+# would be answering a question about the file with a claim about
+# itself.
 tasks_tags +burl, +family, @desk,, @errands, @phone
 
-# The highlighted task *is* its note being selected -- the same
-# `reveal` -> `sync_body_to_selection!` chain find uses -- so the body
-# pane beside the list is showing the note the first task lives in, and
-# `selected` (which has always been the *tree's* row index) is where
-# `Second root note` sits in the collapsed outline.
-selected 1
-body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
-
-# The CONTEXT column's own count, beside the panel that lists the same
-# tasks (#293). Both read `Burl::Tasks`, so this is the frame where the
-# two surfaces can be compared: `tasks_count 4` above is every task in
-# the *file*, and `3 open - 1 done` is the selected note's share of it,
-# which is all four here because one note has them all.
-task_counts 3 open - 1 done
+# The tree, untouched beside it: two collapsed roots, the first
+# selected, exactly as before Ctrl+T. The aggregate is the body pane.
+rows 2
+selected 0
+body_text Start here.
+# Wrapped at the goldens' 200px pane: a header per note, then the
+# tasks through `#todo_spans`, `[x]` for the done one.
+body_drawn Second root note\n[ ] (A) Call Mom\n@phone +family\n[x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
+body_lines 11

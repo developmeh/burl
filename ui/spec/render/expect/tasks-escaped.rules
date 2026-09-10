@@ -1,0 +1,12 @@
+# Escape out of the aggregate. The reference leaves the pane and the
+# tree's own selection is drawn again, from the buffer that was loaded
+# underneath the whole time -- no reload, no jump. That is ADR-0041 §2's
+# third state releasing.
+mode Tree
+selected 0
+tasks_count 4
+
+body_text Start here.
+body_drawn Start here.
+body_lines 1
+rows 2

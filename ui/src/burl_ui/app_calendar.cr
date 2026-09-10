@@ -338,6 +338,10 @@ module Burl
       # `view` left on a note somebody then switched to markdown must be
       # inert rather than wrong.
       def calendar_view? : Bool
+        # `#matrix_view?`'s reference arm, for its reason (#495).
+        if ref = @shown
+          return ref.lens == CALENDAR_VIEW
+        end
         @body_format == Burl::Tasks::FORMAT && @body_view == CALENDAR_VIEW
       end
 
@@ -834,7 +838,7 @@ module Burl
         return false unless in_body_pane?(mx, my)
         return true if my < body_text_top
 
-        layout = calendar_layout(body_text)
+        layout = calendar_layout(structured_source)
         return true if layout.agenda_rows.zero?
         row = (my - body_text_top) // ROW_HEIGHT
         if row < layout.grid_rows

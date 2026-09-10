@@ -1,0 +1,19 @@
+# The calendar lens over the aggregate, through #478's surface exactly
+# as it stands. The three dated tasks are what make this frame prove
+# the aggregate reached the grid: an empty calendar draws too, and
+# looks the same.
+mode Tasks
+footer_chip tasks
+view none
+calendar_month 2026-08
+tasks_count 4
+
+rows 6
+selected 5
+tasks_tags none
+task_counts 4 open - 0 done
+
+body_lines 15
+# Three dated tasks in the grid and the agenda: the aggregate reached
+# the calendar, which an empty calendar drawing could not say.
+body_drawn Aug 2026 3/3\nMTWTFSS\n272829303112\n3456789\n10111213141516\n171819202122[23]\n24252627282930\n31123456\nDUE 3\nAug 25[ ] (A) Ship the\nrelease\ndue:2026-08-25\n[ ] (B) Draft the\nsummary\ndue:2026-08-25

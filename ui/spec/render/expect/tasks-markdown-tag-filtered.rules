@@ -1,68 +1,16 @@
-# **#469's presence check, and the only frame that runs it.**
-#
-# `Mode::Tasks`' unfiltered list is todotxt-only, deliberately and with
-# a comment at `app_tasks.cr:324-332` saying why: a markdown task does
-# not go through `#todo_spans`' colouring or the `+tag` chip machinery,
-# so "listing them here as bare grey lines is a feature that deserves
-# its own drawing pass, not a side effect of a filter default". Four
-# lines below, the filtered branch passed no `source:` at all -- and
-# `Tasks#all`'s `source` defaults to nil, which its own comment at
-# `tasks.cr:551-553` says means *both* grammars. So an adopted markdown
-# checkbox carrying `+burl` was hidden from "all" and appeared the
-# moment the `+burl` chip was lit. "All" and a filter of "all"
-# disagreed about the universe, in the direction that shows more.
-#
-# **Why no existing frame caught it.** The chips are minted from
-# `TaskList.tags(all)` -- the todotxt-only list -- so a markdown task
-# can only ever surface under a tag some todotxt task already carries.
-# The demo seed's markdown note (`MARKDOWN_DEMO_BODY`, id 4) has no
-# checkboxes and no tags at all, so no fixture in the corpus could
-# produce the collision. This scenario writes one: the same paste
-# `tasks-markdown-checkboxes` uses, with `+burl` on it -- a tag the
-# todo.txt fixture already carries twice.
-#
-# The paste is adopted on the leave pass, gaining ADR-0031's creation
-# date exactly as it does one scenario over, which is what makes it a
-# *task* rather than a line of prose that looks like one.
+# #469: a markdown checklist carrying `+burl` is *not* in the aggregate,
+# under `all` or under the `+burl` chip. The selected note is the
+# markdown one just pasted into (`format markdown`, row 3); the two
+# tasks the chip selects are the todotxt note's, and the pasted
+# checkbox with `+burl` on it is in neither the count nor the drawn
+# list.
 mode Tasks
-
-# **`todotxt`, though the note this scenario *edited* is markdown.**
-# Worth stating because it looks wrong and is the mechanism working:
-# opening the aggregate syncs the tree to the note owning the selected
-# task row, and row 0 belongs to the todo.txt fixture. `tasks-tag-view`
-# next door reports `selected 1` for the same reason with an unexpanded
-# tree, where that note is the second root rather than the sixth row.
-#
-# It is also the negative half of this scenario's subject: the markdown
-# note is where the `+burl` checkbox was written, and neither the format
-# here nor a row below is it.
-format todotxt
-
-# The chip that is lit. `tasks-filter-next` takes the first tag, and
-# `+burl` sorts first -- the same tag and the same gesture as
-# `tasks-tag-view`, which is the unfiltered half of this pair.
+format markdown
 footer_chip tasks
 tasks_filter +burl
-
-# **Two, not three.** This is the assertion the ticket is about. Both
-# rows are the todo.txt fixture's; the markdown `write the ADR +burl`
-# sitting in note 4 carries the same tag and is *not* here, because the
-# filtered calls now pass `source: Burl::Tasks::FORMAT` like the
-# unfiltered one always did.
-#
-# A three here is #469 back, not a fixture drift -- the third row would
-# be the markdown line, and it would be the only row in this list that
-# no chip machinery can colour.
 tasks_count 2
-rows 2
-row 0 title [ ] Write the +burl design addendum @desk, see [..
-row 1 title [ ] (B) Review the render goldens +burl
-
-# The chips themselves are unmoved by any of this: they are minted from
-# the todotxt-only list, so writing a markdown task cannot add one.
-# Asserted because it is the mechanism that kept the bug narrow, and a
-# change here would mean the leak had moved rather than closed.
 tasks_tags +burl, +family, @desk,, @errands, @phone
-# The sixth tree row -- note 6, the todo.txt fixture -- for the reason
-# the format rule above gives. Not the note the paste went into.
-selected 5
+rows 6
+selected 3
+body_drawn Second root note\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
+body_lines 7

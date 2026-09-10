@@ -254,6 +254,11 @@ module Burl
       # so the column is not cleared on a format change and the readers
       # ask both questions instead.
       def matrix_view? : Bool
+        # A shown reference has its own lens (#495): the aggregate is a
+        # todo.txt document by construction, so only the value is asked.
+        if ref = @shown
+          return ref.lens == MATRIX_VIEW
+        end
         @body_format == Burl::Tasks::FORMAT && @body_view == MATRIX_VIEW
       end
 
@@ -1045,7 +1050,7 @@ module Burl
         return nil unless matrix_view?
         return nil unless in_body_pane?(px, py)
         return nil if py < body_text_top
-        layout = matrix_layout(body_text)
+        layout = matrix_layout(structured_source)
         row = (py - body_text_top) // ROW_HEIGHT
         return nil unless line = layout.cells[row]?
         side = px - @body_pane_x < layout.split_x ? 0 : 1
@@ -1064,7 +1069,7 @@ module Burl
       # off one `MatrixQuadrant` so those two answers cannot drift into
       # disagreeing about where the header is.
       def matrix_quadrant_bounds(quadrant : String) : Tuple(Int32, Int32, Int32, Int32)?
-        layout = matrix_layout(body_text)
+        layout = matrix_layout(structured_source)
         return nil unless cell = layout.quadrants.find { |q| q.quadrant == quadrant }
         {@body_pane_x + cell.x,
          cell.header_row * ROW_HEIGHT + body_text_top,
@@ -1133,7 +1138,7 @@ module Burl
         return nil if py < body_text_top
         row = (py - body_text_top) // ROW_HEIGHT
         x = px - @body_pane_x
-        cell = matrix_layout(body_text).quadrants.find do |q|
+        cell = matrix_layout(structured_source).quadrants.find do |q|
           row > q.header_row && row <= q.header_row + q.rows &&
             x >= q.x && x < q.x + q.w
         end
@@ -1333,6 +1338,10 @@ module Burl
       # `updated_at`, and put an entry on the undo stack for a drag that
       # ended where it started.
       private def assign_matrix_task!(index : Int32, quadrant : String) : Nil
+        # The shown reference's arm (#442, #495): the same drag, written
+        # through the line's address rather than a buffer this pane does
+        # not hold. See `app_tasks.cr`.
+        return assign_virtual_task!(index, quadrant) if @shown
         return unless @body_format == Burl::Tasks::FORMAT
         return if editing_body?
         return unless @body_note_id

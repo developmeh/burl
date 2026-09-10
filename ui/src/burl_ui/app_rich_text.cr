@@ -144,7 +144,8 @@ module Burl
       # themselves is the cursor-misalignment bug this codebase already
       # had to find by hand once, rotated ninety degrees.
       def body_text_top : Int32
-        TEXT_TOP + (rich_toolbar_reserved? ? RICH_TOOLBAR_H : 0)
+        TEXT_TOP + (rich_toolbar_reserved? ? RICH_TOOLBAR_H : 0) +
+          virtual_header_rows * ROW_HEIGHT
       end
 
       # How many body rows fit once the toolbar's row has been taken.
@@ -152,7 +153,7 @@ module Burl
       # so a body long enough to scroll doesn't scroll one row further
       # than it can show.
       def body_visible_rows : Int32
-        {@visible_rows - (rich_toolbar_reserved? ? 1 : 0), 1}.max
+        {@visible_rows - (rich_toolbar_reserved? ? 1 : 0) - virtual_header_rows, 1}.max
       end
 
       # Bold, italic, and two colours. A deliberately small fixed set:

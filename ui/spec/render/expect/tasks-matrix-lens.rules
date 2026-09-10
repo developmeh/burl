@@ -1,0 +1,19 @@
+# The matrix lens over the aggregate. `set-view-matrix` went to the
+# shown reference and not to the row: the selected note's own
+# `notes.view` is still the list, which `view` asserts, and the grid is
+# under the header from the same `#matrix_lines` a note uses.
+mode Tasks
+footer_chip tasks
+view none
+matrix_drag none
+tasks_count 5
+
+rows 6
+selected 5
+tasks_tags none
+task_counts 5 open - 0 done
+
+# The viewport, under the header: `#matrix_lines` hands back exactly the
+# rows the pane can show, so this is the grid as photographed.
+body_lines 15
+body_drawn DO 1SCHEDU..\n[ ] (A)[ ] (A)\nShip theWrite the\nreleaseADR\ndue:202..ike:sche..\nike:do\n\n\nDELEGA..DROP 1\n[ ] (C)[ ] (C)\nAnswerTidy the\nthebench dir\nsurveyike:drop\nike:dele..\n

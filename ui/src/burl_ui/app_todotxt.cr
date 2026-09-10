@@ -534,6 +534,10 @@ module Burl
       # discard the write, silently, with the box drawn ticked right up
       # until the selection moved.
       def toggle_todo!(index : Int32) : Nil
+        # The shown reference's arm (#442, #495): the same tick, on a line
+        # of the aggregate, written where it lives through its address
+        # rather than through a buffer. See `app_tasks.cr`.
+        return toggle_virtual_task!(index) if @shown
         return unless @body_format == "todotxt"
         return if editing_body?
         return unless @body_note_id

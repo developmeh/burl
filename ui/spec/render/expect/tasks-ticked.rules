@@ -1,0 +1,21 @@
+# The tick on the aggregate (#442, Paul 2026-09-08). The checkbox of
+# the first listed task -- `(A) Call Mom` -- written where the line
+# lives through `Burl::TaskWrite`: read with its hash, the line
+# verified against what the list showed, one line rewritten, merged.
+#
+# The selected note owns the line, so `body_text` is the reloaded
+# buffer with the write in it: `x`, the completion date, and the
+# creation date ADR-0031 rule 1 requires -- both `TODAY_OVERRIDE`,
+# which the aggregate's write obeys exactly as `#toggle_todo!` does.
+mode Tasks
+footer_chip tasks
+selected 5
+tasks_count 4
+body_text x 2026-08-23 2026-08-23 (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+task_counts 2 open - 2 done
+
+rows 6
+# The list re-read after the write: the box is ticked in the aggregate
+# as well as in the buffer, because the reference re-ran its source.
+body_drawn Second root note\n[x] (A) Call Mom\n@phone +family\n[x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
+body_lines 11
