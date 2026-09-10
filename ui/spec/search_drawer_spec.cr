@@ -161,4 +161,35 @@ describe Burl::UI::VirtualNote::SearchSource do
       task.kind_glyph.should be_nil
     end
   end
+
+  it "names the lit kinds in the drawer's own words (#497)" do
+    # FILTERS' kinds row. The words are `SearchDrawer.kind_label`'s, so
+    # the toggles, the manifest and the CONTEXT column cannot disagree
+    # about what a kind is called -- `body`, not `bodies`.
+    kinds = [Burl::Search::Kind::Tasks, Burl::Search::Kind::Tags]
+    Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "x", kinds: kinds))
+      .kind_labels.should eq(["tasks", "tags"])
+  end
+
+  it "orders the kinds by enum value however they were toggled (#497)" do
+    # `Query` normalises `kinds` by value, so FILTERS' row reads the
+    # same whichever order the toggles were clicked in. Without it the
+    # row would reorder itself on a gesture that changed nothing, and
+    # the golden asserting it would be asserting a click sequence.
+    forwards = [Burl::Search::Kind::Titles, Burl::Search::Kind::Tags]
+    backwards = [Burl::Search::Kind::Tags, Burl::Search::Kind::Titles]
+    Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "x", kinds: forwards)).kind_labels
+      .should eq(Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "x", kinds: backwards)).kind_labels)
+  end
+
+  it "says every kind for a query that narrowed none, and none for a task source (#497)" do
+    # The two ends the render scenarios pair off: `searches-regex-glyph`
+    # shows all four and `searches-kinds-filtered` shows two, which is
+    # what distinguishes a row reading the query from one printing
+    # `ALL_KINDS`. A `TaskSource` is not a search and has no kinds at
+    # all, which is why FILTERS is absent on every `tasks-*` frame.
+    Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "x"))
+      .kind_labels.should eq(["titles", "body", "tasks", "tags"])
+    Burl::UI::VirtualNote::TaskSource.new.kind_labels.should be_empty
+  end
 end

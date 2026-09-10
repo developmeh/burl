@@ -1,0 +1,24 @@
+# #497: FILTERS carries the kinds, which is §14 Q4's last decided line.
+#
+# **`tasks, tags` and not all four, deliberately.** `search-kind-titles`
+# and `search-kind-body` turn two off before the query runs, so this
+# frame distinguishes a row that reports the *lit* set from one that
+# prints `Query::ALL_KINDS` and never reads the query. A scenario with
+# every kind on would pass against either, which is the fixture-fired
+# question asked of a value rather than of an event.
+#
+# The words are the drawer's own -- `titles`, `body`, `tasks`, `tags`,
+# via `SearchDrawer.kind_label` -- so the toggles, the manifest and this
+# row cannot disagree about what a kind is called. `body`, not
+# `bodies`, because that is what the toggle says.
+#
+# The order is `Query`'s, which normalises `kinds` by enum value, so
+# toggling the same set on in a different sequence draws the same row.
+# That is why this rule can name an order at all.
+#
+# No scope row under it: nothing narrowed the scope, and
+# `#scope_label` answers nil for an empty one rather than inventing a
+# third state.
+mode Search
+searches SEARCH "burl"  2 x
+filters tasks, tags

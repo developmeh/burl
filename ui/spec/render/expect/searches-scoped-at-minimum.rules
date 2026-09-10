@@ -14,7 +14,8 @@
 # losing either would cost the row its identity or its point.
 mode Search
 searches SEARCH "burl" in Seco..  2 x
-filters Second root note
+filters titles, body, tasks, tags | Second root note
 region context 629 0 171 372
 region context.searches 630 28 170 44
-region context.filters.scope 630 100 170 22
+region context.filters.kinds 630 100 170 22
+region context.filters.scope 630 122 170 22

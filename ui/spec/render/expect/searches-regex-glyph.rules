@@ -11,11 +11,16 @@
 # fact. A row saying `in everything` would spend the column's width on
 # a tautology.
 #
-# `filters none` follows from the same thing: with no scope and no
-# kinds row yet, FILTERS has nothing to show and is absent rather than
-# drawing `(none)` -- SEARCHES' own rule, and TASKS' before it.
+# FILTERS carries **only** the kinds row here, and its absent scope row
+# is the assertion beside `searches` above: the row says no `in ...`
+# and FILTERS says nothing about a scope either, so the two agree that
+# this query is unscoped rather than merely truncated. All four kinds
+# because nothing narrowed them -- `searches-kinds-filtered` is the
+# frame where two are off, and it is the one that proves this row reads
+# the query rather than printing `ALL_KINDS`.
 mode Search
 searches SEARCH "burl" .re  2 x
-filters none
+filters titles, body, tasks, tags
 region context.searches 580 28 220 44
-region context.backlinks 580 78 220 44
+region context.filters.kinds 580 100 220 22
+region context.backlinks 580 128 220 44

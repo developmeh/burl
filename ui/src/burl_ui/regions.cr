@@ -133,6 +133,7 @@ module Burl
         context
         context.searches
         context.filters
+        context.filters.kinds
         context.filters.scope
         context.backlinks
         context.attachments
@@ -195,7 +196,6 @@ module Burl
       # its own name. Which of the two ends up carrying the query field
       # is #496's to settle with the strip drawn, not a wireframe's.
       RESERVED = %w[
-        context.filters.kinds
         context.filters.chips
       ]
 

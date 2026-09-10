@@ -59,48 +59,43 @@ module Burl
       getter drawn_searches : Array(String)
       getter drawn_filters : Array(String)
 
-      # --- the seam onto #496's `SearchSource` ---------------------------
+      # --- what the row and FILTERS read off a source ---------------------
       #
-      # `virtual_note.cr` is #496's, and these three were agreed with it
-      # by name and signature before either lane built anything:
       # `Source#scope_label(notes)`, `#kind_glyph` and `#kind_labels`,
       # each answering nothing on the base class and overridden on
-      # `SearchSource`. They were not on master while this section was
-      # being written, so calling them directly would have been a file
-      # that did not compile until somebody else's merge.
+      # `SearchSource`. All three are closed now; they were one-line
+      # forwards for two commits and the history is worth one paragraph,
+      # because the shape is reusable.
       #
-      # One-line forwards instead, which is a seam rather than a stub:
-      # the row's *layout* was exercised throughout by the task list's
-      # reference, which genuinely has no scope and no kinds, and that is
-      # a real state the row must draw correctly rather than a
-      # placeholder for one. The alternative was adding the methods to
-      # `virtual_note.cr` in this tree -- #496's lane offered -- and it
-      # was declined: two trees adding identical lines to one file
-      # conflict at exactly the merge this arrangement exists to make
-      # cheap. Closing a seam is three method bodies; resolving that
-      # conflict is not.
+      # They were agreed with #496 by name and signature **before either
+      # lane built anything**, and forwarded to rather than called while
+      # that lane still held them. That was not ceremony: the row's
+      # layout was exercised throughout by the task list's reference,
+      # which genuinely has no scope and no kinds, so the seam was never
+      # a stub standing in for a real state -- it *was* a real state. And
+      # the alternative on offer, adding the methods to `virtual_note.cr`
+      # in this tree, would have put identical lines in two trees and
+      # conflicted at exactly the merge the arrangement existed to make
+      # cheap. Closing a seam is a method body; resolving that is not.
       #
-      # **Two of the three are here; the third is deliberately absent.**
-      # `Source#kind_labels` was agreed and has not landed, so FILTERS
-      # draws its scope row and has no kinds row at all -- not a row
-      # that renders empty, and not a `#reference_kinds` forward waiting
-      # for it. Both were written and both were deleted, because
+      # `#kind_labels` is the one this file added itself, once #496 had
+      # merged and `virtual_note.cr` had no active owner -- the hazard
+      # expired with the lane. Until then FILTERS had no kinds row *at
+      # all*, rather than a row that rendered empty, because
       # `region-promise-check.sh` refused the name: a `filter_row(
       # "context.filters.kinds", ...)` literal reads to that check as a
-      # declaration whether or not the branch can ever run, so keeping
-      # the code would have meant promising a region nothing draws.
-      #
-      # The kinds row arrives in the commit that has `#kind_labels` to
-      # fill it, with a scenario and a golden, and `context.filters.kinds`
-      # moves out of `RESERVED` then. That is the list doing its job --
-      # the name is recorded, nobody else can spend it, and nothing
-      # claims to draw it.
+      # declaration whether or not its branch can ever run, so keeping
+      # the code would have meant promising a region nothing drew.
       private def reference_scope(ref : VirtualNote::Reference) : String?
         ref.source.scope_label(@notes)
       end
 
       private def reference_glyph(ref : VirtualNote::Reference) : String?
         ref.source.kind_glyph
+      end
+
+      private def reference_kinds(ref : VirtualNote::Reference) : Array(String)
+        ref.source.kind_labels
       end
 
       # --- geometry ------------------------------------------------------
@@ -226,6 +221,16 @@ module Burl
       def filters_rows : Array({String, String})
         rows = [] of {String, String}
         return rows unless ref = shown_reference
+        # Kinds above scope, which is §11 item 6's order read from the
+        # other end: the row carries the query and the scope, so FILTERS
+        # leads with the thing the row does *not* say.
+        #
+        # `", "` is this column's, not the engine's. `#kind_labels` hands
+        # back an array precisely because kinds have no grammar to
+        # decide -- unlike a scope, whose order, `-` and `(gone)` are
+        # facts about the scope and are composed in `virtual_note.cr`.
+        kinds = reference_kinds(ref)
+        rows << filter_row("context.filters.kinds", kinds.join(", ")) unless kinds.empty?
         if scope = reference_scope(ref)
           rows << filter_row("context.filters.scope", scope)
         end
