@@ -890,3 +890,95 @@ describe "Burl::UI::Settings pins" do
     settings.font_size.should eq(13)
   end
 end
+
+# #494's per-section CONTEXT row bound: one value, two ways in.
+describe "context section rows" do
+  it "answers the default for a section nobody has configured" do
+    # Sparse on purpose -- an unset section has no key, so changing the
+    # default later changes it for everyone who never touched it.
+    settings = Burl::UI::Settings.new
+    settings.context_section_rows.should be_empty
+    settings.context_section_rows_for("context.backlinks")
+      .should eq Burl::UI::Settings::DEFAULT_CONTEXT_SECTION_ROWS
+  end
+
+  it "keys the bound by region id, not by position" do
+    # #492's reason: a key of `context.backlinks` survives a section
+    # being inserted above it, and "section 2" would silently start
+    # configuring something else.
+    settings = Burl::UI::Settings.new
+    settings.set_context_section_rows!("context.backlinks", 10)
+    settings.context_section_rows_for("context.backlinks").should eq 10
+    settings.context_section_rows_for("context.links_out")
+      .should eq Burl::UI::Settings::DEFAULT_CONTEXT_SECTION_ROWS
+  end
+
+  it "reads `all` back as nil rather than as a number" do
+    # `0` is how "unbounded" survives a round trip through JSON, and
+    # this method is the only place that knows it. Everything above it
+    # sees an `Int32?`, which is exactly what `ContextSection` takes for
+    # its `bound` -- so `all` makes a list behave like REFLOW.
+    settings = Burl::UI::Settings.new
+    settings.set_context_section_rows!("context.links_out", nil)
+    settings.context_section_rows["context.links_out"]
+      .should eq Burl::UI::Settings::CONTEXT_SECTION_ROWS_ALL
+    settings.context_section_rows_for("context.links_out").should be_nil
+  end
+
+  it "stores an explicit 5 rather than deleting the key" do
+    # "I chose 5" and "I have never touched this" are different states,
+    # and only the second should follow the default if it ever moves.
+    settings = Burl::UI::Settings.new
+    settings.set_context_section_rows!("context.backlinks",
+      Burl::UI::Settings::DEFAULT_CONTEXT_SECTION_ROWS)
+    settings.context_section_rows.has_key?("context.backlinks").should be_true
+  end
+
+  it "clamps a hand-edited value on read as well as on write" do
+    # `.load` writes JSON straight onto the property and never passes
+    # through the setter, which is `#context_pane_width_clamped`'s
+    # reason exactly. A negative reads as `all` rather than as 1: it
+    # cannot have been typed as an attempt to say "one row".
+    settings = Burl::UI::Settings.new
+    settings.context_section_rows["context.backlinks"] = -4
+    settings.context_section_rows_for("context.backlinks").should be_nil
+    settings.context_section_rows["context.attachments"] = 10_000
+    settings.context_section_rows_for("context.attachments")
+      .should eq Burl::UI::Settings::MAX_CONTEXT_SECTION_ROWS
+  end
+
+  it "clamps what the setter is handed" do
+    settings = Burl::UI::Settings.new
+    settings.set_context_section_rows!("context.backlinks", 0)
+    # Zero through the setter is not `all` -- `all` is `nil`, and a
+    # caller passing 0 meant a count. Clamped to the floor of 1.
+    settings.context_section_rows_for("context.backlinks").should eq 1
+  end
+
+  it "offers 5, 10, 20 and all, in that order" do
+    # Note 81 §11 item 8. Spelled out rather than read off the constant,
+    # so a spec that enumerated it could not pass whatever it said.
+    Burl::UI::Settings::CONTEXT_SECTION_ROW_CHOICES
+      .should eq [5, 10, 20, Burl::UI::Settings::CONTEXT_SECTION_ROWS_ALL]
+  end
+
+  it "survives a round trip through JSON" do
+    settings = Burl::UI::Settings.new
+    settings.set_context_section_rows!("context.backlinks", 20)
+    settings.set_context_section_rows!("context.links_out", nil)
+    back = Burl::UI::Settings.from_json(settings.to_json)
+    back.context_section_rows_for("context.backlinks").should eq 20
+    back.context_section_rows_for("context.links_out").should be_nil
+    back.context_section_rows_for("context.attachments")
+      .should eq Burl::UI::Settings::DEFAULT_CONTEXT_SECTION_ROWS
+  end
+
+  it "reads a settings.json written before this field existed" do
+    # Every file on disk today. `JSON::Serializable` falls back to the
+    # declaration default, which is what makes the field additive.
+    back = Burl::UI::Settings.from_json(%({"font_size": 18}))
+    back.context_section_rows.should be_empty
+    back.context_section_rows_for("context.backlinks")
+      .should eq Burl::UI::Settings::DEFAULT_CONTEXT_SECTION_ROWS
+  end
+end

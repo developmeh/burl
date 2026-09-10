@@ -1,0 +1,19 @@
+# #494: `... 1 more` clicked.
+#
+# All six rows now, and no overflow row under them.
+#
+# **The section is exactly as tall as it was** -- 154px, seven rows,
+# identical to `links-out-overflow` -- and that is the assertion rather
+# than a coincidence. "Expands in place" means the overflow row is
+# replaced by what it was counting, not that rows are added beneath it,
+# so a section overflowing by exactly one row does not move a pixel of
+# anything below it when it is expanded. A layout that grew here would
+# be adding the rows and leaving the `... N more` row where it was.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+links_out One (new), Two (new), Three (new), Four (new), Five (new), Six (new)
+region context.backlinks 580 28 220 66
+region context.attachments 580 100 220 66
+region context.links_out 580 172 220 154

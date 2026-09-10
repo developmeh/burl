@@ -4302,3 +4302,33 @@ context-section-toggled-back	expand-all,down,edit-body,click:650:35,click:650:35
 # painted. REFLOW sits at y=222 on this note (see
 # `context-backlinks.rules`' region lines).
 context-section-controls-collapsed	expand-all,down,edit-body,click:650:229
+
+# #494: the overflow row, which #493 shipped with no golden behind it
+# because the demo seed's longest CONTEXT list is two rows and nothing
+# in the corpus could exceed a bound of 5.
+#
+# Six `[[links]]` pasted into the body gives LINKS OUT six rows -- they
+# are dangling, and `#links_out_rows` counts a dangling link as a row it
+# draws, dimmed -- so the section shows five and `... 1 more`. Reached
+# by making a real list too long rather than by driving the bound down
+# to 1, which is the honest version of the same test: this is what a
+# notebook does on its own.
+links-out-overflow	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape
+# ...and the overflow row clicked, which expands in place. LINKS OUT is
+# the fourth row grid down; the `... 1 more` row sits under its five, at
+# y=172+6*22 on the frame above.
+links-out-overflow-expanded	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,click:650:307
+# #494: the header's right-click menu, open. `Show 5 / 10 / 20 / all`
+# with `[x]` on the value in force, over the BACKLINKS header at y=28.
+context-rows-menu-open	expand-all,down,edit-body,right-click:650:35
+# #494: the settings panel's half of the per-section row count.
+# Scrolled to the bottom, which is where the three `Rows:` spinners are
+# -- one per bounded CONTEXT section, in the order the column draws
+# them. The header's right-click writes the same value; this is the
+# surface somebody looking for the setting will find.
+settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
+# #494: the menu used, not just opened. LINKS OUT overflowing at the
+# default bound of 5, then `all` picked from its header's right-click --
+# the setting written, the bound gone, all six rows drawn and no
+# `... N more` under them. The end-to-end path section 14 Q5 asked for.
+links-out-rows-all	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,right-click:650:180,context-rows-all

@@ -107,6 +107,14 @@ module Burl
         # the same handling the toggle button beside it gets). See
         # `app_matrix.cr`.
         ViewMenu
+        # The CONTEXT section header's right-click menu (#494): `Show 5 /
+        # 10 / 20 / all`, writing the per-section row bound §14 Q5 asks
+        # for. Its own mode rather than a second `ContextMenu` state on
+        # exactly `ViewMenu`'s and `SpellMenu`'s reasoning above --
+        # different trigger, different pane -- and one more besides:
+        # every entry of the tree's menu acts on the selected note, and
+        # these act on a **region id**. See `app_section_menu.cr`.
+        SectionMenu
         # The body pane's right-click menu: hunspell's suggestions for
         # the misspelled word under the pointer (ADR-0022, #115). Its own
         # mode rather than a second `ContextMenu` state because it leaves
@@ -4058,6 +4066,8 @@ module Burl
             update_context_menu
           when Mode::ViewMenu
             update_view_menu
+          when Mode::SectionMenu
+            update_section_menu
           when Mode::IconPicker
             update_icon_picker
           when Mode::SpellMenu

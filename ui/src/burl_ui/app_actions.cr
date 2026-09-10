@@ -1248,6 +1248,30 @@ module Burl
           App.view_action(MATRIX_VIEW)   => -> { set_note_view!(MATRIX_VIEW) },
           App.view_action(CALENDAR_VIEW) => -> { set_note_view!(CALENDAR_VIEW) },
 
+          # --- #494's per-section row bounds ----------------------------
+          #
+          # `App.section_rows_action`'s names, which is what the section
+          # header's menu builds its entries from -- so the menu cannot
+          # name an action this table does not have. Zero-argument like
+          # the views above them, and the section they act on is
+          # `@pending_section_rows_id` rather than a parameter, which is
+          # the tree menu's own shape: its entries say `Delete`, not
+          # `delete note 7`.
+          #
+          # That is also the "no back door" rule doing real work.
+          # Dispatched from anywhere other than the open menu -- a script
+          # step, a future chord -- the pending id is nil and
+          # `#set_section_rows!` does nothing, so a named action cannot
+          # reach a section nobody pointed at.
+          #
+          # No keyboard bindings, on `#set_selected_format!`'s argument:
+          # the header menu and the settings panel are this feature's two
+          # stated surfaces, and §14 Q5 asked for exactly those two.
+          App.section_rows_action(5)   => -> { set_section_rows!(5) },
+          App.section_rows_action(10)  => -> { set_section_rows!(10) },
+          App.section_rows_action(20)  => -> { set_section_rows!(20) },
+          App.section_rows_action(nil) => -> { set_section_rows!(nil) },
+
           # The icon picker (ADR-0023 §4, ticket #123) -- the surface that
           # finally writes `notes.icon`. See `app_icon_picker.cr`.
           #

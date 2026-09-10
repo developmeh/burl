@@ -408,6 +408,9 @@ module Burl
         # as `#draw_context_menu` just above it, so it is drawn here
         # rather than inside the body pane's scissor further down.
         draw_view_menu if @mode == Mode::ViewMenu
+        # #494's section-header menu, on exactly the same terms as the
+        # view menu above it: gated on its own mode, so a run that never
+        # right-clicks a section header draws not one pixel of it.
         draw_file_menu if @mode == Mode::FileMenu
         # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
         # in this pane and drawn on the identical terms: gated on its own
@@ -470,6 +473,21 @@ module Burl
         # The third column, after the body pane it now bounds and before
         # the footer that bounds them both.
         draw_context_pane
+
+        # #494's section-header menu, **after the column rather than with
+        # the other menus above**, and this is the one line of it that a
+        # rule could not have found.
+        #
+        # Every other overlay in this method is drawn before
+        # `#draw_context_pane`, and the view menu gets away with it only
+        # because it opens under TASKS -- the last section -- where there
+        # is nothing left to paint over it. This menu opens under whatever
+        # header was right-clicked, so drawn up there it came out with
+        # BACKLINKS' own rows showing through its background. The golden
+        # is what caught it: the manifest, the mode and every region rule
+        # were correct on that frame, because they describe what was
+        # *asked for* rather than what survived to the framebuffer.
+        draw_section_menu if @mode == Mode::SectionMenu
 
         # The shader-trust offer (ADR-0023 §5, ticket #124), in the strip
         # `#content_h` reserved for it directly above the footer.
@@ -920,6 +938,8 @@ module Burl
           {"context_menu", popup_bounds(@context_menu)}
         when Mode::ViewMenu
           {"view_menu", popup_bounds(@view_menu)}
+        when Mode::SectionMenu
+          {"section_menu", section_menu_bounds}
         when Mode::SpellMenu
           {"spell_menu", popup_bounds(@spell_menu)}
         when Mode::IconPicker

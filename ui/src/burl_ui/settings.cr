@@ -518,6 +518,38 @@ module Burl
       DEFAULT_CONTEXT_PANE_W = 220
       MIN_CONTEXT_PANE_W     = 170
       MAX_CONTEXT_PANE_W     = 700
+
+      # --- #494: how many rows a bounded CONTEXT section shows ----------
+      #
+      # Note 81 §3 bounds every CONTEXT list and §14 Q5 decides the bound
+      # is configurable **both** ways -- the section header's right-click
+      # and a row in the settings panel, writing one value. 5 is the
+      # default (Paul, 2026-09-10), and #493 shipped it as a constant in
+      # `app_context_pane.cr`; this is that constant becoming a setting.
+      #
+      # **Keyed by region id, never by position**, which is #492's reason
+      # exactly: `context.backlinks` survives a section being inserted
+      # above it and `"section 2"` would silently start configuring
+      # something else.
+      #
+      # Here rather than in the `.burl`, and #494's own ticket makes the
+      # argument: a row count is something the app is *told*, not
+      # something it *observes*, so ADR-0040 §1's ratified boundary
+      # clause would put it inside the hash if it were ever a per-file
+      # pin. It is not one -- it is a `Settings` value like
+      # `context_pane_width`, and that is deliberate. Per-file row counts
+      # would be a #49 slice and a decision for Paul.
+      DEFAULT_CONTEXT_SECTION_ROWS =   5
+      MAX_CONTEXT_SECTION_ROWS     = 200
+      # `0` is **all**, stored rather than derived because "unbounded"
+      # has to survive a round trip through JSON as a number.
+      # `#context_section_rows_for` is the only reader that knows this
+      # and it hands back an `Int32?`, so nothing above it has to.
+      CONTEXT_SECTION_ROWS_ALL = 0
+      # What the header menu offers, in the order it draws them
+      # (note 81 §11 item 8: `Show 5 / 10 / 20 / all`).
+      CONTEXT_SECTION_ROW_CHOICES = [5, 10, 20, CONTEXT_SECTION_ROWS_ALL]
+
       # What the panel's spinner may write (#330).
       #
       # The ceiling is `Pacer::ACTIVE_FPS`: an idle target above the
@@ -807,6 +839,24 @@ module Burl
       # given directly above: it is something the app observes the user
       # doing and writes down, not a row anybody types a number into.
       property context_pane_width : Int32 = DEFAULT_CONTEXT_PANE_W
+
+      # #494's per-section row bounds, keyed by region id.
+      #
+      # Sparse on purpose: a section the reader has never configured has
+      # no key, and `#context_section_rows_for` answers
+      # `DEFAULT_CONTEXT_SECTION_ROWS` for it. Writing every section's
+      # default in would make the file claim decisions nobody made, and
+      # would freeze today's default into every settings.json the moment
+      # it was first opened -- so changing the default later would change
+      # it for nobody.
+      #
+      # Deliberately not a constructor parameter, on `recent_paths`'
+      # standard: the parameters are values a caller might reasonably
+      # build a `Settings` with, and this is something the app is told
+      # and writes down. The declaration default is what
+      # `JSON::Serializable` falls back to for every settings.json on
+      # disk today, none of which has this field.
+      property context_section_rows : Hash(String, Int32) = {} of String => Int32
 
       def initialize(@font_size : Int32 = DEFAULT_FONT_SIZE,
                      @autosave_interval_seconds : Int32 = DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
@@ -1274,6 +1324,40 @@ module Burl
       # widening it again returns the column the person chose.
       def context_pane_width_clamped : Int32
         @context_pane_width.clamp(MIN_CONTEXT_PANE_W, MAX_CONTEXT_PANE_W)
+      end
+
+      # How many rows the CONTEXT section with this region id shows, or
+      # `nil` for all of them (#494).
+      #
+      # **`Int32?` rather than a sentinel**, so that `0 means all` is
+      # known here and nowhere else. `ContextSection` takes exactly this
+      # type for its `bound` and reads nil as "not a bounded list", which
+      # is the same shape arriving from a different direction and is why
+      # the two fit without a translation step.
+      #
+      # Clamped on read as well as on write, for
+      # `#context_pane_width_clamped`'s reason exactly: `.load` writes
+      # JSON straight onto the property and never passes through the
+      # setter, so a hand-edited `"context.backlinks": -4` would
+      # otherwise reach the layout untouched. A negative is read as
+      # `all` rather than as 1, because it cannot have been typed as an
+      # attempt to say "one row".
+      def context_section_rows_for(id : String) : Int32?
+        stored = @context_section_rows[id]?
+        return DEFAULT_CONTEXT_SECTION_ROWS if stored.nil?
+        return nil if stored <= CONTEXT_SECTION_ROWS_ALL
+        stored.clamp(1, MAX_CONTEXT_SECTION_ROWS)
+      end
+
+      # The only writer. `nil` is `all`.
+      #
+      # Writes the default explicitly rather than deleting the key when
+      # somebody picks 5, and that is deliberate: "I chose 5" and "I have
+      # never touched this" are different states, and only the second one
+      # should follow the default if the default ever changes.
+      def set_context_section_rows!(id : String, rows : Int32?) : Nil
+        @context_section_rows[id] =
+          rows.nil? ? CONTEXT_SECTION_ROWS_ALL : rows.clamp(1, MAX_CONTEXT_SECTION_ROWS)
       end
 
       # The size to open at, clamped on read as well as on write, for

@@ -1,0 +1,28 @@
+# #494: the overflow row, and the gap #493 declared rather than papered
+# over.
+#
+# Six `[[links]]` pasted into the body give LINKS OUT six rows -- they
+# are dangling, and `#links_out_rows` draws a dangling link as a row,
+# dimmed, with `(new)` after it -- so the section shows five and
+# `... 1 more` under them.
+#
+# Reached by making a real list too long rather than by driving the
+# bound down to 1, which is the honest version of the same test: this is
+# what a notebook does on its own, and a bound of 1 would be a fixture
+# proving the fixture.
+#
+# `links_out` reports the rows the section *drew*, so five entries here
+# against six links in the body is the assertion: the bound is applied
+# where the rows are drawn and nowhere else.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+links_out One (new), Two (new), Three (new), Four (new), Five (new)
+
+# 154px is seven rows: the header, the five the bound allows, and
+# `... 1 more`. The two sections above are untouched at their usual
+# heights, which is what says the growth is this section's alone.
+region context.backlinks 580 28 220 66
+region context.attachments 580 100 220 66
+region context.links_out 580 172 220 154
