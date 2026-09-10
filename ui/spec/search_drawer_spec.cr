@@ -143,6 +143,47 @@ describe Burl::UI::VirtualNote::SearchSource do
     end
   end
 
+  it "addresses every drawn task line and lays out only the task-kind hits" do
+    # Paul, 2026-09-10: a click on a token in a search view filters
+    # whatever kind put the line on screen, and a context row is
+    # clickable too. So a Body hit on a task line and a context row are
+    # in `#tasks` (addressable) but not in `#lens?` (laid out); the task
+    # kinds' own hits are in both; and `#source` still has one line per
+    # task, so a lens index is an address index.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Chores",
+        "Call Mom +family\nBuy oat milk\nShip it +burl\nWrite the burl notes\n", format: "todotxt")
+
+      # `burl` as a Body hit only: line 3 says burl in prose, line 2 has
+      # the +burl tag. Context lines 1 either side draw lines 1..3.
+      body_only = Burl::UI::VirtualNote::SearchSource.new(
+        Q.new(text: "burl", kinds: [Kind::Body], context_lines: 1)).build(db.db)
+      body_only.tasks.map(&.line).should eq([1, 2, 3])
+      Burl::Blocks.split(body_only.source).size.should eq(3)
+      (0..2).map { |i| body_only.lens?(i) }.should eq([false, false, false])
+      body_only.address(2).not_nil!.text.should eq("Write the burl notes")
+      # The row's number is the document's hits, not the addressable set:
+      # two hits, three reachable lines.
+      body_only.hit_count.should eq(2)
+      body_only.count.should eq(3)
+      Burl::UI::VirtualNote::Reference.new(
+        Burl::UI::VirtualNote::TaskSource.new, body_only).hit_count.should eq(2)
+
+      # The same query with the task kinds on: lines 2 and 3 are task
+      # lines whose text says burl, so both are Tasks hits and laid out;
+      # line 1 is drawn as their context, addressable but not laid out.
+      all_kinds = Burl::UI::VirtualNote::SearchSource.new(
+        Q.new(text: "burl", context_lines: 1)).build(db.db)
+      all_kinds.tasks.map(&.line).should eq([1, 2, 3])
+      (0..2).map { |i| all_kinds.lens?(i) }.should eq([false, true, true])
+      all_kinds.lens?(3).should be_false
+
+      # A note with no mask lays out everything it addresses.
+      Burl::UI::VirtualNote::TaskSource.new.build(db.db).lens?(0).should be_true
+    end
+  end
+
   it "labels its scope by title and its kind by glyph, and a task source says nothing (#497)" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

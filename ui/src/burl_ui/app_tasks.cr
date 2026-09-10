@@ -536,6 +536,15 @@ module Burl
 
       # The line the `index`-th task's first row is on, in the last
       # layout, or nil on a lens with no per-task rows.
+      # Does the shown reference lay the `index`-th task out in the matrix
+      # and the calendar? `VirtualNote#lens?`, or true with no reference
+      # shown: a real note lays out every task it has. The two producers
+      # ask this beside their `hide_completed_tasks?` skip, so the
+      # document they parse never shrinks under the index they bake.
+      private def virtual_lens_index?(index : Int32) : Bool
+        (ref = @shown) ? ref.note.lens?(index) : true
+      end
+
       private def virtual_line_of(index : Int32) : Int32?
         @virtual_rows.index(index)
       end
