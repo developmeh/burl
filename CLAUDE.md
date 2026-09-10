@@ -193,6 +193,24 @@ first and hit anyway:
   `just render` and `just shots` strip unconditionally, which is the one
   thing that does not depend on which shell you came from.
 
+  **And the strip is a property of how `just render` and `just goldens`
+  invoke the nix app, not something you reproduce by clearing two
+  variables yourself.** Measured 2026-09-10: `harness.sh` called
+  directly with `env -u DISPLAY -u LD_LIBRARY_PATH`, a one-line
+  `SCENARIOS` file and `BURL_UI` from `packages.burl-ui` failed five
+  times for five times — the wrapped binary put `/run/opengl-driver/lib`
+  back on the path while the harness set `DISPLAY` for its own Xvfb, so
+  the failing combination reassembled itself from the two ends after
+  both had been cleared. To run a subset, change what the *app* is
+  given; do not hand-roll the invocation.
+
+  **Five identical failures are one measurement, not five.** Same
+  session, and worth its own line because the trap above is exactly what
+  makes re-running feel like progress. The error text was complete after
+  the first run and named the cause; four more runs added nothing. When
+  a command fails the same way twice, the next action is reading the
+  message, not repeating the command.
+
   **That table is still true, and it was never the whole story (#233).**
   The same message — "Xvfb came up without the GLX extension" — was
   *also* being produced by an Xvfb that had GLX, from inside the
