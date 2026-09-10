@@ -293,6 +293,17 @@ module Burl
       # it would be inert rather than wrong -- and a stored value no
       # surface can clear is still a thing somebody has to explain.
       def set_note_view!(view : String?) : Nil
+        # The lens control applies to a shown reference (note 81 §3,
+        # #495): the lens is the handle's, stored on no row because there
+        # is none, and the two viewport pins are the same ones a note's
+        # view change makes (`#set_selected_view!`).
+        if ref = @shown
+          return if ref.lens == view
+          ref.lens = view
+          pin_body_scroll_for_matrix!
+          pin_body_scroll_for_calendar!
+          return
+        end
         return unless @tree.selected_row.try(&.item.format) == Burl::Tasks::FORMAT
         set_selected_view!(view)
       end

@@ -10,8 +10,10 @@ Grew out of #287 (closed invalid) and #288's record of the spec
 contradicting itself; implemented by #289, amended by #292 (rule 3's
 second reason withdrawn, rule 2's own coin toss fixed, and the markdown
 grammar's adoption ruled on) and by #309 (what the markdown reading
-view draws of an adopted line). `CONFORMANCE.md` deliberately says none of
-this — see "Where this is written down".
+view draws of an adopted line), and on 2026-09-10 by #490/#495 (the MCP
+server is a second writer this file never named; which rules bind it).
+`CONFORMANCE.md` deliberately says none of this — see "Where this is
+written down".
 
 ## Context
 
@@ -310,6 +312,70 @@ now claiming to have been created three weeks after it was finished --
 the same nonsense the completion-ordering refusal above exists to
 prevent, arrived at from the other direction. Rule 1 asks for a date on
 a line burl completes; nothing asks for one on a line burl reopens.
+
+## The second writer (2026-09-10, #490 and #495)
+
+Written when `Burl::TaskWrite` gave the UI a way to complete a task in
+a note it holds no buffer for (#442's tick on the aggregate), and the
+lane building it reported a conformance gap in `burl-mcp`'s
+`burl_task_complete` against **rule 3**. That report was wrong, in a
+way the rule invites and this section exists to close.
+
+**The wrong reading, kept visible.** `TaskWrite#complete` stamps a
+completed line's creation date off the block's `UUID.v7` id when the
+line has none, as `App#toggle_todo!` does; `#task_complete` in
+`mcp/tools.cr` calls `#completed` and stamps nothing. Read as "the MCP
+path skips rule 3's inference", that is a defect. It is not. Rule 3
+scopes the inference to `#toggle_todo!` *by name* and argues why: the
+gesture is discrete, names one line, and is itself the write that
+destroys the uuid, so the read has to happen there or nowhere. A
+tool call has no such gesture. **On rule 3 the MCP path is
+conformant.**
+
+**What is actually wrong is one layer up.** This ADR names the MCP
+server nowhere. Its headline is *every task line burl writes*, rule 1
+is *completion requires creation, in burl*, and the Context records
+that the shard's `#completed` "emits no creation date a line did not
+already have". So an assistant completing an undated line through
+`burl_task_complete` leaves it with a completion date and no creation
+date, which is exactly the shape rule 1 forbids -- and nothing in the
+file says whether that writer was ever meant to be bound. It was
+written against the UI's writers, and there is a second writer that was
+never considered. Every rule above was stated as "burl", and burl has
+two front doors.
+
+**Amendment: the MCP tools are a writer, and these rules bind them.**
+
+- **Rules 1, 2 and 4 bind the MCP path.** A write is a write.
+  `burl_task_complete` must leave both dates on the line it completes;
+  `burl_task_create` already stamps `now` (rule 2, and it was the one
+  tool that did); `burl_note_set_body` stays exempt under rule 4's
+  whole-body-replace boundary, which was always the right reading of
+  it.
+- **Rule 3 does not bind it, and that is stated rather than left to be
+  inferred.** The inference needs a discrete gesture that is itself the
+  write destroying the uuid, so it can be read at the last moment it
+  means anything. `TaskWrite#complete` has one -- it is the aggregate's
+  tick, the same gesture as `#toggle_todo!` addressed by a different
+  route -- and reads the id off the base blocks it is about to merge
+  against. A tool call completing a line by number has none; for a
+  legacy line it stamps `today` under rule 2's fallback, the same
+  answer `#toggle_todo!` gives when the id cannot say (`TODAY_OVERRIDE`
+  or a non-v7 id), and the same "wrong but bounded" the rule already
+  accepts. **Extending the inference to the MCP path is not a
+  conformance fix and should not be filed as one.**
+
+**Where the fix lands.** Not here, and not in #495: Paul folded it into
+#502 (the refactor proper), where `#task_complete`'s todotxt arm
+converges on `TaskWrite#rewrite` and inherits the stamp with the
+recipe. Until then the gap is real and is recorded here rather than in
+a ticket, on the freeze in force while #490's scope is set.
+
+The general lesson, since this file already carries one: a finding is
+two things, the defect and the citation, and the citation is the part
+somebody acts on. The defect was real; the rule cited excluded the
+writer by name, and the file's own text made that easy to miss because
+it never said the writer existed.
 
 ## Consequences
 

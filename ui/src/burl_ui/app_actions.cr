@@ -333,7 +333,12 @@ module Burl
             # the word list and the selection are both rebuilt on the way
             # in (`#open_dictionary!`).
             disarm_dictionary!
-            @mode = Mode::Tree
+            # Escape *in* the task list hides the reference; Escape out of
+            # an overlay opened over it goes back to it (#495). The pane
+            # and the keyboard move together, which `#update`'s first
+            # line also guarantees.
+            hide_reference! if @mode == Mode::Tasks
+            @mode = @shown ? Mode::Tasks : Mode::Tree
             nil
           },
 

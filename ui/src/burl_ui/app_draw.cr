@@ -286,11 +286,14 @@ module Burl
         # draws.
         @menu_overflow.clear
 
-        # The outline column has exactly four possible contents, and
+        # The outline column has exactly three possible contents, and
         # this is where that is decided: the tree; while `Mode::Find` is
         # up, the query field, the scope chips and the results
-        # (`app_find.cr`, mockup rev 2 frame 4); and while `Mode::Tasks`
-        # is up, the task list and its tag chips (`app_tasks.cr`, #180).
+        # (`app_find.cr`, mockup rev 2 frame 4); and while
+        # `Mode::Dictionary` is up, the word list. `Mode::Tasks` used to
+        # be a fourth and is not since #495: the task list is a virtual
+        # note in the *body* pane (`app_tasks.cr`, ADR-0041), and the
+        # tree stays where it is beside it.
         # Both of the latter are a *replacement*, not an
         # overlay, which is why they are branches here rather than another
         # `draw_*_if_mode` line below beside the three panels that float
@@ -306,21 +309,12 @@ module Burl
         # that leaves one mode missing the footer.
         if @mode == Mode::Find
           draw_find_panel
-        elsif @mode == Mode::Tasks
-          # #180's aggregate, on exactly the terms above: a *replacement*
-          # for the column's contents, not an overlay, so it is a second
-          # arm of this one branch rather than another `draw_*_if_mode`
-          # line below. Everything after it -- the divider, the overlays,
-          # the body pane, the footer -- is untouched, which is the whole
-          # reason the branch is here and not an early return with a copy
-          # of the tail after it.
-          draw_tasks_panel
         elsif @mode == Mode::Dictionary
-          # #252's word list, the column's fourth possible occupant and
-          # a third arm of this one branch on exactly the terms above.
-          # The comment two blocks up said the column has "exactly three
-          # possible contents"; it has four, and the count is the only
-          # part of that paragraph this changes.
+          # #252's word list, the column's third possible occupant and
+          # a second arm of this one branch on exactly the terms above.
+          # It was the fourth while #180's task list took this column;
+          # #495 moved that into the body pane and the count above is
+          # three again.
           draw_dictionary_panel
         else
           # Clipped to the outline column, for the same reason the body
@@ -372,7 +366,13 @@ module Burl
           # entirely. Caught by the harness rather than by reading: with
           # it inside, `empty-state` failed its own `ink ratio` rule at
           # 0.0 and 393 pixels differed from the golden.
-          draw_empty_state if empty_tree?
+          #
+          # `@mode != Mode::Tasks` matches `app_manifest.cr`'s own guard on
+          # the `empty_state` region: since #495 the task list draws in
+          # the *body* pane, and a zero-note database can have it open
+          # (nothing stops Ctrl+T), so the placeholder would sit under a
+          # virtual note in a region the manifest does not declare.
+          draw_empty_state if empty_tree? && @mode != Mode::Tasks
         end
 
         # Stops at the footer's top edge, not the window's: the footer is

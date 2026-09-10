@@ -2559,6 +2559,14 @@ module Burl
         # harness fails any frame with ink outside a declared region, so
         # drawing here without declaring there breaks every scenario at
         # once.
+        #
+        # ...and the third state (#495): a held reference draws instead of
+        # the buffer, whatever the selection is, and `app_manifest.cr`
+        # declares `body.results` on the same predicate.
+        if ref = @shown
+          draw_virtual_note(ref)
+          return
+        end
         return unless @body_note_id
 
         # Item 3b: *viewing* a "markdown" or "todotxt" note draws a
@@ -2988,6 +2996,12 @@ module Burl
       # the view being hit-tested" true by identity rather than by
       # determinism.
       private def structured_body_lines : Array(StyledLine)?
+        # A shown reference is the pane's third state (ADR-0041 §2), asked
+        # before the buffer so that every hit test in this file resolves
+        # against the lines that were drawn.
+        if ref = @shown
+          return virtual_lines(ref)
+        end
         return nil if editing_body?
         return nil unless @body_note_id
         # #213's three entries are the focused cell, its text and its

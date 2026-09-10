@@ -1,37 +1,20 @@
-# The aggregate actually aggregating: `Getting started` is switched to
-# todotxt first (`set-format-todotxt`, ticket #2's own action), so the
-# file has two todo.txt notes and the list has two groups.
-#
-# The demo fixture ships exactly one todotxt note, which means the plain
-# `tasks-overview` frame cannot tell "every task in the file" from "one
-# note's tasks". This one can: five tasks under two headers, in
-# `notes.id` order, which is the order `Burl::Tasks#all` documents and
-# the first thing that depends on it.
+# Two todotxt notes, five tasks, two sections in the aggregate. The
+# CONTEXT column's own count beside it (#293) is the *selected* note's
+# share -- `Getting started`, just switched to todotxt, one open task --
+# which is the frame where the two surfaces can be told apart.
 mode Tasks
 footer_chip tasks
 tasks_count 5
-rows 5
-
-# Note 2's one task first (a markdown body reads perfectly well as a
-# one-line task list -- todo.txt has no syntax a sentence can fail), then
-# note 6's four. The `Getting started` and `Second root note` headers
-# between them are labels, not rows, which is why this is 5 and not 7.
-row 0 title [ ] D2 tree spike.
-row 1 title [ ] (A) Call Mom @phone +family
-row 2 title [x] Buy milk @errands
-row 3 title [ ] Write the +burl design addendum @desk, see [..
-row 4 title [ ] (B) Review the render goldens +burl
-
-# The vocabulary is unchanged: `D2 tree spike.` carries no tags, so a
-# note joining the aggregate does not necessarily join the chip row.
 tasks_filter all
 tasks_tags +burl, +family, @desk,, @errands, @phone
-selected 1
-
-# The CONTEXT column is beside the *selected* note, which is the one
-# this scenario switched to todo.txt -- one open task and no done ones,
-# read from a body that was written as a sentence (#293). Both halves
-# are drawn including the zero: `1 open - 0 done` and `1 open` would
-# otherwise be two shapes of the same row, and "nothing done yet" is an
-# answer as much as a number is.
 task_counts 1 open - 0 done
+
+rows 6
+selected 1
+body_text D2 tree spike.
+body_drawn Getting started\n[ ] D2 tree spike.\nSecond root note\n[ ] (A) Call Mom\n@phone +family\n[x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
+body_lines 13
+
+# The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
+# held reference is the third state, and no editor rule is asked here.
+region body.results 400 0 160 430

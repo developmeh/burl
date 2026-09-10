@@ -1,0 +1,23 @@
+# The quadrant drag on the aggregate (#442): `Ship the release` out of
+# DO and into DELEGATE, through its address. The selected note owns the
+# line, so the reloaded buffer shows the pair moving; nothing else on
+# the line moved.
+mode Tasks
+footer_chip tasks
+view none
+matrix_drag none
+body_text (A) Ship the release due:2026-09-04 ike:delegate\n(A) 2026-08-23 Write the ADR ike:schedule\n(C) 2026-08-23 Answer the survey ike:delegate\n(C) 2026-08-23 Tidy the bench dir ike:drop\n2026-08-23 Unfiled and still in the file
+
+rows 6
+selected 5
+tasks_count 5
+tasks_tags none
+
+body_lines 15
+# DO is empty and DELEGATE holds two after the drop: the grid re-read
+# from the file, not a display state.
+body_drawn DO 0SCHEDU..\n(none)[ ] (A)\nWrite the\nADR\nike:sche..\n\n\n\nDELEGA..DROP 1\n[ ] (A)[ ] (C)\nShip theTidy the\nreleasebench dir\ndue:202..ike:drop\nike:dele..\n[ ] (C)
+
+# The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
+# held reference is the third state, and no editor rule is asked here.
+region body.results 400 0 160 430

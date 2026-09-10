@@ -1,31 +1,17 @@
-# One tag's view, reached from the keyboard: Tab (`tasks-filter-next`)
-# once, off `all` and onto the first chip in the derived vocabulary.
-#
-# Per-tag views are *stepping* verbs rather than a named action each, and
-# that is forced rather than chosen: `App#build_actions` holds
-# zero-argument entries, so "go to +burl" would have to be a name like
-# `open-recent:3` -- which that table's own comment says is affordable
-# only for a set that is fixed, small and statically known. A tag
-# vocabulary is none of those. See `app_tasks.cr`.
+# Tab once from `all`: the first tag in the vocabulary, `+burl`, and
+# the aggregate re-read through `Burl::Tasks#all(project:)` -- the
+# reader's own filter, not a predicate written in the UI.
 mode Tasks
 footer_chip tasks
-
-# Two of the four tasks carry `+burl`. This is the assertion no golden
-# can make: a tag view and the unfiltered list are the same rows drawn
-# the same way with fewer of them, so a photograph cannot tell "filtered
-# to +burl" from "this file has two tasks in it".
 tasks_filter +burl
 tasks_count 2
-rows 2
-row 0 title [ ] Write the +burl design addendum @desk, see [..
-row 1 title [ ] (B) Review the render goldens +burl
-
-# The chip row is unchanged, and that is the point of deriving the
-# vocabulary from an *unfiltered* scan: derive it from the filtered set
-# and this list would collapse to `+burl` alone, with no chip left to
-# press to get back out. `Burl::Tasks#all` is asked twice on a filtered
-# open for exactly this reason -- see `App#refresh_tasks!`, which also
-# says why that is affordable (a view opening, not a frame).
 tasks_tags +burl, +family, @desk,, @errands, @phone
 
-selected 1
+rows 2
+selected 0
+body_drawn Second root note\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
+body_lines 7
+
+# The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
+# held reference is the third state, and no editor rule is asked here.
+region body.results 400 0 160 430

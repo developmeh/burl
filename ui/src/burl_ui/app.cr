@@ -31,6 +31,7 @@ require "./platform"
 require "./external_links"
 require "./palette"
 require "./task_list"
+require "./virtual_note"
 require "./word_list"
 require "./overlay"
 
@@ -905,9 +906,19 @@ module Burl
         @tasks_tags = [] of TaskList::Tag
         @tasks_filter = nil.as(TaskList::Tag?)
         @tasks = [] of Burl::Tasks::Task
-        @tasks_rows = [] of TaskList::Row
         @tasks_selected = 0
         @tasks_scroll = RaylibWidgets::Scrollbar.new
+        # The references this session holds and the one in the main pane
+        # (`virtual_note.cr`, #495; ADR-0041), with the shown note's last
+        # layout beside them: the lines, one task index per line for the
+        # list lens's hit test, and the header's notice about the last
+        # write. Empty here for the reason the task list above is:
+        # opening one is what a scan costs.
+        @references = [] of VirtualNote::Reference
+        @shown = nil.as(VirtualNote::Reference?)
+        @virtual_memo = nil.as({Tuple(UInt64, String?, Int32, Int32, UInt64, Bool, Int32, Array(Int32), String, Int32, Int32), Array(StyledLine)}?)
+        @virtual_rows = [] of Int32?
+        @virtual_notice = nil.as(String?)
 
         # The personal dictionary's panel (`app_dictionary.cr`, #252):
         # the words the file has learned, which one is highlighted, the
@@ -1377,9 +1388,16 @@ module Burl
         @tasks_tags = [] of TaskList::Tag
         @tasks_filter = nil
         @tasks = [] of Burl::Tasks::Task
-        @tasks_rows = [] of TaskList::Row
         @tasks_selected = 0
         @tasks_scroll = RaylibWidgets::Scrollbar.new
+        # A reference is a reading of the file that was just closed, and
+        # a `Task#note_id` inside one would name a row of the old
+        # database -- the same rule the find results above follow.
+        @references = [] of VirtualNote::Reference
+        @shown = nil
+        @virtual_memo = nil
+        @virtual_rows = [] of Int32?
+        @virtual_notice = nil
         # The words belong to the file that was just closed -- the same
         # rule `@dictionary` itself follows two dozen lines up, where it
         # is rebuilt rather than reused. Leaving the list would show the
@@ -2747,7 +2765,7 @@ module Burl
         # note, and a panel that went on listing the old text would be
         # showing a task as open that the assistant beside it has just
         # ticked off.
-        refresh_tasks! if @mode == Mode::Tasks
+        refresh_references! unless @references.empty?
         # ...and the word list (#252). The narrowest of the three and
         # still the same fact: a second burl on this file, or a person
         # at `sqlite3`, can add or remove a row while this panel is up,
@@ -3232,7 +3250,17 @@ module Burl
           # inside a task, or a task, and resolving it against
           # `visible_rows` would select a note that is not on screen.
         elsif @mode == Mode::Tasks && @panes.tree.contains?(px, py)
-          handle_tasks_click(px, py)
+          # The outline column is the tree again while a reference is
+          # shown (#495), so a press there is a tree click -- and a
+          # jump. The reference is hidden, not dropped: "results survive
+          # a jump" is what the handle is for (note 81 §3).
+          hide_reference!
+          handle_tree_click(px, py)
+        elsif @shown && in_body_pane?(px, py)
+          # The main pane is a virtual note (#495): a lens, a chip, a
+          # checkbox, a tag, or a row -- never a caret, because there is
+          # no buffer under the pointer to put one in.
+          handle_virtual_click(px, py)
           # ...and #252's word list, the third occupant of that column,
           # on identical terms: a press in it is a word or it is the
           # blank space that disarms, and resolving it against
@@ -3578,6 +3606,12 @@ module Burl
       def update : Nil
         @frame += 1
         @elapsed += frame_seconds
+        # A shown reference owns the keyboard (ADR-0041 §2). An overlay
+        # opened over it -- Settings, the view menu, the File menu --
+        # leaves back to `Tree` by its own exit, and this puts the
+        # keyboard back where the pane is, so the two cannot drift for
+        # more than a frame.
+        @mode = Mode::Tasks if @mode == Mode::Tree && @shown
 
         # Before any dispatch, so every `#key_repeated?` in this frame
         # gets the same answer regardless of which mode reads it first.
