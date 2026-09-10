@@ -1,6 +1,6 @@
 require "raylib-cr"
 require "./app"
-require "./results"
+require "./search_results"
 
 module Burl
   module UI
@@ -54,22 +54,22 @@ module Burl
       # the run the person asked about is the emphasised part of the
       # line. `link` for a widening is literal -- it is a row you
       # click to run a different search.
-      private def results_face(kind : Results::Kind) : Raylib::Color
+      private def results_face(kind : SearchResults::Kind) : Raylib::Color
         case kind
-        in Results::Kind::Header, Results::Kind::Skipped,
-           Results::Kind::Notice, Results::Kind::Blank
+        in SearchResults::Kind::Header, SearchResults::Kind::Skipped,
+           SearchResults::Kind::Notice, SearchResults::Kind::Blank
           Palette.muted
-        in Results::Kind::Dropped
+        in SearchResults::Kind::Dropped
           # Louder than the other sentences on purpose: it is the one
           # that reports something the person had and no longer has.
           Palette.strong
-        in Results::Kind::Section
+        in SearchResults::Kind::Section
           Palette.heading
-        in Results::Kind::Hit
+        in SearchResults::Kind::Hit
           Palette.text
-        in Results::Kind::Context
+        in SearchResults::Kind::Context
           Palette.muted
-        in Results::Kind::Widening
+        in SearchResults::Kind::Widening
           Palette.link
         end
       end
@@ -93,20 +93,20 @@ module Burl
       # does. Horizontal scrolling is a real question and is nobody's
       # ticket yet.
       private def results_lines(document : Burl::Search::Document,
-                                dropped : Results::Dropped? = nil) : Array(StyledLine)
-        rows = Results.rows(document, dropped)
+                                dropped : SearchResults::Dropped? = nil) : Array(StyledLine)
+        rows = SearchResults.rows(document, dropped)
         @results_rows = rows
         size = @settings.font_size
-        # Measured, never counted. `Results.gutters` returns the
+        # Measured, never counted. `SearchResults.gutters` returns the
         # strings for exactly this reason -- a character count is only
         # a width if the digits are tabular, and DejaVuSans makes no
         # such promise.
-        gutter_w = Results.gutters(rows).max_of? { |g| measure_text(g, size) } || 0
+        gutter_w = SearchResults.gutters(rows).max_of? { |g| measure_text(g, size) } || 0
         text_x = gutter_w.zero? ? 0 : gutter_w + RESULTS_GUTTER_GAP
         rows.map { |row| results_line(row, size, gutter_w, text_x) }
       end
 
-      private def results_line(row : Results::Row, size : Int32,
+      private def results_line(row : SearchResults::Row, size : Int32,
                                gutter_w : Int32, text_x : Int32) : StyledLine
         return StyledLine.new([] of StyledSpan, 0) if row.kind.blank?
 
@@ -147,7 +147,7 @@ module Burl
       # way to get one is a document drawn against a note that changed
       # under it, which is a stale view rather than a bug, and it is
       # already reported as one.
-      private def results_runs(row : Results::Row, face : Raylib::Color,
+      private def results_runs(row : SearchResults::Row, face : Raylib::Color,
                                size : Int32) : Array(StyledSpan)
         text = row.text
         return [StyledSpan.new(text, face, size)] if row.spans.empty?
@@ -171,7 +171,7 @@ module Burl
       # every layout, and on the same `ROW_HEIGHT` grid
       # `#place_structured` places against -- one row of the model is
       # one row of the grid here, because nothing wraps.
-      def results_row_at(px : Int32, py : Int32) : Results::Row?
+      def results_row_at(px : Int32, py : Int32) : SearchResults::Row?
         return nil if py < body_text_top || py >= content_h
         return nil if px < @body_pane_x || px >= @body_pane_x + @body_pane_width
         index = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
@@ -193,7 +193,7 @@ module Burl
       # against the address rather than assumed: re-resolving to the
       # same line is the ordinary case and saying so every time would
       # make the notice meaningless.
-      def open_results_row!(row : Results::Row) : Nil
+      def open_results_row!(row : SearchResults::Row) : Nil
         return unless address = row.address
         line = Burl::Search.reresolve(@notes, address.note_id, address.line, address.text)
         unless line

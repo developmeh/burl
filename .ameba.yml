@@ -114,6 +114,29 @@ Naming/VariableNames:
   Excluded:
     - ui/src/burl_ui/theme.cr
 
+# Excluded for one file, where the rule is simply wrong (#498).
+#
+# `Performance/ExcessiveAllocations` is about `String#lines`, which
+# materialises an array the caller then throws away one element at a
+# time; `each_line` is the fix and the advice is good. It matches on
+# the *name*, though, and `Burl::Search::Section#lines` is already an
+# `Array(Search::Line)` -- the lines of one note that a search hit,
+# built once by the engine and iterated once here. There is no
+# allocation to avoid, and `each_line` is not a method it has.
+#
+# Excluded rather than worked around, because every way of dodging it
+# in the source is worse than the finding: mapping into a `concat`
+# genuinely does allocate the array the rule is named after, and
+# reaching for `each_with_object` to change the method name is
+# obfuscation aimed at a linter.
+#
+# Per-file rather than global, so a real `body.lines.each` anywhere
+# else still fails. Same shape as `Naming/VariableNames` above, and
+# the same reason for `Excluded:` over `Enabled: false`.
+Performance/ExcessiveAllocations:
+  Excluded:
+    - ui/src/burl_ui/search_results.cr
+
 # Two: `Settings#save_on_close` and `Settings#spellcheck`.
 #
 # The rule's premise is that a `Bool` accessor is a predicate about its

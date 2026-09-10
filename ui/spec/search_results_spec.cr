@@ -1,5 +1,5 @@
 require "./spec_helper"
-require "../src/burl_ui/results"
+require "../src/burl_ui/search_results"
 
 # The results document, as rows.
 #
@@ -8,8 +8,8 @@ require "../src/burl_ui/results"
 # number one too small are the same picture to anybody who is not
 # counting, and "the reference drew nothing" and "the document says no
 # hits" are the same picture full stop. Both are one assertion here.
-private alias Results = Burl::UI::Results
-private alias Kind = Burl::UI::Results::Kind
+private alias Results = Burl::UI::SearchResults
+private alias Kind = Burl::UI::SearchResults::Kind
 private alias Search = Burl::Search
 private alias Q = Burl::Search::Query
 private alias SKind = Burl::Search::Kind
@@ -39,7 +39,7 @@ private def rows_for(notes, query, dropped = nil)
   Results.rows(Search.run(notes, query), dropped)
 end
 
-describe Burl::UI::Results do
+describe Burl::UI::SearchResults do
   describe ".rows, the document" do
     it "opens with the header sentence, inside the scroll" do
       with_paragraph do |notes, _|

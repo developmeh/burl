@@ -59,7 +59,7 @@ module Burl
     # are not the same thing.** Anybody debugging a blank results pane
     # should start by printing `.rows.size`, because the screen cannot
     # tell them which of the three they are looking at and this can.
-    module Results
+    module SearchResults
       # What a row is. The renderer switches on this and nothing else.
       enum Kind
         # The header sentence: query, scope, how much was searched.
