@@ -186,6 +186,24 @@ module Burl
         def kind_glyph : String?
           nil
         end
+
+        # The kinds this source matches, for #497's FILTERS section --
+        # `titles`, `body`, `tasks`, `tags`, whichever are lit.
+        #
+        # Empty here rather than abstract, so a source that matches no
+        # *kinds* answers honestly without an override: `TaskSource` is
+        # not a search and has none. FILTERS draws no kinds row for an
+        # empty array, which is the same "absent rather than `(none)`"
+        # rule the section itself keeps.
+        #
+        # An array and not a joined string, unlike `#scope_label` beside
+        # it, and the asymmetry is deliberate: a scope has a grammar --
+        # title order, `-` for an excluded note, `(gone)` for a dead id
+        # -- which is a fact about the scope and belongs here. Kinds have
+        # none, so the separator is the column's business.
+        def kind_labels : Array(String)
+          [] of String
+        end
       end
 
       # The top-level task list's source: every todo.txt task, or one
@@ -279,6 +297,23 @@ module Burl
 
         def kind_glyph : String?
           @query.match.regexp? ? ".re" : nil
+        end
+
+        # The lit kinds, in the drawer's own words.
+        #
+        # `SearchDrawer.kind_label` rather than a `case` here, on
+        # `#scope_label`'s precedent one method up: the drawer's toggles
+        # say `titles`, `body`, `tasks`, `tags` and so does the manifest,
+        # so FILTERS saying anything else would be a second vocabulary
+        # for one set of things. `body` and not `bodies`, because that is
+        # what the toggle says.
+        #
+        # Order is `Query`'s, which normalises `kinds` by enum value --
+        # so the row reads the same however the toggles were clicked,
+        # and toggling the same set on in a different sequence does not
+        # reorder it.
+        def kind_labels : Array(String)
+          @query.kinds.map { |kind| SearchDrawer.kind_label(kind) }
         end
 
         # The document's task-line hits as addressable tasks, in document

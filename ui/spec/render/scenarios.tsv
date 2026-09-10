@@ -4442,3 +4442,9 @@ searches-scoped-at-minimum	right-click:120:35,search-in-note,type:burl,search-su
 # matched, which is why it rides with the query rather than at the far
 # end of the row.
 searches-regex-glyph	expand-all,search,search-match-next,type:burl,search-submit
+# #497: the kinds row in FILTERS, which §14 Q4 decides -- "kinds stay
+# in FILTERS, shown when the row is selected". Two toggles off before
+# the submit, so the row reads `tasks, tags` rather than all four: a
+# frame showing every kind would pass against something that printed
+# `ALL_KINDS` and never read the query at all.
+searches-kinds-filtered	search,search-kind-titles,search-kind-body,type:burl,search-submit

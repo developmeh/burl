@@ -21,7 +21,7 @@
 # seen from both ends.
 mode Search
 searches SEARCH "burl" in Second root n..  2 x
-filters Second root note
+filters titles, body, tasks, tags | Second root note
 
 # `context` is **372 tall, not 430**, and that is #496's drawer taking
 # 58px off `content_h` while it is open (§14 Q2's reflow). Asserted
@@ -31,10 +31,11 @@ filters Second root note
 # column moved up with it and nothing here needed to know.
 region context 579 0 221 372
 region context.searches 580 28 220 44
-region context.filters 580 78 220 44
+region context.filters 580 78 220 66
 # The scope field's own rectangle. This is the one place in this column
 # where #492's names go three segments deep, and `regions.cr` argues
 # why: FILTERS' rows are named *fields*, not a list, so each is a target
 # a decoration can bind on its own. `context.filters.kinds` is still in
 # RESERVED because nothing draws a kinds row yet.
-region context.filters.scope 580 100 220 22
+region context.filters.kinds 580 100 220 22
+region context.filters.scope 580 122 220 22

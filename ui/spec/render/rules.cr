@@ -2449,9 +2449,23 @@ class Rules
         # The two share an arm because they are the same shape twice --
         # a list of drawn strings from one section -- and a second arm
         # would be the same eight lines with one word changed.
+        #
+        # **Rows are separated by ` | `, not by a comma**, which every
+        # other list directive in this file uses. That is not
+        # gratuitous: **a comma is content here.** A scope label joins
+        # several notes with `", "` (`Examples, -Welcome`) and the kinds
+        # row joins its words the same way, so a comma-separated
+        # expectation cannot tell one row containing a comma from two
+        # rows. It was written with commas first and
+        # `searches-kinds-filtered` failed as
+        # `expected ["tasks", "tags"], got ["tasks, tags"]` -- the
+        # grammar eating its own content, on the first frame that had
+        # any. `backlinks` and `attachments` above have the same latent
+        # hazard and have not met it, because a note title with a comma
+        # in it is rarer than a two-word list.
         want_rows = line.split(' ', 2)[1]? || ""
         want_rows = "" if want_rows == "none"
-        expected_rows = want_rows.split(',').map(&.strip).reject(&.empty?)
+        expected_rows = want_rows.split(" | ").map(&.strip).reject(&.empty?)
         got_rows = (parts[0] == "searches" ? @manifest.searches : @manifest.filters)
           .map(&.strip)
         check "#{parts[0]}: expected #{expected_rows.inspect}, got #{got_rows.inspect}" do
