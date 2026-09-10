@@ -1,0 +1,24 @@
+# #493: the chevron is its own inverse.
+#
+# The same click twice, which must land back exactly where
+# `context-backlinks` is -- and the two goldens being byte-identical is
+# the real assertion, not anything in this file. What this file adds is
+# *why* they are identical rather than merely similar: reopening a
+# section clears the expansion as well as the collapse
+# (`ContextSection#toggle_collapsed`), so a section that had been
+# expanded past its bound and then collapsed comes back at the bound
+# rather than expanded. There is no state left over from the round trip.
+rows 6
+selected 1
+mode EditBody
+row 1 title Getting started
+backlinks A nested note, Second root note
+attachments none
+
+# Byte-for-byte `context-backlinks`' geometry, which is the whole claim.
+# Copied from that file rather than derived, so that the two drifting
+# apart fails here rather than being noticed by nobody.
+region context.backlinks 580 28 220 66
+region context.attachments 580 100 220 66
+region context.links_out 580 172 220 44
+region context.reflow 580 222 220 66

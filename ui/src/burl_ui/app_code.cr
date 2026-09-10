@@ -198,12 +198,13 @@ module Burl
       # cannot collide, and neither has to know the other exists to stay
       # correct.
       def context_extension_top : Int32
-        context_links_out_top + context_section_height(links_out_rows.size)
+        context_links_out_top + links_out_section.height(ROW_HEIGHT) +
+          CONTEXT_SECTION_GAP
       end
 
       # Its label and two button rows. No trailing gap: nothing follows.
       def context_extension_height : Int32
-        ROW_HEIGHT * 3
+        extension_section.height(ROW_HEIGHT)
       end
 
       # Lays both rows out. Called from the draw *and* from the hit test,
@@ -256,8 +257,13 @@ module Burl
         # declares is now `#draw_context_pane`'s scissor, which is a
         # stronger promise than a guard per section could make.
         return unless context_band_inside?(top, context_extension_height)
+        draw_context_row(x, top, extension_section.header_text, CONTEXT_SECTION,
+          CONTEXT_SECTION_FONT_SIZE)
+        # Before the placement, for the reason `#draw_reflow_section`
+        # states: a placed `Button` is hit-testable whether or not it
+        # was drawn, so a closed chevron must return above this line.
+        return if extension_section.collapsed?
         place_extension_buttons!
-        draw_context_row(x, top, EXTENSION_LABEL, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
         draw_extension_row(@extension_row_one)
         draw_extension_row(@extension_row_two)
       end

@@ -1,0 +1,33 @@
+# #493: a section of controls collapsed, which is the case the three
+# mode-gated sections make different from the three lists.
+#
+# REFLOW is a label and two rows of `Button`s. Collapsing it does not
+# merely stop them being painted: `#draw_reflow_section` returns
+# *above* `#place_reflow_buttons!`, so they are never given a rectangle
+# this frame, and `Button#hit?` -- which answers for a rectangle whether
+# or not anything was drawn into it -- has nothing to answer for. A
+# collapse that returned after the placement would leave two invisible
+# controls taking clicks, which is the same failure
+# `#context_band_inside?` exists to prevent arriving by another route.
+#
+# The frame is `reflow-controls`' note in EditBody, so REFLOW is drawn
+# at all; `format markdown` is what says the section on screen is that
+# one and not EXTENSION or TODO, which share its slot.
+rows 6
+selected 1
+mode EditBody
+format markdown
+row 1 title Getting started
+backlinks A nested note, Second root note
+attachments none
+
+# REFLOW is 22px -- its header alone -- and **nothing above it moved**,
+# which is the half that distinguishes this from
+# `context-section-collapsed`. A section collapsing may only ever move
+# what is below it, and REFLOW is last in this frame, so the correct
+# answer is that three of these four numbers are unchanged from
+# `context-backlinks.rules`.
+region context.backlinks 580 28 220 66
+region context.attachments 580 100 220 66
+region context.links_out 580 172 220 44
+region context.reflow 580 222 220 22

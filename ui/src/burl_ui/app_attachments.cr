@@ -287,19 +287,33 @@ module Burl
       # scripted `click:x:y` into this column would silently miss.
       #
       # `app_context_pane.cr` owns the two either side of these
-      # (`#context_backlinks_top`, `#context_links_out_top`) and the
-      # shared `#context_section_height`.
+      # (`#context_backlinks_top`, `#context_links_out_top`) and, since
+      # #493, the shape all three are built from -- `ContextSection`,
+      # reached here as `#attachments_section`. The height arithmetic
+      # that used to be in this file belongs to that struct now; what
+      # stays is where this section sits and where its rows are.
 
       # Under BACKLINKS, whose height depends on how many there are.
+      #
+      # The `CONTEXT_SECTION_GAP` is explicit since #493. It used to be
+      # folded inside `#context_section_height`, which made a section's
+      # height include the air after it here while REFLOW, EXTENSION,
+      # TODO and TASKS all excluded it -- see the note in
+      # `app_context_pane.cr` where that method used to live.
       def context_attachments_top : Int32
-        context_backlinks_top + context_section_height(@backlinks.size)
+        context_backlinks_top + backlinks_section.height(ROW_HEIGHT) +
+          CONTEXT_SECTION_GAP
       end
 
       # One `ROW_HEIGHT` taller than a link section with the same number
       # of rows: the `+ add file` row is under the list whether the list
-      # is empty or not.
+      # is empty or not. It is `ContextSection#trailing_rows` now rather
+      # than an addition made here, so the drawing above and the hit
+      # tests below cannot compute this section's height two ways.
+      #
+      # **Excludes the trailing gap**, unlike the method it replaced.
       def context_attachments_height : Int32
-        context_section_height(@attachments.size) + ROW_HEIGHT
+        attachments_section.height(ROW_HEIGHT)
       end
 
       # The top of attachment row `index` -- also, at `index == 0`, where
@@ -308,8 +322,18 @@ module Burl
         context_attachments_top + ROW_HEIGHT + index * ROW_HEIGHT
       end
 
+      # `+ add file`, under everything else the section draws.
+      #
+      # Off `ContextSection#first_trailing_row` since #493 rather than
+      # `{@attachments.size, 1}.max`, which was the same number only
+      # while nothing could come between the rows and the offer. A bound
+      # puts `... N more` there, and a chevron takes the whole lot away
+      # -- so the offer's row is the section's arithmetic now, and the
+      # `|| 0` is unreachable in practice because this is only called
+      # from a draw that has already returned on a collapse.
       def add_attachment_row_y : Int32
-        attachment_row_y({@attachments.size, 1}.max)
+        section = attachments_section
+        context_attachments_top + (section.first_trailing_row || 0) * ROW_HEIGHT
       end
 
       # --- labels -------------------------------------------------------
@@ -435,13 +459,25 @@ module Burl
         # had scrolled to. `#draw_context_pane`'s scissor holds the
         # half-rows at either edge.
 
-        # A count only where there is something to count, matching the
-        # two link sections: `(0)` beside a `(none)` row would be the
-        # same fact twice.
-        heading = @attachments.empty? ? "ATTACHMENTS" : "ATTACHMENTS (#{@attachments.size})"
+        # The heading is `ContextSection#header_text` since #493 -- the
+        # chevron, the label and the count in one place shared with every
+        # other section, instead of the local `(n)` this file used to
+        # build. The rule it kept is now that shape's: a count only where
+        # there is something to count, because `(0)` beside a `(none)`
+        # row would be the same fact twice.
+        section = attachments_section
         if context_band_visible?(top, ROW_HEIGHT)
-          draw_context_row(x, top, heading, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+          draw_context_row(x, top, section.header_text, CONTEXT_SECTION,
+            CONTEXT_SECTION_FONT_SIZE)
         end
+
+        # A closed chevron takes the rows, the `(none)` placeholder and
+        # `+ add file` with it. The offer goes too, deliberately: it is a
+        # control belonging to a section that is not on screen, and
+        # `#attachment_row_at` resolves clicks off this same section, so
+        # leaving it drawn would leave it clickable at a row the reader
+        # cannot see.
+        return if section.collapsed?
 
         if @attachments.empty?
           # Kept even though `+ add file` follows it and would arguably
@@ -454,7 +490,11 @@ module Burl
           draw_context_row(x, empty_y, CONTEXT_EMPTY, CONTEXT_SECTION) if context_band_visible?(empty_y, ROW_HEIGHT)
         else
           armed = @armed_attachment
-          @attachments.each_with_index do |attachment, i|
+          # `#shown_rows`, not `@attachments` -- the bound is applied
+          # here and nowhere else, so the rows drawn and the rows
+          # `#attachment_row_at` resolves a click against come from one
+          # number in one place.
+          @attachments.first(section.shown_rows).each_with_index do |attachment, i|
             # Off the bottom ends the loop; off the top skips one row.
             # The hit test below refuses exactly the rows this skips, on
             # the same `#context_band_visible?`, so a click can never
@@ -484,6 +524,13 @@ module Burl
               x: x, y: y, w: @window_w - x, h: ROW_HEIGHT)
           end
         end
+
+        # `... N more` between the last attachment and the offer, which
+        # is where `ContextSection#first_trailing_row` puts the offer:
+        # the overflow belongs to the list, and `+ add file` is under
+        # the whole section rather than under the rows on screen.
+        overflow_y = top + (section.overflow_row || 0) * ROW_HEIGHT
+        draw_context_overflow_row(x, overflow_y, section)
 
         add_y = add_attachment_row_y
         draw_context_row(x, add_y, CONTEXT_ATTACHMENT_ADD, CONTEXT_SECTION) if context_band_visible?(add_y, ROW_HEIGHT)
@@ -577,6 +624,37 @@ module Burl
         # dropdowns is open, which is why it is asked before the row
         # grids below: an open list is over them.
         return if handle_todo_click(px, py)
+        # #493's chevron, and it sits **below `#handle_todo_click` and
+        # above the row grids**, which is an ordering rather than a
+        # preference. Both neighbours were measured rather than reasoned
+        # about, and the first arrangement had it at the top and was
+        # wrong.
+        #
+        # Below the three control handlers, because TODO's calendar, tag
+        # panel and pairs editor are *floating* -- they are anchored
+        # under their own row and overhang downwards, across whatever
+        # section is beneath them. `#handle_todo_click`'s own comment
+        # already states the rule ("an open list is over them"), and a
+        # header check above it broke `todo-tag-chip-clicked`: its
+        # `click:650:360` lands on the open tag panel and on the TASKS
+        # header at one and the same pixel, and the chevron stole it.
+        # A section collapsed instead of a chip being removed, which is
+        # the shape of every "an overlay is not in the z-order" bug.
+        #
+        # Above the row grids, because a *collapsed* section's header
+        # sits exactly where the section below it used to start, so
+        # asking the lists first would resolve the click against a
+        # section that is no longer there.
+        if section = context_section_header_at(px, py)
+          toggle_context_section!(section)
+          return
+        end
+        # `... N more`, on the same terms: under the bound rather than
+        # under the section, so only the list it belongs to can claim it.
+        if section = context_overflow_row_at(px, py)
+          expand_context_section!(section)
+          return
+        end
         # #296's show/hide-completed button (`app_context_pane.cr`),
         # which is *not* in that band: it is the last row of the TASKS
         # section, under whichever of the three above is drawn. Asked

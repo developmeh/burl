@@ -4252,3 +4252,21 @@ calendar-today-unbracketed	expand-all,down,down,down,down,down,edit-body,select-
 # cells the minimum would have to be `MATRIX_MIN_COL_PX` and this frame
 # would be what the default window showed.
 calendar-too-small	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nWater the plants rec:1m due:2026-08-31\n(C) File the receipts due:2026-07-28\nSend the invoice due:2026-09-02\nPay the tax due:2026-12-01\nBook flights due:tomorrow\nRenew the passport due:2026-13-45\nTidy the bench dir,paste,escape,set-view-calendar,split-drag:490	4	850x450
+
+# #493: the chevron. `context-backlinks`' script, plus a click on the
+# BACKLINKS header row -- row 0 of the first section, at y=28..49 in a
+# 800x450 window. The section collapses to its header and everything
+# under it moves up by two rows, which is the whole point of the
+# gesture and the thing a golden can show and a rule cannot.
+context-section-collapsed	expand-all,down,edit-body,click:650:35
+# The same click twice. This frame must be identical to
+# `context-backlinks` -- the toggle is its own inverse, and the two
+# goldens being byte-identical is the assertion.
+context-section-toggled-back	expand-all,down,edit-body,click:650:35,click:650:35
+# A section of *controls* collapsed, which is the case the three
+# mode-gated sections make different: REFLOW's two button rows go away
+# with the chevron, and `#place_reflow_buttons!` is not reached, so
+# they stop being hit-testable rather than merely stopping being
+# painted. REFLOW sits at y=222 on this note (see
+# `context-backlinks.rules`' region lines).
+context-section-controls-collapsed	expand-all,down,edit-body,click:650:229
