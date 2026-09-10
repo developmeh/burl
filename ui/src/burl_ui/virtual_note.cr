@@ -1,0 +1,238 @@
+require "burl-backend/burl"
+require "./task_list"
+
+module Burl
+  module UI
+    # A note that is not a row (tickets #495 and #442; ADR-0041).
+    #
+    # ## What it is
+    #
+    # A **rendering of a result**: a title, the lines something found,
+    # and for every line the address it was read from. The top-level
+    # task list is one (every todo.txt line in the `.burl`, or one tag's
+    # share of them); a search's hits will be another (#491, #497). The
+    # main pane draws it through the same producers a todotxt note has
+    # -- list, matrix, calendar -- because `#source` is a todo.txt
+    # document, and the lenses take a document.
+    #
+    # ## What it is not, and why that is the whole design
+    #
+    # #180 argued at length that an aggregate must never be a `notes`
+    # row: sync, identity and every tree verb's guard clause assume a
+    # row is *a place in a tree*, and a view materialised into the table
+    # becomes a thing to migrate, to hash, to drain, and to disagree
+    # with what it is a view of. #442 then asked for the aggregate to
+    # display as a note and have a note's lenses, and could not resolve
+    # the contradiction while "display as a note" meant "be a row".
+    #
+    # The resolution (note 81 section 4) is that the aggregate is
+    # **addressed by a handle somebody is holding** -- a `Reference` --
+    # and not by a tree position. Nothing here has an id in `notes`,
+    # nothing here syncs, and no tree verb can reach it because it is
+    # not in the tree. That is what lets the main pane draw it as a note
+    # without any of #180's guards: the pane has three states (a
+    # selected note, nothing, a held reference) rather than a fake row.
+    #
+    # Raylib-free, on `task_list.cr`'s precedent and for its reason:
+    # `checks.burl-ui-spec` runs with no display, so the grouping, the
+    # address table and the source document are covered by ordinary
+    # specs rather than by a photograph of a window.
+    #
+    # ## Session-only, and the persisted thing is something else
+    #
+    # A `Reference` lives in the `App` and dies with it. No schema, no
+    # migration, no merkle question, no conflict semantics (note 81
+    # section 3). That decision holds for *references*. It does not hold
+    # for **smart views** (#26, #500): Paul put those back in scope on
+    # 2026-09-10 as a saved filter set that is committed and travels
+    # with the `.burl`. So the persisted thing is a **`Source`** -- the
+    # value that names what to run -- and never a `Reference` or a
+    # `VirtualNote` that grew a `saved` flag. A reference takes a
+    # result, not a query; the source is the query; #500 stores the
+    # source. Keeping those three apart is what keeps #180's argument
+    # intact for the aggregate while leaving #500 free to answer its own
+    # question about where a stored query lives.
+    class VirtualNote
+      # One note's run of tasks, by index into `#tasks`. The list lens
+      # draws a header per section, the way `TaskList.build` puts a
+      # note's title above its tasks; the matrix and the calendar draw
+      # no headers, because a quadrant is not a note.
+      record Section, title : String, note_id : Int64, first : Int32, count : Int32 do
+        def range : Range(Int32, Int32)
+          first...(first + count)
+        end
+      end
+
+      getter title : String
+      # Every task, in the order the source document has them -- which
+      # is `Burl::Tasks#all`'s order, note id then line, so a note's
+      # tasks arrive together and `#sections` is one pass.
+      getter tasks : Array(Burl::Tasks::Task)
+      getter sections : Array(Section)
+
+      def initialize(@title : String, @tasks : Array(Burl::Tasks::Task))
+        @sections = VirtualNote.sections_of(@tasks)
+      end
+
+      def count : Int32
+        @tasks.size
+      end
+
+      def empty? : Bool
+        @tasks.empty?
+      end
+
+      # The todo.txt document the lenses draw: one line per task, no
+      # blank lines, in `#tasks` order.
+      #
+      # **No blank lines is a property the address table depends on.**
+      # `Todotxt.parse` drops blanks, and the matrix and calendar
+      # producers address a task by its index in that parse (see
+      # `App#matrix_task_at`); with none to drop, that index *is* the
+      # index into `#tasks`, so `#address(index)` is a lookup rather
+      # than the blank-counting walk `App#todo_row_at` has to do over a
+      # real buffer. `virtual_note_spec.cr` pins the equality.
+      #
+      # Only todotxt tasks have a line here. A markdown task
+      # (`Task#todo` nil) has no todo.txt reading this document could
+      # carry -- `App#refresh_tasks!` already scans todotxt only for
+      # exactly that reason -- so a markdown task handed in is an error
+      # rather than a blank line, which would break the invariant above.
+      def source : String
+        Burl::Blocks.join(@tasks.map { |task| task.todo!.to_line })
+      end
+
+      # Where the `index`-th line of `#source` was read from: what a
+      # tick or a quadrant drag on it has to write through
+      # (`Burl::TaskWrite`). Nil past the end, which is a stale index
+      # from a view built before a rescan.
+      def address(index : Int32) : Burl::TaskWrite::Address?
+        task = @tasks[index]?
+        task ? Burl::TaskWrite::Address.of(task) : nil
+      end
+
+      def task(index : Int32) : Burl::Tasks::Task?
+        @tasks[index]?
+      end
+
+      # `#tasks` grouped by note, in one pass, for `TaskList.build`'s
+      # reason: the reader returns a note's tasks together.
+      def self.sections_of(tasks : Array(Burl::Tasks::Task)) : Array(Section)
+        sections = [] of Section
+        tasks.each_with_index do |task, index|
+          last = sections.last?
+          if last && last.note_id == task.note_id
+            sections[-1] = last.copy_with(count: last.count + 1)
+          else
+            sections << Section.new(task.note_title, task.note_id, index, 1)
+          end
+        end
+        sections
+      end
+
+      # What produces a virtual note: the query, as a value.
+      #
+      # This is the seam #500 persists through. A smart view stores a
+      # `Source` (the filter set), opens it into a `Reference` on
+      # demand, and never stores the note the reference holds -- "like
+      # real sql views, rendered on demand, never materialised" (Paul,
+      # 2026-09-08). It is abstract rather than a union so that #491's
+      # search query can join it without this file knowing its shape.
+      abstract class Source
+        # Run it. A fresh read every time, never a cached note: the
+        # reference re-runs its source whenever the database changes
+        # under it (`App#refresh_from_database!`), for the reason the
+        # tag vocabulary is derived and never stored -- a view that gets
+        # written down acquires the ability to disagree with what it is
+        # a view of.
+        abstract def build(db : DB::Database) : VirtualNote
+
+        # What the reference row will call it (#497).
+        abstract def label : String
+      end
+
+      # The top-level task list's source: every todo.txt task, or one
+      # tag's.
+      #
+      # Todotxt only, restating `App#refresh_tasks!`'s paragraph rather
+      # than inheriting it: every row this note draws goes through
+      # `#todo_spans`' colouring and the `+tag` chips, none of which a
+      # markdown task participates in, and `#source` above cannot carry
+      # one at all.
+      class TaskSource < Source
+        getter filter : TaskList::Tag?
+
+        def initialize(@filter : TaskList::Tag? = nil)
+        end
+
+        def build(db : DB::Database) : VirtualNote
+          reader = Burl::Tasks.new(db)
+          tasks = case tag = @filter
+                  in Nil then reader.all(source: Burl::Tasks::FORMAT)
+                  in TaskList::Tag
+                    if tag.kind.project?
+                      reader.all(project: tag.name, source: Burl::Tasks::FORMAT)
+                    else
+                      reader.all(context: tag.name, source: Burl::Tasks::FORMAT)
+                    end
+                  end
+          VirtualNote.new(label, tasks)
+        end
+
+        # `TASKS`, or `TASKS +burl`: the panel's word, then the tag.
+        def label : String
+          tag = @filter
+          tag ? "TASKS #{tag.label}" : "TASKS"
+        end
+
+        def with_filter(filter : TaskList::Tag?) : TaskSource
+          TaskSource.new(filter)
+        end
+      end
+
+      # The handle: a source, the note it last produced, and the lens
+      # it is being looked at through.
+      #
+      # `lens` is the same vocabulary `notes.view` uses -- nil for the
+      # list, `App::MATRIX_VIEW`, `App::CALENDAR_VIEW` -- and is stored
+      # here rather than on any row because there is no row. It is
+      # opaque to this file on purpose: the list of lenses is
+      # `App::CONTEXT_MENU_VIEWS`'s, and a second copy here would be the
+      # third place it has to be kept.
+      class Reference
+        getter source : Source
+        getter note : VirtualNote
+        property lens : String?
+
+        def initialize(@source : Source, @note : VirtualNote, @lens : String? = nil)
+        end
+
+        def self.open(source : Source, db : DB::Database, lens : String? = nil) : Reference
+          new(source, source.build(db), lens)
+        end
+
+        # Re-run the source. Called on every external change and after
+        # every write the reference itself makes, because the note it
+        # holds is a *reading* and a reading that is not re-taken after
+        # the file moved is the aggregate showing a task as open that
+        # was just ticked.
+        def refresh!(db : DB::Database) : Nil
+          @note = @source.build(db)
+        end
+
+        # Point the handle at a different source and re-run it -- the
+        # task list changing its filter is the same handle asking a
+        # narrower question, not a new handle; #497's row keeps its
+        # identity across a chip click.
+        def retarget!(source : Source, db : DB::Database) : Nil
+          @source = source
+          refresh!(db)
+        end
+
+        def label : String
+          @source.label
+        end
+      end
+    end
+  end
+end
