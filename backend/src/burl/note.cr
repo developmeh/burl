@@ -37,6 +37,14 @@ module Burl
     # 'code' joined them with #160.
     FORMATS = %w[plain markdown todotxt richtext code]
 
+    # A smart view (#500): a note whose body is one filter clause per
+    # line (`Burl::SmartView`), hidden from every selection surface by
+    # `Notes#all`. Deliberately **not** in `FORMATS`: that list is what a
+    # person or an assistant may *set* a note to, and a view is made by
+    # keeping a search, never by switching a note's format. The schema's
+    # CHECK admits both sets; `formats_spec.cr` says so.
+    VIEW_FORMAT = "view"
+
     getter id : Int64
     getter parent_id : Int64?
     # A `Burl::SortKey` fractional index, not a number: siblings order by

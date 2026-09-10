@@ -72,7 +72,11 @@ describe "notes.format's canonical set" do
     # comparison, and it fails in *both* directions: a value added to
     # schema.sql alone and a value added to the constant alone are the
     # same failure here.
-    schema_formats.sort.should eq(Burl::Note::FORMATS.sort)
+    # `view` (#500) is admitted by the CHECK and deliberately absent from
+    # `FORMATS`: a smart view is made by keeping a search and never by
+    # setting a note's format, so the settable set and the storable set
+    # differ by exactly that word.
+    schema_formats.sort.should eq((Burl::Note::FORMATS + [Burl::Note::VIEW_FORMAT]).sort)
   end
 
   it "is exactly the set the database will accept" do

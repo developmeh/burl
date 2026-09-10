@@ -204,7 +204,7 @@ module Burl
     # below reads a note's tag and cannot see a root's, so the step
     # drops the live root and hands the rebuild to the branch that
     # already means *rebuild*.
-    CURRENT_VERSION = 18
+    CURRENT_VERSION = 19
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -501,6 +501,14 @@ module Burl
             # table has to exist before it runs, and the drop has to
             # happen before `#live_tree_current?` is asked.
             migrated = true if to_v18(conn)
+            # #500: `view` joins the format CHECK (a smart view is a note of
+            # that format, hidden from every selection surface), and the
+            # three FTS triggers stop indexing it. The CHECK is a snapshot
+            # (see the comment on `to_v9`), so this is that rebuild again.
+            # Above the rehash for the same reason `to_v18` is: nothing
+            # here changes a hash, but a rebuilt `notes` must exist before
+            # `#live_tree_current?` reads it.
+            migrated = true if to_v19(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -2285,6 +2293,97 @@ module Burl
     # Does `objects.kind` already admit `'settings'`? `#objects_allow_block?`'s
     # technique, for its reason: a CHECK has no `pragma_` to introspect
     # it, so the stored DDL is the only place the answer is written.
+
+    # #500: a smart view is a note of `format = 'view'`. The CHECK on
+    # `notes.format` is a snapshot of the set at the time the table was
+    # last created (`to_v9` says why), so admitting a sixth value is the
+    # same rebuild `to_v9` did for `code`: copy every column into a new
+    # table, drop, rename, recreate the two indexes and the four
+    # triggers. The FTS triggers come back with a guard so a view is
+    # never a Find hit -- Find is a selection surface, and a view is
+    # hidden from all of them (`Notes#all`). Idempotent on the CHECK, so
+    # a file already carrying `'view'` pays nothing.
+    private def self.to_v19(conn : DB::Connection) : Bool
+      return false if format_check_allows?(conn, "view")
+      conn.exec <<-SQL
+        CREATE TABLE notes_new (
+            id            INTEGER PRIMARY KEY,
+            parent_id     INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+            sort_key      TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            body          TEXT NOT NULL DEFAULT '',
+            icon          TEXT,
+            created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            format        TEXT NOT NULL DEFAULT 'markdown'
+                          CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code', 'view')),
+            rich_spans    TEXT,
+            stable_id     TEXT NOT NULL UNIQUE,
+            extension     TEXT,
+            view          TEXT
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        INSERT INTO notes_new
+            (id, parent_id, sort_key, title, body, icon, created_at, updated_at,
+             format, rich_spans, stable_id, extension, view)
+        SELECT id, parent_id, sort_key, title, body, icon, created_at, updated_at,
+               format, rich_spans, stable_id, extension, view
+          FROM notes
+        SQL
+      conn.exec "DROP TABLE notes"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE notes_new RENAME TO notes"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec "CREATE INDEX notes_parent_id_idx ON notes (parent_id)"
+      conn.exec "CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE)"
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_set_updated_at
+            AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension ON notes
+            FOR EACH ROW
+            BEGIN
+                UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = NEW.id;
+            END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes WHEN new.format != 'view' BEGIN
+            INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+        END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes WHEN old.format != 'view' BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, title, body)
+            VALUES ('delete', old.id, old.title, old.body);
+        END
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
+            INSERT INTO notes_fts(notes_fts, rowid, title, body)
+            SELECT 'delete', old.id, old.title, old.body WHERE old.format != 'view';
+            INSERT INTO notes_fts(rowid, title, body)
+            SELECT new.id, new.title, new.body WHERE new.format != 'view';
+        END
+        SQL
+      # The external-content index is rebuilt from `notes` rather than
+      # trusted: the rows it held were inserted by the unguarded triggers,
+      # and 'rebuild' is the one FTS5 command that re-reads the content
+      # table wholesale.
+      conn.exec "INSERT INTO notes_fts(notes_fts) VALUES ('rebuild')"
+      true
+    end
+
+    # Does `notes.format`'s CHECK already admit `value`? Read off the
+    # table's own DDL, which is the one place the snapshot lives.
+    private def self.format_check_allows?(conn : DB::Connection, value : String) : Bool
+      sql = conn.query_one?("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'notes'", as: String)
+      return false unless sql
+      !!(sql =~ /CHECK\s*\(\s*format\s+IN\s*\(([^)]*)\)/) && $1.includes?("'#{value}'")
+    end
+
     private def self.objects_allow_settings?(conn : DB::Connection) : Bool
       sql = conn.query_one?(
         "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'objects'", as: String?)

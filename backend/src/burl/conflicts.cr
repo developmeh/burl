@@ -273,6 +273,11 @@ module Burl
       note_title : String?,
       block_stable_id : String,
       scalar : Bool,
+      # The row is a clause of a smart view (#500): a block conflict whose
+      # note is `Note::VIEW_FORMAT`. Mine and Theirs apply; Edited does
+      # not, because a clause is a structured value and Paul asked for a
+      # smart-view editor rather than a text box for it.
+      view : Bool,
       base_text : String?,
       mine_text : String?,
       theirs_text : String,
@@ -281,6 +286,10 @@ module Burl
       created_at : String do
       def scalar? : Bool
         scalar
+      end
+
+      def view? : Bool
+        view
       end
 
       # A scalar row with nothing left in question: every field it was
@@ -312,10 +321,10 @@ module Burl
     # `mine_hash`'s object, which is what this line always returned and
     # is still the only description of mine those two rows have.
     def self.pending(db : Database) : Array(Pending)
-      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String)
+      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String, String?)
       db.db.query(<<-SQL) do |rs|
         SELECT c.id, c.import_id, c.note_stable_id, n.title, c.block_stable_id,
-               c.base_hash, c.mine_hash, c.theirs_hash, b.text, c.created_at
+               c.base_hash, c.mine_hash, c.theirs_hash, b.text, c.created_at, n.format
         FROM merge_conflicts c
         LEFT JOIN notes n ON n.stable_id = c.note_stable_id
         LEFT JOIN blocks b ON b.stable_id = c.block_stable_id
@@ -325,12 +334,13 @@ module Burl
         rs.each do
           rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String?),
                    rs.read(String), rs.read(String?), rs.read(String?), rs.read(String),
-                   rs.read(String?), rs.read(String)}
+                   rs.read(String?), rs.read(String), rs.read(String?)}
         end
       end
 
-      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created)|
+      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format)|
         scalar = block_sid == note_sid
+        view = !scalar && format == Note::VIEW_FORMAT
         if scalar
           base_o = base_h.try { |h| db.merkle.note_object(h) }
           mine_o = mine_h.try { |h| db.merkle.note_object(h) }
@@ -339,12 +349,12 @@ module Burl
           fields = differing_fields(base_o, mine_o, theirs_o)
           settled = settled_fields(live_o, theirs_o, fields)
           asked = fields - settled
-          Pending.new(id, import_id, note_sid, title, block_sid, true,
+          Pending.new(id, import_id, note_sid, title, block_sid, true, false,
             base_o.try { |o| render_fields(o, asked) },
             mine_o.try { |o| render_fields(live_o || o, asked) },
             render_fields(theirs_o, asked), asked, settled, created)
         else
-          Pending.new(id, import_id, note_sid, title, block_sid, false,
+          Pending.new(id, import_id, note_sid, title, block_sid, false, view,
             base_h.try { |h| db.merkle.block_object(h).text },
             mine_h.try { |h| live_text || db.merkle.block_object(h).text },
             db.merkle.block_object(theirs_h).text,
@@ -397,6 +407,12 @@ module Burl
           raise Error.new("Edited does not apply to note-scalar conflict #{id} — " \
                           "it differs by field (title/icon/format/parent), not by a " \
                           "single span of text; resolve with Mine or Theirs instead")
+        end
+        if row.view?
+          raise Error.new("Edited does not apply to smart view clause conflict #{id} — " \
+                          "a clause is a structured value, and a text box can produce a " \
+                          "filter nobody wrote; resolve with Mine or Theirs, or edit the " \
+                          "view in the smart-view editor once it exists (#500)")
         end
       end
 

@@ -1206,8 +1206,28 @@ module Burl
     # callers that need the whole tree in memory at once (single-user
     # desktop scale makes this the reasonable default, not a query per
     # visible node).
-    def all : Array(Note)
-      rows("SELECT * FROM notes")
+    # Every note a person can select -- which since #500 is every row
+    # whose format is not `Note::VIEW_FORMAT`. A smart view is a note so
+    # that its clauses are blocks and travel (ADR-0041, amended), and it
+    # is hidden here so that no tree, export, listing or search offers it
+    # as a note. **This is the one method that enforces that**: the UI
+    # and the exporters read the file through it, and #180's objection to
+    # a row the tree verbs can reach is answered by the row never being
+    # handed to the tree.
+    #
+    # The two travellers ask for the views by name: a checkout restores
+    # every row and a drain re-syncs every body, and a view left out of
+    # either would be a view that did not come along with the file.
+    # `#count` and `MAX_NOTES` count views too, and say so rather than
+    # special-case: a view is a row and the lean tail's cap is on rows.
+    def all(including_views : Bool = false) : Array(Note)
+      return rows("SELECT * FROM notes") if including_views
+      rows("SELECT * FROM notes WHERE format != :view", Note::VIEW_FORMAT)
+    end
+
+    # The smart views alone (#500), for whoever lists or opens them.
+    def views : Array(Note)
+      rows("SELECT * FROM notes WHERE format = :view ORDER BY sort_key", Note::VIEW_FORMAT)
     end
 
     # How many notes the database holds.
