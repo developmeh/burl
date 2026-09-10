@@ -1,0 +1,8 @@
+# A click on the `body` toggle in the strip: the same
+# `search-kind-body` action Tab-less scenarios name, from the mouse,
+# through `#handle_search_click`.
+mode Search
+footer_chip search
+search_open true
+region drawer 0 372 800 58
+search_kinds titles, tasks, tags

@@ -1,0 +1,7 @@
+# A paste lands in the focused field, single-line, and runs nothing.
+mode Search
+footer_chip search
+search_open true
+region drawer 0 372 800 58
+search_text burl
+search_query none
