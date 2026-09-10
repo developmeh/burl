@@ -16,12 +16,32 @@ search_kinds titles, body, tasks, tags
 region body.results 400 0 160 372
 selected 5
 
-# What the pane drew: the projection, through the list lens. Every
-# todotxt task line the document draws is addressable, so `Buy milk`
-# -- the context row above the first hit, drawn but not itself a hit --
-# is in the list too; the matrix and calendar would leave it out
-# (`VirtualNote#lens?`).
-body_drawn Second root note\n[x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
-body_lines 9
+# **What the pane drew: the document, not the projection** (#498).
+# Until this ticket the pane drew the reference's task lines through
+# the list lens; it now draws note 81 §2's document, and every part
+# of that model is in this one string:
+#
+#   * the header sentence, which is the buffer's **first line** and
+#     not chrome above it -- section 2's reference prints it that way;
+#   * `Second root note`, the section heading its lines;
+#   * `2` bare against `3:` and `4:` with a colon: the gutter
+#     notation that says which rows are hits and which are context,
+#     and the only carrier of that distinction a person can check
+#     against the screen;
+#   * `Buy milk` present because it sits one line above a hit, and
+#     `Call Mom` absent because it does not. Which is also the
+#     projection's rule since the widening -- every drawn task line
+#     is addressable, and the matrix and calendar leave the context
+#     one out (`VirtualNote#lens?`).
+#
+# **Five lines where the projection took nine**, and that is the
+# no-wrap decision rather than lost content. A wrapped line would
+# need its gutter number repeated or blanked on the continuation
+# row, and both break the correspondence between a number in the
+# gutter and a line in the note -- which is the whole of what makes
+# this a document instead of a list. A long line meets the pane's
+# scissor, exactly as an over-wide table already does.
 search_status Searching 6 notes for "burl" - 2 hits in 1 note
 region drawer.search 349 378 369 22
+body_drawn Searching 6 notes for\n"burl"\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl
+body_lines 6

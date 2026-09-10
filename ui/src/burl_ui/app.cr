@@ -31,6 +31,7 @@ require "./platform"
 require "./external_links"
 require "./palette"
 require "./task_list"
+require "./search_results"
 require "./virtual_note"
 require "./search_drawer"
 require "./word_list"
@@ -946,6 +947,12 @@ module Burl
         @search_unknown = [] of String
         @search_last = nil.as(VirtualNote::Reference?)
         @search_result = nil.as(Search::Document?)
+        # #498's results document: the rows the last layout drew,
+        # for `#results_row_at` to resolve a click against. The same
+        # shape and the same reason as `@virtual_rows` above.
+        @results_rows = [] of SearchResults::Row
+        @results_last = nil.as(Burl::Search::Document?)
+        @results_dropped = nil.as(SearchResults::Dropped?)
 
         # The personal dictionary's panel (`app_dictionary.cr`, #252):
         # the words the file has learned, which one is highlighted, the
@@ -1433,6 +1440,9 @@ module Burl
         @search_unknown = [] of String
         @search_last = nil
         @search_result = nil
+        @results_rows = [] of SearchResults::Row
+        @results_last = nil
+        @results_dropped = nil
         # The words belong to the file that was just closed -- the same
         # rule `@dictionary` itself follows two dozen lines up, where it
         # is rebuilt rather than reused. Leaving the list would show the

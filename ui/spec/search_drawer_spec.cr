@@ -132,7 +132,7 @@ describe Burl::UI::VirtualNote::SearchSource do
       doc = note.document.not_nil!
       doc.note_count.should eq(2)
       note.count.should eq(1)
-      note.address(0).not_nil!.should eq(Burl::TaskWrite::Address.new(todo.id, 2, "Ship it +burl"))
+      note.address(0).not_nil!.should eq(Burl::LineAddress.new(todo.id, 2, "Ship it +burl"))
       note.title.should eq("SEARCH \"burl\"")
       source.label.should eq("SEARCH \"burl\"")
       Burl::UI::VirtualNote::SearchSource.new(Q.new).label.should eq("SEARCH")

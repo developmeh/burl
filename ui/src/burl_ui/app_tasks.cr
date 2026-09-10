@@ -104,9 +104,26 @@ module Burl
       # `FIND_CHIP_ON` hold, and deliberately their own names: two
       # surfaces agreeing on a grey today is not the same fact as one
       # grey shared between them (#173 is where these become themed).
+      #
+      # **Four, not three: `TASKS_CHIP_DIM` below belongs to this set**
+      # and is named here so #173 cannot theme the chip row and leave
+      # one of its states behind. A themed palette that gave `OFF` and
+      # `DIM` the same value would silently undo #498 -- see there for
+      # why those two being distinguishable *is* the feature.
       TASKS_LABEL    = Raylib::GRAY
       TASKS_CHIP_OFF = Raylib::GRAY
       TASKS_CHIP_ON  = Raylib::BLACK
+
+      # A lens chip that cannot do anything -- #498, Paul 2026-09-10.
+      #
+      # **A third grey rather than `TASKS_CHIP_OFF` again**, and that
+      # is the whole point of the constant: "off" and "unavailable"
+      # drawn the same colour would be two states in one picture,
+      # which is the defect this greying exists to remove rather than
+      # a way to implement it. `LIGHTGRAY` is 200,200,200 against
+      # `GRAY`'s 130 (`theme.cr`'s ramp), so the difference survives a
+      # photograph.
+      TASKS_CHIP_DIM = Raylib::LIGHTGRAY
 
       # What the header says when the last write was refused. ASCII,
       # for `task_list.cr`'s reason.
@@ -248,6 +265,66 @@ module Burl
           yield view, x, virtual_lens_y, w
           x += w + TASKS_CHIP_GAP
         end
+      end
+
+      # Can this lens do anything with what the reference is holding?
+      #
+      # #498, decided by Paul on 2026-09-10 on section 14 Q3's own
+      # logic read the other way round: **a control that cannot change
+      # what you see should say so.** Q3 greys the context-lines
+      # control when the kinds are tasks alone; this is its mirror --
+      # the matrix and the calendar lay out a task projection, and a
+      # reference with nothing in that layout has nothing to put in
+      # either of them.
+      #
+      # The list is always available, which is not a special case but
+      # the reason the rule is safe: greying every lens would leave
+      # somebody who reached the matrix with no chip left to press to
+      # get back out of it.
+      #
+      # **Scoped to "the lens would lay out nothing", not to "the pane
+      # would look empty"** -- Paul declined the wider version. A task
+      # search with no *dated* tasks still has tasks the calendar is
+      # the right lens for; its empty month is #478's problem and not
+      # this predicate's.
+      #
+      # The case that will look like a bug later, so it is written
+      # down here: with `#hide_completed_tasks?` on and every task
+      # done, the pane draws nothing and these chips stay **live**.
+      # That is correct. Hiding is applied inside the lens producers,
+      # not to `#tasks`, so the projection is not empty -- and the
+      # chips are exactly how somebody gets to a lens that would show
+      # them what is hidden. It is the wider rule, and it was
+      # declined.
+      #
+      # It reads the projection rather than asking whether the
+      # reference is a search, so the task list with no tasks greys
+      # too. That is one rule instead of two, which is what Paul asked
+      # for, and it is the reason the `tasks-none` golden moves.
+      # ## `#lens?`, not `#empty?`, and the widening is why
+      #
+      # This asked `!ref.note.empty?` when it was written, and that was
+      # the right question for one day. `lane-projection` then widened
+      # `#tasks` to every drawn task line and put the hit test in
+      # `#lens?`, so **"the projection" acquired two meanings**: the
+      # addressable set, which is what `#empty?` reports, and the set
+      # the matrix and calendar actually lay out, which is what they
+      # skip through `#virtual_lens_index?`.
+      #
+      # Asking the first one let the second be empty with the chips
+      # lit. Measured: a `kinds=[body]` search over a todotxt note
+      # gives `tasks=2, empty?=false, lens_visible=0` -- two
+      # addressable rows, nothing the matrix would draw, and a live
+      # chip promising otherwise. That is the exact failure this
+      # predicate exists to prevent, reintroduced underneath it by a
+      # change to what its input meant.
+      #
+      # So it asks the producers' own question. O(n) per chip and n is
+      # the drawn rows, which is the same order the frame already
+      # costs.
+      private def lens_available?(ref : VirtualNote::Reference, view : String?) : Bool
+        return true if view.nil?
+        (0...ref.note.count).any? { |index| ref.note.lens?(index) }
       end
 
       # --- state: one committing path ----------------------------------
@@ -439,7 +516,7 @@ module Burl
       # why. Either way the source re-runs, because the note this pane
       # holds is a reading and the file just moved.
       private def after_virtual_write!(result : Burl::TaskWrite::Result,
-                                       address : Burl::TaskWrite::Address) : Nil
+                                       address : Burl::LineAddress) : Nil
         case result.status
         in .written?
           @virtual_notice = nil
@@ -476,6 +553,18 @@ module Burl
       # (a refresh makes a new one), the lens, the font, the pane, the
       # #332 and #374 viewport state, the highlight, and the palette --
       # `#structured_body_lines`' own list, minus the buffer.
+      #
+      # **#498's document arm adds no term, and that is checked rather
+      # than assumed.** `#results_lines` reads the document, the font,
+      # the palette and the dropped-notes count. The first rides on
+      # `ref.note`, so `object_id` covers it — a refresh makes a new
+      # note and therefore a new document. The middle two are already
+      # here. The last is derived *from* the document inside
+      # `#results_dropped`, so it cannot change while `object_id` does
+      # not. Anything the results arm later reads from outside that
+      # set has to join this tuple, and the failure if it does not is
+      # a pane showing a document that is no longer true, which looks
+      # exactly like one that is.
       private def virtual_lines(ref : VirtualNote::Reference) : Array(StyledLine)
         key = {ref.note.object_id, ref.lens, @settings.font_size, @body_pane_width,
                Palette.generation, hide_completed_tasks?, body_visible_rows,
@@ -496,7 +585,23 @@ module Burl
                   # diagnosing #478.
                   calendar_lines(ref.note.source)
                 else
-                  virtual_list_lines(ref.note, rows)
+                  # The list lens has two producers, and which one runs
+                  # is decided by what the reference is holding (#498).
+                  # A search reference carries a `Document` and draws
+                  # as a *document* -- per-note sections, real line
+                  # numbers, context lines. A task reference has none
+                  # and draws as the list it always did.
+                  #
+                  # The matrix and calendar arms above are deliberately
+                  # outside this choice: they lay out the task
+                  # projection, which a search reference has too, so a
+                  # task search through the calendar is exactly the
+                  # thing note 81 §3 says this design buys.
+                  if document = ref.document
+                    results_lines(document, ref.note.tasks)
+                  else
+                    virtual_list_lines(ref.note, rows)
+                  end
                 end
         @virtual_rows = rows
         @virtual_memo = {key, lines}
@@ -599,11 +704,19 @@ module Burl
       # `handle_click` states, and what lets a render scenario click a
       # chip at all.
       def handle_virtual_click(px : Int32, py : Int32) : Nil
-        return unless @shown
+        # Bound rather than merely tested, because the lens arm below
+        # needs the reference to ask whether a chip is available.
+        return unless shown = @shown
         return if py >= content_h
         if py < body_text_top
           each_virtual_lens do |view, x, y, w|
             next unless px >= x && px < x + w && py >= y && py < y + TASKS_CHIP_H
+            # A greyed chip does not answer. Drawing one dim and
+            # letting it work anyway would be the worse half of both
+            # options -- the control says it is unavailable and then
+            # changes the pane, which is a lie a golden cannot catch
+            # and a person finds immediately.
+            return unless lens_available?(shown, view)
             @actions[App.view_action(view)].call
             return
           end
@@ -620,6 +733,45 @@ module Burl
         # `#toggle_todo!` branches to `#toggle_virtual_task!`.
         return if trigger_body_action_at?(px, py)
         return unless (ref = @shown) && ref.lens.nil?
+        # A results document answers its own clicks (#498).
+        #
+        # Its rows are **lines of notes**, so a click means "take me
+        # there": `#open_results_row!` re-resolves the address by text
+        # and opens the note where the line is now. A row with no
+        # address -- a header sentence, a blank, a widening -- is not
+        # a place, so nothing happens.
+        #
+        # ## The ordering here is temporary and #364 revises it
+        #
+        # This returns before the tag check below, which **inverts**
+        # the gesture rule that check states: #17 says a tag inside a
+        # row wins over the row itself. Paul ruled on #364
+        # (2026-09-10) that "clicking in a search is a filter", which
+        # is this very pane -- so the tag has to win here too, and the
+        # correct order is tag first, then this jump.
+        #
+        # It is written jump-only for now because the tag branch
+        # cannot work on a document yet: `@virtual_rows` is the task
+        # projection's table and the arm below indexes it, while the
+        # document arm never fills it. Reordering without a row model
+        # for a document would reach a `nil` index and do nothing,
+        # which looks identical to the tag gesture being deliberately
+        # off.
+        #
+        # So: a temporary ordering, not a decision. What the early
+        # return does today is stop the tag gesture retargeting the
+        # *task list's* reference from inside a search result --
+        # burl-ca measured that on master, where clicking `+burl` in a
+        # result leaves the result alone and mints a second
+        # `TASKS +burl`. That is a symptom of the same missing
+        # question ("which reference is this on?"), and #364 answers
+        # it properly by asking; this only avoids asking it wrong.
+        if ref.document
+          if (hit = results_row_at(px, py)) && hit.jumpable?
+            open_results_row!(hit)
+          end
+          return
+        end
         row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
         return unless index = @virtual_rows[row]?
         # A tag inside the row wins over the row itself, which is the
@@ -686,10 +838,19 @@ module Burl
         end
         each_virtual_lens do |view, x, ly, w|
           lit = view == ref.lens
+          # A lit chip keeps its band even when the lens has nothing
+          # to draw: it is where you are, and hiding that would leave
+          # the pane unexplained.
           Raylib.draw_rectangle(x, ly, w, TASKS_CHIP_H, HIGHLIGHT) if lit
+          colour = if lit
+                     TASKS_CHIP_ON
+                   elsif lens_available?(ref, view)
+                     TASKS_CHIP_OFF
+                   else
+                     TASKS_CHIP_DIM
+                   end
           draw_text(view || CONTEXT_MENU_VIEW_LIST, x + TASKS_CHIP_PAD,
-            ly + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-            lit ? TASKS_CHIP_ON : TASKS_CHIP_OFF)
+            ly + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, colour)
         end
       end
 

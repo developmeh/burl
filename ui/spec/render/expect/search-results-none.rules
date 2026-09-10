@@ -1,0 +1,35 @@
+# #498: no hits, and the widening that would pay.
+#
+# Note 81 §11 item 7 asks for three things here and this frame has
+# all three: the document exists, it says so, and it names the
+# nearest widenings. Kinds are cut to `titles` alone and `spike`
+# appears only in a **body** (`Getting started`'s "D2 tree spike."),
+# so the search runs, finds nothing, and the one widening that would
+# pay is turning the other kinds back on.
+#
+# **The count on the offer is measured, not estimated** -- the engine
+# ran the widened query to get it, which is what makes it an offer
+# rather than a guess, and what stops a widening being suggested that
+# would also find nothing.
+#
+# The state this frame is here to be distinguishable *from* is a
+# reference that drew nothing at all, which is the same blank pane.
+# The row lists differ and `search_results_spec.cr` asserts that; a
+# golden cannot, which is why this one asserts the notice text
+# instead of standing as the only witness.
+mode Search
+search_open true
+search_text spike
+search_query spike
+search_kinds titles
+region body.results 400 0 160 372
+# Three rows, and the count on the third is the engine's measurement
+# of the widened query rather than an estimate -- `spike` appears
+# once, in `Getting started`'s body, which is exactly what turning
+# the other kinds back on would find.
+#
+# The document **exists** and says so. A reference that drew nothing
+# would be no rows at all, which is the same blank pane and a
+# different state; `search_results_spec.cr` is where those two are
+# told apart, and this frame is what the person actually sees.
+body_drawn Searching 6 notes for\n"spike"\nno hits\nsearch titles, bodies,\ntasks and tags (1)

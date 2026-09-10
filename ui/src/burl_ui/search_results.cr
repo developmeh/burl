@@ -1,0 +1,331 @@
+require "burl-backend/burl"
+
+module Burl
+  module UI
+    # A search result as a **document**, in rows: what the results pane
+    # draws, in the order it draws it.
+    #
+    # Note 81 section 2's third structural fact, and the one it says
+    # people miss. The reference is not a hit list -- it is a header
+    # stating query and scope, per-note sections, real line numbers,
+    # matches boxed inline, and surrounding context lines. A `grep -C`
+    # view you can scroll.
+    #
+    # ## Why this is a module and not just `app_results.cr`
+    #
+    # `task_list.cr` and `find.cr`'s precedent, and their reason:
+    # `checks.burl-ui-spec` runs with no raylib, no GPU and no display,
+    # so **which rows exist, in what order, and what the gutter says**
+    # are covered by ordinary specs rather than by a photograph. That
+    # split matters more here than it did for either of them, because
+    # the thing most likely to go quietly wrong in a numbered document
+    # is an off-by-one nobody can see in a picture: a golden of a
+    # results pane and a golden of the same pane with every line
+    # number one too small are the same photograph to anybody who is
+    # not counting.
+    #
+    # `app_results.cr` turns these into `StyledLine`s -- colour,
+    # dimming, boxes, clipping and the scroll grid. Nothing here knows
+    # a pixel.
+    #
+    # ## The hit/context distinction is carried three ways, on purpose
+    #
+    # A consumer must be able to tell a hit row from a context row
+    # **without re-running the match**; the moment it re-checks the
+    # text to decide how to draw a row, the document has degraded into
+    # a hit list with extra fields. So the distinction is in `#kind`,
+    # in `#spans` being empty for context, and visibly in `#gutter` --
+    # section 2's own `12:` for a hit against a bare `14` for context.
+    # Three carriers of one fact is not redundancy here: the first is
+    # for the renderer, the second for the boxes, and the third is the
+    # only one a *person* can check against the screen.
+    #
+    # ## Three states that are one picture
+    #
+    # A pattern the engine refused, a search that ran and found
+    # nothing, and a reference that has nothing to draw are three
+    # different situations and one blank pane. They produce three
+    # different **row lists**, which is the only place the difference
+    # can be checked:
+    #
+    # * refused -- a lone `Notice` carrying the reason, and no
+    #   `Header`, because a query that never ran cannot say how much
+    #   of the notebook it looked at;
+    # * no hits -- `Header`, `Notice`, and up to three `Widening` rows
+    #   each carrying what it would find;
+    # * nothing asked -- no rows at all.
+    #
+    # **An empty list and a one-row list are the same blank pane and
+    # are not the same thing.** Anybody debugging a blank results pane
+    # should start by printing `.rows.size`, because the screen cannot
+    # tell them which of the three they are looking at and this can.
+    module SearchResults
+      # What a row is. The renderer switches on this and nothing else.
+      enum Kind
+        # The header sentence: query, scope, how much was searched.
+        Header
+        # What the search could not look at -- a deleted scope
+        # (section 11 item 7).
+        Skipped
+        # Hits that went away with their notes since this document was
+        # last run. Section 11 item 7's "a hit in a deleted note drops
+        # with a header line", which needs a *before* and is therefore
+        # never produced by the engine -- see `.vanished`.
+        Dropped
+        # A note's title, heading its run of lines. Carries spans when
+        # the title itself matched.
+        Section
+        # A line something matched on.
+        Hit
+        # A line next to one, dimmed. Section 14 Q3's plus/minus.
+        Context
+        # A blank spacer between sections.
+        Blank
+        # "no hits", or the reason a pattern was refused.
+        Notice
+        # One of the three nearest widenings, offered as a row
+        # somebody can click.
+        Widening
+      end
+
+      NO_SPANS = [] of Burl::Search::Span
+
+      # The empty projection, for a caller that has none -- a document
+      # rendered outside a reference, which is every spec that does not
+      # care about the tag gesture.
+      NO_TASKS = [] of Burl::Tasks::Task
+
+      # One drawable row.
+      #
+      # `address` is `Burl::LineAddress` rather than a record of
+      # this module's own, and that is the same call the re-resolution
+      # rule made: the triple is `{note_id, line, text}`, it is exactly
+      # what `Search.reresolve` takes, and a second identical record
+      # here would reintroduce the split #498 spent a commit removing.
+      # Its own doc says what it is -- "what a view read" -- which is
+      # precisely what a result row holds.
+      #
+      # `gutter` is the empty string on every row that is not a line of
+      # a note, so a renderer can reserve the column unconditionally
+      # and never ask which rows have one.
+      # `task_index` is **the same contract `@virtual_rows` already
+      # has** (#364, burl-ca): which task, by index into the
+      # reference's own `VirtualNote#tasks`, is on this drawn row --
+      # nil for a row that is not one. That sameness is the whole
+      # point of the field rather than a coincidence: it lets the tag
+      # gesture read one index from either producer and stop caring
+      # which document it is looking at, so #17's "a tag inside a row
+      # wins over the row itself" needs no exception for this one.
+      record Row,
+        kind : Kind,
+        text : String,
+        gutter : String = "",
+        spans : Array(Burl::Search::Span) = NO_SPANS,
+        address : Burl::LineAddress? = nil,
+        widening : Burl::Search::Widening? = nil,
+        task_index : Int32? = nil do
+        def hit? : Bool
+          kind.hit?
+        end
+
+        # Can clicking this row take somebody somewhere?
+        def jumpable? : Bool
+          !address.nil?
+        end
+
+        # Is there a task on this row for a tag gesture to consult?
+        def task? : Bool
+          !task_index.nil?
+        end
+      end
+
+      # How many hits vanished with their notes, and from how many
+      # notes. Section 11 item 7's header line, as data.
+      record Dropped, hits : Int32, notes : Int32
+
+      # The whole document, in drawing order.
+      #
+      # `dropped` is passed in rather than computed, because it is the
+      # one fact here that needs a *before*: the engine re-runs and
+      # produces a new document, which cannot know what the previous
+      # one held. `.vanished` below is the pure half of working it
+      # out; the impure half -- asking whether those notes are gone or
+      # merely no longer matching -- needs a `Burl::Notes` and belongs
+      # to whoever holds the reference.
+      # `tasks` is the reference's own task projection, and passing it
+      # in is what makes `Row#task_index` an **index into the array it
+      # names** rather than a re-derivation of how that array was
+      # built. The correspondence is established here, once, against
+      # the very projection the index refers to -- not rebuilt at
+      # click time from two structures that happen to agree.
+      # `search_results_spec.cr` asserts it against a real
+      # `VirtualNote::SearchSource`, so "every task line the document
+      # draws has an entry" is checked rather than relied on.
+      def self.rows(document : Burl::Search::Document,
+                    dropped : Dropped? = nil,
+                    tasks : Array(Burl::Tasks::Task) = NO_TASKS) : Array(Row)
+        by_line = {} of {Int64, Int32} => Int32
+        tasks.each_with_index { |task, i| by_line[{task.note_id, task.line}] ||= i }
+        rows = [] of Row
+        if header = document.header
+          rows << Row.new(kind: Kind::Header, text: header)
+        end
+        if skipped = document.skipped_text
+          rows << Row.new(kind: Kind::Skipped, text: skipped)
+        end
+        if drop = dropped
+          rows << Row.new(kind: Kind::Dropped, text: dropped_text(drop))
+        end
+        if notice = document.empty_text
+          rows << Row.new(kind: Kind::Notice, text: notice)
+          document.widenings.each do |widening|
+            rows << Row.new(kind: Kind::Widening, text: widening_text(widening),
+              widening: widening)
+          end
+          return rows
+        end
+        document.sections.each_with_index do |section, index|
+          rows << Row.new(kind: Kind::Blank, text: "") if index > 0
+          rows << section_row(section)
+          section.lines.each { |line| rows << line_row(section, line, by_line) }
+        end
+        rows
+      end
+
+      # The note title, heading its lines, boxed where the title
+      # itself matched.
+      #
+      # No count beside it, unlike `Find`'s `TITLES (2)`: the totals
+      # are in the header sentence, and a per-note count in a document
+      # whose rows are *numbered* invites reading it as a line number.
+      private def self.section_row(section : Burl::Search::Section) : Row
+        Row.new(kind: Kind::Section, text: section.title,
+          spans: section.title_hit ? section.title_spans : NO_SPANS,
+          address: Burl::LineAddress.new(
+            note_id: section.note_id, line: 0, text: ""))
+      end
+
+      # One line of a note.
+      #
+      # The gutter is section 2's own notation, and it is the carrier a
+      # person can check: `12:` is a hit, bare `14` is context. It is
+      # one-based, from `Line#display_number` -- **the only place in
+      # this module that adds one**, and the reason `Line#number` is
+      # what goes into the address, which is the zero-based
+      # `{note_id, line}` every task tool in this codebase uses.
+      # `task_index` is keyed on the **line**, never on `line.reasons`,
+      # and that is Paul's ruling on #364 rather than a shortcut. His
+      # words are about where the click happens -- "clicking in a
+      # search is a filter" -- not about why the engine returned the
+      # row. Two identical-looking lines both showing `+burl`, one
+      # matched by the `tasks` kind and one by `body`, would otherwise
+      # filter on one and do nothing on the other with nothing on
+      # screen to explain it: an implementation detail leaking into a
+      # gesture.
+      #
+      # For the same reason it is set on a **context** row too. A
+      # context line is a line of the note the person can see and
+      # point at; that it did not match is even less visible to them
+      # than which kind did.
+      #
+      # It is nil for a markdown task line, because the projection is
+      # todotxt-only (`SearchSource.task_hits`, on `TaskSource`'s
+      # terms) -- so the gesture reaches exactly the lines whose
+      # vocabulary `TaskList.tag_of_token` can actually consult.
+      private def self.line_row(section : Burl::Search::Section,
+                                line : Burl::Search::Line,
+                                by_line : Hash({Int64, Int32}, Int32)) : Row
+        Row.new(
+          kind: line.hit? ? Kind::Hit : Kind::Context,
+          text: line.text,
+          gutter: line.hit? ? "#{line.display_number}:" : line.display_number.to_s,
+          spans: line.spans,
+          address: Burl::LineAddress.new(
+            note_id: section.note_id, line: line.number, text: line.text),
+          task_index: by_line[{section.note_id, line.number}]?)
+      end
+
+      # `search the whole notebook (12)` -- the offer and what it would
+      # find.
+      #
+      # The count is on the row because the engine measured it by
+      # actually running the widened query, and a widening offered
+      # without one would be asking somebody to click and find out.
+      def self.widening_text(widening : Burl::Search::Widening) : String
+        "#{widening.label} (#{widening.hit_count})"
+      end
+
+      # `3 hits dropped - 2 notes are gone`.
+      #
+      # ASCII, on `footer.cr`'s constraint: the font atlas is raylib's
+      # default 95 glyphs, so an en dash would draw as the fallback
+      # box.
+      def self.dropped_text(dropped : Dropped) : String
+        hits = dropped.hits == 1 ? "1 hit" : "#{dropped.hits} hits"
+        notes = dropped.notes == 1 ? "1 note is gone" : "#{dropped.notes} notes are gone"
+        "#{hits} dropped - #{notes}"
+      end
+
+      # Every distinct gutter string in the document, for a renderer
+      # working out how wide to reserve the column.
+      #
+      # **Strings, not a character count**, and that is deliberate
+      # rather than lazy. A count would only be a width if the digits
+      # were tabular, and burl draws DejaVuSans through
+      # `#measure_text` precisely because nothing here may assume a
+      # glyph's advance. So the pure half says which strings exist and
+      # the renderer measures them; a `gutter_width` returning `3`
+      # would have been an assumption dressed as arithmetic.
+      #
+      # What *is* checkable here is the trap underneath it: a hit's
+      # gutter is `10:` and a context line's at the same number is
+      # `10`, so the widest gutter is not the widest number. A column
+      # sized on `display_number.to_s` would be one glyph short and
+      # every hit row would sit right of every context row -- a
+      # picture nobody looks at twice. `results_spec.cr` pins the
+      # contents; the renderer measures the widest.
+      #
+      # Empty for a document with no numbered rows, so the renderer
+      # reserves nothing rather than an empty column.
+      def self.gutters(rows : Array(Row)) : Array(String)
+        rows.map(&.gutter).reject(&.empty?).uniq!
+      end
+
+      # The notes that had hits in `previous` and have none in
+      # `current`.
+      #
+      # **Candidates, not an answer.** A note leaves this document for
+      # two different reasons -- it was deleted, or its text no longer
+      # matches -- and only the first is section 11 item 7's "dropped
+      # with a header line". Distinguishing them needs a `Burl::Notes`,
+      # so the caller filters this by existence and builds a `Dropped`
+      # from what survives. Splitting it here is what keeps the
+      # arithmetic specced without a database and the lookup honest.
+      def self.vanished(previous : Burl::Search::Document,
+                        current : Burl::Search::Document) : Array(Burl::Search::Section)
+        held = current.sections.map(&.note_id).to_set
+        previous.sections.reject { |section| held.includes?(section.note_id) }
+      end
+
+      # The scrollable extent, which is every row: unlike the body
+      # pane's other producers there is no header row held outside the
+      # scroll. The header sentence scrolls with the document because
+      # it is *part of* the document -- section 2's reference prints it
+      # as the first line of the results buffer, not as chrome.
+      def self.total_rows(rows : Array(Row)) : Int32
+        rows.size
+      end
+
+      # The row a note's line is on, or nil -- what a jump needs after
+      # `Search.reresolve` has said which line to go to.
+      def self.row_of(rows : Array(Row), note_id : Int64, line : Int32) : Int32?
+        rows.index do |row|
+          address = row.address
+          next false unless address
+          next false unless row.kind.hit? || row.kind.context?
+          address.note_id == note_id && address.line == line
+        end
+      end
+    end
+  end
+end

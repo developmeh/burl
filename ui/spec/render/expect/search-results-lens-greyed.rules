@@ -1,0 +1,27 @@
+# The greying, in the case that broke it -- and the case is the
+# frame's whole point, so read the toggles carefully: the script
+# turns **titles, tasks and tags off**, leaving `body` as the only
+# kind. FILTERS says `body` and the assertion below says `body`.
+#
+# That is the shape `lane-projection` made possible. A `kinds=[body]`
+# search over a todotxt note returns hits whose only reason is
+# `Body`, so every line is **addressable** -- a click can reach it --
+# and **none of it is laid out** by the matrix or the calendar, which
+# skip on `#virtual_lens_index?`. Measured before the fix:
+# `tasks=2, empty?=false, lens_visible=0`.
+#
+# `#lens_available?` was still asking `#empty?`, the addressable
+# question, so both chips stayed lit over a lens that would draw
+# nothing -- the exact failure the greying exists to prevent,
+# reintroduced underneath it by a change to what its input meant.
+# It asks the producers' own question now, and this frame is what
+# would have caught it.
+#
+# The two hits are drawn with `+burl` marked inside them, which is
+# the same document arm as `search-results-document`; what is new
+# here is the pair of dimmed chips beside a lit `list`.
+mode Search
+search_open true
+search_query burl
+search_kinds body
+region body.results 400 0 160 372
