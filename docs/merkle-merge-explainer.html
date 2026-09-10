@@ -618,12 +618,20 @@ function mergeBlocks(base,mine,theirs){
   Object.keys(bySlot).forEach(function(s){
     var rs=bySlot[s]; if(rs.length<2) return;
     var baseId=base[+s]&&base[+s].id; if(mineBy[baseId]||theirsBy[baseId]) return;
-    rs.forEach(function(r){ r.kind='remint'; r.base=base[+s]; });
+    rs.forEach(function(r){ r.kind='remint'; r.base=base[+s];
+      // The partner side re-minted the same slot: its version is the
+      // other row of this pair, not a deletion and not an absence.
+      if(r.side==='mine') r.theirsState='reminted'; else r.mineState='reminted'; });
   });
   rows.sort(function(a,b){ return a.pos-b.pos || tie(a)-tie(b); });
   return {rows:rows,queued:queued};
   function tie(r){ return r.side==='theirs'?2:(r.side==='mine'?1:0); }
-  function row(kind,id,pos,b,m,t,result,side){ return {kind:kind,id:id,pos:pos,base:b,mine:m,theirs:t,result:result,side:side||null}; }
+  // A side's cell is one of: present (its block), deleted (the base had
+  // the block and this side does not), absent (the base never had it, so
+  // there was nothing to delete). Decided here, once, so a rendering
+  // cannot conflate "deleted" with "never existed".
+  function state(block,b){ return block?'present':(b?'deleted':'absent'); }
+  function row(kind,id,pos,b,m,t,result,side){ return {kind:kind,id:id,pos:pos,base:b,mine:m,theirs:t,result:result,side:side||null,mineState:state(m,b),theirsState:state(t,b)}; }
 }
 
 // ------------------------------------------------------------------ hashing
@@ -711,6 +719,12 @@ function renderSection1(c){
   $('root-hash').innerHTML=h(side.rootHash)+' <span class="small">('+(state.view==='merged'?'merged, as the note stands now, after any resolutions':state.view)+')</span>';
 }
 
+function sideCell(block,st,where){
+  if(st==='present') return esc(block.text)+(block.minted?' <span class="small">(new id)</span>':'');
+  if(st==='deleted') return '<span class="small">deleted</span>';
+  if(st==='reminted') return '<span class="small">re-minted: its version is the row '+where+'</span>';
+  return '<span class="small">—</span>';
+}
 function renderMerge(c){
   var tb=$('merge-table').querySelector('tbody'), html='';
   var nothing = c.theirs.rootHash===c.base.rootHash;
@@ -722,8 +736,8 @@ function renderMerge(c){
     var R=RULES[r.kind];
     html+='<tr class="'+R.cls+'"><td>'+(r.pos+1)+'</td>'
       +'<td class="mono">'+(r.base?esc(r.base.text):'<span class="small">—</span>')+'</td>'
-      +'<td class="mono">'+(r.mine?esc(r.mine.text)+(r.mine.minted?' <span class="small">(new id)</span>':''):'<span class="small">deleted</span>')+'</td>'
-      +'<td class="mono">'+(r.theirs?esc(r.theirs.text)+(r.theirs.minted?' <span class="small">(new id)</span>':''):'<span class="small">deleted</span>')+'</td>'
+      +'<td class="mono">'+sideCell(r.mine,r.mineState,'above')+'</td>'
+      +'<td class="mono">'+sideCell(r.theirs,r.theirsState,'below')+'</td>'
       +'<td class="mono">'+(r.result===null?'<span class="small">gone</span>':esc(r.result))+'</td>'
       +'<td>'+R.rule+'<div class="cite">'+idc(r.id)+' · '+R.cite+'</div></td></tr>';
   });
