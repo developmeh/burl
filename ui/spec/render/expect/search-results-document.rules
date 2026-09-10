@@ -1,0 +1,38 @@
+# #498: the results document, which is note 81 §2's third structural
+# fact and the one it says people miss.
+#
+# `started` is chosen so this one frame carries every part of the
+# model at once, which no other submitted frame does: the title of
+# `Getting started` matches, so there is a **section with no lines
+# under it**; the `[[Getting started]]` link inside the markdown
+# note's paragraph and the same link mid-sentence in the todo.txt
+# note both match, so there are **two body sections with context
+# above and below**; and between the sections there is the blank
+# row. Every existing submitted frame searches a term that lands on
+# task lines, so all of them photograph documents whose sections are
+# one line long.
+#
+# What this frame is *for* is the part arithmetic cannot show.
+# `search_results_spec.cr` owns which rows exist, in what order, and
+# what the gutter says -- 36 examples of it. What only a picture can
+# show is that the gutter column lines up when `9` and `10:` are
+# different widths, and that a dimmed context line reads as context
+# rather than as a hit somebody forgot to box.
+mode Search
+search_open true
+search_text started
+search_query started
+search_kinds titles, body, tasks, tags
+region body.results 400 0 160 372
+# The whole model in one string, and each part of it is a claim the
+# arithmetic next door cannot make about *this* frame:
+#
+#   * `Getting started` is a section with **no lines under it** --
+#     its title matched and its body did not, so the note is the hit;
+#   * the blank rows are the separators between sections, never
+#     leading;
+#   * `3` and `5` bare against `4:` -- context, hit, context, with
+#     the colon the only carrier a person can check on screen;
+#   * `Second root note`'s `2` and `4` likewise, and `Call Mom`
+#     absent because no hit is adjacent to it.
+body_drawn Searching 6 notes for\n"started"\nGetting started\n\nA nested note\n3Depth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\n4:It also points at [[Getting started]], which is what gives D7 a link to\n5draw, to list and to follow.\n\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4(B) Review the render goldens +burl

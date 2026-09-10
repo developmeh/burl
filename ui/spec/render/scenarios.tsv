@@ -4471,3 +4471,30 @@ context-sections-at-default	expand-all,down,down,down,down,down,edit-body	4	1440
 # ticket, because photographing #495's task projection where #498's
 # document is about to go would record churn as coverage.
 search-submitted-at-default	expand-all,down,down,down,down,down,search,type:burl,search-submit	4	1440x900
+# --- ticket #498: results are a document ------------------------------
+#
+# Note 81 §2's third structural fact, photographed: per-note sections,
+# real line numbers, matches boxed inline, and surrounding context
+# lines. Everything about *which* rows and *what* the gutter says is
+# `search_results_spec.cr`'s -- these two frames exist for the things
+# arithmetic cannot show, which is that the columns line up and that
+# a dimmed context line reads as one.
+#
+# `started` rather than `burl` on purpose. The existing submitted
+# frames all search a term that lands on task lines, so every one of
+# them photographs a document whose sections happen to be one line
+# long. This one hits the title of `Getting started`, the `[[Getting
+# started]]` link inside the markdown note's paragraph, and the same
+# link mid-sentence in the todo.txt note -- so the frame carries a
+# title hit with no lines under it, two body sections with context
+# above and below, and the blank row between sections. That is the
+# whole model in one picture and no other frame has it.
+search-results-document	expand-all,search,type:started,search-submit
+# The empty state, which is three states in one picture everywhere
+# except here (`search_results_spec.cr` separates them by row count).
+# Kinds are cut to titles alone and the query is a word that appears
+# only in a *body*, so the search runs, finds nothing, and offers the
+# one widening that would pay: turning the other kinds back on. The
+# count on the offer is the engine's own measurement -- it ran the
+# widened query to get it.
+search-results-none	search,search-kind-body,search-kind-tasks,search-kind-tags,type:spike,search-submit

@@ -83,19 +83,12 @@ module Burl
       # `Reference#document` existed. The one-line reference wrapper
       # lands with the rebase onto it.
       #
-      # **Rows do not wrap.** Every other producer in this pane calls
-      # `#append_wrapped`, and this one deliberately does not: a
-      # wrapped line would need its gutter number repeated or blanked
-      # on the continuation row, and both break the correspondence
-      # between a number in the gutter and a line in the note, which
-      # is the whole of what makes this a document. A long line meets
-      # the pane's scissor, exactly as an over-wide table already
-      # does. Horizontal scrolling is a real question and is nobody's
-      # ticket yet.
+      # **A numbered row clips and an unnumbered one wraps** --
+      # `#append_results_line` argues it. Horizontal scrolling for the
+      # numbered ones is a real question and is nobody's ticket yet.
       private def results_lines(document : Burl::Search::Document,
                                 tasks : Array(Burl::Tasks::Task)) : Array(StyledLine)
         rows = SearchResults.rows(document, results_dropped(document), tasks)
-        @results_rows = rows
         size = @settings.font_size
         # Measured, never counted. `SearchResults.gutters` returns the
         # strings for exactly this reason -- a character count is only
@@ -103,13 +96,62 @@ module Burl
         # such promise.
         gutter_w = SearchResults.gutters(rows).max_of? { |g| measure_text(g, size) } || 0
         text_x = gutter_w.zero? ? 0 : gutter_w + RESULTS_GUTTER_GAP
-        rows.map { |row| results_line(row, size, gutter_w, text_x) }
+        lines = [] of StyledLine
+        # One entry per **drawn line**, not per row, because an
+        # unnumbered row can wrap onto several. `#results_row_at`
+        # divides a pixel by `ROW_HEIGHT` and indexes this, so the two
+        # have to be the same list or a click lands on the wrong row
+        # the moment anything wraps. A wrapped row owns every line it
+        # took, which is `#virtual_list_lines`' rule next door and the
+        # reason a click on the second line of a long task is a click
+        # on that task.
+        drawn = [] of SearchResults::Row
+        rows.each do |row|
+          before = lines.size
+          append_results_line(lines, row, size, gutter_w, text_x)
+          (lines.size - before).times { drawn << row }
+        end
+        @results_rows = drawn
+        lines
+      end
+
+      # ## A numbered row clips; an unnumbered one wraps
+      #
+      # Found by looking at the recorded frame rather than by
+      # reasoning, which is why the recipe says to. `search-results-none`
+      # drew its widening as `search titles, bodies, task` and stopped
+      # at the pane's edge -- an **offer the person cannot read**, in a
+      # state whose entire job (§11 item 7) is to name the widenings.
+      #
+      # The no-wrap argument is real and it is narrower than I first
+      # applied it. It is about the **gutter correspondence**: a
+      # wrapped body line would need its number repeated or blanked on
+      # the continuation row, and both break the tie between a number
+      # in the gutter and a line in the note. A header sentence, a
+      # notice, a widening and a section title have no gutter and no
+      # line number, so wrapping them breaks nothing and clipping them
+      # loses words.
+      #
+      # So the rule is the one the model already draws: rows with a
+      # gutter clip, rows without wrap. That is `Row#gutter` deciding
+      # its own layout rather than a second list of kinds to keep in
+      # step.
+      private def append_results_line(lines : Array(StyledLine),
+                                      row : SearchResults::Row, size : Int32,
+                                      gutter_w : Int32, text_x : Int32) : Nil
+        if row.kind.blank?
+          lines << StyledLine.new([] of StyledSpan, 0)
+          return
+        end
+        if row.gutter.empty?
+          append_wrapped(lines, results_runs(row, results_face(row.kind), MENU_FONT_SIZE), 0)
+          return
+        end
+        lines << results_line(row, size, gutter_w, text_x)
       end
 
       private def results_line(row : SearchResults::Row, size : Int32,
                                gutter_w : Int32, text_x : Int32) : StyledLine
-        return StyledLine.new([] of StyledSpan, 0) if row.kind.blank?
-
         spans = [] of StyledSpan
         unless row.gutter.empty?
           # Right-aligned inside the column, so the digits line up
@@ -119,16 +161,11 @@ module Burl
             x: gutter_w - measure_text(row.gutter, size))
         end
 
-        face = results_face(row.kind)
-        # A section title and the document's own sentences are chrome
-        # about the list; a line of a note is the list. Same split
-        # `#virtual_list_lines` makes between its note headers and its
-        # tasks.
-        body = row.kind.hit? || row.kind.context?
-        run_size = body ? size : MENU_FONT_SIZE
-        runs = results_runs(row, face, run_size)
+        # Only numbered rows reach here, so the run size is the body's
+        # and the first run is always pinned past the gutter column.
+        runs = results_runs(row, results_face(row.kind), size)
         runs = runs.map_with_index do |span, i|
-          i.zero? && text_x > 0 && body ? span.copy_with(x: text_x) : span
+          i.zero? && text_x > 0 ? span.copy_with(x: text_x) : span
         end
         spans.concat(runs)
         StyledLine.new(spans, 0)
