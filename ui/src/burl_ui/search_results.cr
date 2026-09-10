@@ -1,4 +1,5 @@
 require "burl-backend/burl"
+require "./task_list"
 
 module Burl
   module UI
@@ -95,6 +96,59 @@ module Burl
       # care about the tag gesture.
       NO_TASKS = [] of Burl::Tasks::Task
 
+      # A `+project` or `@context` on a task line, and **where it is in
+      # the row's text** (#364).
+      #
+      # The character range is the point. The renderer splits its runs
+      # at these boundaries so the token is a span somebody can click,
+      # and without it the only spans on a results row are the *match*
+      # spans -- which made the tag gesture reach exactly the tokens
+      # the query happened to highlight. `+burl` filtered and `@desk,`
+      # on the same line did not, and the difference was the query
+      # rather than the line. burl-ca found it; the leak is the one
+      # `.line_row` below already argues about from the other side.
+      #
+      # **Which tokens count is `TaskList.tag_of_token`'s decision, not
+      # this module's.** The line is split on whitespace and every
+      # token is offered to it; it consults the parsed `TodoLine` and
+      # answers nil for anything that is not really vocabulary. That
+      # is `app_todotxt.cr:430`'s rule -- *membership rather than
+      # shape* -- and it is why `+foo` inside a URL is not a project
+      # here either.
+      #
+      # `label` is the token as written, sigil included, which is what
+      # a click has to hand back. kv pairs and priorities are #364's
+      # to add and are deliberately absent: `tag_of_token` does not
+      # answer for them, and inventing a second vocabulary here is the
+      # thing that rule exists to prevent.
+      record Token, span : Burl::Search::Span, label : String
+
+      NO_TOKENS = [] of Token
+
+      # Every tag token on `text`, by character range.
+      #
+      # Whitespace-delimited, tracking the offset as it goes, because
+      # a search for `"+home"` in the line would find it inside
+      # `+homework` and at whichever of two occurrences came first.
+      def self.tokens_of(text : String, todo : Todotxt::TodoLine?) : Array(Token)
+        return NO_TOKENS unless todo
+        found = [] of Token
+        offset = 0
+        text.split(' ') do |piece|
+          unless piece.empty?
+            trimmed = piece.strip
+            if !trimmed.empty? && TaskList.tag_of_token(todo, trimmed)
+              lead = piece.index(trimmed) || 0
+              found << Token.new(
+                span: Burl::Search::Span.new(start: offset + lead, size: trimmed.size),
+                label: trimmed)
+            end
+          end
+          offset += piece.size + 1
+        end
+        found
+      end
+
       # One drawable row.
       #
       # `address` is `Burl::LineAddress` rather than a record of
@@ -123,7 +177,8 @@ module Burl
         spans : Array(Burl::Search::Span) = NO_SPANS,
         address : Burl::LineAddress? = nil,
         widening : Burl::Search::Widening? = nil,
-        task_index : Int32? = nil do
+        task_index : Int32? = nil,
+        tokens : Array(Token) = NO_TOKENS do
         def hit? : Bool
           kind.hit?
         end
@@ -164,8 +219,10 @@ module Burl
       def self.rows(document : Burl::Search::Document,
                     dropped : Dropped? = nil,
                     tasks : Array(Burl::Tasks::Task) = NO_TASKS) : Array(Row)
-        by_line = {} of {Int64, Int32} => Int32
-        tasks.each_with_index { |task, i| by_line[{task.note_id, task.line}] ||= i }
+        by_line = {} of {Int64, Int32} => {Int32, Burl::Tasks::Task}
+        tasks.each_with_index do |task, i|
+          by_line[{task.note_id, task.line}] ||= {i, task}
+        end
         rows = [] of Row
         if header = document.header
           rows << Row.new(kind: Kind::Header, text: header)
@@ -234,7 +291,8 @@ module Burl
       # vocabulary `TaskList.tag_of_token` can actually consult.
       private def self.line_row(section : Burl::Search::Section,
                                 line : Burl::Search::Line,
-                                by_line : Hash({Int64, Int32}, Int32)) : Row
+                                by_line : Hash({Int64, Int32}, {Int32, Burl::Tasks::Task})) : Row
+        found = by_line[{section.note_id, line.number}]?
         Row.new(
           kind: line.hit? ? Kind::Hit : Kind::Context,
           text: line.text,
@@ -242,7 +300,8 @@ module Burl
           spans: line.spans,
           address: Burl::LineAddress.new(
             note_id: section.note_id, line: line.number, text: line.text),
-          task_index: by_line[{section.note_id, line.number}]?)
+          task_index: found.try(&.[0]),
+          tokens: tokens_of(line.text, found.try(&.[1]).try { |t| t.adopted? ? t.sentinel_todo : nil }))
       end
 
       # `search the whole notebook (12)` -- the offer and what it would

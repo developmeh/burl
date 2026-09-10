@@ -508,4 +508,87 @@ describe Burl::UI::SearchResults do
       end
     end
   end
+
+  # #364's token ranges. The renderer splits its runs at these so a
+  # tag is clickable; without them the only spans on a results row
+  # are the *match* spans, and the gesture reached exactly the tokens
+  # the query had highlighted.
+  describe "#tokens, the tag ranges a click needs" do
+    it "finds every tag on the line, not only the matched one" do
+      # burl-ca's finding, as an assertion. The query is `burl`, so
+      # `+burl` carries a match span and `@desk` carries none -- and
+      # both must be tokens, because a gesture whose reach depends on
+      # the query rather than the line is the leak this whole row
+      # model exists to prevent.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Todo", format: "todotxt", body: "write the +burl addendum @desk")
+        note = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "burl")).build(db.db)
+        row = Results.rows(note.document.not_nil!, nil, note.tasks)
+          .find { |r| r.kind.hit? }.not_nil!
+        row.tokens.map(&.label).should eq(["+burl", "@desk"])
+        # ...and only one of them is a match, which is the asymmetry
+        # that used to decide the gesture.
+        row.spans.size.should eq(1)
+      end
+    end
+
+    it "locates a token by its own boundaries, not by searching for its text" do
+      # `+home` inside `+homework` is the case a `text.index("+home")`
+      # would get wrong, and it would get it wrong *silently* -- the
+      # range would land on the first four characters of the longer
+      # token and the click would filter on a tag the line does not
+      # carry.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Todo", format: "todotxt", body: "sort +homework then +home")
+        note = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "sort")).build(db.db)
+        row = Results.rows(note.document.not_nil!, nil, note.tasks)
+          .find { |r| r.kind.hit? }.not_nil!
+        row.tokens.map(&.label).should eq(["+homework", "+home"])
+        row.tokens.map { |t| t.span.start }.should eq([5, 20])
+        # The ranges name the text they claim to.
+        row.tokens.each do |token|
+          "sort +homework then +home"[token.span.to_range].should eq(token.label)
+        end
+      end
+    end
+
+    it "asks TaskList.tag_of_token rather than deciding by shape" do
+      # `app_todotxt.cr:430`'s rule -- *membership rather than shape*.
+      # A `+foo` inside a URL is not a project, and the parsed
+      # `TodoLine` is what says so. Deciding here by "starts with a
+      # plus" would reintroduce the bug that comment records.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Todo", format: "todotxt",
+          body: "read https://example.com/a+plus and +real")
+        note = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "read")).build(db.db)
+        row = Results.rows(note.document.not_nil!, nil, note.tasks)
+          .find { |r| r.kind.hit? }.not_nil!
+        row.tokens.map(&.label).should eq(["+real"])
+      end
+    end
+
+    it "gives a context row its tokens too" do
+      # Same reason `task_index` is set on one: Paul's ruling is about
+      # where the click happens, and a context line is a line the
+      # person can see and point at.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Todo", format: "todotxt", body: "mow the lawn +home\nfind it +work")
+        note = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "find")).build(db.db)
+        rows = Results.rows(note.document.not_nil!, nil, note.tasks)
+        rows.select { |r| r.kind.context? }.first.tokens.map(&.label).should eq(["+home"])
+      end
+    end
+
+    it "leaves a non-task row without tokens" do
+      with_notes do |notes|
+        notes.create(nil, "Prose", body: "an +invoice in ordinary prose")
+        rows = rows_for(notes, Q.new(text: "invoice"))
+        rows.find { |r| r.kind.hit? }.not_nil!.tokens.should be_empty
+      end
+    end
+  end
 end
