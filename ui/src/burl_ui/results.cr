@@ -214,6 +214,31 @@ module Burl
         "#{hits} dropped - #{notes}"
       end
 
+      # Every distinct gutter string in the document, for a renderer
+      # working out how wide to reserve the column.
+      #
+      # **Strings, not a character count**, and that is deliberate
+      # rather than lazy. A count would only be a width if the digits
+      # were tabular, and burl draws DejaVuSans through
+      # `#measure_text` precisely because nothing here may assume a
+      # glyph's advance. So the pure half says which strings exist and
+      # the renderer measures them; a `gutter_width` returning `3`
+      # would have been an assumption dressed as arithmetic.
+      #
+      # What *is* checkable here is the trap underneath it: a hit's
+      # gutter is `10:` and a context line's at the same number is
+      # `10`, so the widest gutter is not the widest number. A column
+      # sized on `display_number.to_s` would be one glyph short and
+      # every hit row would sit right of every context row -- a
+      # picture nobody looks at twice. `results_spec.cr` pins the
+      # contents; the renderer measures the widest.
+      #
+      # Empty for a document with no numbered rows, so the renderer
+      # reserves nothing rather than an empty column.
+      def self.gutters(rows : Array(Row)) : Array(String)
+        rows.map(&.gutter).reject(&.empty?).uniq!
+      end
+
       # The notes that had hits in `previous` and have none in
       # `current`.
       #

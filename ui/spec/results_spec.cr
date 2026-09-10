@@ -288,6 +288,47 @@ describe Burl::UI::Results do
     end
   end
 
+  describe ".gutters, and the alignment trap under them" do
+    it "makes a hit's gutter one character longer than a context line's" do
+      # The trap. A hit at line 10 is `10:` and a context line at 9 is
+      # `9` -- so the widest gutter is not the widest *number*, and a
+      # column sized on `display_number.to_s` would be one glyph short
+      # and push every hit row right of every context row.
+      #
+      # Deliberately no `gutter_width` helper returning 3: a character
+      # count is only a width if the digits are tabular, and burl
+      # measures DejaVuSans through `#measure_text` precisely because
+      # nothing may assume a glyph's advance. The strings are the
+      # checkable part; the pixels are the renderer's.
+      with_notes do |notes|
+        body = Array.new(12) { |i| i == 9 ? "sqlite here" : "line #{i}" }.join("\n")
+        notes.create(nil, "Twelve", body: body)
+        rows = rows_for(notes, Q.new(text: "sqlite", kinds: [SKind::Body]))
+        rows.select { |r| r.kind.hit? }.map(&.gutter).should eq(["10:"])
+        rows.select { |r| r.kind.context? }.map(&.gutter).should eq(["9", "11"])
+        Results.gutters(rows).should eq(["9", "10:", "11"])
+      end
+    end
+
+    it "lists each distinct gutter once, in document order" do
+      with_notes do |notes|
+        notes.create(nil, "A", body: "sqlite one\ntwo")
+        notes.create(nil, "B", body: "sqlite three\nfour")
+        rows = rows_for(notes, Q.new(text: "sqlite", kinds: [SKind::Body]))
+        Results.gutters(rows).should eq(["1:", "2"])
+      end
+    end
+
+    it "is empty for a document with no numbered rows" do
+      with_notes do |notes|
+        notes.create(nil, "Storage", body: "chose sqlite")
+        rows = rows_for(notes, Q.new(text: "sqlite", kinds: [SKind::Titles]))
+        rows.none? { |r| r.kind.hit? || r.kind.context? }.should be_true
+        Results.gutters(rows).should be_empty
+      end
+    end
+  end
+
   describe ".row_of" do
     it "finds the row a note's line is drawn on" do
       with_paragraph do |notes, note|
