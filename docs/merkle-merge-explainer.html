@@ -849,7 +849,7 @@ function resolvedAll(c){ return c.queued.every(function(q){ return state.resolut
 // other renderer takes -- one computation, drawn twice -- so the picture
 // and the section-3 table cannot disagree. Labels are plain words with the
 // program's term in parentheses, and every string the frames add is ASCII.
-var FRAME_MAX_ROWS=8, RW=22, COLW=150, TREEW=340;
+var FRAME_MAX_ROWS=8, RW=22, COLW=150;
 function escX(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function clip(s,n){ s=String(s); return s.length>n ? s.slice(0,n-3)+'...' : s; }
 function svgText(x,y,s,size,color,anchor,weight,mono){
@@ -870,12 +870,29 @@ function svgRow(x,y,w,r){
   if(r.tag) s+=svgText(x+w+6,y+14,r.tag,10,r.tagColor||'#a33',null,'bold');
   return s;
 }
+// Estimated rendered width of a label, for reserving room. Generous on
+// purpose: the harness asserts no text box crosses another box, and a
+// reservation that is too small is the defect this replaced.
+function textW(s,size,bold){ return Math.ceil(String(s).length*size*(bold?0.66:0.62))+4; }
 // One tree: a notebook box over its notes, each note over its lines.
+// Every note column reserves room for the widest annotation drawn to the
+// right of its rows (a tag such as "you decide", or the truncation
+// notice), so the next note is laid out after it rather than over it.
+// Returns the width it used; the frames position what follows from that.
 function treeSvg(t,x0){
-  var out='', rootX=x0+(TREEW-COLW)/2, rootY=26, notesY=rootY+34+30, lastY=notesY+34;
-  if(t.label) out+=svgText(x0+TREEW/2,14,t.label,12,'#1a1a1a','middle','bold');
+  var out='', rootY=26, notesY=rootY+34+30, lastY=notesY+34, noteX=[], x=x0+10;
+  t.notes.forEach(function(n){
+    var extra=0;
+    if(!n.grey){
+      n.rows.slice(0,FRAME_MAX_ROWS).forEach(function(r){ if(r.tag) extra=Math.max(extra,6+textW(r.tag,10,true)); });
+      if(n.rows.length>FRAME_MAX_ROWS) extra=Math.max(extra,textW('showing '+FRAME_MAX_ROWS+' of '+n.rows.length+' lines',11,true)+18-COLW);
+    }
+    noteX.push(x); x+=COLW+extra+20;
+  });
+  var width=x-20+10-x0, rootX=x0+10+(width-20-COLW)/2;
+  if(t.label) out+=svgText(x0+width/2,14,t.label,12,'#1a1a1a','middle','bold');
   t.notes.forEach(function(n,i){
-    var nx=x0+10+i*(COLW+20), stroke=n.lit?n.litColor:'#838383';
+    var nx=noteX[i], stroke=n.lit?n.litColor:'#838383';
     out+=svgLine(rootX+COLW/2,rootY+34,nx+COLW/2,notesY,stroke,n.lit?2:1);
     out+=svgBox(nx,notesY,COLW,34,n.label,n.hash,stroke,n.grey?'#e4e4e4':'#fff',n.grey);
     var ry=notesY+34+8;
@@ -891,7 +908,7 @@ function treeSvg(t,x0){
     lastY=Math.max(lastY,last+(n.rows.length>shown.length?20:0));
   });
   out+=svgBox(rootX,rootY,COLW,34,'notebook (root)',t.rootHash,t.rootLit?t.rootLitColor:'#838383','#fff');
-  return {svg:out,height:lastY+10};
+  return {svg:out,height:lastY+10,width:width,rootX:rootX,noteX:noteX};
 }
 function frameSvg(width,height,body){ return '<svg viewBox="0 0 '+width+' '+height+'" width="100%" style="max-width:'+width+'px;display:block;background:#fff;border:1px solid var(--line-soft)" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif">'+body+'</svg>'; }
 var MINE_STROKE='#4a8a4a', THEIRS_STROKE='#2f6fb0';
@@ -919,33 +936,35 @@ function otherNote(grey,lit){ return {label:'Reading list',hash:OTHER.hash,grey:
 function renderFrames(c){
   var el=$('frames'), figs=[];
   // Frame 1: one notebook, and where each fingerprint comes from.
-  var baseRows=c.rows.filter(function(r){ return r.base; }).map(function(r){ return {text:r.base.text,hash:c.base.byId[r.base.id],fill:'#fff',stroke:'#999',lit:false}; });
+  // From the base side itself, not from the merge rows: a re-minted line
+  // has two merge rows pointing at one base block.
+  var baseRows=c.base.blocks.map(function(b,i){ return {text:b.text,hash:c.base.blockHashes[i],fill:'#fff',stroke:'#999',lit:false}; });
   var t1=treeSvg({rootHash:c.base.rootHash,notes:[{label:'Groceries',hash:c.base.noteHash,rows:baseRows,litColor:'#838383'},otherNote(false)]},0);
-  var cx=TREEW+30, b='', rootX=(TREEW-COLW)/2+COLW, notesY=26+34+30;
+  var cx=t1.width+30, b='', rootX=t1.rootX+COLW, noteR=t1.noteX[1]+COLW, notesY=26+34+30;
   b+=t1.svg;
   b+=svgLine(rootX,26+17,cx,26+17,'#838383')+svgText(cx+6,26+12,'notebook fingerprint (root hash):',11,'#1a1a1a',null,'bold')+svgText(cx+6,26+26,'made from its notes\' fingerprints, in order',11,'#333');
-  b+=svgLine(10+2*COLW+20,notesY+17,cx,notesY+17,'#838383')+svgText(cx+6,notesY+12,'note fingerprint (note hash):',11,'#1a1a1a',null,'bold')+svgText(cx+6,notesY+26,'made from its title, settings, and its lines\' fingerprints, in order',11,'#333');
+  b+=svgLine(noteR,notesY+17,cx,notesY+17,'#838383')+svgText(cx+6,notesY+12,'note fingerprint (note hash):',11,'#1a1a1a',null,'bold')+svgText(cx+6,notesY+26,'made from its title, settings, and its lines\' fingerprints, in order',11,'#333');
   var r1y=notesY+34+8;
-  b+=svgLine(10+2*COLW+20,r1y+RW/2,cx,r1y+RW/2,'#838383')+svgText(cx+6,r1y+8,'line fingerprint (block hash):',11,'#1a1a1a',null,'bold')+svgText(cx+6,r1y+22,'made from the line\'s text and its id',11,'#333');
+  b+=svgLine(noteR,r1y+RW/2,cx,r1y+RW/2,'#838383')+svgText(cx+6,r1y+8,'line fingerprint (block hash):',11,'#1a1a1a',null,'bold')+svgText(cx+6,r1y+22,'made from the line\'s text and its id',11,'#333');
   b+=svgText(cx+6,r1y+60,'So: change one line, and exactly three fingerprints change --',11,'#1a1a1a')+svgText(cx+6,r1y+74,'the line\'s, its note\'s, the notebook\'s. Every other one stays.',11,'#1a1a1a');
   b+=svgText(cx+6,r1y+100,'Each fingerprint here is a real SHA-256, 8 of 64 characters shown;',10,'#666')+svgText(cx+6,r1y+113,'sections 1 and 2 below show the exact bytes it is made from.',10,'#666');
-  figs.push({svg:frameSvg(TREEW+520,t1.height,b),cap:'1. One notebook (root) holds notes; each note holds lines (blocks). Every box carries a fingerprint (hash) made from what is under it.'+truncNote(baseRows)});
+  figs.push({svg:frameSvg(t1.width+520,Math.max(t1.height,r1y+125),b),cap:'1. One notebook (root) holds notes; each note holds lines (blocks). Every box carries a fingerprint (hash) made from what is under it.'+truncNote(baseRows)});
   // Frame 2: a copy leaves, both remember the fingerprint they share.
   var t2a=treeSvg({label:'this notebook',rootHash:c.base.rootHash,notes:[{label:'Groceries',hash:c.base.noteHash,rows:baseRows,litColor:'#838383'},otherNote(false)]},0);
-  var t2b=treeSvg({label:'the copy, on another machine',rootHash:c.base.rootHash,notes:[{label:'Groceries',hash:c.base.noteHash,rows:baseRows,litColor:'#838383'},otherNote(false)]},TREEW+180);
-  var mid=TREEW+90, ay=26+17;
-  b=t2a.svg+t2b.svg+svgLine(TREEW+10,ay+60,TREEW+170,ay+60,'#838383',2)+'<polygon points="'+(TREEW+170)+','+(ay+55)+' '+(TREEW+180)+','+(ay+60)+' '+(TREEW+170)+','+(ay+65)+'" fill="#838383"/>'
+  var t2b=treeSvg({label:'the copy, on another machine',rootHash:c.base.rootHash,notes:[{label:'Groceries',hash:c.base.noteHash,rows:baseRows,litColor:'#838383'},otherNote(false)]},t2a.width+180);
+  var mid=t2a.width+90, ay=26+17;
+  b=t2a.svg+t2b.svg+svgLine(t2a.width+10,ay+60,t2a.width+170,ay+60,'#838383',2)+'<polygon points="'+(t2a.width+170)+','+(ay+55)+' '+(t2a.width+180)+','+(ay+60)+' '+(t2a.width+170)+','+(ay+65)+'" fill="#838383"/>'
     +svgText(mid,ay+50,'copied',11,'#333','middle')
     +'<rect x="'+(mid-120)+'" y="'+(t2a.height-2)+'" width="240" height="34" rx="3" fill="#f3ecfa" stroke="#6a3fb5"/>'
     +svgText(mid,t2a.height+12,'bookmark (fork pin): '+c.base.rootHash.slice(0,8),11,'#1a1a1a','middle','bold',true)
     +svgText(mid,t2a.height+26,'written in both files: "we agreed here"',10,'#333','middle');
-  figs.push({svg:frameSvg(TREEW*2+180,t2a.height+40,b),cap:'2. A copy goes to another machine. Both files write down the notebook\'s fingerprint at that moment as a bookmark (fork pin). It is the only thing they need to remember about each other.'});
+  figs.push({svg:frameSvg(t2a.width+t2b.width+180,t2a.height+40,b),cap:'2. A copy goes to another machine. Both files write down the notebook\'s fingerprint at that moment as a bookmark (fork pin). It is the only thing they need to remember about each other.'});
   // Frame 3: both edit, apart.
   var mineRows=sideRows(c,'mine',c.mine.byId), theirsRows=sideRows(c,'theirs',c.theirs.byId);
   var mineLit=mineRows.some(function(r){ return r.lit; }), theirsLit=theirsRows.some(function(r){ return r.lit; });
   var t3a=treeSvg({label:'what they started from (base)',rootHash:c.base.rootHash,notes:[{label:'Groceries',hash:c.base.noteHash,rows:baseRows,litColor:'#838383'},otherNote(true)]},0);
-  var t3b=treeSvg({label:'this notebook (mine)',rootHash:c.mine.rootHash,rootLit:mineLit,rootLitColor:MINE_STROKE,notes:[{label:'Groceries',hash:c.mine.noteHash,rows:mineRows,lit:mineLit,litColor:MINE_STROKE},otherNote(true)]},TREEW+10);
-  var t3c=treeSvg({label:'the copy (theirs)',rootHash:c.theirs.rootHash,rootLit:theirsLit,rootLitColor:THEIRS_STROKE,notes:[{label:'Groceries',hash:c.theirs.noteHash,rows:theirsRows,lit:theirsLit,litColor:THEIRS_STROKE},otherNote(true)]},2*(TREEW+10));
+  var t3b=treeSvg({label:'this notebook (mine)',rootHash:c.mine.rootHash,rootLit:mineLit,rootLitColor:MINE_STROKE,notes:[{label:'Groceries',hash:c.mine.noteHash,rows:mineRows,lit:mineLit,litColor:MINE_STROKE},otherNote(true)]},t3a.width+10);
+  var t3c=treeSvg({label:'the copy (theirs)',rootHash:c.theirs.rootHash,rootLit:theirsLit,rootLitColor:THEIRS_STROKE,notes:[{label:'Groceries',hash:c.theirs.noteHash,rows:theirsRows,lit:theirsLit,litColor:THEIRS_STROKE},otherNote(true)]},t3a.width+t3b.width+20);
   var h3=Math.max(t3a.height,t3b.height,t3c.height);
   b=t3a.svg+t3b.svg+t3c.svg
     +'<rect x="10" y="'+(h3-2)+'" width="14" height="14" fill="var(--t-mine)" stroke="'+MINE_STROKE+'" stroke-width="2"/>'+svgText(30,h3+9,'changed here',11,'#333')
@@ -953,7 +972,7 @@ function renderFrames(c){
     +'<rect x="290" y="'+(h3-2)+'" width="14" height="14" fill="#fff" stroke="#555" stroke-dasharray="3,2"/>'+svgText(310,h3+9,'deleted',11,'#333')
     +'<rect x="380" y="'+(h3-2)+'" width="14" height="14" fill="#e4e4e4" stroke="#838383"/>'+svgText(400,h3+9,'same fingerprint on both sides: skipped without being opened',11,'#333')
     +svgText(10,h3+30,'A thick outline is the path a change lights: the line, then its note, then the notebook. Compare fingerprints from the top; only where they differ does anyone look inside.',10,'#666');
-  figs.push({svg:frameSvg(3*(TREEW+10),h3+40,b),cap:'3. Both edit, apart. To find what changed, compare fingerprints from the top down: a note whose fingerprint still matches is skipped whole; a changed line lights its note and the notebook. Green: changed here (mine). Blue: changed in the copy (theirs).'+truncNote(mineRows)+truncNote(theirsRows)});
+  figs.push({svg:frameSvg(t3a.width+t3b.width+t3c.width+20,h3+40,b),cap:'3. Both edit, apart. To find what changed, compare fingerprints from the top down: a note whose fingerprint still matches is skipped whole; a changed line lights its note and the notebook. Green: changed here (mine). Blue: changed in the copy (theirs).'+truncNote(mineRows)+truncNote(theirsRows)});
   // Frame 4: back together, coloured by outcome -- the table's palette.
   var resolved={}; state.resolutions.forEach(function(r){ resolved[r.id]=r.choice; });
   var mergedRows=c.rows.map(function(r){
@@ -965,13 +984,19 @@ function renderFrames(c){
   });
   var t4=treeSvg({label:'this notebook, after the merge',rootHash:c.drain.rootHash,notes:[{label:'Groceries',hash:c.drain.noteHash,rows:mergedRows,litColor:'#838383'},otherNote(false)]},0);
   var leg=[['same','unchanged'],['mine','mine only'],['theirs','theirs only'],['diff3','stitched from both'],['queued','you decide'],['resurrect','edit beat a delete'],['deleted','deleted'],['remint','both rewrote: both kept']];
-  b=t4.svg; var lx=TREEW+40, ly=30;
-  b+=svgText(lx,ly,'What happened to each line -- the same colours as the table in section 3:',11,'#1a1a1a',null,'bold');
-  leg.forEach(function(l,i){ var yy=ly+14+i*20; b+='<rect x="'+lx+'" y="'+yy+'" width="14" height="14" fill="var(--t-'+l[0]+')" stroke="#999"/>'+svgText(lx+20,yy+11,l[1],11,'#333'); });
-  b+=svgText(lx,ly+14+leg.length*20+16,'Only the line marked "you decide" needs a person: both sides changed the same characters.',10,'#666')
-   +svgText(lx,ly+14+leg.length*20+30,'Until they do, the notebook keeps its own version there and the copy\'s version waits in a queue.',10,'#666')
-   +svgText(lx,ly+14+leg.length*20+44,'Nothing here stopped the merge.',10,'#666');
-  figs.push({svg:frameSvg(TREEW+520,Math.max(t4.height,ly+14+leg.length*20+60),b),cap:'4. Back together. Lines only one side changed are taken as they are; a line both changed in different places is stitched; a line both changed in the same place is left as this notebook wrote it and a person is asked, later. Same colours as the outcome table in section 3.'+truncNote(mergedRows)});
+  b=t4.svg; var lx=t4.width+40, ly=30;
+  // Wrapped by hand into lines the reserved column can hold; the frame's
+  // width is computed from the longest of them, never assumed.
+  var head=['What happened to each line --','the same colours as the table in section 3:'];
+  var foot=['Only the line marked "you decide" needs a person:','both sides changed the same characters. Until they do,',
+            'the notebook keeps its own version there and the copy\'s','version waits in a queue. Nothing here stopped the merge.'];
+  head.forEach(function(s,i){ b+=svgText(lx,ly+i*14,s,11,'#1a1a1a',null,'bold'); });
+  var legY=ly+head.length*14+4;
+  leg.forEach(function(l,i){ var yy=legY+i*20; b+='<rect x="'+lx+'" y="'+yy+'" width="14" height="14" fill="var(--t-'+l[0]+')" stroke="#999"/>'+svgText(lx+20,yy+11,l[1],11,'#333'); });
+  var footY=legY+leg.length*20+12;
+  foot.forEach(function(s,i){ b+=svgText(lx,footY+i*14,s,10,'#666'); });
+  var w4=lx+Math.max.apply(null,head.map(function(s){ return textW(s,11,true); }).concat(foot.map(function(s){ return textW(s,10,false); })))+16;
+  figs.push({svg:frameSvg(w4,Math.max(t4.height,footY+foot.length*14+6),b),cap:'4. Back together. Lines only one side changed are taken as they are; a line both changed in different places is stitched; a line both changed in the same place is left as this notebook wrote it and a person is asked, later. Same colours as the outcome table in section 3.'+truncNote(mergedRows)});
   el.innerHTML=figs.map(function(f){ return '<figure style="margin:14px 0 22px">'+f.svg+'<figcaption class="small" style="margin-top:6px;max-width:100ch">'+f.cap+'</figcaption></figure>'; }).join('');
 }
 
