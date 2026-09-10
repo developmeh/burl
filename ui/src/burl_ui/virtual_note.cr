@@ -1,5 +1,6 @@
 require "burl-backend/burl"
 require "./task_list"
+require "./search_drawer"
 
 module Burl
   module UI
@@ -163,6 +164,28 @@ module Burl
 
         # What the reference row will call it (#497).
         abstract def label : String
+
+        # #497's reference row, beside `#label` (burl-ca, 2026-09-10):
+        # the scope the row shows truncated, and the kind glyph that rides
+        # in it. Concrete `nil`s rather than `abstract`, so a source with
+        # nothing to say says nothing and `TaskSource` needs no edit.
+        #
+        # `scope_label` takes the notebook because a scope is stable ids
+        # and a source is a value that must not carry titles: the label
+        # is a lookup at draw time, which is what keeps a rename honest
+        # in the row. It returns the whole string, untruncated -- how
+        # much fits is a `MeasureText` question only the row can answer
+        # -- and `nil` means the whole notebook. There is no third state:
+        # an empty scope is "everything" whether it was never set or was
+        # cleared.
+        def scope_label(notes : Burl::Notes) : String?
+          nil
+        end
+
+        # `.re` for a regex query, nil for a plain one.
+        def kind_glyph : String?
+          nil
+        end
       end
 
       # The top-level task list's source: every todo.txt task, or one
@@ -238,6 +261,24 @@ module Burl
 
         def with_query(query : Burl::Search::Query) : SearchSource
           SearchSource.new(query)
+        end
+
+        # The scope in title order, `-` in front of an excluded note,
+        # `(gone)` for an id the notebook no longer has, comma-separated
+        # -- the same words and order the drawer's chips use, composed
+        # here because the join is a fact about the scope's grammar.
+        def scope_label(notes : Burl::Notes) : String?
+          return nil if @query.scope.empty?
+          @query.scope.map do |place|
+            id = notes.resolve_stable_id(place.stable_id)
+            {place, id ? notes.find(id).try(&.title) : nil}
+          end.sort_by! { |(_, title)| {title.nil? ? 1 : 0, title || ""} }
+            .map { |(place, title)| SearchDrawer.chip_label(title, place.exclude) }
+            .join(", ")
+        end
+
+        def kind_glyph : String?
+          @query.match.regexp? ? ".re" : nil
         end
 
         # The document's task-line hits as addressable tasks, in document

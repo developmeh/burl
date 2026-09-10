@@ -142,4 +142,23 @@ describe Burl::UI::VirtualNote::SearchSource do
       Burl::UI::VirtualNote::Reference.open(Burl::UI::VirtualNote::TaskSource.new, db.db).document.should be_nil
     end
   end
+
+  it "labels its scope by title and its kind by glyph, and a task source says nothing (#497)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "Welcome", "", format: "markdown")
+      b = notes.create(nil, "Examples", "", format: "markdown")
+      scope = [Burl::Search::Place.new(stable_id: a.stable_id, exclude: true),
+               Burl::Search::Place.new(stable_id: b.stable_id),
+               Burl::Search::Place.new(stable_id: "0" * 32)]
+      source = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "x", scope: scope, match: Burl::Search::Match::Regexp))
+      source.scope_label(notes).should eq("Examples, -Welcome, (gone)")
+      source.kind_glyph.should eq(".re")
+      Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "x")).scope_label(notes).should be_nil
+      Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "x")).kind_glyph.should be_nil
+      task = Burl::UI::VirtualNote::TaskSource.new
+      task.scope_label(notes).should be_nil
+      task.kind_glyph.should be_nil
+    end
+  end
 end
