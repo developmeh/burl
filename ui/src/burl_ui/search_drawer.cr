@@ -158,6 +158,37 @@ module Burl
         query.copy_with(scope: scope)
       end
 
+      # --- #364's tag chips ---------------------------------------------
+      #
+      # `Query#tags` has been a complete engine feature since #491 --
+      # include, exclude, occurrence highlighting, the AND-across-kinds
+      # and OR-within-a-kind rule `Search.chips_pass?` implements -- with
+      # **no way to reach it from the app**. Nothing in `ui/src`
+      # constructed a `Search::Tag` before #364. These two are the way in.
+      #
+      # Beside the place mutators above rather than in a file of their
+      # own, because they are the same shape over the query's other chip
+      # list, and a second home would be a second set of conventions for
+      # `copy_with` on one struct.
+
+      # Add a tag chip. Idempotent by construction: `Query` normalises
+      # `tags` deduped by `{kind, name}`, so clicking the same token
+      # twice is the same query and costs nothing -- which is why the
+      # gesture needs no "already filtered?" test at the call site.
+      def self.with_tag(query : Search::Query, tag : Search::Tag) : Search::Query
+        query.copy_with(tags: query.tags + [tag])
+      end
+
+      # Remove one, by identity rather than by object: the chip drawn is
+      # rebuilt from the query every frame, so the `x` that removes it
+      # has only `{kind, name}` to name it by.
+      def self.without_tag(query : Search::Query, kind : Search::TagKind,
+                           name : String) : Search::Query
+        query.copy_with(tags: query.tags.reject { |tag|
+          tag.kind == kind && tag.name == name
+        })
+      end
+
       def self.without_place(query : Search::Query, stable_id : String) : Search::Query
         query.copy_with(scope: query.scope.reject { |place| place.stable_id == stable_id })
       end

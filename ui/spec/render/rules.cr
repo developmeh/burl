@@ -482,6 +482,7 @@ class Manifest
   # stop being the same statement the moment a rules file says
   # `body_chips none` about a frame that has one.
   getter body_chips : Array(BodyChip)
+  getter body_actions : Array(String)
   # The selection bands the body pane drew, in draw order (ticket #82).
   # Empty for a manifest that predates it, which is what those frames
   # meant -- the body pane drew no band for any selection at all.
@@ -661,6 +662,7 @@ class Manifest
       BodyImage.new(name: i["name"].as_s, state: i["state"].as_s,
         bbox: i["bbox"].as_a.map(&.as_i))
     }) || [] of BodyImage
+    @body_actions = j["body_actions"]?.try(&.as_a.map(&.as_s)) || [] of String
     @body_chips = j["body_chips"]?.try(&.as_a.map { |c|
       BodyChip.new(name: c["name"].as_s, state: c["state"].as_s)
     }) || [] of BodyChip
@@ -2109,6 +2111,32 @@ class Rules
         got_images = @manifest.body_images.map { |i| "#{i.name}:#{i.state}" }
         check "expected body images #{expected_images.inspect}, got #{got_images.inspect}" do
           got_images == expected_images
+        end
+      when "body_actions"
+        # The actions the drawn body's spans carry, in view order,
+        # separated by ` | ` -- `body_actions tag:+burl | tag:@desk,`,
+        # or `body_actions none` for a body whose spans carry none.
+        #
+        # **` | ` and not a comma**, for the reason `searches` and
+        # `filters` use it: a comma is content here. `@desk,` is a real
+        # todo.txt context whose name ends in one, and a
+        # comma-separated expectation cannot tell that from two actions.
+        # Learned on `searches-kinds-filtered`, applied here before it
+        # could be met again.
+        #
+        # **This asserts a token is there and clickable, not that
+        # clicking it did anything.** The second needs a click and is
+        # what `mode` and `filters` say on the frames that make one; the
+        # two claims are different and only this one survives the
+        # drawing moving. #364 needed it because #498 puts a token's
+        # identity in `span.action` and, until this field, nothing wrote
+        # it anywhere a rule could read.
+        want_actions = line.split(' ', 2)[1]? || ""
+        want_actions = "" if want_actions == "none"
+        expected_actions = want_actions.split(" | ").map(&.strip).reject(&.empty?)
+        check "body_actions: expected #{expected_actions.inspect}, " \
+              "got #{@manifest.body_actions.inspect}" do
+          @manifest.body_actions == expected_actions
         end
       when "body_chips"
         # The attachment chips the body pane drew, comma-separated, in

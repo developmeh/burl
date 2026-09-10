@@ -307,6 +307,13 @@ module Burl
       # line, always 0 in `Tree` mode, every frame. That was the same
       # bug ticket #75 fixed everywhere else, and the plain path no
       # longer has it -- this path still wants no follow of its own.)
+      # Every action a drawn span carried this frame, in view order.
+      # Survives the last frame the way `@body_drawn` does, so
+      # `#write_manifest` can run after the window has closed.
+      @body_actions = [] of String
+
+      getter body_actions : Array(String)
+
       private def draw_structured(lines : Array(StyledLine)) : Nil
         @body_lines = lines.size
         # #309: the text of every laid-out line, not only how many there
@@ -318,6 +325,22 @@ module Burl
         # one field an answer for markdown, todo.txt and rich text
         # alike.
         @body_drawn = lines.map { |l| l.spans.join { |s| s.text } }.join('\n')
+        # #364: every action a drawn span carries, in view order.
+        #
+        # From `lines` and not from the placement loop, for `@body_drawn`'s
+        # reason directly above: that loop is virtualised to the rows on
+        # screen, and what a rule wants to ask is what the **view** says
+        # rather than what this scroll offset happens to show.
+        #
+        # It exists because #498's results rows carry a token's identity
+        # in `span.action` (`tag:+burl`) and nothing wrote it anywhere a
+        # `.rules` could see. A scenario could click at a pixel and
+        # assert what happened; it could not assert that the token was
+        # **there and clickable** without one. Those are different
+        # claims, and only the second survives the drawing changing --
+        # which is the failure this lane has watched three coordinates
+        # meet in a day.
+        @body_actions = lines.flat_map { |l| l.spans.compact_map(&.action) }
         @body_scroll.update(lines.size, body_visible_rows)
         place_structured(lines).each do |placed|
           span = placed.span

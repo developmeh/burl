@@ -30,3 +30,15 @@ region context.filters 1220 78 220 44
 region context.filters.kinds 1220 100 220 22
 region context.backlinks 1220 128 220 44
 region context.tasks 1220 322 220 66
+
+# #364: the tokens this document drew, each carrying the identity a
+# click reads. Asserted on this frame rather than only on the frames
+# that click one, because **presence and outcome are different claims**
+# and only presence survives the drawing moving.
+#
+# Four in view order: the context row's `@errands`, then the two tags
+# on the first hit, then the second hit's `+burl`. `@desk,` keeps its
+# trailing comma because that is the note's own text and the vocabulary
+# is read by membership, not by shape -- which is also why this
+# directive separates on ` | ` rather than a comma.
+body_actions tag:@errands | tag:+burl | tag:@desk, | tag:+burl

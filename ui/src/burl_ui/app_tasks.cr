@@ -746,58 +746,116 @@ module Burl
         # `#toggle_todo!` branches to `#toggle_virtual_task!`.
         return if trigger_body_action_at?(px, py)
         return unless (ref = @shown) && ref.lens.nil?
-        # A results document answers its own clicks (#498).
+        # **The tag first, then the row** -- #17's rule, which #364
+        # restores here rather than establishes: "a tag inside the row
+        # wins over the row itself; a click on a link follows it,
+        # anything else in the same rectangle means the ordinary
+        # thing."
         #
-        # Its rows are **lines of notes**, so a click means "take me
-        # there": `#open_results_row!` re-resolves the address by text
-        # and opens the note where the line is now. A row with no
-        # address -- a header sentence, a blank, a widening -- is not
-        # a place, so nothing happens.
+        # #498 landed this arm jump-first and said so at length, as a
+        # temporary ordering it expected #364 to revise. It was right
+        # to: Paul ruled on 2026-09-10 that *"clicking in a search is a
+        # filter, clicking in a note edits the note"*, and this pane is
+        # the search. So the tag has to win in a results document too,
+        # or #17's rule acquires an exception exactly where the newest
+        # surface is.
         #
-        # ## The ordering here is temporary and #364 revises it
-        #
-        # This returns before the tag check below, which **inverts**
-        # the gesture rule that check states: #17 says a tag inside a
-        # row wins over the row itself. Paul ruled on #364
-        # (2026-09-10) that "clicking in a search is a filter", which
-        # is this very pane -- so the tag has to win here too, and the
-        # correct order is tag first, then this jump.
-        #
-        # It is written jump-only for now because the tag branch
-        # cannot work on a document yet: `@virtual_rows` is the task
-        # projection's table and the arm below indexes it, while the
-        # document arm never fills it. Reordering without a row model
-        # for a document would reach a `nil` index and do nothing,
-        # which looks identical to the tag gesture being deliberately
-        # off.
-        #
-        # So: a temporary ordering, not a decision. What the early
-        # return does today is stop the tag gesture retargeting the
-        # *task list's* reference from inside a search result --
-        # burl-ca measured that on master, where clicking `+burl` in a
-        # result leaves the result alone and mints a second
-        # `TASKS +burl`. That is a symptom of the same missing
-        # question ("which reference is this on?"), and #364 answers
-        # it properly by asking; this only avoids asking it wrong.
-        if ref.document
-          if (hit = results_row_at(px, py)) && hit.jumpable?
-            open_results_row!(hit)
-          end
+        # It could not be written that way then, and the reason is the
+        # one line below that changed: `@virtual_rows` is the task
+        # projection's table and a document never fills it, so a
+        # reorder alone would have reached a nil index and done
+        # nothing -- indistinguishable from the gesture being
+        # deliberately off. `SearchResults::Row#task_index` is what
+        # closed that, on the same contract `@virtual_rows` has, so
+        # this is **one lookup with two sources** rather than two
+        # branches. Everything below it is source-independent.
+        row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
+        hit = ref.document ? results_row_at(px, py) : nil
+        index = @virtual_rows[row]? || hit.try(&.task_index)
+        if index && (todo = ref.note.task(index).try(&.todo)) &&
+           (span = virtual_span_at(px, py)) &&
+           (tag = TaskList.tag_of_token(todo, token_of_span(span)))
+          filter_shown_by_tag!(ref, tag)
           return
         end
-        row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
-        return unless index = @virtual_rows[row]?
-        # A tag inside the row wins over the row itself, which is the
-        # gesture rule ticket #17 established for the body pane: a click
-        # on a link follows it, anything else in the same rectangle
-        # means the ordinary thing.
-        if (todo = ref.note.task(index).try(&.todo)) &&
-           (span = virtual_span_at(px, py)) &&
-           (tag = TaskList.tag_of_token(todo, span.text.strip))
+        # A results document answers its own clicks (#498). Its rows
+        # are **lines of notes**, so a click that was not a tag means
+        # "take me there": `#open_results_row!` re-resolves the address
+        # by text and opens the note where the line is now. A row with
+        # no address -- a header sentence, a blank, a widening -- is
+        # not a place, so nothing happens.
+        if ref.document
+          open_results_row!(hit) if hit && hit.jumpable?
+          return
+        end
+        return unless index
+        @tasks_selected = index
+      end
+
+      # The token a span names, however this producer carries it.
+      #
+      # **Two carriers, because the two producers are different and
+      # neither is wrong.** The list lens splits a task into coloured
+      # spans whose *text* is the token (`app_todotxt.cr` gives an
+      # action only to the checkbox). A results document splits its runs
+      # at token boundaries and puts the token's identity in
+      # `span.action` as `tag:+burl` -- because a token crossed by a
+      # match boundary is drawn as two runs, `+bu` and `rl`, whose text
+      # is not a token at all while both halves carry the same identity.
+      #
+      # So the action is preferred and the text is the fallback, which
+      # is the union rather than a branch on which pane is drawn -- and
+      # it is what lets everything below this be source-independent.
+      #
+      # `tag:` is read here and never registered: `app_results.cr`'s own
+      # note explains that an unregistered name makes
+      # `#trigger_body_action_at?` fall through to this arm, and
+      # `app_tasks.cr:83` is why there is no named action per tag -- an
+      # open set that grows as people type.
+      private def token_of_span(span : StyledSpan) : String
+        (action = span.action) && action.starts_with?("tag:") ? action.lchop("tag:") : span.text.strip
+      end
+
+      # A tag token clicked in the pane: narrow **the reference being
+      # looked at** (#364).
+      #
+      # **This used to call `#set_tasks_filter!` unconditionally, and
+      # that was a defect rather than a simplification.** The guard
+      # above asks whether *a* reference is shown, never which kind, and
+      # a `SearchSource`'s virtual note carries task hits -- so the
+      # gesture fired on a search result and
+      # `#refresh_references!` retargeted `#tasks_reference`, which is
+      # found by `is_a?(TaskSource)` and is never the shown one. Clicking
+      # `+burl` in a search result did nothing to the result, minted a
+      # second reference nobody asked for, and left it in the session:
+      # `searches` went from one row to two, the second a `TASKS +burl`.
+      #
+      # It was invisible before #497. The task list's filter changed
+      # behind the reader's back with no surface listing references at
+      # all; the stray row is only observable because SEARCHES draws
+      # them now.
+      #
+      # Paul, 2026-09-10: *"clicking in a search is a filter, clicking in
+      # a note edits the note. So we need to be in a search view for this
+      # to apply."* One gesture, routed by what it is pointing at.
+      private def filter_shown_by_tag!(ref : VirtualNote::Reference,
+                                       tag : TaskList::Tag) : Nil
+        source = ref.source
+        unless source.is_a?(VirtualNote::SearchSource)
+          # The task list keeps its single filter, unchanged: its source
+          # has one and `#set_tasks_filter!` is the only writer of it.
           set_tasks_filter!(tag)
           return
         end
-        @tasks_selected = index
+        kind = tag.kind.project? ? Search::TagKind::Project : Search::TagKind::Context
+        query = SearchDrawer.with_tag(source.query, Search::Tag.new(kind, tag.name))
+        return if query == source.query
+        ref.retarget!(source.with_query(query), @db.db)
+        # `#set_tasks_filter!`'s two resets, for its reason: the previous
+        # selection indexed a list that no longer exists, so keeping the
+        # number lands on an unrelated hit.
+        @tasks_selected = 0
+        @body_scroll.scroll_to(0)
       end
 
       # The span under the pointer, whatever it carries --

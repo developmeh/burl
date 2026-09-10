@@ -1,0 +1,18 @@
+# #364: a click on a results row's plain text jumps, as it did before.
+#
+# #17's rule, which #364 restores rather than establishes: *a tag
+# inside the row wins over the row itself; a click on a link follows
+# it, anything else in the same rectangle means the ordinary thing.*
+# #498 landed its arm jump-first and said in the code that the
+# ordering was temporary and this ticket would revise it; this frame is
+# the half that had to keep working.
+#
+# `mode EditBody` is the jump: `#open_results_row!` re-resolved the
+# address by text and opened the note where the line is now.
+#
+# `body_actions none` because the pane is a real note now, not a
+# results document -- the editor draws text runs and no token carries
+# an identity. That is the field being honest about a frame rather
+# than a second assertion about the jump.
+mode EditBody
+body_actions none

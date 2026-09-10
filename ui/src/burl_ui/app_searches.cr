@@ -98,6 +98,19 @@ module Burl
         ref.source.kind_labels
       end
 
+      # The tag chips on this reference's query, or none for a source
+      # that has no query (#364).
+      #
+      # Typed as `Search::Tag` rather than reduced to strings here,
+      # because the `x` beside each one has to name it back to
+      # `SearchDrawer.without_tag` by `{kind, name}` -- a label would
+      # have to be re-parsed, and `+`/`@` is exactly the kind of
+      # round trip that goes wrong on a name containing one.
+      def reference_chips(ref : VirtualNote::Reference) : Array(Search::Tag)
+        source = ref.source
+        source.is_a?(VirtualNote::SearchSource) ? source.query.tags : [] of Search::Tag
+      end
+
       # --- geometry ------------------------------------------------------
       #
       # Pure functions of retained state, like every other section in
@@ -229,6 +242,26 @@ module Burl
         # back an array precisely because kinds have no grammar to
         # decide -- unlike a scope, whose order, `-` and `(gone)` are
         # facts about the scope and are composed in `virtual_note.cr`.
+        # #364's chips, above the kinds: they are what the reader just
+        # did, and the kinds are the standing state of the query.
+        #
+        # **One chip per row, with an `x` at the right edge**, rather
+        # than a flow of several per row. Note 81 §11 item 1 sketched
+        # "chips two per row", but that was option (a) for the 158px
+        # column Paul overrode by widening to 220, and §14 never
+        # respecified it. One per row is what every other list in this
+        # column does, it is #493's per-row remove unchanged, and it
+        # draws at 170 without a second layout idiom being invented for
+        # one section.
+        #
+        # Every chip row declares `context.filters.chips`, so that name
+        # is **N rectangles under one id** -- which `regions.cr` supports
+        # by design and argues for at length (`body.caret` is the
+        # founding case, the tree's icons the shipped one). A decoration
+        # binds the chips, not chip three.
+        reference_chips(ref).each do |chip|
+          rows << filter_row("context.filters.chips", chip.label)
+        end
         kinds = reference_kinds(ref)
         rows << filter_row("context.filters.kinds", kinds.join(", ")) unless kinds.empty?
         if scope = reference_scope(ref)
@@ -320,8 +353,59 @@ module Burl
           y = top + (index + 1) * ROW_HEIGHT
           break if y >= content_h
           next unless context_band_visible?(y, ROW_HEIGHT)
-          @drawn_filters << draw_context_row(x, y, row[1], CONTEXT_TEXT)
+          # A chip row carries the `x` that removes it; a kinds or scope
+          # row is text about the query and has nothing to remove. Both
+          # are rows of one section, which is why the row knows which it
+          # is by its own region id rather than by its index.
+          if row[0] == "context.filters.chips"
+            @drawn_filters << draw_chip_row(x, y, row[1])
+          else
+            @drawn_filters << draw_context_row(x, y, row[1], CONTEXT_TEXT)
+          end
         end
+      end
+
+      # One chip: its label, and the `x` at the row's right edge.
+      #
+      # The same slot and the same width as a SEARCHES row's remove
+      # (#493's "remove is per row, never on the header"), so the two
+      # affordances in this column are one target in one place rather
+      # than two conventions. `#on_searches_remove?` answers for both.
+      private def draw_chip_row(x : Int32, y : Int32, label : String) : String
+        right = @window_w - CONTEXT_PAD
+        tail = ReferenceRow::REMOVE
+        tail_w = measure_text(tail, CONTEXT_FONT_SIZE)
+        drawn = Footer.truncate(label, right - (x + CONTEXT_PAD) - tail_w - CONTEXT_PAD) do |s|
+          measure_text(s, CONTEXT_FONT_SIZE)
+        end
+        top = y + (ROW_HEIGHT - CONTEXT_FONT_SIZE) // 2
+        draw_text(drawn, x + CONTEXT_PAD, top, CONTEXT_FONT_SIZE, CONTEXT_TEXT)
+        draw_text(tail, right - tail_w, top, CONTEXT_FONT_SIZE, CONTEXT_TEXT)
+        "#{drawn}  #{tail}"
+      end
+
+      # Which chip's row is under the pointer, or nil.
+      #
+      # Off `#filters_rows` rather than off the chips directly, because
+      # the chips are not the only rows in the section -- the kinds and
+      # scope rows sit below them, and a hit test that counted only chips
+      # would resolve a click on the kinds row to the last chip.
+      def filters_chip_at(px : Int32, py : Int32) : Search::Tag?
+        return nil unless filters_section_visible?
+        return nil unless @panes.context.contains_x?(px)
+        section = filters_section
+        return nil if section.collapsed?
+        top = context_filters_top
+        row = (py - top) // ROW_HEIGHT
+        return nil if py < top || row < 1
+        index = row - 1
+        rows = filters_rows
+        return nil unless rows[index]?.try(&.[](0)) == "context.filters.chips"
+        return nil unless context_band_visible?(top + row * ROW_HEIGHT, ROW_HEIGHT)
+        # The chip rows come first and in query order, so the row index
+        # *is* the chip index. That is `#filters_rows`' ordering said
+        # once here rather than a second parallel list to keep in step.
+        reference_chips(shown_reference.not_nil!)[index]?
       end
 
       # --- the two gestures ----------------------------------------------
@@ -332,6 +416,31 @@ module Burl
       # Removing wins over showing, which is the only ordering there is
       # to get wrong here: the `x` is inside the row's own band, so a
       # test that asked "is this row?" first would swallow every remove.
+      # A click on a FILTERS chip: remove it if the pointer is on the
+      # `x`, and otherwise do nothing (#364).
+      #
+      # **Nothing rather than something**, deliberately. The obvious
+      # candidate for a bare chip click is "toggle it to an exclude",
+      # which is what a scope chip's *right*-click does in the drawer
+      # (#499, Paul 2026-09-07). Binding it to a left click here would
+      # give one gesture two meanings across two surfaces, and exclusion
+      # has a decided home already. A chip that does nothing when
+      # clicked in its middle is the honest state until somebody asks
+      # for the verb.
+      def handle_filters_click(px : Int32, py : Int32) : Bool
+        return false unless chip = filters_chip_at(px, py)
+        return true unless on_searches_remove?(px)
+        return false unless ref = shown_reference
+        source = ref.source
+        return false unless source.is_a?(VirtualNote::SearchSource)
+        query = SearchDrawer.without_tag(source.query, chip.kind, chip.name)
+        ref.retarget!(source.with_query(query), @db.db)
+        @tasks_selected = 0
+        @body_scroll.scroll_to(0)
+        update_context_scroll!
+        true
+      end
+
       def handle_searches_click(px : Int32, py : Int32) : Bool
         return false unless index = searches_row_at(px, py)
         return false unless ref = @references[index]?

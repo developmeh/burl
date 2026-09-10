@@ -270,13 +270,23 @@ module Burl
       # looking for the field on the strength of this paragraph and
       # correctly could not find it.
       #
-      # Nothing emits a span action anywhere a scenario can see it.
-      # Making note 81 section 9's "reachable without a pixel
-      # coordinate" true for this gesture needs an emission beside
-      # `body_links`/`body_chips` and a directive to read it, and
-      # neither exists yet. Corrected rather than deleted, because
-      # the same claim is in a merged commit message where it cannot
-      # be.
+      # **#364 built the missing half**, so the claim is true now and
+      # was not when it was made. `@body_actions` is recorded in
+      # `#draw_structured` beside `@body_drawn` and on its contract --
+      # the whole view, not the virtualised rows -- emitted as
+      # `body_actions` next to `body_links`, and read by a
+      # `body_actions` directive in `rules.cr`.
+      #
+      # The correction stays rather than being replaced by the good
+      # news, because **the same false claim is in a merged commit
+      # message where it cannot be fixed.** A reader who finds that
+      # message needs somewhere to land: the manifest never emitted
+      # span actions until #364, and this is where it started to.
+      #
+      # What the field asserts is that a token is **there and
+      # clickable**, never that clicking it did anything -- the second
+      # still needs a click, and the two are different claims. Only
+      # the first survives the drawing moving.
       #
       # ## Why the union rather than either alone
       #
