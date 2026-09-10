@@ -34,3 +34,13 @@ extension none
 # edit, in this direction or the other: no fence is added on the way in
 # and none is stripped on the way out.
 body_text Start here.
+
+# #492: `context.extension`, in the slot `context-attachments` has
+# `context.todo` in and `context-backlinks` has `context.reflow` in.
+#
+# Declared in `Mode::Tree`, which is the same interface decision the
+# mode line at the top of this file exists for, now said about the
+# region as well as about the pixels: a decoration bound to this section
+# is up whenever the section is, and this section is up without anybody
+# entering the editor.
+region context.extension 580 200 220 66

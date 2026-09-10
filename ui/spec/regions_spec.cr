@@ -67,6 +67,30 @@ describe Burl::UI::Regions do
       end
     end
 
+    it "knows the CONTEXT sections #492 promoted" do
+      # Note 81 §11 item 10's seven drawable names, spelled out here
+      # rather than read off `PROMISED` -- a spec that enumerated the
+      # constant would pass whatever the constant said, which is the one
+      # thing it must not do.
+      %w[context.backlinks context.attachments context.links_out
+        context.reflow context.extension context.todo
+        context.tasks].each do |name|
+        Burl::UI::Regions.promised?(name).should be_true
+      end
+    end
+
+    it "does not promise a name that is only reserved" do
+      # The other half of #492, on exactly the rule the three dropped
+      # names below are held to: nothing in this build draws a search
+      # reference, a filter surface, a query drawer or a results body,
+      # so none of them may yet be a target a decoration can bind.
+      # `RESERVED` records the name; drawing it is what earns the
+      # promise.
+      Burl::UI::Regions::RESERVED.each do |name|
+        Burl::UI::Regions.promised?(name).should be_false
+      end
+    end
+
     it "does not promise a name nothing draws into" do
       # The three candidates dropped while #140 was built. burl draws no
       # scrollbars (`Scrollbar` is a scroll-offset model here and nothing
@@ -192,11 +216,51 @@ describe Burl::UI::Regions do
       # `footer.file` without `footer` would mean a decoration could bind
       # to a zone whose containing pane is not itself a target, which
       # makes "decorate the whole footer" unexpressible for no reason.
+      #
+      # **The *immediate* parent, not the root** (#492). This read
+      # `name.split('.').first` until #492, and it had been correct by
+      # coincidence for as long as it existed: every promised name was
+      # exactly two segments, so root and immediate parent were the same
+      # string and no case could tell them apart. `context.filters.kinds`
+      # is the first name that separates them -- under the old reading it
+      # would pass on `context` alone while `context.filters`, which is
+      # the group a decoration would actually address, went unchecked.
+      # Found while adding the three-segment names, not by a failure.
       Burl::UI::Regions::PROMISED.each do |name|
         next unless name.includes?('.')
-        parent = name.split('.').first
+        parent = name[0...name.rindex('.').not_nil!]
         Burl::UI::Regions::PROMISED.should contain parent
       end
+    end
+
+    it "shares no name with RESERVED" do
+      # The two lists are the same namespace in two states, so a name in
+      # both would mean a region that is simultaneously bindable and
+      # waiting for pixels. It is also what makes promotion a *move*:
+      # #495 takes `body.results` out of one list and puts it in the
+      # other, and a copy-paste that promoted without un-reserving would
+      # leave the reservation standing over a name that no longer needs
+      # one -- silently, and for as long as nobody re-read it.
+      (Burl::UI::Regions::PROMISED & Burl::UI::Regions::RESERVED)
+        .should be_empty
+    end
+
+    it "names a parent for every dotted name in RESERVED" do
+      # The same rule as `PROMISED`'s above, satisfiable from either
+      # list: `context.filters.kinds`'s parent `context.filters` is
+      # itself reserved, while `context.searches`'s parent `context` is
+      # promised. A reserved name whose parent is neither would be a
+      # name nobody can complete.
+      known = Burl::UI::Regions::PROMISED + Burl::UI::Regions::RESERVED
+      Burl::UI::Regions::RESERVED.each do |name|
+        next unless name.includes?('.')
+        known.should contain name[0...name.rindex('.').not_nil!]
+      end
+    end
+
+    it "has no duplicates in RESERVED" do
+      Burl::UI::Regions::RESERVED.size
+        .should eq Burl::UI::Regions::RESERVED.uniq.size
     end
   end
 end

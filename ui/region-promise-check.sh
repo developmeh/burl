@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# Holds `Regions::PROMISED` and the region names this build actually
+# emits to each other, in both directions (#492; the nine names it has
+# to exempt are #502's).
+#
+# ## The rule, which is the whole point of the script
+#
+#   Every region name the code emits is promised, and every promised
+#   name is emitted.
+#
+# `regions.cr` states the second half already -- "**A name is only
+# promised if something draws into it**", the rule `tree.scrollbar`,
+# `body.scrollbar` and `divider.grab` were each dropped on -- and
+# `regions_spec.cr` asserts it for exactly those three by hand. Nothing
+# asserted the first half at all, and the first half is where the tree
+# had drifted.
+#
+# ## Why the first half matters, which is not "a list is untidy"
+#
+# ADR-0024 §1: **an unknown target id is ignored and draws the
+# default.** That rule exists so a `.burl` decorated by a newer burl
+# still opens on an older one, and it is right. Turned on a name this
+# build genuinely draws, it is a silent no-op: a shader bound to
+# `settings_panel` -- a rectangle really on the screen, declared by
+# `app_regions.cr` on every frame the settings panel is open -- does
+# nothing at all. No error. No log line. Nothing to debug, because
+# every part of the system is behaving as specified.
+#
+# It is latent only because `ShaderFeature::ENABLED` is false. Nothing
+# is broken on screen today; everything is broken the day #250 unblocks.
+#
+# Nine names were in that state when this script was written, and none
+# of them had been noticed in the year `PROMISED` has existed, because
+# the two lists are in different files and nothing compared them. They
+# are in the exemption table below, and **#502 is what empties it** --
+# that ticket's job is already "every `app_*.cr` reopening `App` names a
+# region it draws", which is this sentence with the nine as its
+# worked examples. Until then the table doubles as a progress bar on the
+# refactor.
+#
+# **The argument that they are an oversight rather than a policy is the
+# contrast inside `app_regions.cr` itself.** `empty_state`,
+# `file_browser` and `shader_offer` are emitted from that same method,
+# under the same kind of `if`, and all three *are* promised. Nothing
+# distinguishes the nine from those three except which year they were
+# added in. There is no reading on which a modal panel is decoratable
+# and the settings panel beside it is not.
+#
+# ## Run it by hand
+#
+#   bash ui/region-promise-check.sh ui/src/burl_ui/regions.cr ui/src
+#
+# from the repo root -- the same arguments `checks.burl-region-promises`
+# passes. Needs no display, no shard and no `lib/`: grep-shaped on
+# purpose, like `gl-primitive-check.sh` (#349), `help-keys-check.sh`
+# (#242), `docs/adr/status-check.sh` (#234) and `docs/diagrams/
+# manifest.sh` (#228). It costs milliseconds and runs on darwin.
+#
+# ## The three spellings a declaration is recognised by
+#
+# This is the part to read before adding a region, because a name
+# declared some fourth way fails the *second* half of the rule and the
+# message will look like the name is missing rather than misspelled:
+#
+#   emit.call("name", ...)            # a layout region (app_regions.cr,
+#                                     # app_context_pane.cr)
+#   record_region("name", ...)        # a drawn region (app_footer.cr,
+#                                     # app_body.cr, app_draw.cr)
+#   Regions::Region.new("name", ...)  # the constructor, spelled out
+#
+# All three take the name as a string literal in first position, which
+# is what makes them greppable. A name held in a variable is invisible
+# here and always will be -- `#context_section_regions`' own `emit`
+# lambda takes one, and the seven literals at its call sites are what
+# this script reads. That is the reason it is spelled `emit.call` there
+# rather than anything else: one pattern covers both files.
+#
+# ## Comments are prose, not call sites
+#
+# burl's comments quote these spellings constantly while explaining the
+# code beneath them, so a naive grep fails hardest on the files that
+# documented themselves best. The two strips are `gl-primitive-check.sh`'s,
+# in its order and for its reasons: backtick-quoted spans go first (this
+# repo's comments quote code that way without exception), then a `#` at
+# line-start or after whitespace takes the rest of the line, with `#{`
+# protected first so string interpolation does not truncate real code.
+#
+# ## Exit codes off files, never off a pipe
+#
+# `grep -c` on a file with the count read back as text, no
+# `producer | grep -q` anywhere. #233 is why: `grep -q` exits on its
+# first match, SIGPIPEs the producer, and `pipefail` turns a
+# *successful* match into exit 141.
+set -uo pipefail
+
+if [ "$#" -lt 2 ]; then
+  echo "usage: $0 <regions.cr> <source-root> [source-root...]" >&2
+  exit 2
+fi
+
+regions_cr="$1"
+shift
+
+if [ ! -f "$regions_cr" ]; then
+  echo "region-promise-check: no such file: $regions_cr" >&2
+  exit 2
+fi
+
+# The exemption table: one line per name that is emitted and not
+# promised, with what it is waiting for.
+#
+# **Both directions are checked, and that is what makes this table
+# shrink rather than rot.** A name here that the tree no longer emits
+# fails ("the exemption outlived what it exempted"), and a name here
+# that has since been promised fails too ("promoted -- delete the
+# line"). #205's shape one directory over: an exemption nobody is using
+# is a line the next person copies.
+#
+# There is deliberately no way to exempt a name in the other direction
+# -- promised with nothing drawing it. That is `regions.cr`'s own rule
+# and `RESERVED` is where a decided-but-undrawn name goes.
+#
+# Fields: name|reason
+exemptions() {
+  cat <<'EOF'
+settings_panel|A floating panel declared by `app_regions.cr` whenever `Mode::Settings` is up. Real pixels, no promise, so a decoration cannot bind it (#502).
+theme_editor|As `settings_panel` (#502).
+conflict_panel|As `settings_panel` (#502).
+help_panel|As `settings_panel`, added by #352 (#502).
+merge_editor_panel|As `settings_panel`, added by ADR-0027/#215 (#502).
+line_conflict_panel|As `settings_panel`, added by #338 -- and the one whose position is the feature, so the one a decoration would most want (#502).
+serve_panel|As `settings_panel`, added by #394 (#502).
+merge_preview|As `settings_panel`, added by #434 (#502).
+footer.marked|A drawn region (`app_footer.cr`), not a layout one, and the only exempt name with a promised parent -- `footer` is promised and its four sibling zones are too, which is what makes this one read as an oversight rather than a decision (#502).
+EOF
+}
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# Written to a file so every lookup below greps a *file* rather than a
+# pipeline -- the shape this script's header says it avoids.
+exempt_file="$work/exemptions"
+exemptions >"$exempt_file"
+
+# --- the two lists in regions.cr -----------------------------------------
+#
+# Parsed rather than hand-copied, so this script cannot disagree with the
+# constant it is checking. Both blocks are `NAME = %w[` ... `]` with one
+# bare word per line, which is the shape they have had since #140 and the
+# shape `crystal tool format` keeps them in.
+promised_file="$work/promised"
+reserved_file="$work/reserved"
+awk -v promised="$promised_file" -v reserved="$reserved_file" '
+  /^[ \t]*PROMISED[ \t]*=[ \t]*%w\[/ { where = promised; next }
+  /^[ \t]*RESERVED[ \t]*=[ \t]*%w\[/ { where = reserved; next }
+  where && /^[ \t]*\]/               { where = ""; next }
+  where {
+    gsub(/[ \t\r]/, "", $0)
+    if ($0 != "") print $0 > where
+  }
+' "$regions_cr"
+: >>"$promised_file"
+: >>"$reserved_file"
+
+if [ ! -s "$promised_file" ]; then
+  echo "region-promise-check: parsed no PROMISED names out of $regions_cr." \
+    "The constant's shape changed and this script did not; fix the awk" \
+    "above rather than deleting the check." >&2
+  exit 2
+fi
+
+# --- every name the tree emits -------------------------------------------
+find "$@" -type f -name '*.cr' -print0 | sort -z >"$work/files"
+
+emitted="$work/emitted"
+: >"$emitted"
+while IFS= read -r -d '' file; do
+  awk -v file="$file" '
+    {
+      line = $0
+      gsub(/#\{/, "\001", line)      # interpolation is code, not a comment
+      gsub(/`[^`]*`/, " ", line)     # backticked prose in a comment
+      sub(/^[ \t]*#.*$/, "", line)   # a whole-line comment
+      sub(/[ \t]#.*$/, "", line)     # a trailing comment
+
+      pat = "(emit[.]call|record_region|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
+      while (match(line, pat)) {
+        tok = substr(line, RSTART, RLENGTH)
+        # Up to and including the *opening* quote, then the closing one.
+        # `^.*"` would be greedy and take the whole token with it, which
+        # is how this first read every name as the empty string.
+        sub(/^[^"]*"/, "", tok)
+        sub(/"$/, "", tok)
+        printf "%s:%d:%s\n", file, NR, tok
+        line = substr(line, RSTART + RLENGTH)
+      }
+    }
+  ' "$file" >>"$emitted"
+done <"$work/files"
+
+sort -u "$emitted" >"$work/emitted.sorted"
+awk -F: '{ print $3 }' "$work/emitted.sorted" | sort -u >"$work/emitted.names"
+
+rc=0
+rule_printed=0
+print_rule() {
+  [ "$rule_printed" -eq 1 ] && return 0
+  rule_printed=1
+  cat >&2 <<'EOF'
+
+region-promise-check: the rule this enforces (#492)
+
+  Every region name the code emits is promised, and every promised name
+  is emitted.
+
+  A region that is drawn but not in `Regions::PROMISED` cannot be
+  decorated: ADR-0024 §1 says an unknown target id is ignored and draws
+  the default, so a shader bound to it is a silent no-op against a
+  rectangle that is really on the screen.
+
+  A name in `PROMISED` that nothing draws is the same disagreement
+  pointing the other way, and `regions.cr` states it as the rule
+  `divider.grab` was dropped on: a name is only promised if something
+  draws into it. A name that is decided but has no pixels yet goes in
+  `Regions::RESERVED`, which is checked to be disjoint from `PROMISED`
+  by `ui/spec/regions_spec.cr`.
+
+  Declarations are recognised by three spellings, each taking the name
+  as a string literal in first position:
+
+    emit.call("name", ...)
+    record_region("name", ...)
+    Regions::Region.new("name", ...)
+
+EOF
+}
+
+# 1. Emitted, and neither promised nor exempt.
+while IFS= read -r hit; do
+  [ -z "$hit" ] && continue
+  path="${hit%%:*}"
+  rest="${hit#*:}"
+  lineno="${rest%%:*}"
+  name="${rest#*:}"
+  if grep -qx -- "$name" "$promised_file"; then
+    continue
+  fi
+  if grep -q -- "^${name}|" "$exempt_file"; then
+    continue
+  fi
+  print_rule
+  echo "region-promise-check: $path:$lineno: $name is emitted but not in" \
+    "PROMISED. Add it there in this commit -- a region nothing can bind" \
+    "to fails silently, which is the whole reason for this check." >&2
+  rc=1
+done <"$work/emitted.sorted"
+
+# 2. Promised, and nothing draws it.
+while IFS= read -r name; do
+  [ -z "$name" ] && continue
+  if grep -qx -- "$name" "$work/emitted.names"; then
+    continue
+  fi
+  print_rule
+  echo "region-promise-check: $name is in PROMISED and nothing emits it." \
+    "Either the declaration is spelled some fourth way this script cannot" \
+    "see (the three it reads are above), or the name belongs in RESERVED" \
+    "until something draws it." >&2
+  rc=1
+done <"$promised_file"
+
+# 3. Reserved, and something draws it after all -- the promotion that was
+#    not finished. The lane that draws a reserved rectangle moves the
+#    string to PROMISED in the same commit; this is what makes that a
+#    requirement rather than a courtesy.
+while IFS= read -r name; do
+  [ -z "$name" ] && continue
+  if grep -qx -- "$name" "$work/emitted.names"; then
+    print_rule
+    echo "region-promise-check: $name is in RESERVED and something emits" \
+      "it. The rectangle exists now, so move the name to PROMISED and" \
+      "add the .rules line that asserts it." >&2
+    rc=1
+  fi
+done <"$reserved_file"
+
+# 4. Every exemption, in both directions.
+while IFS='|' read -r name reason; do
+  [ -z "${name:-}" ] && continue
+  case "$name" in \#*) continue ;; esac
+  if ! grep -qx -- "$name" "$work/emitted.names"; then
+    print_rule
+    echo "region-promise-check: the exemption for $name outlived what it" \
+      "exempted -- nothing emits that name any more. Delete the line." >&2
+    rc=1
+  fi
+  if grep -qx -- "$name" "$promised_file"; then
+    print_rule
+    echo "region-promise-check: $name is exempt and also promised." \
+      "It was promoted; delete the exemption line in ui/region-promise-check.sh." >&2
+    rc=1
+  fi
+done < <(exemptions)
+
+if [ "$rc" -eq 0 ]; then
+  promised_n="$(grep -c . "$promised_file")"
+  reserved_n="$(grep -c . "$reserved_file")"
+  exempt_n="$(grep -c . "$exempt_file")"
+  emitted_n="$(grep -c . "$work/emitted.names")"
+  echo "region-promise-check: ok -- $emitted_n name(s) emitted," \
+    "$promised_n promised, $reserved_n reserved, $exempt_n exempt"
+fi
+exit "$rc"

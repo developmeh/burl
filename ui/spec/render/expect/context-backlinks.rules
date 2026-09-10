@@ -17,3 +17,31 @@ backlinks A nested note, Second root note
 # because those photograph a collapsed tree: this is the frame that says
 # a note can have backlinks and no attachments at the same time.
 attachments none
+
+# #492: the region ids, on the frame that has the most sections in it at
+# once. Every CONTEXT section is a named rectangle now, because ADR-0024
+# binds a decoration to a *name* and note 81 §5 needs that name to
+# survive a restart and still mean the same region.
+#
+# The identities are the section's **kind**, never its position. That is
+# the whole architectural point: put a section above BACKLINKS tomorrow
+# and every binding still lands where its author put it, while
+# `context.section_1` would silently move. Rows are not bindable -- the
+# two backlinks here are two rows of one rectangle, not two regions --
+# for the same reason `notes.icon` is one binding over N tree rows.
+#
+# The numbers are read off the manifest, not asserted at it, and they
+# reconcile with the geometry: 28 is `CONTEXT_ORIGIN_Y`, a section with
+# n rows is `22 + max(n,1)*22` tall, and each top is the section above
+# it plus its height plus the 6px `CONTEXT_SECTION_GAP`. The gap is
+# *outside* every rectangle here -- nothing is drawn in it, and a region
+# owning it would let a decoration tint the seam between two sections.
+#
+# 220 wide against `context`'s 221 at 579: the column's extra pixel is
+# the vertical rule on its left edge, which belongs to the column rather
+# than to any section in it.
+region context 579 0 221 430
+region context.backlinks 580 28 220 66
+region context.attachments 580 100 220 66
+region context.links_out 580 172 220 44
+region context.reflow 580 222 220 66

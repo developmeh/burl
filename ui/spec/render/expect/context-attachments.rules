@@ -46,3 +46,17 @@ task_counts 3 open - 1 done
 # only one of the two modes would be hit-tested at a geometry it was
 # never drawn at. This line is that decision where it can fail.
 completed_tasks shown
+
+# #492: the three sections this frame has that `context-backlinks` does
+# not. Same note, and the reason the pair is worth having is that the
+# REFLOW / EXTENSION / TODO slot holds a different one in each: this is
+# the todo.txt note, so `context.todo` is here and `context.reflow` is
+# there, at the same top, from three methods that each compute that slot
+# independently and never collide because no two can be visible at once.
+#
+# `context.tasks` is the section under all of them, and its 66 is three
+# rows rather than two -- the heading, the counts, and #325's lens row
+# carrying both buttons side by side.
+region context.attachments 580 78 220 88
+region context.todo 580 222 220 132
+region context.tasks 580 360 220 66
