@@ -233,21 +233,73 @@ module Burl
       # way to get one is a document drawn against a note that changed
       # under it, which is a stale view rather than a bug, and it is
       # already reported as one.
+      # One row's text, split at the union of its **match** spans and
+      # its **token** spans, so a matched run gets its colour and a
+      # tag token gets a clickable identity — and a token crossed by a
+      # match gets both.
+      #
+      # ## The token identity rides in `action`, and is never
+      # ## registered
+      #
+      # **This is the part that looks like a bug and is not.** A span
+      # carrying `action: "tag:+burl"` has no entry in
+      # `#build_actions`, and that is deliberate:
+      # `trigger_body_action_at?` is `return false unless action =
+      # @actions[name]?`, so an unregistered name fires nothing and
+      # falls through to the results click arm, which reads the string
+      # itself.
+      #
+      # It is **a span-carried identity for a click path to
+      # interpret, not a verb**, and the reason it is not a verb is
+      # `app_tasks.cr:83`: *"There is still no named action per tag,
+      # for `build_actions`' reason (an open set that grows as people
+      # type)."* Registering one per tag is the thing that comment
+      # exists to prevent. Do not "fix" this by adding them.
+      #
+      # Two consequences worth having. `structured_hit_at` already
+      # looks for `span.link || span.action`, so the hit test needed
+      # no change and the hand cursor turns on over a tag for free.
+      # And `app_manifest.cr` emits span actions, so a `.rules` can
+      # assert `action tag:+burl` on a row — the gesture is reachable
+      # from a scenario **without a pixel coordinate**, which is note
+      # 81 §9's rule met by a mechanism that is deliberately not an
+      # action.
+      #
+      # ## Why the union rather than either alone
+      #
+      # Splitting on matches alone is what the bug was: the only
+      # spans on a results row were the match spans, so the gesture
+      # reached exactly the tokens the query had highlighted and
+      # `+burl` behaved differently from `@desk,` on one line because
+      # of what had been searched for. Splitting on tokens alone
+      # would lose the match colouring inside a token. Splitting on
+      # both and asking each segment two independent questions is the
+      # only version where neither decides the other.
+      #
+      # A token split in half by a match yields two spans carrying the
+      # **same** action, so a click on either half resolves the same
+      # token — which is why the identity is on the span rather than
+      # inferred from its text, since `+bu` and `rl` are not tokens.
       private def results_runs(row : SearchResults::Row, face : Raylib::Color,
                                size : Int32) : Array(StyledSpan)
         text = row.text
-        return [StyledSpan.new(text, face, size)] if row.spans.empty?
+        return [StyledSpan.new(text, face, size)] if row.spans.empty? && row.tokens.empty?
+
+        cuts = [0, text.size]
+        row.spans.each { |s| cuts << s.start.clamp(0, text.size) << s.finish.clamp(0, text.size) }
+        row.tokens.each { |t| cuts << t.span.start.clamp(0, text.size) << t.span.finish.clamp(0, text.size) }
+        cuts.sort!.uniq!
+
         runs = [] of StyledSpan
-        cursor = 0
-        row.spans.each do |span|
-          start = span.start.clamp(0, text.size)
-          finish = span.finish.clamp(start, text.size)
-          next if finish == start
-          runs << StyledSpan.new(text[cursor...start], face, size) if start > cursor
-          runs << StyledSpan.new(text[start...finish], Palette.strong, size, bold: true)
-          cursor = finish
+        cuts.each_cons_pair do |from, to|
+          next if to <= from
+          matched = row.spans.any? { |s| s.start <= from && to <= s.finish }
+          token = row.tokens.find { |t| t.span.start <= from && to <= t.span.finish }
+          runs << StyledSpan.new(text[from...to],
+            matched ? Palette.strong : face, size,
+            bold: matched,
+            action: token.try { |t| "tag:#{t.label}" })
         end
-        runs << StyledSpan.new(text[cursor..], face, size) if cursor < text.size
         runs
       end
 
