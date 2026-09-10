@@ -256,14 +256,27 @@ module Burl
       # type)."* Registering one per tag is the thing that comment
       # exists to prevent. Do not "fix" this by adding them.
       #
-      # Two consequences worth having. `structured_hit_at` already
+      # One consequence worth having: `structured_hit_at` already
       # looks for `span.link || span.action`, so the hit test needed
       # no change and the hand cursor turns on over a tag for free.
-      # And `app_manifest.cr` emits span actions, so a `.rules` can
-      # assert `action tag:+burl` on a row — the gesture is reachable
-      # from a scenario **without a pixel coordinate**, which is note
-      # 81 §9's rule met by a mechanism that is deliberately not an
-      # action.
+      #
+      # **A second one was claimed here and was false.** This comment
+      # said `app_manifest.cr` emits span actions, so a `.rules` could
+      # assert `action tag:+burl` on a row and reach the gesture
+      # without a pixel coordinate. It does not. The manifest's
+      # `action` fields belong to the **shader offer buttons**
+      # (`@drawn_shader_offer_buttons`, `@drawn_settings_shader_button`),
+      # and `rules.cr` reads no per-span action at all. burl-ca went
+      # looking for the field on the strength of this paragraph and
+      # correctly could not find it.
+      #
+      # Nothing emits a span action anywhere a scenario can see it.
+      # Making note 81 section 9's "reachable without a pixel
+      # coordinate" true for this gesture needs an emission beside
+      # `body_links`/`body_chips` and a directive to read it, and
+      # neither exists yet. Corrected rather than deleted, because
+      # the same claim is in a merged commit message where it cannot
+      # be.
       #
       # ## Why the union rather than either alone
       #

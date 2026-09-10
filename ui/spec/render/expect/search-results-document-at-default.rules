@@ -1,0 +1,32 @@
+# #501's last frame: the results document at the size the app opens
+# at (§14 Q7). Deferred until #498 existed; this is that ticket's
+# picture at the intended geometry.
+#
+# The assertions are deliberately the *same* claims
+# `search-results-document` makes at 800x450, because the point of
+# the pair is that the document is the same document and only the
+# room changes. What differs is what a reader can see: at the
+# minimum the lines are clipped by a 160px pane, and here they are
+# not.
+mode Search
+search_open true
+search_text started
+search_query started
+search_kinds titles, body, tasks, tags
+# **One difference from `search-results-document`'s string, and it is
+# exactly the one the geometry is allowed to make.** At 800x450 the
+# header reads `Searching 6 notes for\n"started"` and here it does
+# not: an unnumbered row *wraps*, and 1440 gives it room not to.
+# Every numbered line is character-identical at both sizes, because
+# those clip rather than wrap.
+#
+# So the pair says precisely which rows the width can touch. I wrote
+# "character for character the same" here first and a `diff` of the
+# two rules said otherwise -- the claim was one `\n` wrong, in the
+# one place this ticket's own layout rule predicts.
+#
+# What the width buys the reader is the other half: at the minimum a
+# 160px pane cuts `Depth 2, with a **b` off mid-word, and here the
+# lines are legible. If these two strings diverge anywhere *else*,
+# one of the frames is wrong.
+body_drawn Searching 6 notes for "started"\nGetting started\n\nA nested note\n3Depth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\n4:It also points at [[Getting started]], which is what gives D7 a link to\n5draw, to list and to follow.\n\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4(B) Review the render goldens +burl

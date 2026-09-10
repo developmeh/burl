@@ -4518,3 +4518,19 @@ search-results-calendar	expand-all,search,type:burl,search-submit,set-view-calen
 # `lane-projection` split those two meanings apart underneath the
 # predicate.
 search-results-lens-greyed	expand-all,search,search-kind-titles,search-kind-tasks,search-kind-tags,type:burl,search-submit
+# --- ticket #501: the results document at the default geometry ------
+#
+# The last frame section 14 Q7 names, and the one #501 deferred on the
+# right grounds: at the time the main pane still drew #495's task
+# projection where #498's document was about to go, and *"a frame of
+# the unintended picture at the intended size is worth less than no
+# frame"*. The document exists now, so the frame can be of it.
+#
+# `started` rather than `burl`, for `search-results-document`'s reason:
+# it is the only query in the corpus that produces a title-only
+# section, two body sections with context above and below, and the
+# blank row between them. At 800x450 that document is clipped by a
+# 160px pane; this is the same document with room to be one, which is
+# what §14 Q7 asked to see and what no minimum-geometry frame can
+# supply.
+search-results-document-at-default	expand-all,search,type:started,search-submit	4	1440x900
