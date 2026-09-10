@@ -95,6 +95,9 @@ module Burl
       SRC  = "src"
       MOVE = "move"
       FIND = "find"
+      # #496's search drawer, the strip across the bottom, while it has
+      # the keys.
+      SEARCH = "search"
       # #180's top-level task list, which is the outline column's third
       # possible occupant and therefore the third thing the tree-side
       # chip can say. `.chips` needed nothing for it, exactly as it

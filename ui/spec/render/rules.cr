@@ -424,6 +424,18 @@ class Manifest
   getter tasks_filter : String
   getter tasks_count : Int32
   getter tasks_tags : Array(String)
+  # The search drawer's model side (#496, #499): the strip, the keys,
+  # the query as its controls left it, the chips as drawn, the status.
+  # A manifest that predates it reads as "closed, empty query".
+  getter search_open : Bool
+  getter search_focus : String
+  getter search_text : String
+  getter search_query : String
+  getter search_kinds : Array(String)
+  getter search_match : String
+  getter search_lines : String
+  getter search_scope : Array(String)
+  getter search_status : String
   # The personal dictionary panel's model side (#252): the words the
   # panel is holding, and the one it has asked about but not yet
   # removed. A manifest that predates it reads as "no words, nothing
@@ -620,6 +632,16 @@ class Manifest
     @tasks_filter = tasks.try(&.["filter"].as_s) || "all"
     @tasks_count = tasks.try(&.["count"].as_i) || 0
     @tasks_tags = tasks.try(&.["tags"].as_a.map(&.as_s)) || [] of String
+    search = j["search"]?
+    @search_open = search.try(&.["open"].as_bool) || false
+    @search_focus = search.try(&.["focus"].as_s) || ""
+    @search_text = search.try(&.["text"].as_s) || ""
+    @search_query = search.try(&.["query"].as_s) || ""
+    @search_kinds = search.try(&.["kinds"].as_a.map(&.as_s)) || [] of String
+    @search_match = search.try(&.["match"].as_s) || ""
+    @search_lines = search.try(&.["lines"].as_s) || ""
+    @search_scope = search.try(&.["scope"].as_a.map(&.as_s)) || [] of String
+    @search_status = search.try(&.["status"].as_s) || ""
     dictionary = j["dictionary"]?
     @dictionary_words = dictionary.try(&.["words"].as_a.map(&.as_s)) || [] of String
     @dictionary_armed = dictionary.try(&.["armed"].as_s) || ""
@@ -2228,6 +2250,32 @@ class Rules
         check "tasks_filter: expected #{tasks_want.inspect}, got #{@manifest.tasks_filter.inspect}" do
           @manifest.tasks_filter == tasks_want
         end
+        # The search drawer (#496, #499). `search_open true|false`; the
+        # string ones take the rest of the line (`none` for empty); the two
+        # lists are comma-separated in draw order, `none` for empty.
+      when "search_open"
+        want_open = parts[1] == "true"
+        check "search_open: expected #{want_open}, got #{@manifest.search_open}" do
+          @manifest.search_open == want_open
+        end
+      when "search_focus", "search_text", "search_query", "search_match", "search_lines", "search_status"
+        want = line.split(' ', 2)[1]? || ""
+        want = "" if want == "none"
+        got = case parts[0]
+              when "search_focus" then @manifest.search_focus
+              when "search_text"  then @manifest.search_text
+              when "search_query" then @manifest.search_query
+              when "search_match" then @manifest.search_match
+              when "search_lines" then @manifest.search_lines
+              else                     @manifest.search_status
+              end
+        check "#{parts[0]}: expected #{want.inspect}, got #{got.inspect}" { got == want }
+      when "search_kinds", "search_scope"
+        want_raw = line.split(' ', 2)[1]? || ""
+        want_raw = "" if want_raw == "none"
+        want_list = want_raw.split(", ").map(&.strip).reject(&.empty?)
+        got_list = parts[0] == "search_kinds" ? @manifest.search_kinds : @manifest.search_scope
+        check "#{parts[0]}: expected #{want_list.inspect}, got #{got_list.inspect}" { got_list == want_list }
       when "tasks_tags"
         # The whole derived vocabulary, comma-separated and in drawing
         # order -- the same shape `menu` uses, and asserted in full for

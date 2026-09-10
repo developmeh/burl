@@ -1,0 +1,13 @@
+# The menu opened on row 4 (`Another one`, a markdown note, y=100) with
+# the drawer open. Thirteen rows, 286px: the ceiling is 430 - 286 = 144
+# with the drawer closed, so this click would open in place, and
+# 372 - 286 = 86 with it open, so the whole menu moves up to 86. The
+# drawer is the only cause, which is what makes this frame a control and
+# not a photograph. The menu declares no region of its own, so the
+# origin is held by the golden rather than a bbox line; the drawer, the
+# mode and the selected row are asserted here.
+mode ContextMenu
+search_open true
+region drawer 0 372 800 58
+selected 4
+row 4 title Another one

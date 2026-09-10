@@ -4332,3 +4332,77 @@ settings-section-rows	settings,settings-scroll-down,settings-scroll-down,setting
 # the setting written, the bound gone, all six rows drawn and no
 # `... N more` under them. The end-to-end path section 14 Q5 asked for.
 links-out-rows-all	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,right-click:650:180,context-rows-all
+# --- #496 / #499: the search drawer, and scope by pointing ---------
+#
+# A 58px strip across the bottom, above the shader offer and the
+# footer, that *asks* a search: the query, the kinds, the match mode,
+# `lines`, and the scope as chips. It reflows rather than overlays
+# (note 81 §14 Q2, Paul): `content_h` is 58px shorter while it is open,
+# so every pane and every CONTEXT section moves up with it and no result
+# row can be under it. `app_search.cr` argues the rest; `search_drawer.cr`
+# is the model. Every control is a named action, which is what these
+# frames drive; the scope chips are the open set and are reached by
+# pointing (`search-in-note`, off the tree's menu) or by typing.
+search-open	search
+# Typing lands in the `Find` field and runs nothing: the drawer is
+# submit-driven (#491's 0.6s), so `search_query` -- what the engine
+# last ran -- stays empty while `search_text` fills.
+search-typed	search,type:burl
+# Enter. The query runs, the result is a reference in the main pane
+# (ADR-0041), and the drawer keeps the keys for the refinement that
+# usually follows. The reference's task projection is what the pane
+# draws in this wave -- the two todotxt tasks carrying `+burl` -- and
+# the status line carries the document's own header.
+search-submitted	expand-all,down,down,down,down,down,search,type:burl,search-submit
+# The kind toggles, and the one rule §14 Q3 hangs on them: with only
+# task kinds lit the `lines` control greys, and the number it held is
+# kept for when a document kind comes back.
+search-task-kinds-only	search,search-kind-titles,search-kind-body
+# `lines` steps 1 -> 2, and the match toggle flips text -> regex.
+search-lines-stepped	search,search-lines-next
+search-regex-mode	search,search-match-next
+# A regex that does not compile: the engine refuses to run and the
+# drawer says why, in the status line, with no reference created.
+search-regex-error	search,search-match-next,type:(,search-submit
+# Scope by pointing (#499): the tree's menu on `Second root note` gains
+# `Search in Second root note...`, and taking it puts that note in the
+# scope as an include chip and opens the drawer on it. The menu is
+# not keyboard-navigable (#483), so the entry is reached by name.
+search-in-note	right-click:120:35,search-in-note
+# ...and a right-click on that chip turns the include into an exclude,
+# which is the only gesture for exclusion (Paul, 2026-09-07).
+search-scope-excluded	right-click:120:35,search-in-note,right-click:60:412
+# The typed escape hatch: `in:` takes names resolved as `[[links]]`
+# are, with a leading `-` for exclude, and Enter turns them into chips
+# even when the query itself is not yet runnable. Two submits rather
+# than one comma-separated line, because a script step cannot carry a
+# comma; the comma grammar is `search_drawer_spec.cr`'s.
+search-scope-typed	search,search-focus-next,type:Examples,search-submit,type:-Welcome,search-submit
+# A name nothing carries: the status says so, and nothing is added.
+search-scope-unknown	search,search-focus-next,type:Nowhere,search-submit
+# Escape: the strip goes and the panes reflow back to the full height,
+# with the typed query kept for the next open.
+search-escaped	search,type:burl,escape
+# The intersection of the two tickets, deliberately: the tree's menu
+# opened low while the drawer is open. `#open_context_menu_at` clamps the
+# menu's top by `content_h - rows * 22`, and the drawer takes 58 off
+# `content_h` while `Search in X...` adds a row. The click is on
+# `Another one`, a markdown note, whose menu is thirteen rows (286px):
+# with the drawer closed the ceiling is 430 - 286 = 144 and y=100 opens
+# where it was clicked; with it open the ceiling is 372 - 286 = 86 and
+# the whole menu moves up. y=100 sits inside that 58px window on
+# purpose, so the frame attributes the move to the drawer and to
+# nothing else -- a todotxt row's menu has a View: section too, is
+# 374px, and clamps either way. Anyone who changes the drawer height, a
+# menu row or FOOTER_H moves that window and should re-derive it.
+search-menu-low	expand-all,search,right-click:120:100
+# The four drawer paths the named actions do not reach, driven the way
+# a person reaches them: a click on a toggle (`#handle_search_click`),
+# a click into the other field, Backspace-on-empty taking the last chip
+# (`search-scope-drop` is its named form), and a paste. burl-41's
+# 2026-09-10 finding: a method no scenario reaches is parsed and no
+# more, and `burl-ui-spec` never compiles `app_*.cr` at all.
+search-toggle-clicked	search,click:125:389
+search-field-clicked	search,search-focus-next,click:500:389
+search-scope-dropped	right-click:120:35,search-in-note,search-focus-next,search-scope-drop
+search-pasted	search,clipboard:burl,paste

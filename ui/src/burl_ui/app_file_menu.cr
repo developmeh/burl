@@ -483,6 +483,11 @@ module Burl
           # action, and a second column is a change to a widget with two
           # consumers. Left where the rest of the menu left it.
           RaylibWidgets::PopupMenu::Entry.new("Find", "find"),
+          # "Search" (#496): the drawer, beside "Find" because it is the
+          # same kind of row -- it leaves this menu for a surface Escape
+          # comes back from -- and after it because Find is the quick jump
+          # and this is the long form.
+          RaylibWidgets::PopupMenu::Entry.new("Search", "search"),
           # "Tasks" (#180), beside "Find" because it is the same kind of
           # row for the same reason that one is: both leave this menu for
           # a mode that takes over the outline column and that Escape

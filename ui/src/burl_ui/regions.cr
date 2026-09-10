@@ -144,6 +144,8 @@ module Burl
         footer.file
         footer.save
         footer.chips
+        drawer
+        drawer.search
         empty_state
         file_browser
         shader_offer
@@ -195,8 +197,6 @@ module Burl
         context.filters.kinds
         context.filters.chips
         context.filters.scope
-        drawer
-        drawer.search
       ]
 
       # Is this a name this build knows?

@@ -1,5 +1,6 @@
 require "burl-backend/burl"
 require "./task_list"
+require "./search_drawer"
 
 module Burl
   module UI
@@ -69,8 +70,22 @@ module Burl
       # tasks arrive together and `#sections` is one pass.
       getter tasks : Array(Burl::Tasks::Task)
       getter sections : Array(Section)
+      # The search result this note was projected from, when it was
+      # (#496): the sectioned document with its context lines and spans,
+      # which #498 renders. A task-list note has none.
+      #
+      # **Two renderings of one result, not two results.** The document
+      # view needs spans and context lines; the lens views need
+      # addressable tasks, and are only meaningful where the hits are
+      # task lines (section 14 Q3 greys the context control exactly
+      # there). Carrying both is what keeps neither second-class, and
+      # what keeps this type's own methods total: `#source` and
+      # `#address` are over `#tasks` as they always were, and a body hit
+      # with two context lines never has to pretend to be one.
+      getter document : Burl::Search::Document?
 
-      def initialize(@title : String, @tasks : Array(Burl::Tasks::Task))
+      def initialize(@title : String, @tasks : Array(Burl::Tasks::Task),
+                     @document : Burl::Search::Document? = nil)
         @sections = VirtualNote.sections_of(@tasks)
       end
 
@@ -149,6 +164,28 @@ module Burl
 
         # What the reference row will call it (#497).
         abstract def label : String
+
+        # #497's reference row, beside `#label` (burl-ca, 2026-09-10):
+        # the scope the row shows truncated, and the kind glyph that rides
+        # in it. Concrete `nil`s rather than `abstract`, so a source with
+        # nothing to say says nothing and `TaskSource` needs no edit.
+        #
+        # `scope_label` takes the notebook because a scope is stable ids
+        # and a source is a value that must not carry titles: the label
+        # is a lookup at draw time, which is what keeps a rename honest
+        # in the row. It returns the whole string, untruncated -- how
+        # much fits is a `MeasureText` question only the row can answer
+        # -- and `nil` means the whole notebook. There is no third state:
+        # an empty scope is "everything" whether it was never set or was
+        # cleared.
+        def scope_label(notes : Burl::Notes) : String?
+          nil
+        end
+
+        # `.re` for a regex query, nil for a plain one.
+        def kind_glyph : String?
+          nil
+        end
       end
 
       # The top-level task list's source: every todo.txt task, or one
@@ -187,6 +224,86 @@ module Burl
 
         def with_filter(filter : TaskList::Tag?) : TaskSource
           TaskSource.new(filter)
+        end
+      end
+
+      # A search's source (#496): the `Search::Query`, as the value #500
+      # persists. `#build` runs the engine and projects the document's
+      # task-line hits into the note's tasks -- every line the engine
+      # reported for `Kind::Tasks` or `Kind::Tags` in a todotxt note,
+      # addressed by its own `{note_id, line}` -- so the three lens arms
+      # work over a task search with nothing in `VirtualNote` changed,
+      # and the document rides beside them for #498's renderer.
+      #
+      # Todotxt only, for `TaskSource`'s reason: `VirtualNote#source`
+      # cannot carry a markdown task, and the engine addresses a
+      # markdown checkbox hit by the same `{note_id, line}` pair. One
+      # format read per section with task hits, which is a handful of
+      # rows per search.
+      class SearchSource < Source
+        getter query : Burl::Search::Query
+
+        def initialize(@query : Burl::Search::Query)
+        end
+
+        def build(db : DB::Database) : VirtualNote
+          notes = Burl::Notes.new(db)
+          document = Burl::Search.run(notes, @query)
+          VirtualNote.new(label, SearchSource.task_hits(notes, document), document)
+        end
+
+        # `SEARCH "invoice" +burl`: the panel's word, then the subject the
+        # document's own header names.
+        def label : String
+          subject = Burl::Search::Document.subject(@query)
+          subject.empty? ? "SEARCH" : "SEARCH #{subject}"
+        end
+
+        def with_query(query : Burl::Search::Query) : SearchSource
+          SearchSource.new(query)
+        end
+
+        # The scope in title order, `-` in front of an excluded note,
+        # `(gone)` for an id the notebook no longer has, comma-separated
+        # -- the same words and order the drawer's chips use, composed
+        # here because the join is a fact about the scope's grammar.
+        def scope_label(notes : Burl::Notes) : String?
+          return nil if @query.scope.empty?
+          @query.scope.map do |place|
+            id = notes.resolve_stable_id(place.stable_id)
+            {place, id ? notes.find(id).try(&.title) : nil}
+          end.sort_by! { |(_, title)| {title.nil? ? 1 : 0, title || ""} }
+            .map { |(place, title)| SearchDrawer.chip_label(title, place.exclude) }
+            .join(", ")
+        end
+
+        def kind_glyph : String?
+          @query.match.regexp? ? ".re" : nil
+        end
+
+        # The document's task-line hits as addressable tasks, in document
+        # order -- which is `Search.run`'s note order, so a note's hits
+        # arrive together and `VirtualNote#sections` is one pass.
+        #
+        # Through `Tasks.of_body` over the whole note and not by parsing
+        # the hit line's text (burl-a1, 2026-09-10): `TaskNesting.places`
+        # needs every task in the note, so a task built from one line
+        # would report `depth: 0` and `blocked?: false` here and its real
+        # structure in the task list -- invisible until #291's roll-up is
+        # drawn, and then two answers for one line. One scan per note
+        # with task hits, and the task is the same object the task list
+        # would hand out.
+        def self.task_hits(notes : Burl::Notes, document : Burl::Search::Document) : Array(Burl::Tasks::Task)
+          tasks = [] of Burl::Tasks::Task
+          document.sections.each do |section|
+            hit = section.lines.select { |line| line.reasons.any?(&.task_line?) }.map(&.number)
+            next if hit.empty?
+            next unless (note = notes.find(section.note_id)) && note.format == Burl::Tasks::FORMAT
+            Burl::Tasks.of_body(note.id, note.title, note.body, note.format).each do |task|
+              tasks << task if hit.includes?(task.line)
+            end
+          end
+          tasks
         end
       end
 
@@ -231,6 +348,12 @@ module Burl
 
         def label : String
           @source.label
+        end
+
+        # The search document behind this handle, or nil for a reference
+        # that is not a search (#496). What #498 renders.
+        def document : Burl::Search::Document?
+          @note.document
         end
       end
     end

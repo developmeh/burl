@@ -1,0 +1,7 @@
+# Tab moved the keys to `in:`; a click in the `Find` field moves them
+# back. The manifest's `focus` is what says which field has them.
+mode Search
+footer_chip search
+search_open true
+region drawer 0 372 800 58
+search_focus find

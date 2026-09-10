@@ -96,7 +96,7 @@ module Burl
       # nothing is drawn under the strip and nothing has to be described
       # as occluded. See `app_shader_offer.cr`.
       def content_h : Int32
-        Math.max(footer_y - shader_offer_h, 1)
+        Math.max(footer_y - shader_offer_h - search_drawer_h, 1)
       end
 
       # The footer's own top edge, which is a function of the window and
@@ -410,6 +410,9 @@ module Burl
           # A chip saying `nav` would be describing the tree, which is not
           # on screen.
         when Mode::Tasks then Footer::TASKS
+          # The search drawer (#496) has the keys: the chip says so for
+          # `Find`'s reason, and the strip is on screen either way.
+        when Mode::Search then Footer::SEARCH
           # `Mode::Dictionary` (#252) gets an arm for the reason those two
           # do: it is not an overlay over the tree, it *is* what the
           # outline column currently is, and the keyboard is in it --

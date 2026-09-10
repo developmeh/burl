@@ -82,6 +82,7 @@ module Burl
       private def focused_field : RaylibWidgets::LineEdit?
         case @mode
         when Mode::Find        then @find_field
+        when Mode::Search      then search_focused_field
         when Mode::Rename      then @rename_field
         when Mode::ThemeEditor then @theme_hex_field
           # The fifth (#285): the todo PAIRS editor's field, which is the

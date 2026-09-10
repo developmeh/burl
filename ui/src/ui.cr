@@ -44,6 +44,7 @@ require "./burl_ui/app_attachments"
 require "./burl_ui/app_empty_state"
 require "./burl_ui/app_find"
 require "./burl_ui/app_tasks"
+require "./burl_ui/app_search"
 require "./burl_ui/app_dictionary"
 require "./burl_ui/app_link_picker"
 require "./burl_ui/app_regions"
@@ -127,7 +128,7 @@ if ARGV.includes?("--help") || ARGV.includes?("-h")
       -v, --version   print the version and exit
       -h, --help      print this and exit
 
-    Keys: F10 or the footer's menu button opens the menu, #{Burl::UI::ACCEL}-F find, #{Burl::UI::ACCEL}-, settings, #{Burl::UI::ACCEL}-S save.
+    Keys: F10 or the footer's menu button opens the menu, #{Burl::UI::ACCEL}-F find, Shift-#{Burl::UI::ACCEL}-F search, #{Burl::UI::ACCEL}-, settings, #{Burl::UI::ACCEL}-S save.
     USAGE
   exit 0
 end

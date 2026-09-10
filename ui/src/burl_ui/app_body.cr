@@ -1598,6 +1598,7 @@ module Burl
           @body_scroll.follow!
           @body_editor.insert_char(ch)
         when Mode::Find   then find_type_char(ch)
+        when Mode::Search then search_type_char(ch)
         when Mode::Rename then rename_type_char(ch)
           # #213's table cell. The *first* arm this method has had for
           # `Mode::Tree`, and it is not a reversal of "the tree takes no

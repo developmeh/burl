@@ -1,0 +1,7 @@
+# Escape: the strip is gone, the panes are back at full height, and the
+# typed text survives for the next open.
+mode Tree
+search_open false
+search_text burl
+region body 400 0 160 430
+selected 0
