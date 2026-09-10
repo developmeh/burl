@@ -1,0 +1,20 @@
+# #501: the search drawer at burl's real default.
+#
+# Note 81 §14 Q7 names the drawer as one of the frames worth
+# photographing at 1440x900, which is what the app has opened at since
+# #461. The corpus stays at 800x450 and is a minimum-geometry suite;
+# this is the other half of Paul's "both".
+#
+# `search_text burl` with `search_query` empty is #491's submit-driven
+# contract, and it is asserted here because it is what says the drawer
+# is *live* rather than merely drawn: a frame that had opened at some
+# other size, or had run the query it was not asked to run, would still
+# show a strip across the bottom.
+mode Search
+search_text burl
+search_query
+
+# 822 rather than 880 -- the drawer's 58px off `content_h` (§14 Q2's
+# reflow), at a window size that reflow was never written against.
+# `context-sections-at-default` is the same window without it.
+region context 1219 0 221 822
