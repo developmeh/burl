@@ -1,0 +1,25 @@
+# #498's lens clause, photographed. Note 81 §3 calls *"a task search
+# rendered through the calendar lens"* the thing the virtual-note
+# model buys that a reference cannot express, and it was the one
+# decided line of this ticket that nothing exercised: the machinery
+# came from #442/#495 and was asserted only at the model level
+# (`search_drawer_spec.cr` on `#lens?`).
+#
+# What this frame settles is that the control **applies to a search
+# reference at all** -- `set_note_view!` is gated on any shown
+# reference rather than on a `TaskSource`, and `calendar` is lit
+# here with `list` and `matrix` available beside it, which is
+# `#lens_available?` agreeing that the projection has something to
+# lay out.
+#
+# **`DUE 0` is #478's, not this ticket's.** The seed's two `+burl`
+# tasks carry no `due:`, so the month is correctly empty -- Paul
+# ruled on 2026-09-10 that the calendar arm ships through #478's
+# unrevised surface knowingly, and a reader diagnosing an empty
+# calendar here is diagnosing that ticket. What #498 owes is that
+# the lens is reachable and lays out the hits rather than the
+# context rows, and `search-results-lens-greyed` is its mirror.
+mode Search
+search_open true
+search_query burl
+region body.results 400 0 160 372

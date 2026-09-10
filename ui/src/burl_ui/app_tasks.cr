@@ -273,8 +273,8 @@ module Burl
       # logic read the other way round: **a control that cannot change
       # what you see should say so.** Q3 greys the context-lines
       # control when the kinds are tasks alone; this is its mirror --
-      # the matrix and the calendar draw a task projection, and a
-      # reference whose projection is empty has nothing to put in
+      # the matrix and the calendar lay out a task projection, and a
+      # reference with nothing in that layout has nothing to put in
       # either of them.
       #
       # The list is always available, which is not a special case but
@@ -282,11 +282,11 @@ module Burl
       # somebody who reached the matrix with no chip left to press to
       # get back out of it.
       #
-      # **Scoped to "the projection is empty", not to "the pane would
-      # look empty"** -- Paul declined the wider version. A task
-      # search with no *dated* tasks still has tasks, and the calendar
-      # is still the right lens for them; it drawing an empty month is
-      # #478's problem and not this predicate's.
+      # **Scoped to "the lens would lay out nothing", not to "the pane
+      # would look empty"** -- Paul declined the wider version. A task
+      # search with no *dated* tasks still has tasks the calendar is
+      # the right lens for; its empty month is #478's problem and not
+      # this predicate's.
       #
       # The case that will look like a bug later, so it is written
       # down here: with `#hide_completed_tasks?` on and every task
@@ -301,8 +301,30 @@ module Burl
       # reference is a search, so the task list with no tasks greys
       # too. That is one rule instead of two, which is what Paul asked
       # for, and it is the reason the `tasks-none` golden moves.
+      # ## `#lens?`, not `#empty?`, and the widening is why
+      #
+      # This asked `!ref.note.empty?` when it was written, and that was
+      # the right question for one day. `lane-projection` then widened
+      # `#tasks` to every drawn task line and put the hit test in
+      # `#lens?`, so **"the projection" acquired two meanings**: the
+      # addressable set, which is what `#empty?` reports, and the set
+      # the matrix and calendar actually lay out, which is what they
+      # skip through `#virtual_lens_index?`.
+      #
+      # Asking the first one let the second be empty with the chips
+      # lit. Measured: a `kinds=[body]` search over a todotxt note
+      # gives `tasks=2, empty?=false, lens_visible=0` -- two
+      # addressable rows, nothing the matrix would draw, and a live
+      # chip promising otherwise. That is the exact failure this
+      # predicate exists to prevent, reintroduced underneath it by a
+      # change to what its input meant.
+      #
+      # So it asks the producers' own question. O(n) per chip and n is
+      # the drawn rows, which is the same order the frame already
+      # costs.
       private def lens_available?(ref : VirtualNote::Reference, view : String?) : Bool
-        view.nil? || !ref.note.empty?
+        return true if view.nil?
+        (0...ref.note.count).any? { |index| ref.note.lens?(index) }
       end
 
       # --- state: one committing path ----------------------------------
