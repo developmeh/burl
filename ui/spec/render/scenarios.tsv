@@ -4534,3 +4534,24 @@ search-results-lens-greyed	expand-all,search,search-kind-titles,search-kind-task
 # what §14 Q7 asked to see and what no minimum-geometry frame can
 # supply.
 search-results-document-at-default	expand-all,search,type:started,search-submit	4	1440x900
+# #364: a tag clicked in a search view filters the reference being
+# looked at. Paul, 2026-09-10: "clicking in a search is a filter,
+# clicking in a note edits the note. So we need to be in a search view
+# for this to apply." At 1440x900 because the results pane is 160px
+# wide at 800x450 and the tokens are clipped off it entirely.
+#
+# `@desk,` deliberately, not `+burl`: the query is `burl`, so `+burl`
+# carries a match span and would work even if the gesture only reached
+# highlighted tokens -- which is what it did before #498's token runs.
+# A tag the search never matched is the one that proves it.
+tag-click-filters	expand-all,down,down,down,down,down,search,type:burl,search-submit,click:690:152	4	1440x900
+# ...and a click on the same row's plain text jumps instead, which is
+# #17's rule: a tag inside the row wins over the row itself, and the
+# row is what a click means everywhere else.
+tag-click-row-jumps	expand-all,down,down,down,down,down,search,type:burl,search-submit,click:450:152	4	1440x900
+# ...and a tag on a **context** row filters too. That row is not a hit
+# -- nothing on it matched -- and it is reachable because
+# `SearchResults::Row#task_index` is keyed on the line rather than on
+# `line.reasons`, which is what Paul's ruling requires: a reader cannot
+# see which kind put a line on screen.
+tag-click-context-row	expand-all,down,down,down,down,down,search,type:burl,search-submit,click:615:130	4	1440x900

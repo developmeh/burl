@@ -1,0 +1,22 @@
+# #364: a tag on a **context** row filters too.
+#
+# This is the frame `SearchResults::Row#task_index` exists for. That
+# field is keyed on the **line** and never on `line.reasons`, so a row
+# that is on screen only because it neighbours a hit is as clickable as
+# the hit -- which is Paul's ruling read honestly: a reader cannot see
+# which kind put a line on screen, and two identical `+burl`s behaving
+# differently would be an implementation detail leaking into a gesture.
+#
+# It is also the case burl-eb's widening was for. `VirtualNote#tasks`
+# became every drawn task line rather than the hits, so a context row
+# has an address at all; before that this click could not have been
+# routed anywhere.
+#
+# `0 x` is correct rather than a defect: chips AND across kinds (Paul's
+# rule, in `Search.chips_pass?`), so text `burl` and tag `@errands`
+# match nothing here. The engine's answer to that state is
+# `WideningKind::DropTags` -- "stop narrowing" -- which is offered with
+# a real count because each widening is run before it is suggested.
+mode Search
+searches SEARCH "burl" @errands  0 x
+filters @errands  x | titles, body, tasks, tags

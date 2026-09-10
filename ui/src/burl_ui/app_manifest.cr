@@ -1010,6 +1010,22 @@ module Burl
             # frame asserting `not attached` says the reference was
             # found, was resolved, failed, and said so where a reader
             # would see it. Presence alone says none of that.
+            # #364: the actions the drawn body's spans carry, in view
+            # order -- `tag:+burl` for a token a click filters by.
+            #
+            # Beside `body_links` and `body_chips` because it is the
+            # same kind of claim: what the pane drew that a click can
+            # reach. It is the one of the three that says a thing is
+            # **clickable** without saying where, which is what lets a
+            # scenario assert a token survives the drawing changing.
+            #
+            # **Nothing wrote this before #364**, and a merged commit
+            # message and a source comment both said it did. See
+            # `app_results.cr` for the correction; this field is where
+            # the claim became true.
+            j.field "body_actions" do
+              j.array { @body_actions.each { |a| j.string a } }
+            end
             j.field "body_chips" do
               j.array do
                 @drawn_body_chips.each do |chip|

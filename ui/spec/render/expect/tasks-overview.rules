@@ -49,3 +49,18 @@ searches TASKS  4 x
 # with nothing to show is absent rather than drawing `(none)` -- the
 # rule SEARCHES itself keeps, and TASKS before it.
 filters none
+
+# #364's `body_actions`, on the list lens rather than a results
+# document -- the same field answering for a different producer.
+#
+# `todo-toggle:N` is #176's checkbox, the one clickable thing in this
+# view, and a tag here carries **no** action: the list lens splits a
+# task into coloured spans whose *text* is the token, so the click path
+# reads the text. A results row cannot, because a token crossed by a
+# match boundary is drawn as two runs whose texts are fragments -- which
+# is why the identity rides in the action there and why the reader
+# prefers it and falls back to the text.
+#
+# Worth pinning here so that a change making the two producers agree
+# has to be a decision rather than a drift.
+body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2 | todo-toggle:3

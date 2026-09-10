@@ -663,6 +663,10 @@ module Burl
         # floating panels overhang downwards across whatever is beneath
         # them, and an open list is over everything.
         return if handle_searches_click(px, py)
+        # #364's chips, with the reference rows above them: both are row
+        # grids in this column and their bands are disjoint, so this is
+        # placement beside its neighbour rather than precedence over it.
+        return if handle_filters_click(px, py)
         # #296's show/hide-completed button (`app_context_pane.cr`),
         # which is *not* in that band: it is the last row of the TASKS
         # section, under whichever of the three above is drawn. Asked

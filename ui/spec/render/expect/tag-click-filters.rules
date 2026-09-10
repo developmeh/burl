@@ -1,0 +1,30 @@
+# #364: a tag clicked in a search view filters the reference.
+#
+# Paul, 2026-09-10: *"clicking in a search is a filter, clicking in a
+# note edits the note. So we need to be in a search view for this to
+# apply."* That ruling is narrower than #364's body, which asked for
+# the gesture on the note page, and it supersedes it.
+#
+# **`@desk,` and not `+burl`, deliberately.** The query is `burl`, so
+# `+burl` carries a match span and would have worked even when the
+# gesture only reached tokens the *search itself* had highlighted --
+# which is what it did until #498 gave every token a run of its own.
+# A tag the search never matched is the one that proves the gesture
+# reaches any field, which is what Paul asked for.
+#
+# The chip lands on **this** reference's query. Before #364 the same
+# click called `#set_tasks_filter!`, which retargets the task list's
+# reference by `is_a?(TaskSource)` and never the shown one -- so it did
+# nothing visible here and minted a second `TASKS +burl` nobody asked
+# for. `searches` having exactly one row is that fix asserted.
+mode Search
+searches SEARCH "burl" @desk,  1 x
+filters @desk,  x | titles, body, tasks, tags
+
+# The tokens the document drew, in view order, each carrying the
+# identity a click reads (#498's `tag:` action). **This says they are
+# there and clickable; it does not say clicking one did anything** --
+# that is what `filters` above says, and the two are different claims.
+# Only this one survives the drawing moving, which is why it exists:
+# three coordinates went stale in this lane in a day.
+body_actions tag:@errands | tag:+burl | tag:@desk, | tag:+burl

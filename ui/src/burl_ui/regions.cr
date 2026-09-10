@@ -134,6 +134,7 @@ module Burl
         context.searches
         context.filters
         context.filters.kinds
+        context.filters.chips
         context.filters.scope
         context.backlinks
         context.attachments
@@ -195,9 +196,13 @@ module Burl
       # §14 Q2 reflows the window for is a real rectangle that will want
       # its own name. Which of the two ends up carrying the query field
       # is #496's to settle with the strip drawn, not a wireframe's.
-      RESERVED = %w[
-        context.filters.chips
-      ]
+      # Empty, and #492 closes here.
+      #
+      # Every name note 81 §11 item 10 decided is drawn and promised.
+      # The list stays rather than being deleted: it is where the next
+      # decided-but-undrawn name goes, and `regions_spec.cr` asserts it
+      # is disjoint from `PROMISED` whether or not it holds anything.
+      RESERVED = [] of String
 
       # Is this a name this build knows?
       #
