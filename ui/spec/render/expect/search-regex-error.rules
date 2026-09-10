@@ -1,0 +1,14 @@
+# `(` in regex mode: the engine refuses before it runs, the status says
+# why, and no reference is shown -- the pane is still the selection.
+mode Search
+footer_chip search
+search_open true
+# The strip reserves the bottom 58px above the footer: the panes end
+# at 372 and the drawer is declared there, with the `Find` field as its
+# own child rectangle.
+region drawer 0 372 800 58
+search_match regex
+search_query (
+region body 400 0 160 372
+
+search_status missing closing parenthesis at 1

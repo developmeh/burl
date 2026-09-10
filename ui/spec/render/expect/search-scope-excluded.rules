@@ -1,0 +1,10 @@
+# The chip's right-click: include becomes exclude, drawn with a leading
+# `-` and no band.
+mode Search
+footer_chip search
+search_open true
+# The strip reserves the bottom 58px above the footer: the panes end
+# at 372 and the drawer is declared there, with the `Find` field as its
+# own child rectangle.
+region drawer 0 372 800 58
+search_scope -Second root note

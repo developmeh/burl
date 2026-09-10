@@ -1,0 +1,13 @@
+# Typed text sits in the field and nothing has run: `search_query` is
+# what the engine last ran, and it is still empty.
+mode Search
+footer_chip search
+search_open true
+# The strip reserves the bottom 58px above the footer: the panes end
+# at 372 and the drawer is declared there, with the `Find` field as its
+# own child rectangle.
+region drawer 0 372 800 58
+search_focus find
+search_text burl
+search_query none
+search_status none

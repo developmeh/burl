@@ -1,0 +1,23 @@
+# Enter ran the query. The result is a reference in the main pane
+# (`body.results`, ADR-0041), the drawer keeps the keys, and the task
+# projection -- the two todotxt lines carrying +burl -- is what the
+# pane draws in this wave.
+mode Search
+footer_chip search
+search_open true
+# The strip reserves the bottom 58px above the footer: the panes end
+# at 372 and the drawer is declared there, with the `Find` field as its
+# own child rectangle.
+region drawer 0 372 800 58
+search_focus find
+search_text burl
+search_query burl
+search_kinds titles, body, tasks, tags
+region body.results 400 0 160 372
+selected 5
+
+# What the pane drew: the projection, through the list lens.
+body_drawn Second root note\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl
+body_lines 7
+search_status Searching 6 notes for "burl" - 2 hits in 1 note
+region drawer.search 349 378 369 22
