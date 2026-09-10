@@ -531,6 +531,18 @@ module Burl
       # (a refresh makes a new one), the lens, the font, the pane, the
       # #332 and #374 viewport state, the highlight, and the palette --
       # `#structured_body_lines`' own list, minus the buffer.
+      #
+      # **#498's document arm adds no term, and that is checked rather
+      # than assumed.** `#results_lines` reads the document, the font,
+      # the palette and the dropped-notes count. The first rides on
+      # `ref.note`, so `object_id` covers it — a refresh makes a new
+      # note and therefore a new document. The middle two are already
+      # here. The last is derived *from* the document inside
+      # `#results_dropped`, so it cannot change while `object_id` does
+      # not. Anything the results arm later reads from outside that
+      # set has to join this tuple, and the failure if it does not is
+      # a pane showing a document that is no longer true, which looks
+      # exactly like one that is.
       private def virtual_lines(ref : VirtualNote::Reference) : Array(StyledLine)
         key = {ref.note.object_id, ref.lens, @settings.font_size, @body_pane_width,
                Palette.generation, hide_completed_tasks?, body_visible_rows,
@@ -551,7 +563,23 @@ module Burl
                   # diagnosing #478.
                   calendar_lines(ref.note.source)
                 else
-                  virtual_list_lines(ref.note, rows)
+                  # The list lens has two producers, and which one runs
+                  # is decided by what the reference is holding (#498).
+                  # A search reference carries a `Document` and draws
+                  # as a *document* -- per-note sections, real line
+                  # numbers, context lines. A task reference has none
+                  # and draws as the list it always did.
+                  #
+                  # The matrix and calendar arms above are deliberately
+                  # outside this choice: they lay out the task
+                  # projection, which a search reference has too, so a
+                  # task search through the calendar is exactly the
+                  # thing note 81 §3 says this design buys.
+                  if document = ref.document
+                    results_lines(document)
+                  else
+                    virtual_list_lines(ref.note, rows)
+                  end
                 end
         @virtual_rows = rows
         @virtual_memo = {key, lines}

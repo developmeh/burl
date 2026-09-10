@@ -951,6 +951,8 @@ module Burl
         # for `#results_row_at` to resolve a click against. The same
         # shape and the same reason as `@virtual_rows` above.
         @results_rows = [] of SearchResults::Row
+        @results_last = nil.as(Burl::Search::Document?)
+        @results_dropped = nil.as(SearchResults::Dropped?)
 
         # The personal dictionary's panel (`app_dictionary.cr`, #252):
         # the words the file has learned, which one is highlighted, the
@@ -1439,6 +1441,8 @@ module Burl
         @search_last = nil
         @search_result = nil
         @results_rows = [] of SearchResults::Row
+        @results_last = nil
+        @results_dropped = nil
         # The words belong to the file that was just closed -- the same
         # rule `@dictionary` itself follows two dozen lines up, where it
         # is rebuilt rather than reused. Leaving the list would show the

@@ -92,9 +92,8 @@ module Burl
       # the pane's scissor, exactly as an over-wide table already
       # does. Horizontal scrolling is a real question and is nobody's
       # ticket yet.
-      private def results_lines(document : Burl::Search::Document,
-                                dropped : SearchResults::Dropped? = nil) : Array(StyledLine)
-        rows = SearchResults.rows(document, dropped)
+      private def results_lines(document : Burl::Search::Document) : Array(StyledLine)
+        rows = SearchResults.rows(document, results_dropped(document))
         @results_rows = rows
         size = @settings.font_size
         # Measured, never counted. `SearchResults.gutters` returns the
@@ -132,6 +131,55 @@ module Burl
         end
         spans.concat(runs)
         StyledLine.new(spans, 0)
+      end
+
+      # How many hits went away **with their notes** since the last
+      # document this pane drew — section 11 item 7's "a hit in a
+      # deleted note drops with a header line".
+      #
+      # ## The *before* is the document that was last drawn
+      #
+      # The engine cannot produce this: it re-runs and hands back a
+      # new document, which has no idea what the old one held. The
+      # holder could, by capturing around `Reference#refresh!`, and
+      # that is where I first went — but it means editing the refresh
+      # loop, and it defines "before" as *the last time the source
+      # ran*, which is not the same thing as what the person was
+      # looking at. Two refreshes between two draws would report the
+      # second diff and silently swallow the first.
+      #
+      # Drawing is where "what they had" is actually defined, so the
+      # comparison lives here and needs nothing outside this file.
+      #
+      # ## Unchanged documents keep the notice
+      #
+      # `results_lines` runs on every relayout, not only on a new
+      # document — a font-size change or a theme swap invalidates the
+      # memo too. Recomputing then would find nothing vanished and
+      # would clear a notice the person has not dealt with, so an
+      # equal document short-circuits and keeps the last answer.
+      # Full struct equality rather than a cheap proxy: it is O(rows),
+      # the same order as the rows we are about to build, so it is not
+      # a new cost class, and every cheap proxy I tried was a rule I
+      # could not prove.
+      #
+      # `SearchResults.vanished` hands back *candidates* — a note
+      # leaves a document either because it was deleted or because it
+      # stopped matching, and only the first is a drop. The existence
+      # check is this method's half of that split.
+      private def results_dropped(document : Burl::Search::Document) : SearchResults::Dropped?
+        before = @results_last
+        return @results_dropped if before && before == document
+        @results_last = document
+        return @results_dropped = nil unless before
+        gone = SearchResults.vanished(before, document)
+          .select { |section| @notes.find(section.note_id).nil? }
+        @results_dropped = if gone.empty?
+                             nil
+                           else
+                             SearchResults::Dropped.new(
+                               hits: gone.sum(&.hit_count), notes: gone.size)
+                           end
       end
 
       # One row's text, split so the matched runs can be coloured.
