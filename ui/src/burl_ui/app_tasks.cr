@@ -366,6 +366,13 @@ module Burl
         @references.each { |other| other.refresh!(@db.db) unless other.same?(ref) }
         # `@tasks` mirrors the shown note's tasks for the manifest's
         # `tasks` block, which reads it by name.
+        #
+        # **`#tasks`, not `#hit_count`, and safe because of `ref`.**
+        # Since `lane-projection` those two are different questions --
+        # the addressable set against the hits. This `ref` is
+        # `#tasks_reference` and never a search reference, so for it
+        # they coincide and either would do. It is the guard above,
+        # not this line, that makes that true.
         @tasks = ref.note.tasks
         # Clamped rather than reset: a write from this pane re-runs the
         # source, and the highlight staying on the task that was just
@@ -619,6 +626,12 @@ module Burl
       private def virtual_list_lines(note : VirtualNote, rows : Array(Int32?)) : Array(StyledLine)
         size = @settings.font_size
         lines = [] of StyledLine
+        # `#empty?` is the *addressable* set, which since
+        # `lane-projection` is not the same question as "are there
+        # hits". Safe here because of the caller: `#virtual_lines`
+        # only reaches this producer when `ref.document` is nil, so
+        # this only ever sees a `TaskSource` note, where the two
+        # coincide. A document goes to `#results_lines` instead.
         if note.empty?
           lines << StyledLine.new([StyledSpan.new(TaskList.empty_text(@tasks_filter), TASKS_LABEL, size)], 0)
           rows << nil
@@ -827,6 +840,14 @@ module Burl
         y = virtual_header_top + (TASKS_HEADER_H - MENU_FONT_SIZE) // 2
         # The task list keeps its `TASKS - 12`; a search reference is
         # titled by its source, the same words #497's row will carry.
+        #
+        # `#count` is the addressable set and `#hit_count` is the
+        # hits (`lane-projection` split them). The `is_a?` guard is
+        # what makes `#count` right here: it is only read for a
+        # `TaskSource`, where every task is a hit. A search reference
+        # takes the other arm and never reaches it -- #497's row is
+        # where a search's number is drawn, and it reads
+        # `#hit_count`.
         title = ref.source.is_a?(VirtualNote::TaskSource) ? TaskList.header(ref.note.count) : ref.label
         draw_text(title, virtual_header_x, y, MENU_FONT_SIZE, TASKS_LABEL)
         note = @virtual_notice || TaskList::HINT
