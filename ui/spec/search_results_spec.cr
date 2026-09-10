@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/search_results"
+require "../src/burl_ui/virtual_note"
 
 # The results document, as rows.
 #
@@ -378,6 +379,132 @@ describe Burl::UI::SearchResults do
       with_paragraph do |notes, note|
         rows = rows_for(notes, Q.new(text: "sqlite", kinds: [SKind::Body]))
         Results.row_of(rows, note.id, 4).should be_nil
+      end
+    end
+  end
+
+  # #364's field, and the whole reason it is a parameter rather than
+  # something this module derives: `task_index` names a position in
+  # the reference's own projection, so it is asserted against a real
+  # `VirtualNote::SearchSource` rather than against an array this
+  # spec built to agree with itself.
+  describe "#task_index, against a real projection" do
+    it "points at the projection entry for the line it is drawn on" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Todo", format: "todotxt", body: <<-BODY)
+          mow the lawn +home
+          chase the invoice +work
+          BODY
+        source = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "invoice"))
+        note = source.build(db.db)
+        rows = Results.rows(note.document.not_nil!, nil, note.tasks)
+        hit = rows.find { |r| r.kind.hit? }.not_nil!
+        index = hit.task_index.not_nil!
+        # The index resolves through the reference's own accessor, and
+        # lands on the line the row is drawn from.
+        task = note.task(index).not_nil!
+        task.note_id.should eq(hit.address.not_nil!.note_id)
+        task.line.should eq(hit.address.not_nil!.line)
+        task.raw.should eq(hit.text)
+      end
+    end
+
+    it "does NOT yet set it on a context row, and that is #364's gap" do
+      # Paul ruled that the gesture is about **where the click
+      # happens**, so a context row -- a line of the note the person
+      # can see and point at -- should carry one. It does not, and the
+      # reason is one line in `SearchSource.task_hits`:
+      #
+      #     section.lines.select { |line| line.reasons.any?(&.task_line?) }
+      #
+      # The projection is scoped by **why the engine returned the
+      # line**, which is the exact distinction the ruling rejects. A
+      # context line has no reasons at all, so it is absent.
+      #
+      # Pinned as the current behaviour rather than left failing: a
+      # red spec is not a message, and this one says where the fix
+      # belongs the day somebody widens the projection.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Todo", format: "todotxt", body: <<-BODY)
+          mow the lawn +home
+          chase the invoice +work
+          call the bank +work
+          BODY
+        source = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "invoice"))
+        note = source.build(db.db)
+        rows = Results.rows(note.document.not_nil!, nil, note.tasks)
+        context = rows.select { |r| r.kind.context? }
+        context.should_not be_empty
+        context.none?(&.task?).should be_true
+      end
+    end
+
+    it "does NOT yet set it on a body-kind hit, the same gap" do
+      # The invisible distinction, measured. Two identical lines, one
+      # searched with kinds=[Tasks] and one with kinds=[Body]: the
+      # reader cannot tell them apart on screen and the gesture
+      # currently can. Same one-line cause as above.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Todo", format: "todotxt", body: "write the docs +burl")
+        by_task = Burl::UI::VirtualNote::SearchSource.new(
+          Q.new(text: "docs", kinds: [SKind::Tasks])).build(db.db)
+        by_body = Burl::UI::VirtualNote::SearchSource.new(
+          Q.new(text: "docs", kinds: [SKind::Body])).build(db.db)
+        task_row = ->(note : Burl::UI::VirtualNote) {
+          Results.rows(note.document.not_nil!, nil, note.tasks)
+            .find { |r| r.kind.hit? }.not_nil!
+        }
+        task_row.call(by_task).task?.should be_true
+        task_row.call(by_body).task?.should be_false
+      end
+    end
+
+    it "leaves a title hit without one" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "invoice notes", format: "todotxt", body: "mow the lawn +home")
+        source = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "invoice"))
+        note = source.build(db.db)
+        rows = Results.rows(note.document.not_nil!, nil, note.tasks)
+        rows.find { |r| r.kind.section? }.not_nil!.task?.should be_false
+      end
+    end
+
+    it "leaves a hit on a line that is not a task without one" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Prose", body: "an invoice in ordinary prose")
+        source = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "invoice"))
+        note = source.build(db.db)
+        rows = Results.rows(note.document.not_nil!, nil, note.tasks)
+        rows.find { |r| r.kind.hit? }.not_nil!.task?.should be_false
+      end
+    end
+
+    it "leaves a markdown task line without one, because the projection is todotxt" do
+      # `SearchSource.task_hits` is todotxt-only on `TaskSource`'s
+      # terms, so the gesture reaches exactly the lines whose
+      # vocabulary `TaskList.tag_of_token` can consult. A markdown
+      # checkbox hit is in the document and not in the projection.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Md", format: "markdown",
+          body: "- [ ] 2026-09-01 chase the invoice +work")
+        source = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "invoice"))
+        note = source.build(db.db)
+        rows = Results.rows(note.document.not_nil!, nil, note.tasks)
+        rows.find { |r| r.kind.hit? }.not_nil!.task?.should be_false
+      end
+    end
+
+    it "is nil everywhere when no projection is passed" do
+      with_notes do |notes|
+        notes.create(nil, "Todo", format: "todotxt", body: "chase the invoice +work")
+        rows = rows_for(notes, Q.new(text: "invoice"))
+        rows.none?(&.task?).should be_true
       end
     end
   end

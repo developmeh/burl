@@ -576,7 +576,7 @@ module Burl
                   # task search through the calendar is exactly the
                   # thing note 81 §3 says this design buys.
                   if document = ref.document
-                    results_lines(document)
+                    results_lines(document, ref.note.tasks)
                   else
                     virtual_list_lines(ref.note, rows)
                   end

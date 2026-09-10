@@ -92,8 +92,9 @@ module Burl
       # the pane's scissor, exactly as an over-wide table already
       # does. Horizontal scrolling is a real question and is nobody's
       # ticket yet.
-      private def results_lines(document : Burl::Search::Document) : Array(StyledLine)
-        rows = SearchResults.rows(document, results_dropped(document))
+      private def results_lines(document : Burl::Search::Document,
+                                tasks : Array(Burl::Tasks::Task)) : Array(StyledLine)
+        rows = SearchResults.rows(document, results_dropped(document), tasks)
         @results_rows = rows
         size = @settings.font_size
         # Measured, never counted. `SearchResults.gutters` returns the

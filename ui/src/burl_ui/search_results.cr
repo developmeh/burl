@@ -90,6 +90,11 @@ module Burl
 
       NO_SPANS = [] of Burl::Search::Span
 
+      # The empty projection, for a caller that has none -- a document
+      # rendered outside a reference, which is every spec that does not
+      # care about the tag gesture.
+      NO_TASKS = [] of Burl::Tasks::Task
+
       # One drawable row.
       #
       # `address` is `Burl::LineAddress` rather than a record of
@@ -103,13 +108,22 @@ module Burl
       # `gutter` is the empty string on every row that is not a line of
       # a note, so a renderer can reserve the column unconditionally
       # and never ask which rows have one.
+      # `task_index` is **the same contract `@virtual_rows` already
+      # has** (#364, burl-ca): which task, by index into the
+      # reference's own `VirtualNote#tasks`, is on this drawn row --
+      # nil for a row that is not one. That sameness is the whole
+      # point of the field rather than a coincidence: it lets the tag
+      # gesture read one index from either producer and stop caring
+      # which document it is looking at, so #17's "a tag inside a row
+      # wins over the row itself" needs no exception for this one.
       record Row,
         kind : Kind,
         text : String,
         gutter : String = "",
         spans : Array(Burl::Search::Span) = NO_SPANS,
         address : Burl::LineAddress? = nil,
-        widening : Burl::Search::Widening? = nil do
+        widening : Burl::Search::Widening? = nil,
+        task_index : Int32? = nil do
         def hit? : Bool
           kind.hit?
         end
@@ -117,6 +131,11 @@ module Burl
         # Can clicking this row take somebody somewhere?
         def jumpable? : Bool
           !address.nil?
+        end
+
+        # Is there a task on this row for a tag gesture to consult?
+        def task? : Bool
+          !task_index.nil?
         end
       end
 
@@ -133,8 +152,20 @@ module Burl
       # out; the impure half -- asking whether those notes are gone or
       # merely no longer matching -- needs a `Burl::Notes` and belongs
       # to whoever holds the reference.
+      # `tasks` is the reference's own task projection, and passing it
+      # in is what makes `Row#task_index` an **index into the array it
+      # names** rather than a re-derivation of how that array was
+      # built. The correspondence is established here, once, against
+      # the very projection the index refers to -- not rebuilt at
+      # click time from two structures that happen to agree.
+      # `search_results_spec.cr` asserts it against a real
+      # `VirtualNote::SearchSource`, so "every task line the document
+      # draws has an entry" is checked rather than relied on.
       def self.rows(document : Burl::Search::Document,
-                    dropped : Dropped? = nil) : Array(Row)
+                    dropped : Dropped? = nil,
+                    tasks : Array(Burl::Tasks::Task) = NO_TASKS) : Array(Row)
+        by_line = {} of {Int64, Int32} => Int32
+        tasks.each_with_index { |task, i| by_line[{task.note_id, task.line}] ||= i }
         rows = [] of Row
         if header = document.header
           rows << Row.new(kind: Kind::Header, text: header)
@@ -156,7 +187,7 @@ module Burl
         document.sections.each_with_index do |section, index|
           rows << Row.new(kind: Kind::Blank, text: "") if index > 0
           rows << section_row(section)
-          section.lines.each { |line| rows << line_row(section, line) }
+          section.lines.each { |line| rows << line_row(section, line, by_line) }
         end
         rows
       end
@@ -182,15 +213,36 @@ module Burl
       # this module that adds one**, and the reason `Line#number` is
       # what goes into the address, which is the zero-based
       # `{note_id, line}` every task tool in this codebase uses.
+      # `task_index` is keyed on the **line**, never on `line.reasons`,
+      # and that is Paul's ruling on #364 rather than a shortcut. His
+      # words are about where the click happens -- "clicking in a
+      # search is a filter" -- not about why the engine returned the
+      # row. Two identical-looking lines both showing `+burl`, one
+      # matched by the `tasks` kind and one by `body`, would otherwise
+      # filter on one and do nothing on the other with nothing on
+      # screen to explain it: an implementation detail leaking into a
+      # gesture.
+      #
+      # For the same reason it is set on a **context** row too. A
+      # context line is a line of the note the person can see and
+      # point at; that it did not match is even less visible to them
+      # than which kind did.
+      #
+      # It is nil for a markdown task line, because the projection is
+      # todotxt-only (`SearchSource.task_hits`, on `TaskSource`'s
+      # terms) -- so the gesture reaches exactly the lines whose
+      # vocabulary `TaskList.tag_of_token` can actually consult.
       private def self.line_row(section : Burl::Search::Section,
-                                line : Burl::Search::Line) : Row
+                                line : Burl::Search::Line,
+                                by_line : Hash({Int64, Int32}, Int32)) : Row
         Row.new(
           kind: line.hit? ? Kind::Hit : Kind::Context,
           text: line.text,
           gutter: line.hit? ? "#{line.display_number}:" : line.display_number.to_s,
           spans: line.spans,
           address: Burl::LineAddress.new(
-            note_id: section.note_id, line: line.number, text: line.text))
+            note_id: section.note_id, line: line.number, text: line.text),
+          task_index: by_line[{section.note_id, line.number}]?)
       end
 
       # `search the whole notebook (12)` -- the offer and what it would
