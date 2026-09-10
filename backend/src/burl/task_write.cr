@@ -164,7 +164,7 @@ module Burl
       return Result.new(Status::Missing) unless note.format == Tasks::FORMAT
 
       lines = Blocks.split(note.body)
-      row = locate(lines, address)
+      row = TaskWrite.locate(lines, address)
       return Result.new(Status::Stale) unless row
 
       # Resolved before the write for `mcp/tools.cr`'s reason: the base
@@ -193,7 +193,23 @@ module Burl
     # Which row of `lines` the address names now: its own line when the
     # text still matches, the one other line carrying that text when it
     # moved, nil when neither is true.
-    private def locate(lines : Array(String), address : Address) : Int32?
+    #
+    # **Public and a class method because `Search.reresolve` calls it**
+    # (#498). The header above already promised that "search's hits
+    # re-resolve the same way", and until this was shared that promise
+    # was two implementations agreeing -- which they did not: search
+    # took the *first* line carrying the text where this refuses on the
+    # second, so a hit could jump the person to a row `#rewrite` would
+    # then decline to tick. Two components each locally defensible,
+    # disagreeing in a way neither one's own specs could see.
+    #
+    # Note 81 section 11 item 7 settles which of the two is right --
+    # a moved hit "falls back to the note's top", the ambiguous case
+    # included -- and this was already the side that obeyed it.
+    #
+    # It takes no state, so making it a class method costs nothing and
+    # spares the caller a `TaskWrite` it has no other use for.
+    def self.locate(lines : Array(String), address : Address) : Int32?
       return address.line if lines[address.line]? == address.text
       found = nil.as(Int32?)
       lines.each_with_index do |line, index|

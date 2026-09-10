@@ -705,14 +705,50 @@ describe Burl::Search do
       end
     end
 
-    it "never re-resolves a blank line by searching for it" do
-      # Every empty line would match, and jumping to the first one
-      # would be a confident wrong answer where the top is an honest
-      # one.
+    it "falls back to the top when two lines carry the same text" do
+      # **This is the case #498 corrected.** It used to answer the
+      # first line carrying the text; note 81 section 11 item 7 says a
+      # moved hit falls back to the note's top, and a hit whose new
+      # home cannot be named is exactly that.
+      #
+      # What makes it more than a preference is what happened next:
+      # `TaskWrite` refuses the identical address as `Status::Stale`,
+      # so the app jumped the person to a row it would then decline to
+      # tick. Two components each self-consistent, disagreeing where
+      # neither one's own specs could look.
       with_notes do |notes|
-        note = notes.create(nil, "Gappy", body: "one\n\ntwo\n\nthree")
-        notes.set_body(note.id, "prefix\none\n\ntwo\n\nthree")
-        Search.reresolve(notes, note.id, 1, "").should eq(0)
+        note = notes.create(nil, "Twins", body: "one\nsame line\ntwo\nsame line")
+        notes.set_body(note.id, "prefix\none\nsame line\ntwo\nsame line")
+        Search.reresolve(notes, note.id, 1, "same line").should eq(0)
+      end
+    end
+
+    it "re-resolves a blank line only when the note has exactly one" do
+      # The blank-text guard this used to carry was a special case of
+      # the ambiguity rule above, and is gone with it: two blank lines
+      # cannot say which one a blank hit meant, and one can.
+      with_notes do |notes|
+        gappy = notes.create(nil, "Gappy", body: "one\n\ntwo\n\nthree")
+        notes.set_body(gappy.id, "prefix\none\n\ntwo\n\nthree")
+        Search.reresolve(notes, gappy.id, 1, "").should eq(0)
+
+        single = notes.create(nil, "One gap", body: "one\n\ntwo")
+        notes.set_body(single.id, "prefix\none\n\ntwo")
+        Search.reresolve(notes, single.id, 1, "").should eq(2)
+      end
+    end
+
+    it "answers the same line TaskWrite would write to" do
+      # The unification asserted rather than trusted: one rule, so a
+      # jump can never land where a tick then refuses.
+      with_notes do |notes|
+        note = notes.create(nil, "Todo", format: "todotxt", body: "mow the lawn +home")
+        notes.set_body(note.id, "call the bank +work\nmow the lawn +home")
+        lines = Burl::Blocks.split(notes.find(note.id).not_nil!.body)
+        address = Burl::TaskWrite::Address.new(note_id: note.id, line: 0,
+          text: "mow the lawn +home")
+        Search.reresolve(notes, note.id, 0, "mow the lawn +home")
+          .should eq(Burl::TaskWrite.locate(lines, address))
       end
     end
 

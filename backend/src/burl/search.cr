@@ -1,6 +1,7 @@
 require "./blocks"
 require "./notes"
 require "./search_query"
+require "./task_write"
 require "./tasks"
 
 # The search engine: a `Query` and a `Burl::Notes` in, a result
@@ -751,22 +752,41 @@ module Burl
     # of edits.
     #
     # Three answers: the line itself when the text is still there,
-    # the line the text moved to, and 0 when it is gone. `nil` is a
-    # fourth and different thing -- the *note* is gone, so there is
-    # nowhere to jump at all.
+    # the line the text moved to, and 0 when it is gone or cannot be
+    # told apart. `nil` is a fourth and different thing -- the *note*
+    # is gone, so there is nowhere to jump at all.
     #
-    # A blank hit text never re-resolves by search: every empty line
-    # in the note would match, and jumping to the first one would be
-    # a confident wrong answer where the top of the note is an honest
-    # one.
+    # ## The rule is `TaskWrite.locate`'s, and is not a second copy of
+    # ## it
+    #
+    # `task_write.cr` already promised this in prose -- "search's hits
+    # re-resolve the same way (#491)" -- and until #498 that promise
+    # was two implementations, which **disagreed**. This one took the
+    # first line carrying the text; `#locate` refuses on the second,
+    # because either guess would edit a line the person did not point
+    # at. Note 81 section 11 item 7 is on `#locate`'s side: a moved
+    # hit "falls back to the note's top", and the ambiguous case is a
+    # moved hit whose new home cannot be named.
+    #
+    # What made it worth unifying rather than correcting in place is
+    # what the disagreement did between them: a hit would jump the
+    # person to the first of two identical lines, and `TaskWrite`
+    # would then decline to tick that very line as `Status::Stale`. A
+    # jump to a row the app will not edit -- and neither component's
+    # own specs could see it, because each was self-consistent.
+    #
+    # The blank-text case needs no special handling now and used to
+    # have its own guard here. It was always a special case of this
+    # rule: a note with two blank lines cannot say which one a blank
+    # hit meant, so ambiguity answers it. A note with exactly one
+    # blank line can, and jumping there is right.
     def self.reresolve(notes : Burl::Notes, note_id : Int64,
                        line : Int32, text : String) : Int32?
       note = notes.find(note_id)
       return nil unless note
       lines = Burl::Blocks.split(note.body)
-      return line if lines[line]? == text
-      return 0 if text.blank?
-      lines.index(text) || 0
+      address = Burl::TaskWrite::Address.new(note_id: note_id, line: line, text: text)
+      Burl::TaskWrite.locate(lines, address) || 0
     end
 
     # :ditto:
