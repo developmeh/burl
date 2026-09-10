@@ -819,6 +819,7 @@ module Burl
           "search-lines-next" => -> { set_search_query!(SearchDrawer.step_lines(@search_query)) },
           "search-in-note"    => -> { search_in_selected! },
           "search-scope-drop" => -> { set_search_query!(SearchDrawer.without_last_place(@search_query)) },
+          "search-keep"       => -> { keep_search! },
 
           # --- #296's reading-view filter -------------------------------
           #

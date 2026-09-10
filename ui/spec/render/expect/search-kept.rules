@@ -1,0 +1,13 @@
+# The drawer's `burl` result, kept. The view is a row in `notes` and
+# nowhere a person can select: the tree still has its two collapsed
+# roots, the pane still shows the search reference, and the only trace
+# is the title in `search.views` and the note count in the footer.
+mode Search
+footer_chip search
+search_open true
+search_query burl
+search_views SEARCH "burl"
+rows 2
+selected 0
+region body.results 400 0 160 372
+footer_file scenario.burl - 270.1 KB - 7 notes

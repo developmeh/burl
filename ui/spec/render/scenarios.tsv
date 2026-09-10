@@ -4555,3 +4555,14 @@ tag-click-row-jumps	expand-all,down,down,down,down,down,search,type:burl,search-
 # `line.reasons`, which is what Paul's ruling requires: a reader cannot
 # see which kind put a line on screen.
 tag-click-context-row	expand-all,down,down,down,down,down,search,type:burl,search-submit,click:615:130	4	1440x900
+
+# --- #500: a kept search is a smart view -----------------------------
+#
+# `search-keep` turns the drawer's last result into a note of the hidden
+# `view` format, one clause per block, that travels with the file. The
+# tree does not gain a row (`rows` is still the two collapsed roots),
+# Find never offers it, and the manifest's `search.views` lists it by
+# the title it was kept under. `Notes#count` does see it, which is why
+# the footer says one more note than the fixture has: that number is
+# rows, and a view is a row.
+search-kept	search,type:burl,search-submit,search-keep

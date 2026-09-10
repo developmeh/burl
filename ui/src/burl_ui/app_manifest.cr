@@ -709,6 +709,8 @@ module Burl
                   end
                 end
                 j.field "status", search_status
+                # #500: the smart views the file holds, by title, as references.
+                j.field "views" { j.array { kept_view_titles.each { |t| j.string t } } }
               end
             end
             # The personal dictionary panel's model-side ground truth

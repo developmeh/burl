@@ -364,6 +364,9 @@ module Burl
         ref = tasks_reference
         ref.retarget!(VirtualNote::TaskSource.new(@tasks_filter), @db.db)
         @references.each { |other| other.refresh!(@db.db) unless other.same?(ref) }
+        # #500: the file's kept views join the references here, so a
+        # drain that brought one appears and one that removed one leaves.
+        seed_smart_views!
         # `@tasks` mirrors the shown note's tasks for the manifest's
         # `tasks` block, which reads it by name.
         #

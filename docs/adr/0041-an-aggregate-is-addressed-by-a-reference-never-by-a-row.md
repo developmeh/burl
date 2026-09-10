@@ -198,6 +198,60 @@ different question with different sync consequences.** #180's "never a
 notes row" is an argument about renderings. It does not, on its own,
 settle where a query lives.
 
+### 6. Amendment, 2026-09-10 (#500): a smart view is a row, and one method hides it
+
+§5 left #500 the question of where a stored query lives, with #180's
+"never a `notes` row" standing as an argument to answer rather than a
+closed door. Paul answered it on 2026-09-10, in two parts that decide
+the shape between them: the persisted thing is **the filter alone**
+(sort and grouping are per-machine view memory, on `notes.view`'s side
+of [0040](0040-a-pinned-setting-is-document-data-and-a-field-of-the-root.md)
+§1's line), and **each clause is its own addressable content, so a
+conflict is per clause** — two people editing different clauses of one
+view merge with no decision, a clause changed on both sides queues for
+a person, and nothing is ever composed silently.
+
+Two storages were priced against that: a note-kind row hidden from
+selection, and an own object carried as a root field the way settings
+are. The clause rule decided it. A clause that is its own addressable
+content **is a block** — a `stable_id`, a fractional ordinal that
+converges between offline devices by the mechanism sibling order
+already uses, the drain's tiers, a `merge_conflicts` row with a real
+`block_stable_id`, the resolver, GC roots, checkout and serve — and
+`blocks.note_id` is `NOT NULL REFERENCES notes`, so a root-field object
+cannot own blocks without a second implementation of them. The settings
+precedent turned out to be storage-only: `import.cr` carries no
+settings drain at all, so that path's merge would have been greenfield
+on top.
+
+**So a smart view is a `notes` row of `format = 'view'`** — `format`
+rather than a new column because `format` is already in `burl-note-v3`,
+in the drain's scalar fields and in the checkout's columns, so the row
+travels *as a view* today, where a column would have needed the #169
+note-tag rehash — **and the aggregate of §1 is still never a row.** The
+two are different things: the aggregate is a rendering of a result, and
+a smart view is a stored query, `Burl::SmartView`'s one-clause-per-line
+grammar in the file's own `key:value` shape. #180's objection to a row
+the tree verbs can reach is answered by the row never being handed to
+the tree: **`Notes#all` is the one method every selection surface,
+export and listing reads through, and it excludes the format**; the two
+travellers, checkout and the drain's link sync, ask for views by name
+with `including_views: true`. `Note::FORMATS` stays the settable five so
+nothing can switch a note into a view; the FTS triggers skip the format
+so Find never offers one; `#count` and the row cap count views and say
+so. The deferred cost, stated: a later `SELECT FROM notes` that does not
+read through `#all` inherits the rule by convention, and the failure
+when one forgets is a view appearing as a note somewhere with nothing
+to say it is wrong.
+
+Inside a clause the drain's second tier does not run: `find:burl`
+against `find:burl notes` composes to a query nobody typed, and it
+parses, so a parse check would not catch it. `Import#merge_blocks` skips
+Diff3 for the format, on the rich-spans carve-out's reasoning, and
+`smart_view_import_spec.cr` builds the collision. `Edited` is refused on
+a clause conflict: Paul asked for a smart-view editor rather than a text
+box, and that is its own piece.
+
 ## Consequences
 
 **`app_tasks.cr`'s header comment is superseded** by §1 and §2 of this
@@ -239,9 +293,10 @@ offered and no worse; a shared undo across notes is a decision this
 ADR does not make.
 
 **What this ADR does not decide:** the SEARCHES section and the
-reference row (#497); the drawer (#498); where a smart view lives, its
-conflict semantics, and whether it is one object or two (#500); and
-#478's revision of the calendar.
+reference row (#497); the drawer (#496); the smart-view editor that
+edits a clause and resolves a clause conflict (its own piece, after
+#500); and #478's revision of the calendar. §6 records what #500
+decided.
 
 ## Alternatives considered
 

@@ -438,6 +438,7 @@ class Manifest
   getter search_lines : String
   getter search_scope : Array(String)
   getter search_status : String
+  getter search_views : Array(String)
   # The personal dictionary panel's model side (#252): the words the
   # panel is holding, and the one it has asked about but not yet
   # removed. A manifest that predates it reads as "no words, nothing
@@ -647,6 +648,7 @@ class Manifest
     @search_lines = search.try(&.["lines"].as_s) || ""
     @search_scope = search.try(&.["scope"].as_a.map(&.as_s)) || [] of String
     @search_status = search.try(&.["status"].as_s) || ""
+    @search_views = search.try(&.["views"].as_a.map(&.as_s)) || [] of String
     dictionary = j["dictionary"]?
     @dictionary_words = dictionary.try(&.["words"].as_a.map(&.as_s)) || [] of String
     @dictionary_armed = dictionary.try(&.["armed"].as_s) || ""
@@ -2302,11 +2304,15 @@ class Rules
               else                     @manifest.search_status
               end
         check "#{parts[0]}: expected #{want.inspect}, got #{got.inspect}" { got == want }
-      when "search_kinds", "search_scope"
+      when "search_kinds", "search_scope", "search_views"
         want_raw = line.split(' ', 2)[1]? || ""
         want_raw = "" if want_raw == "none"
         want_list = want_raw.split(", ").map(&.strip).reject(&.empty?)
-        got_list = parts[0] == "search_kinds" ? @manifest.search_kinds : @manifest.search_scope
+        got_list = case parts[0]
+                   when "search_kinds" then @manifest.search_kinds
+                   when "search_scope" then @manifest.search_scope
+                   else                     @manifest.search_views
+                   end
         check "#{parts[0]}: expected #{want_list.inspect}, got #{got_list.inspect}" { got_list == want_list }
       when "tasks_tags"
         # The whole derived vocabulary, comma-separated and in drawing
