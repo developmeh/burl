@@ -292,6 +292,22 @@ module Burl
           sx, sy, sw, sh = shader_offer_bounds
           emit.call("shader_offer", sx, sy, sw, sh)
         end
+        # The CONTEXT column's sections (#492), computed in
+        # `app_context_pane.cr` where the column's geometry lives rather
+        # than restated here -- a rectangle in this file would be a
+        # second guess at `#context_backlinks_top`'s chain, and the two
+        # would disagree the first time a section changed height.
+        #
+        # They are layout regions in this file's sense: pure functions of
+        # retained state, recomputable after `Raylib.close_window`, which
+        # is why they belong on this side of the split rather than in
+        # `@drawn_regions`.
+        #
+        # They also need no edit in `app_manifest.cr`, which is what #140
+        # bought: `#frame_regions` is what the manifest writes and it
+        # reads this method, so a section named here is in the manifest
+        # and assertable from a `.rules` file without a second edit.
+        out.concat(context_section_regions)
 
         out
       end

@@ -102,12 +102,41 @@ module Burl
       # None of the three is unpromisable forever. If burl grows a
       # visible scrollbar, the name is added in the edit that draws it,
       # which is §1's additive path working as intended.
+      #
+      # ## The CONTEXT column's sections (#492, note 81 §11 item 10)
+      #
+      # Note 81 names eleven region ids for the sectioned CONTEXT pane
+      # and the search surfaces beside it. **Seven of them are here and
+      # the rest are in `RESERVED` below**, and the rule above is the
+      # whole reason: nothing in this build draws a search reference, a
+      # filter surface, a query drawer or a results body, so promising
+      # those would be promising a target that can never have pixels --
+      # the same "manifest disagrees with the pixels" failure
+      # `divider.grab` was dropped to avoid, and the one thing this list
+      # exists to prevent.
+      #
+      # **Rows are not bindable.** A section's row area is one rectangle,
+      # deliberately: N backlinks are N rows of one region, not N
+      # regions, so a binding survives the list changing length. That is
+      # the same call `notes.icon` already ships -- one binding, N rows
+      # on screen -- and the module docs above argue it at length.
+      #
+      # The seven below are ordered as the column draws them, top to
+      # bottom, which is also the order `#context_section_regions`
+      # emits them in.
       PROMISED = %w[
         tree
         tree.rename_field
         body
         body.caret
         context
+        context.backlinks
+        context.attachments
+        context.links_out
+        context.reflow
+        context.extension
+        context.todo
+        context.tasks
         divider
         footer
         footer.menu
@@ -117,6 +146,57 @@ module Burl
         empty_state
         file_browser
         shader_offer
+      ]
+
+      # **Names that are decided but have no pixels yet** (#492).
+      #
+      # The rest of note 81 §11 item 10. Every one of these is a region
+      # the design has settled the *name* of and that nothing in this
+      # build draws, so `PROMISED` may not hold it -- see the rule above,
+      # which is why `divider.grab` is absent too.
+      #
+      # A list rather than a paragraph of prose, and that is the whole
+      # point of it. A comment naming these would go stale in silence:
+      # the lane that finally draws `drawer.search` has no mechanical
+      # reason to read it, and nothing fails when it does not. A checked
+      # constant gives the promotion a *shape* -- the drawing lane moves
+      # one string from this list to `PROMISED`, in the same commit that
+      # draws the rectangle, and that move is a line in a diff. The spec
+      # asserting the two lists are disjoint is what makes the move
+      # mandatory rather than polite.
+      #
+      # **Promotion is one string moving between two lists**, in the same
+      # commit that draws the rectangle and adds the `.rules` line
+      # asserting it. `body.results` is the first one due -- #495's
+      # `Mode::Tasks` re-base renders the aggregate in the main pane and
+      # promotes it on the predicate that gates that render -- and it is
+      # the case that shows why this is a constant. The promotion is a
+      # handoff between two people who never share a working tree, and a
+      # line in a diff is a handoff either of them can see.
+      #
+      # This is not a second namespace. `.promised?` answers `false`
+      # about every name here, which is exactly right: under ADR-0024 §1
+      # an unknown target id is ignored and draws the default, so a
+      # `.burl` decorated against a future burl that binds
+      # `context.searches` opens on this one and draws nothing. The list
+      # records what those names *will* mean, so that nobody spends them
+      # on something else in the meantime.
+      #
+      # `drawer` joins `drawer.search`, which note 81 does not name. It
+      # has to: the parent rule `regions_spec.cr` asserts would reject a
+      # `drawer.search` with no `drawer` over it, and the drawer strip
+      # §14 Q2 reflows the window for is a real rectangle that will want
+      # its own name. Which of the two ends up carrying the query field
+      # is #496's to settle with the strip drawn, not a wireframe's.
+      RESERVED = %w[
+        context.searches
+        context.filters
+        context.filters.kinds
+        context.filters.chips
+        context.filters.scope
+        drawer
+        drawer.search
+        body.results
       ]
 
       # Is this a name this build knows?

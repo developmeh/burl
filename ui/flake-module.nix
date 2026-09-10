@@ -1299,6 +1299,53 @@
           touch $out
         '';
 
+        # `checks.burl-region-promises`: `Regions::PROMISED` and the
+        # region names the code actually emits agree, in both directions
+        # (#492).
+        #
+        # The half that had drifted is "emitted implies promised", and
+        # nothing had ever asserted it. Nine names were being declared on
+        # every frame their mode was up -- `settings_panel`,
+        # `theme_editor`, `conflict_panel`, `help_panel`,
+        # `merge_editor_panel`, `line_conflict_panel`, `serve_panel`,
+        # `merge_preview` and `footer.marked` -- with no promise behind
+        # any of them. Under ADR-0024 §1 an unknown target id is ignored
+        # and draws the default, which is right for a `.burl` decorated
+        # by a newer burl and is a **silent no-op** when the name is one
+        # this build genuinely draws: no error, no log line. Latent only
+        # because `ShaderFeature::ENABLED` is false, so it would first be
+        # met the day #250 unblocks -- the worst possible time to find a
+        # year-old naming gap.
+        #
+        # `empty_state`, `file_browser` and `shader_offer` come out of
+        # the same method under the same kind of `if` and *are* promised,
+        # which is the argument that the nine are an oversight rather
+        # than a policy: nothing distinguishes them but the year they
+        # were added.
+        #
+        # They are exempt here rather than fixed, in a table the script
+        # checks both ways -- an exemption whose name is no longer
+        # emitted fails, and so does one whose name has since been
+        # promised. The list can therefore only shrink, and #502, whose
+        # job is already "every `app_*.cr` reopening `App` names a region
+        # it draws", is what empties it. Nine panels want nine scenarios
+        # and nine `.rules` assertions; that is that ticket's work.
+        #
+        # Same shape and the same argument as `burl-gl-primitives` above:
+        # the property is readable off the text, awk over one source tree
+        # costs milliseconds next to the Crystal build, and it needs no
+        # display. The other direction -- "promised implies emitted" --
+        # is `regions.cr`'s own rule, the one `divider.grab` was dropped
+        # on, which `regions_spec.cr` can only assert for three names by
+        # hand and this asserts for all of them.
+        burl-region-promises = pkgs.runCommand "burl-region-promises" { } ''
+          mkdir -p ui
+          cp -r ${./src} ui/src
+          cp ${./region-promise-check.sh} region-promise-check.sh
+          bash region-promise-check.sh ui/src/burl_ui/regions.cr ui/src
+          touch $out
+        '';
+
         # The scenario census (#205): every scenario in scenarios.tsv has
         # an `expect/*.rules` beside it with at least one rule in it, and
         # no `.rules` or golden is left over from a scenario that no

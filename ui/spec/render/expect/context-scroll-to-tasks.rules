@@ -37,3 +37,19 @@ task_counts 3 open - 1 done
 # that decision is not undone here -- but the row itself is now
 # reachable, which it was not at this window size.
 completed_tasks shown
+
+# #492: the region ids at the bottom of the scroll range.
+#
+# `context.tasks` is the rectangle this whole scenario exists to reach,
+# and 214 + 66 = 280 puts its last pixel exactly on `content_h` -- the
+# clamp landing on the last pixel of content, said in coordinates rather
+# than in `context_scroll` above.
+#
+# LINKS OUT at 26 is *not* clipped: 172 less the 146 above it clears
+# `#context_view_top`'s 23 by three pixels, so its full 44 is declared.
+# The pair with `context-scroll-overflow`, where the same arithmetic
+# lands the other way -- one frame where a section is cut by the fold and
+# one where it just is not, from one expression.
+region context.links_out 330 26 170 44
+region context.todo 330 76 170 132
+region context.tasks 330 214 170 66

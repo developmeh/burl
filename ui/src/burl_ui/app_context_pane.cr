@@ -4,6 +4,7 @@ require "raylib-widgets/body_memo"
 require "raylib-widgets/button"
 require "./app"
 require "./footer"
+require "./regions"
 require "./task_list"
 
 module Burl
@@ -531,6 +532,139 @@ module Burl
       # follows both.
       def context_links_out_top : Int32
         context_attachments_top + context_attachments_height
+      end
+
+      # --- #492: the sections, as named rectangles -----------------------
+      #
+      # ADR-0024 §1 binds a decoration to a region *name*, and note 81 §5
+      # is the reason that has to be settled before #250 unblocks: a
+      # binding must survive a restart and still name the same thing. So
+      # every section in this column gets an identity that is its **kind**
+      # -- `context.backlinks`, not `context.section_3` -- and the
+      # positional reading is the one thing that must not exist. Insert a
+      # section above BACKLINKS tomorrow and every binding still lands
+      # where its author put it.
+      #
+      # These live here rather than in `app_regions.cr` for the reason the
+      # whole file exists: this is where the column's geometry is, and
+      # `#context_backlinks_top` and its chain are what a rectangle here
+      # has to agree with. `#layout_regions` calls this in one line, which
+      # keeps the *when* of a region -- retained state, recomputable after
+      # `Raylib.close_window` -- with the other layout regions, where
+      # `app_regions.cr` argues it belongs. Everything read below is a
+      # pure function of retained state, so this satisfies that contract.
+
+      # Every CONTEXT section this frame declares, clipped to the
+      # scrolling viewport.
+      #
+      # **Clipped, not declared at full height**, which is the one call in
+      # here worth arguing. A section scrolled half under the column
+      # header still inks only the half below `#context_view_top` -- the
+      # scissor in `#draw_context_pane` sees to that -- so a region
+      # claiming the other half would claim pixels that belong to the
+      # header. The union is unaffected either way (`context` already
+      # covers the column from y=0), so the "no ink outside" rule cannot
+      # catch the difference; what *would* catch it is a shader, once
+      # #141's binding table exists, painting `context.backlinks` over
+      # the word CONTEXT. That is exactly the class of bug this ticket is
+      # ordered first to prevent, so the honest rectangle is the one
+      # worth the arithmetic now rather than the one discovered later.
+      #
+      # The trailing `CONTEXT_SECTION_GAP` comes off the three sections
+      # that carry one, for the same reason: the gap is air between
+      # sections, nothing is drawn in it, and a region that owned it
+      # would let a decoration tint the seam. REFLOW, EXTENSION, TODO and
+      # TASKS say "no trailing gap: nothing follows" in their own files
+      # and get their heights unmodified.
+      #
+      # Deliberately *not* covering what a section opens past itself:
+      # `#todo_calendar_bounds` and the two panels beside it overhang
+      # downwards, are budgeted by `Overlay::Budget` rather than by this
+      # column, and are their own surfaces the way `body.caret` is not
+      # `body`. They stay inside `context`, which is what the ink rule
+      # asks of them.
+      def context_section_regions : Array(Regions::Region)
+        # `sections` rather than `#layout_regions`' `out`, which would be
+        # the consistent name and does not survive a `return`. `out` is a
+        # Crystal keyword -- the C-binding out-parameter -- so
+        # `out = [] of ...` parses fine and `return out unless x` does
+        # not, and it fails as `unexpected token: "@body_note_id"`,
+        # naming the token *after* the one that is wrong. Worth a
+        # sentence rather than a rediscovery.
+        sections = [] of Regions::Region
+        # `#draw_context_pane` returns after a single `(none)` row when
+        # nothing is selected, and every section below is what these
+        # name. Declaring one on a frame that drew no section is the
+        # manifest disagreeing with the pixels -- the failure the whole
+        # region contract exists to prevent, and the reason `body` is
+        # declared on `@body_note_id` rather than unconditionally.
+        return sections unless @body_note_id
+
+        # The column's own band. `#context_pane_x` and
+        # `#context_pane_width` are the Clay box (`Layout.pane_row`), so
+        # this is the same rectangle `context` declares less the pixel it
+        # spends on the vertical rule at its left edge -- which belongs
+        # to the column, not to any section in it.
+        x = @context_pane_x
+        w = @context_pane_width
+
+        # Emits the intersection of a section's band with the viewport,
+        # or nothing when they do not meet. That emptiness test is
+        # `#context_band_visible?` said in coordinates: a band reaches
+        # the viewport exactly when the clip is non-empty, so the
+        # sections that clip per row need no separate guard and the ones
+        # that do not are guarded by their callers below.
+        emit = ->(name : String, top : Int32, h : Int32) do
+          y = {top, context_view_top}.max
+          bottom = {top + h, content_h}.min
+          sections << Regions::Region.new(name, x, y, w, bottom - y) if bottom > y
+          nil
+        end
+
+        # The three list sections, in the order `#draw_context_pane`
+        # draws them. Each clips per row, so each is declared whenever
+        # any part of it reaches the viewport.
+        emit.call("context.backlinks", context_backlinks_top,
+          context_section_height(@backlinks.size) - CONTEXT_SECTION_GAP)
+        emit.call("context.attachments", context_attachments_top,
+          context_attachments_height - CONTEXT_SECTION_GAP)
+        emit.call("context.links_out", context_links_out_top,
+          context_section_height(links_out_rows.size) - CONTEXT_SECTION_GAP)
+
+        # REFLOW, EXTENSION and TODO share one slot and no two can be
+        # visible at once. Each is all-or-nothing on
+        # `#context_band_inside?` rather than clipped per row, because
+        # each is made of hit-testable controls -- `#draw_reflow_section`
+        # and `#draw_extension_section` say so at their guards, and
+        # `#todo_section_drawn?` is that predicate already named. So each
+        # region is declared on the frame's own answer to "did this
+        # draw", not on a second guess at it: a region here is a
+        # restatement of the guard, and the guards are the methods.
+        if reflow_section_visible? &&
+           context_band_inside?(context_reflow_top, context_reflow_height)
+          emit.call("context.reflow", context_reflow_top, context_reflow_height)
+        end
+        if extension_section_visible? &&
+           context_band_inside?(context_extension_top, context_extension_height)
+          emit.call("context.extension", context_extension_top,
+            context_extension_height)
+        end
+        if todo_section_drawn?
+          emit.call("context.todo", context_todo_top, context_todo_height)
+        end
+
+        # TASKS clips per row like the lists above -- #327's whole
+        # subject was this section's all-or-nothing refusal -- so the
+        # visibility gate is its own `#tasks_section_visible?` and the
+        # viewport half is the clip's. Its lens buttons refuse
+        # separately on `#context_band_inside?`; that is a control
+        # declining to be half-drawn inside a section that is present,
+        # not a section that is absent.
+        if tasks_section_visible?
+          emit.call("context.tasks", context_tasks_top, context_tasks_height)
+        end
+
+        sections
       end
 
       # --- #327: the scroll's state, its gestures and its thumb ----------

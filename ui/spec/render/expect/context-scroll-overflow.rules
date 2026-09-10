@@ -36,3 +36,31 @@ todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
 # `#draw_tasks_section` clears this at the top of every frame, so this
 # says the section was not drawn rather than that nobody looked.
 task_counts
+
+# #492: **the clip, which is the one design call in the region ids worth
+# a scenario of its own.**
+#
+# A section region is the intersection of its band with the scrolling
+# viewport, not the band at full height. Here that is visible in the
+# numbers: ATTACHMENTS wants 88px starting at y=4 (78 less the 74 above),
+# and what is declared is 69px starting at 23 -- `#context_view_top`, the
+# first pixel below the column header's rule. The 19px above the fold are
+# not this section's to claim.
+#
+# Nothing catches the difference today. The "no ink outside the declared
+# regions" invariant reads only the *union*, and `context` already covers
+# the column from y=0, so a region declared at full height would pass
+# every rule in this file. What would catch it is a shader, once #141's
+# binding table exists, painting `context.attachments` over the word
+# CONTEXT -- discovered after bindings exist, which is exactly the order
+# note 81 §5 says must not happen. Hence the arithmetic now.
+#
+# **BACKLINKS is absent from this list, and that is the assertion too.**
+# Its band ends at y=-2 on this frame, entirely above the viewport, so it
+# declares nothing at all rather than declaring an empty or a negative
+# rectangle. The `backlinks` line above says the same thing about the
+# pixels; this says it about the region.
+region context 329 0 171 280
+region context.attachments 330 23 170 69
+region context.links_out 330 98 170 44
+region context.todo 330 148 170 132
