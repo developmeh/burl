@@ -104,9 +104,26 @@ module Burl
       # `FIND_CHIP_ON` hold, and deliberately their own names: two
       # surfaces agreeing on a grey today is not the same fact as one
       # grey shared between them (#173 is where these become themed).
+      #
+      # **Four, not three: `TASKS_CHIP_DIM` below belongs to this set**
+      # and is named here so #173 cannot theme the chip row and leave
+      # one of its states behind. A themed palette that gave `OFF` and
+      # `DIM` the same value would silently undo #498 -- see there for
+      # why those two being distinguishable *is* the feature.
       TASKS_LABEL    = Raylib::GRAY
       TASKS_CHIP_OFF = Raylib::GRAY
       TASKS_CHIP_ON  = Raylib::BLACK
+
+      # A lens chip that cannot do anything -- #498, Paul 2026-09-10.
+      #
+      # **A third grey rather than `TASKS_CHIP_OFF` again**, and that
+      # is the whole point of the constant: "off" and "unavailable"
+      # drawn the same colour would be two states in one picture,
+      # which is the defect this greying exists to remove rather than
+      # a way to implement it. `LIGHTGRAY` is 200,200,200 against
+      # `GRAY`'s 130 (`theme.cr`'s ramp), so the difference survives a
+      # photograph.
+      TASKS_CHIP_DIM = Raylib::LIGHTGRAY
 
       # What the header says when the last write was refused. ASCII,
       # for `task_list.cr`'s reason.
@@ -248,6 +265,44 @@ module Burl
           yield view, x, virtual_lens_y, w
           x += w + TASKS_CHIP_GAP
         end
+      end
+
+      # Can this lens do anything with what the reference is holding?
+      #
+      # #498, decided by Paul on 2026-09-10 on section 14 Q3's own
+      # logic read the other way round: **a control that cannot change
+      # what you see should say so.** Q3 greys the context-lines
+      # control when the kinds are tasks alone; this is its mirror --
+      # the matrix and the calendar draw a task projection, and a
+      # reference whose projection is empty has nothing to put in
+      # either of them.
+      #
+      # The list is always available, which is not a special case but
+      # the reason the rule is safe: greying every lens would leave
+      # somebody who reached the matrix with no chip left to press to
+      # get back out of it.
+      #
+      # **Scoped to "the projection is empty", not to "the pane would
+      # look empty"** -- Paul declined the wider version. A task
+      # search with no *dated* tasks still has tasks, and the calendar
+      # is still the right lens for them; it drawing an empty month is
+      # #478's problem and not this predicate's.
+      #
+      # The case that will look like a bug later, so it is written
+      # down here: with `#hide_completed_tasks?` on and every task
+      # done, the pane draws nothing and these chips stay **live**.
+      # That is correct. Hiding is applied inside the lens producers,
+      # not to `#tasks`, so the projection is not empty -- and the
+      # chips are exactly how somebody gets to a lens that would show
+      # them what is hidden. It is the wider rule, and it was
+      # declined.
+      #
+      # It reads the projection rather than asking whether the
+      # reference is a search, so the task list with no tasks greys
+      # too. That is one rule instead of two, which is what Paul asked
+      # for, and it is the reason the `tasks-none` golden moves.
+      private def lens_available?(ref : VirtualNote::Reference, view : String?) : Bool
+        view.nil? || !ref.note.empty?
       end
 
       # --- state: one committing path ----------------------------------
@@ -599,11 +654,19 @@ module Burl
       # `handle_click` states, and what lets a render scenario click a
       # chip at all.
       def handle_virtual_click(px : Int32, py : Int32) : Nil
-        return unless @shown
+        # Bound rather than merely tested, because the lens arm below
+        # needs the reference to ask whether a chip is available.
+        return unless shown = @shown
         return if py >= content_h
         if py < body_text_top
           each_virtual_lens do |view, x, y, w|
             next unless px >= x && px < x + w && py >= y && py < y + TASKS_CHIP_H
+            # A greyed chip does not answer. Drawing one dim and
+            # letting it work anyway would be the worse half of both
+            # options -- the control says it is unavailable and then
+            # changes the pane, which is a lie a golden cannot catch
+            # and a person finds immediately.
+            return unless lens_available?(shown, view)
             @actions[App.view_action(view)].call
             return
           end
@@ -686,10 +749,19 @@ module Burl
         end
         each_virtual_lens do |view, x, ly, w|
           lit = view == ref.lens
+          # A lit chip keeps its band even when the lens has nothing
+          # to draw: it is where you are, and hiding that would leave
+          # the pane unexplained.
           Raylib.draw_rectangle(x, ly, w, TASKS_CHIP_H, HIGHLIGHT) if lit
+          colour = if lit
+                     TASKS_CHIP_ON
+                   elsif lens_available?(ref, view)
+                     TASKS_CHIP_OFF
+                   else
+                     TASKS_CHIP_DIM
+                   end
           draw_text(view || CONTEXT_MENU_VIEW_LIST, x + TASKS_CHIP_PAD,
-            ly + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
-            lit ? TASKS_CHIP_ON : TASKS_CHIP_OFF)
+            ly + (TASKS_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, colour)
         end
       end
 
