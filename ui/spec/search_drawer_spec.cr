@@ -1,0 +1,145 @@
+require "./spec_helper"
+require "../src/burl_ui/search_drawer"
+require "../src/burl_ui/virtual_note"
+
+# The search drawer's model (#496, #499): every control is a function
+# from a `Search::Query` to a `Search::Query`, the `in:` grammar, and
+# the search source's projection of a document into a virtual note.
+# Specced rather than photographed for `find.cr`'s reason: a golden can
+# show that a toggle lit, and cannot say that the last kind refused to
+# go dark or that `-Examples` became an exclusion.
+private alias SD = Burl::UI::SearchDrawer
+private alias Q = Burl::Search::Query
+private alias Kind = Burl::Search::Kind
+
+describe Burl::UI::SearchDrawer do
+  describe ".toggle_kind" do
+    it "flips a kind on and off, and refuses to empty the set" do
+      q = Q.new(kinds: [Kind::Body])
+      SD.toggle_kind(q, Kind::Body).kinds.should eq([Kind::Body])
+      with_tasks = SD.toggle_kind(q, Kind::Tasks)
+      with_tasks.kinds.should eq([Kind::Body, Kind::Tasks])
+      SD.toggle_kind(with_tasks, Kind::Body).kinds.should eq([Kind::Tasks])
+    end
+  end
+
+  describe ".step_match" do
+    it "walks the engine's two modes and no others" do
+      q = Q.new
+      q.match.text?.should be_true
+      SD.step_match(q).match.regexp?.should be_true
+      SD.step_match(SD.step_match(q)).match.text?.should be_true
+      SD.match_label(Burl::Search::Match::Text).should eq("text")
+      SD.match_label(Burl::Search::Match::Regexp).should eq("regex")
+    end
+  end
+
+  describe ".step_lines" do
+    it "cycles 0..2 and wraps" do
+      q = Q.new(context_lines: 1)
+      SD.step_lines(q).context_lines.should eq(2)
+      SD.step_lines(SD.step_lines(q)).context_lines.should eq(0)
+      SD.step_lines(q, -1).context_lines.should eq(0)
+      SD.lines_label(q).should eq("lines 1")
+    end
+
+    it "is inert while the control is greyed, and keeps the number for later" do
+      # §14 Q3: the control greys out when kinds = tasks alone. The
+      # value is kept rather than zeroed, so switching `body` back on
+      # restores the person's choice.
+      q = Q.new(kinds: [Kind::Tasks, Kind::Tags], context_lines: 2)
+      q.context_lines_apply?.should be_false
+      SD.lines_label(q).should eq("lines -")
+      SD.step_lines(q).context_lines.should eq(2)
+      SD.toggle_kind(q, Kind::Body).context_lines.should eq(2)
+    end
+  end
+
+  describe ".parse_scope" do
+    it "reads comma-separated names, a leading - as exclude, and drops blanks" do
+      titles = {"Examples" => "aaa", "Getting started" => "bbb"}
+      parsed = SD.parse_scope(" Examples , -Getting started,, - , Nowhere ") { |name| titles[name]? }
+      parsed.places.map { |p| {p.stable_id, p.exclude} }.should eq([{"aaa", false}, {"bbb", true}])
+      parsed.unknown.should eq(["Nowhere"])
+    end
+
+    it "asks the resolver exactly as a [[link]] would, once per name" do
+      asked = [] of String
+      SD.parse_scope("A, B") { |name| asked << name; nil }
+      asked.should eq(["A", "B"])
+    end
+  end
+
+  describe "scope editing" do
+    it "adds, excludes, and removes places by stable id" do
+      q = SD.with_place(Q.new, "bbb")
+      q = SD.with_place(q, "aaa")
+      q.scope.map(&.stable_id).should eq(["aaa", "bbb"])
+      q = SD.toggle_exclude(q, "bbb")
+      q.excludes.map(&.stable_id).should eq(["bbb"])
+      # Adding an excluded id again keeps it excluded: the query's own
+      # normalisation, relied on rather than re-implemented.
+      SD.with_place(q, "bbb").excludes.map(&.stable_id).should eq(["bbb"])
+      SD.without_last_place(q).scope.map(&.stable_id).should eq(["aaa"])
+      SD.without_last_place(Q.new).scope.should be_empty
+    end
+
+    it "labels a chip by title, with - for exclude and (gone) for a dead id" do
+      SD.chip_label("Examples", false).should eq("Examples")
+      SD.chip_label("Examples", true).should eq("-Examples")
+      SD.chip_label(nil, true).should eq("-(gone)")
+    end
+  end
+
+  describe ".status" do
+    it "names unknown scope names before anything else" do
+      SD.status(nil, ["Nowhere"]).should eq("no note named \"Nowhere\"")
+      SD.status(nil, [] of String).should eq("")
+    end
+
+    it "reads the document's header, count and skips" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Chores", "Call Mom +family\nShip it +burl\n", format: "todotxt")
+        doc = Burl::Search.run(notes, Q.new(text: "Mom"))
+        status = SD.status(doc, [] of String)
+        status.should start_with("Searching 1 note for \"Mom\"")
+        status.should contain("1 hit in 1 note")
+
+        none = Burl::Search.run(notes, Q.new(text: "zzz"))
+        SD.status(none, [] of String).should contain("no hits")
+
+        bad = Burl::Search.run(notes, Q.new(text: "(", match: Burl::Search::Match::Regexp))
+        SD.status(bad, [] of String).should eq(bad.error)
+      end
+    end
+  end
+end
+
+describe Burl::UI::VirtualNote::SearchSource do
+  it "projects a document's task-line hits into an addressable note and keeps the document" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      todo = notes.create(nil, "Chores", "Call Mom +family\n\nShip it +burl\n", format: "todotxt")
+      notes.create(nil, "Prose", "The word burl appears in prose.\n- [ ] a markdown task +burl\n", format: "markdown")
+
+      source = Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "burl"))
+      note = source.build(db.db)
+
+      # The document has both notes; the task projection has only the
+      # todotxt line, addressed at its own line of the body (2, past the
+      # blank), so a tick through it lands where the hit is.
+      doc = note.document.not_nil!
+      doc.note_count.should eq(2)
+      note.count.should eq(1)
+      note.address(0).not_nil!.should eq(Burl::TaskWrite::Address.new(todo.id, 2, "Ship it +burl"))
+      note.title.should eq("SEARCH \"burl\"")
+      source.label.should eq("SEARCH \"burl\"")
+      Burl::UI::VirtualNote::SearchSource.new(Q.new).label.should eq("SEARCH")
+
+      ref = Burl::UI::VirtualNote::Reference.open(source, db.db)
+      ref.document.should_not be_nil
+      Burl::UI::VirtualNote::Reference.open(Burl::UI::VirtualNote::TaskSource.new, db.db).document.should be_nil
+    end
+  end
+end
