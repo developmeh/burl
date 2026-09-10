@@ -208,6 +208,47 @@ describe Burl::UI::ContextSection do
     end
   end
 
+  describe "#count" do
+    it "derives from the total for a bounded list" do
+      list.call(12, 5).count.should eq 12
+    end
+
+    it "is absent for an unbounded section" do
+      controls.call(3).count.should be_nil
+    end
+
+    it "lets TASKS carry a count of tasks over a section of two rows" do
+      # The one caller that passes its own, and the reason the field
+      # exists rather than a rule with an exception in it: `TASKS (7)`
+      # counts tasks in the note, while the section has two rows
+      # whatever the number says. #180's panel is where tasks are
+      # listed; a second list in 158px of column would be a second
+      # answer to the same question.
+      tasks = Burl::UI::ContextSection.new("context.tasks", "TASKS", 2,
+        nil, false, false, 0, 7)
+      tasks.header_text.should eq "v TASKS (7)"
+      tasks.bounded?.should be_false
+      tasks.overflow?.should be_false
+      tasks.rows.should eq 3
+      tasks.height(22).should eq 66
+    end
+
+    it "keeps that count across a collapse" do
+      tasks = Burl::UI::ContextSection.new("context.tasks", "TASKS", 2,
+        nil, false, false, 0, 7)
+      tasks.collapse.header_text.should eq "> TASKS (7)"
+      tasks.collapse.rows.should eq 1
+    end
+
+    it "draws no parentheses for a count of zero" do
+      # `TASKS (0)` never reaches the screen -- `tasks_section_visible?`
+      # drops the section entirely -- and the rule is the same one that
+      # keeps `(0)` off an empty BACKLINKS.
+      Burl::UI::ContextSection.new("context.tasks", "TASKS", 2,
+        nil, false, false, 0, 0).header_text.should eq "v TASKS"
+    end
+  end
+
   describe "#overflow_row and #content_row_at" do
     it "puts the overflow row directly under the bound" do
       # Row 0 is the header, rows 1..5 are the bound, row 6 is `... 7
@@ -252,6 +293,85 @@ describe Burl::UI::ContextSection do
       section = list.call(12, 5).expand_rows
       section.content_row_at(12).should eq 11
       section.content_row_at(13).should be_nil
+    end
+  end
+
+  describe "#trailing_rows" do
+    # The ATTACHMENTS shape: a bounded list with `+ add file` under it.
+    attachments = ->(total : Int32) do
+      Burl::UI::ContextSection.new("context.attachments", "ATTACHMENTS",
+        total, 5, false, false, 1)
+    end
+
+    it "adds a row under the list without being counted by the header" do
+      # `+ add file` is an offer, not an attachment. Counting it would
+      # make `ATTACHMENTS (3)` mean something different from the number
+      # of files attached.
+      section = attachments.call(2)
+      section.header_text.should eq "v ATTACHMENTS (2)"
+      section.body_rows.should eq 3
+      section.rows.should eq 4
+    end
+
+    it "matches this column's own arithmetic for the section today" do
+      # `App#context_attachments_height` is
+      # `context_section_height(size) + ROW_HEIGHT` less the trailing
+      # gap: 22 label + 2*22 rows + 22 offer = 88 at two attachments,
+      # and 22 + 22 + 22 = 66 at none. Both are what #492's `.rules`
+      # assert on `context-attachments` and `context-backlinks`, so this
+      # is the refactor pinned to the geometry it must not change.
+      attachments.call(2).height(22).should eq 88
+      attachments.call(0).height(22).should eq 66
+    end
+
+    it "keeps the offer under an empty list's placeholder" do
+      section = attachments.call(0)
+      section.placeholder?.should be_true
+      section.body_rows.should eq 2
+      section.first_trailing_row.should eq 2
+    end
+
+    it "hides the offer while collapsed" do
+      # A control belonging to a section that is not on screen.
+      section = attachments.call(2).collapse
+      section.body_rows.should eq 0
+      section.rows.should eq 1
+      section.first_trailing_row.should be_nil
+      section.trailing_row_at(1).should be_nil
+    end
+
+    it "puts the offer under the overflow row, not above it" do
+      # 1 header + 5 bound + 1 overflow, so `+ add file` is row 7.
+      section = Burl::UI::ContextSection.new("context.attachments",
+        "ATTACHMENTS", 12, 5, false, false, 1)
+      section.overflow_row.should eq 6
+      section.first_trailing_row.should eq 7
+      section.trailing_row_at(7).should eq 0
+      section.rows.should eq 8
+    end
+
+    it "resolves a click on the offer to a trailing index, not a content one" do
+      section = attachments.call(2)
+      section.content_row_at(3).should be_nil
+      section.trailing_row_at(3).should eq 0
+      section.trailing_row_at(4).should be_nil
+    end
+
+    it "survives every transition" do
+      # The bug this asserts against is real and was in the first draft:
+      # each transition rebuilt the section positionally, so the first
+      # collapse-and-reopen silently dropped `+ add file`. One private
+      # constructor call now serves all three.
+      section = attachments.call(2)
+      [section.collapse.toggle_collapsed, section.expand_rows,
+       section.toggle_collapsed.toggle_collapsed].each do |moved|
+        moved.trailing_rows.should eq 1
+      end
+    end
+
+    it "clamps a negative count to zero" do
+      Burl::UI::ContextSection.new("context.x", "X", 1, 5, false, false, -3)
+        .trailing_rows.should eq 0
     end
   end
 

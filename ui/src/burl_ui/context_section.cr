@@ -100,11 +100,52 @@ module Burl
       # no widget.
       getter? expanded : Bool
 
+      # Rows the section draws under its list that are not list rows.
+      #
+      # ATTACHMENTS' `+ add file` is the only one today: an offer, not an
+      # attachment, drawn whether the list is empty or not and never
+      # counted by the header. It is a field rather than something the
+      # caller adds to a height, because the moment it is added outside
+      # this shape the hit test and the drawing are computing the
+      # section's height from two different expressions -- which is the
+      # four-files-own-their-own-geometry problem this file exists to
+      # end.
+      #
+      # Hidden by a collapse like everything else under the header. An
+      # `+ add file` row under a closed chevron would be a control
+      # belonging to a section that is not on screen.
+      getter trailing_rows : Int32
+
+      # The number in the header, or nil for a header with none.
+      #
+      # Defaults to `total` for a bounded list -- which is §11 item 2's
+      # "a count only where the list is bounded", and is what BACKLINKS,
+      # ATTACHMENTS and LINKS OUT all get without asking.
+      #
+      # **TASKS is the one caller that passes its own**, and it is worth
+      # saying why rather than treating it as an escape hatch. Its
+      # `TASKS (7)` counts *tasks in the note*, not rows in the section:
+      # the section has two rows whatever the number says, because #180's
+      # panel is where tasks are listed and a second list here would be a
+      # second answer to the same question in 158 pixels of column. So
+      # the count and the rows are genuinely about different things,
+      # which no derivation from `total` can express, and the honest
+      # shape is a field rather than a rule with an exception in it.
+      #
+      # An explicit count on an unbounded section is therefore allowed,
+      # and an explicit `nil` on a bounded one suppresses the derived
+      # count -- neither has a caller today, and both fall out of the
+      # field rather than being designed in.
+      getter count : Int32?
+
       def initialize(@id : String, @label : String, @total : Int32,
                      bound : Int32? = nil, @collapsed : Bool = false,
-                     @expanded : Bool = false)
+                     @expanded : Bool = false, @trailing_rows : Int32 = 0,
+                     count : Int32? = nil)
         @total = 0 if @total < 0
+        @trailing_rows = 0 if @trailing_rows < 0
         @bound = bound.nil? ? nil : {bound, 1}.max
+        @count = count.nil? && !@bound.nil? ? @total : count
       end
 
       # Is this a bounded list, as opposed to a fixed section of
@@ -166,7 +207,8 @@ module Burl
       # without being written as a case: a section with no rows cannot
       # exceed a bound of at least 1.
       def body_rows : Int32
-        shown_rows + (overflow? ? 1 : 0) + (placeholder? ? 1 : 0)
+        return 0 if collapsed?
+        shown_rows + (overflow? ? 1 : 0) + (placeholder? ? 1 : 0) + @trailing_rows
       end
 
       # Every row the section occupies, its header included. Always at
@@ -201,8 +243,9 @@ module Burl
       # sections already kept before they had a bound.
       def header_text : String
         chevron = collapsed? ? "> " : "v "
-        return "#{chevron}#{@label}" unless bounded? && @total > 0
-        "#{chevron}#{@label} (#{@total})"
+        n = @count
+        return "#{chevron}#{@label}" if n.nil? || n.zero?
+        "#{chevron}#{@label} (#{n})"
       end
 
       # The overflow row's text, or nil when there is no overflow row.
@@ -236,19 +279,46 @@ module Burl
         index
       end
 
+      # The first trailing row's offset within the section, or nil when
+      # there are none. Counts the header as row 0, like `#overflow_row`
+      # and `#content_row_at`.
+      def first_trailing_row : Int32?
+        return nil if collapsed? || @trailing_rows.zero?
+        1 + shown_rows + (overflow? ? 1 : 0) + (placeholder? ? 1 : 0)
+      end
+
+      # Which trailing row a click at `row` lands on, or nil. Zero is
+      # ATTACHMENTS' `+ add file`.
+      def trailing_row_at(row : Int32) : Int32?
+        return nil unless first = first_trailing_row
+        index = row - first
+        return nil if index < 0 || index >= @trailing_rows
+        index
+      end
+
       # The same section with its chevron closed. Clears `expanded`, so
       # reopening it returns to the bound -- see `expanded?`.
       def collapse : ContextSection
-        ContextSection.new(@id, @label, @total, @bound, true, false)
+        with_state(collapsed: true, expanded: false)
       end
 
       def expand_rows : ContextSection
-        ContextSection.new(@id, @label, @total, @bound, @collapsed, true)
+        with_state(collapsed: @collapsed, expanded: true)
       end
 
       # The chevron, which is a toggle rather than two verbs.
       def toggle_collapsed : ContextSection
-        collapsed? ? ContextSection.new(@id, @label, @total, @bound, false, false) : collapse
+        collapsed? ? with_state(collapsed: false, expanded: false) : collapse
+      end
+
+      # One constructor call for every transition, so that a field added
+      # to this shape cannot be dropped by one of them. `trailing_rows`
+      # was: the three transitions each rebuilt the section positionally
+      # and would have silently lost ATTACHMENTS' `+ add file` row the
+      # first time somebody collapsed and reopened the section.
+      private def with_state(collapsed : Bool, expanded : Bool) : ContextSection
+        ContextSection.new(@id, @label, @total, @bound, collapsed, expanded,
+          @trailing_rows, @count)
       end
     end
   end

@@ -597,7 +597,8 @@ module Burl
       # so they cannot collide, and none has to know the others exist to
       # stay correct.
       def context_todo_top : Int32
-        context_links_out_top + context_section_height(links_out_rows.size)
+        context_links_out_top + links_out_section.height(ROW_HEIGHT) +
+          CONTEXT_SECTION_GAP
       end
 
       # Its label and four control rows. No trailing gap: nothing follows
@@ -638,7 +639,7 @@ module Burl
       # Arithmetic on the measurements above rather than a fresh watch
       # of the binary, and stated as such.
       def context_todo_height : Int32
-        ROW_HEIGHT * TODO_ROWS
+        todo_section.height(ROW_HEIGHT)
       end
 
       # A row's label as it is drawn.
@@ -1149,8 +1150,17 @@ module Burl
         # landing in a field the user had not opened.
         sync_todo_row!
         return unless todo_section_drawn?
+        draw_context_row(x, top, todo_section.header_text, CONTEXT_SECTION,
+          CONTEXT_SECTION_FONT_SIZE)
+        # Before the placement, for the reason `#draw_reflow_section`
+        # states -- and it matters more here than there, because
+        # PRIORITY is a `Raygui.dropdown_box` that reads the mouse from
+        # inside raygui, where neither the scissor nor
+        # `#handle_context_click`s guard can reach it. `#sync_todo_row!`
+        # stays above this return: it closes whatever is open, and a
+        # collapse while the calendar is up must close the calendar.
+        return if todo_section.collapsed?
         place_todo_controls!
-        draw_context_row(x, top, TODO_LABEL, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
         live = !todo_line.nil?
         (0...TODO_ROWS).each do |row|
           next if row == TODO_ROW_LABEL

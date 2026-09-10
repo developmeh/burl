@@ -1,0 +1,32 @@
+# #493: the chevron, closed.
+#
+# `context-backlinks`' frame with one click on the BACKLINKS header. The
+# section that listed two notes is now one row, `> BACKLINKS (2)`, and
+# every section under it has moved up by the two rows it gave back.
+#
+# **`backlinks` being empty is the assertion here, and it is not the
+# same emptiness `context-no-backlinks` asserts.** That rule reports the
+# rows a section *drew*, and this note has two to draw -- so an empty
+# list here says the collapse took them off the screen rather than that
+# the note has none. The count in the header is what keeps the two
+# distinguishable to a reader, and `region context.backlinks` below is
+# what keeps them distinguishable to this file.
+rows 6
+selected 1
+mode EditBody
+row 1 title Getting started
+backlinks
+attachments none
+
+# The collapse, in coordinates. BACKLINKS is 22px -- one row, its header
+# -- where `context-backlinks` has 66, and the three sections under it
+# have each moved up by exactly the 44px it gave back: 100 to 56, 172 to
+# 128, 222 to 178.
+#
+# That uniform shift is the assertion worth having. A collapse that
+# shortened the section without moving what follows would leave a
+# 44px hole, look almost right, and pass every other rule in this file.
+region context.backlinks 580 28 220 22
+region context.attachments 580 56 220 66
+region context.links_out 580 128 220 44
+region context.reflow 580 178 220 66

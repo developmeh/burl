@@ -109,13 +109,14 @@ module Burl
       # rectangle a scripted click has nothing to resolve against.
 
       def context_reflow_top : Int32
-        context_links_out_top + context_section_height(links_out_rows.size)
+        context_links_out_top + links_out_section.height(ROW_HEIGHT) +
+          CONTEXT_SECTION_GAP
       end
 
       # Its label, the `-`/`+` row, and the verbs row. No trailing gap:
       # nothing follows it.
       def context_reflow_height : Int32
-        ROW_HEIGHT * 3
+        reflow_section.height(ROW_HEIGHT)
       end
 
       # Lays both rows out and re-reads the clamp. Called from the draw
@@ -164,8 +165,17 @@ module Burl
         # through its clipped half. Scrolling one row further brings the
         # whole section, which is what the scroll bought.
         return unless context_band_inside?(top, context_reflow_height)
+        draw_context_row(x, top, reflow_section.header_text, CONTEXT_SECTION,
+          CONTEXT_SECTION_FONT_SIZE)
+        # **Before `#place_reflow_buttons!`, not after** (#493). Placing
+        # is what gives a `Button` its rectangle, and `Button#hit?`
+        # answers for that rectangle whether or not anything was drawn
+        # into it -- so placing under a closed chevron would leave two
+        # invisible controls taking clicks, which is the same failure
+        # `#context_band_inside?` above exists to prevent, arriving by a
+        # different route.
+        return if reflow_section.collapsed?
         place_reflow_buttons!
-        draw_context_row(x, top, REFLOW_LABEL, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
         draw_reflow_row(@reflow_columns)
         # The number the `-`/`+` pair moves and `Apply` uses. Drawn from
         # `#fill_columns_clamped`, the same reader the fill itself calls,

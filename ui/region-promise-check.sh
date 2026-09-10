@@ -56,24 +56,33 @@
 # (#242), `docs/adr/status-check.sh` (#234) and `docs/diagrams/
 # manifest.sh` (#228). It costs milliseconds and runs on darwin.
 #
-# ## The three spellings a declaration is recognised by
+# ## The four spellings a declaration is recognised by
 #
 # This is the part to read before adding a region, because a name
-# declared some fourth way fails the *second* half of the rule and the
+# declared some fifth way fails the *second* half of the rule and the
 # message will look like the name is missing rather than misspelled:
 #
-#   emit.call("name", ...)            # a layout region (app_regions.cr,
-#                                     # app_context_pane.cr)
+#   emit.call("name", ...)            # a layout region (app_regions.cr)
 #   record_region("name", ...)        # a drawn region (app_footer.cr,
 #                                     # app_body.cr, app_draw.cr)
 #   Regions::Region.new("name", ...)  # the constructor, spelled out
+#   context_section("name", ...)      # a CONTEXT section (#493)
 #
-# All three take the name as a string literal in first position, which
-# is what makes them greppable. A name held in a variable is invisible
-# here and always will be -- `#context_section_regions`' own `emit`
-# lambda takes one, and the seven literals at its call sites are what
-# this script reads. That is the reason it is spelled `emit.call` there
-# rather than anything else: one pattern covers both files.
+# All four take the name as a string literal in first position, which is
+# what makes them greppable. **A name held in a variable is invisible
+# here and always will be**, and the fourth spelling exists because of
+# exactly that. #492 emitted the seven CONTEXT sections as seven
+# literals; #493 replaced them with one walk of `#context_sections`
+# calling `emit.call(section.id, ...)`, and this check went red with
+# "context.backlinks is in PROMISED and nothing emits it" -- the second
+# half of the rule catching a *refactor* rather than a mistake.
+#
+# The right answer was to follow the declaration rather than to weaken
+# the check. A CONTEXT section's id is now declared where the section is
+# built, in `app_context_pane.cr`'s `#backlinks_section` and its six
+# siblings, all of which go through one private helper. That helper is
+# the fourth pattern. If a fifth surface ever declares names some other
+# way, the same failure will say so in the same words.
 #
 # ## Comments are prose, not call sites
 #
@@ -184,7 +193,7 @@ while IFS= read -r -d '' file; do
       sub(/^[ \t]*#.*$/, "", line)   # a whole-line comment
       sub(/[ \t]#.*$/, "", line)     # a trailing comment
 
-      pat = "(emit[.]call|record_region|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
+      pat = "(emit[.]call|record_region|context_section|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
       while (match(line, pat)) {
         tok = substr(line, RSTART, RLENGTH)
         # Up to and including the *opening* quote, then the closing one.
@@ -232,6 +241,7 @@ region-promise-check: the rule this enforces (#492)
     emit.call("name", ...)
     record_region("name", ...)
     Regions::Region.new("name", ...)
+    context_section("name", ...)
 
 EOF
 }
@@ -264,8 +274,8 @@ while IFS= read -r name; do
   fi
   print_rule
   echo "region-promise-check: $name is in PROMISED and nothing emits it." \
-    "Either the declaration is spelled some fourth way this script cannot" \
-    "see (the three it reads are above), or the name belongs in RESERVED" \
+    "Either the declaration is spelled some fifth way this script cannot" \
+    "see (the four it reads are above), or the name belongs in RESERVED" \
     "until something draws it." >&2
   rc=1
 done <"$promised_file"

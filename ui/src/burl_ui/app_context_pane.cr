@@ -3,6 +3,7 @@ require "raylib-widgets/context_memo"
 require "raylib-widgets/body_memo"
 require "raylib-widgets/button"
 require "./app"
+require "./context_section"
 require "./footer"
 require "./regions"
 require "./task_list"
@@ -380,11 +381,170 @@ module Burl
       # goldens were recorded at -- these compute exactly the y's the
       # threading produced.
 
-      # One link section's total height: its label, its rows (or the one
-      # `(none)` row that stands in for them), and the air under it.
-      # `{rows, 1}.max` because an empty section still costs one row.
-      def context_section_height(rows : Int32) : Int32
-        ROW_HEIGHT + {rows, 1}.max * ROW_HEIGHT + CONTEXT_SECTION_GAP
+      # `#context_section_height(rows)` used to live here: a section's
+      # label, its rows (or the one `(none)` row standing in for them),
+      # **and the air under it**. #493 removed it, and the reason is that
+      # last clause.
+      #
+      # It made a section's height include the gap that follows it, while
+      # `#context_reflow_height`, `#context_extension_height`,
+      # `#context_todo_height` and `#context_tasks_height` all excluded
+      # it and said so ("no trailing gap: nothing follows it"). Two
+      # conventions in one column, and `#context_tasks_top` had to add a
+      # `CONTEXT_SECTION_GAP` back by hand for exactly the sections that
+      # used the second one. `ContextSection#height` is now the single
+      # answer and it never includes the gap; every `*_top` below adds
+      # one explicitly, which is the same chain written once instead of
+      # twice with a correction between them.
+
+      # --- #493: the sections themselves ---------------------------------
+      #
+      # `ContextSection` (`context_section.cr`) is the shape; these are
+      # the seven of them this column has, and this is the only place
+      # that knows which. Note 81 §13's "the refactor's first cut" is
+      # exactly this: four files each knowing how tall a section is,
+      # replaced by one list and a chain over it.
+      #
+      # **One struct per accessor, not one array per query.** Every
+      # `#context_*_top` below reads the section above it, and those are
+      # called many times a frame by drawing and hit tests alike -- so
+      # building the whole list to answer "where does ATTACHMENTS start"
+      # would turn a cheap chain into a quadratic one. `#context_sections`
+      # builds the array once, for the two callers that genuinely want
+      # all of them: the draw and the region emission.
+      #
+      # They stay pure functions of retained state rather than an ivar
+      # computed in `#update`, which is the call this file's geometry
+      # note argues at length: `#run_script` replays `click:x:y` before
+      # the first frame exists, so a rectangle a draw wrote down is a
+      # rectangle a scripted click has nothing to resolve against.
+
+      # The bound every CONTEXT list starts with.
+      #
+      # Note 81 §3 decides that every CONTEXT list *is* bounded and
+      # never says what the bound is; #494's menu offers
+      # `Show 5 / 10 / 20 / all`, which is the menu rather than the
+      # default. 5 is the smallest thing that menu can ask for, and is a
+      # placeholder for Paul's answer rather than a considered choice --
+      # **it is one constant on purpose**, so that answering the question
+      # is an edit here and #494's setting can replace it in one place.
+      #
+      # No value changes a row in the current corpus: the demo seed's
+      # longest CONTEXT list is two backlinks, so at 5, 10 or 20 the same
+      # rows are drawn and the only pixel that moves is the chevron. That
+      # also means **the overflow row has no golden behind it** until
+      # #494's setting can drive a scenario down to a bound of 1;
+      # `context_section_spec.cr` is what covers it in the meantime, on
+      # ADR-0024 §9's terms for a model whose pixels are not
+      # photographed.
+      CONTEXT_ROW_BOUND = 5
+
+      # Which sections the reader has closed, and which have had their
+      # overflow row clicked. Region ids, so they survive a section
+      # changing length, a note changing, and everything except the
+      # process ending.
+      #
+      # **Session-only, and that is a decision rather than a default.**
+      # `#hide_completed_tasks?` argues the same question for #296's
+      # filter a few hundred lines down, and two of its three answers
+      # apply here unchanged: not `settings.cr`, and *certainly* not a
+      # column on `notes`, because a collapse is a fact about a view and
+      # writing it into the document is the clearest violation of the
+      # owner's standing rule there is. Where this differs from #296 is
+      # the middle answer -- a collapse is per *section*, not per note,
+      # so "I never use LINKS OUT" is a stable preference about the
+      # column and a `Settings` key would be defensible. #494 is already
+      # keying a per-section setting by these same ids, so promoting
+      # this is one field beside it if Paul wants persistence. Raised,
+      # not assumed.
+      @collapsed_sections = Set(String).new
+      @expanded_sections = Set(String).new
+
+      # Every section this frame has, in drawing order.
+      #
+      # The REFLOW / EXTENSION / TODO slot contributes at most one, which
+      # is not a rule imposed here: the three are decided by
+      # `@body_format`, which has one value. Written as an `if/elsif`
+      # rather than three appends precisely so that reading this method
+      # tells you they are exclusive.
+      def context_sections : Array(ContextSection)
+        list = [] of ContextSection
+        list << backlinks_section
+        list << attachments_section
+        list << links_out_section
+        if reflow_section_visible?
+          list << reflow_section
+        elsif extension_section_visible?
+          list << extension_section
+        elsif todo_section_visible?
+          list << todo_section
+        end
+        list << tasks_section if tasks_section_visible?
+        list
+      end
+
+      # One section, with this frame's collapse and expansion state read
+      # off the two sets above. Every builder below goes through it, so
+      # that "where does collapse state come from" has one answer.
+      private def context_section(id : String, label : String, total : Int32,
+                                  bound : Int32? = nil, trailing_rows : Int32 = 0,
+                                  count : Int32? = nil) : ContextSection
+        ContextSection.new(id, label, total, bound,
+          @collapsed_sections.includes?(id), @expanded_sections.includes?(id),
+          trailing_rows, count)
+      end
+
+      def backlinks_section : ContextSection
+        context_section("context.backlinks", "BACKLINKS", @backlinks.size,
+          bound: CONTEXT_ROW_BOUND)
+      end
+
+      # `trailing_rows: 1` is `+ add file`, which is an offer rather than
+      # an attachment: drawn whether the list is empty or not, never
+      # counted by the header, and hidden with everything else under a
+      # closed chevron.
+      def attachments_section : ContextSection
+        context_section("context.attachments", "ATTACHMENTS",
+          @attachments.size, bound: CONTEXT_ROW_BOUND, trailing_rows: 1)
+      end
+
+      # Bounded on `#links_out_rows` rather than on `@links_out`: the
+      # dangling links are drawn too, dimmed, so they are rows the bound
+      # has to count.
+      def links_out_section : ContextSection
+        context_section("context.links_out", "LINKS OUT",
+          links_out_rows.size, bound: CONTEXT_ROW_BOUND)
+      end
+
+      # The three unbounded ones. `bound: nil` is not "unlimited" -- it
+      # is `ContextSection`'s way of saying this is not a list, which is
+      # what makes §11 item 2's "a count only where the list is bounded"
+      # fall out rather than being enforced. REFLOW is a `-`/`+` row and
+      # a verbs row; EXTENSION is two button rows; TODO is its five
+      # control rows, `TODO_ROWS` less the label that is now the header.
+      def reflow_section : ContextSection
+        context_section("context.reflow", REFLOW_LABEL, 2)
+      end
+
+      def extension_section : ContextSection
+        context_section("context.extension", EXTENSION_LABEL, 2)
+      end
+
+      def todo_section : ContextSection
+        context_section("context.todo", TODO_LABEL, TODO_ROWS - 1)
+      end
+
+      # The one section that passes its own count, and
+      # `ContextSection#count` argues why at length: `TASKS (7)` counts
+      # tasks in the note while the section has one or two rows whatever
+      # the number says. The string this produces is `TaskList
+      # .context_header`'s with a chevron in front, which
+      # `context_section_spec.cr` pins rather than leaves to inspection.
+      def tasks_section : ContextSection
+        open, done = task_counts
+        lens = tasks_filter_visible? || matrix_view_visible?
+        context_section("context.tasks", "TASKS", lens ? 2 : 1,
+          count: open + done)
       end
 
       # --- #327: the column scrolls, as one surface ----------------------
@@ -531,7 +691,7 @@ module Burl
       # `#context_attachments_top`, with the section it owns; LINKS OUT
       # follows both.
       def context_links_out_top : Int32
-        context_attachments_top + context_attachments_height
+        context_attachments_top + context_attachments_height + CONTEXT_SECTION_GAP
       end
 
       # --- #492: the sections, as named rectangles -----------------------
@@ -621,50 +781,132 @@ module Burl
           nil
         end
 
-        # The three list sections, in the order `#draw_context_pane`
-        # draws them. Each clips per row, so each is declared whenever
-        # any part of it reaches the viewport.
-        emit.call("context.backlinks", context_backlinks_top,
-          context_section_height(@backlinks.size) - CONTEXT_SECTION_GAP)
-        emit.call("context.attachments", context_attachments_top,
-          context_attachments_height - CONTEXT_SECTION_GAP)
-        emit.call("context.links_out", context_links_out_top,
-          context_section_height(links_out_rows.size) - CONTEXT_SECTION_GAP)
-
-        # REFLOW, EXTENSION and TODO share one slot and no two can be
-        # visible at once. Each is all-or-nothing on
-        # `#context_band_inside?` rather than clipped per row, because
-        # each is made of hit-testable controls -- `#draw_reflow_section`
-        # and `#draw_extension_section` say so at their guards, and
-        # `#todo_section_drawn?` is that predicate already named. So each
-        # region is declared on the frame's own answer to "did this
-        # draw", not on a second guess at it: a region here is a
-        # restatement of the guard, and the guards are the methods.
-        if reflow_section_visible? &&
-           context_band_inside?(context_reflow_top, context_reflow_height)
-          emit.call("context.reflow", context_reflow_top, context_reflow_height)
-        end
-        if extension_section_visible? &&
-           context_band_inside?(context_extension_top, context_extension_height)
-          emit.call("context.extension", context_extension_top,
-            context_extension_height)
-        end
-        if todo_section_drawn?
-          emit.call("context.todo", context_todo_top, context_todo_height)
-        end
-
-        # TASKS clips per row like the lists above -- #327's whole
-        # subject was this section's all-or-nothing refusal -- so the
-        # visibility gate is its own `#tasks_section_visible?` and the
-        # viewport half is the clip's. Its lens buttons refuse
-        # separately on `#context_band_inside?`; that is a control
-        # declining to be half-drawn inside a section that is present,
-        # not a section that is absent.
-        if tasks_section_visible?
-          emit.call("context.tasks", context_tasks_top, context_tasks_height)
+        # **One walk of `#context_sections`**, rather than the seven
+        # hand-written pairs this was when #492 wrote it. That version
+        # restated each section's top and height beside its name, which
+        # made this the fifth place in the column that knew how tall a
+        # section is -- exactly the duplication #493 exists to remove.
+        # A section added to `#context_sections` now gets a region
+        # without this method being told.
+        #
+        # The two clipping rules are the sections' own, not this
+        # method's. A **list** section clips per row, so it is declared
+        # whenever any part of it reaches the viewport -- which the
+        # `emit` lambda's own emptiness test already answers. A section
+        # of **controls** is all-or-nothing on `#context_band_inside?`,
+        # because a `Button#hit?` answers for its rectangle and knows
+        # nothing about the scissor, so half a button would still take
+        # clicks through its clipped half. `#draw_reflow_section` and
+        # `#draw_extension_section` say so at their guards and
+        # `#todo_section_drawn?` is that predicate already named; here
+        # the distinction is `#bounded?`, which is the same fact the
+        # sections already carry rather than a `case` on which one it is.
+        context_sections.each do |section|
+          top = context_section_top(section.id)
+          next unless top
+          h = section.height(ROW_HEIGHT)
+          next if !section.bounded? && !context_band_inside?(top, h)
+          emit.call(section.id, top, h)
         end
 
         sections
+      end
+
+      # --- #493: the chevron and the overflow row, as gestures ----------
+      #
+      # Both are ordinary rows of this column's grid, so both are
+      # resolved the way every other row here is -- from the same pure
+      # geometry the draw reads, never from a rectangle a draw wrote
+      # down. `app_attachments.cr`'s geometry note is the argument:
+      # `#run_script` replays `click:x:y` before the first frame exists.
+      #
+      # A section is returned rather than an id, because every caller
+      # wants the section anyway and returning the id would make the
+      # caller look it up a second time -- which is a second walk of the
+      # chain and a second chance for the two to disagree.
+
+      # Which section's header row is under the pointer, or nil. Row 0 of
+      # every section, open or closed -- a collapsed section is nothing
+      # *but* its header, which is what makes reopening it possible.
+      def context_section_header_at(px : Int32, py : Int32) : ContextSection?
+        context_row_hit(px, py) { |_| 0 }
+      end
+
+      # Which section's `... N more` row is under the pointer, or nil.
+      # Only ever one: a section with no overflow row offers no row here.
+      def context_overflow_row_at(px : Int32, py : Int32) : ContextSection?
+        context_row_hit(px, py) { |section| section.overflow_row }
+      end
+
+      # The shared half of the two above: walk this frame's sections and
+      # ask each for one row offset, then test that row's band.
+      #
+      # The band test is `#context_band_visible?`, the same predicate the
+      # draw uses, asked from the other side -- so a click can never
+      # resolve to a row that was scrolled out of the viewport and never
+      # painted. That is the rule `#context_list_row_at` already keeps
+      # and the reason it is repeated here rather than assumed.
+      private def context_row_hit(px : Int32, py : Int32,
+                                  &offset : ContextSection -> Int32?) : ContextSection?
+        return nil unless @panes.context.contains_x?(px)
+        context_sections.each do |section|
+          row = offset.call(section)
+          next unless row
+          next unless top = context_section_top(section.id)
+          y = top + row * ROW_HEIGHT
+          next unless context_band_visible?(y, ROW_HEIGHT)
+          return section if py >= y && py < y + ROW_HEIGHT
+        end
+        nil
+      end
+
+      # The chevron: open a closed section, close an open one.
+      #
+      # Clears the expansion either way, which is
+      # `ContextSection#toggle_collapsed`'s rule and the reason there is
+      # no "show less" row -- see that method. The two sets are kept in
+      # step here rather than inside the struct because the struct is a
+      # value and these are the session's memory of it.
+      def toggle_context_section!(section : ContextSection) : Nil
+        id = section.id
+        if @collapsed_sections.includes?(id)
+          @collapsed_sections.delete(id)
+        else
+          @collapsed_sections << id
+        end
+        @expanded_sections.delete(id)
+        # The column just got shorter or taller, so the offset may now be
+        # past the end of it. `Scrollbar#update` re-clamps, and not
+        # calling this would leave the reader scrolled into blank space
+        # under a section they just closed.
+        update_context_scroll!
+      end
+
+      # `... N more`, which expands in place and never collapses: the
+      # chevron above it is the way back.
+      def expand_context_section!(section : ContextSection) : Nil
+        @expanded_sections << section.id
+        update_context_scroll!
+      end
+
+      # Where a section starts, by id, or nil if this frame has no such
+      # section.
+      #
+      # Reads the existing per-section accessors rather than re-walking
+      # the chain, so that a top asked for here and a top asked for by a
+      # hit test are the same expression -- `app_attachments.cr`'s
+      # geometry note is the argument, and it is the reason none of these
+      # is a rectangle a draw wrote down.
+      def context_section_top(id : String) : Int32?
+        case id
+        when "context.backlinks"   then context_backlinks_top
+        when "context.attachments" then context_attachments_top
+        when "context.links_out"   then context_links_out_top
+        when "context.reflow"      then reflow_section_visible? ? context_reflow_top : nil
+        when "context.extension"   then extension_section_visible? ? context_extension_top : nil
+        when "context.todo"        then todo_section_visible? ? context_todo_top : nil
+        when "context.tasks"       then tasks_section_visible? ? context_tasks_top : nil
+        end
       end
 
       # --- #327: the scroll's state, its gestures and its thumb ----------
@@ -980,11 +1222,16 @@ module Burl
       # which changes far more often than the mode does, and a section
       # that resizes on a keystroke must have nothing under it.
       #
-      # `CONTEXT_SECTION_GAP` because each of the three ends flush --
-      # "no trailing gap: nothing follows it" is what their own comments
-      # say, and something follows one of them now.
+      # The `CONTEXT_SECTION_GAP`s used to be the odd ones out here --
+      # added by hand for exactly the three sections whose heights
+      # excluded the gap, while the two above them carried it inside
+      # `#context_section_height`. Since #493 every section's height
+      # excludes it and every step of the chain adds one, so this `if` is
+      # about *which* section is in the slot rather than about which
+      # convention its height happened to be written in.
       def context_tasks_top : Int32
-        slot = context_links_out_top + context_section_height(links_out_rows.size)
+        slot = context_links_out_top + links_out_section.height(ROW_HEIGHT) +
+               CONTEXT_SECTION_GAP
         if reflow_section_visible?
           slot + context_reflow_height + CONTEXT_SECTION_GAP
         elsif extension_section_visible?
@@ -1016,8 +1263,7 @@ module Burl
       # comes and goes with the note's content, so a section under it
       # would move on a keystroke, while a row inside it moves with it.
       def context_tasks_height : Int32
-        lens = tasks_filter_visible? || matrix_view_visible?
-        ROW_HEIGHT * (lens ? 3 : 2)
+        tasks_section.height(ROW_HEIGHT)
       end
 
       # --- #296: show or hide the note's completed tasks -----------------
@@ -1446,7 +1692,7 @@ module Burl
         # only illustrative about. What is *not* arbitrary is LINKS OUT
         # staying at the bottom: an empty section is worth drawing, and
         # not worth putting above two full ones.
-        draw_context_section(x, context_backlinks_top, "BACKLINKS",
+        draw_context_section(x, context_backlinks_top, backlinks_section,
           @backlinks.map(&.title), CONTEXT_BACKLINK_MARKER, record: @drawn_backlinks)
         # The one section that is no longer a list of strings -- it has
         # a hit-testable row grid, an armed state and a trailing
@@ -1456,7 +1702,7 @@ module Burl
         # D7, real since ticket #1. Resolved links first, then the ones
         # whose text names nothing -- drawn, not hidden, and dimmed to
         # say so (see `#links_out_rows`).
-        draw_context_section(x, context_links_out_top, "LINKS OUT",
+        draw_context_section(x, context_links_out_top, links_out_section,
           links_out_rows, CONTEXT_LINK_OUT_MARKER,
           record: @drawn_links_out, dimmed_from: @links_out.size)
         # #158's REFLOW controls (`app_reflow.cr`), last in the column
@@ -1549,11 +1795,22 @@ module Burl
         top = context_tasks_top
         return unless context_band_visible?(top, context_tasks_height)
 
+        section = tasks_section
         open, done = task_counts
         if context_band_visible?(top, ROW_HEIGHT)
-          draw_context_row(x, top, TaskList.context_header(open + done),
+          draw_context_row(x, top, section.header_text,
             CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
         end
+        # A closed chevron takes the counts row and all three lens
+        # buttons with it, and `@drawn_task_counts` is left as
+        # `#draw_context_pane` cleared it -- the manifest may only claim
+        # what the frame inked, which is the rule this method's own
+        # header states about the two rows being recorded separately.
+        #
+        # The count survives on the header (`v TASKS (7)` becomes
+        # `> TASKS (7)`), so collapsing this section hides the
+        # open/done split and not the fact that the note has tasks.
+        return if section.collapsed?
         counts_y = top + ROW_HEIGHT
         if context_band_visible?(counts_y, ROW_HEIGHT)
           @drawn_task_counts = draw_context_row(x, counts_y,
@@ -1701,7 +1958,15 @@ module Burl
       # a colour per row) keeps this method's contract "a list of
       # strings" -- the property that has let it serve four sections
       # without becoming a switch on which one it is drawing.
-      private def draw_context_section(x : Int32, y : Int32, label : String,
+      # `section` carries what used to be the `label` parameter and three
+      # things this method used to decide for itself (#493): the count in
+      # the heading, whether the chevron is open, and how many of
+      # `titles` are drawn. The heading string is
+      # `ContextSection#header_text` rather than built here, so the two
+      # sections that go through this method and the five that do not all
+      # spell a header the same way.
+      private def draw_context_section(x : Int32, y : Int32,
+                                       section : ContextSection,
                                        titles : Array(String), marker : String,
                                        record : Array(String)? = nil,
                                        dimmed_from : Int32? = nil) : Nil
@@ -1714,22 +1979,29 @@ module Burl
         # the reader had scrolled to. Each band is asked for itself, and
         # `#draw_context_pane`'s scissor is what keeps the half-rows at
         # either edge inside the column.
-        #
-        # A count only where there is something to count. The mockup
-        # writes `Backlinks (3)`; `(0)` beside a `(none)` row would be
-        # the same fact twice.
-        heading = titles.empty? ? label : "#{label} (#{titles.size})"
         if context_band_visible?(y, ROW_HEIGHT)
-          draw_context_row(x, y, heading, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
+          draw_context_row(x, y, section.header_text, CONTEXT_SECTION,
+            CONTEXT_SECTION_FONT_SIZE)
         end
         y += ROW_HEIGHT
+
+        # A closed chevron is the header and nothing else. The `record`
+        # array is left as the caller cleared it, which is the honest
+        # answer on the same terms the per-row clipping below keeps: the
+        # manifest may only claim rows the frame actually inked, and a
+        # collapsed section inked none.
+        return if section.collapsed?
 
         if titles.empty?
           draw_context_row(x, y, CONTEXT_EMPTY, CONTEXT_SECTION) if context_band_visible?(y, ROW_HEIGHT)
           return
         end
 
-        titles.each_with_index do |title, index|
+        # `#shown_rows`, not `titles.size` -- the bound is applied here
+        # and nowhere else, so the rows drawn and the rows
+        # `#context_list_row_at` will resolve a click against are one
+        # number from one place.
+        titles.first(section.shown_rows).each_with_index do |title, index|
           # Off the bottom: nothing after this row can be visible either,
           # so this one stays a `break`. Off the *top* is a `next`, which
           # is the whole difference a scroll offset makes.
@@ -1748,6 +2020,23 @@ module Burl
           end
           y += ROW_HEIGHT
         end
+
+        draw_context_overflow_row(x, y, section)
+      end
+
+      # `... N more`, under the bound and above whatever follows.
+      #
+      # Drawn in the section face rather than the row face, which is the
+      # one styling call here worth stating: it is chrome about the list
+      # rather than a member of it, the same way the heading above it is,
+      # and a row in `CONTEXT_TEXT` would read as a note called "... 7
+      # more". `CONTEXT_EMPTY`'s `(none)` already makes that distinction
+      # in this column and this follows it.
+      private def draw_context_overflow_row(x : Int32, y : Int32,
+                                            section : ContextSection) : Nil
+        return unless text = section.overflow_text
+        return unless context_band_visible?(y, ROW_HEIGHT)
+        draw_context_row(x, y, text, CONTEXT_SECTION, CONTEXT_SECTION_FONT_SIZE)
       end
 
       # --- hit tests ----------------------------------------------------
