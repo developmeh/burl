@@ -1,0 +1,777 @@
+require "./blocks"
+require "./notes"
+require "./search_query"
+require "./tasks"
+
+# The search engine: a `Query` and a `Burl::Notes` in, a result
+# *document* out.
+#
+# #491 put this in `ui/` on `find.cr`'s precedent -- raylib-free, so
+# ordinary specs cover it rather than a photograph of a window -- and
+# it is in `backend/` because that precedent turned out to be the
+# wrong one (Paul via the coordinator, 2026-09-10). `find.cr` ranks
+# notes for a UI panel; this answers a query over a database, and it
+# touches `Notes`, `Tasks`, `Blocks` and `Regex` and nothing else.
+#
+# **The argument that settled it is a wall rather than a preference.**
+# `burl_search` already exists in the MCP surface with modes
+# `text`/`regexp`/`titles`, and the infix finding below says the
+# FTS-backed answer to that question is silently lossy. If this engine
+# is the better one, the MCP tool wants it -- and an engine in `ui/`
+# cannot be reached from `backend/` at all. Moved while the only
+# consumer was a spec, which was the last cheap day for it.
+#
+# What the specs are still for is unchanged, and is why none of this
+# is a golden: the grouping into per-note sections, the context lines
+# around a hit, and the three widenings a hitless search offers are
+# the whole feature, and a picture can only ever show that some rows
+# appeared.
+#
+# ## This does not use FTS, and that is a decision rather than an
+# ## oversight
+#
+# Note 81 section 9 says "regex is a full scan, FTS is indexed, and the
+# kind filter chooses between them", and #491 repeats it. Building
+# against it does not work, and the reason is one line long:
+#
+#     query "qli" must find the note whose body says "sqlite"
+#
+# A substring search is an *infix* question and FTS5 indexes tokens, so
+# `notes_fts` cannot answer it. FTS is therefore not a superset of the
+# predicate this engine implements, and using it to shortlist
+# candidates would silently drop hits -- the worst available failure,
+# because a search that quietly misses looks exactly like a search that
+# found everything. Measured, not reasoned: `search_spec.cr`'s "finds a
+# hit FTS cannot see" pins it.
+#
+# The deeper reason the section-9 framing does not fit is that **a
+# document view needs line-level truth and FTS answers at note level**.
+# Even where FTS agrees about which notes match, it cannot say which
+# *line* did, because its answer is over a tokenised index of the whole
+# body; resolving lines means scanning the body anyway. Two matchers
+# would then have to agree, and where they disagreed a note would
+# appear with a header and no lines under it.
+#
+# So there is one predicate, it is Crystal's, and it decides both which
+# notes are hits and which lines are. What section 9's cost note is
+# still right about is that both modes are full scans; what it is wrong
+# about is that one of them was not. `Notes#search`'s indexed, ranked,
+# title-weighted FTS keeps its consumer -- `Find`, the title quick-jump
+# section 14 Q6 deliberately keeps -- and the two surfaces divide by
+# question rather than by engine: Find ranks notes, Search greps lines.
+#
+# ## The cost, measured rather than assumed
+#
+# `search_corpus.cr` builds notebooks at sizes `burl.burl` cannot
+# reach (#491: "59 notes is not a size test") and `search_size_spec.cr`
+# asserts correctness at every one of them against a brute-force
+# reference. It deliberately **asserts no timings**: this box runs
+# several `nix flake check`s at once by design, and a wall-clock
+# assertion here would be a coin toss exactly when the machine is
+# busiest. It prints what it measured instead.
+module Burl
+  # :ditto:
+  #
+  # The engine half, reopening the module `search_query.cr` opens.
+  # One module and two files: what a query *is* has no dependencies
+  # and travels into the merkle, and what running one *means* needs
+  # `Notes`, `Tasks` and `Blocks`. Splitting the files is what keeps
+  # the first of those provable (`search_query_spec.cr` reads the file
+  # and fails on a `require`); putting them in one module is what
+  # keeps a consumer writing one name.
+  module Search
+    # Where a match sits inside a line, in **characters** -- not
+    # bytes, because what draws this measures text in glyphs.
+    #
+    # It is carried rather than recomputed on the drawing side, and
+    # that is the point: note 81 section 2's third structural fact is
+    # that results are a document, and a consumer must be able to
+    # tell a hit row from a context row, and box the match inside it,
+    # **without re-running the match**. A model that made it re-check
+    # the text would have quietly become a hit list with extra
+    # fields.
+    record Span, start : Int32, size : Int32 do
+      def finish : Int32
+        start + size
+      end
+
+      def to_range : Range(Int32, Int32)
+        start...finish
+      end
+    end
+
+    # The one text predicate, for both `Match` modes.
+    #
+    # Both are a `Regex`, which is not a shortcut -- it is what makes
+    # the two modes the *same* matcher with a different pattern, so a
+    # span means the same thing in each and there is one place where
+    # "what counts as a match" is decided.
+    #
+    # `Match::Text` escapes the query and matches caselessly;
+    # `Match::Regexp` compiles it as written and is case-sensitive.
+    # That asymmetry is inherited rather than invented: it is exactly
+    # the split `find.cr` already ships (`search_titles_like` folds
+    # case, `search_regexp` does not), and PCRE2's caseless matching
+    # is what a person means by "case-insensitive" far better than
+    # SQLite's LIKE, which folds ASCII only. **The consequence is
+    # that a scoped and an unscoped search agree with each other**,
+    # which is the property that would have been lost by mirroring
+    # SQLite so that a SQL prefilter could be trusted.
+    #
+    # Whether the drawer should offer a `case` toggle at all is
+    # undecided -- section 2's reference has one and section 3 did
+    # not adopt it. Raised rather than guessed.
+    struct Matcher
+      getter regex : Regex
+
+      def initialize(@regex : Regex)
+      end
+
+      # The matcher for a query, or nil when the query has no text
+      # predicate at all (a chips-only search).
+      #
+      # Returns nil for an uncompilable pattern too, which callers
+      # never see: `Search.run` refuses such a query outright, ahead
+      # of this, because section 11 item 7 says nothing runs.
+      def self.build(query : Query) : Matcher?
+        return nil unless query.text?
+        case query.match
+        in Match::Text
+          Matcher.new(Regex.new(Regex.escape(query.text), Regex::Options::IGNORE_CASE))
+        in Match::Regexp
+          pattern = query.pattern
+          pattern ? Matcher.new(pattern) : nil
+        end
+      end
+
+      # Every place this matches in `text`, left to right.
+      #
+      # **Zero-width matches are not hits.** A pattern like `a*` or
+      # `^` matches at every position and boxes nothing, so a line
+      # that only ever matched emptily is reported as no match at
+      # all. That is a rule rather than an omission: a hit row exists
+      # to show somebody where the thing they searched for is, and
+      # there is nowhere to point.
+      def spans(text : String) : Array(Span)
+        found = [] of Span
+        text.scan(@regex) do |match|
+          b = match.begin(0)
+          e = match.end(0)
+          next unless b && e && e > b
+          found << Span.new(start: b, size: e - b)
+        end
+        found
+      end
+
+      def matches?(text : String) : Bool
+        !spans(text).empty?
+      end
+    end
+
+    # One line of one section of the result document.
+    #
+    # `number` is the **zero-based** index into `Blocks.split(body)`,
+    # which is the `{note_id, line}` address every task tool in this
+    # codebase uses and the one the MCP schemas call "zero-based". A
+    # document prints `#display_number`; nothing else should add one.
+    #
+    # `reasons` is which of the query's kinds produced this hit, and
+    # it is empty for a context line -- so `#hit?` is derived from it
+    # rather than stored beside it, and the two cannot disagree.
+    # Carrying the kinds rather than a bare boolean costs nothing and
+    # answers the question a lens actually asks: a `Tasks` hit
+    # rendered through the calendar lens is a task, and a `Body` hit
+    # on the same line is not.
+    record Line,
+      number : Int32,
+      text : String,
+      reasons : Array(Kind),
+      spans : Array(Span) do
+      def hit? : Bool
+        !reasons.empty?
+      end
+
+      # What a document prints beside the line -- one-based, the way
+      # section 2's reference writes `12:`.
+      def display_number : Int32
+        number + 1
+      end
+    end
+
+    # One note's worth of the document: its identity, whether the
+    # title itself matched, and the hit and context lines in body
+    # order.
+    #
+    # `stable_id` rides along beside `note_id` because a consumer
+    # that holds this across a drain needs the identity that travels
+    # -- the same argument `Place` makes on the query side.
+    #
+    # A section exists because *something* in the note matched. A
+    # title-only hit is a section with no lines, which is correct
+    # rather than empty: the note is the hit.
+    record Section,
+      note_id : Int64,
+      stable_id : String,
+      title : String,
+      title_hit : Bool,
+      title_spans : Array(Span),
+      lines : Array(Line) do
+      def hit_lines : Array(Line)
+        lines.select(&.hit?)
+      end
+
+      # Hits in this note: the title, if it matched, plus one per hit
+      # *line*.
+      #
+      # Lines, not matches -- a line holding the word twice is one
+      # row in the document, and a count that said two would disagree
+      # with what is on the screen it labels. The spans are still
+      # there for anybody who wants the other number.
+      def hit_count : Int32
+        (title_hit ? 1 : 0) + hit_lines.size
+      end
+    end
+
+    # Why a scope entry contributed nothing. One member today; an
+    # enum rather than a `String` so a consumer can branch on it and
+    # so adding a second reason is a compile error at every reader.
+    enum SkipReason
+      # The stable id names no note in this database -- section 11
+      # item 7's deleted subtree. Not an error: the search runs on
+      # whatever is left and says what it could not look at.
+      Missing
+    end
+
+    # A scope entry that could not be resolved, and which side of the
+    # scope it was on.
+    record Skip, stable_id : String, exclude : Bool, reason : SkipReason
+
+    # Which filter a widening relaxes. An enum, not just the label,
+    # so the drawer can bind an action to "apply this widening"
+    # without parsing English back into a query.
+    enum WideningKind
+      DropScope
+      AllKinds
+      DropTags
+      LiteralText
+    end
+
+    # One way out of a hitless search: a relaxed `Query`, the
+    # sentence offering it, and **how many hits it would actually
+    # find**.
+    #
+    # The count is measured by running the widened query, not
+    # estimated, which is what makes this an offer rather than a
+    # guess. It is also why only widenings that find something are
+    # ever returned: "try searching everywhere (0)" is a worse answer
+    # than saying nothing.
+    record Widening, kind : WideningKind, label : String, query : Query, hit_count : Int32
+
+    # Section 11 item 7: "no hits ... names the three nearest
+    # widenings".
+    MAX_WIDENINGS = 3
+
+    # `Notes#subtree` takes a depth and this is "all of it". A third
+    # copy of the sentinel `EditController` and `MCP::Tools` each
+    # keep (the latter documents doing exactly this), rather than a
+    # reach into either: `EditController` is the UI's write path and
+    # `MCP::Tools` is in the backend shard, and depending on either
+    # to say "unbounded" would be a dependency bought for a literal.
+    UNBOUNDED_DEPTH = 1_000_000
+
+    # Everything one search produced.
+    #
+    # `searched` and `total` are the two numbers section 2's header
+    # sentence is made of ("Searching 3 files for..."), and they are
+    # facts about the run rather than strings, so a consumer that
+    # wants to say it differently can.
+    record Document,
+      query : Query,
+      sections : Array(Section),
+      skipped : Array(Skip),
+      error : String?,
+      widenings : Array(Widening),
+      searched : Int32,
+      total : Int32 do
+      def hit_count : Int32
+        sections.sum(&.hit_count)
+      end
+
+      def note_count : Int32
+        sections.size
+      end
+
+      # Did the query run and find nothing? Distinct from `#failed?`
+      # and from a query that was never runnable -- three states, the
+      # same three `Find.empty_text` separates and for the same
+      # reason.
+      def empty? : Bool
+        error.nil? && query.runnable? && sections.empty?
+      end
+
+      def failed? : Bool
+        !error.nil?
+      end
+
+      # The document's own header line, or nil when there is nothing
+      # to head -- a refused query or one nobody has finished typing.
+      #
+      # ASCII only. A constraint this shard does not have and its
+      # consumer does: the UI's `Fonts.load` rasterises raylib's
+      # default 95-glyph set, so a `·` or a `“` comes out as the
+      # atlas's fallback box (`ui/src/burl_ui/footer.cr` documents it
+      # at length). Honoured here rather than left to the drawer
+      # because it is a property of the *string*, and a caller cannot
+      # fix one it was handed. `search_spec.cr` asserts it.
+      def header : String?
+        return nil if failed? || !query.runnable?
+        noun = total == 1 ? "note" : "notes"
+        where = query.scoped? ? "#{searched} of #{total} #{noun}" : "#{total} #{noun}"
+        suffix = query.match.regexp? ? " (regex)" : ""
+        "Searching #{where} for #{Document.subject(query)}#{suffix}"
+      end
+
+      # What the header says the search is *for*: the quoted text,
+      # the chips, or both.
+      def self.subject(query : Query) : String
+        parts = [] of String
+        parts << query.text.inspect if query.text?
+        query.tags.each { |tag| parts << (tag.exclude ? "-#{tag.label}" : tag.label) }
+        parts.join(" ")
+      end
+
+      # What the list says when it has nothing to list, and nil when
+      # it should say nothing at all.
+      #
+      # Three outcomes, exactly as `Find.empty_text` argues: a query
+      # nobody has finished is not an answer, a refused pattern is
+      # the engine declining, and no hits is a result. Collapsing the
+      # middle one would make a half-typed regex look like a correct
+      # search for something that is not there.
+      #
+      # The refusal returns **the reason**, not "bad pattern": section
+      # 11 item 7 puts it "where the scope hint sat" in a full-width
+      # drawer, which has room for it -- unlike `find.cr`'s 158px
+      # column, which is why that one is two words.
+      def empty_text : String?
+        if reason = error
+          return reason
+        end
+        return nil unless query.runnable?
+        return nil unless sections.empty?
+        "no hits"
+      end
+
+      # What the search could not look at, or nil when it looked at
+      # everything it was asked to. Section 11 item 7's "the header
+      # says what was skipped".
+      def skipped_text : String?
+        return nil if skipped.empty?
+        "#{skipped.size} scope#{skipped.size == 1 ? "" : "s"} skipped - not in this notebook"
+      end
+    end
+
+    # Runs `query` against `notes` and builds the result document.
+    #
+    # The only entry point. A refused query returns a document with
+    # `error` set and nothing else done -- section 11 item 7's
+    # "nothing runs, no reference is created" -- and a hitless one
+    # comes back carrying its widenings.
+    def self.run(notes : Burl::Notes, query : Query) : Document
+      if reason = query.pattern_error
+        return Document.new(query: query, sections: [] of Section,
+          skipped: [] of Skip, error: reason, widenings: [] of Widening,
+          searched: 0, total: 0)
+      end
+      document = search(notes, query)
+      return document unless document.empty?
+      document.copy_with(widenings: widenings(notes, query))
+    end
+
+    # The search itself, with no widening pass -- which is what stops
+    # `.widenings` below from recursing: it runs each candidate
+    # through *this*, so a widened query that also finds nothing
+    # cannot go looking for widenings of its own.
+    private def self.search(notes : Burl::Notes, query : Query) : Document
+      total = notes.count.to_i32
+      return Document.new(query: query, sections: [] of Section,
+        skipped: [] of Skip, error: nil, widenings: [] of Widening,
+        searched: 0, total: total) unless query.runnable?
+
+      candidates, skipped = in_scope(notes, query)
+      matcher = Matcher.build(query)
+      sections = [] of Section
+      candidates.each do |note|
+        if section = scan(note, query, matcher)
+          sections << section
+        end
+      end
+      Document.new(query: query, sections: sections, skipped: skipped,
+        error: nil, widenings: [] of Widening,
+        searched: candidates.size, total: total)
+    end
+
+    # The notes this query is allowed to look at, and the scope
+    # entries that named nothing.
+    #
+    # An empty include list means the whole notebook -- an
+    # exclude-only scope is "everywhere but here", not "nowhere".
+    #
+    # Excludes are resolved to ids and subtracted rather than
+    # filtered by ancestry per note, so an excluded subtree costs one
+    # query and not one walk per candidate. Both sides tolerate an
+    # unresolvable entry: it becomes a `Skip` and the search runs on
+    # the rest, because section 11 item 7 makes a deleted scope a
+    # state rather than a crash.
+    private def self.in_scope(notes : Burl::Notes,
+                              query : Query) : {Array(Burl::Note), Array(Skip)}
+      skipped = [] of Skip
+
+      included = nil.as(Array(Burl::Note)?)
+      unless query.includes.empty?
+        included = [] of Burl::Note
+        seen = Set(Int64).new
+        query.includes.each do |place|
+          root = resolve(notes, place)
+          unless root
+            skipped << Skip.new(stable_id: place.stable_id, exclude: false,
+              reason: SkipReason::Missing)
+            next
+          end
+          ([root] + notes.subtree(root.id, UNBOUNDED_DEPTH)).each do |note|
+            included << note if seen.add?(note.id)
+          end
+        end
+      end
+
+      excluded = Set(Int64).new
+      query.excludes.each do |place|
+        root = resolve(notes, place)
+        unless root
+          skipped << Skip.new(stable_id: place.stable_id, exclude: true,
+            reason: SkipReason::Missing)
+          next
+        end
+        excluded << root.id
+        notes.subtree(root.id, UNBOUNDED_DEPTH).each { |note| excluded << note.id }
+      end
+
+      candidates = included || notes.all
+      candidates = candidates.reject { |note| excluded.includes?(note.id) } unless excluded.empty?
+      {candidates, skipped}
+    end
+
+    private def self.resolve(notes : Burl::Notes, place : Place) : Burl::Note?
+      id = notes.resolve_stable_id(place.stable_id)
+      id ? notes.find(id) : nil
+    end
+
+    # One note, scanned -- or nil when nothing in it matched.
+    #
+    # ## Chips restrict the search to task lines
+    #
+    # A tag chip is task-list vocabulary (`Burl::Tasks#all` takes
+    # `project:` and `context:`), so a query carrying one is asking
+    # about tasks and a title or a prose line cannot satisfy it. The
+    # consequence is worth stating because it is visible: `"invoice"`
+    # with a `+work` chip finds the tasks, not the note called
+    # *Invoices*. A person who wanted the other thing removes the
+    # chip, and the empty document offers exactly that as a widening.
+    #
+    # Note 81 does not decide this -- #364 says "compose a filter"
+    # and section 11 item 10 lists `.chips` beside `.kinds` and
+    # `.scope` without saying how they combine. Raised as an
+    # interpretation rather than settled here.
+    private def self.scan(note : Burl::Note, query : Query,
+                          matcher : Matcher?) : Section?
+      lines = Burl::Blocks.split(note.body)
+      chipped = !query.tags.empty?
+
+      title_spans = [] of Span
+      if !chipped && query.kinds.includes?(Kind::Titles) && matcher
+        title_spans = matcher.spans(note.title)
+      end
+
+      hits = {} of Int32 => Array(Kind)
+      spans = {} of Int32 => Array(Span)
+
+      if !chipped && query.kinds.includes?(Kind::Body) && matcher
+        lines.each_with_index do |text, index|
+          found = matcher.spans(text)
+          next if found.empty?
+          record_hit(hits, spans, index, Kind::Body, found)
+        end
+      end
+
+      scan_tasks(note, lines, query, matcher, hits, spans) if query.kinds.any?(&.task_line?)
+
+      return nil if title_spans.empty? && hits.empty?
+
+      Section.new(note_id: note.id, stable_id: note.stable_id, title: note.title,
+        title_hit: !title_spans.empty?, title_spans: title_spans,
+        lines: document_lines(lines, hits, spans, query.effective_context_lines))
+    end
+
+    # The task-line half: `Kind::Tasks` matches a task by its whole
+    # line, `Kind::Tags` only by its `+project`/`@context` tokens.
+    #
+    # Both match against the **raw line as the document will draw
+    # it**, not against `Task#text`, so a span lands where the glyph
+    # is. The cost of that choice is honest and small: todo.txt
+    # sigils are searchable, so `x ` finds every completed task. The
+    # alternative -- matching the description and drawing the raw
+    # line -- would put the boxes in the wrong place, which is the
+    # one thing a document view must not do.
+    #
+    # A markdown task contributes vocabulary only once it is
+    # *adopted* (#292, `Task#adopted?`): an untouched markdown note's
+    # `+tokens` are words, and reading them as tags is exactly what
+    # #273 refused. The same rule gates the chip filter, so a chip
+    # can never match prose.
+    private def self.scan_tasks(note : Burl::Note, lines : Array(String),
+                                query : Query, matcher : Matcher?,
+                                hits : Hash(Int32, Array(Kind)),
+                                spans : Hash(Int32, Array(Span))) : Nil
+      return unless Burl::Tasks.reads?(note.format)
+      tasks = Burl::Tasks.of_body(note.id, note.title, note.body, note.format)
+      tasks.each do |task|
+        vocabulary = task.adopted? ? task.sentinel_todo : nil
+        next unless chips_pass?(query, vocabulary)
+        raw = lines[task.line]? || task.raw
+
+        if query.kinds.includes?(Kind::Tasks) && matcher
+          found = matcher.spans(raw)
+          record_hit(hits, spans, task.line, Kind::Tasks, found) unless found.empty?
+        end
+
+        if (text_matcher = matcher) && query.kinds.includes?(Kind::Tags) && vocabulary
+          found = [] of Span
+          labels(vocabulary).each do |label|
+            found.concat(occurrences(raw, label)) if text_matcher.matches?(label)
+          end
+          record_hit(hits, spans, task.line, Kind::Tags, found) unless found.empty?
+        end
+
+        # A chips-only query has no text predicate, so **passing the
+        # chips is the match**. Without this the filter would narrow
+        # a search nobody had typed and return nothing, which is
+        # #119's "every task tagged +home" asked for and refused.
+        #
+        # It fires for an exclude-only chip row too ("every task not
+        # tagged +work"), which is a legitimate search and one with
+        # nothing to box -- so the hit carries no spans, and that is
+        # the honest answer rather than a missing one.
+        if matcher.nil?
+          found = query.tags.reject(&.exclude).flat_map { |tag| occurrences(raw, tag.label) }
+          reason = query.kinds.includes?(Kind::Tags) ? Kind::Tags : Kind::Tasks
+          record_hit(hits, spans, task.line, reason, found)
+        end
+      end
+    end
+
+    # Every `+project` and `@context` on a line, written the way it
+    # appears in the text so `#occurrences` can find it there.
+    private def self.labels(todo : Todotxt::TodoLine) : Array(String)
+      todo.projects.map { |name| "+#{name}" } + todo.contexts.map { |name| "@#{name}" }
+    end
+
+    # Every place `needle` appears in `text`, as spans. Literal and
+    # case-sensitive, unlike the query matcher, because the needle
+    # here is a token this engine just read out of that very line --
+    # it is locating something already known to be there, not
+    # deciding whether it matches.
+    private def self.occurrences(text : String, needle : String) : Array(Span)
+      found = [] of Span
+      return found if needle.empty?
+      offset = 0
+      while index = text.index(needle, offset)
+        found << Span.new(start: index, size: needle.size)
+        offset = index + needle.size
+      end
+      found
+    end
+
+    # Does this task satisfy the chip row?
+    #
+    # **AND across kinds, OR within a kind** (Paul, 2026-09-10).
+    # Two `+project` chips widen each other; a `+project` and an
+    # `@context` chip narrow each other. His reason is that it is
+    # how todo.txt users already read the two sigils, and the
+    # "refine-and-narrow" property survives where it matters:
+    # reaching for a *different* sigil still narrows, while clicking
+    # a second project reads as "also show me these", which is
+    # #364's gesture.
+    #
+    # **The rule therefore depends on the sigil, not on the chip**,
+    # and that asymmetry is the thing to leave alone. It looks like
+    # an inconsistency and is not: `+home +garden` and `+home @phone`
+    # are different questions, and a later reader who "fixes" this
+    # into one combinator will silently change what half the chip
+    # rows in the wild mean. Neither AND-everywhere nor OR-everywhere
+    # was chosen; this was.
+    #
+    # **Exclusions do not OR, and cannot.** `-+home -+work` means
+    # neither, so each exclusion rejects on its own. OR-ing them
+    # would mean "reject only a task carrying both", which every
+    # task with one tag would pass -- a filter that hides nothing is
+    # not the gesture, and there is no reading of two crossed-out
+    # chips that wants it.
+    #
+    # A task with no vocabulary -- an unadopted markdown line --
+    # bears no tag, so it fails any include chip and passes every
+    # exclude one, which is the answer `Burl::Tasks#all` gives for
+    # the same input.
+    private def self.chips_pass?(query : Query, vocabulary : Todotxt::TodoLine?) : Bool
+      return true if query.tags.empty?
+      included, excluded = query.tags.partition { |tag| !tag.exclude }
+      return false if excluded.any? { |tag| bears?(vocabulary, tag) }
+      included.group_by(&.kind).each_value do |group|
+        return false unless group.any? { |tag| bears?(vocabulary, tag) }
+      end
+      true
+    end
+
+    # Is this tag on this task's line? Exact and case-sensitive, on
+    # the reader's own terms -- `Burl::Tasks#all` explains at length
+    # why it refuses to fold case for its callers, and `Tag` repeats
+    # it: a file holding both `+Home` and `+home` holds two tags.
+    private def self.bears?(vocabulary : Todotxt::TodoLine?, tag : Tag) : Bool
+      return false unless todo = vocabulary
+      tag.kind.project? ? todo.projects.includes?(tag.name) : todo.contexts.includes?(tag.name)
+    end
+
+    private def self.record_hit(hits : Hash(Int32, Array(Kind)),
+                                spans : Hash(Int32, Array(Span)),
+                                line : Int32, kind : Kind,
+                                found : Array(Span)) : Nil
+      reasons = hits[line] ||= [] of Kind
+      reasons << kind unless reasons.includes?(kind)
+      (spans[line] ||= [] of Span).concat(found)
+    end
+
+    # The hit lines and the context around them, in body order.
+    #
+    # Overlapping context windows merge rather than repeating a line,
+    # and a line that is itself a hit is never demoted to context by
+    # a neighbour's window. The `1 + 2N` rows per hit that section 11
+    # item 3 budgets is therefore an upper bound, not a formula.
+    private def self.document_lines(lines : Array(String),
+                                    hits : Hash(Int32, Array(Kind)),
+                                    spans : Hash(Int32, Array(Span)),
+                                    context : Int32) : Array(Line)
+      wanted = Set(Int32).new
+      hits.each_key do |line|
+        low = {line - context, 0}.max
+        high = {line + context, lines.size - 1}.min
+        (low..high).each { |n| wanted << n }
+      end
+      wanted.to_a.sort!.map do |number|
+        reasons = hits[number]? || [] of Kind
+        Line.new(number: number, text: lines[number]? || "",
+          reasons: reasons, spans: merge(spans[number]? || [] of Span))
+      end
+    end
+
+    # Overlapping spans on one line become one span.
+    #
+    # Two kinds can hit the same line -- `Tasks` on the whole line
+    # and `Tags` on a token inside it -- and a consumer boxing both
+    # would draw one rectangle over another. Merging here means the
+    # spans a `Line` carries are always disjoint and ascending, which
+    # is the contract that makes them drawable in one pass.
+    private def self.merge(found : Array(Span)) : Array(Span)
+      return found if found.size < 2
+      sorted = found.sort_by(&.start)
+      merged = [sorted.first]
+      sorted.each_with_index do |span, index|
+        next if index.zero?
+        last = merged.last
+        if span.start <= last.finish
+          finish = {last.finish, span.finish}.max
+          merged[-1] = Span.new(start: last.start, size: finish - last.start)
+        else
+          merged << span
+        end
+      end
+      merged
+    end
+
+    # The three nearest ways out of a hitless search.
+    #
+    # "Nearest" is a fixed order over the filters rather than a
+    # distance metric, and the order is the one a person would try:
+    # look further (drop the scope), look at more things (all kinds),
+    # stop narrowing (drop the chips), stop being clever (read the
+    # pattern literally). Each is *run* before it is offered, so a
+    # widening that would also find nothing is never suggested -- and
+    # each is offered as a `Query`, so accepting one is re-running
+    # this engine rather than a second implementation of the same
+    # relaxation.
+    #
+    # Up to four extra scans on a path that has already found
+    # nothing. That is the whole cost and it falls only where the
+    # answer was going to be a shrug otherwise.
+    private def self.widenings(notes : Burl::Notes, query : Query) : Array(Widening)
+      candidates = [] of {WideningKind, String, Query}
+      if query.scoped?
+        candidates << {WideningKind::DropScope, "search the whole notebook",
+                       query.copy_with(scope: [] of Place)}
+      end
+      unless query.kinds == Query::ALL_KINDS
+        candidates << {WideningKind::AllKinds, "search titles, bodies, tasks and tags",
+                       query.copy_with(kinds: Query::ALL_KINDS)}
+      end
+      unless query.tags.empty?
+        candidates << {WideningKind::DropTags, "ignore the tag filters",
+                       query.copy_with(tags: [] of Tag)}
+      end
+      if query.match.regexp?
+        candidates << {WideningKind::LiteralText, "search for the text literally",
+                       query.copy_with(match: Match::Text)}
+      end
+
+      found = [] of Widening
+      candidates.each do |(kind, label, widened)|
+        break if found.size == MAX_WIDENINGS
+        next unless widened.runnable?
+        count = search(notes, widened).hit_count
+        next if count.zero?
+        found << Widening.new(kind: kind, label: label, query: widened, hit_count: count)
+      end
+      found
+    end
+
+    # Where a hit's line is *now*, asked at click time.
+    #
+    # Section 11 item 7: "a hit whose line moved re-resolves by text
+    # at click time and falls back to the note's top". The
+    # `{note_id, line}` address goes stale the moment a line is
+    # inserted above it -- silently, as the MCP instructions say --
+    # and a result document held in the CONTEXT pane outlives plenty
+    # of edits.
+    #
+    # Three answers: the line itself when the text is still there,
+    # the line the text moved to, and 0 when it is gone. `nil` is a
+    # fourth and different thing -- the *note* is gone, so there is
+    # nowhere to jump at all.
+    #
+    # A blank hit text never re-resolves by search: every empty line
+    # in the note would match, and jumping to the first one would be
+    # a confident wrong answer where the top of the note is an honest
+    # one.
+    def self.reresolve(notes : Burl::Notes, note_id : Int64,
+                       line : Int32, text : String) : Int32?
+      note = notes.find(note_id)
+      return nil unless note
+      lines = Burl::Blocks.split(note.body)
+      return line if lines[line]? == text
+      return 0 if text.blank?
+      lines.index(text) || 0
+    end
+
+    # :ditto:
+    def self.reresolve(notes : Burl::Notes, section : Section, line : Line) : Int32?
+      reresolve(notes, section.note_id, line.number, line.text)
+    end
+  end
+end
