@@ -22,7 +22,31 @@ including the decisions that are nobody's ticket.
 
 Conventions:
 
-- One ticket per landable unit of work.
+- **A ticket is an epic, or a bug large enough to be worth its own
+  identity. Everything else is an action, and actions live on *Open*.**
+
+  The test is one question, and it is checkable rather than a matter of
+  taste: **could you hand this to an agent right now, on its own, with
+  its own acceptance criteria?** A thing that only makes sense as *"the
+  next step in delivering X"* is an action, however substantial.
+
+  This replaced "one ticket per landable unit of work" on 2026-09-10,
+  because that rule is why #490 acquired **fifteen** tickets in a day.
+  Region ids, a section shape, row counts, a drawer, a results
+  document, a golden pass — every one was a landable unit and not one
+  of them was a ticket by the question above. The overhead compounds
+  out of sight: once a step is a ticket it needs a trailer, and a
+  trailer needs somebody to read a ticket body and adjudicate
+  `Implements:` against `References:` — an apparatus that exists only
+  because the step was ticketed.
+
+- **An epic carries acceptance criteria, and they are how you know to
+  stop.** The scope evolves as you iterate — that is expected and not a
+  failure — so the AC is the fixed thing, written in terms of what a
+  person can do rather than which tickets are closed. #490 ran a full
+  day without any, and "are we done" was answered by "have the tickets
+  closed", where the tickets were steps somebody had invented that
+  morning.
 - **Close the ticket with a commit trailer.** sourcehut reads four keys
   — `References`, `Implements`, `Fixes`, `Closes` — and the value must be
   the **full ticket URL**. The `#17` shorthand GitHub habits suggest is

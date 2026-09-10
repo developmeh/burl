@@ -43,17 +43,35 @@ agent needs into the briefing rather than making it fetch them.
 
 ## Rules
 
-- **A line is a ticket number and one imperative.** No reasoning, no
-  history, no links to notes. The *why* lives on the sr.ht ticket; the
-  line holds the number that points at it.
+- **Most lines are actions and carry no ticket number.** A line is one
+  imperative. No reasoning, no history, no links to notes. Where a
+  ticket exists the line holds its number and the *why* lives there;
+  where none does, the line is the whole record and the argument
+  belongs in the commit that closes it.
+
+  **A ticket is an epic, or a bug large enough to be worth its own
+  identity — something you could hand an agent right now, on its own,
+  with its own acceptance criteria.** Everything else is an action.
+  That test is in `CLAUDE.md` with what it cost to learn: #490 acquired
+  fifteen tickets in a day under the older reading, and all but two
+  were steps.
 - **Anything asked for in conversation gets a line before it gets an
   agent.** This is the rule the 2026-09-07 audit exists for: seven of
   nine tickets closed that day had no line, and every one that came
   from a direct request was among them. An ask that is not on the list
   is competing against 150 tickets with no entry in the race.
-- **Both records are written.** A new item gets an sr.ht ticket and a
-  line on *Open*. The ticket carries the argument; the line carries the
-  priority.
+- **A ticket-worthy item gets both records; an action gets one.** A
+  ticket gets an sr.ht ticket *and* a line on *Open* — the ticket
+  carries the argument, the line carries the priority. **An action gets
+  the line only.** Writing a ticket for an action is what turned one
+  epic into fifteen numbers, and the line is what makes work compete;
+  the ticket was never the part doing that job.
+
+- **An epic carries acceptance criteria, and the AC is how you know to
+  stop.** Not "the tickets are closed" — a scope is allowed to evolve as
+  it is built, so the closed set moves and the AC does not. Write them
+  as what a person can do. An epic without them measures completion
+  against a checklist somebody invented on the way in.
 - **A subtask closes when the work is committed** — the agent's own
   act, before anything merges. **A parent closes on merge**, through
   the commit trailer, and the line is ticked with
