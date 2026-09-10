@@ -337,6 +337,9 @@ module Burl
             # an overlay opened over it goes back to it (#495). The pane
             # and the keyboard move together, which `#update`'s first
             # line also guarantees.
+            # Escape in the drawer closes it (#496); the reference it showed
+            # stays, and gets the keys below.
+            close_search! if @mode == Mode::Search
             hide_reference! if @mode == Mode::Tasks
             @mode = @shown ? Mode::Tasks : Mode::Tree
             nil
@@ -802,6 +805,20 @@ module Burl
           # owns the text. This is the way *to* that place, which is what
           # a read-only aggregate is for.
           "tasks-open" => -> { open_selected_task! },
+
+          # The search drawer (#496, #499). `search` toggles the strip and
+          # its keys; the rest are the drawer's controls, one named action
+          # each because the kinds, the match modes and `lines` are closed
+          # sets. Scope chips are the open set and have no action per chip:
+          # they arrive by pointing (`search-in-note`), by typing, and
+          # leave by Backspace (`search-scope-drop`) or a right-click.
+          "search"            => -> { toggle_search! },
+          "search-submit"     => -> { submit_search! },
+          "search-focus-next" => -> { search_focus_next! },
+          "search-match-next" => -> { set_search_query!(SearchDrawer.step_match(@search_query)) },
+          "search-lines-next" => -> { set_search_query!(SearchDrawer.step_lines(@search_query)) },
+          "search-in-note"    => -> { search_in_selected! },
+          "search-scope-drop" => -> { set_search_query!(SearchDrawer.without_last_place(@search_query)) },
 
           # --- #296's reading-view filter -------------------------------
           #
@@ -1432,6 +1449,16 @@ module Burl
         # lets a golden photograph a task being ticked at all.
         MAX_TODO_TOGGLES.times do |i|
           actions[App.todo_toggle_action(i)] = -> { toggle_todo!(i); nil }
+        end
+        # The search drawer's four kind toggles (#496): a closed set, so
+        # one named action each, minted from the same label the chip
+        # draws (`SearchDrawer.kind_label`) so a scenario names what it
+        # sees.
+        Search::Query::ALL_KINDS.each do |kind|
+          actions[App.search_kind_action(kind)] = -> {
+            set_search_query!(SearchDrawer.toggle_kind(@search_query, kind))
+            nil
+          }
         end
 
         # #213's table cells, on exactly the pattern above and bounded

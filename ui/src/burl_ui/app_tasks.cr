@@ -224,7 +224,14 @@ module Burl
       # At least one, which is `ChipRow::Placement`'s guarantee: `all` is
       # always drawn.
       private def virtual_chip_rows : Int32
+        # The chips are the task list's (#180); a search reference (#496)
+        # has no tag vocabulary and its header is one row shorter.
+        return 0 unless virtual_chips?
         place_virtual_chips { }.rows
+      end
+
+      private def virtual_chips? : Bool
+        (ref = @shown) ? ref.source.is_a?(VirtualNote::TaskSource) : false
       end
 
       # The lens row's three labels, left to right on their own row, in
@@ -592,6 +599,7 @@ module Burl
             return
           end
           # The chips' arm -- the tenant. #497 deletes this block.
+          return unless virtual_chips?
           each_virtual_chip do |tag, x, y, w|
             next unless px >= x && px < x + w && py >= y && py < y + TASKS_CHIP_H
             set_tasks_filter!(tag)
@@ -656,11 +664,17 @@ module Burl
       # notice, and the lens row on the right.
       private def draw_virtual_header(ref : VirtualNote::Reference) : Nil
         y = virtual_header_top + (TASKS_HEADER_H - MENU_FONT_SIZE) // 2
-        title = TaskList.header(ref.note.count)
+        # The task list keeps its `TASKS - 12`; a search reference is
+        # titled by its source, the same words #497's row will carry.
+        title = ref.source.is_a?(VirtualNote::TaskSource) ? TaskList.header(ref.note.count) : ref.label
         draw_text(title, virtual_header_x, y, MENU_FONT_SIZE, TASKS_LABEL)
         note = @virtual_notice || TaskList::HINT
-        draw_text(note, virtual_header_x + measure_text(title, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD,
-          y, MENU_FONT_SIZE, TASKS_LABEL)
+        note_x = virtual_header_x + measure_text(title, MENU_FONT_SIZE) + 2 * TASKS_CHIP_PAD
+        # Only when it fits: a search reference's title is as long as its
+        # query, and a hint cut by the pane's scissor reads as a word.
+        if note_x + measure_text(note, MENU_FONT_SIZE) <= @body_pane_x + @body_pane_width - CONTEXT_PAD
+          draw_text(note, note_x, y, MENU_FONT_SIZE, TASKS_LABEL)
+        end
         each_virtual_lens do |view, x, ly, w|
           lit = view == ref.lens
           Raylib.draw_rectangle(x, ly, w, TASKS_CHIP_H, HIGHLIGHT) if lit
@@ -674,6 +688,7 @@ module Burl
       # than an outlined box for each, for the reason HANDOFF records
       # about `draw_rectangle_lines`.
       private def draw_virtual_chips : Nil
+        return unless virtual_chips?
         each_virtual_chip do |tag, x, y, w|
           lit = tag == @tasks_filter
           Raylib.draw_rectangle(x, y, w, TASKS_CHIP_H, HIGHLIGHT) if lit

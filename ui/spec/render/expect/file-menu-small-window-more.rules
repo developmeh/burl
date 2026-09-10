@@ -25,7 +25,7 @@
 # scrolling menu is a new input path, and `BURL_UI_SCRIPT` is
 # structurally blind to input paths.
 mode FileMenu
-menu Export Markdown..., Export HTML..., Without attachments..., Help, Quit
+menu Export SQL..., Export Markdown..., Export HTML..., Without attachments..., Help, Quit
 
 # Unchanged underneath, as on page one.
 rows 2

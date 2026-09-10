@@ -405,6 +405,13 @@ module Burl
         entries = CONTEXT_MENU_ENTRIES.map do |entry|
           RaylibWidgets::PopupMenu::Entry.new(entry[:label], entry[:action])
         end
+        # `Search in X...` (#499): scope by pointing. A plain entry, not a
+        # submenu -- it takes an action and displays no current value --
+        # and an include only: exclusion is a chip's right-click in the
+        # drawer and never a row here (Paul, 2026-09-07). The title is
+        # cut to the menu's width with `..`, so a long name is ink inside
+        # the menu's region rather than over its edge.
+        entries << RaylibWidgets::PopupMenu::Entry.new(search_in_label, "search-in-note")
         entries << RaylibWidgets::PopupMenu::Entry.heading(CONTEXT_MENU_FORMAT_HEADER)
         CONTEXT_MENU_FORMATS.each do |format|
           entries << RaylibWidgets::PopupMenu::Entry.new(
@@ -436,6 +443,18 @@ module Burl
       # and if they ever do, `#update_context_menu`'s existing
       # `@actions[action]?` guard raises by name instead of silently
       # doing nothing.
+      SEARCH_IN_PREFIX = "Search in "
+      SEARCH_IN_SUFFIX = "..."
+
+      # The entry's label for the selected row, fitted to the menu.
+      def search_in_label : String
+        title = @tree.selected_row.try(&.item.title) || ""
+        room = CONTEXT_MENU_WIDTH - 2 * TEXT_X -
+               measure_text(SEARCH_IN_PREFIX + SEARCH_IN_SUFFIX, MENU_FONT_SIZE)
+        cut = Footer.truncate(title, room) { |s| measure_text(s, MENU_FONT_SIZE) }
+        SEARCH_IN_PREFIX + cut + SEARCH_IN_SUFFIX
+      end
+
       def self.format_action(format : String) : String
         "set-format-#{format}"
       end

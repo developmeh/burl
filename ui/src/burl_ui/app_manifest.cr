@@ -673,6 +673,30 @@ module Burl
                 j.field "tags" { j.array { @tasks_tags.each { |t| j.string t.label } } }
               end
             end
+            # The search drawer's model side (#496, #499): whether the
+            # strip is up and has the keys, and the query every control
+            # rewrites -- text, kinds, match, lines, the scope chips as
+            # drawn -- plus the status line. What a `.rules` file asserts
+            # a `search-*` action did, without a pixel.
+            j.field "search" do
+              j.object do
+                j.field "open", @search_open
+                j.field "focus", @mode == Mode::Search ? @search_focus : ""
+                j.field "text", @search_field.text
+                j.field "query", @search_query.text
+                j.field "kinds" { j.array { @search_query.kinds.each { |k| j.string SearchDrawer.kind_label(k) } } }
+                j.field "match", SearchDrawer.match_label(@search_query.match)
+                j.field "lines", SearchDrawer.lines_label(@search_query)
+                j.field "scope" do
+                  j.array do
+                    search_scope_chips.each do |(place, title)|
+                      j.string SearchDrawer.chip_label(title, place.exclude)
+                    end
+                  end
+                end
+                j.field "status", search_status
+              end
+            end
             # The personal dictionary panel's model-side ground truth
             # (#252), on the contract the two objects above keep and
             # emitted in every mode for their reason: a field that only

@@ -498,6 +498,10 @@ module Burl
         # short by exactly this strip. It draws nothing at all -- and the
         # strip does not exist -- for any file with no shaders in it,
         # which is every fixture the 111 goldens were recorded against.
+        # The search drawer (#496), in the strip `#content_h` reserved
+        # between the panes and the shader offer. Not an overlay, for the
+        # offer's reason: every pane above stopped at `#content_h`.
+        draw_search_drawer
         draw_shader_offer
 
         # After both panes and all three overlays, and before the file

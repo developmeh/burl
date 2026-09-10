@@ -303,6 +303,19 @@ module Burl
           sx, sy, sw, sh = shader_offer_bounds
           emit.call("shader_offer", sx, sy, sw, sh)
         end
+        # The search drawer (#496), declared on the predicate
+        # `#draw_search_drawer` paints on and `#content_h` subtracts on.
+        # Two rectangles: `drawer` is the strip the reflow reserves, and
+        # `drawer.search` is the `Find` field inside it -- the one control
+        # that takes keystrokes. The kind toggles and the `in:` row are
+        # rows of the strip and get no name of their own, on note 81
+        # §11.10's rule that rows are not bindable.
+        if search_drawer_open?
+          dx, dy, dw, dh = search_drawer_bounds
+          emit.call("drawer", dx, dy, dw, dh)
+          fx, fy, fw, fh = search_field_bounds
+          emit.call("drawer.search", fx, fy, fw, fh)
+        end
         # The CONTEXT column's sections (#492), computed in
         # `app_context_pane.cr` where the column's geometry lives rather
         # than restated here -- a rectangle in this file would be a

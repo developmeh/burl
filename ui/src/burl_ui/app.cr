@@ -32,6 +32,7 @@ require "./external_links"
 require "./palette"
 require "./task_list"
 require "./virtual_note"
+require "./search_drawer"
 require "./word_list"
 require "./overlay"
 
@@ -180,6 +181,12 @@ module Burl
         # because everything the panel holds is rebuilt on the way *in*
         # (`#open_tasks!`).
         Tasks
+        # The search drawer (#496): the strip across the bottom has the
+        # keys. Its own mode on `Find`'s terms -- Escape leaves it, a
+        # click into a field takes it back -- while the strip itself
+        # staying open is `@search_open`'s fact, not the mode's. See
+        # `app_search.cr`.
+        Search
         # The merge conflict resolver (#149): what a drain could not
         # merge, one row at a time, with the two answers. A modal overlay
         # over the tree, so it takes the `Settings`/`ThemeEditor` shape
@@ -927,6 +934,18 @@ module Burl
         @virtual_memo = nil.as({Tuple(UInt64, String?, Int32, Int32, UInt64, Bool, Int32, Array(Int32), String, Int32, Int32), Array(StyledLine)}?)
         @virtual_rows = [] of Int32?
         @virtual_notice = nil.as(String?)
+        # The search drawer (`app_search.cr`, #496): whether the strip is
+        # up, the one query every control rewrites, the two fields, which
+        # of them has the keys, the names the last `in:` could not
+        # resolve, and the reference the last Enter produced.
+        @search_open = false
+        @search_query = Search::Query.new
+        @search_field = RaylibWidgets::LineEdit.new(max_chars: SEARCH_MAX_CHARS)
+        @search_scope_field = RaylibWidgets::LineEdit.new(max_chars: SEARCH_MAX_CHARS)
+        @search_focus = SEARCH_FOCUS_FIND
+        @search_unknown = [] of String
+        @search_last = nil.as(VirtualNote::Reference?)
+        @search_result = nil.as(Search::Document?)
 
         # The personal dictionary's panel (`app_dictionary.cr`, #252):
         # the words the file has learned, which one is highlighted, the
@@ -1406,6 +1425,14 @@ module Burl
         @virtual_memo = nil
         @virtual_rows = [] of Int32?
         @virtual_notice = nil
+        # A scope names stable ids of the file that was just closed.
+        @search_open = false
+        @search_query = Search::Query.new
+        @search_field.clear
+        @search_scope_field.clear
+        @search_unknown = [] of String
+        @search_last = nil
+        @search_result = nil
         # The words belong to the file that was just closed -- the same
         # rule `@dictionary` itself follows two dozen lines up, where it
         # is rebuilt rather than reused. Leaving the list would show the
@@ -3231,6 +3258,13 @@ module Burl
           @actions["goto-next-marked-line"].call
           return
         end
+        # The search drawer (#496), before every pane arm because it is
+        # in none of them: the strip sits below `content_h`, where no
+        # pane reaches, and a press in it is a toggle, a field or a chip.
+        if in_search_drawer?(px, py)
+          handle_search_click(px, py)
+          return
+        end
         # The CONTEXT column, checked first because it is disjoint from
         # the other three. Before D5's interaction item there was no arm
         # for it at all and a press out here fell through to
@@ -3353,7 +3387,21 @@ module Burl
       # declines the gutter on its own. Asking the pane is the same
       # answer arrived at once instead of twice.
       def handle_right_click(px : Int32, py : Int32) : Nil
-        if @panes.context.contains?(px, py)
+        # The search drawer (#499), first for `#handle_click`'s reason: the
+        # strip is below every pane, and a right-click on a scope chip is
+        # the one gesture that excludes a note from a search.
+        #
+        # **This router's `else` is a tree-shaped default, so every new
+        # pane inherits "right-click does nothing" until it declares an
+        # arm here.** The body pane met that (#115, the arm below); the
+        # drawer met it again -- a real mouse on a chip fell through to
+        # `#open_context_menu_at`, whose `in_tree_pane` guard declined
+        # it, and exclusion had no gesture at all. The next pane to land
+        # (`context.filters`, the results body) should read this sentence
+        # before its first right-click.
+        if in_search_drawer?(px, py)
+          handle_search_right_click(px, py)
+        elsif @panes.context.contains?(px, py)
           handle_context_right_click(px, py)
         elsif @panes.body.contains?(px, py)
           # The body pane's arm (#115). It was the third case all along
@@ -4084,6 +4132,8 @@ module Burl
             update_merge_editor
           when Mode::Tasks
             update_tasks
+          when Mode::Search
+            update_search
           when Mode::Dictionary
             update_dictionary
           when Mode::LineConflict
@@ -4342,6 +4392,7 @@ module Burl
         when Mode::EditBody
           todo_pairs_panel_open? ? todo_pairs_paste! : @body_editor.paste
         when Mode::Find   then find_paste!
+        when Mode::Search then search_paste!
         when Mode::Rename then rename_paste!
           # #188. The hex field had no paste at all before it -- the
           # editor's Ctrl guard existed only to stop a Ctrl+V typing a
@@ -4858,7 +4909,10 @@ module Burl
             # discoverable route #150 named as the condition for retiring
             # it -- the File menu's "Find" row -- landed with this change
             # (#151), so the condition is met rather than deferred.
-            @actions["find"].call
+            # With Shift, the search drawer (#496): Sublime's own "Find in
+            # Files" chord, the reference note 81 §2 names, ratified by
+            # Paul 2026-09-10. Ctrl+F stays the title quick-jump (§14 Q6).
+            @actions[@shift_down.call ? "search" : "find"].call
           elsif Raylib::KeyboardKey::T.pressed?
             # Ctrl/Cmd+T: the top-level task list (#180). Beside Ctrl+F
             # because it is the same kind of binding -- "go to that
