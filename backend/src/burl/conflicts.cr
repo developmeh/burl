@@ -412,7 +412,7 @@ module Burl
           raise Error.new("Edited does not apply to smart view clause conflict #{id} — " \
                           "a clause is a structured value, and a text box can produce a " \
                           "filter nobody wrote; resolve with Mine or Theirs, or edit the " \
-                          "view in the smart-view editor once it exists (#500)")
+                          "view in the smart-view editor (#505)")
         end
       end
 
