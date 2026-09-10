@@ -419,25 +419,23 @@ module Burl
       # the first frame exists, so a rectangle a draw wrote down is a
       # rectangle a scripted click has nothing to resolve against.
 
-      # The bound every CONTEXT list starts with.
+      # The bound a given CONTEXT list is drawn at, or nil for all of it.
       #
-      # Note 81 §3 decides that every CONTEXT list *is* bounded and
-      # never says what the bound is; #494's menu offers
-      # `Show 5 / 10 / 20 / all`, which is the menu rather than the
-      # default. 5 is the smallest thing that menu can ask for, and is a
-      # placeholder for Paul's answer rather than a considered choice --
-      # **it is one constant on purpose**, so that answering the question
-      # is an edit here and #494's setting can replace it in one place.
+      # #493 shipped this as a constant 5 while note 81 §3 said only that
+      # every CONTEXT list *is* bounded and never what the bound was.
+      # #494 makes it the setting §14 Q5 asks for: **one value, two ways
+      # in** -- the section header's right-click and a row in the settings
+      # panel -- keyed by region id rather than by position, for #492's
+      # reason.
       #
-      # No value changes a row in the current corpus: the demo seed's
-      # longest CONTEXT list is two backlinks, so at 5, 10 or 20 the same
-      # rows are drawn and the only pixel that moves is the chevron. That
-      # also means **the overflow row has no golden behind it** until
-      # #494's setting can drive a scenario down to a bound of 1;
-      # `context_section_spec.cr` is what covers it in the meantime, on
-      # ADR-0024 §9's terms for a model whose pixels are not
-      # photographed.
-      CONTEXT_ROW_BOUND = 5
+      # The default is still 5 and still stated in one place; that place
+      # is `Settings::DEFAULT_CONTEXT_SECTION_ROWS` now. `nil` is `all`,
+      # which `ContextSection` already reads as "not a bounded list" --
+      # so choosing `all` for a list makes it behave exactly like REFLOW:
+      # no count, no overflow row, every row drawn.
+      def context_row_bound(id : String) : Int32?
+        @settings.context_section_rows_for(id)
+      end
 
       # Which sections the reader has closed, and which have had their
       # overflow row clicked. Region ids, so they survive a section
@@ -496,7 +494,7 @@ module Burl
 
       def backlinks_section : ContextSection
         context_section("context.backlinks", "BACKLINKS", @backlinks.size,
-          bound: CONTEXT_ROW_BOUND)
+          bound: context_row_bound("context.backlinks"))
       end
 
       # `trailing_rows: 1` is `+ add file`, which is an offer rather than
@@ -505,7 +503,8 @@ module Burl
       # closed chevron.
       def attachments_section : ContextSection
         context_section("context.attachments", "ATTACHMENTS",
-          @attachments.size, bound: CONTEXT_ROW_BOUND, trailing_rows: 1)
+          @attachments.size, bound: context_row_bound("context.attachments"),
+          trailing_rows: 1)
       end
 
       # Bounded on `#links_out_rows` rather than on `@links_out`: the
@@ -513,7 +512,7 @@ module Burl
       # has to count.
       def links_out_section : ContextSection
         context_section("context.links_out", "LINKS OUT",
-          links_out_rows.size, bound: CONTEXT_ROW_BOUND)
+          links_out_rows.size, bound: context_row_bound("context.links_out"))
       end
 
       # The three unbounded ones. `bound: nil` is not "unlimited" -- it

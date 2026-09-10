@@ -382,6 +382,37 @@ module Burl
       SETTINGS_ROW_PIN_TAB_SIZE  = SETTINGS_ROW_PIN_WRAP_AT + 1
       SETTINGS_ROW_PIN_THEME     = SETTINGS_ROW_PIN_TAB_SIZE + 1
 
+      # --- #494: a row per bounded CONTEXT section ----------------------
+      #
+      # Note 81 §14 Q5 asked for the row count to be settable **both**
+      # ways, and this is the half that persists visibly: the section
+      # header's right-click is discoverable where the bound is felt,
+      # and these rows are where somebody looking for the setting will
+      # look. They write the same value through the same setter.
+      #
+      # **Only the bounded sections get a row**, which is
+      # `ContextSection#bounded?` deciding it rather than a list chosen
+      # here. REFLOW, EXTENSION, TODO and TASKS have no bound to
+      # configure -- they are controls and counts, not lists -- and a
+      # `Show 5` beside one of them would be the inert control this
+      # panel's own plan says not to ship: a widget that looks like it
+      # does something and does not.
+      #
+      # **Keyed by region id, in the order the column draws them.** The
+      # ids are the vocabulary #492 established, and the order is
+      # `#context_sections`' so that reading the panel and reading the
+      # column give the same answer. The labels are derived from the ids
+      # rather than written twice, so a section renamed in one place
+      # cannot keep its old name here.
+      SETTINGS_SECTION_ROW_IDS = %w[
+        context.backlinks
+        context.attachments
+        context.links_out
+      ]
+      SETTINGS_ROW_SECTION_FIRST = SETTINGS_ROW_PIN_THEME + 1
+      SETTINGS_ROW_SECTION_LAST  = SETTINGS_ROW_SECTION_FIRST +
+                                   SETTINGS_SECTION_ROW_IDS.size - 1
+
       # **This is the count the panel outgrew, and #330 is why that is
       # no longer the same thing as the count it draws.**
       #
@@ -396,7 +427,7 @@ module Burl
       # The two are still the same number at every window with room for
       # them, which is every other render scenario in the suite, so the
       # scrollbar is absent and no committed golden gains one.
-      SETTINGS_FORM_ROWS = SETTINGS_ROW_PIN_THEME + 1
+      SETTINGS_FORM_ROWS = SETTINGS_ROW_SECTION_LAST + 1
 
       # The scroll bar's width, and the reason it is 8 rather than
       # anything raygui would have chosen: it has to fit in the margin
@@ -1502,6 +1533,8 @@ module Burl
           else
             draw_settings_pin_row(row, "theme", "Theme", "theme")
           end
+        when SETTINGS_ROW_SECTION_FIRST..SETTINGS_ROW_SECTION_LAST
+          draw_settings_section_rows_row(row)
         else
           raise "burl: settings form row #{row} has nothing to draw"
         end
@@ -1644,6 +1677,54 @@ module Burl
       # asked to draw these itself. Vertically centred against the
       # control beside it rather than against the row, so a label and its
       # control share a baseline.
+      # One `Rows: BACKLINKS` spinner (#494).
+      #
+      # `0` is `all`, which is `Settings::CONTEXT_SECTION_ROWS_ALL` and
+      # is the value the *storage* uses -- so the spinner's floor is 0
+      # rather than 1, and stepping down past 1 reaches "show all"
+      # instead of stopping. That reads oddly stated and correctly on
+      # screen: the numbers a person walks through are 1, 2, 3 ... and
+      # then 0 for "no limit", which is the same convention
+      # `Settings#context_section_rows_for` translates into an `Int32?`
+      # for everything above it.
+      #
+      # The label is `#context_sections`' own, less the `context.`
+      # prefix, so a section renamed there is renamed here. Deriving it
+      # beats a second table for the reason #492 gives about names
+      # generally: two lists of the same strings drift, and the drift is
+      # silent.
+      private def draw_settings_section_rows_row(row : Int32) : Nil
+        id = SETTINGS_SECTION_ROW_IDS[row - SETTINGS_ROW_SECTION_FIRST]
+        draw_settings_label("Rows: #{id.sub("context.", "").tr("_", " ")}", row)
+        value = @settings.context_section_rows_for(id) ||
+                Settings::CONTEXT_SECTION_ROWS_ALL
+        Raygui.spinner(settings_control_bounds(row),
+          Pointer(LibC::Char).null, pointerof(value),
+          Settings::CONTEXT_SECTION_ROWS_ALL, Settings::MAX_CONTEXT_SECTION_ROWS,
+          false)
+        set_section_rows_setting!(id, value)
+      end
+
+      # The panel's half of #494's one setting.
+      #
+      # Guarded on no-change like `#set_font_size!` and every other
+      # setter this panel drives: raygui hands back the current value on
+      # every frame whether or not anybody touched it, so an unguarded
+      # write would call `Settings#save` sixty times a second while the
+      # panel is open.
+      #
+      # Writes through `Settings#set_context_section_rows!` -- the same
+      # method `#set_section_rows!` calls for the header menu -- which is
+      # what makes §14 Q5's "they write the same per-section setting"
+      # true by construction rather than by two call sites agreeing.
+      private def set_section_rows_setting!(id : String, value : Int32) : Nil
+        rows = value <= Settings::CONTEXT_SECTION_ROWS_ALL ? nil : value
+        return if rows == @settings.context_section_rows_for(id)
+        @settings.set_context_section_rows!(id, rows)
+        @settings.save
+        update_context_scroll!
+      end
+
       private def draw_settings_label(text : String, row : Int32) : Nil
         bounds = settings_control_bounds(row)
         draw_text(text, SETTINGS_PANEL_X + 6,

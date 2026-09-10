@@ -710,6 +710,22 @@ module Burl
       # a per-row `x`, not raygui and not a modal dialog.
       def handle_context_right_click(px : Int32, py : Int32) : Nil
         return if py >= content_h
+        # #494's `Show 5 / 10 / 20 / all`, asked before the arming below.
+        #
+        # It returns `false` over an unbounded section's header and over
+        # everything that is not a header at all, so this is one question
+        # rather than an ordering -- a header row and an attachment row
+        # are disjoint bands, the way every other pair in this column is.
+        #
+        # **Before the disarm**, which is the one interaction worth
+        # stating: an armed attachment plus a right-click on a header
+        # would otherwise spend the gesture on disarming and never open
+        # the menu. Opening it *and* disarming would make the escape
+        # hatch a side effect of an unrelated action, which is the
+        # argument `#handle_context_click` already makes about its own
+        # armed branch. The menu wins, the arm survives, and the next
+        # click anywhere disarms as it always did.
+        return if open_section_menu_at(px, py)
         index = attachment_row_at(px, py)
         # A right-click on anything else in the column -- the add row, a
         # backlink, the empty space -- disarms rather than being ignored,

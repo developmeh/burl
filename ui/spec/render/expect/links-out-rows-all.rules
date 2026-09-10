@@ -1,0 +1,27 @@
+# #494: `all` chosen from the LINKS OUT header's menu.
+#
+# The end-to-end path: a real overflow, a right-click on the section
+# whose bound it is, a choice, and the setting written through the one
+# setter the settings panel's rows also go through. All six rows drawn
+# and no overflow row under them.
+#
+# **The header loses its count**, which is the detail worth asserting
+# and is not a bug. §11 item 2 is "a count only where the list is
+# bounded", and `all` is `ContextSection`'s `bound: nil` -- the same
+# state REFLOW is in. So choosing `all` makes the section behave exactly
+# like an unbounded one, count included, rather than like a bounded one
+# with a very large bound. That falls out of the shape instead of being
+# a case anybody wrote.
+#
+# `mode Tree` because the click that picked the entry closed the menu
+# back to Tree, which is `#close_section_menu`'s call and the same one
+# `#close_view_menu` makes.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+links_out One (new), Two (new), Three (new), Four (new), Five (new), Six (new)
+# Seven rows: the header and six links, with nothing left over for an
+# overflow row -- the same 154px as `links-out-overflow`, reached from
+# the other direction.
+region context.links_out 580 172 220 154

@@ -1,0 +1,26 @@
+# #494: the section header's right-click menu.
+#
+# `Show 5 / 10 / 20 / all` over the BACKLINKS header, with `[x]` on the
+# value in force -- 5, the default, which no settings.json in this
+# corpus overrides.
+#
+# **`mode SectionMenu` is the assertion this file exists for.** It is a
+# mode of its own rather than a second `ContextMenu` state, on exactly
+# the reasoning `Mode::ViewMenu` and `Mode::SpellMenu` already carry in
+# `app.cr`'s enum -- different trigger, different pane -- plus one this
+# menu adds: every entry of the tree's right-click menu acts on the
+# selected note, and these act on a region id.
+rows 6
+selected 1
+mode SectionMenu
+row 1 title Getting started
+backlinks A nested note, Second root note
+
+# The three sections behind the menu, unchanged: opening it is not a
+# layout event, and the menu is drawn over the column rather than in it.
+# LINKS OUT at 44px is the two-row empty section, which is what says
+# this frame is the ordinary `context-backlinks` geometry with a popup
+# on top of it.
+region context.backlinks 580 28 220 66
+region context.attachments 580 100 220 66
+region context.links_out 580 172 220 44
