@@ -403,14 +403,6 @@ module Burl
         # between them is arbitrary and this just picks one.
         draw_merge_editor if @mode == Mode::MergeEditor
         draw_context_menu if @mode == Mode::ContextMenu
-        # The view-menu button's own popup (#403, #441) -- anchored in
-        # the CONTEXT pane rather than the body pane, on the same terms
-        # as `#draw_context_menu` just above it, so it is drawn here
-        # rather than inside the body pane's scissor further down.
-        draw_view_menu if @mode == Mode::ViewMenu
-        # #494's section-header menu, on exactly the same terms as the
-        # view menu above it: gated on its own mode, so a run that never
-        # right-clicks a section header draws not one pixel of it.
         draw_file_menu if @mode == Mode::FileMenu
         # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
         # in this pane and drawn on the identical terms: gated on its own
@@ -488,6 +480,26 @@ module Burl
         # were correct on that frame, because they describe what was
         # *asked for* rather than what survived to the framebuffer.
         draw_section_menu if @mode == Mode::SectionMenu
+
+        # The view-menu button's own popup (#403, #441), moved down here
+        # with the section menu by #497 -- it used to be drawn with the
+        # tree's context menu, above `#draw_context_pane`.
+        #
+        # It was safe there by accident and not by design. The menu is
+        # anchored under a button in the TASKS lens row, TASKS is the
+        # last section in the column, and on a tall window there is
+        # nothing below it to repaint the menu. On a short one there is:
+        # `#open_view_menu_at` clamps `y` to
+        # `content_h - entries * CONTEXT_MENU_ROW_H`, so at 500x300 the
+        # menu is pushed *up* onto the TASKS section it belongs to, and
+        # TASKS' own rows then painted straight through it.
+        # `view-menu-clamped` is that frame.
+        #
+        # #494 met the same thing one section up and its comment has the
+        # general form: every rule on such a frame passes, because the
+        # manifest describes what was asked for rather than what survived
+        # to the framebuffer.
+        draw_view_menu if @mode == Mode::ViewMenu
 
         # The shader-trust offer (ADR-0023 §5, ticket #124), in the strip
         # `#content_h` reserved for it directly above the footer.

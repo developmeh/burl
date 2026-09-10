@@ -56,10 +56,10 @@
 # (#242), `docs/adr/status-check.sh` (#234) and `docs/diagrams/
 # manifest.sh` (#228). It costs milliseconds and runs on darwin.
 #
-# ## The four spellings a declaration is recognised by
+# ## The five spellings a declaration is recognised by
 #
 # This is the part to read before adding a region, because a name
-# declared some fifth way fails the *second* half of the rule and the
+# declared some sixth way fails the *second* half of the rule and the
 # message will look like the name is missing rather than misspelled:
 #
 #   emit.call("name", ...)            # a layout region (app_regions.cr)
@@ -67,6 +67,7 @@
 #                                     # app_body.cr, app_draw.cr)
 #   Regions::Region.new("name", ...)  # the constructor, spelled out
 #   context_section("name", ...)      # a CONTEXT section (#493)
+#   filter_row("name", ...)           # a FILTERS field (#497)
 #
 # All four take the name as a string literal in first position, which is
 # what makes them greppable. **A name held in a variable is invisible
@@ -193,7 +194,7 @@ while IFS= read -r -d '' file; do
       sub(/^[ \t]*#.*$/, "", line)   # a whole-line comment
       sub(/[ \t]#.*$/, "", line)     # a trailing comment
 
-      pat = "(emit[.]call|record_region|context_section|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
+      pat = "(emit[.]call|record_region|context_section|filter_row|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
       while (match(line, pat)) {
         tok = substr(line, RSTART, RLENGTH)
         # Up to and including the *opening* quote, then the closing one.
@@ -242,6 +243,7 @@ region-promise-check: the rule this enforces (#492)
     record_region("name", ...)
     Regions::Region.new("name", ...)
     context_section("name", ...)
+    filter_row("name", ...)
 
 EOF
 }

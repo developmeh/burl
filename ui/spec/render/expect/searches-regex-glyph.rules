@@ -1,0 +1,21 @@
+# #497: the kind glyph, and a reference with no scope.
+#
+# `.re` rides directly after the query (note 81 §11 item 6) because it
+# says *how the text left of it is being matched*. At the far end of
+# the row, past the scope, it would read as a property of the scope.
+#
+# **No `in ...` at all**, which is the nil-scope rendering rather than
+# a missing one: #496's `Source#scope_label` returns nil for an empty
+# scope and there is no third state -- an empty scope and a cleared one
+# are the same array, so "everything" and "never narrowed" are one
+# fact. A row saying `in everything` would spend the column's width on
+# a tautology.
+#
+# `filters none` follows from the same thing: with no scope and no
+# kinds row yet, FILTERS has nothing to show and is absent rather than
+# drawing `(none)` -- SEARCHES' own rule, and TASKS' before it.
+mode Search
+searches SEARCH "burl" .re  2 x
+filters none
+region context.searches 580 28 220 44
+region context.backlinks 580 78 220 44

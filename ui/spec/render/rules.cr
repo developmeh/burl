@@ -285,6 +285,8 @@ class Manifest
   # The CONTEXT column's backlink rows, as drawn. Empty for a manifest
   # that predates the column, which is what those frames meant.
   getter backlinks : Array(String)
+  getter searches : Array(String)
+  getter filters : Array(String)
   # Its ATTACHMENTS rows, as drawn -- `outline.md (1.2 KB)`, size
   # suffix included, since the suffix is half of what the row asserts.
   # Empty for a manifest that predates D5, which is what those frames
@@ -565,6 +567,8 @@ class Manifest
     @footer_save = footer.try(&.["save"].as_s) || ""
     @footer_chip = footer.try(&.["chip"].as_s) || ""
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @searches = j["searches"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @filters = j["filters"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @task_counts = j["task_counts"]?.try(&.as_s) || ""
@@ -2427,6 +2431,31 @@ class Rules
         got_backlinks = @manifest.backlinks.map { |t| t.lchop("<- ") }
         check "backlinks: expected #{expected_backlinks.inspect}, got #{got_backlinks.inspect}" do
           got_backlinks == expected_backlinks
+        end
+      when "searches", "filters"
+        # #497's SEARCHES rows and the FILTERS rows under them, as
+        # drawn, comma-separated and in drawn order --
+        # `searches TASKS  4 x`, or `searches none` for a session
+        # holding no references.
+        #
+        # **Asserted after truncation, which is the point.** A reference
+        # row is query + scope + count + `x` fitted into 208 pixels at
+        # the 220 default and 158 at the 170 minimum, and note 81 §14 Q1
+        # is explicit that every width from 170 up must draw
+        # everything. A rule against the untruncated text would pass at
+        # both widths and prove nothing about either; this one fails the
+        # moment the fitting changes what a reader can actually read.
+        #
+        # The two share an arm because they are the same shape twice --
+        # a list of drawn strings from one section -- and a second arm
+        # would be the same eight lines with one word changed.
+        want_rows = line.split(' ', 2)[1]? || ""
+        want_rows = "" if want_rows == "none"
+        expected_rows = want_rows.split(',').map(&.strip).reject(&.empty?)
+        got_rows = (parts[0] == "searches" ? @manifest.searches : @manifest.filters)
+          .map(&.strip)
+        check "#{parts[0]}: expected #{expected_rows.inspect}, got #{got_rows.inspect}" do
+          got_rows == expected_rows
         end
       when "links_out"
         # The CONTEXT column's LINKS OUT rows (D7, ticket #1), as drawn,

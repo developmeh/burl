@@ -131,6 +131,9 @@ module Burl
         body.caret
         body.results
         context
+        context.searches
+        context.filters
+        context.filters.scope
         context.backlinks
         context.attachments
         context.links_out
@@ -192,11 +195,8 @@ module Burl
       # its own name. Which of the two ends up carrying the query field
       # is #496's to settle with the strip drawn, not a wireframe's.
       RESERVED = %w[
-        context.searches
-        context.filters
         context.filters.kinds
         context.filters.chips
-        context.filters.scope
       ]
 
       # Is this a name this build knows?

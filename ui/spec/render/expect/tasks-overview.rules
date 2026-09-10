@@ -34,3 +34,18 @@ body_lines 11
 # The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
 # held reference is the third state, and no editor rule is asked here.
 region body.results 400 0 160 430
+
+# #497: the task list *is* a reference, and SEARCHES lists it.
+#
+# That unification is note 81 §3's -- "#442 is unified with this:
+# `Mode::Tasks` becomes the same virtual-note-with-a-CONTEXT-reference
+# thing" -- and this line is where it stops being an argument and
+# becomes a row on screen. The count is the aggregate's own
+# (`Reference#note.count`), so it is the same four tasks the panel is
+# drawing, read from the same object rather than counted twice.
+searches TASKS  4 x
+# FILTERS draws nothing here and that is correct rather than missing: a
+# `TaskSource` has no kinds and no scope by construction, and a section
+# with nothing to show is absent rather than drawing `(none)` -- the
+# rule SEARCHES itself keeps, and TASKS before it.
+filters none

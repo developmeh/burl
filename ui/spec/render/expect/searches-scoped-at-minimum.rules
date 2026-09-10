@@ -1,0 +1,20 @@
+# #497: the same reference at the column's 170 minimum.
+#
+# Note 81 §14 Q1: **every width from 170 up must draw everything.** 170
+# is what a squeezed window falls back to, never a second design. The
+# pair with `searches-scoped` is the assertion -- same query, same
+# count, same `x`, and the *scope* is what gives way:
+#
+#     220   SEARCH "burl" in Second root n..  2 x
+#     170   SEARCH "burl" in Seco..  2 x
+#
+# That is `ReferenceRow`'s rule where it can be seen: truncate what the
+# reader can recover, and `filters` below still carries the scope in
+# full at both widths. The query and the count never move, because
+# losing either would cost the row its identity or its point.
+mode Search
+searches SEARCH "burl" in Seco..  2 x
+filters Second root note
+region context 629 0 171 372
+region context.searches 630 28 170 44
+region context.filters.scope 630 100 170 22
