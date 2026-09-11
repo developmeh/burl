@@ -139,6 +139,76 @@ module Burl
       end
     end
 
+    # One `key:value` pair on a task line, as a filter term (#364,
+    # #507 entry 13).
+    #
+    # Both halves are exact and case-sensitive, on `Tag`'s reason one
+    # paragraph up: a file holding `ike:sched` and `ike:Sched` holds
+    # two pairs, and a filter that merged them would answer a question
+    # about the file with a claim about itself.
+    #
+    # `Todotxt::TodoLine#pairs` is a `Hash(String, String)`, so a line
+    # carries one value per key and `key` alone would be a different
+    # question ("has a due date at all"). That question is not asked
+    # by anything drawn -- every kv chip in the wireframes is a whole
+    # pair, `ike:sched` and `due:7d` -- so it is deliberately not
+    # expressible rather than half-built.
+    record Pair, key : String, value : String, exclude : Bool = false do
+      def label : String
+        "#{key}:#{value}"
+      end
+    end
+
+    # A todo.txt priority letter as a filter term: `(B)`.
+    #
+    # In the union from the start rather than added later, which is
+    # burl-41's catch and the reason worth keeping: building the term
+    # union for kv and not for priority means retrofitting a member
+    # type into an already-serialising record **twice**, and #364 asks
+    # for all three in one sentence -- *"a tag, kv pair, or priority"*.
+    record Priority, letter : Char, exclude : Bool = false do
+      def label : String
+        "(#{letter})"
+      end
+    end
+
+    # What a group holds. A `+project`, an `@context`, a `key:value`
+    # pair, or a priority.
+    #
+    # A union rather than one record with a kind discriminator and
+    # four half-used fields: each member carries exactly its own
+    # halves, so `Pair.new(key: "ike")` does not compile and a
+    # `Priority` cannot acquire a name. Every member defines `#label`
+    # and `#exclude`, which is what lets a caller draw a chip or
+    # serialise a clause **without asking which kind it is** --
+    # Crystal resolves a call on a union when every member has it.
+    alias Term = Tag | Pair | Priority
+
+    # How the terms of one group combine. Note 81's second pass,
+    # entry 13, option B: each group is `any` or `all` over its own
+    # terms and the groups are AND'd with each other.
+    #
+    # `Join` rather than `Mode`, which `App` already has, and rather
+    # than `Match`, which is the other mode-ish thing on a query. The
+    # words a person sees are `any` and `all`; this is how they join.
+    enum Join
+      # OR within the group.
+      Any
+      # AND within the group.
+      All
+    end
+
+    # One group: its join, and its terms.
+    #
+    # **One level, no parentheses, no precedence.** Paul chose this
+    # (W11-B) over the implicit kind rule that shipped and over inline
+    # operator pills, *knowing it cannot express an OR of ANDs* --
+    # `(+burl and @desk) or (+design and @home)` is unrepresentable
+    # and there is deliberately no room for it here rather than a
+    # disabled hook. Only W11-C could express that, and it was
+    # declined for being an expression editor in a strip.
+    record Group, join : Join, terms : Array(Term)
+
     # One scope entry: a note **by stable id**, and whether the
     # subtree rooted there is included or excluded.
     #
@@ -199,8 +269,23 @@ module Burl
       getter match : Match
       # Scope entries, deduped by `stable_id` and sorted by it.
       getter scope : Array(Place)
-      # Tag chips, deduped by `{kind, name}` and sorted.
-      getter tags : Array(Tag)
+      # The groups, AND'd with each other. **Always the truth**: a
+      # query built from `tags:` has its default grouping
+      # materialised at construction, so there is no sentinel and no
+      # second path. Empty means no terms at all.
+      getter groups : Array(Group)
+      # Whether the text predicate distinguishes case.
+      #
+      # **Independent of `match`, and its default is not.** Note 81's
+      # third pass, entry 14: two toggles reach four states where the
+      # one cycling chip reached two, and the engine could already
+      # perform all four. The default is `match.regexp?` purely for
+      # compatibility -- a `match:regex` clause already written to a
+      # `.burl` carries no case line and has to keep reading back
+      # case-sensitive. That is a constraint from disk, not a
+      # preference, and it is the only place the old welded pair
+      # survives.
+      getter case_sensitive : Bool
       # 0 to 2, clamped. What `#effective_context_lines` does with it
       # is section 14 Q3's other half.
       getter context_lines : Int32
@@ -208,16 +293,129 @@ module Burl
       # All four, which is what a fresh drawer asks for.
       ALL_KINDS = [Kind::Titles, Kind::Body, Kind::Tasks, Kind::Tags]
 
+      # `tags` and `groups` are two ways to say the same thing and
+      # **only one of them is storage**. A caller passing `tags:` is
+      # saying "the default grouping over these terms", which is what
+      # every call site written before #507 meant and still means;
+      # `groups:` is the explicit form. Passing both is a caller
+      # contradicting itself, so the tags are folded in as one more
+      # group rather than silently dropped.
       def initialize(@text : String = "",
                      kinds : Enumerable(Kind) = ALL_KINDS,
                      @match : Match = Match::Text,
                      scope : Enumerable(Place) = [] of Place,
-                     tags : Enumerable(Tag) = [] of Tag,
+                     tags : Enumerable(Term) = [] of Term,
+                     groups : Enumerable(Group) = [] of Group,
+                     case_sensitive : Bool? = nil,
                      context_lines : Int32 = DEFAULT_CONTEXT_LINES)
         @kinds = kinds.to_a.uniq.sort_by!(&.value)
         @scope = Query.normalise_scope(scope)
-        @tags = Query.normalise_tags(tags)
+        @groups = Query.normalise_groups(groups, tags)
+        # The compatibility default, and the only welding left.
+        @case_sensitive = case_sensitive.nil? ? @match.regexp? : case_sensitive
         @context_lines = context_lines.clamp(MIN_CONTEXT_LINES, MAX_CONTEXT_LINES)
+      end
+
+      # The terms of every group, flattened -- what the whole query
+      # filters on, regardless of how it is grouped.
+      def terms : Array(Term)
+        @groups.flat_map(&.terms)
+      end
+
+      # The `+project` and `@context` terms alone.
+      #
+      # **A derived reader, not a second store.** Before #507 this was
+      # the field and groups did not exist; keeping it as a reader is
+      # what lets every caller written against it stay correct, and
+      # makes it impossible for a tag to be in the flat list and
+      # absent from the groups -- the failure that having both would
+      # have built in.
+      def tags : Array(Tag)
+        terms.compact_map { |term| term.as?(Tag) }
+      end
+
+      def pairs : Array(Pair)
+        terms.compact_map { |term| term.as?(Pair) }
+      end
+
+      def priorities : Array(Priority)
+        terms.compact_map { |term| term.as?(Priority) }
+      end
+
+      # Is this query grouped the way its own terms would group
+      # themselves?
+      #
+      # The default grouping is one `Any` group per kind of term --
+      # projects together, contexts together, pairs together,
+      # priorities together -- AND'd with each other. That is not a
+      # new rule: it is exactly what shipped before #507 (*same kind
+      # OR'd, kinds AND'd*), expressed as a grouping instead of as a
+      # special case in the matcher.
+      #
+      # **The default is materialised at construction, not stored as a
+      # sentinel.** `#groups` is always the truth, so the engine reads
+      # one thing and there is no second path to keep in step -- which
+      # is what makes "a query with no explicit grouping behaves as it
+      # did" true by construction. This predicate exists for the one
+      # caller that has to tell the two apart: `SmartView.serialize`
+      # writes plain term clauses for a default-grouped query, so a
+      # body already on disk round-trips byte-identically, and
+      # `group:` lines only when somebody actually grouped.
+      # **An empty group is ignored here**, which is what keeps a
+      # gesture from rewriting a file. `+ group` adds a row carrying no
+      # filter; without this reject the query stops being
+      # default-grouped, `SmartView.serialize` takes the `group:`
+      # branch for *every* clause, and a body that was
+      # `tag:+burl / tag:@home` becomes
+      # `group:any:+burl / group:any:@home`. `SmartView.rewrite` pairs
+      # clause text to block id byte for byte, so **no line survives**:
+      # N clauses deleted and N unrelated ones created, applied with no
+      # conflict, and a person editing the same view elsewhere loses
+      # their clause with nothing to notice.
+      #
+      # That is the rule `#with_exclusion` already keeps for a
+      # right-clicked chip, arriving through a different gesture. With
+      # the reject, `+ group` is a **zero-byte change to the file**,
+      # which is stronger than "a small one".
+      #
+      # **It therefore answers the serialiser's question and not the
+      # drawer's**, and `#grouped_by_hand?` below is the other one.
+      # See there for the two-line truth table and for the defect that
+      # separated them; they are deliberately **not** negations of each
+      # other.
+      def default_grouping? : Bool
+        @groups.reject(&.terms.empty?) == Query.default_grouping(terms)
+      end
+
+      # Has the person touched the grouping at all -- including opening
+      # a row they have not filled?
+      #
+      # **The drawer's question, and it is not `!default_grouping?`.**
+      # The two came apart the moment an empty group could exist and be
+      # invisible to serialisation, and a query holding one answers
+      # **true to both**:
+      #
+      #     query                        default_grouping?  grouped_by_hand?
+      #     +burl @home                  true               false
+      #     +burl @home, one open row    true               true
+      #     one `all` group of both      false              true
+      #
+      # The row is why this exists. `#with_exclusion` has two
+      # overloads, and the one that names no group **re-defaults the
+      # grouping** -- correct for a chip strip, and for a query with an
+      # open row it silently deletes the row the person just made.
+      # Press `+ group`, right-click a chip, row gone, nothing said.
+      # Found by the group-rows lane reading the commit that relaxed
+      # `#default_grouping?`, not by a failure (2026-09-11).
+      #
+      # It is a predicate rather than a condition composed at each call
+      # site because the composed form is what drifts: the next surface
+      # asking "is this ungrouped" reaches for the obvious name and
+      # gets the serialiser's answer. Same shape as the `#copy_with`
+      # note below -- a method exactly right for every caller it had,
+      # met by a new caller with a different question.
+      def grouped_by_hand? : Bool
+        @groups != Query.default_grouping(terms)
       end
 
       # One entry per `stable_id`, sorted by it, **and exclusion
@@ -242,15 +440,101 @@ module Burl
 
       # The same rule for chips, keyed on `{kind, name}` -- `+home`
       # and `@home` are two tags, as `TaskList::Tag` says.
-      def self.normalise_tags(tags : Enumerable(Tag)) : Array(Tag)
-        by_key = {} of {TagKind, String} => Bool
-        tags.each do |tag|
-          key = {tag.kind, tag.name}
-          by_key[key] = true if tag.exclude
-          by_key[key] ||= false
+      # The sort key that puts terms of one kind together and orders
+      # them inside it, so two filter sets meaning one search are one
+      # value. Projects, then contexts, then pairs, then priorities --
+      # declaration order of the union, written once here rather than
+      # implied in four places.
+      def self.term_order(term : Term) : {Int32, String, String}
+        case term
+        in Tag      then {term.kind.project? ? 0 : 1, term.name, ""}
+        in Pair     then {2, term.key, term.value}
+        in Priority then {3, term.letter.to_s, ""}
         end
-        by_key.keys.sort_by! { |(kind, name)| {kind.value, name} }
-          .map { |(kind, name)| Tag.new(kind: kind, name: name, exclude: by_key[{kind, name}]) }
+      end
+
+      # The identity two terms are the same term by -- everything
+      # except `exclude`, so `+home` and `-+home` collide and the
+      # exclusion rule below decides which survives.
+      def self.term_key(term : Term) : {Int32, String, String}
+        term_order(term)
+      end
+
+      # One entry per term, sorted, **and exclusion wins**.
+      #
+      # `Place`'s rule one screen up, applied to terms for the reason
+      # it gives: a filter set holding `+home` and `-+home` is a
+      # contradiction only a UI bug or a hand-edited view produces, so
+      # it needs a rule rather than a raise, and the two answers are
+      # not symmetric -- showing what somebody asked to hide puts text
+      # on screen they excluded on purpose.
+      def self.normalise_terms(terms : Enumerable(Term)) : Array(Term)
+        excluded = {} of {Int32, String, String} => Bool
+        first = {} of {Int32, String, String} => Term
+        terms.each do |term|
+          key = term_key(term)
+          first[key] ||= term
+          excluded[key] = true if term.exclude
+          excluded[key] ||= false
+        end
+        first.keys.sort_by! { |key| key }.map do |key|
+          term_with_exclusion(first[key], excluded[key])
+        end
+      end
+
+      # One term with its exclusion set, everything else untouched.
+      #
+      # Written once because three callers need it -- normalisation
+      # above and both `#with_exclusion` overloads -- and a second
+      # spelling of "rebuild this member with one field changed" is
+      # three places for a new union member to be forgotten.
+      def self.term_with_exclusion(term : Term, exclude : Bool) : Term
+        case term
+        in Tag      then Tag.new(kind: term.kind, name: term.name, exclude: exclude)
+        in Pair     then Pair.new(key: term.key, value: term.value, exclude: exclude)
+        in Priority then Priority.new(letter: term.letter, exclude: exclude)
+        end
+      end
+
+      # The grouping that reproduces the pre-#507 rule exactly: one
+      # `Any` group per kind of **included** term, plus one `All`
+      # group holding every **excluded** term.
+      #
+      # **The exclusions are the half that is easy to get wrong**, and
+      # getting it wrong silently widens every existing query. The old
+      # `#chips_pass?` OR'd includes within a kind and ANDed across
+      # kinds, but each exclusion rejected *independently* --
+      # `-+home -+work` means neither. Dropping the exclusions into
+      # their kind's `Any` group would make that "lacks home **or**
+      # lacks work", which almost everything satisfies. They are one
+      # `All` group because "not A and not B" is what a row of
+      # crossed-out chips means, and `search_spec.cr` has asserted it
+      # since #491.
+      def self.default_grouping(terms : Enumerable(Term)) : Array(Group)
+        normalised = normalise_terms(terms)
+        included, excluded = normalised.partition { |term| !term.exclude }
+        groups = included.group_by { |term| term_order(term)[0] }
+          .to_a.sort_by! { |(bucket, _)| bucket }
+          .map { |(_, members)| Group.new(join: Join::Any, terms: members) }
+        groups << Group.new(join: Join::All, terms: excluded) unless excluded.empty?
+        groups
+      end
+
+      # The groups a constructor's two arguments mean together.
+      #
+      # `tags:` is the default grouping over those terms and `groups:`
+      # is explicit, so a caller passing both has said two things: the
+      # explicit groups are kept as given and the loose terms are
+      # folded in as the default grouping of themselves. Nothing is
+      # dropped, which is the property that matters -- a term passed
+      # and silently absent is the bug this whole one-storage design
+      # is avoiding.
+      def self.normalise_groups(groups : Enumerable(Group),
+                                terms : Enumerable(Term)) : Array(Group)
+        explicit = groups.map { |group|
+          Group.new(join: group.join, terms: normalise_terms(group.terms))
+        }.to_a
+        explicit + default_grouping(terms)
       end
 
       # A copy with some fields replaced. `nil` means "unchanged",
@@ -265,15 +549,158 @@ module Burl
                     kinds : Enumerable(Kind)? = nil,
                     match : Match? = nil,
                     scope : Enumerable(Place)? = nil,
-                    tags : Enumerable(Tag)? = nil,
+                    tags : Enumerable(Term)? = nil,
+                    groups : Enumerable(Group)? = nil,
+                    case_sensitive : Bool? = nil,
                     context_lines : Int32? = nil) : Query
+        # `tags:` and `groups:` are one field here, unlike in the
+        # constructor: a copy naming either replaces the grouping
+        # wholesale, and naming neither keeps it. Passing `tags:`
+        # therefore *re-defaults* the grouping over those terms,
+        # which is what every pre-#507 caller of
+        # `copy_with(tags: ...)` already meant.
+        #
+        # **Which makes every surviving `copy_with(tags:)` call site a
+        # flattening waiting for a group to exist** (burl-41 and the
+        # group lane, 2026-09-11). `SearchDrawer#with_tag`,
+        # `#without_tag` and `#toggle_tag_exclude` all end here with
+        # `tags:`, and all three are correct *today* because nothing
+        # can build a group yet. The day AC 3 ships a `+ group` row,
+        # each of those gestures silently discards the grouping the
+        # person just built -- no error, no conflict, a query that
+        # parses. It is a migration the drawer owes, not a defect
+        # here: those three are precisely the pre-#507 callers this
+        # paragraph is about, and `#with_exclusion` is the verb
+        # `#toggle_tag_exclude` should become.
+        replaced = groups || (tags ? Query.default_grouping(tags) : @groups)
         Query.new(
           text: text || @text,
           kinds: kinds || @kinds,
           match: match || @match,
           scope: scope || @scope,
-          tags: tags || @tags,
+          groups: replaced,
+          case_sensitive: case_sensitive.nil? ? @case_sensitive : case_sensitive,
           context_lines: context_lines || @context_lines)
+      end
+
+      # --- the drawer's verbs (#507) --------------------------------
+      #
+      # The gestures the builder actually makes, named, because each
+      # one has to normalise and because the alternative is every
+      # surface composing `copy_with(groups:)` and growing its own
+      # copy of the rules. burl-eb's drawer calls exactly these.
+      #
+      # **Two overloads where the group is optional, and that is not
+      # sugar.** Adding a term *without* saying which group can only
+      # mean "put it where the default grouping would", which places
+      # it by kind; adding one *to group i* means group i. On a
+      # default-grouped query the first is right and the second would
+      # be wrong, because group 0 is whichever kind sorted first and
+      # an `@context` does not belong in the projects group.
+
+      # Add a term under the default grouping -- placed by its kind.
+      def with_term(term : Term) : Query
+        copy_with(groups: Query.default_grouping(terms + [term]))
+      end
+
+      # Add a term to one group, by index. Out of range is a no-op
+      # rather than a raise: an index is a drawn row, and a row that
+      # is gone by the time the click lands is the ordinary race, not
+      # a programming error.
+      def with_term(group : Int32, term : Term) : Query
+        return self unless (0...@groups.size).includes?(group)
+        replaced = @groups.map_with_index do |existing, index|
+          index == group ? Group.new(join: existing.join, terms: existing.terms + [term]) : existing
+        end
+        copy_with(groups: replaced)
+      end
+
+      # Remove a term wherever it is, and drop a group it empties.
+      def without_term(term : Term) : Query
+        replaced = @groups.map do |group|
+          Group.new(join: group.join,
+            terms: group.terms.reject { |held| Query.term_key(held) == Query.term_key(term) })
+        end
+        copy_with(groups: replaced.reject(&.terms.empty?))
+      end
+
+      # :ditto:, from one group only.
+      def without_term(group : Int32, term : Term) : Query
+        return self unless (0...@groups.size).includes?(group)
+        replaced = @groups.map_with_index do |existing, index|
+          next existing unless index == group
+          Group.new(join: existing.join,
+            terms: existing.terms.reject { |held| Query.term_key(held) == Query.term_key(term) })
+        end
+        copy_with(groups: replaced.reject(&.terms.empty?))
+      end
+
+      # Flip one group between `any` and `all`.
+      def with_join(group : Int32, join : Join) : Query
+        return self unless (0...@groups.size).includes?(group)
+        copy_with(groups: @groups.map_with_index { |existing, index|
+          index == group ? Group.new(join: join, terms: existing.terms) : existing
+        })
+      end
+
+      # Append an empty group for the builder to fill.
+      #
+      # An empty group is dropped by every other verb here, so this is
+      # the one place one can exist -- which is right: `+ group`
+      # creates a row before it has terms, and the row is the thing
+      # the person is about to fill.
+      def with_group(join : Join = Join::Any) : Query
+        Query.new(text: @text, kinds: @kinds, match: @match, scope: @scope,
+          groups: @groups + [Group.new(join: join, terms: [] of Term)],
+          case_sensitive: @case_sensitive, context_lines: @context_lines)
+      end
+
+      def without_group(group : Int32) : Query
+        return self unless (0...@groups.size).includes?(group)
+        copy_with(groups: @groups.each_with_index.reject { |(_, index)| index == group }.map { |(group_held, _)| group_held }.to_a)
+      end
+
+      # Flip a term between included and excluded (#507 AC 3). Paul's
+      # right-click, 2026-09-07.
+      #
+      # **An eighth verb rather than a composition**, and the reason is
+      # not the obvious one. `without_term(g, t).with_term(g, t')`
+      # looks equivalent and is not: `#without_term` drops a group it
+      # empties, so excluding the **only** term in a group deletes that
+      # group, shifts every later index down, and lands the re-added
+      # term in whichever group now sits at `g`. Measured on
+      # `[Any[+burl], All[@desk]]`, excluding `+burl` through the
+      # composition gives `[All[-+burl, @desk]]` -- two groups become
+      # one, and the term acquires a join nobody chose.
+      #
+      # Position, by contrast, was never the hazard: `normalise_terms`
+      # sorts on `term_order`, which does not read `exclude`, so a flip
+      # cannot move a term within its group either way.
+      #
+      # **No group named re-defaults the grouping**, which is what
+      # keeps a chip strip a chip strip. The default grouping puts
+      # includes in per-kind `Any` groups and every exclusion in one
+      # `All` group, so a flip genuinely *moves* the term between
+      # groups; replacing it where it sat would leave an exclusion
+      # inside an `Any` group, and the view would start writing
+      # `group:` lines because somebody right-clicked a chip.
+      def with_exclusion(term : Term, exclude : Bool) : Query
+        copy_with(tags: terms.map { |held|
+          Query.term_key(held) == Query.term_key(term) ? Query.term_with_exclusion(held, exclude) : held
+        })
+      end
+
+      # :ditto:, in one group and in place, so an explicit grouping
+      # stays exactly as the person built it. Out of range is a no-op,
+      # on `#with_term`'s reason.
+      def with_exclusion(group : Int32, term : Term, exclude : Bool) : Query
+        return self unless (0...@groups.size).includes?(group)
+        copy_with(groups: @groups.map_with_index { |existing, index|
+          next existing unless index == group
+          Group.new(join: existing.join, terms: existing.terms.map { |held|
+            Query.term_key(held) == Query.term_key(term) ? Query.term_with_exclusion(held, exclude) : held
+          })
+        })
       end
 
       # Is there anything here to run?
@@ -289,8 +716,12 @@ module Burl
       # "no hits, and here is the widening that fixes it" rather than
       # to a refusal. That is the same call `Find.empty_text` makes
       # about a half-typed regex -- three outcomes, not one.
+      # An empty group is not a filter. `#with_group` appends one
+      # for the builder to fill, so a query can hold a group and no
+      # terms -- that is a row on screen, not a question, and running
+      # it would return the whole notebook.
       def runnable? : Bool
-        !@text.blank? || !@tags.empty?
+        !@text.blank? || !terms.empty?
       end
 
       # Is there a text predicate at all, or is this chips-only?
@@ -359,9 +790,16 @@ module Burl
       # is involved.
       def pattern : Regex?
         return nil unless @match.regexp?
-        Regex.new(@text)
+        Regex.new(@text, regex_options)
       rescue ArgumentError
         nil
+      end
+
+      # The case flag as PCRE2 options. The one place the field turns
+      # into behaviour, so both match modes read it from here rather
+      # than each deciding.
+      def regex_options : Regex::Options
+        @case_sensitive ? Regex::Options::None : Regex::Options::IGNORE_CASE
       end
 
       # Why the pattern does not compile, or nil when it does (or

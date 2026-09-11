@@ -138,7 +138,7 @@ module Burl
         return nil unless query.text?
         case query.match
         in Match::Text
-          Matcher.new(Regex.new(Regex.escape(query.text), Regex::Options::IGNORE_CASE))
+          Matcher.new(Regex.new(Regex.escape(query.text), query.regex_options))
         in Match::Regexp
           pattern = query.pattern
           pattern ? Matcher.new(pattern) : nil
@@ -337,7 +337,16 @@ module Burl
       def self.subject(query : Query) : String
         parts = [] of String
         parts << query.text.inspect if query.text?
-        query.tags.each { |tag| parts << (tag.exclude ? "-#{tag.label}" : tag.label) }
+        # **Every chip, not only the tags** (#507). This comment has
+        # said "the chips" since #491 and the line read `query.tags`,
+        # which was the same set until `Term` became
+        # `Tag | Pair | Priority`. A person filtering on `ike:sched`
+        # then read a header claiming to search for their text alone.
+        #
+        # No existing scenario moves: for a tag-only query `#terms` and
+        # `#tags` are the same values in the same order, because `tags`
+        # is `terms.compact_map` over the identical groups.
+        query.terms.each { |term| parts << (term.exclude ? "-#{term.label}" : term.label) }
         parts.join(" ")
       end
 
@@ -486,7 +495,7 @@ module Burl
     private def self.scan(note : Burl::Note, query : Query,
                           matcher : Matcher?) : Section?
       lines = Burl::Blocks.split(note.body)
-      chipped = !query.tags.empty?
+      chipped = !query.terms.empty?
 
       title_spans = [] of Span
       if !chipped && query.kinds.includes?(Kind::Titles) && matcher
@@ -563,7 +572,13 @@ module Burl
         # nothing to box -- so the hit carries no spans, and that is
         # the honest answer rather than a missing one.
         if matcher.nil?
-          found = query.tags.reject(&.exclude).flat_map { |tag| occurrences(raw, tag.label) }
+          # **Every chip, not only the tags** (#507), the third reader
+          # of `query.tags` the `Term` union left behind. `#label` is
+          # the literal text of all three members as a task line
+          # writes them -- `+home`, `ike:sched`, `(B)` -- and
+          # `#occurrences` is literal, so it locates each of them
+          # without knowing which kind it is.
+          found = query.terms.reject(&.exclude).flat_map { |term| occurrences(raw, term.label) }
           reason = query.kinds.includes?(Kind::Tags) ? Kind::Tags : Kind::Tasks
           record_hit(hits, spans, task.line, reason, found)
         end
@@ -623,22 +638,51 @@ module Burl
     # exclude one, which is the answer `Burl::Tasks#all` gives for
     # the same input.
     private def self.chips_pass?(query : Query, vocabulary : Todotxt::TodoLine?) : Bool
-      return true if query.tags.empty?
-      included, excluded = query.tags.partition { |tag| !tag.exclude }
-      return false if excluded.any? { |tag| bears?(vocabulary, tag) }
-      included.group_by(&.kind).each_value do |group|
-        return false unless group.any? { |tag| bears?(vocabulary, tag) }
-      end
-      true
+      query.groups.all? { |group| group_passes?(group, vocabulary) }
     end
 
-    # Is this tag on this task's line? Exact and case-sensitive, on
-    # the reader's own terms -- `Burl::Tasks#all` explains at length
-    # why it refuses to fold case for its callers, and `Tag` repeats
-    # it: a file holding both `+Home` and `+home` holds two tags.
-    private def self.bears?(vocabulary : Todotxt::TodoLine?, tag : Tag) : Bool
+    # One group: `any` of its terms, or `all` of them.
+    #
+    # An **empty group passes**, which matters because `#with_group`
+    # appends one for the builder to fill: a row a person has not
+    # filled in yet must not exclude every task in the file while
+    # they are reaching for the completion.
+    private def self.group_passes?(group : Group, vocabulary : Todotxt::TodoLine?) : Bool
+      return true if group.terms.empty?
+      case group.join
+      in Join::Any then group.terms.any? { |term| satisfied?(term, vocabulary) }
+      in Join::All then group.terms.all? { |term| satisfied?(term, vocabulary) }
+      end
+    end
+
+    # Does this task answer this one term, exclusion included?
+    private def self.satisfied?(term : Term, vocabulary : Todotxt::TodoLine?) : Bool
+      held = bears?(vocabulary, term)
+      term.exclude ? !held : held
+    end
+
+    # Is this term on this task's line?
+    #
+    # Exact and case-sensitive throughout, on the reader's own terms
+    # -- `Burl::Tasks#all` explains at length why it refuses to fold
+    # case for its callers, and a file holding both `+Home` and
+    # `+home` holds two tags. The same argument covers a pair key and
+    # a pair value: `ike:sched` and `ike:Sched` are two pairs.
+    #
+    # A task with no vocabulary -- an unadopted markdown line -- bears
+    # nothing, which is what makes an include fail and an exclude pass
+    # for it, matching what `Burl::Tasks#all` answers for the same
+    # input.
+    private def self.bears?(vocabulary : Todotxt::TodoLine?, term : Term) : Bool
       return false unless todo = vocabulary
-      tag.kind.project? ? todo.projects.includes?(tag.name) : todo.contexts.includes?(tag.name)
+      case term
+      in Tag
+        term.kind.project? ? todo.projects.includes?(term.name) : todo.contexts.includes?(term.name)
+      in Pair
+        todo.pairs[term.key]? == term.value
+      in Priority
+        todo.priority == term.letter
+      end
     end
 
     private def self.record_hit(hits : Hash(Int32, Array(Kind)),
@@ -722,9 +766,32 @@ module Burl
         candidates << {WideningKind::AllKinds, "search titles, bodies, tasks and tags",
                        query.copy_with(kinds: Query::ALL_KINDS)}
       end
-      unless query.tags.empty?
-        candidates << {WideningKind::DropTags, "ignore the tag filters",
-                       query.copy_with(tags: [] of Tag)}
+      # **Every chip, not only the tags, and gated on every chip too**
+      # (#507). This read `query.tags` on both halves, which was exact
+      # when a chip could only be a tag and silently wrong the moment
+      # `Term` became `Tag | Pair | Priority`. Two defects in one line,
+      # pointing opposite ways: `copy_with(tags: [] of Tag)` dropped
+      # pairs and priorities as well, doing more than "ignore the tag
+      # filters" said, while `unless query.tags.empty?` withheld the
+      # offer entirely from a query filtered on `ike:sched` or `(B)`
+      # alone -- a hitless search with no way out of it, which is the
+      # one state a widening exists for.
+      #
+      # **The label names what it will actually drop**, which is why it
+      # is a condition rather than one wider word. "the chip filters"
+      # everywhere would have been accurate and would have moved a
+      # golden -- `tag-click-context-row` is the one scenario that
+      # draws this offer, text `burl` with `@errands` and no hits -- to
+      # say something less specific about a query whose chips really
+      # are all tags. Naming the narrower set when it is the true one
+      # is both the better sentence and the one that costs no
+      # re-record; the wider sentence appears only for a query that
+      # has earned it.
+      unless query.terms.empty?
+        all_tags = query.terms.all?(Tag)
+        candidates << {WideningKind::DropTags,
+                       all_tags ? "ignore the tag filters" : "ignore the chip filters",
+                       query.copy_with(tags: [] of Term)}
       end
       if query.match.regexp?
         candidates << {WideningKind::LiteralText, "search for the text literally",
