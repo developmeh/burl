@@ -208,8 +208,16 @@ end
 # somewhere legal. This is the panel on its own, so the invariant below
 # can ask whether it *fits* rather than whether it landed on paper.
 record Overlay, name : String, bbox : Array(Int32) do
+  def x : Int32
+    bbox[0]
+  end
+
   def y : Int32
     bbox[1]
+  end
+
+  def w : Int32
+    bbox[2]
   end
 
   def h : Int32
@@ -1105,9 +1113,41 @@ class Rules
           lx >= bx && ly >= by && lx < bx + bw && ly < by + bh
         end
       end
-      link_ratio = f.ink_ratio(lx, ly, lw, lh, m.background)
-      check "link #{link.target.inspect} has visible ink (ratio #{link_ratio.round(4)})" do
-        link_ratio > 0.0
+      # **Skipped when a modal panel covers the link (#474).** This is
+      # the row rules' own reasoning one collection over: a covered
+      # thing's pixels are the panel's pixels, and asserting ink on them
+      # asserts that a modal panel is see-through. A row gets told so by
+      # the app -- `rendered_as: "occluded"`, from
+      # `App#modal_overlay_bounds` -- and a link is not told anything, so
+      # the containment is computed here from the same `overlay` field
+      # the footer invariant below already reads.
+      #
+      # **What this trusts, said out loud.** It trusts the manifest's
+      # `overlay` bbox to be where the panel really is. That is the same
+      # trust the row rules place in `rendered_as`, and #474 is what
+      # happens when it is misplaced: on the broken tree the manifest
+      # marked six rows occluded while the frame drew all six *over* the
+      # panel, and `rules.cr` believed it and skipped exactly the
+      # assertions that would have caught the disagreement. **A check
+      # that consults a claim to decide whether to assert inherits that
+      # claim's errors.** It is acceptable here for the reason it is
+      # acceptable there and no further: the golden is what audits the
+      # claim, and this scenario exists so that one exists at all.
+      #
+      # Containment rather than intersection, deliberately. A link the
+      # panel only clips still has ink outside it and should still be
+      # asserted; only a link entirely behind the panel has none.
+      covered = if o = m.overlay
+                  lx >= o.x && ly >= o.y &&
+                    lx + lw <= o.x + o.w && ly + lh <= o.y + o.h
+                else
+                  false
+                end
+      unless covered
+        link_ratio = f.ink_ratio(lx, ly, lw, lh, m.background)
+        check "link #{link.target.inspect} has visible ink (ratio #{link_ratio.round(4)})" do
+          link_ratio > 0.0
+        end
       end
     end
 
@@ -1301,17 +1341,44 @@ class Rules
       end
     end
 
-    # The divider is drawn unconditionally, so it is always assertable:
-    # a two-pane layout whose panes are not visually separated is a
-    # regression even when both panes are individually perfect.
+    # The divider, measured on the part of it a modal panel is not
+    # covering (#474).
+    #
+    # This comment used to read *"the divider is drawn unconditionally,
+    # so it is always assertable"*, and that was true of every frame that
+    # existed when it was written. It is the same shape as the premise
+    # `app_draw.cr` carried until #474 -- a real argument, correct at the
+    # time, never re-derived when the world changed under it. What
+    # changed is that overlays now genuinely occlude: before the fix they
+    # drew *under* both panes, so nothing ever covered this line and the
+    # sentence could not be falsified.
+    #
+    # **Measured rather than skipped**, which is the whole difference
+    # from the link rule above. A panel covers a horizontal band of the
+    # divider and leaves the rest; skipping the assertion entirely would
+    # throw away a live check on the visible part, so the bands above and
+    # below the panel are measured and their ink pooled. A divider hidden
+    # end to end has no visible band and nothing to assert, which is the
+    # only case that opts out.
     if divider = m.regions.find { |r| r.name == "divider" }
       dx, dy, dw, dh = divider.bbox
-      divider_ratio = f.ink_ratio(dx, dy, dw, dh, m.background)
-      # A 1px line inside the 2px-wide region it declares scores exactly
-      # 0.5, so the threshold sits below that. Still far above what a
-      # missing divider scores, which is 0.
-      check "pane divider is actually drawn (ink ratio #{divider_ratio.round(3)})" do
-        divider_ratio > 0.25
+      # Only a panel that spans the divider's own narrow x-range can
+      # cover any of it; one beside it covers none, however tall.
+      bands = if (o = m.overlay) && o.x <= dx && o.x + o.w >= dx + dw
+                [{dy, o.y - dy}, {o.y + o.h, dy + dh - (o.y + o.h)}]
+              else
+                [{dy, dh}]
+              end
+      bands = bands.select { |(_, h)| h > 0 }
+      unless bands.empty?
+        ink = bands.sum { |(by, bh)| f.ink_ratio(dx, by, dw, bh, m.background) * bh }
+        divider_ratio = ink / bands.sum { |(_, bh)| bh }
+        # A 1px line inside the 2px-wide region it declares scores exactly
+        # 0.5, so the threshold sits below that. Still far above what a
+        # missing divider scores, which is 0.
+        check "pane divider is actually drawn (ink ratio #{divider_ratio.round(3)})" do
+          divider_ratio > 0.25
+        end
       end
     end
 
