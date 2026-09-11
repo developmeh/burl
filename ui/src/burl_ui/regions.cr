@@ -124,6 +124,46 @@ module Burl
       # The seven below are ordered as the column draws them, top to
       # bottom, which is also the order `#context_section_regions`
       # emits them in.
+      #
+      # ## The overlays, promoted by a measurement (#507 AC 13)
+      #
+      # The eight names from `settings_panel` down are panels this build
+      # draws, with positions, on real frames -- which is the rule above
+      # satisfied all along rather than a relaxation of it. They sat in
+      # `ui/region-promise-check.sh`'s exemption table instead, found
+      # once by the person who wrote that script, and #502 was going to
+      # get to them. `ui/region-drawn-check.sh` is what forced the issue:
+      # once "is this drawn" is answered off the render manifests, an
+      # exemption for a rectangle that is demonstrably on the screen is
+      # not a to-do, it is the check declining to do its job.
+      #
+      # Decided here rather than escalated because `ShaderFeature` is
+      # dormant -- promoting a name removes a latent silent no-op (an
+      # unknown target id draws the default, ADR-0024 §1) and adds no
+      # behaviour anybody can see today.
+      #
+      # Two names are deliberately **not** among them, and both are
+      # coverage gaps wearing a naming gap's clothes:
+      #
+      #   - `help_panel` is emitted exactly like the eight, and **no
+      #     render scenario opens the help overlay at all**. Promoting it
+      #     would trade a naming gap for a coverage one, so it stays in
+      #     the grep's table until a scenario draws it.
+      #   - `shader_offer` is promised and drawn by no scenario either,
+      #     for the same kind of reason: no fixture carries a `.burl`
+      #     with a shader in it. It is the single entry in
+      #     `region-drawn-check.sh`'s table, and the eventual fix is the
+      #     scenario rather than the entry.
+      #
+      # And a correction worth keeping, because it was very nearly
+      # written into this file as fact: `file_menu`, `context_menu`,
+      # `view_menu`, `section_menu` and `spell_menu` are **not** regions
+      # and do not belong here. They are `App#modal_overlay`'s labels for
+      # what covers the frame, reported under the manifest's `overlay`
+      # key so the rules can reason about occlusion. A first pass that
+      # grepped every `"name"` in a manifest read them as drawn regions
+      # -- along with an image called `nowhere.png`. Scope the read to
+      # the `regions` array; a key name is not a schema.
       PROMISED = %w[
         tree
         tree.views
@@ -151,6 +191,7 @@ module Burl
         footer.file
         footer.save
         footer.chips
+        footer.marked
         drawer
         drawer.search
         drawer.filter
@@ -158,6 +199,13 @@ module Burl
         empty_state
         file_browser
         shader_offer
+        settings_panel
+        theme_editor
+        conflict_panel
+        merge_editor_panel
+        line_conflict_panel
+        merge_preview
+        serve_panel
       ]
 
       # **Names that are decided but have no pixels yet** (#492).
