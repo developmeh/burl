@@ -178,6 +178,93 @@ describe Burl::SmartView do
         now["tag:@home"].should_not eq(was["tag:@home"])
       end
     end
+
+    # ## The new clause forms (#507)
+    #
+    # `.rewrite` pairs a serialised clause to the block that already
+    # spells it **by exact text**, which is sound only because
+    # `#serialize` is total, deterministic and order-fixed. #507 added
+    # four clause forms to that output, and the four examples above
+    # exercise none of them -- they use `find:`, `match:`, `tag:` and
+    # `lines:` only. A pairing that holds for the old spelling and not
+    # the new one fails exactly where nothing is watching, so the
+    # forms are paired here rather than assumed.
+    it "pairs the new clause forms by text like any other" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        before = Q.new(text: "burl", match: Burl::Search::Match::Regexp, case_sensitive: false,
+          tags: [Burl::Search::Pair.new(key: "ike", value: "sched"),
+                 Burl::Search::Priority.new(letter: 'B')] of Burl::Search::Term)
+        view = notes.create(nil, "Kept", body: SV.body(before), format: Burl::Note::VIEW_FORMAT)
+        was = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
+        was.keys.should eq(["find:burl", "match:regex", "case:insensitive",
+                            "pair:ike:sched", "prio:(B)"])
+
+        # Drop the pair from the middle: the clauses after it shift up a
+        # line, which is where a positional rewrite would re-mint them.
+        after = before.without_term(Burl::Search::Pair.new(key: "ike", value: "sched"))
+        notes.set_body_lines(view.id, SV.rewrite(after, notes.blocks.of(view.id)))
+
+        now = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
+        now.keys.should eq(["find:burl", "match:regex", "case:insensitive", "prio:(B)"])
+        now.each { |text, id| id.should eq(was[text]) }
+      end
+    end
+
+    it "keeps every id when a group is edited beside its neighbours" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        before = Q.new(groups: [
+          Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [
+            Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"),
+            Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "desk"),
+          ] of Burl::Search::Term),
+          Burl::Search::Group.new(join: Burl::Search::Join::All, terms: [
+            Burl::Search::Priority.new(letter: 'B'),
+          ] of Burl::Search::Term),
+        ])
+        view = notes.create(nil, "Kept", body: SV.body(before), format: Burl::Note::VIEW_FORMAT)
+        was = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
+        was.keys.should eq(["group:any:+burl @desk", "group:all:(B)"])
+
+        # A group is one clause, so editing one changes one line. The
+        # neighbour must not move -- which is the whole reason a group
+        # is a line rather than a header its terms point at.
+        after = before.with_join(0, Burl::Search::Join::All)
+        notes.set_body_lines(view.id, SV.rewrite(after, notes.blocks.of(view.id)))
+
+        now = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
+        now.keys.should eq(["group:all:+burl @desk", "group:all:(B)"])
+        now["group:all:(B)"].should eq(was["group:all:(B)"])
+        was.values.should_not contain(now["group:all:+burl @desk"])
+      end
+    end
+
+    it "keeps every id when a row is opened, because the body does not move" do
+      # The bridge between `.rewrite` and #507's empty-group rule, and
+      # the case that decided it. With `#default_grouping?` counting an
+      # empty group, `+ group` re-spelled every clause as a `group:`
+      # line, **no line survived the pairing**, and a whole view's
+      # block ids were re-minted with no conflict raised. Now `+ group`
+      # is a zero-byte change and this asserts it end to end rather
+      # than at the string level.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        before = Q.new(text: "burl", tags: [
+          Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"),
+          Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "home"),
+        ] of Burl::Search::Term)
+        view = notes.create(nil, "Kept", body: SV.body(before), format: Burl::Note::VIEW_FORMAT)
+        was = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
+
+        opened = before.with_group
+        SV.rewrite(opened, notes.blocks.of(view.id)).map(&.[](0)).should_not contain(nil)
+        notes.set_body_lines(view.id, SV.rewrite(opened, notes.blocks.of(view.id)))
+
+        now = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
+        now.should eq(was)
+      end
+    end
   end
 
   # ## Groups on disk (#507 AC 3)
