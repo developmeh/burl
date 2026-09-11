@@ -243,7 +243,11 @@ describe Burl::FileSettings do
         rows.first.status.should eq(Burl::Merkle::TagMismatch::Status::Stale)
         rows.count(&.unreadable?).should eq(0)
         Burl::Merkle.accepted_tags("root").should eq(["burl-tree-v2", "burl-tree-v1"])
-        Burl::Merkle.accepted_tags("note").should eq(["burl-note-v3", "burl-note-v2"])
+        # Current first, then every superseded tag a reader still
+        # accepts -- v4 (#60) added itself to the front and pushed v3
+        # into the list rather than replacing v2.
+        Burl::Merkle.accepted_tags("note")
+          .should eq(["burl-note-v4", "burl-note-v3", "burl-note-v2"])
         Burl::Merkle.accepted_tags("nonsense").should be_empty
       end
     end

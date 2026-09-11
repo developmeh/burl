@@ -139,9 +139,14 @@ describe Burl::SqlExport do
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "Has an attachment")
       blob = Bytes[0, 1, 2, 250, 255, 13, 10, 39] # includes NUL, a quote and CRLF bytes
-      db.db.exec <<-SQL, note.id, blob.size, blob
-        INSERT INTO sqlar (name, note_id, filename, sz, data)
-        VALUES ('notes/' || :note_id || '/blob.bin', :note_id, 'blob.bin', :sz, :data)
+      # `content_hash` is minted here rather than left out because the
+      # column is `NOT NULL` since v20 (#60) -- and computing it with
+      # the real helper rather than a literal keeps this row a row
+      # `Attachments#add_sqlar` could have written, which is what makes
+      # the round trip below a statement about the exporter.
+      db.db.exec <<-SQL, note.id, blob.size, blob, Burl::Attachments.content_digest(blob)
+        INSERT INTO sqlar (name, note_id, filename, sz, data, content_hash)
+        VALUES ('notes/' || :note_id || '/blob.bin', :note_id, 'blob.bin', :sz, :data, :content_hash)
         SQL
 
       sql = String.build { |io| Burl::SqlExport.write(db.db, io) }

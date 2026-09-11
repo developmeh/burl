@@ -353,12 +353,29 @@ describe Burl::Import do
       end
     end
 
-    it "refuses a source newer than this binary's schema" do
+    # #388, on the dry run. `.report` reaches the same `read_source`, so
+    # both directions have to hold here too -- a preview that refuses a
+    # file the drain would accept is worse than no preview, because it
+    # is the screen somebody decides from.
+    it "previews a source stamped ahead whose schema is current (#388)" do
       with_fork do |home, copy_path, _|
-        with_copy(copy_path) do |copy, _, _|
+        with_copy(copy_path) do |copy, notes, _|
+          notes.create(nil, "Theirs", body: "from the stamped copy")
           copy.db.exec "PRAGMA user_version = 99"
         end
-        expect_raises(Burl::Import::Refused, /newer than this binary/) do
+        report = home.import_report(copy_path)
+        report.nothing_to_do.should be_false
+        # And the preview is still a preview: nothing adopted.
+        home.db.scalar("SELECT count(*) FROM notes WHERE title = 'Theirs'").as(Int64).should eq(0)
+      end
+    end
+
+    it "refuses a source whose schema holds structure this build does not know (#388)" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          copy.db.exec "CREATE TABLE zz_from_a_later_build (id INTEGER PRIMARY KEY)"
+        end
+        expect_raises(Burl::Import::Refused, /zz_from_a_later_build/) do
           home.import_report(copy_path)
         end
       end

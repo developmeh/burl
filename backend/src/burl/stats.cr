@@ -131,12 +131,24 @@ module Burl
     # Empty in every file that has never had one, which is what makes a
     # non-empty list worth reading.
     getter tag_mismatches : Array(Merkle::TagMismatch)
+    # Notes whose body rows disagree with the object their hash names:
+    # `Merkle#body_mismatches` (#445).
+    #
+    # Beside `tag_mismatches` and for the same reason. #412 closed the
+    # window that produced this state; closing a window does not repair
+    # a file that went through it while it was open, and nothing on the
+    # open path looks. Always emitted, empty in the ordinary case, so
+    # that **"checked, none" and "this binary never looked" stay
+    # different answers** -- which is the whole of why it is here rather
+    # than behind a flag.
+    getter body_mismatches : Array(Merkle::BodyMismatch)
 
     def initialize(@path, @schema_version, @file_bytes, @page_size, @page_count,
                    @notes, @blocks, @objects, @roots, @object_edges,
                    @freelist_bytes, @garbage_bytes, @needs_compaction,
                    @compact_min_bytes, @compact_min_ratio,
-                   @tag_mismatches = [] of Merkle::TagMismatch)
+                   @tag_mismatches = [] of Merkle::TagMismatch,
+                   @body_mismatches = [] of Merkle::BodyMismatch)
     end
 
     # The SQLite database proper: what `Database#save` truncates the file
@@ -196,6 +208,7 @@ module Burl
         compact_min_bytes: Database::COMPACT_MIN_BYTES,
         compact_min_ratio: Database::COMPACT_MIN_RATIO,
         tag_mismatches: database.merkle.tag_mismatches,
+        body_mismatches: database.merkle.body_mismatches,
       )
     end
 

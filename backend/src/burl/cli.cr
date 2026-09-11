@@ -794,6 +794,36 @@ module Burl
               end
             end
           end
+          # #445, beside the tag check and read the same way: a count a
+          # CI job compares between two files, and the rows that make
+          # one actionable. `note_id` rather than only the hash here,
+          # because unlike a tag mismatch the handle a person has on
+          # this is the note -- they can open it and look.
+          json.field "body_mismatches" do
+            json.object do
+              json.field "count", stats.body_mismatches.size
+              # Split the same way `tag_mismatches` splits, and for the
+              # same reason: `differs` is the defect #445 is named for
+              # and should be 0, while `unhashed` is a note nothing ever
+              # hashed -- reported so that "checked, none" is a claim
+              # about every note rather than about the ones that had a
+              # row to compare.
+              json.field "differs", stats.body_mismatches.count(&.differs?)
+              json.field "unhashed", stats.body_mismatches.count(&.unhashed?)
+              json.field "notes" do
+                json.array do
+                  stats.body_mismatches.each do |row|
+                    json.object do
+                      json.field "note_id", row.note_id
+                      json.field "stable_id", row.stable_id
+                      json.field "hash", row.hash
+                      json.field "reason", row.reason.to_s.downcase
+                    end
+                  end
+                end
+              end
+            end
+          end
         end
       end)
       OK

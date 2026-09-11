@@ -212,7 +212,7 @@ describe "Burl::Import.assert_conflict_kinds!" do
           nil, k.note_hash, k.root_hash)
       end.message.not_nil!
       message.should contain("theirs_hash")
-      message.should contain("note object (burl-note-v3)")
+      message.should contain("note object (#{Burl::Merkle::NOTE_TAG})")
       message.should contain("root object (burl-tree-v2)")
       # Named in the words of the crash it prevents, so the two are
       # recognisable as one bug rather than as two.
@@ -294,7 +294,7 @@ describe "a wrong-kind row that reaches the table anyway" do
       k.db.db.scalar("SELECT COUNT(*) FROM merge_conflicts").as(Int64).should eq(1)
 
       # And this is the panel the app opens after a drain.
-      expect_raises(Burl::Merkle::Error, /is not a burl-note-v3 object/) do
+      expect_raises(Burl::Merkle::Error, /is not a #{Burl::Merkle::NOTE_TAG} object/) do
         k.db.pending_conflicts
       end
 

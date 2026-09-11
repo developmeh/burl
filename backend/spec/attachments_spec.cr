@@ -605,4 +605,93 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
         .should eq({2, (2 * Burl::Attachments::CHUNK_BYTES).to_i64})
     end
   end
+
+  # #60 / ADR-0042: attachments are inside the note hash, and reaching
+  # the tree is the write path's job rather than the caller's.
+  describe "attachments in the note hash" do
+    it "moves the note's hash and the root when a file is attached" do
+      # The bug in one example. Before #60 two files differing only by
+      # an attachment compared **identical**, so the difference never
+      # travelled and was never reported as a conflict -- silent, and in
+      # the direction that loses data.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Has files", body: "one")
+        before_note = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        before_root = db.merkle.stored_root_hash
+
+        Burl::Attachments.new(db.db).add_sqlar(note.id, "plan.txt", "hello".to_slice, "text/plain")
+
+        db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+          .should_not eq(before_note)
+        # The root moved too, which is what makes the difference visible
+        # to a comparison between two files rather than only locally.
+        db.merkle.stored_root_hash.should_not eq(before_root)
+        db.merkle.consistent?.should be_true
+      end
+    end
+
+    it "moves it for all three kinds, and back again when each is removed" do
+      # One example per kind would let two of them rot while the third
+      # kept the describe green. Each kind is attached, asserted to have
+      # moved the hash, removed, and asserted to have put it back --
+      # which is a stronger claim than "it changed", because a write
+      # that hashed something arbitrary would pass the first half.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+        note = notes.create(nil, "Has files", body: "one")
+        empty = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+
+        [
+          -> { attachments.add_sqlar(note.id, "a.txt", "hello".to_slice, "text/plain") },
+          -> { attachments.add_chunked(note.id, "b.bin", "chunked".to_slice, nil) },
+          -> { attachments.add_shortcut(note.id, "/tmp/elsewhere/c.pdf", "c.pdf") },
+        ].each_with_index do |attach, i|
+          made = attach.call
+          after = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+          after.should_not eq(empty), "kind #{i} did not move the note hash"
+          attachments.remove(made)
+          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+            .should eq(empty), "kind #{i} did not put the note hash back"
+        end
+      end
+    end
+
+    it "gives a shortcut the same hash whatever path it points at" do
+      # Paul's rule (ADR-0042): a shortcut outside burl's storage
+      # matches **in name only**, because the path is the part that is
+      # about the machine rather than about the notebook.
+      # `/home/me/doc.pdf` and `/Users/me/doc.pdf` are one shortcut seen
+      # from two places, and hashing the path would manufacture a
+      # conflict on every laptop-to-desktop sync.
+      #
+      # One database, not two: a note's `stable_id` is minted per
+      # database and is inside its hash, so two files built separately
+      # differ for a reason that has nothing to do with shortcuts. The
+      # first version of this example compared across two and failed
+      # for exactly that.
+      with_test_db do |db|
+        note = Burl::Notes.new(db.db).create(nil, "Same note", body: "one")
+        attachments = Burl::Attachments.new(db.db)
+        note_hash = -> { db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String) }
+
+        first = attachments.add_shortcut(note.id, "/home/me/doc.pdf", "doc.pdf")
+        linux = note_hash.call
+        attachments.remove(first)
+
+        second = attachments.add_shortcut(note.id, "/Users/me/doc.pdf", "doc.pdf")
+        mac = note_hash.call
+        attachments.remove(second)
+
+        mac.should eq(linux)
+
+        # And the control, so this is name-only rather than
+        # shortcuts-not-hashed-at-all: a different *filename* is a
+        # different shortcut.
+        attachments.add_shortcut(note.id, "/home/me/doc.pdf", "elsewhere.pdf")
+        note_hash.call.should_not eq(linux)
+      end
+    end
+  end
 end

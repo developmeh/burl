@@ -182,6 +182,29 @@ module Burl
     # to store, and a signature that took both bytes and a path would be
     # asking every caller to read a 4 GiB file into memory to be told burl
     # was only ever going to store its name.
+
+    # An attachment write and the note hash over it, in one transaction
+    # (#60, ADR-0042).
+    #
+    # `Notes#publishing`'s shape and its reason: since v4 a note's hash
+    # covers its attachments, so a write that changed one and left the
+    # hash alone would leave the file in exactly the state
+    # `Merkle#body_mismatches` (#445) was built to *measure* -- rows
+    # ahead of the object naming them. The window #412 closed for bodies
+    # is the window this closes for attachments, and closing it here
+    # rather than asking every call site to remember is the whole point
+    # of a seam.
+    #
+    # `#touch!` walks to the root, so the note's ancestors and the live
+    # root move too; nothing else has to know an attachment changed.
+    private def publishing(note_id : Int64, &)
+      WriteTransaction.open(@db) do |conn|
+        result = yield conn
+        Merkle.new(conn).touch!(note_id)
+        result
+      end
+    end
+
     def add_file(note_id : Int64, path : String, link_threshold_mb : Int32,
                  mime : String? = nil, filename : String = File.basename(path)) : Attachment
       if File.size(path) > link_threshold_mb.to_i64 * 1024 * 1024
@@ -201,6 +224,46 @@ module Burl
     # rather than being silently ignored or silently duplicated. That is
     # the schema being the validator, the same call `Notes#set_format`
     # makes; a UI that wants "replace" asks for `#remove` first.
+
+    # The SHA-256 a `sqlar` row's `content_hash` holds, computed from
+    # bytes already in hand (ADR-0042).
+    #
+    # The same call `#add_chunked` uses for `files.content_hash`, spelled
+    # once here so the two tiers cannot drift into hashing different
+    # things. Over the **uncompressed** bytes, always: `data` is deflate
+    # output, which is not guaranteed identical across zlib versions or
+    # levels, so hashing what is stored would make two devices holding
+    # one file disagree.
+    def self.content_digest(bytes : Bytes) : String
+      Digest::SHA256.hexdigest(bytes)
+    end
+
+    # :ditto:, from a `sqlar` row as stored -- what the v20 migration has
+    # rather than the original bytes.
+    #
+    # Streams rather than inflating into one buffer: the cap is 64 MiB
+    # and the largest attachment measured in the wild is 32 MiB, so a
+    # backfill that materialised each one would peak at the size of the
+    # biggest file in the notebook for no reason.
+    #
+    # `sz == data.size` is sqlar's own "stored, not deflated" convention
+    # -- exactly what `sqlar_uncompress()` tests, which is why
+    # `#add_sqlar` writes it that way.
+    def self.stored_digest(data : Bytes, sz : Int64) : String
+      return content_digest(data) if sz == data.size
+      digest = Digest::SHA256.new
+      reader = Compress::Zlib::Reader.new(IO::Memory.new(data))
+      begin
+        buffer = Bytes.new(STREAM_BYTES)
+        while (read = reader.read(buffer)) > 0
+          digest << buffer[0, read]
+        end
+      ensure
+        reader.close
+      end
+      digest.hexfinal
+    end
+
     def add(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       if bytes.size <= SQLAR_MAX_BYTES
         add_sqlar(note_id, filename, bytes, mime)
@@ -238,10 +301,13 @@ module Burl
     def add_sqlar(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       compressed = deflate(bytes)
       data = compressed.size < bytes.size ? compressed : bytes
-      WriteTransaction.open(@db) do |conn|
-        conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data) { |rs| Attachment.from_result_set(rs) }
-          INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data)
-          VALUES (:name, :note_id, :filename, :mime_type, :sz, :data)
+      # ADR-0042: minted here, from the bytes in hand, rather than
+      # computed later from `data`.
+      content_hash = Attachments.content_digest(bytes)
+      publishing(note_id) do |conn|
+        conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data, content_hash) { |rs| Attachment.from_result_set(rs) }
+          INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data, content_hash)
+          VALUES (:name, :note_id, :filename, :mime_type, :sz, :data, :content_hash)
           #{RETURNING_SQLAR}
           SQL
       end
@@ -274,7 +340,7 @@ module Burl
       hash = Digest::SHA256.hexdigest(bytes)
       attachment = nil.as(Attachment?)
 
-      WriteTransaction.open(@db) do |cnn|
+      publishing(note_id) do |cnn|
         existing = cnn.query_one?(
           "SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash",
           hash, as: {Int64, String, String?, Int64})
@@ -343,7 +409,7 @@ module Burl
     # #322's count of twenty-one (#322).
     def add_shortcut(note_id : Int64, external_path : String,
                      filename : String = File.basename(external_path)) : Attachment
-      WriteTransaction.open(@db) do |conn|
+      publishing(note_id) do |conn|
         conn.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
           INSERT INTO shortcuts (note_id, filename, external_path)
           VALUES (:note_id, :filename, :external_path)
@@ -463,7 +529,7 @@ module Burl
     # name, and leaves a statement active on the pooled connection that
     # pins every later read to one snapshot (#316, #319).
     def remove(attachment : Attachment) : Nil
-      WriteTransaction.open(@db) do |conn|
+      publishing(attachment.note_id) do |conn|
         case attachment.kind
         in Attachment::Kind::Sqlar
           conn.exec "DELETE FROM sqlar WHERE name = :name", attachment.sqlar_name

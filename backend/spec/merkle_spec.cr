@@ -140,7 +140,7 @@ describe Burl::Merkle do
       note = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
       root = Burl::Merkle.serialize_root([] of String)
       note.should_not eq(root)
-      note.should start_with("12:burl-note-v3,")
+      note.should start_with("12:burl-note-v4,")
       root.should start_with("12:burl-tree-v2,")
     end
 
@@ -211,17 +211,24 @@ describe Burl::Merkle do
       v2 = v2_note_body(title: "START HERE", icon: "✓", blocks: blocks)
 
       # The fixture is only a fixture if it really is v2, so both halves
-      # are asserted rather than trusted: the tag, and *one fewer byte*
-      # than the v3 serialisation of the same note -- the single `-`
-      # marker standing for the `extension` v2 does not have. A fixture
-      # that had quietly become v3 would make every claim below pass for
-      # the wrong reason, which is the shape of failure this ticket is
-      # about in the first place.
+      # are asserted rather than trusted: the tag, and *exactly the
+      # bytes the newer serialisations added* -- the single `-` marker
+      # standing for the `extension` v3 has, plus v4's three empty
+      # attachment lists at `1:0,` each. A fixture that had quietly
+      # become current would make every claim below pass for the wrong
+      # reason, which is the shape of failure this ticket is about in
+      # the first place.
+      #
+      # Spelled as the arithmetic rather than as a number, so the next
+      # tag bump has to state what it added instead of editing a
+      # constant until the example goes green.
       v2.should start_with("12:burl-note-v2,")
-      v3 = Burl::Merkle.serialize_note(
+      v4 = Burl::Merkle.serialize_note(
         sample_row(title: "START HERE", icon: "✓"), nil, blocks, [] of String)
-      v3.should start_with("12:burl-note-v3,")
-      v2.bytesize.should eq(v3.bytesize - 1)
+      v4.should start_with("12:burl-note-v4,")
+      extension_marker = 1
+      empty_attachment_lists = 3 * "1:0,".bytesize
+      v2.bytesize.should eq(v4.bytesize - extension_marker - empty_attachment_lists)
 
       parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(v2), v2)
       parsed.stable_id.should eq("a" * 32)
@@ -234,8 +241,10 @@ describe Burl::Merkle do
       parsed.blocks.should eq(blocks)
       parsed.children.should be_empty
       # The field v3 added, and the only honest answer for bytes written
-      # before the column existed.
+      # before the column existed. v4's three lists read back empty for
+      # the same reason -- see `NOTE_TAG_V3`.
       parsed.extension.should be_nil
+      parsed.attached.empty?.should be_true
     end
 
     # The control that makes the example above mean something: widening
@@ -243,9 +252,9 @@ describe Burl::Merkle do
     # the half of the exact-tag check that was ever a backstop -- bytes
     # this build cannot interpret -- and it is untouched.
     it "still refuses a note tag it does not know" do
-      %w(burl-note-v1 burl-note-v4 burl-note-v30).each do |tag|
+      %w(burl-note-v1 burl-note-v5 burl-note-v30).each do |tag|
         text = v2_note_body.sub("12:burl-note-v2,", "#{tag.bytesize}:#{tag},")
-        expect_raises(Burl::Merkle::Error, /is not a burl-note-v3 object/) do
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v4 object/) do
           Burl::Merkle.parse_note("x", text)
         end
       end
@@ -272,7 +281,7 @@ describe Burl::Merkle do
           rich_spans: parsed.rich_spans),
         parsed.parent_stable_id, parsed.blocks, parsed.children)
 
-      reserialised.should start_with("12:burl-note-v3,")
+      reserialised.should start_with("12:burl-note-v4,")
       Burl::Merkle.digest(reserialised).should_not eq(parsed.hash)
     end
   end
@@ -1411,6 +1420,128 @@ describe Burl::Merkle do
       kinds.sort.should eq(%w[block note root settings])
       kinds.each { |kind| Burl::Merkle.expected_tag(kind).should_not be_nil }
       Burl::Merkle.expected_tag("dictionary").should be_nil
+    end
+  end
+
+  describe "#body_mismatches" do
+    # The negative arm, and it has to come with its own presence or it
+    # is measuring nothing -- `#tag_mismatches`' rule one describe
+    # block up, applied to the probe beside it.
+    it "is empty for a database burl wrote itself" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        parent = notes.create(nil, "Parent", body: "one\ntwo")
+        notes.create(parent.id, "Child", body: "leaf")
+        db.save
+        db.merkle.body_mismatches.should be_empty
+        # Not vacuously: there are notes with hashes to disagree.
+        db.db.scalar("SELECT count(*) FROM note_hashes").should eq(2)
+      end
+    end
+
+    it "reports a note whose rows moved and whose hash did not" do
+      # The state #412 closed the window on, built the way the window
+      # used to leave it: the rows change and `note_hashes` does not.
+      # `blocks` is written directly here because every mutator burl
+      # has now publishes both halves in one transaction -- which is
+      # the fix, and is exactly why this cannot be produced through
+      # one.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Drifted", body: "before")
+        notes.create(nil, "Steady", body: "unchanged")
+        db.save
+        db.merkle.body_mismatches.should be_empty
+
+        before_hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        db.db.exec "UPDATE blocks SET text = 'after' WHERE note_id = ?", note.id
+        # The trigger keeps `notes.body` with the rows, which is the
+        # half that moved; the hash is the half that did not.
+        db.db.scalar("SELECT body FROM notes WHERE id = ?", note.id).should eq("after")
+        db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).should eq(before_hash)
+
+        found = db.merkle.body_mismatches
+        found.size.should eq(1)
+        found.first.note_id.should eq(note.id)
+        found.first.hash.should eq(before_hash)
+        found.first.reason.should eq(Burl::Merkle::BodyMismatch::Reason::Differs)
+        found.first.differs?.should be_true
+      end
+    end
+
+    it "reports a note nothing ever hashed rather than not checking it" do
+      # The reason for the `LEFT JOIN`. An inner join would leave this
+      # note uncompared and still answer "none", which makes "checked,
+      # none" a claim about the notes that happened to have a row.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Unhashed", body: "text")
+        db.save
+        db.db.exec "DELETE FROM note_hashes WHERE note_id = ?", note.id
+
+        found = db.merkle.body_mismatches
+        found.map(&.note_id).should eq([note.id])
+        found.first.hash.should be_nil
+        found.first.unhashed?.should be_true
+        found.first.differs?.should be_false
+      end
+    end
+
+    it "separates a hash that names nothing from a body that merely moved" do
+      # Three reasons rather than one count, because they are three
+      # different questions: nothing hashed it, the hash names nothing,
+      # or the two disagree about the text.
+      #
+      # **`note_hashes.hash REFERENCES objects(hash)`, so burl itself
+      # cannot produce this** -- every connection it opens sets
+      # `foreign_keys=1`. It is still reachable, and by exactly the
+      # route this whole instrument exists for: a file written or
+      # repaired by something that did not enforce them. So the fixture
+      # turns enforcement off rather than the reason being deleted as
+      # unreachable, which it is not.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Orphaned", body: "text")
+        db.save
+        hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        db.db.exec "PRAGMA foreign_keys = OFF"
+        db.db.exec "DELETE FROM object_edges WHERE parent_hash = ?", hash
+        db.db.exec "DELETE FROM objects WHERE hash = ?", hash
+        db.db.exec "PRAGMA foreign_keys = ON"
+
+        found = db.merkle.body_mismatches
+        found.map(&.reason).should eq([Burl::Merkle::BodyMismatch::Reason::Missing])
+        found.first.hash.should eq(hash)
+      end
+    end
+
+    it "separates a note object whose blocks are gone from one that is missing itself" do
+      # The fourth reason, and the last untested branch of the four. The
+      # note object is intact and readable; a block object it names is
+      # not, so the body cannot be reconstructed at all -- which is a
+      # different answer from "reconstructed, and it disagrees", and
+      # reporting them as one number would make the count unreadable.
+      #
+      # Reachable by the same route as `Missing` and built the same way:
+      # `object_edges.child_hash` references `objects(hash)` too.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Gapped", body: "one\ntwo")
+        db.save
+        hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        block_hash = db.db.scalar(
+          "SELECT child_hash FROM object_edges WHERE parent_hash = ? ORDER BY seq LIMIT 1", hash).as(String)
+        db.db.exec "PRAGMA foreign_keys = OFF"
+        db.db.exec "DELETE FROM object_edges WHERE child_hash = ?", block_hash
+        db.db.exec "DELETE FROM objects WHERE hash = ?", block_hash
+        db.db.exec "PRAGMA foreign_keys = ON"
+
+        found = db.merkle.body_mismatches
+        found.map(&.reason).should eq([Burl::Merkle::BodyMismatch::Reason::Incomplete])
+        # The note object itself is still readable, which is what makes
+        # this a different fact from `Missing`.
+        db.merkle.note_object?(hash).should_not be_nil
+      end
     end
   end
 end
