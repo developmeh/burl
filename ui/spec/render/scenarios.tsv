@@ -4639,38 +4639,49 @@ search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-
 # The band, with the drawer dismissed so the column is the whole
 # picture. One view, collapsed, and the tree's two roots under a
 # divider that has moved them down by 31 pixels.
-views-band	search,type:burl,search-submit,search-keep,escape,escape
+#
+# **One Escape, and it used to be two.** Keeping now closes the overlay
+# on the act (#507 AC 1), so by the time Escape is pressed the drawer is
+# already down and the mode is `Tasks` -- which means `"escape"`'s
+# *second* arm, `hide_reference! if @mode == Mode::Tasks`, is the one
+# that fires, where before the merge the first arm closed the drawer and
+# the second Escape hid the reference. Both orders end in the same
+# place, so the trailing Escape stopped doing anything rather than
+# starting to do something wrong. It is gone because a script step that
+# asserts nothing is the shape that silently stops testing, and every
+# scenario below inherits the prefix.
+views-band	search,type:burl,search-submit,search-keep,escape
 # The chevron, at x=14 -- inside the marker cell and left of the title.
 # AC 6 is explicit that this shows the filters **without selecting**,
 # which is why the chevron and the row are different targets and why
 # FILTERS is still absent on this frame.
-views-expanded	search,type:burl,search-submit,search-keep,escape,escape,click:14:18
+views-expanded	search,type:burl,search-submit,search-keep,escape,click:14:18
 # The row, at x=60 -- past the chevron, short of the `x`. AC 7: the view
 # is shown in the main pane and CONTEXT holds its query and its kinds in
 # an editable form. SEARCHES is *empty* here and that is the point: a
 # saved view is listed in the tree, and listing it in both places would
 # draw one view twice with two different `x` affordances on it.
-views-selected	search,type:burl,search-submit,search-keep,escape,escape,click:60:18
+views-selected	search,type:burl,search-submit,search-keep,escape,click:60:18
 # The query row clicked into: the field has the keyboard, loaded with
 # the stored query and fully selected, so typing replaces it.
-views-query-focused	search,type:burl,search-submit,search-keep,escape,escape,click:60:18,click:650:60
+views-query-focused	search,type:burl,search-submit,search-keep,escape,click:60:18,click:650:60
 # ...and edited. AC 8: the commit is on Enter, not per keystroke, and it
 # reaches the note -- the band's title is read back from `Notes#views`,
 # so `> SEARCH "notes"` in the tree is the database answering.
-views-query-edited	search,type:burl,search-submit,search-keep,escape,escape,click:60:18,click:650:60,type:notes,view-query-commit
+views-query-edited	search,type:burl,search-submit,search-keep,escape,click:60:18,click:650:60,type:notes,view-query-commit
 # ...and abandoned. Escape leaves the note as it was, which is the half
 # of AC 8 that a commit-shaped test cannot see: the field is gone, the
 # query is still `burl`, and nothing was written.
-views-query-cancelled	search,type:burl,search-submit,search-keep,escape,escape,click:60:18,click:650:60,type:notes,view-query-cancel
+views-query-cancelled	search,type:burl,search-submit,search-keep,escape,click:60:18,click:650:60,type:notes,view-query-cancel
 # The row's `x`, at x=365 -- the last pixels of the row, the same slot
 # SEARCHES spends on its own remove. AC 9: it goes through the tree's
 # own deletion, so the band empties, the divider goes with it, and the
 # tree's rows come back up to where they started.
-views-deleted	search,type:burl,search-submit,search-keep,escape,escape,click:365:18
+views-deleted	search,type:burl,search-submit,search-keep,escape,click:365:18
 # ...and undone. A view is a note the tree does not draw, so
 # `EditController#refresh` -- whose projection is `Notes#all` -- cannot
 # put it back on screen, and the band and its reference are re-seeded by
 # the undo action itself. Found by pressing Ctrl+Z after the frame
 # above, not by reading the code: the note came back and the column
 # stayed empty, with no gesture in the app that recovered it.
-views-deleted-undone	search,type:burl,search-submit,search-keep,escape,escape,click:365:18,undo
+views-deleted-undone	search,type:burl,search-submit,search-keep,escape,click:365:18,undo
