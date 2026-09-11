@@ -4667,3 +4667,10 @@ views-query-cancelled	search,type:burl,search-submit,search-keep,escape,escape,c
 # own deletion, so the band empties, the divider goes with it, and the
 # tree's rows come back up to where they started.
 views-deleted	search,type:burl,search-submit,search-keep,escape,escape,click:365:18
+# ...and undone. A view is a note the tree does not draw, so
+# `EditController#refresh` -- whose projection is `Notes#all` -- cannot
+# put it back on screen, and the band and its reference are re-seeded by
+# the undo action itself. Found by pressing Ctrl+Z after the frame
+# above, not by reading the code: the note came back and the column
+# stayed empty, with no gesture in the app that recovered it.
+views-deleted-undone	search,type:burl,search-submit,search-keep,escape,escape,click:365:18,undo

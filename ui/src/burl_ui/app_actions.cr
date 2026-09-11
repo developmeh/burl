@@ -101,8 +101,21 @@ module Burl
           "delete"       => -> { @ctl.delete_selected; @tail_autosaver.edited },
           "indent"       => -> { @ctl.indent_selected; @tail_autosaver.edited },
           "outdent"      => -> { @ctl.outdent_selected; @tail_autosaver.edited },
-          "undo"         => -> { @ctl.undo; @tail_autosaver.edited },
-          "redo"         => -> { @ctl.redo; @tail_autosaver.edited },
+          # #507: either of these can restore or remove a **view**, which
+          # is a note the tree does not draw and therefore a note
+          # `EditController#refresh` cannot put back on screen -- its
+          # projection is `Notes#all`, and `NOT_A_VIEW` is why that is
+          # right. So the saved-view band and the references it selects
+          # are re-seeded here.
+          #
+          # Found by driving it rather than by reading it: delete a view
+          # from its `x`, press Ctrl+Z, and the note was back in the file
+          # with the band still empty and no gesture in the app that
+          # brought it back. The same shape as the hazard note 104
+          # describes -- a row that exists and is never drawn -- reached
+          # through undo instead of through Tab.
+          "undo" => -> { @ctl.undo; seed_smart_views!; @tail_autosaver.edited },
+          "redo" => -> { @ctl.redo; seed_smart_views!; @tail_autosaver.edited },
 
           "rename" => -> { begin_rename!; nil },
           # The other half of a rename, and the half that had no entry

@@ -1,0 +1,20 @@
+# The `x`, undone.
+#
+# `views` and `search_views` together again, and for the reason
+# `views-deleted` asserts both: the band drawing a view and the file
+# holding one are two facts, and this frame is where they came apart.
+# Deleting through `#delete_note!` drops the reference by id; restoring
+# the row puts nothing back, because `EditController#refresh` rebuilds
+# `@tree` from `Notes#all` and a view is deliberately not in it.
+#
+# So the undo action re-seeds. The failure it fixes is note 104's shape
+# reached through a different door -- a row that exists in the file and
+# is drawn nowhere, with no gesture that recovers it -- and it is the
+# reason undo and redo both re-seed rather than only undo: either can
+# restore or remove a view.
+mode Tree
+views > SEARCH "burl"
+search_views SEARCH "burl"
+searches none
+filters none
+rows 2
