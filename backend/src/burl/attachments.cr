@@ -201,6 +201,46 @@ module Burl
     # rather than being silently ignored or silently duplicated. That is
     # the schema being the validator, the same call `Notes#set_format`
     # makes; a UI that wants "replace" asks for `#remove` first.
+
+    # The SHA-256 a `sqlar` row's `content_hash` holds, computed from
+    # bytes already in hand (ADR-0042).
+    #
+    # The same call `#add_chunked` uses for `files.content_hash`, spelled
+    # once here so the two tiers cannot drift into hashing different
+    # things. Over the **uncompressed** bytes, always: `data` is deflate
+    # output, which is not guaranteed identical across zlib versions or
+    # levels, so hashing what is stored would make two devices holding
+    # one file disagree.
+    def self.content_digest(bytes : Bytes) : String
+      Digest::SHA256.hexdigest(bytes)
+    end
+
+    # :ditto:, from a `sqlar` row as stored -- what the v20 migration has
+    # rather than the original bytes.
+    #
+    # Streams rather than inflating into one buffer: the cap is 64 MiB
+    # and the largest attachment measured in the wild is 32 MiB, so a
+    # backfill that materialised each one would peak at the size of the
+    # biggest file in the notebook for no reason.
+    #
+    # `sz == data.size` is sqlar's own "stored, not deflated" convention
+    # -- exactly what `sqlar_uncompress()` tests, which is why
+    # `#add_sqlar` writes it that way.
+    def self.stored_digest(data : Bytes, sz : Int64) : String
+      return content_digest(data) if sz == data.size
+      digest = Digest::SHA256.new
+      reader = Compress::Zlib::Reader.new(IO::Memory.new(data))
+      begin
+        buffer = Bytes.new(STREAM_BYTES)
+        while (read = reader.read(buffer)) > 0
+          digest << buffer[0, read]
+        end
+      ensure
+        reader.close
+      end
+      digest.hexfinal
+    end
+
     def add(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       if bytes.size <= SQLAR_MAX_BYTES
         add_sqlar(note_id, filename, bytes, mime)
@@ -238,10 +278,13 @@ module Burl
     def add_sqlar(note_id : Int64, filename : String, bytes : Bytes, mime : String? = nil) : Attachment
       compressed = deflate(bytes)
       data = compressed.size < bytes.size ? compressed : bytes
+      # ADR-0042: minted here, from the bytes in hand, rather than
+      # computed later from `data`.
+      content_hash = Attachments.content_digest(bytes)
       WriteTransaction.open(@db) do |conn|
-        conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data) { |rs| Attachment.from_result_set(rs) }
-          INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data)
-          VALUES (:name, :note_id, :filename, :mime_type, :sz, :data)
+        conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data, content_hash) { |rs| Attachment.from_result_set(rs) }
+          INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data, content_hash)
+          VALUES (:name, :note_id, :filename, :mime_type, :sz, :data, :content_hash)
           #{RETURNING_SQLAR}
           SQL
       end

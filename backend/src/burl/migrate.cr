@@ -204,7 +204,7 @@ module Burl
     # below reads a note's tag and cannot see a root's, so the step
     # drops the live root and hands the rebuild to the branch that
     # already means *rebuild*.
-    CURRENT_VERSION = 19
+    CURRENT_VERSION = 20
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -509,6 +509,12 @@ module Burl
             # here changes a hash, but a rebuilt `notes` must exist before
             # `#live_tree_current?` reads it.
             migrated = true if to_v19(conn)
+            # v20 (#60, ADR-0042): `sqlar.content_hash`, so the note
+            # rehash below can cover attachments without inflating one
+            # on every edit. Above the rehash and not optional about
+            # it: the rehash reads that column, so the step that fills
+            # it has to have run.
+            migrated = true if to_v20(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -2417,6 +2423,98 @@ module Burl
       # and 'rebuild' is the one FTS5 command that re-reads the content
       # table wholesale.
       conn.exec "INSERT INTO notes_fts(notes_fts) VALUES ('rebuild')"
+      true
+    end
+
+    # v20 (ticket #60, ADR-0042): `sqlar.content_hash`, so a note's hash
+    # can cover its attachments without inflating one on every edit.
+    #
+    # ## Why a rebuild rather than `ALTER TABLE ADD COLUMN`
+    #
+    # Two reasons and either alone is enough. The column is `NOT NULL`
+    # with no default, which `ALTER` cannot add. And
+    # `migrate_spec.cr`'s `schema_of` compares the raw `sql` text of a
+    # migrated file against a fresh one, so **every migration here has to
+    # produce textually identical schema** -- a standing property of how
+    # migrations work in this file, not a quirk of this step.
+    #
+    # ## The hash cannot be computed in SQL
+    #
+    # `data` is deflate output and the hash is over what it inflates to,
+    # so the copy runs through Crystal a row at a time rather than as one
+    # `INSERT ... SELECT`. `Attachments.stored_digest` streams the
+    # inflate, so a 32 MiB attachment is hashed 64 KiB at a time rather
+    # than materialised.
+    #
+    # ## What this costs, beyond the time
+    #
+    # A rebuild writes every blob again and the old table's pages go to
+    # the freelist rather than back to the filesystem, so **the file
+    # grows by roughly the size of its attachments until something
+    # reclaims them**. Nothing vacuums on open -- `VACUUM INTO` appears
+    # only in the publish and copy paths -- so the space shows up in
+    # `Database#reclaimable_bytes`, is reported by `burl stats`, and
+    # comes back on the next `#compact!`. That is the existing
+    # machinery rather than a new obligation, and ADR-0042 records it
+    # beside the rehash because "one slower open" and "the file may grow"
+    # are different things to have accepted.
+    #
+    # ## The indexes are recreated, and one of them is load-bearing
+    #
+    # A rebuild drops both. `sqlar_list_idx`'s own comment in
+    # `schema.sql` says it is not tuning: a `sqlar` row is mostly `data`,
+    # SQLite reaches an oversized value through a chain of overflow
+    # pages, and a query that has to visit the row pays that chain.
+    # **Its column order is part of the fact**, so it is recreated
+    # exactly rather than approximately -- a rebuild that quietly lost a
+    # covering index would be a regression no test names.
+    private def self.to_v20(conn : DB::Connection) : Bool
+      return false if column?(conn, "sqlar", "content_hash")
+      conn.exec <<-SQL
+        CREATE TABLE sqlar_new (
+            name       TEXT PRIMARY KEY,
+            note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+            filename   TEXT NOT NULL,
+            mime_type  TEXT,
+            mode       INTEGER NOT NULL DEFAULT 33188,
+            mtime      INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+            sz         INTEGER NOT NULL,
+            data       BLOB NOT NULL,
+            content_hash TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            CHECK (sz <= 67108864),
+            CHECK (name = 'notes/' || note_id || '/' || filename)
+        ) STRICT
+        SQL
+
+      rows = [] of {String, Int64, String, String?, Int64, Int64, Int64, Bytes, String}
+      conn.query(<<-SQL) do |rs|
+        SELECT name, note_id, filename, mime_type, mode, mtime, sz, data, created_at
+          FROM sqlar ORDER BY name
+        SQL
+        rs.each do
+          rows << {rs.read(String), rs.read(Int64), rs.read(String), rs.read(String?),
+                   rs.read(Int64), rs.read(Int64), rs.read(Int64), rs.read(Bytes), rs.read(String)}
+        end
+      end
+      rows.each do |(name, note_id, filename, mime_type, mode, mtime, sz, data, created_at)|
+        conn.exec(<<-SQL, name, note_id, filename, mime_type, mode, mtime, sz, data,
+          INSERT INTO sqlar_new
+              (name, note_id, filename, mime_type, mode, mtime, sz, data, content_hash, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          SQL
+          Attachments.stored_digest(data, sz), created_at)
+      end
+
+      conn.exec "DROP TABLE sqlar"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE sqlar_new RENAME TO sqlar"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec "CREATE INDEX sqlar_note_id_idx ON sqlar (note_id)"
+      conn.exec "CREATE INDEX sqlar_list_idx ON sqlar (note_id, filename, mime_type, sz, created_at)"
       true
     end
 

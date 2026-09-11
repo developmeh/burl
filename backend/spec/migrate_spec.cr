@@ -2583,4 +2583,123 @@ describe "Burl::Migrate, file_chunks.size_raw (ticket #398)" do
       end
     end
   end
+
+  # v20 (#60, ADR-0042): `sqlar.content_hash`.
+end
+
+describe "Burl::Migrate, sqlar.content_hash (ticket #60)" do
+  drop_content_hash = ->(raw : DB::Database) do
+    raw.exec "PRAGMA foreign_keys = OFF"
+    raw.exec <<-SQL
+        CREATE TABLE sqlar_old (
+            name       TEXT PRIMARY KEY,
+            note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+            filename   TEXT NOT NULL,
+            mime_type  TEXT,
+            mode       INTEGER NOT NULL DEFAULT 33188,
+            mtime      INTEGER NOT NULL DEFAULT (CAST(strftime('%s', 'now') AS INTEGER)),
+            sz         INTEGER NOT NULL,
+            data       BLOB NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            CHECK (sz <= 67108864),
+            CHECK (name = 'notes/' || note_id || '/' || filename)
+        ) STRICT
+        SQL
+    raw.exec <<-SQL
+        INSERT INTO sqlar_old (name, note_id, filename, mime_type, mode, mtime, sz, data, created_at)
+        SELECT name, note_id, filename, mime_type, mode, mtime, sz, data, created_at FROM sqlar
+        SQL
+    raw.exec "DROP TABLE sqlar"
+    raw.exec "PRAGMA legacy_alter_table = ON"
+    raw.exec "ALTER TABLE sqlar_old RENAME TO sqlar"
+    raw.exec "PRAGMA legacy_alter_table = OFF"
+    raw.exec "CREATE INDEX sqlar_note_id_idx ON sqlar (note_id)"
+    raw.exec "CREATE INDEX sqlar_list_idx ON sqlar (note_id, filename, mime_type, sz, created_at)"
+    raw.exec "PRAGMA foreign_keys = ON"
+    nil
+  end
+
+  it "fills it from the uncompressed bytes, for a deflated row and a stored one" do
+    # Both sqlar codecs, because they are different paths through
+    # `Attachments.stored_digest` and the stored one is the arm that
+    # never inflates. A run of one byte compresses; random-looking
+    # bytes do not, so `sz == length(data)` and sqlar's own
+    # "equal means stored" convention holds.
+    squashy = Bytes.new(4096) { 0x61_u8 }
+    lumpy = Random.new(42).random_bytes(4096)
+
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Has files", body: "x")
+      attachments = Burl::Attachments.new(db.db)
+      attachments.add_sqlar(note.id, "squashy.txt", squashy, "text/plain")
+      attachments.add_sqlar(note.id, "lumpy.bin", lumpy, "application/octet-stream")
+      db.save
+      path = db.path
+      db.close
+
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        # The fixture is genuinely both codecs, asserted rather than
+        # assumed -- a change to `deflate` that made everything store
+        # would leave this example testing one arm twice.
+        raw.scalar("SELECT count(*) FROM sqlar WHERE sz = length(data)").as(Int64).should eq(1)
+        raw.scalar("SELECT count(*) FROM sqlar WHERE sz <> length(data)").as(Int64).should eq(1)
+        drop_content_hash.call(raw)
+        raw.scalar("SELECT count(*) FROM pragma_table_info('sqlar') WHERE name = 'content_hash'")
+          .as(Int64).should eq(0)
+      ensure
+        raw.close
+      end
+
+      reopened = Burl::Database.open(path)
+      begin
+        got = {} of String => String
+        reopened.db.query("SELECT filename, content_hash FROM sqlar") do |rs|
+          rs.each { got[rs.read(String)] = rs.read(String) }
+        end
+        got["squashy.txt"].should eq(Digest::SHA256.hexdigest(squashy))
+        got["lumpy.bin"].should eq(Digest::SHA256.hexdigest(lumpy))
+      ensure
+        reopened.close
+      end
+    end
+  end
+
+  it "recreates both indexes, the covering one with its column order" do
+    # `sqlar_list_idx` is load-bearing rather than tuning -- a `sqlar`
+    # row is mostly `data` and SQLite reaches an oversized value
+    # through overflow pages, so a query that has to visit the row
+    # pays that chain. A rebuild that quietly lost it is a regression
+    # no other test names.
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Has files", body: "x")
+      Burl::Attachments.new(db.db).add_sqlar(note.id, "a.txt", Bytes.new(64) { 0x61_u8 })
+      db.save
+      path = db.path
+      db.close
+
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        drop_content_hash.call(raw)
+      ensure
+        raw.close
+      end
+
+      reopened = Burl::Database.open(path)
+      begin
+        sql = {} of String => String
+        reopened.db.query("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'sqlar'") do |rs|
+          rs.each { sql[rs.read(String)] = rs.read(String?) || "" }
+        end
+        # `sqlite_`-prefixed names are SQLite's own bookkeeping for the
+        # TEXT PRIMARY KEY, not an independent fact about the schema --
+        # the same exclusion `SchemaKnowledge` makes, for its reason.
+        sql.keys.reject(&.starts_with?("sqlite_")).sort
+          .should eq(["sqlar_list_idx", "sqlar_note_id_idx"])
+        sql["sqlar_list_idx"].should contain("(note_id, filename, mime_type, sz, created_at)")
+      ensure
+        reopened.close
+      end
+    end
+  end
 end

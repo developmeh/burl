@@ -528,6 +528,24 @@ CREATE TABLE sqlar (
     -- without knowing burl exists.
     sz         INTEGER NOT NULL,
     data       BLOB NOT NULL,
+    -- SHA-256 of the *uncompressed* bytes, hex, minted at add time by the
+    -- same `Digest::SHA256.hexdigest` that fills `files.content_hash`
+    -- (schema v20, ADR-0042). It is here rather than computed on demand
+    -- because `data` is deflated: a note carrying a 32 MiB attachment --
+    -- the largest measured in the wild -- would otherwise inflate 32 MiB
+    -- on every body edit, since `Merkle#ensure_hash` runs on every note
+    -- mutation. And it hashes the uncompressed bytes rather than `data`
+    -- because deflate output is not guaranteed identical across zlib
+    -- versions or levels, so two devices holding one file would hash
+    -- differently -- a false conflict built into the format through a
+    -- field that looks deterministic.
+    --
+    -- NOT NULL with no default: every row has one, because nothing can
+    -- serialise a note whose attachment hash is unknown. `to_v20`
+    -- rebuilds the table to fill it rather than adding a nullable
+    -- column, which is also what keeps a migrated file textually
+    -- identical to a fresh one for `migrate_spec.cr`'s `schema_of`.
+    content_hash TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     CHECK (sz <= 67108864),
     CHECK (name = 'notes/' || note_id || '/' || filename)
@@ -1365,4 +1383,4 @@ CREATE TABLE file_settings (
 -- file grows and its ZIP end-of-central-directory stops being where the
 -- tail says. Eight examples failed that way here, in five different
 -- spec files, and only three of them were about a version number.
-PRAGMA user_version = 19;
+PRAGMA user_version = 20;
