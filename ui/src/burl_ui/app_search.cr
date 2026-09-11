@@ -587,6 +587,13 @@ module Burl
         @search_scope_field.clear
         close_search_filter!
         set_search_query!(Search::Query.new)
+        # The query is emptied, so its groups are gone and the group
+        # the `+ filter` affordance belonged to is gone with them.
+        # `#search_filter_group` clamps, so a stale index could not
+        # crash -- it would quietly point at whichever group the next
+        # search happens to grow first, which is worse than a crash
+        # because nothing says so.
+        @search_filter_group = 0
         @search_focus = SEARCH_FOCUS_FIND
       end
 
