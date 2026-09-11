@@ -17,3 +17,5 @@ search_open true
 search_filter_open false
 search_tags +burl, @desk,
 search_groups any +burl | all @desk,
+region drawer 0 300 800 130
+region drawer.filter 166 354 57 22

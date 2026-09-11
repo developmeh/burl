@@ -13,3 +13,4 @@ search_match regex
 search_case true
 search_tags none
 search_groups none
+region drawer 0 348 800 82

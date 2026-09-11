@@ -11,3 +11,7 @@ search_match text
 search_case true
 search_tags none
 search_groups none
+# No groups, so the strip is its base three rows: the toggles with
+# `Find`, `in:`, and the `+ group` row that carries the one `+ filter`.
+# Opening a search costs no row for a group nobody has made.
+region drawer 0 348 800 82

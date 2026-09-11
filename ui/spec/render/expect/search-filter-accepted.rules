@@ -6,6 +6,6 @@ search_focus find
 search_tags +burl
 search_transient false
 search_query none
-region drawer 0 348 800 82
+region drawer 0 324 800 106
 search_picker none
-region drawer.filter 10 402 57 22
+region drawer.filter 166 378 57 22

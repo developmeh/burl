@@ -3,4 +3,4 @@ mode Search
 search_open true
 search_filter_open false
 search_tags +burl
-region drawer 0 348 800 82
+region drawer 0 324 800 106

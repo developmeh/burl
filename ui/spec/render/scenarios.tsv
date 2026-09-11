@@ -4409,7 +4409,7 @@ search-menu-low	expand-all,search,right-click:120:100
 # (`search-scope-drop` is its named form), and a paste. burl-41's
 # 2026-09-10 finding: a method no scenario reaches is parsed and no
 # more, and `burl-ui-spec` never compiles `app_*.cr` at all.
-search-toggle-clicked	search,click:125:365
+search-toggle-clicked	search,click:155:365
 search-field-clicked	search,search-focus-next,click:500:365
 search-scope-dropped	right-click:120:35,search-in-note,search-focus-next,search-scope-drop
 search-pasted	search,clipboard:burl,paste
@@ -4632,7 +4632,7 @@ search-chips-wrapped	search,search-filter,type:+alphabet,search-filter-accept,se
 search-chips-wrapped-at-default	search,search-filter,type:+alphabet,search-filter-accept,search-filter,type:+brontosaurus,search-filter-accept,search-filter,type:@carpentry,search-filter-accept,search-filter,type:+dictionary,search-filter-accept,search-filter,type:@elsewhere,search-filter-accept,search-filter,type:+forthright,search-filter-accept,search-filter,type:@gardening,search-filter-accept	4	1440x900
 # A term chip's right-click flips it to an exclusion, the scope chip's
 # own gesture (#499, Paul): drawn with a leading `-`.
-search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-click:90:413
+search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-click:120:389
 # AC 3's group rows (W11-B). `search-group-add` leaves the new group
 # current, so the `search-filter` after it adds to the row just made --
 # which is both the gesture a person makes and what lets these spell
