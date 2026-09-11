@@ -517,6 +517,13 @@ module Burl
     # #358. This is for the fourth one somebody adds later, where the
     # bug is invisible at the call site and invisible in review.
     #
+    # One consequence, measured by mutation on 2026-09-10 and written
+    # down beside #358's examples in `spec/conflicts_spec.cr`: because
+    # this fires at *queue* time, reverting #358's queue-side fix now
+    # errors here, inside that spec's fixture, and #358's read-time
+    # examples never run. This guard pre-empts their test; remove it
+    # and they become the only thing standing there.
+    #
     # ## A hash the store does not hold fails here too
     #
     # Not scope creep -- the same defect one step earlier. The schema's

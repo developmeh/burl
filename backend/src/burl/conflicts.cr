@@ -283,7 +283,13 @@ module Burl
       theirs_text : String,
       asked_fields : Array(String),
       settled_fields : Array(String),
-      created_at : String do
+      created_at : String,
+      # Theirs' formatting on a block row, read off the same block object
+      # as `theirs_text` (#506). Nil on a scalar row, and nil on a block
+      # theirs never styled -- which is a value, not an absence: taking
+      # theirs on that row *clears* whatever mine had, because the spans
+      # index the text and the text is about to be theirs'.
+      theirs_rich_spans : String? = nil do
       def scalar? : Bool
         scalar
       end
@@ -354,11 +360,12 @@ module Burl
             mine_o.try { |o| render_fields(live_o || o, asked) },
             render_fields(theirs_o, asked), asked, settled, created)
         else
+          theirs_b = db.merkle.block_object(theirs_h)
           Pending.new(id, import_id, note_sid, title, block_sid, false, view,
             base_h.try { |h| db.merkle.block_object(h).text },
             mine_h.try { |h| live_text || db.merkle.block_object(h).text },
-            db.merkle.block_object(theirs_h).text,
-            [] of String, [] of String, created)
+            theirs_b.text,
+            [] of String, [] of String, created, theirs_b.rich_spans)
         end
       end
     end
@@ -416,15 +423,37 @@ module Burl
         end
       end
 
+      # A block row's text and its formatting are written **together**
+      # (#506), through the three-argument `Blocks#set_text`. Both of
+      # these used to write the text alone, which is two different
+      # defects wearing one line. Taking theirs *lost* theirs' spans,
+      # which is an annoyance; and it *left mine's* on the block under
+      # theirs' words, which is corruption -- a span is a byte offset, so
+      # bold that was over "one" now sits over whatever occupies bytes
+      # 0..3 of a line nobody styled that way. The engine queues a
+      # formatted block without attempting a text merge for exactly this
+      # reason (`Import::Pass#merge_blocks`), and the resolver was then
+      # committing, on a person's click, the reposition the drain had
+      # refused to make.
+      #
+      # Edited *clears* the spans -- Paul's call, 2026-09-10. Hand-typed
+      # text starts unformatted: it loses formatting from both sides,
+      # and it can never show bold over the wrong characters, which is
+      # the failure that makes a person stop trusting the file. The
+      # editor already keeps the same rule from the other direction --
+      # it re-maps spans as text is typed and, since #270, refuses to
+      # write them at all across a merge that diverged. A text box in
+      # the resolver has no offsets to re-map, so the honest value is
+      # none.
       if resolution.theirs?
         if row.scalar?
           apply_scalars!(db, row)
         else
-          Blocks.new(db.db).set_text(row.block_stable_id, row.theirs_text)
+          Blocks.new(db.db).set_text(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
         end
         sync_incoming_links!(db, row)
       elsif resolution.edited?
-        Blocks.new(db.db).set_text(row.block_stable_id, edited_text.not_nil!)
+        Blocks.new(db.db).set_text(row.block_stable_id, edited_text.not_nil!, nil)
         sync_incoming_links!(db, row)
       end
 
@@ -712,12 +741,14 @@ module Burl
     # decision from this one; both are needed, and this method is only
     # the first.
     #
-    # `rich_spans` is a deliberate near-miss worth naming: `#apply_scalars!`
-    # never writes it, so it can never become settled and is always
-    # asked. That is honest about the state — the note does not hold
-    # theirs' spans — while overstating what the button will do, and it
-    # is the same carve-out `#apply_scalars!` argues for at length rather
-    # than anything new here.
+    # `rich_spans` used to be a deliberate near-miss here: `#apply_scalars!`
+    # never wrote it, so it could never settle and was always asked --
+    # honest about the state while overstating what the button would
+    # do. Since #506 it settles like any other field once the note holds
+    # theirs' spans, and the case that argument was really about -- the
+    # texts differ, so the offsets cannot be taken -- is a refusal there
+    # rather than a silent skip, so a row asking about it is a row the
+    # button will either honour or decline out loud.
     #
     # A note that is gone (or has never been hashed) settles nothing:
     # everything stays in question, which is the conservative half and
@@ -860,12 +891,53 @@ module Burl
           "mine to keep the arrangement you have.")
       end
 
+      # **`rich_spans` is taken only over text that is theirs' already**,
+      # and refused otherwise -- the last arm below, and the one this
+      # method used to skip without saying so (#506). Note-level spans
+      # are offsets into the note's body: this note's text is whatever
+      # the block pass left, and theirs' spans index theirs' text.
+      # Writing one over the other is precisely the corruption the
+      # engine's rich-spans carve-out exists to prevent -- it queues a
+      # formatted block *without* attempting a text merge, on the
+      # grounds that no text merge can reposition a span -- and resolving
+      # as theirs across differing text would be that same unsound
+      # reposition wearing a person's click as authority. So where the
+      # bodies differ this refuses, before anything is applied, the way
+      # the cycle above does: the row stays queued, the tree stays as it
+      # was, and the reason points at the editor, where text and its
+      # formatting move together.
+      #
+      # Where the bodies are byte-identical there is nothing for that
+      # argument to protect: theirs' offsets index exactly the text home
+      # holds, and skipping them is a plain loss. That case used to be
+      # the whole of it -- the arm was absent, the row was marked
+      # resolved having applied nothing, and the only trace was
+      # `#settled_fields` noting the field could never settle. A row
+      # this method cannot honour is refused, never quietly answered.
+      #
+      # Texts, not block hashes: a block object hashes its spans too, so
+      # two blocks spelling the same words with different formatting
+      # hash apart, and that is the very case this arm is for.
+      if fields.includes?("rich_spans")
+        home_text = Blocks.new(db.db).of(note_id).map(&.text)
+        theirs_text = theirs.blocks.map { |h| db.merkle.block_object(h).text }
+        unless home_text == theirs_text
+          raise Refused.new(row.id,
+            "theirs' formatting is a set of offsets into theirs' text, and this " \
+            "note's text is not theirs' text -- it changed here, or on both sides. Taking it " \
+            "would style whatever words now sit at those offsets. Resolve as mine, " \
+            "or take the formatting in the editor, where the text and its " \
+            "formatting move together.")
+        end
+      end
+
       fields.each do |field|
         case field
-        when "title"     then notes.rename(note_id, theirs.title)
-        when "format"    then notes.set_format(note_id, theirs.format)
-        when "extension" then notes.set_extension(note_id, theirs.extension)
-        when "icon"      then notes.set_icon(note_id, theirs.icon)
+        when "title"      then notes.rename(note_id, theirs.title)
+        when "format"     then notes.set_format(note_id, theirs.format)
+        when "extension"  then notes.set_extension(note_id, theirs.extension)
+        when "icon"       then notes.set_icon(note_id, theirs.icon)
+        when "rich_spans" then notes.set_rich_spans(note_id, theirs.rich_spans)
         end
       end
 
@@ -887,18 +959,6 @@ module Burl
       elsif fields.includes?("sort_key")
         notes.move(note_id, notes.find(note_id).try(&.parent_id), theirs.sort_key)
       end
-
-      # **`rich_spans` is deliberately not applied here**, and it is the
-      # one field skipped. Spans are offsets into block text: this note's
-      # text is whatever the block pass left, and theirs' spans index
-      # theirs' text. Writing one over the other is precisely the
-      # corruption the engine's rich-spans carve-out exists to prevent —
-      # it queues such a block *without* attempting a text merge, on the
-      # grounds that no text merge can reposition a span. Resolving as
-      # theirs would be that same unsound reposition wearing a person's
-      # click as authority. A spans difference is resolved by taking a
-      # side in the editor, where the text and its formatting move
-      # together.
     end
   end
 end

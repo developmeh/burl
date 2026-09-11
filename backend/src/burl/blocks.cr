@@ -219,6 +219,23 @@ module Burl
       touch_or_defer!(note_id)
     end
 
+    # Replaces one block's text *and* its formatting, in one window. The
+    # resolver's call (#506): a span is an offset into the text beside
+    # it, so on a block whose text is being replaced the two columns are
+    # one value, and writing them as two transactions would publish a
+    # moment -- and, if the second write never came, a file -- where the
+    # old spans sit over the new words. That is the corruption the
+    # second write exists to prevent, so it is not a second write.
+    def set_text(stable_id : String, text : String, rich_spans : String?) : Nil
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = note_id_of(conn, stable_id)
+        conn.exec "UPDATE blocks SET text = :text, rich_spans = :rich_spans WHERE stable_id = :stable_id",
+          text, rich_spans, stable_id
+        id
+      end
+      touch_or_defer!(note_id)
+    end
+
     def set_rich_spans(stable_id : String, json : String?) : Nil
       note_id = WriteTransaction.open(@db) do |conn|
         id = note_id_of(conn, stable_id)
