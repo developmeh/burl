@@ -204,10 +204,17 @@ module Burl
       end
 
       # Open the drawer and give it the keys. Ctrl/Cmd+Shift+F, the File
-      # menu's "Search" row, and `Search in X...`. The query is kept
-      # across open and close for the session -- a refinement is the
-      # common next act, and "every task in the file" is not what this
-      # door says it leads to, unlike `#open_tasks!`.
+      # menu's "Search" row, and `Search in X...`. "Every task in the
+      # file" is not what this door says it leads to, unlike
+      # `#open_tasks!`.
+      #
+      # The query used to be kept across open and close for the session,
+      # on the grounds that a refinement is the common next act. Since
+      # #507 it is not: Escape throws the transient away, query and all
+      # (`#discard_search!`), because the overlay is a workbench and a
+      # search is transient unless saved (W7). What survives a close is
+      # a *kept* view, in the tree, which is the one act that promotes a
+      # search.
       def open_search! : Nil
         @search_open = true
         @mode = Mode::Search
@@ -216,11 +223,41 @@ module Burl
         end
       end
 
-      # Escape: the strip goes and the panes reflow back. The reference
-      # a search produced stays shown, so the keys go to it.
+      # The strip goes and the panes reflow back. What the pane shows is
+      # untouched here: the `"escape"` action discards the transient
+      # first, and a kept view's reference is not the strip's to hide.
       def close_search! : Nil
         @search_open = false
         @mode = Mode::Tree if @mode == Mode::Search
+      end
+
+      # Throw the transient away (#507 AC 1, AC 9): the reference the
+      # last Enter produced leaves the session's references (and the
+      # pane, if it was showing), and the drawer's query, fields and
+      # status go back to empty. Escape and the strip's own `x`; also
+      # `search-discard`. The strip itself stays as it was, because
+      # discarding is about the search and closing is about the window,
+      # and `x` does the first without the second. Nothing was ever
+      # written, so nothing is recoverable, and nothing needs to be.
+      def discard_search! : Nil
+        if ref = @search_transient
+          remove_reference!(ref)
+        end
+        empty_search_drawer!
+      end
+
+      # The drawer as it is before anything is typed: no transient, no
+      # query, no status, the keys on `Find`. Both ways out of the
+      # workbench end here -- discarding, and keeping, where the search
+      # has become a view and the drawer has nothing left to hold.
+      private def empty_search_drawer! : Nil
+        @search_transient = nil
+        @search_result = nil
+        @search_unknown = [] of String
+        @search_field.clear
+        @search_scope_field.clear
+        set_search_query!(Search::Query.new)
+        @search_focus = SEARCH_FOCUS_FIND
       end
 
       def toggle_search! : Nil
@@ -246,11 +283,18 @@ module Burl
       # Enter. The typed `in:` names become chips first, then the
       # query runs, then the result is a reference in the main pane.
       #
-      # One reference per distinct query: submitting the same query
-      # again re-runs the one that exists rather than minting a twin,
-      # and a refined query is a new handle -- "created by searching,
-      # listed, explicitly removed" (note 81 §3), with the listing and
-      # the removal being #497's.
+      # **Exactly one transient, fixed to the overlay** (#507, Paul's
+      # W13 line). This used to mint one reference per distinct query --
+      # "created by searching, listed, explicitly removed" (note 81 §3)
+      # -- so a session that refined a query five times listed five
+      # searches under SEARCHES, every one of them a handle nobody had
+      # asked to keep. Now the drawer holds one unkept reference,
+      # `@search_transient`: a new query *retargets* it (the same handle
+      # asking a different question, `Reference#retarget!`'s reason),
+      # and it becomes a second thing only through `#keep_search!`,
+      # which is the one act that promotes a search into a view. The
+      # listing and the removal are still #497's; they just never see
+      # more than one of these.
       def submit_search! : Nil
         parsed = SearchDrawer.parse_scope(@search_scope_field.text) do |name|
           if id = @notes.resolve_title(name)
@@ -269,16 +313,13 @@ module Burl
         # reference (note 81 §11.7): the status line carries the reason
         # and the pane keeps showing what it showed.
         return if note.document.try(&.failed?)
-        ref = @references.find do |r|
-          (existing = r.source).is_a?(VirtualNote::SearchSource) && existing.query == @search_query
-        end
-        if ref
-          ref.refresh!(@db.db)
+        if ref = @search_transient
+          ref.retarget!(source, @db.db)
         else
           ref = VirtualNote::Reference.new(source, note)
           @references << ref
+          @search_transient = ref
         end
-        @search_last = ref
         show_reference!(ref)
         # `#show_reference!` hands the keys to the pane; the drawer keeps
         # them, because the next act after seeing a result is usually
@@ -475,12 +516,20 @@ module Burl
       # clause is the smart-view editor's, which Paul asked for as its
       # own piece rather than a text box.
 
-      # Keep the drawer's query: the reference the last Enter produced
-      # becomes a row, titled by its label. A query that has not run, or
-      # one already kept, keeps nothing.
+      # Keep the drawer's query: the transient becomes a view, titled by
+      # its label. A query that has not run keeps nothing.
+      #
+      # This is the one act that promotes a search (#507, W7), and the
+      # overlay goes away on it -- Paul, note 99 entry 5: "the context is
+      # where I edit the filters and search field so the search overlay
+      # should go away at this point". The reference is the view's now,
+      # still shown in the pane with the keys on it; the drawer closes
+      # emptied, so the next Ctrl+Shift+F starts a fresh transient
+      # rather than retargeting a handle that belongs to a note in the
+      # tree. Where the view is listed is burl-ca's lane (the tree); here
+      # it is only made.
       def keep_search! : Nil
-        return unless ref = @search_last
-        return if ref.kept?
+        return unless ref = @search_transient
         return unless (source = ref.source).is_a?(VirtualNote::SearchSource)
         note = @notes.create(nil, source.label, body: Burl::SmartView.body(source.query),
           format: Burl::Note::VIEW_FORMAT)
@@ -488,6 +537,9 @@ module Burl
         # A row in `notes` is a change to the `.burl` exactly as any other
         # write is; the tree does not see it, but the lean tail must.
         @tail_autosaver.edited
+        empty_search_drawer!
+        close_search!
+        @mode = Mode::Tasks if @shown
       end
 
       # Every smart view in the file, as a reference, once. Called where

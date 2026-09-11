@@ -430,6 +430,7 @@ class Manifest
   # the query as its controls left it, the chips as drawn, the status.
   # A manifest that predates it reads as "closed, empty query".
   getter search_open : Bool
+  getter search_transient : Bool
   getter search_focus : String
   getter search_text : String
   getter search_query : String
@@ -640,6 +641,7 @@ class Manifest
     @tasks_tags = tasks.try(&.["tags"].as_a.map(&.as_s)) || [] of String
     search = j["search"]?
     @search_open = search.try(&.["open"].as_bool) || false
+    @search_transient = search.try(&.["transient"]?.try(&.as_bool)) || false
     @search_focus = search.try(&.["focus"].as_s) || ""
     @search_text = search.try(&.["text"].as_s) || ""
     @search_query = search.try(&.["query"].as_s) || ""
@@ -2291,6 +2293,15 @@ class Rules
         want_open = parts[1] == "true"
         check "search_open: expected #{want_open}, got #{@manifest.search_open}" do
           @manifest.search_open == want_open
+        end
+        # `search_transient true|false` (#507): whether the drawer holds
+        # its one unkept search reference. `false` after Escape, after
+        # `x`, and after `Save as view`, which is what makes "exactly one
+        # transient" a claim a frame can check rather than a count.
+      when "search_transient"
+        want_transient = parts[1] == "true"
+        check "search_transient: expected #{want_transient}, got #{@manifest.search_transient}" do
+          @manifest.search_transient == want_transient
         end
       when "search_focus", "search_text", "search_query", "search_match", "search_lines", "search_status"
         want = line.split(' ', 2)[1]? || ""

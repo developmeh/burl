@@ -695,6 +695,10 @@ module Burl
             j.field "search" do
               j.object do
                 j.field "open", @search_open
+                # Whether the drawer holds its one transient (#507): the
+                # unkept search reference the last Enter produced, which a
+                # new query retargets and Escape or `x` throws away.
+                j.field "transient", !@search_transient.nil?
                 j.field "focus", @mode == Mode::Search ? @search_focus : ""
                 j.field "text", @search_field.text
                 j.field "query", @search_query.text

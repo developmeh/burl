@@ -337,9 +337,30 @@ module Burl
             # an overlay opened over it goes back to it (#495). The pane
             # and the keyboard move together, which `#update`'s first
             # line also guarantees.
-            # Escape in the drawer closes it (#496); the reference it showed
-            # stays, and gets the keys below.
-            close_search! if @mode == Mode::Search
+            # Escape closes the drawer **whenever it is drawn**, and throws
+            # its transient away with it (#507 AC 1 and AC 12). This line
+            # used to read `close_search! if @mode == Mode::Search`, and
+            # that condition was Paul's stuck strip: click the search's
+            # row under SEARCHES and `#show_reference!` hands the keys to
+            # the pane (`Tasks`); Escape there hides the reference and
+            # leaves the mode in `Tree`, where the strip is still up and
+            # nothing routes Escape to it any more -- "the search overlay
+            # doesn't go away but is not responsive and I cannot clear
+            # it". Reproduced as `search-escape-from-pane` before this
+            # line changed. His rule is wider than that path and is the
+            # one adopted: Escape closes what is *visible*, not what the
+            # mode happens to be, so the test is the window's own fact
+            # (`@search_open`) and `#update_tree` dispatches here on it.
+            #
+            # The transient goes with the strip because it is the strip's
+            # (W7: the overlay is a workbench and Escape throws the whole
+            # thing away; W13: exactly one transient, fixed to it). A kept
+            # view's reference is not the strip's and stays shown; a
+            # second Escape hides it below, as before.
+            if @search_open
+              discard_search!
+              close_search!
+            end
             hide_reference! if @mode == Mode::Tasks
             @mode = @shown ? Mode::Tasks : Mode::Tree
             nil
@@ -820,6 +841,7 @@ module Burl
           "search-in-note"    => -> { search_in_selected! },
           "search-scope-drop" => -> { set_search_query!(SearchDrawer.without_last_place(@search_query)) },
           "search-keep"       => -> { keep_search! },
+          "search-discard"    => -> { discard_search! },
 
           # --- #296's reading-view filter -------------------------------
           #

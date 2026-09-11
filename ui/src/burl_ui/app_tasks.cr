@@ -458,6 +458,11 @@ module Burl
       def remove_reference!(ref : VirtualNote::Reference) : Nil
         hide_reference! if @shown.same?(ref)
         @references.delete(ref)
+        # The drawer's one transient (#507) is a reference like any
+        # other while it lives; removed here -- SEARCHES' `x` -- the
+        # drawer's slot is empty again, or the next Enter would retarget
+        # a handle nothing lists.
+        @search_transient = nil if @search_transient.same?(ref)
       end
 
       # Enter: go to where this task actually lives, with the caret on

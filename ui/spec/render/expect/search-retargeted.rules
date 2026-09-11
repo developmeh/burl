@@ -1,0 +1,11 @@
+# Two Enters, one reference: the second query retargeted the transient.
+mode Search
+footer_chip search
+search_open true
+search_transient true
+search_query burlx
+search_text burlx
+# One header row and one reference row, exactly as after the first
+# Enter -- a second reference would make this 66.
+region context.searches 580 28 220 44
+region body.results 400 0 160 372

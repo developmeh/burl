@@ -1,0 +1,10 @@
+# The drawer has the keys back, and the transient it holds is the one
+# the pane still shows.
+mode Search
+footer_chip search
+search_open true
+search_transient true
+search_focus find
+search_query burl
+region drawer 0 372 800 58
+region body.results 400 0 160 372

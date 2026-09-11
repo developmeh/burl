@@ -945,7 +945,7 @@ module Burl
         @search_scope_field = RaylibWidgets::LineEdit.new(max_chars: SEARCH_MAX_CHARS)
         @search_focus = SEARCH_FOCUS_FIND
         @search_unknown = [] of String
-        @search_last = nil.as(VirtualNote::Reference?)
+        @search_transient = nil.as(VirtualNote::Reference?)
         @search_result = nil.as(Search::Document?)
         # #498's results document: the rows the last layout drew,
         # for `#results_row_at` to resolve a click against. The same
@@ -1441,7 +1441,7 @@ module Burl
         @search_field.clear
         @search_scope_field.clear
         @search_unknown = [] of String
-        @search_last = nil
+        @search_transient = nil
         @search_result = nil
         @results_rows = [] of SearchResults::Row
         @results_last = nil
@@ -4777,9 +4777,14 @@ module Burl
         # action unconditionally would still be harmless today, but it
         # would quietly make Tree mode a consumer of every side effect a
         # future `"escape"` entry grows.
+        #
+        # ...and the search drawer (#507 AC 12): a strip left up after
+        # the keys went elsewhere is a state the app sits in, and Escape
+        # is the key that closes what is visible. Without this arm the
+        # strip could be drawn in `Tree` with no key reaching it.
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
            (@drag_item_id || matrix_dragging? || @armed_attachment ||
-           shader_offer_visible?)
+           shader_offer_visible? || @search_open)
           @actions["escape"].call
           return
         end

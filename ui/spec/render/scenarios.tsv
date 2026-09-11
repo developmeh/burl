@@ -4381,7 +4381,8 @@ search-scope-typed	search,search-focus-next,type:Examples,search-submit,type:-We
 # A name nothing carries: the status says so, and nothing is added.
 search-scope-unknown	search,search-focus-next,type:Nowhere,search-submit
 # Escape: the strip goes and the panes reflow back to the full height,
-# with the typed query kept for the next open.
+# and the drawer is emptied with it -- a search is transient unless
+# saved (#507), so nothing typed survives a close.
 search-escaped	search,type:burl,escape
 # The intersection of the two tickets, deliberately: the tree's menu
 # opened low while the drawer is open. `#open_context_menu_at` clamps the
@@ -4562,7 +4563,36 @@ tag-click-context-row	expand-all,down,down,down,down,down,search,type:burl,searc
 # `view` format, one clause per block, that travels with the file. The
 # tree does not gain a row (`rows` is still the two collapsed roots),
 # Find never offers it, and the manifest's `search.views` lists it by
-# the title it was kept under. `Notes#count` does see it, which is why
+# the title it was kept under, and the overlay goes away on the act
+# (#507). `Notes#count` does see it, which is why
 # the footer says one more note than the fixture has: that number is
 # rows, and a view is a row.
 search-kept	search,type:burl,search-submit,search-keep
+# --- #507: one transient, and Escape closes what is visible ----------
+# A search is transient unless saved, and there is exactly one
+# transient, fixed to the overlay (Paul, note 99 entry 15). The manifest
+# says whether the drawer holds it (`search_transient`), and SEARCHES'
+# own region says how many references the session lists.
+#
+# Paul's stuck strip, reproduced before the fix and kept as the
+# regression: click the search's row under SEARCHES (the keys go to the
+# pane), then Escape. Before #507 that hid the reference, left the mode
+# in Tree and the strip on screen with nothing routing Escape to it --
+# "the search overlay doesn't go away but is not responsive and I
+# cannot clear it". Now Escape closes what is visible: the strip goes,
+# its transient with it, and the pane is back on the selected note.
+search-escape-from-pane	search,type:burl,search-submit,click:650:61,escape
+# The other half of the rule: anything drawn can be clicked back into
+# focus. Same path, then a click into the `Find` field instead of
+# Escape -- the drawer has the keys again, from `Tasks`.
+search-refocus-from-pane	search,type:burl,search-submit,click:650:61,click:533:389
+# Typing a new query replaces the transient rather than minting a
+# second reference: two Enters, one row under SEARCHES, the query the
+# second one ran.
+search-retargeted	search,type:burl,search-submit,type:x,search-submit
+# `x` on the strip (also `search-discard`): the transient is thrown
+# away and the drawer emptied, but the strip itself stays -- discarding
+# is about the search, closing is about the window. Nothing is listed
+# under SEARCHES afterwards, so the section is absent and the pane is
+# back on the selected note.
+search-discarded	search,type:burl,search-submit,search-discard

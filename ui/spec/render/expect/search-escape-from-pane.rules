@@ -1,0 +1,9 @@
+# The strip is gone, the transient with it, and nothing lists a search.
+mode Tree
+footer_chip none
+search_open false
+search_transient false
+search_query none
+search_text none
+region body 400 0 160 430
+selected 0
