@@ -17,4 +17,4 @@ search_query
 # 822 rather than 880 -- the drawer's 58px off `content_h` (§14 Q2's
 # reflow), at a window size that reflow was never written against.
 # `context-sections-at-default` is the same window without it.
-region context 1219 0 221 822
+region context 1219 0 221 798

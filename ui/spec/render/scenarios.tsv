@@ -4596,3 +4596,33 @@ search-retargeted	search,type:burl,search-submit,type:x,search-submit
 # under SEARCHES afterwards, so the section is absent and the pane is
 # back on the selected note.
 search-discarded	search,type:burl,search-submit,search-discard
+# --- #507: the filters row -------------------------------------------
+# `+ filter` is the only way in (Paul, note 99 entry 9). Pressing it
+# puts a field where the button was and opens the completion over the
+# file's own tags, contexts and pair keys, counted, before a letter is
+# typed. `drawer.filter` is the button or the field; `drawer.picker` is
+# the box, declared only while it is drawn.
+search-filter-opened	search,search-filter
+# Typing narrows the offer by prefix; a leading sigil narrows it to a
+# family.
+search-filter-typed	search,search-filter,type:+b
+# Enter takes the selected row as a chip (W3-B): the term leaves the
+# field, the button is back, `Find` has the keys, and nothing has run.
+search-filter-accepted	search,search-filter,type:+burl,search-filter-accept
+# Escape in the field closes the field and only the field: the strip
+# stays, and what was typed is not a chip.
+search-filter-cancelled	search,search-filter,type:+b,search-filter-cancel
+# AC 5: a search with no query text, filtered by a chip alone. Enter
+# runs it, the transient exists, `search_query` is still empty.
+search-chips-only	search,search-filter,type:+burl,search-filter-accept,search-submit
+# The chip's own `x` is its remove; `search-tag-drop` is the same act
+# for a scenario, dropping the last chip.
+search-chip-dropped	search,search-filter,type:+burl,search-filter-accept,search-filter,type:@desk,search-filter-accept,search-tag-drop
+# Seven chips do not fit one row at 800px (W9): the row wraps, the
+# strip grows by a row, and the panes above it reflow -- no result row
+# is ever under a chip. The same seven at 1440x900 are one row.
+search-chips-wrapped	search,search-filter,type:+alphabet,search-filter-accept,search-filter,type:+brontosaurus,search-filter-accept,search-filter,type:@carpentry,search-filter-accept,search-filter,type:+dictionary,search-filter-accept,search-filter,type:@elsewhere,search-filter-accept,search-filter,type:+forthright,search-filter-accept,search-filter,type:@gardening,search-filter-accept
+search-chips-wrapped-at-default	search,search-filter,type:+alphabet,search-filter-accept,search-filter,type:+brontosaurus,search-filter-accept,search-filter,type:@carpentry,search-filter-accept,search-filter,type:+dictionary,search-filter-accept,search-filter,type:@elsewhere,search-filter-accept,search-filter,type:+forthright,search-filter-accept,search-filter,type:@gardening,search-filter-accept	4	1440x900
+# A term chip's right-click flips it to an exclusion, the scope chip's
+# own gesture (#499, Paul): drawn with a leading `-`.
+search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-click:90:413

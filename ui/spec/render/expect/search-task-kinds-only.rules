@@ -6,6 +6,6 @@ search_open true
 # The strip reserves the bottom 58px above the footer: the panes end
 # at 372 and the drawer is declared there, with the `Find` field as its
 # own child rectangle.
-region drawer 0 372 800 58
+region drawer 0 348 800 82
 search_kinds tasks, tags
 search_lines lines -

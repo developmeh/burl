@@ -7,7 +7,7 @@ search_open true
 # The strip reserves the bottom 58px above the footer: the panes end
 # at 372 and the drawer is declared there, with the `Find` field as its
 # own child rectangle.
-region drawer 0 372 800 58
+region drawer 0 348 800 82
 search_focus find
 search_text none
 search_query none
@@ -17,7 +17,7 @@ search_lines lines 1
 search_scope none
 search_status none
 # Reflow, not overlay: the body pane is 58px shorter, not covered.
-region body 400 0 160 372
+region body 400 0 160 348
 selected 0
 
-region drawer.search 349 378 369 22
+region drawer.search 349 354 369 22

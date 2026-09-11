@@ -44,6 +44,14 @@ module Burl
 
       FIND_LABEL = "Find"
       IN_LABEL   = "in:"
+      # The filters row (#507): the only way in, the one act that
+      # promotes a search, and the discard. ASCII throughout, for
+      # `HINT`'s reason.
+      FILTER_LABEL  = "+ filter"
+      SAVE_LABEL    = "Save as view..."
+      DISCARD_LABEL = "x"
+      # What a term chip's own remove reads as, after its label.
+      CHIP_REMOVE = "x"
       # What an unresolved scope chip says. The place is still held --
       # a note that comes back through a drain is in scope again -- and
       # the chip says why nothing is being searched there.
@@ -200,6 +208,63 @@ module Burl
       def self.without_last_place(query : Search::Query) : Search::Query
         return query if query.scope.empty?
         without_place(query, query.scope.last.stable_id)
+      end
+
+      # --- #507's filters row ------------------------------------------
+      #
+      # The term chips (`Query#tags`, in the query's normalised order),
+      # the `x` each one carries, and the `+ filter` button that is the
+      # only way to add one. These are the same mutators #364 wrote, used
+      # from the drawer now that it has a row for them.
+
+      # What a term chip says: the term's own label, `-` in front when
+      # it is an exclusion, the way a scope chip does.
+      def self.tag_chip_label(tag : Search::Tag) : String
+        (tag.exclude ? "-" : "") + tag.label
+      end
+
+      # Flip one term chip between include and exclude (right-click, the
+      # same gesture as a scope chip's, #499).
+      def self.toggle_tag_exclude(query : Search::Query, kind : Search::TagKind,
+                                  name : String) : Search::Query
+        tags = query.tags.map do |tag|
+          if tag.kind == kind && tag.name == name
+            Search::Tag.new(kind: tag.kind, name: tag.name, exclude: !tag.exclude)
+          else
+            tag
+          end
+        end
+        query.copy_with(tags: tags)
+      end
+
+      # Where each chip of a row goes when the row is allowed to wrap
+      # (#507 AC 10, W9): `{row, x}` per chip, for chips of the given
+      # widths laid out from `start_x`, never past `right`, `gap` apart.
+      # A chip that does not fit starts the next row at `start_x`; a chip
+      # wider than the whole row still gets a row to itself, because a
+      # chip that is never placed is a filter nobody can remove. Pure
+      # arithmetic, so a spec can say that seven chips at 800px are two
+      # rows and at 1440px are one, without a photograph.
+      def self.wrap(widths : Array(Int32), start_x : Int32, right : Int32,
+                    gap : Int32) : Array({Int32, Int32})
+        placed = [] of {Int32, Int32}
+        row = 0
+        x = start_x
+        widths.each do |w|
+          if x > start_x && x + w > right
+            row += 1
+            x = start_x
+          end
+          placed << {row, x}
+          x += w + gap
+        end
+        placed
+      end
+
+      # How many rows `.wrap` used: one for no chips, so an empty row
+      # still has the height the `+ filter` button needs.
+      def self.wrapped_rows(placed : Array({Int32, Int32})) : Int32
+        placed.empty? ? 1 : placed.last[0] + 1
       end
 
       # The drawer's one line of status: what the last run said, or

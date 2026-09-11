@@ -842,6 +842,15 @@ module Burl
           "search-scope-drop" => -> { set_search_query!(SearchDrawer.without_last_place(@search_query)) },
           "search-keep"       => -> { keep_search! },
           "search-discard"    => -> { discard_search! },
+          # The filters row (#507 AC 2): `+ filter` opens the field and
+          # its completion; the four keys the field owns; the last chip
+          # dropped, the way `search-scope-drop` drops a scope.
+          "search-filter"        => -> { open_search_filter! },
+          "search-filter-accept" => -> { accept_search_filter! },
+          "search-filter-cancel" => -> { close_search_filter! },
+          "search-filter-up"     => -> { move_search_picker_selection(-1) },
+          "search-filter-down"   => -> { move_search_picker_selection(1) },
+          "search-tag-drop"      => -> { drop_last_search_tag! },
 
           # --- #296's reading-view filter -------------------------------
           #

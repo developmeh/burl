@@ -7,5 +7,5 @@ search_query none
 search_text none
 search_status none
 search_focus find
-region drawer 0 372 800 58
-region body 400 0 160 372
+region drawer 0 348 800 82
+region body 400 0 160 348

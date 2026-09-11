@@ -947,6 +947,17 @@ module Burl
         @search_unknown = [] of String
         @search_transient = nil.as(VirtualNote::Reference?)
         @search_result = nil.as(Search::Document?)
+        # The filters row's field and picker (#507): whether the field
+        # has replaced the `+ filter` button, what is typed in it, the
+        # file's counted vocabulary read when it opened, and the rows on
+        # offer with the one selected.
+        @search_filter_open = false
+        @search_filter_field = RaylibWidgets::LineEdit.new(max_chars: SEARCH_MAX_CHARS)
+        @search_vocabulary = [] of Burl::Search::Vocabulary::Entry
+        @search_picker_rows = FilterPicker::EMPTY
+        @search_picker_for = ""
+        @search_picker_selected = 0
+        @search_picker_scroll = RaylibWidgets::Scrollbar.new
         # #498's results document: the rows the last layout drew,
         # for `#results_row_at` to resolve a click against. The same
         # shape and the same reason as `@virtual_rows` above.
@@ -1443,6 +1454,10 @@ module Burl
         @search_unknown = [] of String
         @search_transient = nil
         @search_result = nil
+        # The vocabulary is the closed file's; the field and its offer
+        # go with it.
+        close_search_filter!
+        @search_vocabulary = [] of Burl::Search::Vocabulary::Entry
         @results_rows = [] of SearchResults::Row
         @results_last = nil
         @results_dropped = nil

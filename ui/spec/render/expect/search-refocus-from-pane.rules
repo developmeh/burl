@@ -6,5 +6,5 @@ search_open true
 search_transient true
 search_focus find
 search_query burl
-region drawer 0 372 800 58
-region body.results 400 0 160 372
+region drawer 0 348 800 82
+region body.results 400 0 160 348

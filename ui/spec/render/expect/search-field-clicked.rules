@@ -3,5 +3,5 @@
 mode Search
 footer_chip search
 search_open true
-region drawer 0 372 800 58
+region drawer 0 348 800 82
 search_focus find

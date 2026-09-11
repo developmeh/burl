@@ -1,0 +1,10 @@
+# AC 5: the chip alone ran, with no query text.
+mode Search
+search_open true
+search_transient true
+search_query none
+search_tags +burl
+region drawer 0 348 800 82
+region body.results 400 0 160 348
+search_status Searching 6 notes for +burl - 2 hits in 1 note
+region drawer.filter 10 402 57 22

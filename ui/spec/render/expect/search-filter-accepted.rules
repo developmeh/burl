@@ -1,0 +1,11 @@
+# A chip, no field, `Find` focused, and nothing has run.
+mode Search
+search_open true
+search_filter_open false
+search_focus find
+search_tags +burl
+search_transient false
+search_query none
+region drawer 0 348 800 82
+search_picker none
+region drawer.filter 10 402 57 22

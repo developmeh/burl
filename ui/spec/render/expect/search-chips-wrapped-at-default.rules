@@ -1,0 +1,6 @@
+# The same seven chips at 1440x900 fit one row: the strip is its base
+# height and nothing wrapped.
+mode Search
+search_open true
+search_tags +alphabet, +brontosaurus, +dictionary, +forthright, @carpentry, @elsewhere, @gardening
+region drawer 0 798 1440 82

@@ -238,3 +238,46 @@ describe Burl::UI::VirtualNote::SearchSource do
     Burl::UI::VirtualNote::TaskSource.new.kind_labels.should be_empty
   end
 end
+
+# --- #507: the filters row ------------------------------------------
+
+private alias Tag = Burl::Search::Tag
+private alias TagKind = Burl::Search::TagKind
+
+describe "Burl::UI::SearchDrawer, the filters row (#507)" do
+  describe ".wrap" do
+    it "lays chips on one row while they fit and starts the next at the same x" do
+      # Four chips of 100 between x=10 and a right edge of 330, 4 apart:
+      # 10..110, 114..214, 218..318 fit; the fourth would end at 422.
+      placed = SD.wrap([100, 100, 100, 100], 10, 330, 4)
+      placed.should eq([{0, 10}, {0, 114}, {0, 218}, {1, 10}])
+      SD.wrapped_rows(placed).should eq(2)
+    end
+
+    it "gives a chip wider than the row a row of its own rather than dropping it" do
+      placed = SD.wrap([50, 500, 50], 10, 330, 4)
+      placed.should eq([{0, 10}, {1, 10}, {2, 10}])
+      SD.wrapped_rows(placed).should eq(3)
+    end
+
+    it "is one row for no chips at all, and one row at a width that holds them" do
+      SD.wrapped_rows(SD.wrap([] of Int32, 10, 330, 4)).should eq(1)
+      SD.wrapped_rows(SD.wrap([100, 100, 100], 10, 1000, 4)).should eq(1)
+    end
+  end
+
+  describe ".tag_chip_label and .toggle_tag_exclude" do
+    it "labels a term with its sigil and a leading minus when excluded" do
+      SD.tag_chip_label(Tag.new(kind: TagKind::Project, name: "burl")).should eq("+burl")
+      SD.tag_chip_label(Tag.new(kind: TagKind::Context, name: "home", exclude: true)).should eq("-@home")
+    end
+
+    it "flips one term between include and exclude and leaves the others" do
+      q = Q.new(tags: [Tag.new(kind: TagKind::Project, name: "burl"),
+                       Tag.new(kind: TagKind::Context, name: "home")])
+      flipped = SD.toggle_tag_exclude(q, TagKind::Context, "home")
+      flipped.tags.map { |t| {t.label, t.exclude} }.should eq([{"+burl", false}, {"@home", true}])
+      SD.toggle_tag_exclude(flipped, TagKind::Context, "home").tags.map(&.exclude).should eq([false, false])
+    end
+  end
+end
