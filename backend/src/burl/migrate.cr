@@ -721,46 +721,90 @@ module Burl
     # answering, which is correct for a reader and useless for a probe, so
     # this compares the netstring prefix and nothing else.
     #
-    # ## Which object gets asked
+    # ## Which objects get asked, and how many (#439)
     #
-    # A note object the **live root reaches**, not any note object in the
-    # store. Old objects are not deleted by a rehash -- they become
-    # unreachable and wait for `Merkle#gc!` -- so "a v2 object exists" is
-    # true forever after the first bump and would rehash on every open.
-    # Reachability from `'live'` is the same definition the collector
-    # uses, and it is the only one that means "this is the tree in force".
+    # **Every note object the live root reaches, and the question is
+    # whether a counterexample exists** -- not what one sampled note is
+    # tagged. This used to read the first top-level note by `seq` and
+    # conclude "current" from it, which cannot produce the finding the
+    # method exists to rule out: a live root with a v3 note at `seq = 0`
+    # and a v2 note anywhere else reported current and the rehash was
+    # skipped. #387's object is exactly that shape -- a direct child of
+    # 624 root objects, one of the positions this sampled.
+    #
+    # **The obvious narrowing is not enough either, and it is measured.**
+    # On this repo's own `burl.burl`, 80 notes:
+    #
+    #     the old sample, one top-level note by seq        1 of 80
+    #     an EXISTS over the live root's direct children  13 of 80
+    #     every note the live root reaches                80 of 80
+    #
+    # "The live root's note children" is 13 of them, because a nested
+    # note is a child of its parent *note*, not of the root. So the walk
+    # is recursive or it is not an answer.
+    #
+    # **It descends through note objects only, and that is complete
+    # rather than a heuristic.** Measured over the whole store, every
+    # `object_edges` row is `note -> block`, `note -> note` or
+    # `root -> note`; **no note object has a parent that is not a note
+    # or a root**, and a block is never a parent of anything. So
+    # following note edges reaches every note the full walk does, and
+    # skipping block edges skips only leaves. On the same file the full
+    # walk touches 14,451 objects in 26 ms and this touches 80 in 10 ms.
+    #
+    # Ten milliseconds once per open, one indexed walk, no parsing and
+    # no hashing. That is the cost this comment's older half was
+    # protecting against, and it is two orders off the thing it
+    # rejected -- reading every note plus its blocks and SHA-256'ing
+    # them.
     #
     # ## What "cannot tell" means
     #
-    # False, i.e. rehash. The two directions are not symmetric: rehashing
-    # a file that did not need it costs one idempotent rebuild, and
-    # skipping one that did leaves wrong hashes nothing will notice. So
-    # a file with notes and no live root -- a tree that was never built,
-    # or was built and then lost -- gets rebuilt, which is the repair.
+    # False, i.e. rehash. The two directions are not symmetric:
+    # rehashing a file that did not need it costs one idempotent
+    # rebuild, and skipping one that did leaves wrong hashes nothing
+    # will notice. So a file with notes whose live root reaches no note
+    # objects at all -- a tree never built, or built and then lost --
+    # gets rebuilt, which is the repair, and is the same answer the old
+    # `body` being nil produced.
     #
     # The one case that is genuinely *nothing to do* is a file with no
-    # notes: the root object is `burl-tree-v1` over an empty child list in
-    # every serialisation, so there is no note object to ask about and no
-    # hash that could be stale. It has to be checked explicitly, or a
-    # brand-new empty `.burl` would report itself migrated -- and a
-    # migration is a write, so `Database.open` would save on every open of
-    # a file nothing had touched.
+    # notes: the root object is `burl-tree-v1` over an empty child list
+    # in every serialisation, so there is no note object to ask about
+    # and no hash that could be stale. It has to be checked explicitly,
+    # or a brand-new empty `.burl` would report itself migrated -- and a
+    # migration is a write, so `Database.open` would save on every open
+    # of a file nothing had touched.
+    #
+    # **This establishes only that the probe now answers its own
+    # question.** It is not a claim about how #387's object came to be;
+    # that would need a fixture reproducing the write, and #439 is
+    # explicit that it does not rest on it.
     private def self.live_tree_current?(conn : DB::Connection) : Bool
       # A file whose object store was never created has no tree to be
       # stale, and `Merkle#rebuild!` could not run against it anyway.
       return true unless table?(conn, "objects")
       return true unless conn.query_one?("SELECT 1 FROM notes LIMIT 1", as: Int32)
-      body = conn.query_one?(<<-SQL, Merkle::LIVE_ROOT, as: String)
-        SELECT o.body
-          FROM merkle_roots r
-          JOIN object_edges e ON e.parent_hash = r.hash
-          JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
-         WHERE r.name = :name
-         ORDER BY e.seq
-         LIMIT 1
+      # One walk, two facts: how many note objects the live tree reaches
+      # at all, and how many of those are not in the current tag. Two
+      # queries would walk it twice for no gain.
+      reached, stale = conn.query_one(<<-SQL, Merkle::LIVE_ROOT, note_tag_prefix, as: {Int64, Int64})
+        WITH RECURSIVE live_notes(hash) AS (
+            SELECT hash FROM merkle_roots WHERE name = :name
+            UNION
+            SELECT e.child_hash
+              FROM object_edges e
+              JOIN live_notes n ON e.parent_hash = n.hash
+              JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
+        )
+        SELECT count(*),
+               COALESCE(SUM(CASE WHEN substr(o.body, 1, length(:prefix)) <> :prefix
+                                 THEN 1 ELSE 0 END), 0)
+          FROM live_notes ln
+          JOIN objects o ON o.hash = ln.hash AND o.kind = 'note'
         SQL
-      return false unless body
-      body.starts_with?(note_tag_prefix)
+      return false if reached.zero?
+      stale.zero?
     end
 
     # The exact bytes a current note object opens with: the tag, as the

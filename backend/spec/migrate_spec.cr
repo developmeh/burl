@@ -366,6 +366,7 @@ private record V2Row,
   sort_key : String,
   title : String,
   format : String,
+  extension : String?,
   icon : String?,
   rich_spans : String?
 
@@ -373,16 +374,17 @@ private record V2Row,
 # under `burl-note-v2`. Block and root objects are untouched by the bump,
 # so `Merkle`'s own writers are used for those -- only the note object
 # moved, and only the note object is reimplemented.
-private def wind_tree_back_to_v2(db : DB::Database) : String
+private def wind_tree_back_to_v2(db : DB::Database, stale : Set(String)? = nil) : String
   rows = [] of V2Row
   db.query(<<-SQL) do |rs|
-    SELECT id, parent_id, stable_id, sort_key, title, format, icon, rich_spans
+    SELECT id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans
       FROM notes ORDER BY sort_key
     SQL
     rs.each do
       rows << V2Row.new(
         id: rs.read(Int64), parent_id: rs.read(Int64?), stable_id: rs.read(String),
         sort_key: rs.read(String), title: rs.read(String), format: rs.read(String),
+        extension: rs.read(String?),
         icon: rs.read(String?), rich_spans: rs.read(String?))
     end
   end
@@ -413,8 +415,22 @@ private def wind_tree_back_to_v2(db : DB::Database) : String
         objects << {hash, "block", text, [] of String}
         hash
       end
-      text = serialize_note_v2(row.stable_id, row.parent_id.try { |pid| stable_ids[pid]? },
-        row.sort_key, row.title, row.format, row.icon, row.rich_spans, block_hashes, kids)
+      parent_sid = row.parent_id.try { |pid| stable_ids[pid]? }
+      text =
+        if stale.nil? || stale.includes?(row.stable_id)
+          serialize_note_v2(row.stable_id, parent_sid,
+            row.sort_key, row.title, row.format, row.icon, row.rich_spans, block_hashes, kids)
+        else
+          # The real current serialiser, not a copy: a hand-written v3
+          # here would rot the day the tag moves, and the whole point of
+          # a mixed tree is that the current half is genuinely current.
+          Burl::Merkle.serialize_note(
+            Burl::Merkle::Row.new(id: row.id, parent_id: row.parent_id,
+              stable_id: row.stable_id, sort_key: row.sort_key, title: row.title,
+              format: row.format, extension: row.extension, icon: row.icon,
+              rich_spans: row.rich_spans),
+            parent_sid, block_hashes, kids)
+        end
       hash = Burl::Merkle.digest(text)
       objects << {hash, "note", text, block_hashes + kids}
       note_hashes[row.id] = hash
@@ -467,6 +483,92 @@ private def with_pre_v3_tree_db(&)
     end
 
     yield({path, v2_root})
+  end
+end
+
+# A file whose live tree is **mixed**: the note the old guard sampled is
+# current, and every other note is `burl-note-v2` (#439).
+#
+# This is #387's shape as a fixture. The old probe read the live root's
+# first top-level child by `seq` and concluded from it, so a tree whose
+# first child is current reported current however stale the rest was --
+# and on this fixture "the rest" is four notes of five, including one
+# nested two deep that no query rooted at the live root's direct
+# children reaches at all.
+#
+# The kept note is chosen by the *same query the old guard used*, rather
+# than by name, so this cannot drift into testing a different note than
+# the one that was sampled.
+private def with_mixed_v2_tree_db(&)
+  with_v0_db do |path|
+    Burl::Database.open(path).close
+
+    raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+    mixed_root = ""
+    kept = ""
+    begin
+      kept = raw.scalar(<<-SQL, Burl::Merkle::LIVE_ROOT).as(String)
+        SELECT n.stable_id
+          FROM merkle_roots r
+          JOIN object_edges e ON e.parent_hash = r.hash
+          JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
+          JOIN note_hashes nh ON nh.hash = o.hash
+          JOIN notes n ON n.id = nh.note_id
+         WHERE r.name = :name
+         ORDER BY e.seq
+         LIMIT 1
+        SQL
+      stale = Set(String).new
+      raw.query("SELECT stable_id FROM notes") do |rs|
+        rs.each { sid = rs.read(String); stale << sid unless sid == kept }
+      end
+      mixed_root = wind_tree_back_to_v2(raw, stale)
+    ensure
+      raw.close
+    end
+
+    yield({path, mixed_root, kept})
+  end
+end
+
+# A file whose live tree is current at **every top level** and stale at
+# one nested note (#439).
+#
+# This is the fixture that separates the fix from the narrowing that
+# looks like it. #439 offers "one `EXISTS` over the live root's note
+# children", and on this repo's own `burl.burl` the live root's direct
+# note children are 13 of 80 notes -- a nested note is a child of its
+# parent *note*, not of the root, so no query rooted at the root's
+# direct children reaches it at any width. Only a recursive walk does.
+#
+# `Styled` sits two levels down (root -> Welcome -> Sooner -> Styled),
+# so every top-level object here is genuinely current and the only
+# counterexample is out of reach of the non-recursive answer.
+private def with_nested_v2_tree_db(&)
+  with_v0_db do |path|
+    Burl::Database.open(path).close
+
+    raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+    mixed_root = ""
+    deep = ""
+    begin
+      # The deepest note, found by walking `notes` rather than by name,
+      # so the fixture says "nested" rather than "called Styled".
+      deep = raw.scalar(<<-SQL).as(String)
+        WITH RECURSIVE depth(id, d) AS (
+            SELECT id, 0 FROM notes WHERE parent_id IS NULL
+            UNION ALL
+            SELECT n.id, depth.d + 1 FROM notes n JOIN depth ON n.parent_id = depth.id
+        )
+        SELECT n.stable_id FROM depth JOIN notes n ON n.id = depth.id
+         ORDER BY depth.d DESC, n.id LIMIT 1
+        SQL
+      mixed_root = wind_tree_back_to_v2(raw, Set{deep})
+    ensure
+      raw.close
+    end
+
+    yield({path, mixed_root, deep})
   end
 end
 
@@ -1388,6 +1490,116 @@ describe Burl::Migrate do
         raw.scalar("SELECT extension FROM notes WHERE id = 4").should eq("cr")
       ensure
         raw.close
+      end
+    end
+  end
+
+  it "sets up the mixed fixture so the old guard would have passed it (#439)" do
+    # The negative half, on the example above's own argument. Without it
+    # the example below could pass against a fixture that was entirely
+    # v2 -- which the *old* guard also rehashes, so it would prove
+    # nothing about the change.
+    with_mixed_v2_tree_db do |(path, mixed_root, kept)|
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        # Genuinely mixed: both tags are reachable from the live root.
+        live_note_tags(raw).should eq(Set{"12:burl-note-v2,", "12:burl-note-v3,"})
+        # And the one the old guard sampled -- its query, verbatim -- is
+        # the current one, so it answered "current" and skipped the
+        # rehash on a tree four fifths stale.
+        sampled = raw.scalar(<<-SQL, Burl::Merkle::LIVE_ROOT).as(String)
+          SELECT o.body
+            FROM merkle_roots r
+            JOIN object_edges e ON e.parent_hash = r.hash
+            JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
+           WHERE r.name = :name
+           ORDER BY e.seq
+           LIMIT 1
+          SQL
+        sampled[0, 16].should eq("12:burl-note-v3,")
+        raw.scalar("SELECT stable_id FROM notes WHERE id = (SELECT note_id FROM note_hashes WHERE hash = ?)",
+          Burl::Merkle.digest(sampled)).should eq(kept)
+        raw.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").should eq(mixed_root)
+
+        # Every note but the sampled one, and one of them two levels down -- a depth no
+        # query over the live root's *direct* children reaches, which is
+        # why the fix walks rather than widening the sample.
+        stale_count = raw.scalar(<<-SQL, Burl::Merkle::LIVE_ROOT).as(Int64)
+          WITH RECURSIVE reachable(hash) AS (
+              SELECT hash FROM merkle_roots WHERE name = :name
+              UNION
+              SELECT e.child_hash FROM object_edges e JOIN reachable r ON e.parent_hash = r.hash
+          )
+          SELECT count(*) FROM reachable r JOIN objects o ON o.hash = r.hash
+           WHERE o.kind = 'note' AND o.body NOT LIKE '12:burl-note-v3,%'
+          SQL
+        # Derived, not counted by hand: every note but the sampled one.
+        total = raw.scalar("SELECT count(*) FROM notes").as(Int64)
+        stale_count.should eq(total - 1)
+        total.should be > 2
+      ensure
+        raw.close
+      end
+    end
+  end
+
+  it "rehashes a tree whose stale notes the old sample never reached (#439)" do
+    # The finding the probe exists to produce and could not. It asked
+    # one note of five what serialisation the tree was in; it now asks
+    # whether a counterexample exists among every note the live root
+    # reaches.
+    with_mixed_v2_tree_db do |(path, mixed_root, _kept)|
+      db = Burl::Database.open(path)
+      begin
+        live_note_tags(db.db).should eq(Set{"12:burl-note-v3,"})
+        # The root moved too. A step that wrote new objects and left
+        # `merkle_roots` pointing at the old ones would satisfy the
+        # line above on its own.
+        db.db.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").should_not eq(mixed_root)
+        db.merkle.consistent?.should be_true
+        # And the notes are all still there, which is what says the
+        # rehash rebuilt the tree rather than truncating it.
+        Burl::Notes.new(db.db).all.map(&.title).sort
+          .should eq(["Awkward", "Later", "Preface", "Sooner", "Styled", "Welcome"])
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "rehashes when only a nested note is stale, which no direct-child query reaches (#439)" do
+    # The example that separates the fix from the narrowing that looks
+    # like it. Every note object the live root names *directly* is
+    # current here, so an `EXISTS` over the root's own children -- the
+    # obvious widening of the old sample, and the one #439 suggests --
+    # still answers "current" and still skips the rehash.
+    with_nested_v2_tree_db do |(path, mixed_root, deep)|
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        # The fixture's whole point, asserted rather than described:
+        # nothing the root points at directly is stale.
+        direct_stale = raw.scalar(<<-SQL, Burl::Merkle::LIVE_ROOT).as(Int64)
+          SELECT count(*)
+            FROM merkle_roots r
+            JOIN object_edges e ON e.parent_hash = r.hash
+            JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
+           WHERE r.name = :name AND o.body NOT LIKE '12:burl-note-v3,%'
+          SQL
+        direct_stale.should eq(0)
+        # And exactly one note in the whole reachable tree is stale.
+        live_note_tags(raw).should eq(Set{"12:burl-note-v2,", "12:burl-note-v3,"})
+        raw.scalar("SELECT count(*) FROM notes WHERE stable_id = ?", deep).should eq(1)
+      ensure
+        raw.close
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        live_note_tags(db.db).should eq(Set{"12:burl-note-v3,"})
+        db.db.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").should_not eq(mixed_root)
+        db.merkle.consistent?.should be_true
+      ensure
+        db.close
       end
     end
   end
