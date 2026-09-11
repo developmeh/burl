@@ -20,6 +20,13 @@ private alias Group = Burl::Search::Group
 private alias Join = Burl::Search::Join
 private alias Term = Burl::Search::Term
 
+# The members of `Search::Term`, read off the union itself. In a method
+# because a macro at top-level scope runs before types are resolved, the
+# same reason `query_field_names` is one in `smart_view_spec.cr`.
+private def term_member_names : Array(String)
+  {{ Burl::Search::Term.union_types.map(&.name.stringify) }}
+end
+
 describe Burl::Search::Query do
   describe "normalisation" do
     it "makes two filter sets that mean the same search equal" do
@@ -268,6 +275,73 @@ describe Burl::Search::Query do
       absent = Tag.new(kind: TagKind::Project, name: "nothing")
       grouped.with_exclusion(absent, true).should eq(grouped)
       grouped.with_exclusion(0, absent, true).should eq(grouped)
+    end
+
+    it "flips every member of the Term union, not only a tag" do
+      # On loan from the group-rows lane, which asked what deleting its
+      # interim `toggle_term_exclude` would stop testing before deleting
+      # it -- **a deletion is a coverage probe too**, and the question
+      # is what stops being tested rather than what stops compiling.
+      #
+      # Its report was that `Query.term_with_exclusion`'s `Pair` and
+      # `Priority` arms were unexercised. Measured, that is not quite
+      # true and the truth is worse: each arm is covered by exactly
+      # **one** example, and neither is about this verb or this union.
+      # Breaking the `Pair` arm fails only `search_spec.cr`'s header
+      # example; breaking the `Priority` arm fails only
+      # `smart_view_spec.cr`'s group serialisation. Both are single
+      # points of coverage sitting in specs about other subjects, so
+      # either one is a deletion away from going silently uncovered --
+      # which is the shape the lane reported, one level further in.
+      [project, pair, priority].each do |term|
+        flipped = grouped.with_exclusion(term, true)
+        flipped.terms.find { |held| Q.term_key(held) == Q.term_key(term) }
+          .should_not be_nil
+        held = flipped.terms.find! { |t| Q.term_key(t) == Q.term_key(term) }
+        held.exclude.should be_true
+        held.label.should eq(term.label)
+        # And back, to the value it started as rather than to something
+        # that merely compares equal on one field.
+        flipped.with_exclusion(term, false).terms
+          .find! { |t| Q.term_key(t) == Q.term_key(term) }.should eq(term)
+      end
+    end
+
+    it "flips every member inside a named group, keeping the group" do
+      one = Q.new(groups: [Group.new(join: Join::All, terms: [pair, priority, context] of Term)])
+      [pair, priority, context].each do |term|
+        flipped = one.with_exclusion(0, term, true)
+        flipped.groups.size.should eq(1)
+        flipped.groups.first.join.should eq(Join::All)
+        flipped.groups.first.terms.size.should eq(3)
+        flipped.groups.first.terms.find! { |t| Q.term_key(t) == Q.term_key(term) }
+          .exclude.should be_true
+        # The other two are untouched, which is what "in place" means.
+        flipped.groups.first.terms.count(&.exclude).should eq(1)
+      end
+    end
+
+    it "fails when the Term union grows a member these examples do not flip" do
+      # The macro tripwire's shape, pointed at the union rather than at
+      # `Query`'s fields, and for the identical reason: a verb spec
+      # covers only the members its fixture passes, so the member added
+      # tomorrow is flipped by nothing and nobody notices. I hit this
+      # shape twice in one lane and was caught the second time by
+      # somebody else's habit rather than by a guard.
+      flipped = ["Burl::Search::Tag", "Burl::Search::Pair", "Burl::Search::Priority"]
+      grew = term_member_names - flipped
+      lost = flipped - term_member_names
+      unless grew.empty? && lost.empty?
+        raise String.build { |s|
+          s << "Search::Term"
+          s << " grew #{grew.join(", ")}" unless grew.empty?
+          s << " and" unless grew.empty? || lost.empty?
+          s << " lost #{lost.join(", ")}" unless lost.empty?
+          s << ". Teach the two #with_exclusion examples above to flip it, "
+          s << "SmartView.term_key and .term_token to spell it, and the round-trip "
+          s << "in smart_view_spec.cr to carry it, then update this list."
+        }
+      end
     end
 
     it "places a term by its kind when no group is named, and in the group when one is" do
