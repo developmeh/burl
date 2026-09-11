@@ -2,17 +2,23 @@
 
 ## Status
 
-**Proposed — 2026-09-11.** Ticket
+**Accepted — 2026-09-11.** Ticket
 [#60](https://todo.sr.ht/~ninjapanzer/burl/60), inside the Merkle
-correctness cluster. The decision this document asks Paul to ratify is
-in [Consequences](#consequences): widening what a note's hash covers
-bumps the note tag to `burl-note-v4`, and **every existing `.burl`
-rehashes once on first open**. That happened before, for
-`burl-note-v2` → `v3` (#169), and it is the cost of this change rather
-than a side effect of it.
+correctness cluster.
 
-Nothing here is built yet. The measurements are real and named; the
-format is a proposal.
+**Paul ratified this on its cost rather than on its shape**, which is
+why the cost is in [Consequences](#consequences) as a section rather
+than a footnote: widening what a note's hash covers bumps the note tag
+to `burl-note-v4`, and **every existing `.burl` rehashes once on first
+open**. That happened before, for `burl-note-v2` → `v3` (#169). One
+slower open, once, per file.
+
+He also has the sentence that this makes an attachment difference
+*visible* and moves no bytes, so that attachment sync is not read into
+it later.
+
+The measurements below are real and named; the format is what the
+build implements.
 
 ## Context
 
