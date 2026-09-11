@@ -315,12 +315,41 @@ module Burl
           emit.call("drawer", dx, dy, dw, dh)
           fx, fy, fw, fh = search_field_bounds
           emit.call("drawer.search", fx, fy, fw, fh)
-          # The filters row's one control that takes keystrokes (#507):
-          # the `+ filter` button, or the field standing where it was.
-          # The chips, `Save as view...` and `x` are rows of the strip on
-          # the same rule as the toggles.
-          bx, by, bw, bh = search_filter_bounds
-          emit.call("drawer.filter", bx, by, bw, bh)
+          # The filter controls that take keystrokes (#507): each
+          # group's `+ filter` button, or the field standing where one
+          # of them was. The chips, `Save as view...` and the `x`es are
+          # rows of the strip on the same rule as the toggles.
+          #
+          # **One name, N rectangles -- because a region name is a set.**
+          # AC 3 gives every group row its own `+ filter`, and they are
+          # N instances of one control rather than N controls, so a
+          # shader bound to `drawer.filter` should decorate every one of
+          # them, once per rectangle with that rectangle's own
+          # `resolution`. This module's own docs make that generalisation
+          # for `body.caret` (multi-cursor), `notes.icon` (tree rows) and
+          # #147's wrapped text runs, and say a pane is simply the case
+          # where the set has one member. This is the fourth case, and
+          # the generalisation was made once so it would not be met again.
+          #
+          # An earlier draft of this emitted exactly one rectangle,
+          # chosen by the retained group index, and that was **reasoning
+          # from the test back to the design**: the `.rules` `region`
+          # directive matches only a name's first rectangle, which is a
+          # limitation of that directive and says nothing about what the
+          # region system permits. The cost of getting it backwards was
+          # not a failed assertion -- it was a shader decorating
+          # whichever row happened to be last used, moving as retained
+          # state moved. Group 0 is emitted first, so the directive's
+          # first-match still lands on a stable, meaningful rectangle.
+          if @search_query.groups.empty?
+            bx, by, bw, bh = search_filter_bounds
+            emit.call("drawer.filter", bx, by, bw, bh)
+          else
+            @search_query.groups.each_index do |index|
+              bx, by, bw, bh = search_group_filter_bounds(index)
+              emit.call("drawer.filter", bx, by, bw, bh)
+            end
+          end
           # The completion floats over the panes, so its ink needs a
           # rectangle of its own; declared only while it is drawn.
           if picker = search_picker_bounds

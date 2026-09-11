@@ -16,13 +16,15 @@ module Burl
     #
     # ## Reflow, not overlay (note 81 §14 Q2, Paul)
     #
-    # While the drawer is open `#content_h` is `SEARCH_DRAWER_H` shorter
-    # -- the same subtraction the shader offer already makes -- and
-    # every pane, the CONTEXT scissor and `@visible_rows` follow, because
-    # all of them are already written against `#content_h`. The strip
-    # sits between the panes and the shader offer, full width. §11.4's
-    # reason is the one that matters: **no result row can ever be hidden
-    # under the drawer**, which an overlay cannot promise.
+    # While the drawer is open `#content_h` is `#search_drawer_h`
+    # shorter -- a *variable* subtraction since #507 AC 3, because the
+    # strip grows a row per group and per wrapped chip row where the
+    # shader offer's is fixed -- and every pane, the CONTEXT scissor and
+    # `@visible_rows` follow, because all of them are already written
+    # against `#content_h`. The strip sits between the panes and the
+    # shader offer, full width. §11.4's reason is the one that matters:
+    # **no result row can ever be hidden under the drawer**, which an
+    # overlay cannot promise.
     #
     # ## Open is a fact about the window; `Mode::Search` is about the
     # ## keyboard
@@ -379,13 +381,15 @@ module Burl
         {x, y, search_filter_w(index), SEARCH_FIELD_H}
       end
 
-      # The rectangle `drawer.filter` names: the button or field of
-      # whichever group owns the affordance, or the one on the
+      # The `+ filter` the *keyboard* is pointed at: the button or field
+      # of whichever group owns the affordance, or the one on the
       # `+ group` row when the query holds no groups at all.
       #
-      # Exactly one, always -- `region` matches the first rectangle of
-      # a name, so emitting one per group row would silently assert
-      # only the first and leave the rest unnamed.
+      # This is a focus question, not a naming one. `drawer.filter`
+      # names every group's button (see `app_regions.cr`); this picks
+      # the single one a keystroke or a click on the open field belongs
+      # to, which is what `@search_filter_group` retains and why it
+      # clamps rather than asserts.
       def search_filter_bounds : Tuple(Int32, Int32, Int32, Int32)
         if @search_query.groups.empty?
           y = search_row_y(search_add_group_row) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2

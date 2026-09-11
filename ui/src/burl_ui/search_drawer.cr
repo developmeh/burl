@@ -38,21 +38,25 @@ module Burl
     # Paul, 2026-09-07 -- so there is no verb for it here beyond
     # `.toggle_exclude`.
     module SearchDrawer
-      # `enter  esc`, the panel-header hint the find panel and the task
-      # list already spell. ASCII, for `task_list.cr`'s reason.
-      HINT = "enter  esc"
+      # **The `enter  esc` hint is gone (#507 AC 3, W11-B).** Row 0's
+      # right end carries `Save as view...` and the transient `x` now,
+      # and the strip cannot spend that width twice. The constant went
+      # with it rather than lingering as an unread string: nothing drew
+      # it, and a label nothing draws is a promise about the screen that
+      # the screen is not keeping. No expectations file asserted it --
+      # checked, not assumed.
 
       FIND_LABEL = "Find"
       IN_LABEL   = "in:"
       # The filters row (#507): the only way in, the one act that
       # promotes a search, and the discard. ASCII throughout, for
-      # `HINT`'s reason.
+      # `task_list.cr`'s reason.
       FILTER_LABEL  = "+ filter"
       SAVE_LABEL    = "Save as view..."
       DISCARD_LABEL = "x"
       # The case and regex toggles (#507 AC 4, note 99 §14): Paul's own
-      # icons, `Aa` for case and `(.*)` for regex. ASCII, for `HINT`'s
-      # reason.
+      # icons, `Aa` for case and `(.*)` for regex. ASCII, for
+      # `task_list.cr`'s reason.
       #
       # **These are what the chips draw; what the manifest says is
       # still `.match_label`.** Keeping the two apart is deliberate: the
