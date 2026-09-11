@@ -256,10 +256,11 @@ module Burl
     #
     # That is a narrower claim than v2's and it is worth stating
     # precisely, because the wider reading is false. A v3 file may hold
-    # attachments in `sqlar` right now -- 144 of them across 16 files
-    # when this was written. What is true is that its note objects never
-    # named them, which is the whole reason the tag moved and the whole
-    # reason every file rehashes once.
+    # attachments in `sqlar` right now -- 144 attachments across 16 of
+    # the 84 files on this machine when this was written. What is true
+    # is that its note objects never named them, which is the whole
+    # reason the tag moved and the whole reason every file rehashes
+    # once.
     NOTE_TAG_V3 = "burl-note-v3"
 
     # Both a `DB::Database` and a bare `DB::Connection` are accepted, and
