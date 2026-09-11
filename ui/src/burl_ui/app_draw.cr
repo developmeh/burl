@@ -380,50 +380,6 @@ module Burl
         # running through it would cut it in three.
         draw_vrule(@tree_pane_width, 0, content_h, Raylib::LIGHTGRAY)
 
-        # All three overlays draw here, before the body pane, which costs
-        # nothing in z-order: all live inside the tree pane, and the body
-        # pane starts on the far side of the divider. Each is gated on
-        # its own mode: nothing here owes a toolkit a per-frame teardown
-        # that would force an unconditional draw (ADR-0018).
-        draw_settings_panel if @mode == Mode::Settings
-        # #166's editor, in the tree pane and gated on its own mode the
-        # same way. Inside the tree pane rather than over the body,
-        # which is the whole design: the note beside it is the live
-        # preview (`app_theme_editor.cr`).
-        draw_theme_editor if @mode == Mode::ThemeEditor
-        # #149's resolver, same gating and the same pane. Drawn after
-        # the theme editor purely to keep this list in the order the
-        # modes were added; the two can never be open at once.
-        draw_conflicts if @mode == Mode::Conflicts
-        # ADR-0027 (#215): the editable three-way diff a `Conflicts` row's
-        # "Edit..." opens. Drawn after `#draw_conflicts` for the same
-        # "list order matches when each mode was added" reason as
-        # everything above it -- the two are mutually exclusive (this
-        # mode leaves back to `Conflicts`, never overlaps it), so ordering
-        # between them is arbitrary and this just picks one.
-        draw_merge_editor if @mode == Mode::MergeEditor
-        draw_context_menu if @mode == Mode::ContextMenu
-        draw_file_menu if @mode == Mode::FileMenu
-        # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
-        # in this pane and drawn on the identical terms: gated on its own
-        # mode, so a run that never opens it draws not one pixel of it.
-        # That is what keeps the 111 goldens still -- no fixture has a
-        # shader, no scenario dispatches `"icon"`, and this line is
-        # unreached in every one of them.
-        draw_icon_picker if @mode == Mode::IconPicker
-        # #352's viewer, same gating. Drawn last of this group for the
-        # "list order matches when each mode was added" reason above --
-        # it is opened from the File menu, which every other overlay
-        # here can close first, so ordering against them is arbitrary.
-        draw_help_panel if @mode == Mode::Help
-        # #394's serve panel, same gating as everything above it -- a run
-        # that never clicks "Serve..." draws not one pixel of it and
-        # constructs no `Burl::Serve::Host`.
-        draw_serve_panel if @mode == Mode::Serve
-        # #434's merge preview, same gating: a run that never imports
-        # a copy draws not one pixel of it.
-        draw_merge_preview_panel if @mode == Mode::MergePreview
-
         # Clipped to its own pane, which it never was before there was
         # anything to its right: the wrap column count is an *average*
         # glyph width (see `#update`), so a line of unusually wide
@@ -465,6 +421,85 @@ module Burl
         # The third column, after the body pane it now bounds and before
         # the footer that bounds them both.
         draw_context_pane
+
+        # **These overlays draw after both panes, and the comment that
+        # used to sit here explains why they must (#474).** It read:
+        #
+        #     All three overlays draw here, before the body pane, which
+        #     costs nothing in z-order: all live inside the tree pane,
+        #     and the body pane starts on the far side of the divider.
+        #
+        # That was a real argument rather than a copy, and it is false.
+        # It was true of the geometry its author had in front of them and
+        # was never re-derived when the tree width became draggable: at a
+        # narrow tree or a small window `settings_panel` crosses into the
+        # body on 4 recorded frames, `theme_editor` on 1, and
+        # `conflict_panel` -- the third of the "all three" -- on 3. Seven
+        # more overlays were then added citing it, each saying "same
+        # gating" or "the same reason as everything above it". The comment
+        # was written for three overlays; ten sit on it today.
+        #
+        # Paul met it as the Help panel drawing its man page through a
+        # note's text (#474). Help is 562px wide and crosses both panes,
+        # which is why it surfaced there first -- **the defect is
+        # invisible until something is drawn underneath it**, so "nobody
+        # reported the others" is an argument about a panel's width and
+        # about what happened to be under it, not about correctness.
+        #
+        # The file already contained the right answer: `draw_file_browser`
+        # is an overlay of exactly this kind and has always been drawn
+        # after both panes, occluding them properly. This moves the group
+        # to where that one already was.
+        #
+        # Three positions exist in this method, not two, and the
+        # distinction is kept: `draw_link_picker` and `draw_spell_menu`
+        # stay *inside* the body's scissor because they are anchored to
+        # the text and are meant to be clipped to it. Nothing moved here
+        # is clipped by anything -- the tree's scissor closes at the rows
+        # above, the body's opens below -- so this changes z-order only.
+        #
+        # It changes drawing and not hit-testing. `App#update` dispatches
+        # on `@mode` through a `case`, one `update_*` per mode; it never
+        # consults draw order, so click routing is byte-identical either
+        # side of this move.
+        draw_settings_panel if @mode == Mode::Settings
+        # #166's editor, in the tree pane and gated on its own mode the
+        # same way. Inside the tree pane rather than over the body,
+        # which is the whole design: the note beside it is the live
+        # preview (`app_theme_editor.cr`).
+        draw_theme_editor if @mode == Mode::ThemeEditor
+        # #149's resolver, same gating and the same pane. Drawn after
+        # the theme editor purely to keep this list in the order the
+        # modes were added; the two can never be open at once.
+        draw_conflicts if @mode == Mode::Conflicts
+        # ADR-0027 (#215): the editable three-way diff a `Conflicts` row's
+        # "Edit..." opens. Drawn after `#draw_conflicts` for the same
+        # "list order matches when each mode was added" reason as
+        # everything above it -- the two are mutually exclusive (this
+        # mode leaves back to `Conflicts`, never overlaps it), so ordering
+        # between them is arbitrary and this just picks one.
+        draw_merge_editor if @mode == Mode::MergeEditor
+        draw_context_menu if @mode == Mode::ContextMenu
+        draw_file_menu if @mode == Mode::FileMenu
+        # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
+        # in this pane and drawn on the identical terms: gated on its own
+        # mode, so a run that never opens it draws not one pixel of it.
+        # That is what keeps the 111 goldens still -- no fixture has a
+        # shader, no scenario dispatches `"icon"`, and this line is
+        # unreached in every one of them.
+        draw_icon_picker if @mode == Mode::IconPicker
+        # #352's viewer, same gating. Drawn last of this group for the
+        # "list order matches when each mode was added" reason above --
+        # it is opened from the File menu, which every other overlay
+        # here can close first, so ordering against them is arbitrary.
+        draw_help_panel if @mode == Mode::Help
+        # #394's serve panel, same gating as everything above it -- a run
+        # that never clicks "Serve..." draws not one pixel of it and
+        # constructs no `Burl::Serve::Host`.
+        draw_serve_panel if @mode == Mode::Serve
+        # #434's merge preview, same gating: a run that never imports
+        # a copy draws not one pixel of it.
+        draw_merge_preview_panel if @mode == Mode::MergePreview
 
         # #494's section-header menu, **after the column rather than with
         # the other menus above**, and this is the one line of it that a

@@ -1,0 +1,50 @@
+# #474: burl-ui(1) over a markdown note that has something in it.
+#
+# The first frame the help viewer has ever had. It exists because Paul
+# reported the panel drawing its man page through a note's text, and the
+# fix for a reported bug should be the one thing in its change that is
+# provably fixed.
+#
+# **Read this before adding a directive here expecting it to catch a
+# regression. It cannot** -- and the reason is more interesting than
+# "the manifest does not know about occlusion", which is what I wrote
+# first and is false.
+#
+# The manifest knows perfectly well. `App#modal_overlay_bounds` marks a
+# covered tree row `rendered_as: "occluded"`, and `rules.cr` then skips
+# every rule about that row's own pixels, because "asserting them anyway
+# would be asserting that a modal panel is see-through" (its words).
+#
+# **Which is exactly what the frame was.** Rendered on the broken tree,
+# this scenario's manifest marks six rows occluded while the picture
+# shows all six drawn on top of the panel. The manifest described the
+# intent, the renderer did the opposite, and `rules.cr` believed the
+# manifest -- so the checking layer skipped precisely the assertions
+# that would have caught the disagreement. A check that trusts a claim
+# cannot audit it.
+#
+# So the two frames differ by 14001 pixels and their manifests are
+# **byte-identical**: the intent is recorded identically in both, and
+# the renderer's disagreement with it lived only in pixels. The
+# **golden** is the assertion for #474; every line below only says what
+# the frame is *of*.
+#
+# That is not an argument for having no rules, and #205 is why: without
+# them the frame would be compared against nothing but its own past
+# self, so a fixture change that quietly selected a different note would
+# still photograph something and still pass.
+mode Help
+# The panel at the geometry `#help_panel_bounds` computes for 800x450.
+# Pinned because a panel that stopped crossing the body pane would stop
+# exercising #474 while still satisfying every other line here.
+region help_panel 119 24 562 382
+# What is *underneath* it, which is why this note was chosen over the
+# fixture's shorter ones: a heading, bold, italic, inline code, a wiki
+# link, a nested list and a fenced code block. Before #474 every one of
+# these was drawn across the man page -- `puts "hello"` through the
+# SYNOPSIS, `[[Getting started]]` through the DESCRIPTION.
+format markdown
+body_lines 16
+body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\nputs "hello"
+selected 3
+footer_file scenario.burl - 270.1 KB - 6 notes

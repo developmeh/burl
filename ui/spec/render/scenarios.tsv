@@ -652,6 +652,31 @@ body-markdown-inline	expand-all,edit-body,type:a **bold** and `code` here
 # were drawn, then a panel was drawn on top of them.
 file-menu-open	file-menu
 
+# --- #474: the help viewer, over a note with something in it ----------
+#
+# Paul's report, and the first frame this panel has ever had. `#352`
+# built the viewer and no scenario opened it, so `help_panel` sat in
+# `region-promise-check.sh`'s exemption table as a *coverage* gap rather
+# than a naming one, and the defect below shipped through every gate the
+# project has.
+#
+# `A nested note` is the fixture's markdown note and is chosen for what
+# is under the panel rather than for the panel: a heading, bold, italic,
+# inline code, a wiki link, a nested list and a fenced code block. Before
+# #474 all of it was drawn *through* the page -- `puts "hello"` across
+# the SYNOPSIS, `[[Getting started]]` across the DESCRIPTION -- because
+# the overlay group drew before both panes.
+#
+# **The golden is the assertion here and the rules cannot be.** Measured:
+# rendered on the fixed tree and on the broken one, the two frames differ
+# by 14001 pixels and the two manifests are **byte-identical**. Occlusion
+# is not in the manifest -- a region records where a rectangle is, never
+# what covers it -- so no directive in `rules.cr` can tell these apart,
+# and the `.rules` below asserts what the frame is *of* while the PNG is
+# what asserts the fix. Worth knowing before somebody adds a rule here
+# expecting it to catch a regression.
+help-over-markdown-note	expand-all,down,down,down,help
+
 # "Open recent >" (ticket #11): the same dropdown, with the remembered
 # databases in it instead of the fixed entries. This scenario is only
 # possible because the harness hands every run a fresh
