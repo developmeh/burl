@@ -122,6 +122,59 @@ module Burl
       Blocks.join(serialize(query))
     end
 
+    # The clauses of `query` as `{stable_id?, text}` pairs, carrying over
+    # the id of the block that already spells each line -- the shape
+    # `Notes#set_body_lines` takes, and the only safe way to *edit* a
+    # kept view (#507).
+    #
+    # ## Why editing cannot go through `#set_body`
+    #
+    # `Notes#set_body` matches blocks across two versions by **index
+    # equality**, and says so at length: an edit that shifts lines
+    # "re-mints every id below the caret, because index equality is what
+    # it is". Its comment calls that the price of not guessing, and for
+    # prose it is -- a re-minted paragraph is a paragraph somebody
+    # rewrote.
+    #
+    # For a view it is not a price, it is the loss of the feature. A
+    # clause is addressable content on purpose (Paul, 2026-09-10: *"each
+    # filter or search/regex is its own addressable content ... so
+    # conflicts are each clause"*), so removing one chip through
+    # `#set_body` would re-mint the `stable_id` of every clause under it.
+    # The other copy does not see one clause removed and the rest
+    # untouched; it sees N clauses deleted and N unrelated ones created,
+    # applies that confidently, and queues nothing. A person editing the
+    # same view over there loses their clause with nothing to notice, and
+    # the machine that made the edit sees a file that is perfect. Only
+    # the second copy can tell.
+    #
+    # ## Why pairing by text is not the guess ADR-0016 rejects
+    #
+    # What ADR-0016 part 3 refuses is *matching blocks across two
+    # versions* by similarity -- deciding this paragraph descends from
+    # that one, a guess that fails silently and worst when it matters
+    # most. Nothing here is similar-to: `#serialize` is total and
+    # deterministic, so a clause line either survives an edit **byte for
+    # byte** or it does not exist any more, and a line that is not
+    # already in the note is genuinely new. Exact equality on a
+    # generated, order-fixed vocabulary is not a guess; it is the same
+    # "produce a new block where the answer is not certain" rule, one
+    # layer up, where certainty is available.
+    #
+    # Ids are consumed from a pool rather than looked up, so a body
+    # hand-edited into two identical clauses hands its two ids to the two
+    # occurrences rather than one id to both -- `#set_body_lines` would
+    # refuse the duplicate, and a view that opens is worth more than a
+    # view that is tidy.
+    def self.rewrite(query : Search::Query, existing : Array(Blocks::Block)) : Array({String?, String})
+      pool = {} of String => Array(String)
+      existing.each { |block| (pool[block.text] ||= [] of String) << block.stable_id }
+      serialize(query).map do |line|
+        ids = pool[line]?
+        {(ids && !ids.empty?) ? ids.shift : nil, line}
+      end
+    end
+
     # A body back into a query. Blank lines are nothing; an unknown key
     # is ignored; a known key with a value that does not parse is
     # refused and reported. No `kind:` line at all means every kind, so
