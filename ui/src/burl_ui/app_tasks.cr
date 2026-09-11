@@ -678,6 +678,17 @@ module Burl
       # --- input ------------------------------------------------------------
 
       private def update_tasks : Nil
+        # #507: while the saved view's query field in CONTEXT has the
+        # keyboard it owns these keys outright. `#update_edit_body`'s
+        # rule for the pairs panel, and for its reason: two surfaces
+        # answering one key is how a field silently stops receiving
+        # text. Enter commits the query rather than opening a result,
+        # and Escape abandons it rather than closing the view.
+        if view_query_focused?
+          update_view_query_keys
+          handle_click(Raylib.get_mouse_x, Raylib.get_mouse_y) if Raylib::MouseButton::Left.pressed?
+          return
+        end
         if Raylib::KeyboardKey::Escape.pressed?
           @actions["escape"].call
           return
@@ -859,6 +870,10 @@ module Burl
         query = SearchDrawer.with_tag(source.query, Search::Tag.new(kind, tag.name))
         return if query == source.query
         ref.retarget!(source.with_query(query), @db.db)
+        # #507 AC 8: a chip *added* commits too, on the same terms as
+        # one removed in FILTERS. A no-op unless this reference is a
+        # saved view.
+        commit_view_query!(ref)
         # `#set_tasks_filter!`'s two resets, for its reason: the previous
         # selection indexed a list that no longer exists, so keeping the
         # number lands on an unrelated hit.

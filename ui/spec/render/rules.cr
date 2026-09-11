@@ -287,6 +287,7 @@ class Manifest
   getter backlinks : Array(String)
   getter searches : Array(String)
   getter filters : Array(String)
+  getter views : Array(String)
   # Its ATTACHMENTS rows, as drawn -- `outline.md (1.2 KB)`, size
   # suffix included, since the suffix is half of what the row asserts.
   # Empty for a manifest that predates D5, which is what those frames
@@ -577,6 +578,7 @@ class Manifest
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
     @searches = j["searches"]?.try(&.as_a.map(&.as_s)) || [] of String
     @filters = j["filters"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @views = j["views"]?.try(&.as_a.map(&.as_s)) || [] of String
     @attachments = j["attachments"]?.try(&.as_a.map(&.as_s)) || [] of String
     @links_out = j["links_out"]?.try(&.as_a.map(&.as_s)) || [] of String
     @task_counts = j["task_counts"]?.try(&.as_s) || ""
@@ -2519,7 +2521,7 @@ class Rules
         check "backlinks: expected #{expected_backlinks.inspect}, got #{got_backlinks.inspect}" do
           got_backlinks == expected_backlinks
         end
-      when "searches", "filters"
+      when "searches", "filters", "views"
         # #497's SEARCHES rows and the FILTERS rows under them, as
         # drawn, comma-separated and in drawn order --
         # `searches TASKS  4 x`, or `searches none` for a session
@@ -2533,9 +2535,16 @@ class Rules
         # both widths and prove nothing about either; this one fails the
         # moment the fitting changes what a reader can actually read.
         #
-        # The two share an arm because they are the same shape twice --
-        # a list of drawn strings from one section -- and a second arm
-        # would be the same eight lines with one word changed.
+        # #507's `views` joins them on identical terms: the saved-view
+        # band at the top of the outline column, its rows as drawn,
+        # chevron and indent included -- `views > Open burl work | v
+        # Inbox |     +burl`. The chevron is in the string because
+        # expanded-versus-collapsed is what AC 6 is about, and a golden
+        # renders that difference as three pixels.
+        #
+        # The three share an arm because they are the same shape three
+        # times -- a list of drawn strings from one section -- and more
+        # arms would be the same eight lines with one word changed.
         #
         # **Rows are separated by ` | `, not by a comma**, which every
         # other list directive in this file uses. That is not
@@ -2553,8 +2562,12 @@ class Rules
         want_rows = line.split(' ', 2)[1]? || ""
         want_rows = "" if want_rows == "none"
         expected_rows = want_rows.split(" | ").map(&.strip).reject(&.empty?)
-        got_rows = (parts[0] == "searches" ? @manifest.searches : @manifest.filters)
-          .map(&.strip)
+        got_rows = case parts[0]
+                   when "searches" then @manifest.searches
+                   when "filters"  then @manifest.filters
+                   else                 @manifest.views
+                   end
+                     .map(&.strip)
         check "#{parts[0]}: expected #{expected_rows.inspect}, got #{got_rows.inspect}" do
           got_rows == expected_rows
         end

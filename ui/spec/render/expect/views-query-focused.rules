@@ -1,0 +1,16 @@
+# The query row clicked into. `field_text` and `field_selection` are the
+# assertions a golden structurally cannot make: a caret is two pixels
+# with no glyph, and "the text is selected" is a highlight band that
+# looks like any other highlight band.
+#
+# Loaded with the stored query and selected whole, so the next character
+# replaces it -- what a one-line field clicked to change is expected to
+# do. The field holds `burl` and the row still *reads* `burl`, which is
+# the same string arriving two ways and is the point: focusing is not an
+# edit.
+mode Tasks
+filters burl | titles, body, tasks, tags
+field_text burl
+field_caret 4
+field_selection 0 4
+views > SEARCH "burl"

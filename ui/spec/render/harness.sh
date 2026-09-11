@@ -17,6 +17,8 @@
 #   SCENARIOS        path to scenarios.tsv                     (required)
 #   GOLDEN_DIR       directory of committed golden PNGs        (required)
 #   OUT_DIR          where to write actual/diff images         (required)
+#   REGION_DRAWN_CHECK  path to ui/region-drawn-check.sh       (required)
+#   REGIONS_CR       path to ui/src/burl_ui/regions.cr         (required)
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
 #   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
@@ -429,8 +431,46 @@ if [ "$ran" -eq 0 ]; then
   exit 1
 fi
 
+# --- the region sweep over every manifest this run produced (#507 AC 13)
+#
+# `region-promise-check.sh` answers the same question off *source
+# literals*, in milliseconds, with no display, on darwin -- and that one
+# mechanism fails in both directions: it refuses a name declared through
+# a constant, and it goes green when nothing draws a name it recognised.
+# This is the authority, because it models nothing about how a name
+# reaches an emit. It reads the `regions` array of the manifests that
+# are already on disk by the time the last scenario has been judged, so
+# it costs one grep and no second render.
+#
+# Deliberately not gated on the variables being set. A caller that
+# forgets them gets a refusal here rather than a render suite that
+# quietly stopped asking -- #205's shape, one file over.
+if [ -z "${REGION_DRAWN_CHECK:-}" ] || [ -z "${REGIONS_CR:-}" ]; then
+  echo "FAIL: REGION_DRAWN_CHECK and REGIONS_CR are required -- the region" \
+    "sweep is not optional, and a harness that skips it reports ok forever"
+  exit 1
+fi
+
+# **The two halves of that check need different evidence, so they are
+# run at different times.** A rule that asserts a *presence* -- this
+# name is in a manifest -- stays sound however many scenarios failed
+# around it. A rule that asserts an *absence* -- no frame draws this
+# promised name -- does not, because a failed scenario may have written
+# no manifest at all. One gate over both would make the cheap half wait
+# for the expensive half's precondition, and a rectangle nobody can bind
+# to would go unreported on exactly the runs somebody is already
+# debugging. `--partial` is the presence half alone.
 if [ "$failed" -gt 0 ]; then
+  # Reported and not added to the verdict: this run is already failing,
+  # and region drift is a second thing to go and look at rather than a
+  # reason. The `.rules` and the goldens are what failed.
+  bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR" --partial || true
   echo "$failed of $ran render scenario(s) failed"
+  exit 1
+fi
+
+if ! bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR"; then
+  echo "FAIL: the region sweep over $ran manifest(s) found drift -- see above"
   exit 1
 fi
 

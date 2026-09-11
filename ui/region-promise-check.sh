@@ -133,15 +133,7 @@ fi
 # Fields: name|reason
 exemptions() {
   cat <<'EOF'
-settings_panel|A floating panel declared by `app_regions.cr` whenever `Mode::Settings` is up. Real pixels, no promise, so a decoration cannot bind it (#502).
-theme_editor|As `settings_panel` (#502).
-conflict_panel|As `settings_panel` (#502).
-help_panel|As `settings_panel`, added by #352 (#502).
-merge_editor_panel|As `settings_panel`, added by ADR-0027/#215 (#502).
-line_conflict_panel|As `settings_panel`, added by #338 -- and the one whose position is the feature, so the one a decoration would most want (#502).
-serve_panel|As `settings_panel`, added by #394 (#502).
-merge_preview|As `settings_panel`, added by #434 (#502).
-footer.marked|A drawn region (`app_footer.cr`), not a layout one, and the only exempt name with a promised parent -- `footer` is promised and its four sibling zones are too, which is what makes this one read as an oversight rather than a decision (#502).
+help_panel|Emitted by `app_regions.cr` whenever `Mode::Help` is up, and drawn by **no render scenario at all** -- nothing opens the help overlay. Promoting it would trade a naming gap for a coverage one, so it waits for the scenario that draws it, at which point `region-drawn-check.sh` promotes it and this line fails as outlived (#507 AC 13).
 EOF
 }
 
@@ -151,7 +143,15 @@ trap 'rm -rf "$work"' EXIT
 # Written to a file so every lookup below greps a *file* rather than a
 # pipeline -- the shape this script's header says it avoids.
 exempt_file="$work/exemptions"
-exemptions >"$exempt_file"
+# `REGION_EXEMPTIONS` replaces the table above with a file, for
+# `ui/region-check-selftest.sh` alone -- see the identical seam in
+# `region-drawn-check.sh` for why a fixture needs to supply its own.
+# Nothing in the flake sets it.
+if [ -n "${REGION_EXEMPTIONS:-}" ]; then
+  cp "$REGION_EXEMPTIONS" "$exempt_file"
+else
+  exemptions >"$exempt_file"
+fi
 
 # --- the two lists in regions.cr -----------------------------------------
 #
@@ -229,12 +229,12 @@ region-promise-check: the rule this enforces (#492)
   the default, so a shader bound to it is a silent no-op against a
   rectangle that is really on the screen.
 
-  A name in `PROMISED` that nothing draws is the same disagreement
-  pointing the other way, and `regions.cr` states it as the rule
-  `divider.grab` was dropped on: a name is only promised if something
-  draws into it. A name that is decided but has no pixels yet goes in
-  `Regions::RESERVED`, which is checked to be disjoint from `PROMISED`
-  by `ui/spec/regions_spec.cr`.
+  **This script no longer judges the other direction.** A promised
+  name that nothing draws is `ui/region-drawn-check.sh`'s question,
+  because it is an absence and source literals cannot settle one:
+  a name declared in a spelling this script does not read looks
+  exactly like a name nothing draws. See the note where that check
+  used to be.
 
   Declarations are recognised by three spellings, each taking the name
   as a string literal in first position:
@@ -268,19 +268,27 @@ while IFS= read -r hit; do
   rc=1
 done <"$work/emitted.sorted"
 
-# 2. Promised, and nothing draws it.
-while IFS= read -r name; do
-  [ -z "$name" ] && continue
-  if grep -qx -- "$name" "$work/emitted.names"; then
-    continue
-  fi
-  print_rule
-  echo "region-promise-check: $name is in PROMISED and nothing emits it." \
-    "Either the declaration is spelled some fifth way this script cannot" \
-    "see (the four it reads are above), or the name belongs in RESERVED" \
-    "until something draws it." >&2
-  rc=1
-done <"$promised_file"
+# 2. Promised, and nothing draws it -- **removed** (#507 AC 13), and
+#    this comment is the whole of what is left of it.
+#
+#    It read source literals to decide an *absence*, which is the one
+#    thing source literals cannot settle: a name declared in a spelling
+#    this script does not recognise looks exactly like a name nothing
+#    draws. It refused `context.filters.query` for sitting in a
+#    constant, and it would have refused all five of `#modal_overlay`'s
+#    menus the moment anybody promised them.
+#
+#    The same mechanism pointing the other way is check 1 below, and it
+#    is sound: a literal that *is* here proves something declares that
+#    name. Presence is what a grep can establish. Absence is not, and
+#    `ui/region-drawn-check.sh` establishes it off the render manifests
+#    instead -- blind to spelling, because a literal, a constant and an
+#    interpolation all arrive at `record_region` identically.
+#
+#    Do not put this back. Widening the recognised spellings is the
+#    obvious repair and it is the wrong one: it makes check 1 quieter
+#    about names nothing draws while never finishing the job, which is
+#    how five menus stayed invisible for as long as they existed.
 
 # 3. Reserved, and something draws it after all -- the promotion that was
 #    not finished. The lane that draws a reserved rectangle moves the
@@ -313,7 +321,7 @@ while IFS='|' read -r name reason; do
       "It was promoted; delete the exemption line in ui/region-promise-check.sh." >&2
     rc=1
   fi
-done < <(exemptions)
+done <"$exempt_file"
 
 if [ "$rc" -eq 0 ]; then
   promised_n="$(grep -c . "$promised_file")"

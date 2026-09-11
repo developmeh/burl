@@ -94,6 +94,14 @@ module Burl
           # same predicate, so the two cannot both answer a key.
         when Mode::EditBody
           todo_pairs_panel_open? ? @todo_pairs_field : nil
+          # The seventh (#507): a saved view's query field in CONTEXT.
+          # Conditional for the arm above's reason one step over --
+          # `Mode::Tasks` mostly has no field at all, and has one only
+          # while a *kept* view is shown and its query row has been
+          # clicked into. The transient's query is the drawer's and has
+          # no row here.
+        when Mode::Tasks
+          view_query_focused? ? @view_query_field : nil
           # The fourth caller (#248), and the one this seam was named for.
           # Conditional where the other three are not, because
           # `Mode::FileBrowser` is not one panel's worth of mode: three of

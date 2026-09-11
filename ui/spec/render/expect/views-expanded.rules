@@ -1,0 +1,18 @@
+# The chevron, and the half of AC 6 that is easy to lose: *"expand it to
+# see its filters **without selecting it**"*.
+#
+# So this frame asserts two things at once -- that the filters appeared,
+# and that `mode` is still `Tree` with `filters none`. A chevron wired
+# to the row would pass the first and fail the second, which is why the
+# absence is written down rather than left implied.
+#
+# The clause lines are the words FILTERS uses, read off the view's own
+# reference rather than re-parsed from its body: the query quoted, then
+# the lit kinds. `titles, body, tasks, tags` is all four because nothing
+# narrowed them -- a row that printed `ALL_KINDS` would agree here, and
+# `searches-kinds-filtered` is the frame that tells those apart.
+mode Tree
+views v SEARCH "burl" |     "burl" |     titles, body, tasks, tags
+filters none
+searches none
+rows 2

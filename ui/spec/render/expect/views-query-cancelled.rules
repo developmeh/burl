@@ -1,0 +1,17 @@
+# The other half of AC 8, and the half a commit-shaped test cannot see:
+# Escape abandons.
+#
+# Identical to `views-query-edited` up to the last step, and `type:notes`
+# really did reach the field there -- so a `view-query-cancel` that
+# quietly committed would show `notes` here. It shows `burl`, in FILTERS
+# and in the band's title, and the field is gone.
+#
+# Abandoning is not `#commit_view_query!` with the old text: it does not
+# go through that method at all. A commit of the unchanged query would
+# still be a write, and a write to a view is a thing that travels.
+mode Tasks
+views > SEARCH "burl"
+filters burl | titles, body, tasks, tags
+field_text none
+field_caret -1
+search_views SEARCH "burl"

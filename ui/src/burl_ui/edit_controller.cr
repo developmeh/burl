@@ -23,6 +23,13 @@ module Burl
 
       getter tree : RaylibWidgets::TreeView(Note)
 
+      # Fired from `#refresh`, which is to say after every verb in this
+      # class, `#undo` and `#redo` included. `App` uses it to rebuild the
+      # second projection of the same query -- see `#refresh` for the
+      # whole argument. Nil-able so a spec, or anything that does not
+      # have a band, pays nothing.
+      property on_notes_changed : Proc(Nil)?
+
       def initialize(@notes : Notes, @tree : RaylibWidgets::TreeView(Note))
         @undo = [] of Edit
         @redo = [] of Edit
@@ -221,10 +228,30 @@ module Burl
       end
 
       # Delete/Backspace: removes the selected row and, via the schema's
-      # `ON DELETE CASCADE`, its whole subtree. Undo replays the capture
-      # in parent-before-child order (`subtree`'s own `ORDER BY depth`),
-      # which `restore` needs since it reinserts by explicit id and the
-      # schema's FK requires the parent row to exist first.
+      # `ON DELETE CASCADE`, its whole subtree. The mechanism and the two
+      # things it has to capture are `#delete_note!`'s, below.
+      def delete_selected : Nil
+        return unless row = @tree.selected_row
+        delete_note!(row.item)
+      end
+
+      # The same deletion for a note the tree is not selecting, because
+      # it is not a row of `@tree` at all: #507's saved views are drawn
+      # from `Notes#views` in a band of their own, deliberately outside
+      # `#all` and therefore outside every tree verb (see `NOT_A_VIEW`'s
+      # comment, and #500's `#children` hazard).
+      #
+      # A view is a note, so Paul's rule for its `x` is that deleting one
+      # "should go through the deletion the tree already has rather than
+      # being a second quieter path". This *is* that method -- one undo
+      # entry, one subtree capture, the same block-preserving restore --
+      # with the selection lookup moved out to the caller, which was the
+      # only part a view could not satisfy.
+      #
+      # Undo replays the capture in parent-before-child order (`subtree`'s
+      # own `ORDER BY depth`), which `restore` needs since it reinserts by
+      # explicit id and the schema's FK requires the parent row to exist
+      # first.
       #
       # The `links` rows come back with it now (ticket #10, closed with
       # D7), and nothing here had to change for that: `Notes#restore`
@@ -244,11 +271,11 @@ module Burl
       # different hash, so every peer sees a thousand blocks deleted and a
       # thousand created where a delete was undone and nothing happened at
       # all. `Notes#subtree_blocks` exists for exactly this call, and
-      # `Notes#restore`'s `blocks:` argument for exactly this caller.
-      def delete_selected : Nil
-        row = @tree.selected_row
-        return unless row
-        note = row.item
+      # `Notes#restore`'s `blocks:` argument for exactly this caller. A
+      # view's clauses are blocks too, so this is also what keeps a
+      # deleted-and-undone view from reaching every peer as a different
+      # view with the same words.
+      def delete_note!(note : Note) : Nil
         captured = [note] + @notes.subtree(note.id, UNBOUNDED_DEPTH)
         # Grouped now rather than at undo time: the rows are gone by then,
         # and `#restore` takes one note's blocks at a time in the same
@@ -301,8 +328,35 @@ module Burl
         refresh
       end
 
+      # The tree's projection, rebuilt -- and, since #507, **not the only
+      # projection of that query**.
+      #
+      # `Notes#all` is the tree's reading of the notes table and
+      # `Notes#views` is the saved-view band's. They are two halves of
+      # one table, split by one predicate, and `NOT_A_VIEW` is what makes
+      # them disjoint. So anything that changes the set of notes changes
+      # both, and a verb that rebuilt only this one leaves a view that
+      # exists and is drawn nowhere -- with no gesture in the app that
+      # recovers it.
+      #
+      # That is not a hypothetical. It is note 104's chain (a view as a
+      # Tab target, `TreeView` bucketing a parent key with no item) and
+      # it is undo (`#delete_note!` drops the reference on the way down,
+      # nothing put it back on the way up), which is two faces of one
+      # defect. Rather than fix a third face when it appears,
+      # `@on_notes_changed` fires here -- at the *one* place every verb
+      # in this class already funnels through, `#push_edit` included, so
+      # undo and redo are covered by the same line as create and delete
+      # rather than by a pair of special cases.
+      #
+      # A callback rather than a direct call because this class is
+      # deliberately raylib-free and knows nothing about a band; `App`
+      # hands it `-> { seed_smart_views! }` and the spec asserts it fires
+      # for every verb, counted, so a verb added without it is a failing
+      # example rather than a bug somebody meets months later.
       private def refresh : Nil
         @tree.replace_items(@notes.all)
+        @on_notes_changed.try(&.call)
       end
     end
   end

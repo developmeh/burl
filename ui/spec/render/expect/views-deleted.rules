@@ -1,0 +1,21 @@
+# AC 9's delete half. The row's `x`, through the tree's own deletion
+# (`EditController#delete_note!`) rather than a second quieter path --
+# so it is one undo entry and it restores the view's clauses by their
+# stable ids, like any other note.
+#
+# `views none` **and** `search_views none`: the band is empty and so is
+# the file. A band that merely stopped drawing a view whose note still
+# existed would pass the first and fail the second, which is the whole
+# difference between hiding a row and deleting a note.
+#
+# `rows 2` unchanged, again, from the other direction: the tree never
+# had the view, so losing it costs the tree nothing. And `filters none`
+# because the deletion took the shown reference with it -- deleting what
+# you are looking at has to stop you looking at it.
+mode Tree
+views none
+search_views none
+searches none
+filters none
+rows 2
+selected 0

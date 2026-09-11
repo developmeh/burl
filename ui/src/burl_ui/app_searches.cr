@@ -119,12 +119,31 @@ module Burl
       # frame exists, so a rectangle a draw wrote down is a rectangle a
       # scripted click has nothing to resolve against.
 
+      # The references SEARCHES lists: every one this session holds that
+      # is **not** a saved view.
+      #
+      # #507 moved saved views into the tree (`app_views_band.cr`), and a
+      # view listed in both places would be one view drawn twice -- with
+      # two different affordances on it, since the band's `x` deletes the
+      # note and this section's `x` only drops the handle. Paul's model
+      # separates them by *kind* rather than by place: "a search is
+      # transient unless saved", and saving is what moves it out of here.
+      #
+      # What is left is exactly what burl-eb's lane leaves: at most one
+      # unkept search reference, plus the task list's. Nothing is
+      # removed from `@references` -- a kept view is still a live handle,
+      # still refreshed, still what the band selects -- only from this
+      # listing.
+      def searches_references : Array(VirtualNote::Reference)
+        @references.reject(&.kept?)
+      end
+
       def searches_section_visible? : Bool
-        !@references.empty?
+        !searches_references.empty?
       end
 
       def searches_section : ContextSection
-        context_section("context.searches", SEARCHES_LABEL, @references.size,
+        context_section("context.searches", SEARCHES_LABEL, searches_references.size,
           bound: context_row_bound("context.searches"))
       end
 
@@ -140,6 +159,13 @@ module Burl
       # is deliberate: the alternative is two, and they would have to be
       # kept equal.
       def context_filters_top : Int32
+        # #507: SEARCHES can be absent while FILTERS is drawn, which it
+        # could not be before. A saved view is shown from the *tree*
+        # now, and a session whose only reference is that view lists
+        # nothing here -- so the offset has to ask whether the section
+        # above is really there rather than assume it, exactly as
+        # `#context_backlinks_top` already asks about both.
+        return context_searches_top unless searches_section_visible?
         context_searches_top + searches_section.height(ROW_HEIGHT) +
           CONTEXT_SECTION_GAP
       end
@@ -197,7 +223,14 @@ module Burl
       # and the section goes with it, while SEARCHES goes on listing it.
 
       def filters_section_visible? : Bool
-        return false unless searches_section_visible?
+        # **Not gated on SEARCHES any more** (#507). It was, and the
+        # reason was sound while every reference had a row up there:
+        # FILTERS describes the selected one. A saved view is now
+        # selected from the tree and is deliberately absent from
+        # SEARCHES, so keeping that guard would have made the one
+        # section AC 7 is about disappear exactly when a view was
+        # chosen. What FILTERS actually depends on is below: a
+        # shown reference, with something to say.
         return false if shown_reference.nil?
         # **And only when it has something to show.** A `TaskSource` has
         # no kinds and no scope by construction, so without this the
@@ -259,6 +292,16 @@ module Burl
         # by design and argues for at length (`body.caret` is the
         # founding case, the tree's icons the shipped one). A decoration
         # binds the chips, not chip three.
+        # #507: the saved view's query, editable, above everything else
+        # this section says about it. First because it is the clause a
+        # person reads the view by -- the chips and the kinds qualify a
+        # search for something, and this is the something.
+        #
+        # Only for a *kept* view (`#view_query_row?`). A transient's
+        # query is in the drawer, which is open for as long as the
+        # transient exists, and two editable copies of one string is one
+        # place to type it and one place to be wrong.
+        rows << filter_row("context.filters.query", view_query_text) if view_query_row?
         reference_chips(ref).each do |chip|
           rows << filter_row("context.filters.chips", chip.label)
         end
@@ -297,7 +340,7 @@ module Burl
         end
         return if section.collapsed?
 
-        @references.first(section.shown_rows).each_with_index do |ref, index|
+        searches_references.first(section.shown_rows).each_with_index do |ref, index|
           y = top + (index + 1) * ROW_HEIGHT
           break if y >= content_h
           next unless context_band_visible?(y, ROW_HEIGHT)
@@ -357,7 +400,9 @@ module Burl
           # row is text about the query and has nothing to remove. Both
           # are rows of one section, which is why the row knows which it
           # is by its own region id rather than by its index.
-          if row[0] == "context.filters.chips"
+          if row[0] == "context.filters.query"
+            @drawn_filters << draw_view_query_row(x, y)
+          elsif row[0] == "context.filters.chips"
             @drawn_filters << draw_chip_row(x, y, row[1])
           else
             @drawn_filters << draw_context_row(x, y, row[1], CONTEXT_TEXT)
@@ -427,7 +472,65 @@ module Burl
       # has a decided home already. A chip that does nothing when
       # clicked in its middle is the honest state until somebody asks
       # for the verb.
+
+      # --- committing an edit to a saved view (#507 AC 8) ------------------
+
+      # Write the shown reference's query back to the view it came from,
+      # now.
+      #
+      # "A CONTEXT edit commits on the act, not per keystroke: a chip
+      # added or removed saves at once, the query field saves on Enter or
+      # blur." The reason is in the same sentence Paul gave it: a view
+      # travels and merges, so nothing half-typed should reach another
+      # copy. A chip is never half-typed -- the gesture is over the
+      # moment it lands -- so a chip calls this directly.
+      #
+      # **`#set_body_lines` through `SmartView.rewrite`, never
+      # `#set_body`.** The whole-body path matches blocks across two
+      # versions by index equality, so removing a clause re-mints the
+      # stable id of every clause below it, and #500's per-clause merge
+      # silently stops being per-clause: the other copy sees N clauses
+      # deleted and N created rather than one removed, applies it
+      # confidently, and queues nothing. Only a second copy can see that,
+      # which is why `smart_view_spec.cr` asserts the surviving ids
+      # rather than the surviving count.
+      #
+      # A transient reference has no `view_id` and nothing to commit to,
+      # which is what makes this safe to call from every edit gesture
+      # rather than from the ones that happen to be over a view.
+      def commit_view_query!(ref : VirtualNote::Reference) : Nil
+        return unless id = ref.view_id
+        source = ref.source
+        return unless source.is_a?(VirtualNote::SearchSource)
+        return unless view = @notes.find(id)
+        # The title tracks the query only while nobody has given the view
+        # a name of its own. A view is titled from its query when it is
+        # kept, so a query edited afterwards would otherwise leave a row
+        # in the tree reading `SEARCH "burl"` over a search for something
+        # else -- and the tree is the one place a view is named. The test
+        # is against the *stored* query's label, which is the only
+        # evidence available of whether the title was ever anything but
+        # automatic; there is no rename gesture for a view yet, and the
+        # day there is, this is the line that has to notice.
+        was_auto = view.title == VirtualNote::SearchSource.new(
+          Burl::SmartView.parse(view.body).query).label
+        @notes.set_body_lines(id, Burl::SmartView.rewrite(source.query, @notes.blocks.of(id)))
+        @notes.rename(id, source.label) if was_auto && view.title != source.label
+        # `@view_notes` holds the rows the band draws its titles from and
+        # `@view_clauses` the words under them; both just changed.
+        @view_notes = @notes.views
+        rebuild_view_clauses!
+        @tail_autosaver.edited
+      end
+
       def handle_filters_click(px : Int32, py : Int32) : Bool
+        # #507: the query row takes the keyboard. Before the chip arm
+        # because they are different rows and this one is asked by
+        # rectangle rather than by chip.
+        if on_view_query_row?(px, py)
+          focus_view_query!
+          return true
+        end
         return false unless chip = filters_chip_at(px, py)
         return true unless on_searches_remove?(px)
         return false unless ref = shown_reference
@@ -435,6 +538,9 @@ module Burl
         return false unless source.is_a?(VirtualNote::SearchSource)
         query = SearchDrawer.without_tag(source.query, chip.kind, chip.name)
         ref.retarget!(source.with_query(query), @db.db)
+        # #507 AC 8: on a saved view this chip is a clause of a note, and
+        # removing it commits now. A no-op on a transient.
+        commit_view_query!(ref)
         @tasks_selected = 0
         @body_scroll.scroll_to(0)
         update_context_scroll!
@@ -443,7 +549,7 @@ module Burl
 
       def handle_searches_click(px : Int32, py : Int32) : Bool
         return false unless index = searches_row_at(px, py)
-        return false unless ref = @references[index]?
+        return false unless ref = searches_references[index]?
         if on_searches_remove?(px)
           remove_reference!(ref)
         else

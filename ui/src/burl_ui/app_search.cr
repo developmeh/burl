@@ -957,6 +957,12 @@ module Burl
         note = @notes.create(nil, source.label, body: Burl::SmartView.body(source.query),
           format: Burl::Note::VIEW_FORMAT)
         ref.view_id = note.id
+        # #507: the tree's saved-view band draws from `@view_notes`, which
+        # is refreshed here rather than waited for. Without it the view
+        # the person just saved would not appear in the tree until the
+        # next external write or reference refresh -- a gesture with no
+        # visible result, which reads as the save having failed.
+        seed_smart_views!
         # A row in `notes` is a change to the `.burl` exactly as any other
         # write is; the tree does not see it, but the lean tail must.
         @tail_autosaver.edited
@@ -969,9 +975,56 @@ module Burl
       # the references are rebuilt so a view kept on another machine and
       # drained here appears without a restart, and a view deleted there
       # leaves the list.
+      #
+      # ## When this has to run, as a class rather than a list (#507)
+      #
+      # Since #507 this also rebuilds the tree's saved-view band, which
+      # makes it the one place that answers "which views exist". The rule
+      # is narrow enough to state and check:
+      #
+      #   **The band changes exactly when the set of `format='view'`
+      #   rows changes.** Not when a note's body, format, icon or view
+      #   changes; not when a non-view note is created or deleted.
+      #
+      # There are three ways that set can change, and each is covered
+      # where it happens rather than by remembering to call this:
+      #
+      #   1. **Any `EditController` verb**, undo and redo included. They
+      #      all funnel through `#refresh`, which fires
+      #      `on_notes_changed` -- wired to this method in `#initialize`.
+      #      `edit_controller_spec.cr` counts the callback per verb, so a
+      #      verb added without it is a failing example.
+      #   2. **This file's own three**: `#keep_search!` makes a view,
+      #      `#delete_view!` removes one, `#commit_view_query!` rewrites
+      #      one. Each calls this or refreshes what it changed.
+      #   3. **A second writer** -- `burl-mcp`, another burl, a drain --
+      #      through `#reload_from_disk!`'s external-change block, where
+      #      it is called unconditionally beside the tree's own
+      #      re-projection.
+      #
+      # The other eight `@tree.replace_items(@notes.all)` sites in this
+      # app are re-snapshots after a *field* write (format, extension,
+      # view, icon, rich spans, body) and one `Notes#create` of an
+      # ordinary note in the link picker. None of them can change which
+      # views exist, which is why none of them call this.
+      #
+      # That enumeration is the thing to re-derive rather than trust if
+      # you add a writer. The reason to bother is note 104's chain and
+      # undo, which are two faces of one defect: a view is a row the
+      # tree deliberately cannot hold, so a verb that changes whether it
+      # exists and rebuilds only `@tree` leaves a note that is in the
+      # file and drawn nowhere, with no gesture in the app that recovers
+      # it. Nothing raises and nothing logs.
       def seed_smart_views! : Nil
         views = @notes.views
         ids = views.map(&.id)
+        # #507's band draws from here rather than from `Notes#views` per
+        # frame: the band's height is part of the tree's layout, and
+        # `#recompute_layout!` asks for it every frame.
+        @view_notes = views
+        # A view expanded and then deleted somewhere else would otherwise
+        # keep its chevron open against nothing.
+        @expanded_views = @expanded_views & ids.to_set
         @references.reject! { |ref| (id = ref.view_id) && !ids.includes?(id) }
         held = @references.compact_map(&.view_id)
         views.each do |view|
@@ -981,6 +1034,11 @@ module Burl
           ref.view_id = view.id
           @references << ref
         end
+        # After the references, because #507's band reads a view's
+        # clauses off its reference rather than re-parsing its body --
+        # which is what keeps the band and the FILTERS section from
+        # disagreeing about what a view says.
+        rebuild_view_clauses!
       end
 
       # The kept views' titles, for the manifest.

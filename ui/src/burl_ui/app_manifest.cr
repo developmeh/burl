@@ -333,6 +333,16 @@ module Burl
             j.field "filters" do
               j.array { @drawn_filters.each { |t| j.string t } }
             end
+            # #507's saved-view band, on `searches`' contract exactly:
+            # the rows the tree column actually inked, chevrons and
+            # indent included, so a rule can say "two views, the first
+            # expanded, showing these two filters" rather than "some
+            # text at the top of the column". The chevron is in the
+            # string because expanded-versus-collapsed is the one thing
+            # AC 6 is about and a golden shows it as three pixels.
+            j.field "views" do
+              j.array { @drawn_views.each { |t| j.string t } }
+            end
             # #327: how far the CONTEXT column is scrolled, in pixels
             # from the top of its content.
             #

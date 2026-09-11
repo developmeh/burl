@@ -101,8 +101,23 @@ module Burl
           "delete"       => -> { @ctl.delete_selected; @tail_autosaver.edited },
           "indent"       => -> { @ctl.indent_selected; @tail_autosaver.edited },
           "outdent"      => -> { @ctl.outdent_selected; @tail_autosaver.edited },
-          "undo"         => -> { @ctl.undo; @tail_autosaver.edited },
-          "redo"         => -> { @ctl.redo; @tail_autosaver.edited },
+          # #507: both of these can restore or remove a **view**, a note
+          # `Notes#all` deliberately never hands the tree -- so a
+          # restored one is a row that exists in the file and is drawn
+          # nowhere, with no gesture in the app that recovers it. Found
+          # by pressing Ctrl+Z after a view's `x`, not by reading.
+          #
+          # There is **no `seed_smart_views!` here**, and that is the
+          # fix rather than an omission. It was here for one commit,
+          # which fixed undo and redo and would have left the third face
+          # of the same defect waiting: the class is "a verb changed the
+          # set of notes", not "a verb was undo". It fires from
+          # `EditController#refresh` now, the one place every verb in
+          # that class funnels through, and `edit_controller_spec.cr`
+          # counts it per verb so a verb added without it is a failing
+          # example.
+          "undo" => -> { @ctl.undo; @tail_autosaver.edited },
+          "redo" => -> { @ctl.redo; @tail_autosaver.edited },
 
           "rename" => -> { begin_rename!; nil },
           # The other half of a rename, and the half that had no entry
@@ -116,6 +131,14 @@ module Burl
           # two different outcomes, two entries, rather than one entry
           # with a flag.
           "rename-commit" => -> { commit_rename! },
+          # #507's saved-view query field. Actions rather than two calls
+          # inside `#update_view_query_keys`, on `"rename-commit"`'s
+          # precedent above and for `#handle_click`'s stated reason: the
+          # real Enter and a scripted `view-query-commit` have to land in
+          # the same place, or the render scenarios verify a path the
+          # keyboard does not take.
+          "view-query-commit" => -> { blur_view_query!(commit: true) },
+          "view-query-cancel" => -> { blur_view_query!(commit: false) },
 
           # Ctrl+V, wherever the caret happens to be (ticket #16). One
           # entry rather than one per field, and a router rather than a
