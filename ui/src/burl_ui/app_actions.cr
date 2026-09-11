@@ -101,21 +101,23 @@ module Burl
           "delete"       => -> { @ctl.delete_selected; @tail_autosaver.edited },
           "indent"       => -> { @ctl.indent_selected; @tail_autosaver.edited },
           "outdent"      => -> { @ctl.outdent_selected; @tail_autosaver.edited },
-          # #507: either of these can restore or remove a **view**, which
-          # is a note the tree does not draw and therefore a note
-          # `EditController#refresh` cannot put back on screen -- its
-          # projection is `Notes#all`, and `NOT_A_VIEW` is why that is
-          # right. So the saved-view band and the references it selects
-          # are re-seeded here.
+          # #507: both of these can restore or remove a **view**, a note
+          # `Notes#all` deliberately never hands the tree -- so a
+          # restored one is a row that exists in the file and is drawn
+          # nowhere, with no gesture in the app that recovers it. Found
+          # by pressing Ctrl+Z after a view's `x`, not by reading.
           #
-          # Found by driving it rather than by reading it: delete a view
-          # from its `x`, press Ctrl+Z, and the note was back in the file
-          # with the band still empty and no gesture in the app that
-          # brought it back. The same shape as the hazard note 104
-          # describes -- a row that exists and is never drawn -- reached
-          # through undo instead of through Tab.
-          "undo" => -> { @ctl.undo; seed_smart_views!; @tail_autosaver.edited },
-          "redo" => -> { @ctl.redo; seed_smart_views!; @tail_autosaver.edited },
+          # There is **no `seed_smart_views!` here**, and that is the
+          # fix rather than an omission. It was here for one commit,
+          # which fixed undo and redo and would have left the third face
+          # of the same defect waiting: the class is "a verb changed the
+          # set of notes", not "a verb was undo". It fires from
+          # `EditController#refresh` now, the one place every verb in
+          # that class funnels through, and `edit_controller_spec.cr`
+          # counts it per verb so a verb added without it is a failing
+          # example.
+          "undo" => -> { @ctl.undo; @tail_autosaver.edited },
+          "redo" => -> { @ctl.redo; @tail_autosaver.edited },
 
           "rename" => -> { begin_rename!; nil },
           # The other half of a rename, and the half that had no entry

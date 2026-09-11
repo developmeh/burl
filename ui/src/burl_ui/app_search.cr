@@ -975,6 +975,46 @@ module Burl
       # the references are rebuilt so a view kept on another machine and
       # drained here appears without a restart, and a view deleted there
       # leaves the list.
+      #
+      # ## When this has to run, as a class rather than a list (#507)
+      #
+      # Since #507 this also rebuilds the tree's saved-view band, which
+      # makes it the one place that answers "which views exist". The rule
+      # is narrow enough to state and check:
+      #
+      #   **The band changes exactly when the set of `format='view'`
+      #   rows changes.** Not when a note's body, format, icon or view
+      #   changes; not when a non-view note is created or deleted.
+      #
+      # There are three ways that set can change, and each is covered
+      # where it happens rather than by remembering to call this:
+      #
+      #   1. **Any `EditController` verb**, undo and redo included. They
+      #      all funnel through `#refresh`, which fires
+      #      `on_notes_changed` -- wired to this method in `#initialize`.
+      #      `edit_controller_spec.cr` counts the callback per verb, so a
+      #      verb added without it is a failing example.
+      #   2. **This file's own three**: `#keep_search!` makes a view,
+      #      `#delete_view!` removes one, `#commit_view_query!` rewrites
+      #      one. Each calls this or refreshes what it changed.
+      #   3. **A second writer** -- `burl-mcp`, another burl, a drain --
+      #      through `#reload_from_disk!`'s external-change block, where
+      #      it is called unconditionally beside the tree's own
+      #      re-projection.
+      #
+      # The other eight `@tree.replace_items(@notes.all)` sites in this
+      # app are re-snapshots after a *field* write (format, extension,
+      # view, icon, rich spans, body) and one `Notes#create` of an
+      # ordinary note in the link picker. None of them can change which
+      # views exist, which is why none of them call this.
+      #
+      # That enumeration is the thing to re-derive rather than trust if
+      # you add a writer. The reason to bother is note 104's chain and
+      # undo, which are two faces of one defect: a view is a row the
+      # tree deliberately cannot hold, so a verb that changes whether it
+      # exists and rebuilds only `@tree` leaves a note that is in the
+      # file and drawn nowhere, with no gesture in the app that recovers
+      # it. Nothing raises and nothing logs.
       def seed_smart_views! : Nil
         views = @notes.views
         ids = views.map(&.id)

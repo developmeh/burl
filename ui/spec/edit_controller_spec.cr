@@ -634,3 +634,64 @@ describe "Deleting a smart view (#507)" do
     end
   end
 end
+
+describe "on_notes_changed (#507)" do
+  # The seam that stops the saved-view band needing a special case per
+  # verb. `App` wires it to `#seed_smart_views!`; what is asserted here
+  # is that **every** verb reaches it, counted, because the defect it
+  # exists for is silent -- a view restored by a verb that rebuilt only
+  # `@tree` is a note in the file drawn nowhere.
+  #
+  # Counted per verb rather than in aggregate: a callback that fired
+  # once for the whole list would satisfy "it fires" and would be
+  # exactly the bug. The list is meant to be extended by whoever adds a
+  # verb.
+  #
+  # **Each step selects what it needs first, and that is not tidiness.**
+  # Written without it, `indent_selected` ran on a note that was already
+  # an only child, returned early, and reported zero -- a fixture that
+  # never fired, reading as a missing callback. The verb was fine. Set
+  # the world up so every verb can actually act, or the assertion is
+  # about the fixture rather than about the code.
+  it "fires once for every verb that changes the set of notes" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "A")
+      b = notes.create(nil, "B")
+      c = notes.create(nil, "C")
+      ctl = controller_over(db)
+      fired = 0
+      ctl.on_notes_changed = -> { fired += 1; nil }
+
+      steps = [
+        {"create_sibling_after_selected",
+         -> { ctl.tree.select_item(a.id); ctl.create_sibling_after_selected("New"); nil }},
+        {"create_child_of_selected",
+         -> { ctl.tree.select_item(a.id); ctl.create_child_of_selected("Child"); nil }},
+        {"rename_selected", -> { ctl.rename_selected("Renamed") }},
+        {"indent_selected", -> { ctl.tree.select_item(c.id); ctl.indent_selected }},
+        {"outdent_selected", -> { ctl.tree.select_item(c.id); ctl.outdent_selected }},
+        {"reorder_selected", -> { ctl.tree.select_item(b.id); ctl.reorder_selected(-1) }},
+        {"delete_selected", -> { ctl.tree.select_item(b.id); ctl.delete_selected }},
+        {"undo", -> { ctl.undo }},
+        {"redo", -> { ctl.redo }},
+      ]
+
+      steps.each do |(name, verb)|
+        before = fired
+        verb.call
+        (fired - before).should eq(1), "#{name} did not fire on_notes_changed"
+      end
+    end
+  end
+
+  it "is optional, so nothing that has no band pays for one" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Only")
+      ctl = controller_over(db)
+      ctl.on_notes_changed.should be_nil
+      ctl.create_sibling_after_selected("A").should_not be_nil
+    end
+  end
+end

@@ -23,6 +23,13 @@ module Burl
 
       getter tree : RaylibWidgets::TreeView(Note)
 
+      # Fired from `#refresh`, which is to say after every verb in this
+      # class, `#undo` and `#redo` included. `App` uses it to rebuild the
+      # second projection of the same query -- see `#refresh` for the
+      # whole argument. Nil-able so a spec, or anything that does not
+      # have a band, pays nothing.
+      property on_notes_changed : Proc(Nil)?
+
       def initialize(@notes : Notes, @tree : RaylibWidgets::TreeView(Note))
         @undo = [] of Edit
         @redo = [] of Edit
@@ -321,8 +328,35 @@ module Burl
         refresh
       end
 
+      # The tree's projection, rebuilt -- and, since #507, **not the only
+      # projection of that query**.
+      #
+      # `Notes#all` is the tree's reading of the notes table and
+      # `Notes#views` is the saved-view band's. They are two halves of
+      # one table, split by one predicate, and `NOT_A_VIEW` is what makes
+      # them disjoint. So anything that changes the set of notes changes
+      # both, and a verb that rebuilt only this one leaves a view that
+      # exists and is drawn nowhere -- with no gesture in the app that
+      # recovers it.
+      #
+      # That is not a hypothetical. It is note 104's chain (a view as a
+      # Tab target, `TreeView` bucketing a parent key with no item) and
+      # it is undo (`#delete_note!` drops the reference on the way down,
+      # nothing put it back on the way up), which is two faces of one
+      # defect. Rather than fix a third face when it appears,
+      # `@on_notes_changed` fires here -- at the *one* place every verb
+      # in this class already funnels through, `#push_edit` included, so
+      # undo and redo are covered by the same line as create and delete
+      # rather than by a pair of special cases.
+      #
+      # A callback rather than a direct call because this class is
+      # deliberately raylib-free and knows nothing about a band; `App`
+      # hands it `-> { seed_smart_views! }` and the spec asserts it fires
+      # for every verb, counted, so a verb added without it is a failing
+      # example rather than a bug somebody meets months later.
       private def refresh : Nil
         @tree.replace_items(@notes.all)
+        @on_notes_changed.try(&.call)
       end
     end
   end

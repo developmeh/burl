@@ -843,6 +843,13 @@ module Burl
         # duplicate is exactly what would drift out of step with it later.
         @tree = RaylibWidgets::TreeView(Note).new([] of Note)
         @ctl = EditController.new(@notes, @tree)
+        # #507: the saved-view band is the second projection of the query
+        # the tree is the first projection of, so every verb that changes
+        # the set of notes rebuilds both. `EditController#refresh` is the
+        # one place all of them funnel through -- undo and redo included,
+        # which is how this stopped being a pair of special cases in the
+        # action table.
+        @ctl.on_notes_changed = -> { seed_smart_views! }
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
         @body_base = [] of Blocks::Block
@@ -1390,6 +1397,8 @@ module Burl
         Palette.current = settings_theme
         @tree = RaylibWidgets::TreeView(Note).new(notes.all)
         @ctl = EditController.new(notes, @tree)
+        # As in `#initialize`: both projections, one seam.
+        @ctl.on_notes_changed = -> { seed_smart_views! }
         @mode = Mode::Tree
         # The icon picker's rows are `shaders` rows and a `notes.icon`
         # from the file being closed, and `@icon_picker_note_id` is a
@@ -2829,6 +2838,15 @@ module Burl
         # showing a task as open that the assistant beside it has just
         # ticked off.
         refresh_references! unless @references.empty?
+        # ...and the saved-view band (#507), **unconditionally** where the
+        # line above is gated. A second writer is the one way the set of
+        # `format='view'` rows changes without a verb of ours running, and
+        # the gate above reads `@references`, which is empty precisely in
+        # the case that matters: a session that has opened no search and
+        # no task list, into which `burl-mcp` or a drain brings the first
+        # view. `#seed_smart_views!` is idempotent and this is an external
+        # change rather than a frame.
+        seed_smart_views!
         # ...and the word list (#252). The narrowest of the three and
         # still the same fact: a second burl on this file, or a person
         # at `sqlite3`, can add or remove a row while this panel is up,
