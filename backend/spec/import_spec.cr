@@ -1394,14 +1394,75 @@ describe Burl::Import do
       end
     end
 
-    it "refuses a source newer than this binary's schema" do
+    # #388, both directions. The old guard read `PRAGMA user_version`
+    # and got each of these wrong, in opposite ways.
+    it "drains a source stamped ahead whose schema is current (#388)" do
+      # ADR-0025's own context: `~/Documents/untitled.burl` and this
+      # repo's `burl.burl` were stamped 7 by the shader branch months
+      # before it merged, and the same thing happens the next time a
+      # branch allocates off master's line. `Migrate.run`'s probes bring
+      # such a file fully current whatever number it carries, so its
+      # schema is byte-for-byte a fresh database's -- and the old guard
+      # refused a copy published from it with "upgrade burl instead",
+      # which is advice that cannot help.
       with_fork do |home, copy_path, _|
-        with_copy(copy_path) do |copy, _, _|
+        with_copy(copy_path) do |copy, notes, _|
+          notes.create(nil, "Theirs", body: "from the stamped copy")
           copy.db.exec "PRAGMA user_version = 99"
         end
-        expect_raises(Burl::Import::Refused, /newer than this binary/) do
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(0)
+        Burl::Notes.new(home.db).all.map(&.title).should contain("Theirs")
+      end
+    end
+
+    it "refuses a source whose schema holds structure this build does not know (#388)" do
+      # The half the number was standing in for, asked the way #108's
+      # guard asks it: not "is the integer bigger" but "does the schema
+      # hold an object this build's own `schema.sql` does not declare".
+      # A file can carry a number above `CURRENT_VERSION` for either
+      # reason and the integer is identical in both.
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          copy.db.exec "CREATE TABLE zz_from_a_later_build (id INTEGER PRIMARY KEY)"
+        end
+        before = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
+        expect_raises(Burl::Import::Refused, /zz_from_a_later_build/) do
           home.import_from!(copy_path)
         end
+        # Refused before adoption, so nothing of theirs is in the store.
+        home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(before)
+      end
+    end
+
+    it "migrates a source whose number is right and whose schema is not (#388)" do
+      # The other direction of the same integer, and the silent one.
+      # A copy stamped *above* `CURRENT_VERSION` while genuinely missing
+      # steps -- the shader branch's 7 against a master that had since
+      # taken 7 through 12 -- passed the old `version <` test, never got
+      # opened, and was adopted with whatever schema it had. #160/#162's
+      # silent skip, one module over.
+      #
+      # Stamped at exactly `CURRENT_VERSION` while genuinely missing a
+      # table the current schema declares. That is the silent skip
+      # isolated: the old guard refused anything above and migrated
+      # anything below, so a file whose number is exactly right and
+      # whose schema is not was the one case it opened for nothing and
+      # adopted as-is.
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, _, _|
+          copy.db.exec "DROP TABLE IF EXISTS blocks"
+          copy.db.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION}"
+        end
+        raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(copy_path))}")
+        begin
+          raw.scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='blocks'")
+            .as(Int64).should eq(0)
+        ensure
+          raw.close
+        end
+
+        home.import_from!(copy_path).conflict_count.should eq(0)
       end
     end
 
@@ -1429,8 +1490,10 @@ describe Burl::Import do
           collect.call(-> { home.import_from!(raw_path); nil })
         end
         with_scratch_path { |gone| collect.call(-> { home.import_from!(gone); nil }) }
+        # #388: the schema refusal, which is what replaced the
+        # `user_version` one this list used to reach for.
         with_copy(copy_path) do |copy, _, _|
-          copy.db.exec "PRAGMA user_version = 99"
+          copy.db.exec "CREATE TABLE zz_from_a_later_build (id INTEGER PRIMARY KEY)"
         end
         collect.call(-> { home.import_from!(copy_path); nil })
       end

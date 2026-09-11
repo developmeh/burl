@@ -1393,25 +1393,65 @@ module Burl
     # prove it is a published copy, adopt its objects, and buffer its
     # rows. The scratch is attached read-write and thrown away; the
     # original is never touched.
+    #
+    # ## Neither decision reads `PRAGMA user_version` any more (#388)
+    #
+    # This was the last place a schema decision was made off the header
+    # integer, which is the shape ADR-0025's 2026-09-06 amendment
+    # forbids for *any* decision about a file's schema. #108 rebuilt
+    # `WriteTransaction.open`'s guard for this reason and this call site
+    # was not brought along. Both halves failed, in opposite directions,
+    # on files ADR-0025's own context table names as real:
+    #
+    # **The refusal fired on a file that was not ahead.** A copy
+    # published from a `.burl` the shader branch stamped 7 months before
+    # it merged carries a number above this binary's `CURRENT_VERSION`
+    # while its schema is byte-for-byte what a fresh database has --
+    # `Migrate.run`'s probes having brought it current -- and was
+    # refused with "upgrade burl instead", which is advice that cannot
+    # help.
+    #
+    # **And the migrate was skipped on a file that was behind.** A copy
+    # stamped *above* `CURRENT_VERSION` but genuinely missing steps --
+    # the shader branch's 7 against a master that had since taken 7
+    # through 12 -- passed the `version <` test, never got opened, and
+    # was adopted with whatever schema it had. That is #160/#162's
+    # silent skip, still live here.
+    #
+    # So: **stop asking.** Open the scratch unconditionally and let
+    # `Migrate.run`'s probes decide -- it has been probe-guarded and
+    # idempotent since #162, so opening a file with nothing to do costs
+    # one open of a file that has already been copied. Then ask the
+    # schema, not the number, exactly as #108's guard does.
+    #
+    # The order is the whole point and it is `Database.open`'s own:
+    # `Migrate.run` first, `SchemaKnowledge.remember!` after. So what
+    # this reads back is the schema *after* the probes have repaired
+    # everything they know how to repair, and anything still extra is
+    # genuinely structure this build has never seen. A file that is
+    # merely behind reports nothing here, which is the asymmetry
+    # `SchemaKnowledge`'s header argues for at length: missing is
+    # `Migrate`'s business, extra is this one's.
     private def self.read_source(db : Database, scratch : String) : Source
-      version = db.db.using_connection do |conn|
-        conn.exec "ATTACH DATABASE ? AS theirs", scratch
+      # Unconditionally, and before anything reads a row out of it.
+      # `Database.open` runs the probes and caches the schema answer;
+      # `#close` forgets it, so the question is asked while it is open.
+      copy = Database.open(scratch)
+      unknown =
         begin
-          conn.scalar("PRAGMA theirs.user_version").as(Int64)
+          SchemaKnowledge.unknown_objects_for(copy.db)
         ensure
-          conn.exec "DETACH theirs"
+          copy.close
         end
-      end
-      if version > Migrate::CURRENT_VERSION
+      unless unknown.empty?
+        shown = unknown.first(5).join(", ")
+        more = unknown.size > 5 ? " and #{unknown.size - 5} more" : ""
+        plural = unknown.size == 1 ? "" : "s"
         raise Refused.new(
-          "the source is schema v#{version}, newer than this binary's v#{Migrate::CURRENT_VERSION} -- " \
-          "there is no downgrade path; upgrade burl instead")
-      end
-      if version < Migrate::CURRENT_VERSION
-        # Forward is fine: the scratch takes the same `Migrate` path
-        # every opened file takes, and the original stays as it was
-        # (ADR-0017 keeps the source read-only; the scratch is ours).
-        Database.open(scratch).close
+          "the source's schema includes #{unknown.size} object#{plural} this build does " \
+          "not recognise (#{shown}#{more}) -- draining it would apply this build's rules " \
+          "to structure it was not written for; open it with a build that understands " \
+          "this schema")
       end
 
       db.db.using_connection do |conn|
