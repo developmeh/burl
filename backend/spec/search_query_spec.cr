@@ -402,6 +402,43 @@ describe Burl::Search::Query do
       grouped.with_term(-1, context).should eq(grouped)
     end
 
+    it "answers the serialiser and the drawer separately, and they are not negations" do
+      # The whole truth table, because the interesting row is the one
+      # where **both are true** and a reader who assumes they are
+      # complementary writes the defect this pair exists to stop.
+      strip = Q.new(tags: [project, context] of Term)
+      opened = strip.with_group
+      handmade = Q.new(groups: [Group.new(join: Join::All, terms: [project, context] of Term)])
+
+      {strip, opened}.each(&.default_grouping?.should(be_true))
+      handmade.default_grouping?.should be_false
+
+      strip.grouped_by_hand?.should be_false
+      {opened, handmade}.each(&.grouped_by_hand?.should(be_true))
+
+      # An empty query is neither, which is the degenerate row.
+      Q.new.default_grouping?.should be_true
+      Q.new.grouped_by_hand?.should be_false
+    end
+
+    it "keeps an open row when a chip beside it is right-clicked" do
+      # The defect the drawer's predicate exists to stop, asserted as
+      # the gesture rather than as the predicate. Choosing the overload
+      # off `#default_grouping?` takes the no-group one, which
+      # re-defaults the grouping and **deletes the unfilled row**.
+      opened = Q.new(tags: [project, context] of Term).with_group
+      opened.groups.size.should eq(3)
+
+      # What a caller reading the serialiser's predicate would do.
+      opened.with_exclusion(project, true).groups.size.should eq(2)
+      # What one reading the drawer's predicate does instead: name the
+      # group the chip is actually in, and the row survives.
+      opened.grouped_by_hand?.should be_true
+      kept = opened.with_exclusion(0, project, true)
+      kept.groups.size.should eq(3)
+      kept.groups.last.terms.should be_empty
+      kept.groups.first.terms.map(&.exclude).should eq([true])
+    end
     it "materialises the default grouping so #groups is always the truth" do
       # The pre-#507 rule, as a grouping: one `Any` group per kind of
       # included term, and **one `All` group for every exclusion**.

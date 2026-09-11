@@ -377,8 +377,45 @@ module Burl
       # right-clicked chip, arriving through a different gesture. With
       # the reject, `+ group` is a **zero-byte change to the file**,
       # which is stronger than "a small one".
+      #
+      # **It therefore answers the serialiser's question and not the
+      # drawer's**, and `#grouped_by_hand?` below is the other one.
+      # See there for the two-line truth table and for the defect that
+      # separated them; they are deliberately **not** negations of each
+      # other.
       def default_grouping? : Bool
         @groups.reject(&.terms.empty?) == Query.default_grouping(terms)
+      end
+
+      # Has the person touched the grouping at all -- including opening
+      # a row they have not filled?
+      #
+      # **The drawer's question, and it is not `!default_grouping?`.**
+      # The two came apart the moment an empty group could exist and be
+      # invisible to serialisation, and a query holding one answers
+      # **true to both**:
+      #
+      #     query                        default_grouping?  grouped_by_hand?
+      #     +burl @home                  true               false
+      #     +burl @home, one open row    true               true
+      #     one `all` group of both      false              true
+      #
+      # The row is why this exists. `#with_exclusion` has two
+      # overloads, and the one that names no group **re-defaults the
+      # grouping** -- correct for a chip strip, and for a query with an
+      # open row it silently deletes the row the person just made.
+      # Press `+ group`, right-click a chip, row gone, nothing said.
+      # Found by the group-rows lane reading the commit that relaxed
+      # `#default_grouping?`, not by a failure (2026-09-11).
+      #
+      # It is a predicate rather than a condition composed at each call
+      # site because the composed form is what drifts: the next surface
+      # asking "is this ungrouped" reaches for the obvious name and
+      # gets the serialiser's answer. Same shape as the `#copy_with`
+      # note below -- a method exactly right for every caller it had,
+      # met by a new caller with a different question.
+      def grouped_by_hand? : Bool
+        @groups != Query.default_grouping(terms)
       end
 
       # One entry per `stable_id`, sorted by it, **and exclusion
