@@ -579,3 +579,58 @@ describe "Tab beside a smart view (#500)" do
     end
   end
 end
+
+describe "Deleting a smart view (#507)" do
+  it "deletes a note the tree is not selecting, and undo brings its clauses back by id" do
+    # #507's `x` on a view row. A view is never a row of `@tree` --
+    # `Notes#all` does not hand it over, deliberately (`NOT_A_VIEW`) --
+    # so `#delete_selected` cannot reach one, and Paul's rule is that
+    # deleting a view goes "through the deletion the tree already has
+    # rather than being a second quieter path". `#delete_note!` is that
+    # path with the selection lookup lifted out.
+    #
+    # The assertion that matters is the block ids on undo, for
+    # `#delete_note!`'s own stated reason: restore without them and every
+    # peer sees the clauses deleted and a stranger's created where a
+    # delete was undone and nothing happened at all.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      keep = notes.create(nil, "First")
+      view = notes.create(nil, "Kept", body: "find:burl\ntag:+burl", format: Burl::Note::VIEW_FORMAT)
+      was = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
+      was.size.should eq(2)
+
+      ctl = controller_over(db)
+      ctl.tree.select_item(keep.id)
+      ctl.delete_note!(view)
+
+      notes.find(view.id).should be_nil
+      notes.views.should be_empty
+      # The selection the tree did have is untouched: a view's `x` is not
+      # a gesture about the note somebody has open.
+      ctl.tree.selected_row.try(&.item.id).should eq(keep.id)
+      notes.find(keep.id).should_not be_nil
+
+      ctl.undo
+      notes.views.map(&.title).should eq(["Kept"])
+      notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }.should eq(was)
+    end
+  end
+
+  it "is the same method Delete on a tree row reaches" do
+    # Not two paths that agree today: one path. Asserted by driving the
+    # tree's own verb and getting the identical undo behaviour, so a
+    # future edit to one of them cannot leave the other behind.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Only", body: "a line")
+      was = notes.blocks.of(note.id).map(&.stable_id)
+      ctl = controller_over(db)
+      ctl.tree.select_item(note.id)
+      ctl.delete_selected
+      notes.find(note.id).should be_nil
+      ctl.undo
+      notes.blocks.of(note.id).map(&.stable_id).should eq(was)
+    end
+  end
+end

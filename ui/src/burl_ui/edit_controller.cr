@@ -221,10 +221,30 @@ module Burl
       end
 
       # Delete/Backspace: removes the selected row and, via the schema's
-      # `ON DELETE CASCADE`, its whole subtree. Undo replays the capture
-      # in parent-before-child order (`subtree`'s own `ORDER BY depth`),
-      # which `restore` needs since it reinserts by explicit id and the
-      # schema's FK requires the parent row to exist first.
+      # `ON DELETE CASCADE`, its whole subtree. The mechanism and the two
+      # things it has to capture are `#delete_note!`'s, below.
+      def delete_selected : Nil
+        return unless row = @tree.selected_row
+        delete_note!(row.item)
+      end
+
+      # The same deletion for a note the tree is not selecting, because
+      # it is not a row of `@tree` at all: #507's saved views are drawn
+      # from `Notes#views` in a band of their own, deliberately outside
+      # `#all` and therefore outside every tree verb (see `NOT_A_VIEW`'s
+      # comment, and #500's `#children` hazard).
+      #
+      # A view is a note, so Paul's rule for its `x` is that deleting one
+      # "should go through the deletion the tree already has rather than
+      # being a second quieter path". This *is* that method -- one undo
+      # entry, one subtree capture, the same block-preserving restore --
+      # with the selection lookup moved out to the caller, which was the
+      # only part a view could not satisfy.
+      #
+      # Undo replays the capture in parent-before-child order (`subtree`'s
+      # own `ORDER BY depth`), which `restore` needs since it reinserts by
+      # explicit id and the schema's FK requires the parent row to exist
+      # first.
       #
       # The `links` rows come back with it now (ticket #10, closed with
       # D7), and nothing here had to change for that: `Notes#restore`
@@ -244,11 +264,11 @@ module Burl
       # different hash, so every peer sees a thousand blocks deleted and a
       # thousand created where a delete was undone and nothing happened at
       # all. `Notes#subtree_blocks` exists for exactly this call, and
-      # `Notes#restore`'s `blocks:` argument for exactly this caller.
-      def delete_selected : Nil
-        row = @tree.selected_row
-        return unless row
-        note = row.item
+      # `Notes#restore`'s `blocks:` argument for exactly this caller. A
+      # view's clauses are blocks too, so this is also what keeps a
+      # deleted-and-undone view from reaching every peer as a different
+      # view with the same words.
+      def delete_note!(note : Note) : Nil
         captured = [note] + @notes.subtree(note.id, UNBOUNDED_DEPTH)
         # Grouped now rather than at undo time: the rows are gone by then,
         # and `#restore` takes one note's blocks at a time in the same
