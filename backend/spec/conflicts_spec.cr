@@ -45,6 +45,77 @@ private def with_queued_conflict(&)
   end
 end
 
+private BOLD   = %([{"start":0,"end":6,"kind":"bold"}])
+private ITALIC = %([{"start":0,"end":4,"kind":"italic"}])
+
+# `with_queued_conflict` with formatting on one or both sides (#506).
+# Either side styling a line is what makes the drain queue the row
+# without a text merge (the rich-spans carve-out), so the texts differ
+# too, the way they would in the fixture above. Yields the block's
+# stable id, which is what the assertions read back.
+private def with_queued_formatting_conflict(mine : String?, theirs : String?, &)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      home.save
+      home.publish_copy_to(copy_path)
+      home_note = notes.all.find { |n| n.title == "Alpha" }.not_nil!
+      sid = Burl::Blocks.new(home.db).of(home_note.id)[0].stable_id
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_blocks = Burl::Blocks.new(copy.db)
+        copy_blocks.set_text(sid, "THEIRS on the train")
+        copy_blocks.set_rich_spans(sid, theirs) if theirs
+      ensure
+        copy.save
+        copy.close
+      end
+      home_blocks = Burl::Blocks.new(home.db)
+      home_blocks.set_text(sid, "MINE at the desk")
+      home_blocks.set_rich_spans(sid, mine) if mine
+      home.save
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      yield home, sid
+    end
+  end
+end
+
+# A note-scalar row whose only contested field is the note-level
+# formatting (#506): both sides restyle a note that was published with
+# `base` spans. With `home_edits_body`, home also rewrites a line, so
+# after the drain the note's text is home's and not theirs' -- the case
+# the resolver must refuse rather than reposition.
+private def with_queued_spans_conflict(base : String?, mine : String?, theirs : String?,
+                                       home_edits_body : Bool = false, &)
+  with_test_db do |home|
+    with_scratch_path do |copy_path|
+      notes = Burl::Notes.new(home.db)
+      alpha = notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      notes.set_rich_spans(alpha.id, base) if base
+      home.save
+      home.publish_copy_to(copy_path)
+      copy = Burl::Database.open(copy_path)
+      begin
+        copy_notes = Burl::Notes.new(copy.db)
+        copy_alpha = copy_notes.all.find { |n| n.title == "Alpha" }.not_nil!
+        copy_notes.set_rich_spans(copy_alpha.id, theirs)
+      ensure
+        copy.save
+        copy.close
+      end
+      notes.set_rich_spans(alpha.id, mine)
+      if home_edits_body
+        blocks = Burl::Blocks.new(home.db)
+        blocks.set_text(blocks.of(alpha.id)[0].stable_id, "one, rewritten at home")
+      end
+      home.save
+      home.import_from!(copy_path).conflict_count.should eq(1)
+      yield home, alpha.id
+    end
+  end
+end
+
 private def with_queued_scalar_conflict(&)
   with_test_db do |home|
     with_scratch_path do |copy_path|
@@ -664,6 +735,12 @@ describe Burl::Conflicts do
       note = Burl::Notes.new(home.db).find(alpha.id).not_nil!
       note.icon.should eq("theirs-icon")
       note.parent_id.should eq(gamma.id)
+      # And theirs' sort key did land, under home's parent. Without this
+      # line a resolver that keeps home's parent by moving *nowhere*
+      # passes (found by a mutation that did exactly that, 2026-09-10):
+      # the two assertions above are about what must not change, and
+      # the row was queued for the one thing that must.
+      note.sort_key.should eq(Burl::SortKey.after(alpha.sort_key))
       home.pending_conflict_count.should eq(0)
       home.merkle.consistent?.should be_true
     end
@@ -899,7 +976,127 @@ describe Burl::Conflicts do
     end
   end
 
+  # --- formatting on a block row (#506) --------------------------------
+
+  # Spans are offsets into the text beside them, so a block row's two
+  # columns are one value to the resolver. Three examples, one per arm,
+  # and each was a defect on 2026-09-10: theirs' spans never arrived,
+  # mine's stayed under theirs' words, and hand-typed text kept spans
+  # from a line that was gone. The middle one is the bad one -- bold
+  # over the wrong characters, not merely missing.
+  it "takes theirs' formatting with theirs' text" do
+    with_queued_formatting_conflict(mine: nil, theirs: BOLD) do |home, sid|
+      row = home.pending_conflicts.first
+      row.theirs_rich_spans.should eq(BOLD)
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+      block = Burl::Blocks.new(home.db).find(sid).not_nil!
+      block.text.should eq("THEIRS on the train")
+      block.rich_spans.should eq(BOLD)
+      home.pending_conflict_count.should eq(0)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  it "does not leave mine's formatting over theirs' words" do
+    with_queued_formatting_conflict(mine: BOLD, theirs: nil) do |home, sid|
+      row = home.pending_conflicts.first
+      row.theirs_rich_spans.should be_nil
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+      block = Burl::Blocks.new(home.db).find(sid).not_nil!
+      block.text.should eq("THEIRS on the train")
+      block.rich_spans.should be_nil
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  it "clears formatting from both sides when resolved as Edited" do
+    with_queued_formatting_conflict(mine: BOLD, theirs: ITALIC) do |home, sid|
+      row = home.pending_conflicts.first
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Edited, "typed by hand")
+      block = Burl::Blocks.new(home.db).find(sid).not_nil!
+      block.text.should eq("typed by hand")
+      block.rich_spans.should be_nil
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  # --- formatting on a note-scalar row (#506) --------------------------
+
+  # The shape a person actually meets: nothing in the editor writes
+  # `blocks.rich_spans` yet, so a note's formatting is the note-level
+  # column, and two people restyling one note queue a scalar row asking
+  # about it. `#apply_scalars!` had no arm for that field -- on purpose,
+  # for the case where the texts differ -- and marked the row resolved
+  # having applied nothing. Paul's ruling, 2026-09-10: take theirs' spans
+  # over text that is byte-identical to theirs', refuse otherwise, never
+  # resolve silently.
+  it "takes theirs' formatting when the note's text is theirs' already" do
+    with_queued_spans_conflict(base: nil, mine: ITALIC, theirs: BOLD) do |home, note_id|
+      row = home.pending_conflicts.first
+      row.scalar?.should be_true
+      row.asked_fields.should eq(["rich_spans"])
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+      Burl::Notes.new(home.db).find(note_id).not_nil!.rich_spans.should eq(BOLD)
+      home.pending_conflict_count.should eq(0)
+      home.merkle.consistent?.should be_true
+    end
+  end
+
+  it "takes theirs' clearing of the formatting the same way" do
+    with_queued_spans_conflict(base: BOLD, mine: ITALIC, theirs: nil) do |home, note_id|
+      row = home.pending_conflicts.first
+      row.asked_fields.should eq(["rich_spans"])
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+      Burl::Notes.new(home.db).find(note_id).not_nil!.rich_spans.should be_nil
+      home.pending_conflict_count.should eq(0)
+    end
+  end
+
+  it "refuses theirs' formatting across text both sides changed, and leaves the row queued" do
+    with_queued_spans_conflict(base: nil, mine: ITALIC, theirs: BOLD, home_edits_body: true) do |home, note_id|
+      row = home.pending_conflicts.first
+      row.asked_fields.should eq(["rich_spans"])
+      raised = expect_raises(Burl::Conflicts::Refused) do
+        home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+      end
+      raised.reason.should contain("not theirs' text")
+      raised.reason.should contain("in the editor")
+      note = Burl::Notes.new(home.db).find(note_id).not_nil!
+      note.rich_spans.should eq(ITALIC)
+      note.body.should start_with("one, rewritten at home")
+      home.pending_conflict_count.should eq(1)
+      home.merkle.consistent?.should be_true
+      # Mine is still an answer, and the honest one.
+      home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Mine)
+      home.pending_conflict_count.should eq(0)
+    end
+  end
+
+  it "settles the field once the note holds theirs' spans" do
+    with_queued_spans_conflict(base: nil, mine: ITALIC, theirs: BOLD) do |home, note_id|
+      Burl::Notes.new(home.db).set_rich_spans(note_id, BOLD)
+      row = home.pending_conflicts.first
+      row.settled_fields.should eq(["rich_spans"])
+      row.nothing_to_decide?.should be_true
+    end
+  end
+
   # --- the tree-move cycle (#358) --------------------------------------
+
+  # A note on what these examples can and cannot reach, measured by
+  # mutation on 2026-09-10. Reverting #358's *queue-side* fix -- parking
+  # the tree root in `theirs_hash` again -- makes every example in this
+  # section error at **queue** time, inside `with_queued_cycle_conflict`,
+  # with `Import.assert_conflict_kinds!`'s message (#377). The read below
+  # never runs. So the later guard pre-empts the earlier one's test: both
+  # are load-bearing and the coverage is real, but the read-time claim
+  # here is currently proved only *through* #377, and whoever removes
+  # that guard will find these examples testing something they believed
+  # was covered one layer up. The resolve-side fix (`would_cycle?` in
+  # `#apply_scalars!`) is reached directly; reverting it fails the
+  # refusal examples on the exception class, because `Notes#move` raises
+  # its own `CycleError` -- what #358 adds there is the class, the
+  # message, and that nothing is applied before the refusal.
 
   # The read that used to raise. `#pending_conflicts` is what the app
   # calls on the line after a conflicted drain, so a row this could not

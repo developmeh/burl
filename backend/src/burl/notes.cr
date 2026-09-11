@@ -976,7 +976,7 @@ module Burl
     # different lifetimes -- every note has a body, only a styled note has
     # spans -- and a combined setter would have to invent something to
     # write for the notes that don't.
-    def set_rich_spans(id : Int64, json : String) : Nil
+    def set_rich_spans(id : Int64, json : String?) : Nil
       WriteTransaction.open(@db) do |conn|
         conn.exec "UPDATE notes SET rich_spans = :rich_spans WHERE id = :id", json, id
       end
