@@ -700,14 +700,22 @@ module Burl
         end
       end
 
-      # A click inside the strip, from any mode: a toggle, a field, or
-      # nothing. Reached through `App#handle_click` so a real press and
-      # `#run_script`'s `click:x:y` land in one place. A click anywhere
-      # in the strip gives the drawer the keys.
+      # A click inside the strip, from any mode. Reached through
+      # `App#handle_click` so a real press and `#run_script`'s
+      # `click:x:y` land in one place. A click anywhere in the strip
+      # gives the drawer the keys.
+      #
+      # **One method per row.** The strip is rows, a press lands in one
+      # of them, and each row's arms live in a method of their own --
+      # so "is there an arm for this control" is answered by reading one
+      # short method rather than thirty branches. This used to be a
+      # single router that grew an arm for every control #507 added,
+      # which is exactly the shape that hid the missing right-click arm
+      # on #499: a routing method big enough that an absent arm reads as
+      # a present one. The picker is asked before the rows because it
+      # floats above them, and outside `#in_search_drawer?` because it
+      # is drawn outside the strip.
       def handle_search_click(px : Int32, py : Int32) : Nil
-        # The picker floats above the strip, so it is asked first and
-        # from outside `#in_search_drawer?`: a row clicked is a term
-        # accepted.
         if index = search_picker_row_at(px, py)
           @search_picker_selected = index
           @actions["search-filter-accept"].call
@@ -715,53 +723,77 @@ module Burl
         end
         return unless in_search_drawer?(px, py)
         @mode = Mode::Search unless @mode == Mode::Search
-        # Row 3 (#507): the button or its field, a chip's `x`, `Save as
-        # view...`, the discard. A press anywhere else in the strip
-        # while the field is open closes the field first, so the press
-        # lands on a strip in its resting shape.
+        case search_row_at(py)
+        when 0 then handle_search_find_row_click(px, py)
+        when 1 then handle_search_scope_row_click(px, py)
+        else        handle_search_filters_row_click(px, py)
+        end
+      end
+
+      # Which of the strip's rows `py` is on: 0 the toggles and `Find`,
+      # 1 `in:`, 2 and up the filters and their wrapped chip rows.
+      private def search_row_at(py : Int32) : Int32
+        {(py - search_drawer_bounds[1] - SEARCH_PAD) // SEARCH_ROW_H, 0}.max
+      end
+
+      private def search_hit?(px : Int32, py : Int32, x : Int32, y : Int32, w : Int32, h : Int32) : Bool
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # Row 1: a toggle acts, the `Find` field takes the keys. A press on
+      # the row while the filter field is open closes the field first,
+      # so the press lands on a strip in its resting shape.
+      private def handle_search_find_row_click(px : Int32, py : Int32) : Nil
+        close_search_filter! if @search_filter_open
+        each_search_toggle do |name, _, _, greyed, x, y, w|
+          next unless search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
+          @actions[name].call unless greyed
+          return
+        end
+        fx, fy, fw, fh = search_field_bounds
+        @search_focus = SEARCH_FOCUS_FIND if search_hit?(px, py, fx, fy, fw, fh)
+      end
+
+      # Row 2: the `in:` field and its chips take the keys; a chip's
+      # exclusion is its right-click, not a click.
+      private def handle_search_scope_row_click(px : Int32, py : Int32) : Nil
+        close_search_filter! if @search_filter_open
+        sx, sy, sw, sh = search_scope_field_bounds
+        if search_hit?(px, py, sx, sy, sw, sh)
+          @search_focus = SEARCH_FOCUS_IN
+          return
+        end
+        each_search_chip do |_, _, x, y, w|
+          next unless search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
+          @search_focus = SEARCH_FOCUS_IN
+          return
+        end
+      end
+
+      # Row 3 and the rows the chips wrap onto (#507): the `+ filter`
+      # button or the field standing where it was, a term chip's `x`,
+      # `Save as view...`, the discard `x`.
+      private def handle_search_filters_row_click(px : Int32, py : Int32) : Nil
         fx, fy, fw, fh = search_filter_bounds
-        if px >= fx && px < fx + fw && py >= fy && py < fy + fh
+        if search_hit?(px, py, fx, fy, fw, fh)
           @search_filter_open ? (@search_focus = SEARCH_FOCUS_FILTER) : @actions["search-filter"].call
           return
         end
         close_search_filter! if @search_filter_open
         each_search_tag_chip do |tag, _, x, y, w|
-          next unless px >= x && px < x + w && py >= y && py < y + SEARCH_CHIP_H
+          next unless search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
           if on_search_tag_remove?(px, x, w)
             set_search_query!(SearchDrawer.without_tag(@search_query, tag.kind, tag.name))
           end
           return
         end
         sx, sy, sw, sh = search_save_bounds
-        if px >= sx && px < sx + sw && py >= sy && py < sy + sh
+        if search_hit?(px, py, sx, sy, sw, sh)
           @actions["search-keep"].call
           return
         end
         dx, dy, dw, dh = search_discard_bounds
-        if px >= dx && px < dx + dw && py >= dy && py < dy + dh
-          @actions["search-discard"].call
-          return
-        end
-        each_search_toggle do |name, _, _, greyed, x, y, w|
-          next unless px >= x && px < x + w && py >= y && py < y + SEARCH_CHIP_H
-          @actions[name].call unless greyed
-          return
-        end
-        fx, fy, fw, fh = search_field_bounds
-        if px >= fx && px < fx + fw && py >= fy && py < fy + fh
-          @search_focus = SEARCH_FOCUS_FIND
-          return
-        end
-        sx, sy, sw, sh = search_scope_field_bounds
-        if px >= sx && px < sx + sw && py >= sy && py < sy + sh
-          @search_focus = SEARCH_FOCUS_IN
-          return
-        end
-        each_search_chip do |_, _, x, y, w|
-          next unless px >= x && px < x + w && py >= y && py < y + SEARCH_CHIP_H
-          @search_focus = SEARCH_FOCUS_IN
-          return
-        end
+        @actions["search-discard"].call if search_hit?(px, py, dx, dy, dw, dh)
       end
 
       # The chip's right-click (#499, Paul 2026-09-07): include becomes
@@ -847,8 +879,8 @@ module Burl
         # `Save as view...` is greyed until there is a transient to keep;
         # `x` likewise has nothing to discard until then. Both stay drawn
         # so the row reads the same before and after the first Enter.
-        sx, sy, sw, _ = search_save_bounds
-        dx, dy, dw, _ = search_discard_bounds
+        sx, sy, _, _ = search_save_bounds
+        dx, dy, _, _ = search_discard_bounds
         act = @search_transient ? SEARCH_CHIP_ON : SEARCH_GREYED
         draw_text(SearchDrawer::SAVE_LABEL, sx + SEARCH_CHIP_PAD, sy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
           MENU_FONT_SIZE, act)
