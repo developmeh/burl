@@ -20,4 +20,4 @@ search_status none
 region body 400 0 160 348
 selected 0
 
-region drawer.search 349 354 369 22
+region drawer.search 376 354 269 22

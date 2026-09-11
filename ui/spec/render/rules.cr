@@ -442,6 +442,13 @@ class Manifest
   getter search_query : String
   getter search_kinds : Array(String)
   getter search_match : String
+  # AC 4: case is its own fact on the query now, so it is its own field
+  # here. `search_match` stays exactly as it was -- four expectations
+  # files assert it, and the split adds a state rather than renaming one.
+  getter search_case : Bool
+  # AC 3: the grouping, one entry per group, `<join> <terms>`. The
+  # difference `search_tags` flattens away.
+  getter search_groups : Array(String)
   getter search_lines : String
   getter search_scope : Array(String)
   getter search_status : String
@@ -649,7 +656,12 @@ class Manifest
     search = j["search"]?
     @search_open = search.try(&.["open"].as_bool) || false
     @search_transient = search.try(&.["transient"]?.try(&.as_bool)) || false
-    @search_tags = search.try(&.["tags"]?.try(&.as_a.map(&.as_s))) || [] of String
+    # The manifest field is `terms` (every chip: tags, pairs and
+    # priorities); the directive that reads it is still `search_tags`.
+    # The name lags the contents deliberately -- see `app_manifest.cr`
+    # -- and is safe to defer because the comparison is over the whole
+    # list, so a rule cannot pass while ignoring a pair.
+    @search_tags = search.try(&.["terms"]?.try(&.as_a.map(&.as_s))) || [] of String
     @search_filter_open = search.try(&.["filter_open"]?.try(&.as_bool)) || false
     @search_filter_text = search.try(&.["filter_text"]?.try(&.as_s)) || ""
     @search_picker = search.try(&.["picker"]?.try(&.as_a.map(&.as_s))) || [] of String
@@ -659,6 +671,8 @@ class Manifest
     @search_query = search.try(&.["query"].as_s) || ""
     @search_kinds = search.try(&.["kinds"].as_a.map(&.as_s)) || [] of String
     @search_match = search.try(&.["match"].as_s) || ""
+    @search_case = search.try(&.["case"]?.try(&.as_bool)) || false
+    @search_groups = search.try(&.["groups"]?.try(&.as_a.map(&.as_s))) || [] of String
     @search_lines = search.try(&.["lines"].as_s) || ""
     @search_scope = search.try(&.["scope"].as_a.map(&.as_s)) || [] of String
     @search_status = search.try(&.["status"].as_s) || ""
@@ -2335,17 +2349,42 @@ class Rules
         check "search_picker_selected: expected #{want_index}, got #{@manifest.search_picker_selected}" do
           @manifest.search_picker_selected == want_index
         end
-      when "search_tags", "search_picker"
+        # **`search_tags` asserts every term, not every tag.** The
+        # manifest field it reads is `terms`; this name is a deferred
+        # rename, not a narrower assertion -- forty expectation files
+        # spell it and two lanes are moving that corpus. Because the
+        # check is full-list equality, a rule naming only the tags of
+        # a query that also holds a pair fails rather than passing, so
+        # the stale name cannot hide a chip.
+      when "search_tags", "search_picker", "search_groups"
         want_raw = line.split(' ', 2)[1]? || ""
         want_raw = "" if want_raw == "none"
         # `search_picker` rows are ` | `-separated, `body_actions`' way,
         # because a row's label can carry a comma: the fixture's own
         # `@desk,` is one, and a comma-split would read it as two rows.
-        separator = parts[0] == "search_picker" ? " | " : ", "
+        # `search_groups` rows are ` | `-separated for `search_picker`'s
+        # reason and one more: a group row is itself a comma-separated
+        # list of terms, so a comma-split would read one group as many.
+        separator = parts[0] == "search_tags" ? ", " : " | "
         want_list = want_raw.split(separator).map(&.strip).reject(&.empty?)
-        got_list = parts[0] == "search_tags" ? @manifest.search_tags : @manifest.search_picker
+        got_list = case parts[0]
+                   when "search_tags"   then @manifest.search_tags
+                   when "search_groups" then @manifest.search_groups
+                   else                      @manifest.search_picker
+                   end
         check "#{parts[0]}: expected #{want_list.inspect}, got #{got_list.inspect}" do
           got_list == want_list
+        end
+        # `search_case true|false` (#507 AC 4): case sensitivity, which
+        # is a fact of the query in its own right now rather than a
+        # thing welded to `search_match`. Both are asserted because
+        # neither implies the other any more -- that is the whole of AC
+        # 4, and a frame that says only `search_match regex` no longer
+        # says whether `Start` matches `start`.
+      when "search_case"
+        want_case = parts[1] == "true"
+        check "search_case: expected #{want_case}, got #{@manifest.search_case}" do
+          @manifest.search_case == want_case
         end
       when "search_focus", "search_text", "search_query", "search_match", "search_lines", "search_status"
         want = line.split(' ', 2)[1]? || ""

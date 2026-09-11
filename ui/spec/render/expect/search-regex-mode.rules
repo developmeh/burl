@@ -6,3 +6,17 @@ search_open true
 # own child rectangle.
 region drawer 0 348 800 82
 search_match regex
+# **This scenario changed meaning at AC 4, and the new line is the
+# record of it.** `search-match-next` sets regex and leaves case
+# alone, so from the defaults it now reaches *case-insensitive*
+# regex -- a state note 99 §14's table lists as "not reachable
+# today", and which the old cycling chip could not express. Before
+# AC 4 this same gesture gave case-sensitive regex.
+#
+# Paul ruled the toggles stay independent knowing that cost: the
+# `(.*)` button alone no longer reproduces the old `.re` chip. So
+# `search_case false` here is not incidental detail -- it is the
+# assertion that pins which of the four states this gesture lands
+# on, and `search-regex-case-sensitive` is the frame for the other
+# one.
+search_case false

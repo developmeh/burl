@@ -98,17 +98,22 @@ module Burl
         ref.source.kind_labels
       end
 
-      # The tag chips on this reference's query, or none for a source
+      # The term chips on this reference's query, or none for a source
       # that has no query (#364).
       #
-      # Typed as `Search::Tag` rather than reduced to strings here,
-      # because the `x` beside each one has to name it back to
-      # `SearchDrawer.without_tag` by `{kind, name}` -- a label would
-      # have to be re-parsed, and `+`/`@` is exactly the kind of
-      # round trip that goes wrong on a name containing one.
-      def reference_chips(ref : VirtualNote::Reference) : Array(Search::Tag)
+      # **Every term, not every tag.** A chip has been a tag, a
+      # `key:value` pair or a priority since the `Term` union, and
+      # this read only the first -- so a pair chip on a saved view was
+      # drawn nowhere and removable never.
+      #
+      # Typed as `Search::Term` rather than reduced to strings here,
+      # because the `x` beside each one names it back to
+      # `Query#without_term` as a term -- a label would have to be
+      # re-parsed, and `+`/`@` is exactly the kind of round trip that
+      # goes wrong on a name containing one.
+      def reference_chips(ref : VirtualNote::Reference) : Array(Search::Term)
         source = ref.source
-        source.is_a?(VirtualNote::SearchSource) ? source.query.tags : [] of Search::Tag
+        source.is_a?(VirtualNote::SearchSource) ? source.query.terms : [] of Search::Term
       end
 
       # --- geometry ------------------------------------------------------
@@ -435,7 +440,7 @@ module Burl
       # the chips are not the only rows in the section -- the kinds and
       # scope rows sit below them, and a hit test that counted only chips
       # would resolve a click on the kinds row to the last chip.
-      def filters_chip_at(px : Int32, py : Int32) : Search::Tag?
+      def filters_chip_at(px : Int32, py : Int32) : Search::Term?
         return nil unless filters_section_visible?
         return nil unless @panes.context.contains_x?(px)
         section = filters_section
@@ -536,7 +541,7 @@ module Burl
         return false unless ref = shown_reference
         source = ref.source
         return false unless source.is_a?(VirtualNote::SearchSource)
-        query = SearchDrawer.without_tag(source.query, chip.kind, chip.name)
+        query = source.query.without_term(chip)
         ref.retarget!(source.with_query(query), @db.db)
         # #507 AC 8: on a saved view this chip is a clause of a note, and
         # removing it commits now. A no-op on a transient.

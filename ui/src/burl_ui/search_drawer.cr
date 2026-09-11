@@ -38,18 +38,34 @@ module Burl
     # Paul, 2026-09-07 -- so there is no verb for it here beyond
     # `.toggle_exclude`.
     module SearchDrawer
-      # `enter  esc`, the panel-header hint the find panel and the task
-      # list already spell. ASCII, for `task_list.cr`'s reason.
-      HINT = "enter  esc"
+      # **The `enter  esc` hint is gone (#507 AC 3, W11-B).** Row 0's
+      # right end carries `Save as view...` and the transient `x` now,
+      # and the strip cannot spend that width twice. The constant went
+      # with it rather than lingering as an unread string: nothing drew
+      # it, and a label nothing draws is a promise about the screen that
+      # the screen is not keeping. No expectations file asserted it --
+      # checked, not assumed.
 
       FIND_LABEL = "Find"
       IN_LABEL   = "in:"
       # The filters row (#507): the only way in, the one act that
       # promotes a search, and the discard. ASCII throughout, for
-      # `HINT`'s reason.
+      # `task_list.cr`'s reason.
       FILTER_LABEL  = "+ filter"
       SAVE_LABEL    = "Save as view..."
       DISCARD_LABEL = "x"
+      # The case and regex toggles (#507 AC 4, note 99 §14): Paul's own
+      # icons, `Aa` for case and `(.*)` for regex. ASCII, for
+      # `task_list.cr`'s reason.
+      #
+      # **These are what the chips draw; what the manifest says is
+      # still `.match_label`.** Keeping the two apart is deliberate: the
+      # manifest is ground truth about the query and a glyph is a
+      # picture of it, so welding them would make every expectations
+      # file asserting `search_match text` a hostage to whichever icon
+      # somebody draws next.
+      CASE_LABEL  = "Aa"
+      REGEX_LABEL = "(.*)"
       # What a term chip's own remove reads as, after its label.
       CHIP_REMOVE = "x"
       # What an unresolved scope chip says. The place is still held --
@@ -99,6 +115,28 @@ module Burl
 
       def self.step_match(query : Search::Query) : Search::Query
         query.copy_with(match: query.match.text? ? Search::Match::Regexp : Search::Match::Text)
+      end
+
+      # Flip case sensitivity, leaving the match mode alone -- the other
+      # half of the pair, and the reason AC 4 is worth more than two
+      # icons.
+      #
+      # **The toggles are independent, and the independence is the
+      # feature** (note 99 §14). One cycling chip could only ever reach
+      # case-insensitive substring and case-sensitive regex; the other
+      # two combinations are things the engine has always been able to
+      # do and that nothing in the app could ask for.
+      #
+      # `#step_match` leaves case alone for the mirror reason, and it
+      # does so by construction rather than by care: `Query#copy_with`
+      # always hands the constructor a non-nil `case_sensitive`, so the
+      # `match.regexp?` welding fires only when a `Query` is built from
+      # nothing. That is what keeps a `match:regex` clause already
+      # written to a `.burl`, which carries no case line, reading back
+      # case-sensitive -- a constraint from disk rather than a
+      # preference, and one these toggles must not quietly break.
+      def self.toggle_case(query : Search::Query) : Search::Query
+        query.copy_with(case_sensitive: !query.case_sensitive)
       end
 
       # Cycle the context-line count through 0..2, wrapping -- the shape
@@ -183,18 +221,26 @@ module Burl
       # `tags` deduped by `{kind, name}`, so clicking the same token
       # twice is the same query and costs nothing -- which is why the
       # gesture needs no "already filtered?" test at the call site.
+      # **Still `copy_with(tags:)`, and after AC 3 that is wrong for one
+      # caller.** `app_tasks.cr`'s tag click composes a query for the
+      # task list, and this re-derives the default grouping -- so
+      # clicking a tag on a saved view somebody grouped by hand flattens
+      # their groups, silently.
+      #
+      # Left as it is deliberately, because the fix is a decision rather
+      # than a migration. `#with_term(tag)` is **not** it: it is
+      # `copy_with(groups: default_grouping(terms + [term]))` and
+      # re-defaults exactly the same way. `#with_term(group, tag)` needs
+      # a group index, and a tag clicked in the aggregate is not inside
+      # any group row, so there is no index to name. What a tag click
+      # from outside the builder should do to an explicitly grouped
+      # query is an open question and is filed rather than guessed.
+      #
+      # Its sibling `.without_tag` had no caller at all and is gone:
+      # dead code whose name invites a future caller into the same
+      # defect.
       def self.with_tag(query : Search::Query, tag : Search::Tag) : Search::Query
         query.copy_with(tags: query.tags + [tag])
-      end
-
-      # Remove one, by identity rather than by object: the chip drawn is
-      # rebuilt from the query every frame, so the `x` that removes it
-      # has only `{kind, name}` to name it by.
-      def self.without_tag(query : Search::Query, kind : Search::TagKind,
-                           name : String) : Search::Query
-        query.copy_with(tags: query.tags.reject { |tag|
-          tag.kind == kind && tag.name == name
-        })
       end
 
       def self.without_place(query : Search::Query, stable_id : String) : Search::Query
@@ -219,22 +265,94 @@ module Burl
 
       # What a term chip says: the term's own label, `-` in front when
       # it is an exclusion, the way a scope chip does.
-      def self.tag_chip_label(tag : Search::Tag) : String
+      def self.tag_chip_label(tag : Search::Term) : String
         (tag.exclude ? "-" : "") + tag.label
       end
 
-      # Flip one term chip between include and exclude (right-click, the
-      # same gesture as a scope chip's, #499).
-      def self.toggle_tag_exclude(query : Search::Query, kind : Search::TagKind,
-                                  name : String) : Search::Query
-        tags = query.tags.map do |tag|
-          if tag.kind == kind && tag.name == name
-            Search::Tag.new(kind: tag.kind, name: tag.name, exclude: !tag.exclude)
-          else
-            tag
-          end
+      # A term chip's right-click: include becomes exclude and back.
+      #
+      # **The overload is the whole decision, and it is drawer policy
+      # rather than engine behaviour**, which is why it is a function
+      # here and not a third overload on `Query`. On an ungrouped strip
+      # the no-group form re-derives the default grouping, and #491's
+      # rule moves the newly excluded term into the single trailing
+      # `All` group -- the movement that stops `-+home -+work` widening
+      # from "neither of these" to "lacks home or lacks work". Once the
+      # person has grouped, the flip must happen in the row they are
+      # pointing at, or every right-click collapses their groups.
+      #
+      # A function rather than four lines at the call site because the
+      # call site is `handle_search_right_click`, which no spec can
+      # reach -- `app_*.cr` is not in the spec binary's require graph --
+      # and a right-click is a literal pixel a scenario aims at (#464).
+      # Put the decision where a spec can ask it.
+      def self.exclude(query : Search::Query, group : Int32,
+                       term : Search::Term) : Search::Query
+        flipped = !term.exclude
+        if query.grouped_by_hand?
+          query.with_exclusion(group, term, flipped)
+        else
+          query.with_exclusion(term, flipped)
         end
-        query.copy_with(tags: tags)
+      end
+
+      # --- #507 AC 3's group rows ---------------------------------------
+      #
+      # W11-B: one row per group, each with its own `any`/`all`, and the
+      # groups AND'd with each other. One level of nesting, no
+      # parentheses, no precedence to teach -- Paul chose it over the
+      # implicit kind rule that shipped and over inline operator pills,
+      # *knowing it cannot express an OR of ANDs*.
+      #
+      # **The left column is what makes the AND readable.** The first
+      # group says `filters`, every row after it says `and`. That is the
+      # whole of AC 3's "read off the screen that the groups are AND'd":
+      # there is no operator to click, and none to teach.
+
+      FILTERS_LABEL = "filters"
+      AND_LABEL     = "and"
+      # The only way to make a group, the way `+ filter` is the only way
+      # to make a term (note 99 §9: Paul asked for an explicit button
+      # after a bare field failed to read as one).
+      GROUP_LABEL = "+ group"
+
+      # What a group's join reads as. `any` and `all` are Paul's own
+      # words (note 99 §13) and are what `Join`'s members were named for.
+      #
+      # Spelt with the member paths rather than the `.any?` / `.all?`
+      # predicates, and `#toggle_join` below asks `.all?` rather than
+      # `.any?` for the same reason: ameba's
+      # `Performance/AnyInsteadOfEmpty` matches the *name* `any?`, so an
+      # enum member called `Any` collides with `Enumerable#any?` and is
+      # reported as a collection idiom. Nothing here is a collection.
+      # Fixed at the call rather than excluded in config, which is the
+      # precedent the two findings before these set.
+      def self.join_label(join : Search::Join) : String
+        case join
+        in Search::Join::Any then "any"
+        in Search::Join::All then "all"
+        end
+      end
+
+      # Flip one group between `any` and `all`.
+      #
+      # **A click-toggle, and the caret W11-B draws is deliberately
+      # absent.** Three reasons, and the third is the one that settles
+      # it. There are two values and no third planned. The same strip
+      # already teaches a click-toggle for `Aa` and `(.*)`, so one
+      # gesture covers the whole drawer. And a scripted click cannot
+      # pick a `PopupMenu` entry -- a menu reads its click off
+      # `Raylib::MouseButton::Left.pressed?`, which `BURL_UI_SCRIPT`
+      # cannot simulate -- so a dropdown would be untestable by the
+      # render harness except through an action-name back door for the
+      # very gesture under test.
+      #
+      # Paul drew the caret and has been asked. If he wants the menu it
+      # is a change to one control rather than to the row model.
+      def self.toggle_join(query : Search::Query, group : Int32) : Search::Query
+        held = query.groups[group]?
+        return query unless held
+        query.with_join(group, held.join.all? ? Search::Join::Any : Search::Join::All)
       end
 
       # Where each chip of a row goes when the row is allowed to wrap

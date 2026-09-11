@@ -4361,6 +4361,12 @@ search-task-kinds-only	search,search-kind-titles,search-kind-body
 # `lines` steps 1 -> 2, and the match toggle flips text -> regex.
 search-lines-stepped	search,search-lines-next
 search-regex-mode	search,search-match-next
+# AC 4 (note 99 §14): case and regex are two independent toggles, `Aa`
+# and `(.*)`, so all four combinations are reachable. These two are the
+# ones a single cycling chip could never express -- the engine has
+# always been able to perform them and nothing in the app could ask.
+search-case-sensitive	search,search-case-next
+search-regex-case-sensitive	search,search-match-next,search-case-next
 # A regex that does not compile: the engine refuses to run and the
 # drawer says why, in the status line, with no reference created.
 search-regex-error	search,search-match-next,type:(,search-submit
@@ -4403,7 +4409,7 @@ search-menu-low	expand-all,search,right-click:120:100
 # (`search-scope-drop` is its named form), and a paste. burl-41's
 # 2026-09-10 finding: a method no scenario reaches is parsed and no
 # more, and `burl-ui-spec` never compiles `app_*.cr` at all.
-search-toggle-clicked	search,click:125:365
+search-toggle-clicked	search,click:155:365
 search-field-clicked	search,search-focus-next,click:500:365
 search-scope-dropped	right-click:120:35,search-in-note,search-focus-next,search-scope-drop
 search-pasted	search,clipboard:burl,paste
@@ -4626,7 +4632,19 @@ search-chips-wrapped	search,search-filter,type:+alphabet,search-filter-accept,se
 search-chips-wrapped-at-default	search,search-filter,type:+alphabet,search-filter-accept,search-filter,type:+brontosaurus,search-filter-accept,search-filter,type:@carpentry,search-filter-accept,search-filter,type:+dictionary,search-filter-accept,search-filter,type:@elsewhere,search-filter-accept,search-filter,type:+forthright,search-filter-accept,search-filter,type:@gardening,search-filter-accept	4	1440x900
 # A term chip's right-click flips it to an exclusion, the scope chip's
 # own gesture (#499, Paul): drawn with a leading `-`.
-search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-click:90:413
+search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-click:120:389
+# AC 3's group rows (W11-B). `search-group-add` leaves the new group
+# current, so the `search-filter` after it adds to the row just made --
+# which is both the gesture a person makes and what lets these spell
+# two groups without computing a y that chip wrapping would move.
+#
+# The empty row is the point of the first one: `#with_group` is the
+# only verb that can leave a group with no terms, and the drawer draws
+# the rows from `#groups` rather than from `#terms` precisely so that
+# row survives the frame it is created on.
+search-group-empty	search,search-filter,type:+burl,search-filter-accept,search-group-add
+search-groups-two	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept
+search-groups-all	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept,search-group-join
 
 # --- #507: a saved view is a row in the tree -------------------------
 #

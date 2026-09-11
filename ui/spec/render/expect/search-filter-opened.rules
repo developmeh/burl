@@ -20,5 +20,5 @@ region drawer 0 348 800 82
 # not "fix" the fixture; a chip `@desk` not matching this task is the
 # rule working.
 search_picker +burl 2 | +family 1 | @desk, 1 | @errands 1 | @phone 1 | (A) 1
-region drawer.filter 10 402 120 22
-region drawer.picker 10 250 160 144
+region drawer.filter 98 402 120 22
+region drawer.picker 98 250 160 144

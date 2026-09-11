@@ -1,0 +1,16 @@
+# AC 4: both toggles. Regex, case-sensitive -- what `.re` used to mean
+# on its own.
+#
+# **It takes two presses now, and that is the finding rather than a
+# regression.** `search-match-next` alone leaves case where it was, so
+# from the default it yields case-*insensitive* regex, which nothing in
+# the app could previously ask for. A person with the old habit gets a
+# different result from the same gesture; `search-regex-mode` asserts
+# that other half.
+mode Search
+search_open true
+search_match regex
+search_case true
+search_tags none
+search_groups none
+region drawer 0 348 800 82

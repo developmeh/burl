@@ -959,6 +959,14 @@ module Burl
         # file's counted vocabulary read when it opened, and the rows on
         # offer with the one selected.
         @search_filter_open = false
+        # Which group the `+ filter` affordance belongs to (#507 AC 3).
+        # Retained rather than derived: a completion opened on group 2
+        # must still be adding to group 2 three keystrokes later, and
+        # retained state is something `BURL_UI_SCRIPT` can set where a
+        # menu selection is not. Read through `#search_filter_group`,
+        # which clamps it -- the group may be gone by the time it is
+        # asked.
+        @search_filter_group = 0
         @search_filter_field = RaylibWidgets::LineEdit.new(max_chars: SEARCH_MAX_CHARS)
         @search_vocabulary = [] of Burl::Search::Vocabulary::Entry
         @search_picker_rows = FilterPicker::EMPTY

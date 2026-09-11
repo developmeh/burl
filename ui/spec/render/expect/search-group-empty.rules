@@ -1,0 +1,34 @@
+# AC 3: `+ group` makes a row before it has terms, and the row is
+# still there on the next frame.
+#
+# **This is the whole reason the drawer draws its rows from `#groups`
+# and not from `#terms`.** `Query#with_group` is the only verb that
+# can leave a group with no terms; every other verb drops one. A
+# drawer that laid out a row per *group with chips* would create this
+# row and lose it in the same frame, and the failure would look like
+# the button not working rather than like a layout reading the wrong
+# collection.
+#
+# `search_groups` is what makes that assertable at all. `search_tags`
+# is `+burl` here and would be `+burl` just the same if the second
+# group had never been made -- the flattened list cannot see an empty
+# group, or tell one `all` group from two `any` ones.
+mode Search
+search_open true
+search_filter_open false
+search_focus find
+search_tags +burl
+search_groups any +burl | any
+# Five rows: `Find`, `in:`, the group holding `+burl`, the group with
+# nothing in it, and `+ group`. The strip is 130px where an ungrouped
+# one is 82, and the body pane is 300 where it was 348 -- the reflow
+# AC 10 rests on, so a result row cannot end up behind the drawer.
+region drawer 0 300 800 130
+region body 400 0 160 300
+# **Two `drawer.filter` rectangles, and the second is the point.** The
+# name is a set: each group row draws its own `+ filter`, so a shader
+# bound to it decorates every one. The `region` directive matches a
+# name's first rectangle, which is group 0's at 166 -- group 1's sits
+# at 98, the bare chip column, because that group has no chips for its
+# button to trail.
+region drawer.filter 166 354 57 22
