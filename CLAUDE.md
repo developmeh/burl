@@ -422,6 +422,58 @@ ones and found that every one of them was simply unfinished, and an
 escape hatch is a thing the next scenario inherits by copying its
 neighbour.
 
+## A comment about the world expires; one about the code does not (2026-09-11)
+
+Named after one method's two premises were refuted in an afternoon, and
+it is the cheapest reading rule this file has.
+
+**The tell: when a comment justifies a decision by a fact about layout,
+size, ordering, or what exists, that fact is the thing to re-measure.**
+Both false premises found that day were of that kind:
+
+- *"All three overlays draw here, before the body pane, which costs
+  nothing in z-order: all live inside the tree pane, and the body pane
+  starts on the far side of the divider."* A measurement with a date on
+  it. It stopped being true when the tree width became draggable —
+  `settings_panel` crosses into the body in four recorded frames,
+  `theme_editor` in one, `conflict_panel` in three.
+- *"The divider is drawn unconditionally, so it is always assertable."*
+  Another, and true only as a consequence of the first.
+
+In the same paragraph, *"each is gated on its own mode"* is a property
+of the **code**. It is checkable forever and is still correct.
+
+And the probe is a frame, a bounding box or a grep rather than a
+re-read, for the reason the same day produced twice: **the source says
+what was asked for and only the frame says what survived.** #474's fill
+was issued and arriving; the note's text was painted over it afterwards.
+
+### The corollary is what decides scope
+
+**A later member citing an earlier member's justification inherits it
+unchecked.** Seven more overlays were added saying *"same gating"* after
+the premise had already stopped being true. So on finding an expired
+premise, the next move is to **enumerate everything that cites it**
+before scoping anything.
+
+That is why #474 was ten members rather than one panel — and why naming
+`context_menu` and `file_menu` as *harmless* copies mattered as much as
+naming the six that were not. **An enumeration that lists only the
+broken members is a sweep; one that lists all of them is a scope.**
+
+### And ask which way an instrument fails
+
+One question, asked before relying on anything that measures. Most of
+that day's errors failed **confident** — a count that was true of a tree
+four merges back, a universal claim read off the tail of a log, a
+cached green reported as a fresh one, an intention reported as a state.
+One failed **safe**: a patch fingerprint compared against a baseline
+taken when the branch was shorter, which showed a difference that was
+not there.
+
+**A tool that fails safe can be trusted while it is still wrong. One
+that fails confident cannot be trusted even while it is right.**
+
 ## The playground is also an integration suite (#221)
 
 `play.cr`'s by-hand verbs — `list`, `revert`, `compact`, `compact-all`,
