@@ -17,6 +17,20 @@
 # only ever saw red ones would prove they can say no. Neither alone is
 # the claim.
 #
+# ## Every case is paired with its opposite, and that is not symmetry
+# ## for its own sake
+#
+# A run that only ever saw green fixtures would prove the scripts can
+# say yes; a run that only ever saw red ones would prove they can say
+# no. Neither alone is the claim.
+#
+# The `--partial` cases below are where this stops being a principle
+# and starts being the only thing that works. **"The flag suppresses a
+# finding" and "the flag suppresses everything" look identical from a
+# green run.** The only way to tell them apart is to run the same tree
+# twice, once with the flag and once without, and require different
+# answers -- which is what those pairs do, in both directions.
+#
 # ## The case that is the whole point
 #
 # `emitted_through_a_constant` is drawn -- it is in the fixture's
@@ -243,6 +257,49 @@ expect 2 "an empty PROMISED is an error, not an empty pass" -- \
 write_regions "$work/other.cr" some_other_name
 expect 1 "a literal that is not promised is refused" -- \
   bash "$promise_check" "$work/other.cr" "$work/literal-src"
+
+# --- `--partial`: which half survives an incomplete corpus ---------------
+#
+# The rules here do not all need the same evidence, and that is the
+# whole of this section. A rule that asserts a **presence** -- this name
+# really is in a manifest, this name really is in `PROMISED` -- stays
+# sound however many scenarios failed around it. A rule that asserts an
+# **absence** does not: a failed scenario may have written no manifest,
+# so a name only that frame draws reads as drawn by nothing.
+#
+# `harness.sh` passes `--partial` on a red run for exactly that reason,
+# and every case below is paired with its opposite, because "the flag
+# suppresses a finding" and "the flag suppresses everything" look
+# identical from a green run.
+
+expect 0 "--partial holds back a promised name no frame drew" -- \
+  bash "$drawn_check" "$work/undrawn.cr" "$work/agree" --partial
+expect 1 "...and the identical tree without the flag still refuses it" -- \
+  bash "$drawn_check" "$work/undrawn.cr" "$work/agree"
+
+expect 1 "--partial still refuses a drawn region that is not promised" -- \
+  bash "$drawn_check" "$work/unpromised.cr" "$work/agree" --partial
+expect 0 "...and passes the tree where that presence is absent" -- \
+  bash "$drawn_check" "$work/agree.cr" "$work/agree" --partial
+
+# The table has both polarities in it too, and the absence half is
+# gated with the rest. A `unpromised` entry naming something no frame
+# draws any more is "this entry outlived what it covered" -- true only
+# over a complete corpus.
+partial_table="$work/table-unpromised"
+printf 'zeta|unpromised|a fixture entry, covering a name this fixture never draws\n' \
+  >"$partial_table"
+expect 1 "a table entry whose name no frame draws any more is refused" -- \
+  env REGION_DRAWN_TABLE="$partial_table" \
+  bash "$drawn_check" "$work/agree.cr" "$work/agree"
+expect 0 "...and --partial holds that back too, being the same absence" -- \
+  env REGION_DRAWN_TABLE="$partial_table" \
+  bash "$drawn_check" "$work/agree.cr" "$work/agree" --partial
+
+# A typo'd flag must be an error rather than a quiet full run -- the
+# failure this whole file exists to make impossible, one argument over.
+expect 2 "an unknown third argument is an error, not a silent full run" -- \
+  bash "$drawn_check" "$work/agree.cr" "$work/agree" --partal
 
 if [ "$failures" -ne 0 ]; then
   echo "region-check-selftest: $failures of $checked case(s) failed" >&2

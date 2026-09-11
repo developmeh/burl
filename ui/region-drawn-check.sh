@@ -58,11 +58,21 @@
 # ## Run it by hand
 #
 #   bash ui/region-drawn-check.sh ui/src/burl_ui/regions.cr <manifest-dir>
+#   bash ui/region-drawn-check.sh ui/src/burl_ui/regions.cr <dir> --partial
 #
 # where `<manifest-dir>` holds the `*.json` the render harness writes --
 # `harness.sh`'s `$OUT_DIR`, which is where it calls this from. There is
 # no separate render pass: the manifests already exist by the time the
 # last scenario has been judged.
+#
+# `--partial` says the corpus is incomplete, and runs only the rules
+# whose finding is a **presence**. Rule 2 below is the one it skips and
+# argues why; the short version is that a failed scenario may have
+# written no manifest, so "no frame draws this name" is not a statement
+# a holed corpus can make, while "this name is in a manifest" is. The
+# flag exists so that a red render run still reports a rectangle nobody
+# can bind to, rather than reporting nothing because one half of the
+# check could not be trusted.
 #
 # ## Exit codes off files, never off a pipe
 #
@@ -71,12 +81,26 @@
 # a *successful* match into exit 141.
 set -uo pipefail
 
-if [ "$#" -ne 2 ]; then
-  echo "usage: $0 <regions.cr> <manifest-dir>" >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  echo "usage: $0 <regions.cr> <manifest-dir> [--partial]" >&2
+  exit 2
+fi
+
+# `--partial` says the manifests are from a run that did not finish
+# clean, so only the rules whose finding is a *presence* may be trusted.
+# See rule 2 below for which one that excludes and why. `harness.sh`
+# passes it on a red run and omits it on a green one, so a rectangle
+# nobody can decorate is still reported when scenarios failed.
+partial=0
+if [ "${3:-}" = "--partial" ]; then
+  partial=1
+elif [ -n "${3:-}" ]; then
+  echo "region-drawn-check: unknown argument: $3" >&2
   exit 2
 fi
 
 regions_cr="$1"
+manifest_dir="$2"
 manifest_dir="$2"
 
 if [ ! -f "$regions_cr" ]; then
@@ -232,21 +256,39 @@ while IFS= read -r name; do
 done <"$work/drawn.names"
 
 # 2. Promised, and no frame draws it.
-while IFS= read -r name; do
-  [ -z "$name" ] && continue
-  if grep -qx -- "$name" "$work/drawn.names"; then
-    continue
-  fi
-  if grep -q -- "^${name}|undrawn|" "$table_file"; then
-    continue
-  fi
-  print_rule
-  echo "region-drawn-check: $name is in PROMISED and no scenario draws" \
-    "it. Either write the scenario that does -- which is also the golden" \
-    "nothing is asserting -- or move the name to RESERVED until" \
-    "something draws it." >&2
-  rc=1
-done <"$promised_file"
+#
+# **The one rule that needs the whole corpus, and the only one
+# `--partial` skips.** Every other rule in this script asserts a
+# *presence* -- this name really is in a manifest, this name really is
+# in `PROMISED` -- and a presence stays true however many scenarios
+# failed around it. This one asserts an *absence*, and an absence
+# measured over a corpus with holes in it is not a finding: a scenario
+# that failed may have written no manifest at all, so a name only that
+# frame draws reads as drawn by nothing.
+#
+# Same lesson as #233's `grep -q`, approached from the other end. There
+# the question was which way a match points before deciding how alarmed
+# to be; here it is which way a rule points before deciding what
+# evidence it may be run on. One gate over both halves would have made
+# the cheap half wait for the expensive one's precondition, and a
+# rectangle nobody can bind to would go unreported on every red run.
+if [ "$partial" -eq 0 ]; then
+  while IFS= read -r name; do
+    [ -z "$name" ] && continue
+    if grep -qx -- "$name" "$work/drawn.names"; then
+      continue
+    fi
+    if grep -q -- "^${name}|undrawn|" "$table_file"; then
+      continue
+    fi
+    print_rule
+    echo "region-drawn-check: $name is in PROMISED and no scenario draws" \
+      "it. Either write the scenario that does -- which is also the golden" \
+      "nothing is asserting -- or move the name to RESERVED until" \
+      "something draws it." >&2
+    rc=1
+  done <"$promised_file"
+fi
 
 # 3. Reserved, and a frame draws it after all.
 while IFS= read -r name; do
@@ -291,7 +333,7 @@ while IFS='|' read -r name direction reason; do
           "promised. It was promoted; delete the line." >&2
         rc=1
       fi
-      if [ "$drawn_now" = no ]; then
+      if [ "$partial" -eq 0 ] && [ "$drawn_now" = no ]; then
         print_rule
         echo "region-drawn-check: the entry for $name outlived what it" \
           "covered -- no frame draws that name any more. Delete the line." >&2
@@ -312,8 +354,18 @@ if [ "$rc" -eq 0 ]; then
   reserved_n="$(grep -c . "$reserved_file")"
   drawn_n="$(grep -c . "$work/drawn.names")"
   table_n="$(grep -c . "$table_file")"
-  echo "region-drawn-check: ok -- $drawn_n name(s) drawn across" \
-    "$found_manifests frame(s), $promised_n promised, $reserved_n reserved," \
-    "$table_n tabled"
+  # The mode is in the line because a `--partial` pass is a weaker
+  # statement than a plain one, and a log that does not say which it
+  # made invites the stronger reading.
+  if [ "$partial" -eq 1 ]; then
+    echo "region-drawn-check: ok (presence half only -- the corpus is" \
+      "incomplete, so $promised_n promised name(s) were not checked for" \
+      "being drawn) -- $drawn_n name(s) drawn across $found_manifests" \
+      "frame(s), $reserved_n reserved, $table_n tabled"
+  else
+    echo "region-drawn-check: ok -- $drawn_n name(s) drawn across" \
+      "$found_manifests frame(s), $promised_n promised, $reserved_n reserved," \
+      "$table_n tabled"
+  fi
 fi
 exit "$rc"

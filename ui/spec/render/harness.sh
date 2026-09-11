@@ -431,12 +431,6 @@ if [ "$ran" -eq 0 ]; then
   exit 1
 fi
 
-if [ "$failed" -gt 0 ]; then
-  echo "$failed of $ran render scenario(s) failed"
-  exit 1
-fi
-
-
 # --- the region sweep over every manifest this run produced (#507 AC 13)
 #
 # `region-promise-check.sh` answers the same question off *source
@@ -448,15 +442,6 @@ fi
 # are already on disk by the time the last scenario has been judged, so
 # it costs one grep and no second render.
 #
-# **It runs only when every scenario passed, and that is the point
-# rather than a convenience.** Its finding is an *absence* -- "this
-# promised name was drawn by no frame" -- and an absence measured over a
-# corpus with holes in it is not a finding. A run with three failures
-# has three scenarios that may have written no manifest at all, so every
-# name only they draw would read as undrawn. The repo's own rule: a
-# probe whose finding is an absence must be run against a complete case,
-# or it is measuring nothing.
-#
 # Deliberately not gated on the variables being set. A caller that
 # forgets them gets a refusal here rather than a render suite that
 # quietly stopped asking -- #205's shape, one file over.
@@ -465,6 +450,25 @@ if [ -z "${REGION_DRAWN_CHECK:-}" ] || [ -z "${REGIONS_CR:-}" ]; then
     "sweep is not optional, and a harness that skips it reports ok forever"
   exit 1
 fi
+
+# **The two halves of that check need different evidence, so they are
+# run at different times.** A rule that asserts a *presence* -- this
+# name is in a manifest -- stays sound however many scenarios failed
+# around it. A rule that asserts an *absence* -- no frame draws this
+# promised name -- does not, because a failed scenario may have written
+# no manifest at all. One gate over both would make the cheap half wait
+# for the expensive half's precondition, and a rectangle nobody can bind
+# to would go unreported on exactly the runs somebody is already
+# debugging. `--partial` is the presence half alone.
+if [ "$failed" -gt 0 ]; then
+  # Reported and not added to the verdict: this run is already failing,
+  # and region drift is a second thing to go and look at rather than a
+  # reason. The `.rules` and the goldens are what failed.
+  bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR" --partial || true
+  echo "$failed of $ran render scenario(s) failed"
+  exit 1
+fi
+
 if ! bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR"; then
   echo "FAIL: the region sweep over $ran manifest(s) found drift -- see above"
   exit 1
