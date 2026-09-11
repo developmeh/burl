@@ -307,6 +307,72 @@ describe "Burl::UI::SearchDrawer, the filters row (#507)" do
     end
   end
 
+  describe ".exclude" do
+    it "moves an exclusion to the trailing All group on an ungrouped strip" do
+      burl = Tag.new(kind: TagKind::Project, name: "burl")
+      desk = Tag.new(kind: TagKind::Context, name: "desk")
+      q = Q.new(tags: [burl, desk])
+      q.grouped_by_hand?.should be_false
+      flipped = SD.exclude(q, 1, desk)
+      flipped.groups.last.join.should eq(Burl::Search::Join::All)
+      flipped.groups.last.terms.map(&.label).should eq(["@desk"])
+    end
+
+    # The guard. `Query#default_grouping?` ignores empty groups, so a
+    # default-grouped query carrying one open `+ group` row answers
+    # `true` on its own -- and the no-group overload re-defaults the
+    # grouping, which drops that row. Press `+ group`, right-click a
+    # chip, and the row you just made is gone with nothing said.
+    #
+    # Specced here rather than as a render scenario on purpose. The
+    # gesture is a right-click at a literal pixel, and #464 is the
+    # standing ticket for scenarios that silently stop testing their
+    # subject when layout moves -- two of which this branch already
+    # found. The decision is what matters, so the decision is what is
+    # asserted.
+    it "keeps an open group row when a chip is excluded" do
+      burl = Tag.new(kind: TagKind::Project, name: "burl")
+      opened = Q.new(tags: [burl]).with_group
+      opened.groups.size.should eq(2)
+      opened.groups.last.terms.should be_empty
+
+      opened.grouped_by_hand?.should be_true
+      kept = SD.exclude(opened, 0, burl)
+      kept.groups.size.should eq(2)
+      kept.groups.last.terms.should be_empty
+      kept.terms.map { |t| {t.label, t.exclude} }.should eq([{"+burl", true}])
+    end
+
+    it "flips back, and an open row survives the round trip" do
+      burl = Tag.new(kind: TagKind::Project, name: "burl")
+      opened = Q.new(tags: [burl]).with_group
+      there = SD.exclude(opened, 0, burl)
+      back = SD.exclude(there, 0, there.groups.first.terms.first)
+      back.terms.map(&.exclude).should eq([false])
+      back.groups.size.should eq(2)
+    end
+
+    # **The premise the guard above rests on, asserted rather than
+    # assumed.** That guard is only meaningful while an empty group is
+    # invisible to `Query#default_grouping?` -- that invisibility is
+    # what makes the bare predicate answer `true` for a strip carrying
+    # an open row, and so what makes the second conjunct load-bearing
+    # rather than redundant.
+    #
+    # If that ever reverts to comparing `@groups` whole, the defect
+    # becomes unreachable and the guard goes quietly inert: still
+    # green, still passing, asserting nothing. This example fails
+    # instead, and names why.
+    #
+    # A guard that depends on a premise should assert the premise, or
+    # it cannot tell "nothing is broken" from "I can no longer see".
+    it "is premised on an empty group being invisible to default_grouping?" do
+      burl = Tag.new(kind: TagKind::Project, name: "burl")
+      opened = Q.new(tags: [burl]).with_group
+      opened.groups.size.should eq(2)
+      opened.default_grouping?.should be_true
+    end
+  end
   describe ".tag_chip_label" do
     it "labels a term with its sigil and a leading minus when excluded" do
       SD.tag_chip_label(Tag.new(kind: TagKind::Project, name: "burl")).should eq("+burl")

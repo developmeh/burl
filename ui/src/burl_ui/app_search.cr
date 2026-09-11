@@ -1044,31 +1044,13 @@ module Burl
           return
         end
         # A term chip takes the same gesture (#507): include becomes
-        # exclude and back, drawn with a leading `-`.
-        #
-        # **Which overload is not a style choice -- it decides what a
-        # saved view writes to disk.** On a strip the person never
-        # grouped, the no-group overload re-derives the default
-        # grouping, and #491's rule moves the newly excluded term into
-        # the single trailing `All` group. That movement is the
-        # feature: it is what stops `-+home -+work` widening from
-        # "neither of these" to "lacks home or lacks work". Naming the
-        # group instead would pin the exclusion beside its own kind and
-        # quietly write a grouping the model does not hold.
-        #
-        # Once the person *has* grouped, the reverse holds: flipping
-        # must happen in place, in the row they are pointing at, or
-        # every right-click would collapse their groups back to the
-        # default.
+        # exclude and back, drawn with a leading `-`. Which of
+        # `Query#with_exclusion`'s two overloads that means is drawer
+        # policy and lives in `SearchDrawer.exclude`, where a spec can
+        # reach it -- nothing can spec this method.
         each_search_tag_chip do |group, term, _, x, y, w|
           next unless px >= x && px < x + w && py >= y && py < y + SEARCH_CHIP_H
-          flipped = !term.exclude
-          query = if @search_query.default_grouping?
-                    @search_query.with_exclusion(term, flipped)
-                  else
-                    @search_query.with_exclusion(group, term, flipped)
-                  end
-          set_search_query!(query)
+          set_search_query!(SearchDrawer.exclude(@search_query, group, term))
           return
         end
       end

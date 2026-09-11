@@ -221,18 +221,26 @@ module Burl
       # `tags` deduped by `{kind, name}`, so clicking the same token
       # twice is the same query and costs nothing -- which is why the
       # gesture needs no "already filtered?" test at the call site.
+      # **Still `copy_with(tags:)`, and after AC 3 that is wrong for one
+      # caller.** `app_tasks.cr`'s tag click composes a query for the
+      # task list, and this re-derives the default grouping -- so
+      # clicking a tag on a saved view somebody grouped by hand flattens
+      # their groups, silently.
+      #
+      # Left as it is deliberately, because the fix is a decision rather
+      # than a migration. `#with_term(tag)` is **not** it: it is
+      # `copy_with(groups: default_grouping(terms + [term]))` and
+      # re-defaults exactly the same way. `#with_term(group, tag)` needs
+      # a group index, and a tag clicked in the aggregate is not inside
+      # any group row, so there is no index to name. What a tag click
+      # from outside the builder should do to an explicitly grouped
+      # query is an open question and is filed rather than guessed.
+      #
+      # Its sibling `.without_tag` had no caller at all and is gone:
+      # dead code whose name invites a future caller into the same
+      # defect.
       def self.with_tag(query : Search::Query, tag : Search::Tag) : Search::Query
         query.copy_with(tags: query.tags + [tag])
-      end
-
-      # Remove one, by identity rather than by object: the chip drawn is
-      # rebuilt from the query every frame, so the `x` that removes it
-      # has only `{kind, name}` to name it by.
-      def self.without_tag(query : Search::Query, kind : Search::TagKind,
-                           name : String) : Search::Query
-        query.copy_with(tags: query.tags.reject { |tag|
-          tag.kind == kind && tag.name == name
-        })
       end
 
       def self.without_place(query : Search::Query, stable_id : String) : Search::Query
@@ -259,6 +267,33 @@ module Burl
       # it is an exclusion, the way a scope chip does.
       def self.tag_chip_label(tag : Search::Term) : String
         (tag.exclude ? "-" : "") + tag.label
+      end
+
+      # A term chip's right-click: include becomes exclude and back.
+      #
+      # **The overload is the whole decision, and it is drawer policy
+      # rather than engine behaviour**, which is why it is a function
+      # here and not a third overload on `Query`. On an ungrouped strip
+      # the no-group form re-derives the default grouping, and #491's
+      # rule moves the newly excluded term into the single trailing
+      # `All` group -- the movement that stops `-+home -+work` widening
+      # from "neither of these" to "lacks home or lacks work". Once the
+      # person has grouped, the flip must happen in the row they are
+      # pointing at, or every right-click collapses their groups.
+      #
+      # A function rather than four lines at the call site because the
+      # call site is `handle_search_right_click`, which no spec can
+      # reach -- `app_*.cr` is not in the spec binary's require graph --
+      # and a right-click is a literal pixel a scenario aims at (#464).
+      # Put the decision where a spec can ask it.
+      def self.exclude(query : Search::Query, group : Int32,
+                       term : Search::Term) : Search::Query
+        flipped = !term.exclude
+        if query.grouped_by_hand?
+          query.with_exclusion(group, term, flipped)
+        else
+          query.with_exclusion(term, flipped)
+        end
       end
 
       # --- #507 AC 3's group rows ---------------------------------------
