@@ -46,6 +46,36 @@
 # added in. There is no reading on which a modal panel is decoratable
 # and the settings panel beside it is not.
 #
+#
+# ## Why this script survives `region-drawn-check.sh` becoming the
+# ## authority, and the reason is not speed
+#
+# The obvious tidy-up, once "is this drawn" is answered off the render
+# manifests, is to delete this file: the manifest check does not model
+# how a name reaches an emit, so it cannot be wrong about spelling, and
+# that makes it strictly better at the question both scripts ask. The
+# reasons this one stayed used to be milliseconds, no display, darwin,
+# and a failure at edit time. Those are real and they are the weaker
+# argument.
+#
+# **The real one is a case the manifest check cannot see at all.** A
+# name that is emitted, **not** promised and drawn by **no** frame falls
+# through both of its rules: the drawn-and-unpromised rule skips it
+# because no manifest carries the name, and the promised-and-undrawn
+# rule skips it because it is not in `PROMISED`. Nothing in that script
+# has anything to say about it, and nothing ever will, because its only
+# evidence is frames and this name is on none of them.
+#
+# `help_panel` is exactly that shape today -- emitted at
+# `app_regions.cr:249`, unpromised, and drawn by no scenario because
+# none opens the help overlay. It is visible here, in the table below,
+# **only because this script reads source**, which is the same property
+# that makes it weaker everywhere else.
+#
+# So: neither check covers that case alone. The pair does. Found on
+# 2026-09-11 by a coordinator asking why one name appeared in two counts
+# and the other did not, which was a question about arithmetic and
+# turned out to be about coverage.
 # ## Run it by hand
 #
 #   bash ui/region-promise-check.sh ui/src/burl_ui/regions.cr ui/src
