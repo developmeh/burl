@@ -367,17 +367,19 @@ module Burl
       end
 
       # Open the drawer and give it the keys. Ctrl/Cmd+Shift+F, the File
-      # menu's "Search" row, and `Search in X...`. "Every task in the
-      # file" is not what this door says it leads to, unlike
-      # `#open_tasks!`.
+      # menu's "Search" row, and `Search in X...`. The query is kept
+      # across open and close for the session -- a refinement is the
+      # common next act, and "every task in the file" is not what this
+      # door says it leads to, unlike `#open_tasks!`.
       #
-      # The query used to be kept across open and close for the session,
-      # on the grounds that a refinement is the common next act. Since
-      # #507 it is not: Escape throws the transient away, query and all
-      # (`#discard_search!`), because the overlay is a workbench and a
-      # search is transient unless saved (W7). What survives a close is
-      # a *kept* view, in the tree, which is the one act that promotes a
-      # search.
+      # **Reconsidered under #507 and kept** (Paul, 2026-09-11). A
+      # search is transient unless saved, and one build of this lane
+      # took that to mean Escape should empty the drawer as well as
+      # close it. It should not: the two are different gestures with
+      # different meanings, and the argument above still holds for the
+      # first. Escape closes the strip and keeps the transient, its
+      # query and its chips for the next open; the strip's own `x`
+      # (`#discard_search!`) is what throws them away.
       def open_search! : Nil
         @search_open = true
         @mode = Mode::Search
@@ -386,9 +388,10 @@ module Burl
         end
       end
 
-      # The strip goes and the panes reflow back. What the pane shows is
-      # untouched here: the `"escape"` action discards the transient
-      # first, and a kept view's reference is not the strip's to hide.
+      # The strip goes and the panes reflow back. Nothing else does: the
+      # transient stays listed and, if it was showing, shown, with the
+      # keys on it -- the `"escape"` action closes what is visible, and
+      # the strip is the only thing here that is.
       def close_search! : Nil
         @search_open = false
         @mode = Mode::Tree if @mode == Mode::Search
@@ -397,11 +400,12 @@ module Burl
       # Throw the transient away (#507 AC 1, AC 9): the reference the
       # last Enter produced leaves the session's references (and the
       # pane, if it was showing), and the drawer's query, fields and
-      # status go back to empty. Escape and the strip's own `x`; also
-      # `search-discard`. The strip itself stays as it was, because
-      # discarding is about the search and closing is about the window,
-      # and `x` does the first without the second. Nothing was ever
-      # written, so nothing is recoverable, and nothing needs to be.
+      # status go back to empty. The strip's own `x`, and
+      # `search-discard`; never Escape, which only closes. The strip
+      # itself stays as it was, because discarding is about the search
+      # and closing is about the window, and `x` does the first without
+      # the second. Nothing was ever written, so nothing is recoverable,
+      # and nothing needs to be.
       def discard_search! : Nil
         if ref = @search_transient
           remove_reference!(ref)

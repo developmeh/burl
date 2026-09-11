@@ -4381,8 +4381,8 @@ search-scope-typed	search,search-focus-next,type:Examples,search-submit,type:-We
 # A name nothing carries: the status says so, and nothing is added.
 search-scope-unknown	search,search-focus-next,type:Nowhere,search-submit
 # Escape: the strip goes and the panes reflow back to the full height,
-# and the drawer is emptied with it -- a search is transient unless
-# saved (#507), so nothing typed survives a close.
+# with the typed query kept for the next open -- reconsidered under
+# #507 and kept: Escape closes, the strip's `x` discards.
 search-escaped	search,type:burl,escape
 # The intersection of the two tickets, deliberately: the tree's menu
 # opened low while the drawer is open. `#open_context_menu_at` clamps the
@@ -4580,7 +4580,8 @@ search-kept	search,type:burl,search-submit,search-keep
 # in Tree and the strip on screen with nothing routing Escape to it --
 # "the search overlay doesn't go away but is not responsive and I
 # cannot clear it". Now Escape closes what is visible: the strip goes,
-# its transient with it, and the pane is back on the selected note.
+# the pane is back on the selected note, and the transient is kept for
+# the next open (Paul: Escape closes, `x` discards).
 search-escape-from-pane	search,type:burl,search-submit,click:650:61,escape
 # The other half of the rule: anything drawn can be clicked back into
 # focus. Same path, then a click into the `Find` field instead of

@@ -1,9 +1,10 @@
-# The strip is gone, the transient with it, and nothing lists a search.
+# The strip is gone and the pane is back on the selected note; the
+# transient is kept for the next open, query and all.
 mode Tree
 footer_chip none
 search_open false
-search_transient false
-search_query none
-search_text none
+search_transient true
+search_query burl
+search_text burl
 region body 400 0 160 430
 selected 0

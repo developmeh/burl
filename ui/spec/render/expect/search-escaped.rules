@@ -1,10 +1,8 @@
 # Escape: the strip is gone, the panes are back at full height, and the
-# drawer is emptied with it -- the overlay is a workbench and Escape
-# throws the whole thing away (#507, W7). Until #507 the typed text
-# survived for the next open; a search is transient unless saved.
+# typed text survives for the next open. Reconsidered under #507 and
+# kept (Paul): Escape closes, the strip's `x` discards.
 mode Tree
 search_open false
-search_transient false
-search_text none
+search_text burl
 region body 400 0 160 430
 selected 0

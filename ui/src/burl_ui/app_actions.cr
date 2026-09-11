@@ -352,15 +352,15 @@ module Burl
             # mode happens to be, so the test is the window's own fact
             # (`@search_open`) and `#update_tree` dispatches here on it.
             #
-            # The transient goes with the strip because it is the strip's
-            # (W7: the overlay is a workbench and Escape throws the whole
-            # thing away; W13: exactly one transient, fixed to it). A kept
-            # view's reference is not the strip's and stays shown; a
-            # second Escape hides it below, as before.
-            if @search_open
-              discard_search!
-              close_search!
-            end
+            # The strip closes; **the query, the chips and the transient
+            # stay** (Paul, 2026-09-11). One build of this lane had Escape
+            # discard them too, reading W7's "throws the whole thing
+            # away" as an instruction about the keys -- it was a sentence
+            # about persistence, and it reversed the argument
+            # `#open_search!` makes for keeping the query across a close.
+            # Two gestures, two meanings: Escape closes, the strip's `x`
+            # discards (`#discard_search!`), and neither is overloaded.
+            close_search! if @search_open
             hide_reference! if @mode == Mode::Tasks
             @mode = @shown ? Mode::Tasks : Mode::Tree
             nil
