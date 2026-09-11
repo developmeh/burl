@@ -278,6 +278,24 @@ describe Burl::Search do
       end
     end
 
+    it "boxes a pair and a priority chip on a chips-only hit, not only the tags" do
+      # #507, the third reader the `Term` union left behind. A
+      # chips-only query has no text predicate, so passing the chips is
+      # the match and the chips are what gets boxed. `#label` is the
+      # literal text of every member as a task line writes it.
+      with_notes do |notes|
+        notes.create(nil, "A", format: "todotxt", body: "(B) mow +home ike:sched")
+        document = Search.run(notes, Q.new(tags: [
+          Burl::Search::Pair.new(key: "ike", value: "sched"),
+          Burl::Search::Priority.new(letter: 'B'),
+        ] of Burl::Search::Term))
+        document.hit_count.should eq(1)
+        line = "(B) mow +home ike:sched"
+        boxed = document.sections.first.hit_lines.first.spans.map { |s| line[s.start, s.size] }
+        boxed.sort.should eq(["(B)", "ike:sched"])
+      end
+    end
+
     it "records both reasons when two kinds hit one line" do
       with_notes do |notes|
         notes.create(nil, "Todo", format: "todotxt", body: "fix the gutter +home")
@@ -559,6 +577,24 @@ describe Burl::Search do
       end
     end
 
+    it "names a pair and a priority chip too, not only the tags" do
+      # #507. `Document.subject` read `query.tags`, which was every
+      # chip until `Term` became `Tag | Pair | Priority`. A person
+      # filtering on `ike:sched` read a header that claimed to be
+      # searching for their text alone, and the exclusion mark has to
+      # follow every member rather than only one.
+      with_notes do |notes|
+        notes.create(nil, "A", format: "todotxt", body: "(B) mow +home ike:sched")
+        Search.run(notes, Q.new(tags: [
+          Burl::Search::Pair.new(key: "ike", value: "sched"),
+          Burl::Search::Priority.new(letter: 'B'),
+        ] of Burl::Search::Term)).header.should eq("Searching 1 note for ike:sched (B)")
+        Search.run(notes, Q.new(text: "mow", tags: [
+          Burl::Search::Pair.new(key: "due", value: "7d", exclude: true),
+        ] of Burl::Search::Term)).header.should eq(%(Searching 1 note for "mow" -due:7d))
+      end
+    end
+
     it "is ASCII, which the font atlas requires" do
       with_notes do |notes|
         notes.create(nil, "A", body: "sqlite")
@@ -600,6 +636,57 @@ describe Burl::Search do
         document = Search.run(notes, Q.new(text: "invoice",
           tags: [Tag.new(TagKind::Project, "home")]))
         document.widenings.map(&.kind).should eq([Search::WideningKind::DropTags])
+      end
+    end
+
+    it "offers the chip widening for a pair or a priority, not only for a tag" do
+      # #507. The gate read `query.tags`, so a search filtered on
+      # `ike:sched` or `(B)` alone found nothing and was offered no way
+      # out -- the one state where a widening is the entire point. The
+      # union made `tags` a subset of the chips and the gate did not
+      # follow.
+      with_notes do |notes|
+        notes.create(nil, "Todo", format: "todotxt", body: "chase the invoice ike:done")
+        [Q.new(text: "invoice", tags: [Burl::Search::Pair.new(key: "ike", value: "sched")] of Burl::Search::Term),
+         Q.new(text: "invoice", tags: [Burl::Search::Priority.new(letter: 'B')] of Burl::Search::Term)].each do |query|
+          document = Search.run(notes, query)
+          document.hit_count.should eq(0)
+          document.widenings.map(&.kind).should eq([Search::WideningKind::DropTags])
+          # And the widening it offers actually finds the line.
+          Search.run(notes, document.widenings.first.query).hit_count.should eq(1)
+        end
+      end
+    end
+
+    it "drops every chip when it says it does, and says chips rather than tags" do
+      # The other half of the same line. `copy_with(tags: [] of Tag)`
+      # already dropped pairs and priorities too, so the behaviour was
+      # right and the sentence was stale; the label now matches.
+      with_notes do |notes|
+        notes.create(nil, "Todo", format: "todotxt", body: "chase the invoice +work")
+        document = Search.run(notes, Q.new(text: "invoice", tags: [
+          Tag.new(TagKind::Project, "home"),
+          Burl::Search::Pair.new(key: "ike", value: "sched"),
+        ] of Burl::Search::Term))
+        widening = document.widenings.first
+        widening.label.should eq("ignore the chip filters")
+        widening.query.terms.should be_empty
+        widening.query.groups.should be_empty
+      end
+    end
+
+    it "keeps saying tags when the chips really are all tags" do
+      # The label names what it will actually drop, so the wider
+      # sentence appears only for a query that has earned it. This is
+      # also what keeps `tag-click-context-row` -- the one scenario
+      # that draws this offer -- off the re-record list.
+      with_notes do |notes|
+        notes.create(nil, "Todo", format: "todotxt", body: "chase the invoice +work")
+        document = Search.run(notes, Q.new(text: "invoice", tags: [
+          Tag.new(TagKind::Project, "home"),
+          Tag.new(TagKind::Context, "desk", exclude: true),
+        ] of Burl::Search::Term))
+        document.widenings.first.label.should eq("ignore the tag filters")
       end
     end
 

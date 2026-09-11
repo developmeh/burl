@@ -14,6 +14,11 @@ private alias Match = Burl::Search::Match
 private alias Tag = Burl::Search::Tag
 private alias TagKind = Burl::Search::TagKind
 private alias Place = Burl::Search::Place
+private alias Pair = Burl::Search::Pair
+private alias Priority = Burl::Search::Priority
+private alias Group = Burl::Search::Group
+private alias Join = Burl::Search::Join
+private alias Term = Burl::Search::Term
 
 describe Burl::Search::Query do
   describe "normalisation" do
@@ -173,6 +178,181 @@ describe Burl::Search::Query do
       query.scoped?.should be_true
       query.includes.should be_empty
       query.excludes.size.should eq(1)
+    end
+  end
+
+  # ## Every verb, called, because an uncalled one is not checked
+  #
+  # This block exists for a reason stronger than coverage. Crystal
+  # never type-checks a method nothing calls, so all five verbs #507
+  # added shipped with **three** defects that four green spec files
+  # could not see: an undefined `NO_TERMS`, an `Array#reject` with no
+  # block, and a `#with_group` the constructor undid. The first two
+  # are compile errors that would have surfaced in whichever lane
+  # wired the drawer, which is the worst place to meet them.
+  #
+  # So the guard is not "these verbs behave"; it is **these verbs are
+  # reachable at all**. Every one of the nine overloads is called
+  # below, and that alone is what a green run now proves. It is the
+  # same fact as `app_*.cr` not being in the spec binary's require
+  # graph, met from the backend side, and the same shape as
+  # `Import::SCALAR_FIELDS`: the thing nothing enumerates is the
+  # thing that rots.
+  describe "the drawer's verbs (#507)" do
+    project = Tag.new(kind: TagKind::Project, name: "burl")
+    context = Tag.new(kind: TagKind::Context, name: "desk")
+    pair = Pair.new(key: "ike", value: "sched")
+    priority = Priority.new(letter: 'B')
+    grouped = Q.new(text: "x", tags: [project, pair, priority] of Term)
+
+    it "reaches all nine overloads" do
+      # One example that calls every verb. If a verb is renamed or
+      # loses a caller, this stops compiling -- which is the whole
+      # point, and is why they are here together rather than spread
+      # over nine examples that could each be deleted alone.
+      grouped.with_term(context).should be_a(Q)
+      grouped.with_term(0, context).should be_a(Q)
+      grouped.without_term(project).should be_a(Q)
+      grouped.without_term(0, project).should be_a(Q)
+      grouped.with_join(0, Join::All).should be_a(Q)
+      grouped.with_group.should be_a(Q)
+      grouped.with_exclusion(project, true).should be_a(Q)
+      grouped.with_exclusion(0, project, true).should be_a(Q)
+    end
+
+    it "flips a term's exclusion in place, where a composition would collapse the group" do
+      # Paul's right-click, and the reason it is a verb rather than
+      # `without_term` then `with_term`: excluding the only term in a
+      # group makes `#without_term` drop that group, every later index
+      # shifts down, and the re-added term lands in whichever group now
+      # sits at that index -- acquiring a join nobody chose.
+      two = Q.new(groups: [
+        Group.new(join: Join::Any, terms: [project] of Term),
+        Group.new(join: Join::All, terms: [context] of Term),
+      ])
+      composed = two.without_term(0, project).with_term(0, Tag.new(kind: TagKind::Project, name: "burl", exclude: true))
+      composed.groups.size.should eq(1)
+      composed.groups.first.join.should eq(Join::All)
+
+      flipped = two.with_exclusion(0, project, true)
+      flipped.groups.size.should eq(2)
+      flipped.groups.map(&.join).should eq([Join::Any, Join::All])
+      flipped.groups.first.terms.map(&.exclude).should eq([true])
+      flipped.groups.last.terms.should eq([context])
+      flipped.with_exclusion(0, project, false).should eq(two)
+    end
+
+    it "keeps a chip strip default-grouped when a chip is right-clicked" do
+      # Without a group named the grouping re-defaults, which it must:
+      # the default puts includes in per-kind `Any` groups and every
+      # exclusion in one `All` group, so a flip *moves* the term. If it
+      # were replaced where it sat, the query would stop being
+      # `#default_grouping?` and the saved view would start writing
+      # `group:` lines because somebody right-clicked a chip.
+      strip = Q.new(tags: [project, context] of Term)
+      strip.default_grouping?.should be_true
+      flipped = strip.with_exclusion(project, true)
+      flipped.default_grouping?.should be_true
+      flipped.groups.map(&.join).should eq([Join::Any, Join::All])
+      flipped.groups.last.terms.map(&.label).should eq(["+burl"])
+      flipped.groups.last.terms.map(&.exclude).should eq([true])
+      flipped.with_exclusion(project, false).should eq(strip)
+      # And the serialised view stays a chip strip on disk.
+      # Includes first, by kind; every exclusion in the trailing `All`
+      # group -- so the flipped chip moves to the end of the body too.
+      Burl::SmartView.serialize(flipped).should eq(["tag:@desk", "tag:-+burl"])
+    end
+
+    it "leaves a flip alone when the index is out of range or the term is absent" do
+      grouped.with_exclusion(9, project, true).should eq(grouped)
+      absent = Tag.new(kind: TagKind::Project, name: "nothing")
+      grouped.with_exclusion(absent, true).should eq(grouped)
+      grouped.with_exclusion(0, absent, true).should eq(grouped)
+    end
+
+    it "places a term by its kind when no group is named, and in the group when one is" do
+      # The two overloads are not sugar. `grouped` is default-grouped,
+      # so group 0 is the projects group; an `@context` added without
+      # a group belongs in its own, and added *to group 0* belongs in
+      # the projects group because that is what the caller said.
+      by_kind = grouped.with_term(context)
+      by_kind.groups.size.should eq(4)
+      by_kind.tags.should contain(context)
+      by_kind.default_grouping?.should be_true
+
+      by_index = grouped.with_term(0, context)
+      by_index.groups.size.should eq(3)
+      by_index.groups.first.terms.map(&.label).should eq(["+burl", "@desk"])
+      by_index.default_grouping?.should be_false
+    end
+
+    it "drops a group a removal empties, and keeps one the caller made empty" do
+      # Two opposite answers to "may a group hold nothing", and both
+      # are deliberate. A group emptied *by a removal* is gone -- the
+      # person took its last chip out. A group created empty by
+      # `#with_group` stays, because it is the row `+ group` just
+      # drew and the person is reaching for the completion.
+      grouped.without_term(pair).groups.size.should eq(2)
+      grouped.without_term(1, pair).groups.size.should eq(2)
+
+      made = grouped.with_group
+      made.groups.size.should eq(4)
+      made.groups.last.terms.should be_empty
+      # An empty group is not a filter, so it cannot make a query
+      # runnable and cannot exclude anything -- `Search.group_passes?`
+      # returns true for it, and says so naming this verb.
+      made.runnable?.should be_true
+      Q.new.with_group.runnable?.should be_false
+    end
+
+    it "flips one group's join and leaves its neighbours alone" do
+      flipped = grouped.with_join(1, Join::All)
+      flipped.groups.map(&.join).should eq([Join::Any, Join::All, Join::Any])
+      flipped.terms.should eq(grouped.terms)
+      flipped.default_grouping?.should be_false
+    end
+
+    it "removes a group by index" do
+      grouped.without_group(1).groups.size.should eq(2)
+      grouped.without_group(1).pairs.should be_empty
+      grouped.without_group(1).tags.should eq([project])
+    end
+
+    it "treats an out-of-range index as a no-op, not a raise" do
+      # An index is a drawn row, and a row gone by the time the click
+      # lands is the ordinary race rather than a programming error.
+      grouped.with_term(9, context).should eq(grouped)
+      grouped.without_term(9, project).should eq(grouped)
+      grouped.with_join(9, Join::All).should eq(grouped)
+      grouped.without_group(9).should eq(grouped)
+      grouped.with_term(-1, context).should eq(grouped)
+    end
+
+    it "materialises the default grouping so #groups is always the truth" do
+      # The pre-#507 rule, as a grouping: one `Any` group per kind of
+      # included term, and **one `All` group for every exclusion**.
+      # The exclusions are the half that would silently widen every
+      # query -- `-+home -+work` means neither, so OR-ing them would
+      # make it "lacks home or lacks work", which almost every task
+      # satisfies.
+      excluded = Q.new(tags: [
+        Tag.new(kind: TagKind::Project, name: "home", exclude: true),
+        Tag.new(kind: TagKind::Project, name: "work", exclude: true),
+      ] of Term)
+      excluded.groups.size.should eq(1)
+      excluded.groups.first.join.should eq(Join::All)
+      excluded.groups.first.terms.map(&.label).should eq(["+home", "+work"])
+      excluded.default_grouping?.should be_true
+    end
+
+    it "derives tags, pairs and priorities from the one storage" do
+      # No flat list, so a term cannot be in it and absent from the
+      # groups. That is the failure having both would have built in.
+      grouped.terms.size.should eq(3)
+      grouped.tags.should eq([project])
+      grouped.pairs.should eq([pair])
+      grouped.priorities.should eq([priority])
+      grouped.terms.map(&.label).should eq(["+burl", "ike:sched", "(B)"])
     end
   end
 

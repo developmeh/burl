@@ -425,13 +425,21 @@ module Burl
           excluded[key] ||= false
         end
         first.keys.sort_by! { |key| key }.map do |key|
-          term = first[key]
-          gone = excluded[key]
-          case term
-          in Tag      then Tag.new(kind: term.kind, name: term.name, exclude: gone)
-          in Pair     then Pair.new(key: term.key, value: term.value, exclude: gone)
-          in Priority then Priority.new(letter: term.letter, exclude: gone)
-          end
+          term_with_exclusion(first[key], excluded[key])
+        end
+      end
+
+      # One term with its exclusion set, everything else untouched.
+      #
+      # Written once because three callers need it -- normalisation
+      # above and both `#with_exclusion` overloads -- and a second
+      # spelling of "rebuild this member with one field changed" is
+      # three places for a new union member to be forgotten.
+      def self.term_with_exclusion(term : Term, exclude : Bool) : Term
+        case term
+        in Tag      then Tag.new(kind: term.kind, name: term.name, exclude: exclude)
+        in Pair     then Pair.new(key: term.key, value: term.value, exclude: exclude)
+        in Priority then Priority.new(letter: term.letter, exclude: exclude)
         end
       end
 
@@ -472,7 +480,7 @@ module Burl
                                 terms : Enumerable(Term)) : Array(Group)
         explicit = groups.map { |group|
           Group.new(join: group.join, terms: normalise_terms(group.terms))
-        }.reject(&.terms.empty?).to_a
+        }.to_a
         explicit + default_grouping(terms)
       end
 
@@ -498,6 +506,19 @@ module Burl
         # therefore *re-defaults* the grouping over those terms,
         # which is what every pre-#507 caller of
         # `copy_with(tags: ...)` already meant.
+        #
+        # **Which makes every surviving `copy_with(tags:)` call site a
+        # flattening waiting for a group to exist** (burl-41 and the
+        # group lane, 2026-09-11). `SearchDrawer#with_tag`,
+        # `#without_tag` and `#toggle_tag_exclude` all end here with
+        # `tags:`, and all three are correct *today* because nothing
+        # can build a group yet. The day AC 3 ships a `+ group` row,
+        # each of those gestures silently discards the grouping the
+        # person just built -- no error, no conflict, a query that
+        # parses. It is a migration the drawer owes, not a defect
+        # here: those three are precisely the pre-#507 callers this
+        # paragraph is about, and `#with_exclusion` is the verb
+        # `#toggle_tag_exclude` should become.
         replaced = groups || (tags ? Query.default_grouping(tags) : @groups)
         Query.new(
           text: text || @text,
@@ -577,13 +598,56 @@ module Burl
       # the person is about to fill.
       def with_group(join : Join = Join::Any) : Query
         Query.new(text: @text, kinds: @kinds, match: @match, scope: @scope,
-          groups: @groups + [Group.new(join: join, terms: NO_TERMS)],
+          groups: @groups + [Group.new(join: join, terms: [] of Term)],
           case_sensitive: @case_sensitive, context_lines: @context_lines)
       end
 
       def without_group(group : Int32) : Query
         return self unless (0...@groups.size).includes?(group)
-        copy_with(groups: @groups.reject.with_index { |_, index| index == group })
+        copy_with(groups: @groups.each_with_index.reject { |(_, index)| index == group }.map { |(group_held, _)| group_held }.to_a)
+      end
+
+      # Flip a term between included and excluded (#507 AC 3). Paul's
+      # right-click, 2026-09-07.
+      #
+      # **An eighth verb rather than a composition**, and the reason is
+      # not the obvious one. `without_term(g, t).with_term(g, t')`
+      # looks equivalent and is not: `#without_term` drops a group it
+      # empties, so excluding the **only** term in a group deletes that
+      # group, shifts every later index down, and lands the re-added
+      # term in whichever group now sits at `g`. Measured on
+      # `[Any[+burl], All[@desk]]`, excluding `+burl` through the
+      # composition gives `[All[-+burl, @desk]]` -- two groups become
+      # one, and the term acquires a join nobody chose.
+      #
+      # Position, by contrast, was never the hazard: `normalise_terms`
+      # sorts on `term_order`, which does not read `exclude`, so a flip
+      # cannot move a term within its group either way.
+      #
+      # **No group named re-defaults the grouping**, which is what
+      # keeps a chip strip a chip strip. The default grouping puts
+      # includes in per-kind `Any` groups and every exclusion in one
+      # `All` group, so a flip genuinely *moves* the term between
+      # groups; replacing it where it sat would leave an exclusion
+      # inside an `Any` group, and the view would start writing
+      # `group:` lines because somebody right-clicked a chip.
+      def with_exclusion(term : Term, exclude : Bool) : Query
+        copy_with(tags: terms.map { |held|
+          Query.term_key(held) == Query.term_key(term) ? Query.term_with_exclusion(held, exclude) : held
+        })
+      end
+
+      # :ditto:, in one group and in place, so an explicit grouping
+      # stays exactly as the person built it. Out of range is a no-op,
+      # on `#with_term`'s reason.
+      def with_exclusion(group : Int32, term : Term, exclude : Bool) : Query
+        return self unless (0...@groups.size).includes?(group)
+        copy_with(groups: @groups.map_with_index { |existing, index|
+          next existing unless index == group
+          Group.new(join: existing.join, terms: existing.terms.map { |held|
+            Query.term_key(held) == Query.term_key(term) ? Query.term_with_exclusion(held, exclude) : held
+          })
+        })
       end
 
       # Is there anything here to run?

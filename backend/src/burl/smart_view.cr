@@ -23,6 +23,37 @@ module Burl
   # cannot own blocks (`blocks.note_id` is `NOT NULL REFERENCES notes`)
   # and would have to reimplement them.
   #
+  # ## Every clause is a set element, and nothing refers to anything
+  #
+  # **No clause may depend on another clause.** That is the invariant
+  # per-clause merging rests on, and it is why a duplicate is harmless
+  # rather than a conflict: two people who each add `+burl` offline
+  # drain to two surviving blocks that parse to one tag, because
+  # `Query` normalises on construction. Order is irrelevant to the
+  # query and kept for the person.
+  #
+  # The rule that falls out, written down because #507 nearly broke
+  # it: **a clause may not refer to another clause by anything a
+  # serialiser computes.** A group numbered by position was the
+  # tempting shape and it fails two ways, one loud and one silent.
+  # Loud: two people each add a group, both get index 3, and whichever
+  # declaration the drain orders first governs the other's terms --
+  # on the other device the roles reverse, so the two copies converge
+  # to *different views*. Silent, and worse: mine removes group 1
+  # while theirs adds a term to group 2. Renumbering on serialise
+  # lands theirs' clause in what mine now calls group 2 and used to
+  # call group 3. Clean drain, no conflict, and a query nobody built
+  # that parses perfectly -- the "composes to a query nobody typed"
+  # failure Paul's no-Diff3 rule closed for `find:`, arriving through
+  # an index instead.
+  #
+  # So a group is **one line**, terms inside it, no cross-line
+  # reference at all. Two people each adding a group get two lines,
+  # both survive, both AND'd, which is what already happens when two
+  # people each add a tag. Two people editing *the same* group queue
+  # as one conflict, which the no-Diff3 rule below already says is
+  # right for a structured value.
+  #
   # ## The line
   #
   # todo.txt's own `key:value` shape, the drawer's vocabulary as the
@@ -30,28 +61,92 @@ module Burl
   #
   #     find:burl
   #     match:regex
+  #     case:sensitive
   #     kind:titles
   #     kind:tasks
   #     in:+<stable_id>
   #     in:-<stable_id>
   #     tag:+burl
   #     tag:-@home
-  #     tag:-+burl
+  #     pair:ike:sched
+  #     pair:-due:7d
+  #     prio:(B)
+  #     prio:-(C)
+  #     group:any:+burl @desk ike:sched (B)
+  #     group:all:-+home -+work
+  #     group:any
   #     lines:1
   #
   # One `kind:` line per lit kind, deliberately: toggling `body` off
   # touches one block, so two people toggling *different* kinds never
   # collide -- the per-clause rule showing up in the format itself. A
   # scope names a stable id and never a title, so a rename cannot touch
-  # a clause. `match:` absent means text. Order is irrelevant to the
-  # query and kept for the person.
+  # a clause. `match:` absent means text.
+  #
+  # **Every clause is absent when it is the default**, which is what
+  # makes a body written by an older build round-trip through a newer
+  # one byte for byte. `case:` is the sharp one: it is written only
+  # when it disagrees with `match`, because `Query#case_sensitive`
+  # defaults to `match.regexp?` and a `match:regex` view already on
+  # disk carries no case line and has to keep reading back
+  # case-sensitive.
+  #
+  # ## A term token, and why the separator is a space
+  #
+  # Inside a `group:` line the terms are separated by **whitespace**,
+  # and each token is exactly what `Search::Term#label` spells, with a
+  # leading `-` for an exclusion. That is todo.txt's own tokenisation
+  # rather than a choice, and the shard's own patterns are why it is
+  # exact:
+  #
+  #     PROJECT   = /(?:\A|\s)\+(\S+)/
+  #     CONTEXT   = /(?:\A|\s)@(\S+)/
+  #     KEY_VALUE = /(?:\A|\s)([^\s:]+):([^\s:]+)(?=\s|\z)/
+  #
+  # Every token a task line can carry is whitespace-free, a priority
+  # is `(B)`, and a pair's halves contain no colon either. So a space
+  # cannot appear inside a term that could ever match anything.
+  #
+  # **A comma could not have been the separator**, and this is not
+  # hypothetical: a project or context name is `\S+` and may contain
+  # one. `@desk,` is a real context in this repo's demo corpus, pinned
+  # across 33 render `.rules` files, so `group:any:+burl,@desk,,@home`
+  # would have been ambiguous on a fixture that already exists.
+  # `ui/spec/render/rules.cr` separates on ` | ` in three places for
+  # the neighbouring reason, after `searches-kinds-filtered` failed as
+  # `expected ["tasks", "tags"], got ["tasks, tags"]`. Space is chosen
+  # over ` | ` here because the regexes above make it *exact* for this
+  # population, where rules.cr separates arbitrary label text.
+  #
+  # A `group:` line with no terms -- written `group:any`, no trailing
+  # colon -- is an **empty group**, a row `+ group` drew that the
+  # person has not filled. It is kept rather than dropped:
+  # `Search.group_passes?` returns true for one, and
+  # `Query#with_group` is the verb that makes one.
+  #
+  # ## Loose clauses and `group:` lines may share a body
+  #
+  # A loose `tag:`, `pair:` or `prio:` clause means *the default
+  # grouping of these terms*, and `Query.new(tags:, groups:)` already
+  # folds the two together: explicit groups as given, loose terms as
+  # one more default grouping, nothing dropped. So a stray loose
+  # clause landing beside `group:` lines after a drain needs no rule
+  # of its own and refuses nothing.
+  #
+  # It does mean a mixed body is **not** byte-stable: re-serialising
+  # it writes every group as a `group:` line, because a query holding
+  # explicit groups is not `#default_grouping?`. One pass, then a
+  # fixed point -- which is the property that matters, and
+  # `smart_view_spec.cr` asserts it rather than the stronger one.
   #
   # ## Refuse, do not guess (ADR-0039)
   #
   # A line that does not parse is kept and reported, never dropped and
   # never repaired; an unknown key is kept and ignored, so a file
   # written by a build with one more clause kind than this one still
-  # opens here and loses nothing on the way back.
+  # opens here and loses nothing on the way back. `Parsed#refused`
+  # lists refusals **in the order the body carries them**, so what a
+  # person is shown reads down their own file.
   #
   # ## No Diff3 inside a clause
   #
@@ -62,19 +157,37 @@ module Burl
   # typed, and it parses. `Import#merge_blocks` skips that tier for a
   # note of this format; `smart_view_import_spec.cr` builds the
   # collision and asserts the queue.
+  #
+  # That rule is also what makes a one-line group safe. A group is a
+  # structured value, so two people editing one queue rather than
+  # compose -- the alternative, composing `group:any:+burl` with
+  # `group:all:+burl @home`, is exactly the query nobody typed.
   module SmartView
     FIND  = "find"
     MATCH = "match"
+    CASE  = "case"
     KIND  = "kind"
     IN    = "in"
     TAG   = "tag"
+    PAIR  = "pair"
+    PRIO  = "prio"
+    GROUP = "group"
     LINES = "lines"
 
-    KEYS = [FIND, MATCH, KIND, IN, TAG, LINES]
+    KEYS = [FIND, MATCH, CASE, KIND, IN, TAG, PAIR, PRIO, GROUP, LINES]
+
+    # The keys whose value is one `Search::Term`. Written once because
+    # `#serialize` and `#parse` both need exactly this set, and a key
+    # in one and not the other is a silent half-feature.
+    TERM_KEYS = [TAG, PAIR, PRIO]
 
     MATCH_REGEX = "regex"
 
-    # What a body parsed to: the query, and the lines it could not read.
+    CASE_SENSITIVE   = "sensitive"
+    CASE_INSENSITIVE = "insensitive"
+
+    # What a body parsed to: the query, and the lines it could not
+    # read, in body order.
     record Parsed, query : Search::Query, refused : Array(String)
 
     # The word a kind is written as, and the kind a word names. The same
@@ -94,12 +207,76 @@ module Burl
       nil
     end
 
+    # The word a join is written as, and the join a word names. `any`
+    # and `all` are what `Search::Join`'s own comment says a person
+    # sees, so the file and the drawer agree by construction.
+    def self.join_word(join : Search::Join) : String
+      case join
+      in .any? then "any"
+      in .all? then "all"
+      end
+    end
+
+    def self.join_of(word : String) : Search::Join?
+      Search::Join.each { |join| return join if join_word(join) == word }
+      nil
+    end
+
+    # The key a loose clause writes a term under.
+    def self.term_key(term : Search::Term) : String
+      case term
+      in Search::Tag      then TAG
+      in Search::Pair     then PAIR
+      in Search::Priority then PRIO
+      end
+    end
+
+    # One term as a token: `#label`, with `-` for an exclusion.
+    #
+    # The same token in a loose clause and inside a `group:` line, so
+    # there is one grammar to read rather than two that can drift. A
+    # priority is `(B)` here as well as in a group, which is what
+    # `Priority#label` already spells and what todo.txt writes.
+    def self.term_token(term : Search::Term) : String
+      "#{term.exclude ? "-" : ""}#{term.label}"
+    end
+
+    # A token back into a term, or nil. Self-describing by sigil: `+`
+    # a project, `@` a context, `(X)` a priority, and a remaining
+    # `key:value` a pair.
+    def self.term_of(token : String) : Search::Term?
+      exclude = token.starts_with?('-')
+      bare = exclude ? token[1..] : token
+      return nil if bare.size < 2
+      case bare[0]
+      when '+' then Search::Tag.new(kind: Search::TagKind::Project, name: bare[1..], exclude: exclude)
+      when '@' then Search::Tag.new(kind: Search::TagKind::Context, name: bare[1..], exclude: exclude)
+      when '('
+        # Any single character, not `A`-`Z`: `Priority` takes a `Char`
+        # and says nothing about its range, so validating here would
+        # make `#serialize` and `#parse` disagree about one somebody
+        # minted, and a lossy round trip is worse than a letter no
+        # todo.txt reader will match.
+        return nil unless bare.size == 3 && bare[2] == ')'
+        Search::Priority.new(letter: bare[1], exclude: exclude)
+      else
+        key, sep, value = bare.partition(':')
+        return nil if sep.empty? || key.empty? || value.empty?
+        Search::Pair.new(key: key, value: value, exclude: exclude)
+      end
+    end
+
     # The clauses of `query`, one per line, in a fixed order so two
     # serialisations of one query are one body.
     def self.serialize(query : Search::Query) : Array(String)
       lines = [] of String
       lines << "#{FIND}:#{query.text}" if query.text?
       lines << "#{MATCH}:#{MATCH_REGEX}" if query.match.regexp?
+      # Only when it disagrees with `match`. See "The line" above: the
+      # welded default is a constraint from disk, not a preference.
+      unless query.case_sensitive == query.match.regexp?
+        lines << "#{CASE}:#{query.case_sensitive ? CASE_SENSITIVE : CASE_INSENSITIVE}"
+      end
       # Every kind lit is the default and reads back as itself from no
       # `kind:` line at all, so it writes none: a view kept from an
       # untouched drawer is one `find:` line, not five.
@@ -109,13 +286,23 @@ module Burl
       query.scope.each do |place|
         lines << "#{IN}:#{place.exclude ? '-' : '+'}#{place.stable_id}"
       end
-      query.tags.each do |tag|
-        # A tag carries its own sigil (`+burl`, `@home`), so only exclusion
-        # adds a mark: `tag:-+burl`, `tag:-@home`.
-        lines << "#{TAG}:#{tag.exclude ? "-" : ""}#{tag.label}"
+      if query.default_grouping?
+        # Loose clauses, byte-identical to what every view already on
+        # disk carries -- which is what keeps `SmartView.rewrite`'s
+        # pairing of clause text to block id intact for those views.
+        query.terms.each { |term| lines << "#{term_key(term)}:#{term_token(term)}" }
+      else
+        query.groups.each { |group| lines << group_clause(group) }
       end
       lines << "#{LINES}:#{query.context_lines}" if query.context_lines != Search::DEFAULT_CONTEXT_LINES
       lines
+    end
+
+    # One group as one line. No trailing colon for an empty group, so
+    # `group:any` is the row `+ group` drew.
+    def self.group_clause(group : Search::Group) : String
+      return "#{GROUP}:#{join_word(group.join)}" if group.terms.empty?
+      "#{GROUP}:#{join_word(group.join)}:#{group.terms.map { |term| term_token(term) }.join(' ')}"
     end
 
     def self.body(query : Search::Query) : String
@@ -179,12 +366,19 @@ module Burl
     # is ignored; a known key with a value that does not parse is
     # refused and reported. No `kind:` line at all means every kind, so
     # a view saved from a drawer with all four lit reads back the same.
+    #
+    # One pass, because no clause depends on another one. Loose terms
+    # and explicit groups are both collected and handed to
+    # `Query.new`, which folds them: the groups as given, the loose
+    # terms as one more default grouping.
     def self.parse(body : String) : Parsed
       text = ""
       match = Search::Match::Text
+      case_flag = nil.as(Bool?)
       kinds = [] of Search::Kind
       scope = [] of Search::Place
-      tags = [] of Search::Tag
+      terms = [] of Search::Term
+      groups = [] of Search::Group
       context = Search::DEFAULT_CONTEXT_LINES
       refused = [] of String
       Blocks.split(body).each do |line|
@@ -193,14 +387,29 @@ module Burl
         next if sep.empty?
         key = key.strip
         next unless KEYS.includes?(key)
+        # **`find:` keeps its value verbatim; every other clause strips
+        # its own.** `Query#text` is deliberately not normalised -- a
+        # trailing space is a legitimate substring to search for, and
+        # `Match::Regexp` makes every character load-bearing -- so
+        # stripping here would make a query with one unrepresentable,
+        # which is a round trip that silently changes what a saved
+        # view asks for. Found by the every-field round-trip property
+        # rather than by reading, and it predates #507.
+        raw = value
         value = value.strip
         case key
-        when FIND then text = value
+        when FIND then text = raw
         when MATCH
           if value == MATCH_REGEX
             match = Search::Match::Regexp
           else
             refused << line
+          end
+        when CASE
+          case value
+          when CASE_SENSITIVE   then case_flag = true
+          when CASE_INSENSITIVE then case_flag = false
+          else                       refused << line
           end
         when KIND
           if kind = kind_of(value)
@@ -214,10 +423,18 @@ module Burl
           else
             refused << line
           end
-        when TAG
-          exclude = value.starts_with?('-')
-          if tag = tag_of(exclude ? value[1..] : value, exclude)
-            tags << tag
+        when TAG, PAIR, PRIO
+          # The key says which member the token must be, so `tag:(B)`
+          # refuses rather than quietly becoming a priority --
+          # ADR-0039's "refuse, do not guess" at token level.
+          if (term = term_of(value)) && term_key(term) == key
+            terms << term
+          else
+            refused << line
+          end
+        when GROUP
+          if group = group_of(value)
+            groups << group
           else
             refused << line
           end
@@ -232,8 +449,25 @@ module Burl
       query = Search::Query.new(
         text: text,
         kinds: kinds.empty? ? Search::Query::ALL_KINDS : kinds,
-        match: match, scope: scope, tags: tags, context_lines: context)
+        match: match, scope: scope, tags: terms, groups: groups,
+        case_sensitive: case_flag, context_lines: context)
       Parsed.new(query, refused)
+    end
+
+    # `any` -> an empty group, `all:-+home -+work` -> that group. Nil
+    # when the join is unreadable or any token is, because a group
+    # half-read is a filter that silently asks for less than it says.
+    private def self.group_of(value : String) : Search::Group?
+      word, sep, rest = value.partition(':')
+      return nil unless join = join_of(word.strip)
+      return Search::Group.new(join: join, terms: [] of Search::Term) if sep.empty?
+      terms = [] of Search::Term
+      rest.split.each do |token|
+        next if token.empty?
+        return nil unless term = term_of(token)
+        terms << term
+      end
+      Search::Group.new(join: join, terms: terms)
     end
 
     # `+x` -> {false, "x"}, `-x` -> {true, "x"}, anything else nil.
@@ -242,17 +476,6 @@ module Burl
       case value[0]
       when '+' then {false, value[1..]}
       when '-' then {true, value[1..]}
-      else          nil
-      end
-    end
-
-    # `+burl` -> a project tag, `@home` -> a context tag.
-    private def self.tag_of(label : String, exclude : Bool) : Search::Tag?
-      return nil if label.size < 2
-      name = label[1..]
-      case label[0]
-      when '+' then Search::Tag.new(kind: Search::TagKind::Project, name: name, exclude: exclude)
-      when '@' then Search::Tag.new(kind: Search::TagKind::Context, name: name, exclude: exclude)
       else          nil
       end
     end

@@ -8,6 +8,18 @@ require "./spec_helper"
 private alias SV = Burl::SmartView
 private alias Q = Burl::Search::Query
 private alias Kind = Burl::Search::Kind
+private alias Match = Burl::Search::Match
+private alias Place = Burl::Search::Place
+
+# Read off the type rather than off a hand-kept list, which is the whole
+# point of the tripwire below: a list cannot fall behind the type.
+#
+# In a method rather than inline in the example, because
+# `TypeNode#instance_vars` refuses at top-level scope -- macros there run
+# before instance vars are resolved -- and a spec body is top-level.
+private def query_field_names : Array(String)
+  {{ Burl::Search::Query.instance_vars.map(&.name.stringify) }}
+end
 
 describe Burl::SmartView do
   describe ".serialize" do
@@ -164,6 +176,290 @@ describe Burl::SmartView do
         # shifted up is a different clause to every other copy.
         now["find:burl"].should eq(was["find:burl"])
         now["tag:@home"].should_not eq(was["tag:@home"])
+      end
+    end
+  end
+
+  # ## Groups on disk (#507 AC 3)
+  #
+  # One line per group, terms inside it, and **no clause referring to
+  # another clause** -- the invariant the module comment argues at
+  # length and the reason a group is not numbered.
+  describe "groups" do
+    grouped = Q.new(text: "burl", groups: [
+      Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [
+        Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"),
+        Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "desk"),
+      ] of Burl::Search::Term),
+      Burl::Search::Group.new(join: Burl::Search::Join::All, terms: [
+        Burl::Search::Pair.new(key: "ike", value: "sched"),
+        Burl::Search::Priority.new(letter: 'B', exclude: true),
+      ] of Burl::Search::Term),
+    ])
+
+    it "writes one line per group, with the terms inside it" do
+      # A project and a context in one `any` group is a grouping the
+      # default would never produce -- it separates by kind -- so this
+      # query is explicitly grouped and says so on disk.
+      grouped.default_grouping?.should be_false
+      SV.serialize(grouped).should eq([
+        "find:burl",
+        "group:any:+burl @desk",
+        "group:all:ike:sched -(B)",
+      ])
+    end
+
+    it "round-trips a grouped body, joins and exclusions intact" do
+      parsed = SV.parse(SV.body(grouped))
+      parsed.refused.should be_empty
+      parsed.query.should eq(grouped)
+      SV.serialize(parsed.query).should eq(SV.serialize(grouped))
+    end
+
+    it "keeps an empty group, written with no trailing colon" do
+      # The row `+ group` drew and the person has not filled.
+      # `Search.group_passes?` returns true for one, so it filters
+      # nothing while it is empty.
+      made = Q.new(text: "x").with_group(Burl::Search::Join::All)
+      SV.serialize(made).should eq(["find:x", "group:all"])
+      back = SV.parse(SV.body(made))
+      back.refused.should be_empty
+      back.query.should eq(made)
+      back.query.groups.map(&.terms).should eq([[] of Burl::Search::Term])
+    end
+
+    it "separates terms on whitespace, so a comma inside a tag survives" do
+      # `@desk,` is a real context in this repo's demo corpus, pinned
+      # across 33 render `.rules` files. A comma separator would have
+      # been ambiguous on a fixture that already exists; todo.txt's own
+      # token patterns are all whitespace-free, which is what makes a
+      # space exact rather than merely conventional.
+      commas = Q.new(groups: [
+        Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [
+          Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "desk,"),
+          Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "a,b,c"),
+        ] of Burl::Search::Term),
+      ])
+      SV.serialize(commas).should eq(["group:any:+a,b,c @desk,"])
+      SV.parse(SV.body(commas)).query.should eq(commas)
+      SV.parse(SV.body(commas)).refused.should be_empty
+    end
+
+    it "refuses a group whole when any token in it is unreadable" do
+      # Half-reading a group produces a filter that silently asks for
+      # less than the line says, which is the widening a person cannot
+      # see. ADR-0039: refuse and report, never repair.
+      parsed = SV.parse("find:burl\ngroup:any:+burl ???\ngroup:sometimes:+burl\ngroup:all:@desk")
+      parsed.refused.should eq(["group:any:+burl ???", "group:sometimes:+burl"])
+      parsed.query.groups.size.should eq(1)
+      parsed.query.groups.first.join.should eq(Burl::Search::Join::All)
+      parsed.query.text.should eq("burl")
+    end
+
+    it "folds a loose clause in beside group lines, losing nothing" do
+      # A loose term means "the default grouping of these", so a stray
+      # clause landing next to `group:` lines after a drain needs no
+      # rule of its own. `Query.new(tags:, groups:)` already folds
+      # them: groups as given, loose terms as one more grouping.
+      parsed = SV.parse("group:all:+burl @desk\ntag:+design\nprio:(A)")
+      parsed.refused.should be_empty
+      parsed.query.groups.size.should eq(3)
+      parsed.query.groups.first.join.should eq(Burl::Search::Join::All)
+      parsed.query.tags.map(&.label).sort.should eq(["+burl", "+design", "@desk"])
+      parsed.query.priorities.map(&.label).should eq(["(A)"])
+    end
+
+    it "reaches a fixed point in one pass over a mixed body" do
+      # The property a mixed body actually has. It is **not** byte-
+      # stable, because a query holding explicit groups is not
+      # `#default_grouping?`, so re-serialising writes every group as a
+      # `group:` line. Asserting the fixed point rather than the
+      # stronger claim is the honest version.
+      mixed = "group:all:+burl\ntag:+design"
+      once = SV.body(SV.parse(mixed).query)
+      once.should_not eq(mixed)
+      twice = SV.body(SV.parse(once).query)
+      twice.should eq(once)
+      SV.parse(once).query.should eq(SV.parse(mixed).query)
+    end
+  end
+
+  # ## All four case states (#507 AC 4)
+  #
+  # `match` and `case` are independent fields reaching four states
+  # where the one cycling chip reached two, and `case:` is written
+  # only when it disagrees with `match` -- because a `match:regex`
+  # view already on disk carries no case line and must keep reading
+  # back case-sensitive.
+  describe "case" do
+    it "writes case only when it disagrees with match, in all four states" do
+      cases = [
+        {Match::Text, false, [] of String},
+        {Match::Text, true, ["case:sensitive"]},
+        {Match::Regexp, true, ["match:regex"]},
+        {Match::Regexp, false, ["match:regex", "case:insensitive"]},
+      ]
+      cases.each do |match, sensitive, expected|
+        q = Q.new(text: "x", match: match, case_sensitive: sensitive)
+        q.case_sensitive.should eq(sensitive)
+        SV.serialize(q).should eq(["find:x"] + expected)
+      end
+    end
+
+    it "round-trips all four, and turns the flag into the one regex option" do
+      [{Match::Text, false}, {Match::Text, true},
+       {Match::Regexp, true}, {Match::Regexp, false}].each do |match, sensitive|
+        q = Q.new(text: "x", match: match, case_sensitive: sensitive)
+        parsed = SV.parse(SV.body(q))
+        parsed.refused.should be_empty
+        parsed.query.should eq(q)
+        parsed.query.case_sensitive.should eq(sensitive)
+        # The single place the field becomes behaviour, so both match
+        # modes read it rather than each deciding.
+        parsed.query.regex_options.should eq(
+          sensitive ? Regex::Options::None : Regex::Options::IGNORE_CASE)
+      end
+    end
+
+    it "reads a body with no case line back under the welded default" do
+      # The compatibility constraint, from disk rather than taste: a
+      # `match:regex` view written before #507 has no case line.
+      SV.parse("find:x\nmatch:regex").query.case_sensitive.should be_true
+      SV.parse("find:x").query.case_sensitive.should be_false
+    end
+
+    it "refuses a case value it cannot read, and keeps the rest" do
+      parsed = SV.parse("find:x\ncase:maybe")
+      parsed.refused.should eq(["case:maybe"])
+      parsed.query.case_sensitive.should be_false
+    end
+  end
+
+  # ## A filter with no text at all (#507 AC 5)
+  #
+  # **Chips alone are a search.** "Every task tagged `+home`, across
+  # the tree" is #119's cross-tree aggregation and #364's composed
+  # filter, and neither types anything into the query box.
+  describe "a filter-only view" do
+    it "writes no find line, and is still runnable" do
+      q = Q.new(tags: [
+        Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "home"),
+        Burl::Search::Pair.new(key: "due", value: "7d"),
+        Burl::Search::Priority.new(letter: 'A'),
+      ] of Burl::Search::Term)
+      q.text?.should be_false
+      q.runnable?.should be_true
+      SV.serialize(q).should eq(["tag:+home", "pair:due:7d", "prio:(A)"])
+      parsed = SV.parse(SV.body(q))
+      parsed.refused.should be_empty
+      parsed.query.should eq(q)
+      parsed.query.runnable?.should be_true
+    end
+
+    it "reads an empty body as a query with nothing to run" do
+      parsed = SV.parse("")
+      parsed.refused.should be_empty
+      parsed.query.runnable?.should be_false
+      parsed.query.kinds.should eq(Q::ALL_KINDS)
+      SV.serialize(parsed.query).should be_empty
+    end
+
+    it "keeps a find value verbatim, and strips every other clause's" do
+      # `Query#text` is not normalised: a trailing space is a
+      # legitimate substring and `Match::Regexp` makes every character
+      # load-bearing. Stripping it made a query with one
+      # unrepresentable -- a round trip that silently changed what a
+      # saved view asked for -- and it predates #507, found by the
+      # every-field round-trip property rather than by reading.
+      SV.parse("find:due tomorrow ").query.text.should eq("due tomorrow ")
+      SV.parse("find: leading").query.text.should eq(" leading")
+      SV.parse("find:").query.text.should eq("")
+      SV.body(Q.new(text: "two  spaces ")).should eq("find:two  spaces ")
+      SV.parse(SV.body(Q.new(text: " x "))).query.text.should eq(" x ")
+      # Every other clause is tolerant of a hand-edited space, because
+      # none of their values can legitimately carry one.
+      SV.parse("  kind:  titles  ").query.kinds.should eq([Kind::Titles])
+      SV.parse("lines: 0 ").query.context_lines.should eq(0)
+      SV.parse("group: all : +burl ").query.groups.first.join.should eq(Burl::Search::Join::All)
+    end
+  end
+
+  # ## The two guards (#507)
+  #
+  # The round trip covers the fields its fixture happens to set, and
+  # **the field nobody thought of is the only kind that matters** --
+  # so the tripwire is the one that does the work. Same shape as
+  # `Import::SCALAR_FIELDS`, which exists for the identical reason:
+  # the thing nothing enumerates is the thing that rots.
+  describe "the guards" do
+    it "round-trips a query with every field non-default" do
+      every = Q.new(
+        # Not stripped and not folded: a trailing space is a legitimate
+        # substring to search for.
+        text: "due tomorrow ",
+        kinds: [Kind::Body, Kind::Tags],
+        match: Match::Regexp,
+        # Non-default *for Regexp*, which is the half a fixture setting
+        # `match:` alone would never reach.
+        case_sensitive: false,
+        scope: [Place.new(stable_id: "c" * 32),
+                Place.new(stable_id: "d" * 32, exclude: true)],
+        groups: [
+          Burl::Search::Group.new(join: Burl::Search::Join::All, terms: [
+            Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"),
+            Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "desk,"),
+            Burl::Search::Pair.new(key: "ike", value: "sched"),
+            Burl::Search::Priority.new(letter: 'B'),
+          ] of Burl::Search::Term),
+          Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [
+            Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "old", exclude: true),
+          ] of Burl::Search::Term),
+          Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [] of Burl::Search::Term),
+        ],
+        context_lines: 0)
+
+      parsed = SV.parse(SV.body(every))
+      parsed.refused.should be_empty
+      parsed.query.should eq(every)
+      # Field by field as well as by equality, so a field that starts
+      # comparing equal for the wrong reason still fails here.
+      parsed.query.text.should eq("due tomorrow ")
+      parsed.query.kinds.should eq([Kind::Body, Kind::Tags])
+      parsed.query.match.should eq(Match::Regexp)
+      parsed.query.case_sensitive.should be_false
+      parsed.query.scope.map(&.exclude).should eq([false, true])
+      parsed.query.groups.map(&.join).should eq(
+        [Burl::Search::Join::All, Burl::Search::Join::Any, Burl::Search::Join::Any])
+      parsed.query.groups.last.terms.should be_empty
+      parsed.query.context_lines.should eq(0)
+      SV.body(parsed.query).should eq(SV.body(every))
+    end
+
+    it "fails when Query grows a field this round trip does not set" do
+      # The tripwire, and it is the guard that matters. A round trip
+      # only ever covers what its own fixture sets, so a field added
+      # tomorrow round-trips as its default, passes, and is silently
+      # dropped by the format for as long as nobody looks.
+      #
+      # Read off `instance_vars` rather than a hand-kept list, which is
+      # the whole point: the list cannot fall behind the type. It
+      # **raises naming the field** rather than failing an equality,
+      # on `Import::SCALAR_FIELDS`' precedent -- a diff of two sorted
+      # arrays makes the reader find the difference, and the name is
+      # the only thing they need.
+      carried = ["case_sensitive", "context_lines", "groups", "kinds", "match", "scope", "text"]
+      grew = query_field_names - carried
+      lost = carried - query_field_names
+      unless grew.empty? && lost.empty?
+        raise String.build { |s|
+          s << "Search::Query"
+          s << " grew #{grew.join(", ")}" unless grew.empty?
+          s << " and" unless grew.empty? || lost.empty?
+          s << " lost #{lost.join(", ")}" unless lost.empty?
+          s << ". Teach the round-trip example above how a smart view carries it, "
+          s << "and SmartView.serialize how to write it only when it is not the "
+          s << "default, then update this list."
+        }
       end
     end
   end
