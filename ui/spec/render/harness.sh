@@ -17,6 +17,8 @@
 #   SCENARIOS        path to scenarios.tsv                     (required)
 #   GOLDEN_DIR       directory of committed golden PNGs        (required)
 #   OUT_DIR          where to write actual/diff images         (required)
+#   REGION_DRAWN_CHECK  path to ui/region-drawn-check.sh       (required)
+#   REGIONS_CR       path to ui/src/burl_ui/regions.cr         (required)
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
 #   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
@@ -431,6 +433,40 @@ fi
 
 if [ "$failed" -gt 0 ]; then
   echo "$failed of $ran render scenario(s) failed"
+  exit 1
+fi
+
+
+# --- the region sweep over every manifest this run produced (#507 AC 13)
+#
+# `region-promise-check.sh` answers the same question off *source
+# literals*, in milliseconds, with no display, on darwin -- and that one
+# mechanism fails in both directions: it refuses a name declared through
+# a constant, and it goes green when nothing draws a name it recognised.
+# This is the authority, because it models nothing about how a name
+# reaches an emit. It reads the `regions` array of the manifests that
+# are already on disk by the time the last scenario has been judged, so
+# it costs one grep and no second render.
+#
+# **It runs only when every scenario passed, and that is the point
+# rather than a convenience.** Its finding is an *absence* -- "this
+# promised name was drawn by no frame" -- and an absence measured over a
+# corpus with holes in it is not a finding. A run with three failures
+# has three scenarios that may have written no manifest at all, so every
+# name only they draw would read as undrawn. The repo's own rule: a
+# probe whose finding is an absence must be run against a complete case,
+# or it is measuring nothing.
+#
+# Deliberately not gated on the variables being set. A caller that
+# forgets them gets a refusal here rather than a render suite that
+# quietly stopped asking -- #205's shape, one file over.
+if [ -z "${REGION_DRAWN_CHECK:-}" ] || [ -z "${REGIONS_CR:-}" ]; then
+  echo "FAIL: REGION_DRAWN_CHECK and REGIONS_CR are required -- the region" \
+    "sweep is not optional, and a harness that skips it reports ok forever"
+  exit 1
+fi
+if ! bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR"; then
+  echo "FAIL: the region sweep over $ran manifest(s) found drift -- see above"
   exit 1
 fi
 

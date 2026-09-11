@@ -20,12 +20,29 @@
 # how a name reaches an emit. It asks the frames.
 #
 # The measurement that settled the shape, taken on 2026-09-10 over all
-# 367 scenarios: the grep was **green while five real rectangles could
-# not be decorated** -- `context_menu`, `file_menu`, `section_menu`,
-# `spell_menu` and `view_menu`, every one of them declared as a tuple in
-# `App#modal_overlay`'s `case` and drawn on real frames. Nine other
-# names were already in that script's exemption table, found once by
-# hand when it was written. The silent half is not the cheap half.
+# 367 scenarios of that tree: **38 distinct region names drawn.**
+# Promised and drawn by no frame: `shader_offer`, alone. Drawn and not
+# promised: **eight**, exactly `region-promise-check.sh`'s exemption
+# table minus `help_panel` -- nine names found once by hand when that
+# script was written, sitting there ever since because nothing made them
+# expire. They are promoted in `regions.cr` now.
+#
+# **A correction, kept here because this file is where a reader arrives
+# first.** The first pass reported 44 names and five extra rectangles,
+# and said the grep was "green while five real rectangles could not be
+# decorated" -- `context_menu`, `file_menu`, `section_menu`,
+# `spell_menu` and `view_menu`. That reading was wrong. It grepped every
+# `"name"` in a manifest, and those five are `App#modal_overlay`'s
+# labels for what *covers* the frame, reported under the manifest's
+# `overlay` key; the same mistake produced an image called
+# `nowhere.png`. **Scope the read to the `regions` array; a key name is
+# not a schema.** The claim was retracted before it reached a permanent
+# record, and `ui/region-check-selftest.sh` now builds a fixture
+# manifest carrying both decoy keys, so reading them fails a case rather
+# than being absent so nobody finds out.
+#
+# The headline was wrong and the finding under it was not: the silent
+# half is still not the cheap half.
 #
 # ## The rule
 #

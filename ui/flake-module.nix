@@ -332,6 +332,8 @@
         EXPECT_DIR=${./spec/render/expect} \
         IMAGE_FIXTURE=${./spec/render/fixtures/test-card.png} \
         WIDE_FIXTURE=${./spec/render/fixtures/wide-card.png} \
+        REGION_DRAWN_CHECK=${./region-drawn-check.sh} \
+        REGIONS_CR=${./src/burl_ui/regions.cr} \
         ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
         OUT_DIR=${outDir} \
         bash ${./spec/render/harness.sh}
@@ -1323,13 +1325,26 @@
         # than a policy: nothing distinguishes them but the year they
         # were added.
         #
-        # They are exempt here rather than fixed, in a table the script
+        # They were exempt here rather than fixed, in a table the script
         # checks both ways -- an exemption whose name is no longer
         # emitted fails, and so does one whose name has since been
-        # promised. The list can therefore only shrink, and #502, whose
-        # job is already "every `app_*.cr` reopening `App` names a region
-        # it draws", is what empties it. Nine panels want nine scenarios
-        # and nine `.rules` assertions; that is that ticket's work.
+        # promised, so the list can only shrink.
+        #
+        # **Eight of the nine are promoted now and the table holds one
+        # line** (#507 AC 13). What emptied it was not somebody working
+        # through #502's list: it was
+        # `checks.burl-region-check-selftest`'s sibling,
+        # `region-drawn-check.sh`, answering "is this drawn" off the
+        # render manifests instead of off source text. Once that question
+        # has a measured answer, an exemption for a rectangle that is
+        # demonstrably on real frames is not a to-do, it is this check
+        # declining to do its job.
+        #
+        # `help_panel` is the line that is left, and it is a **coverage**
+        # gap rather than a naming one: it is emitted exactly like the
+        # eight and no render scenario opens the help overlay at all, so
+        # promoting it would trade one gap for the other. The scenario is
+        # the fix, and the day it lands this line fails as outlived.
         #
         # Same shape and the same argument as `burl-gl-primitives` above:
         # the property is readable off the text, awk over one source tree
@@ -1343,6 +1358,45 @@
           cp -r ${./src} ui/src
           cp ${./region-promise-check.sh} region-promise-check.sh
           bash region-promise-check.sh ui/src/burl_ui/regions.cr ui/src
+          touch $out
+        '';
+
+        # `checks.burl-region-check-selftest`: the two region checks, run
+        # against fixtures whose answers are known, in both directions
+        # (#507 AC 13).
+        #
+        # A check needs a check when its finding is an **absence**, and
+        # this repo learned that the afternoon three probes in a row each
+        # measured nothing -- a `$input/docs/adr/README.md` test against a
+        # flake that passes that directory flattened, a `grep -c 'changed
+        # in both'` read as a conflict count, and one command run twice
+        # from one worktree read as agreement across a rebase.
+        #
+        # Before this file, **neither region check had ever been run
+        # against a region that was promised and drawn by nothing.** Both
+        # would have passed while being structurally incapable of finding
+        # one, and nothing in a green run would have distinguished that
+        # from working.
+        #
+        # Eleven cases, each paired with its opposite. The three that
+        # carry the argument sit together: the manifest check accepts a
+        # name declared through a constant; the grep check now accepts it
+        # too, which is the repair that ended `context.filters.query`
+        # being refused for sitting in one; and the manifest check still
+        # **refuses** that same name when no frame draws it -- which is
+        # what stops the second from reading as "the check was made
+        # quieter". Also asserted: an empty manifest directory is an
+        # error rather than a pass.
+        #
+        # It needs no display, no Crystal and no render, so it is grep,
+        # awk and sed over fixtures this derivation writes itself --
+        # milliseconds beside `burl-ui-render`, and it fails at edit time
+        # rather than after a three-minute render.
+        burl-region-check-selftest = pkgs.runCommand "burl-region-check-selftest" { } ''
+          mkdir -p ui
+          cp ${./region-promise-check.sh} ui/region-promise-check.sh
+          cp ${./region-drawn-check.sh} ui/region-drawn-check.sh
+          bash ${./region-check-selftest.sh} .
           touch $out
         '';
 
