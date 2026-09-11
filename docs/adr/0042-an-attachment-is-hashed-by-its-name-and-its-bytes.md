@@ -241,16 +241,73 @@ reach.
 The rule is recorded here as the answer for the day that kind gains the
 ability, so whoever adds it meets the decision rather than inventing
 one.
-### The asymmetry between the tiers is real, and this is why
 
-A reader will trip on tier one contributing *a hash of its bytes* while
-tier two contributes *a stored `content_hash`*. They are the same fact
-reached differently: tier two is content-addressed already and
-recomputing its hash would be doing work the schema has done, while
-tier one stores no hash and must be read.
+### Where tier one's content hash comes from (schema v20)
 
-The identity halves differ for a deeper reason. Tier one's
-distinguishing fact within a note is its **filename**; tier two has no
+The sentence above says *a content hash of the bytes* and, as first
+written, **named a value without naming its source**. The source is
+where the cost lives, and there was none: `sqlar` is
+`name, note_id, filename, mime_type, mode, mtime, sz, data, created_at`
+and nothing else. Tier two has had `files.content_hash TEXT NOT NULL
+UNIQUE` all along.
+
+Two sources were available and both are wrong:
+
+- **Compute it on demand.** `sqlar.data` is deflate-compressed, so this
+  decompresses on every note hash — and `Merkle#ensure_hash` runs on
+  every note mutation. Measured in the wild: 144 attachments, mean
+  315 KB, **largest 32 MiB**, 143 of 144 deflated. A 32 MiB decompress
+  on every body edit of a note carrying that attachment is a
+  regression with a number on it.
+- **Hash the stored bytes.** Cheap, and it is the `mode` failure in
+  different clothes: deflate output is not guaranteed identical across
+  zlib versions or levels, so two devices holding the same file would
+  hash differently. A false conflict built into the format, through a
+  field that looks deterministic.
+
+So **`sqlar` gains a `content_hash` column in schema v20**, computed at
+add time from the *uncompressed* bytes with the same
+`Digest::SHA256.hexdigest(bytes)` that already mints
+`files.content_hash`.
+
+**This makes the tiers symmetric**, and that is worth claiming rather
+than noting: both now contribute a *stored* content hash, so the
+asymmetry below is only about their identity halves and not about how
+each gets its bytes' hash. A change that makes a documented asymmetry
+smaller is better than one that merely works.
+
+#### The backfill is eager, and the reason is not tidiness
+
+Lazy — nullable column, computed on first access and stored — **defers
+nothing here.** `Migrate.run` runs its schema steps and *then* the
+note rehash in the same open, so the pass that needs every attachment
+hash happens immediately after the step that would have left them
+null. Lazy would pay the identical cost on the identical open, less
+predictably, and would add a "not yet computed" state to a column the
+format's correctness rests on.
+
+**`file_chunks.size_raw` is the precedent that argues the other way,
+and it does not apply.** That column is explicitly left NULL for every
+pre-#398 row, on the stated grounds that a backfill is an `UPDATE`, an
+`UPDATE` rewrites the whole row, and the whole row is a megabyte of
+`data`. The reasoning is sound and the difference is what NULL *means*:
+there it records "not measured" and a reader falls back to walking;
+here a null hash is a note whose serialisation cannot be written at
+all. There is no fallback, so the row rewrite is unavoidable the moment
+the value is stored — and eager only decides *when*, not *whether*.
+
+Measured: **45 MB of attachment bytes across 84 files**, decompressed
+and rewritten once, against an alternative of 32 MiB per edit.
+### The asymmetry that is left, and this is why
+
+Since v20 both tiers contribute a **stored** content hash, minted the
+same way, so the asymmetry is no longer about how either gets its
+bytes hashed -- see the section above, which is what made that half of
+it go away.
+
+What remains is the identity halves, and they differ for a real
+reason. Tier one's distinguishing fact within a note is its
+**filename**; tier two has no
 filename — `name_hint` is advisory — and its distinguishing facts are
 **which bytes** and **in what role**. Forcing one shape onto both would
 mean inventing a filename for tier two or ignoring `role`, and `role`
@@ -304,6 +361,23 @@ trusting a bump rather than an accident of timing.
 
 What a person sees: one slower open, once, per file.
 
+
+### And a schema step, whose backfill runs once
+
+`sqlar` gains `content_hash` at v20, and the migration decompresses
+every existing attachment once to fill it — **45 MB across 84 files**
+on the machine this was measured on.
+
+This is a second migration on a change whose cost was first stated as
+one, and it is a separate line rather than folded into the one above
+so that the record shows what grew. It is additive and routine: files
+at an older `user_version` are migrated on open as a matter of course,
+and the alternative it replaces is 32 MiB of decompression per edit.
+
+Accepted by burl-41 on the author's behalf rather than returned to
+Paul, on the grounds that it is the only correct implementation of a
+principle he already ratified rather than a choice between options,
+and reported to him as such.
 ### Two files differing only by an attachment stop comparing equal
 
 Which is the point. It also means a drain will begin reporting
@@ -323,6 +397,26 @@ Nothing here drains an attachment. It makes the difference *visible*,
 which is the prerequisite. Actually moving the bytes is separate work
 and is deliberately not decided here.
 
+
+## How this document was wrong twice
+
+Both misses were found by **writing the code against it**, not by
+reading it back, and both were in sentences that read as settled:
+
+1. It was written from the schema's *storage* tables, so it covered two
+   attachment kinds of three. `shortcuts` stores nothing, so it is not
+   a storage table, and `Attachment::Kind` — which has three members —
+   is in the code. Going there to match its vocabulary rather than
+   invent names is what found it.
+2. *"A content hash of the bytes"* **named a value without naming its
+   source**, and the source is where the cost lives. Tier one had no
+   such column, and discovering that was the difference between a
+   format that works and a 32 MiB decompress on every edit.
+
+The generalisation, since one instance is an anecdote: **write an ADR
+against the code, not against the schema.** A schema says what is
+stored; it does not say what the application thinks it has, and the gap
+between those two is exactly where a format decision goes wrong.
 ## More information
 
 - Ticket [#60](https://todo.sr.ht/~ninjapanzer/burl/60) — the ticket,
