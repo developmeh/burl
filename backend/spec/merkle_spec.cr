@@ -140,7 +140,7 @@ describe Burl::Merkle do
       note = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
       root = Burl::Merkle.serialize_root([] of String)
       note.should_not eq(root)
-      note.should start_with("12:burl-note-v3,")
+      note.should start_with("12:burl-note-v4,")
       root.should start_with("12:burl-tree-v2,")
     end
 
@@ -211,17 +211,24 @@ describe Burl::Merkle do
       v2 = v2_note_body(title: "START HERE", icon: "✓", blocks: blocks)
 
       # The fixture is only a fixture if it really is v2, so both halves
-      # are asserted rather than trusted: the tag, and *one fewer byte*
-      # than the v3 serialisation of the same note -- the single `-`
-      # marker standing for the `extension` v2 does not have. A fixture
-      # that had quietly become v3 would make every claim below pass for
-      # the wrong reason, which is the shape of failure this ticket is
-      # about in the first place.
+      # are asserted rather than trusted: the tag, and *exactly the
+      # bytes the newer serialisations added* -- the single `-` marker
+      # standing for the `extension` v3 has, plus v4's three empty
+      # attachment lists at `1:0,` each. A fixture that had quietly
+      # become current would make every claim below pass for the wrong
+      # reason, which is the shape of failure this ticket is about in
+      # the first place.
+      #
+      # Spelled as the arithmetic rather than as a number, so the next
+      # tag bump has to state what it added instead of editing a
+      # constant until the example goes green.
       v2.should start_with("12:burl-note-v2,")
-      v3 = Burl::Merkle.serialize_note(
+      v4 = Burl::Merkle.serialize_note(
         sample_row(title: "START HERE", icon: "✓"), nil, blocks, [] of String)
-      v3.should start_with("12:burl-note-v3,")
-      v2.bytesize.should eq(v3.bytesize - 1)
+      v4.should start_with("12:burl-note-v4,")
+      extension_marker = 1
+      empty_attachment_lists = 3 * "1:0,".bytesize
+      v2.bytesize.should eq(v4.bytesize - extension_marker - empty_attachment_lists)
 
       parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(v2), v2)
       parsed.stable_id.should eq("a" * 32)
@@ -234,8 +241,10 @@ describe Burl::Merkle do
       parsed.blocks.should eq(blocks)
       parsed.children.should be_empty
       # The field v3 added, and the only honest answer for bytes written
-      # before the column existed.
+      # before the column existed. v4's three lists read back empty for
+      # the same reason -- see `NOTE_TAG_V3`.
       parsed.extension.should be_nil
+      parsed.attached.empty?.should be_true
     end
 
     # The control that makes the example above mean something: widening
@@ -243,9 +252,9 @@ describe Burl::Merkle do
     # the half of the exact-tag check that was ever a backstop -- bytes
     # this build cannot interpret -- and it is untouched.
     it "still refuses a note tag it does not know" do
-      %w(burl-note-v1 burl-note-v4 burl-note-v30).each do |tag|
+      %w(burl-note-v1 burl-note-v5 burl-note-v30).each do |tag|
         text = v2_note_body.sub("12:burl-note-v2,", "#{tag.bytesize}:#{tag},")
-        expect_raises(Burl::Merkle::Error, /is not a burl-note-v3 object/) do
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v4 object/) do
           Burl::Merkle.parse_note("x", text)
         end
       end
@@ -272,7 +281,7 @@ describe Burl::Merkle do
           rich_spans: parsed.rich_spans),
         parsed.parent_stable_id, parsed.blocks, parsed.children)
 
-      reserialised.should start_with("12:burl-note-v3,")
+      reserialised.should start_with("12:burl-note-v4,")
       Burl::Merkle.digest(reserialised).should_not eq(parsed.hash)
     end
   end

@@ -296,8 +296,11 @@ here a null hash is a note whose serialisation cannot be written at
 all. There is no fallback, so the row rewrite is unavoidable the moment
 the value is stored — and eager only decides *when*, not *whether*.
 
-Measured: **45 MB of attachment bytes across 84 files**, decompressed
-and rewritten once, against an alternative of 32 MiB per edit.
+Measured: **45 MB of attachment bytes across 84 files** decompressed
+once, against an alternative of 32 MiB per edit. The rebuild also
+writes the *stored* blobs again, which is less than that -- two
+different numbers, and this section names both rather than letting the
+larger one stand for the write.
 ### The asymmetry that is left, and this is why
 
 Since v20 both tiers contribute a **stored** content hash, minted the
@@ -366,7 +369,9 @@ What a person sees: one slower open, once, per file.
 
 `sqlar` gains `content_hash` at v20, and the migration decompresses
 every existing attachment once to fill it — **45 MB across 84 files**
-on the machine this was measured on.
+on the machine this was measured on. The rebuild writes the *stored*
+blobs again, which is a smaller number; both are named rather than
+letting the larger stand for the write.
 
 This is a second migration on a change whose cost was first stated as
 one, and it is a separate line rather than folded into the one above

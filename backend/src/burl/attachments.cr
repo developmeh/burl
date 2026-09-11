@@ -182,6 +182,29 @@ module Burl
     # to store, and a signature that took both bytes and a path would be
     # asking every caller to read a 4 GiB file into memory to be told burl
     # was only ever going to store its name.
+
+    # An attachment write and the note hash over it, in one transaction
+    # (#60, ADR-0042).
+    #
+    # `Notes#publishing`'s shape and its reason: since v4 a note's hash
+    # covers its attachments, so a write that changed one and left the
+    # hash alone would leave the file in exactly the state
+    # `Merkle#body_mismatches` (#445) was built to *measure* -- rows
+    # ahead of the object naming them. The window #412 closed for bodies
+    # is the window this closes for attachments, and closing it here
+    # rather than asking every call site to remember is the whole point
+    # of a seam.
+    #
+    # `#touch!` walks to the root, so the note's ancestors and the live
+    # root move too; nothing else has to know an attachment changed.
+    private def publishing(note_id : Int64, &)
+      WriteTransaction.open(@db) do |conn|
+        result = yield conn
+        Merkle.new(conn).touch!(note_id)
+        result
+      end
+    end
+
     def add_file(note_id : Int64, path : String, link_threshold_mb : Int32,
                  mime : String? = nil, filename : String = File.basename(path)) : Attachment
       if File.size(path) > link_threshold_mb.to_i64 * 1024 * 1024
@@ -281,7 +304,7 @@ module Burl
       # ADR-0042: minted here, from the bytes in hand, rather than
       # computed later from `data`.
       content_hash = Attachments.content_digest(bytes)
-      WriteTransaction.open(@db) do |conn|
+      publishing(note_id) do |conn|
         conn.query_one(<<-SQL, "notes/#{note_id}/#{filename}", note_id, filename, mime, bytes.size, data, content_hash) { |rs| Attachment.from_result_set(rs) }
           INSERT INTO sqlar (name, note_id, filename, mime_type, sz, data, content_hash)
           VALUES (:name, :note_id, :filename, :mime_type, :sz, :data, :content_hash)
@@ -317,7 +340,7 @@ module Burl
       hash = Digest::SHA256.hexdigest(bytes)
       attachment = nil.as(Attachment?)
 
-      WriteTransaction.open(@db) do |cnn|
+      publishing(note_id) do |cnn|
         existing = cnn.query_one?(
           "SELECT id, name_hint, mime, size_raw FROM files WHERE content_hash = :content_hash",
           hash, as: {Int64, String, String?, Int64})
@@ -386,7 +409,7 @@ module Burl
     # #322's count of twenty-one (#322).
     def add_shortcut(note_id : Int64, external_path : String,
                      filename : String = File.basename(external_path)) : Attachment
-      WriteTransaction.open(@db) do |conn|
+      publishing(note_id) do |conn|
         conn.query_one(<<-SQL, note_id, filename, external_path) { |rs| Attachment.from_result_set(rs) }
           INSERT INTO shortcuts (note_id, filename, external_path)
           VALUES (:note_id, :filename, :external_path)
@@ -506,7 +529,7 @@ module Burl
     # name, and leaves a statement active on the pooled connection that
     # pins every later read to one snapshot (#316, #319).
     def remove(attachment : Attachment) : Nil
-      WriteTransaction.open(@db) do |conn|
+      publishing(attachment.note_id) do |conn|
         case attachment.kind
         in Attachment::Kind::Sqlar
           conn.exec "DELETE FROM sqlar WHERE name = :name", attachment.sqlar_name

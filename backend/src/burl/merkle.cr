@@ -186,7 +186,7 @@ module Burl
     # root's, so the bump fires nothing on its own. `Migrate.to_v18`
     # drops the live root (ADR-0025, rule 4), which is what makes the
     # rehash happen; see `Migrate.live_root_tag_current?`.
-    NOTE_TAG     = "burl-note-v3"
+    NOTE_TAG     = "burl-note-v4"
     ROOT_TAG     = "burl-tree-v2"
     ROOT_TAG_V1  = "burl-tree-v1"
     BLOCK_TAG    = "burl-block-v1"
@@ -244,6 +244,24 @@ module Burl
     # all. Do not read this constant as evidence that revert is safe.
     NOTE_TAG_V2 = "burl-note-v2"
 
+    # The second superseded note serialisation `.parse_note` reads
+    # (#60, ADR-0042), on `NOTE_TAG_V2`'s argument one constant up.
+    #
+    # v4 appends three counted attachment lists after `rich_spans` and
+    # before the blocks. A v3 note carries none of them, and reading one
+    # forward as **no attachments** is exact rather than best-effort in
+    # the only sense a hash cares about: those bytes did not cover
+    # attachments, so there is no v3 note whose attachments were
+    # anything else *as far as its own hash was concerned*.
+    #
+    # That is a narrower claim than v2's and it is worth stating
+    # precisely, because the wider reading is false. A v3 file may hold
+    # attachments in `sqlar` right now -- 144 of them across 16 files
+    # when this was written. What is true is that its note objects never
+    # named them, which is the whole reason the tag moved and the whole
+    # reason every file rehashes once.
+    NOTE_TAG_V3 = "burl-note-v3"
+
     # Both a `DB::Database` and a bare `DB::Connection` are accepted, and
     # the connection case is not hypothetical: `Burl::Migrate` builds the
     # whole tree inside one `BEGIN IMMEDIATE` on one connection, and
@@ -272,6 +290,69 @@ module Burl
     # they mean different things -- `object_edges` flattens them into one
     # ordered list, which is all garbage collection needs, and this is
     # where the distinction comes back.
+
+    # One tier-1 attachment, as much of it as the hash covers
+    # (ADR-0042, #60).
+    #
+    # `filename` is the identity, and it needs no help: `sqlar` is
+    # `PRIMARY KEY (name)` with
+    # `CHECK (name = 'notes/' || note_id || '/' || filename)`, so the
+    # schema already guarantees one filename per note. The note's own
+    # `stable_id` supplies the other half, which is why no rowid
+    # appears here or anywhere below.
+    #
+    # `mime` is caller-supplied (`Attachments#add(..., mime : String?)`),
+    # so it is *told* and inside. `sz`, `mtime`, `mode` and `created_at`
+    # are observed or defaulted and are out -- see ADR-0042 for the
+    # measurement behind `mode` in particular.
+    record FileEntry, filename : String, mime : String?, content_hash : String
+
+    # One tier-2 attachment: a `note_files` row and the `files` row it
+    # names.
+    #
+    # `content_hash` is read rather than recomputed -- `files` is
+    # content-addressed already and `files.content_hash` is `UNIQUE`.
+    # `role` is the third column of `note_files`' primary key, which is
+    # what lets one file be attached to one note twice and is therefore
+    # part of the identity rather than a property of it.
+    record LinkedEntry, content_hash : String, role : String, mime : String?
+
+    # One tier-3 attachment: a `shortcuts` row, **by name alone**.
+    #
+    # Paul, 2026-09-11: *"shortcuts that are outside the burls storage
+    # match in name only"*. `external_path` is told and still excluded,
+    # because it is the part of a shortcut that is about the machine
+    # rather than about the notebook -- `/home/me/doc.pdf` and
+    # `/Users/me/doc.pdf` are one shortcut seen from two places, and a
+    # format that called them different would manufacture a conflict on
+    # every laptop-to-desktop sync.
+    #
+    # `shortcuts` has no uniqueness constraint, so two rows can share a
+    # note and a filename. That is harmless here *because of the
+    # ordering*: sorted by filename, two same-named shortcuts contribute
+    # two identical entries and both sides see two.
+    record ShortcutEntry, filename : String
+
+    # Everything a note's attachments contribute, in one value so the
+    # three lists travel together and cannot be passed in the wrong
+    # order.
+    #
+    # `#empty?` is what every pre-v4 note object reads back as, and what
+    # a note with nothing attached serialises from -- the two are the
+    # same bytes, which is what makes the tag bump cost exactly one
+    # rehash rather than a difference on every note.
+    record Attached,
+      files : Array(FileEntry),
+      linked : Array(LinkedEntry),
+      shortcuts : Array(ShortcutEntry) do
+      def self.none : Attached
+        new([] of FileEntry, [] of LinkedEntry, [] of ShortcutEntry)
+      end
+
+      def empty? : Bool
+        files.empty? && linked.empty? && shortcuts.empty?
+      end
+    end
     record NoteObject,
       hash : String,
       stable_id : String,
@@ -283,7 +364,12 @@ module Burl
       icon : String?,
       rich_spans : String?,
       blocks : Array(String),
-      children : Array(String)
+      children : Array(String),
+      # Empty for a v2 or v3 object, which is exact rather than a
+      # default: those bytes did not cover attachments, so there is no
+      # v3 note whose attachments were anything else *as far as its
+      # hash was concerned*. See `NOTE_TAG_V3`.
+      attached : Attached = Attached.none
 
     # A parsed block object.
     record BlockObject,
@@ -380,7 +466,8 @@ module Burl
     # wall-clock timestamp in the hash makes two devices diverge over
     # nothing at all, which is the whole failure this excludes.
     def self.serialize_note(row : Row, parent_stable_id : String?,
-                            blocks : Array(String), children : Array(String)) : String
+                            blocks : Array(String), children : Array(String),
+                            attached : Attached = Attached.none) : String
       String.build do |io|
         net(io, NOTE_TAG)
         net(io, row.stable_id)
@@ -396,6 +483,35 @@ module Burl
         opt(io, row.extension)
         opt(io, row.icon)
         opt(io, row.rich_spans)
+        # Since `burl-note-v4` (#60, ADR-0042). Three lists rather than
+        # one because the three kinds carry different identities:
+        # tier 1 is named by a filename the schema keeps unique per
+        # note, tier 2 by which bytes and in what role, tier 3 by name
+        # alone. Each is sorted by its own identity so two
+        # serialisations of one note are one byte string -- the caller
+        # is not trusted to have ordered them, because `#rebuild!` and
+        # `#ensure_hash` reach them by different queries.
+        #
+        # Ahead of the blocks rather than after the children: these are
+        # the note's own content, and blocks and children are its
+        # structure.
+        sorted_files = attached.files.sort_by(&.filename)
+        net(io, sorted_files.size.to_s)
+        sorted_files.each do |file|
+          net(io, file.filename)
+          opt(io, file.mime)
+          net(io, file.content_hash)
+        end
+        sorted_linked = attached.linked.sort_by { |link| {link.content_hash, link.role} }
+        net(io, sorted_linked.size.to_s)
+        sorted_linked.each do |link|
+          net(io, link.content_hash)
+          net(io, link.role)
+          opt(io, link.mime)
+        end
+        sorted_shortcuts = attached.shortcuts.map(&.filename).sort!
+        net(io, sorted_shortcuts.size.to_s)
+        sorted_shortcuts.each { |filename| net(io, filename) }
         net(io, blocks.size.to_s)
         blocks.each { |block| net(io, block) }
         net(io, children.size.to_s)
@@ -519,7 +635,7 @@ module Burl
       # `NOTE_TAG_V2` carries the whole argument for why a second tag is
       # accepted here and why that is not a weaker backstop. Anything
       # that is neither raises exactly as it always did.
-      unless tag == NOTE_TAG || tag == NOTE_TAG_V2
+      unless tag == NOTE_TAG || tag == NOTE_TAG_V3 || tag == NOTE_TAG_V2
         raise Error.new("#{hash} is not a #{NOTE_TAG} object (tag #{tag.inspect})")
       end
       stable_id = reader.net
@@ -527,19 +643,40 @@ module Burl
       sort_key = reader.net
       title = reader.net
       format = reader.net
-      # The only field v2 does not have. Read positionally off the tag
-      # rather than by probing the reader: `opt` cannot tell a missing
-      # field from a present nil one, so a v2 body parsed as v3 would
-      # silently take `icon`'s marker for `extension` and shift every
-      # remaining field by one -- which parses, and is wrong.
-      extension = tag == NOTE_TAG ? reader.opt : nil
+      # Read positionally off the tag rather than by probing the reader:
+      # `opt` cannot tell a missing field from a present nil one, so a
+      # v2 body parsed as v4 would silently take `icon`'s marker for
+      # `extension` and shift every remaining field by one -- which
+      # parses, and is wrong. The same argument covers the attachment
+      # lists below, where a count read out of the blocks' count would
+      # be catastrophic rather than merely wrong.
+      extension = tag == NOTE_TAG_V2 ? nil : reader.opt
       icon = reader.opt
       rich_spans = reader.opt
+      attached =
+        if tag == NOTE_TAG
+          files = Array(FileEntry).new
+          reader.net.to_i.times do
+            files << FileEntry.new(reader.net, reader.opt, reader.net)
+          end
+          linked = Array(LinkedEntry).new
+          reader.net.to_i.times do
+            linked << LinkedEntry.new(reader.net, reader.net, reader.opt)
+          end
+          shortcuts = Array(ShortcutEntry).new
+          reader.net.to_i.times { shortcuts << ShortcutEntry.new(reader.net) }
+          Attached.new(files, linked, shortcuts)
+        else
+          # v2 and v3 objects did not cover attachments, so they read
+          # back as none -- see `NOTE_TAG_V3` for why that is exact
+          # about the bytes and not a claim about the file.
+          Attached.none
+        end
       blocks = read_children(reader)
       children = read_children(reader)
       reader.done!
       NoteObject.new(hash, stable_id, parent_stable_id, sort_key, title,
-        format, extension, icon, rich_spans, blocks, children)
+        format, extension, icon, rich_spans, blocks, children, attached)
     end
 
     def self.parse_block(hash : String, text : String) : BlockObject
@@ -691,7 +828,7 @@ module Burl
     def self.accepted_tags(kind : String) : Array(String)
       case kind
       when "root" then [ROOT_TAG, ROOT_TAG_V1]
-      when "note" then [NOTE_TAG, NOTE_TAG_V2]
+      when "note" then [NOTE_TAG, NOTE_TAG_V3, NOTE_TAG_V2]
       else
         expected_tag(kind).try { |tag| [tag] } || [] of String
       end
@@ -776,6 +913,62 @@ module Burl
     # `CHECK (kind IN ('note', 'root', 'block'))` should make it
     # impossible, and "should make it impossible" is the sentence this
     # method exists because of.
+
+    # What a note's attachments contribute to its hash, read from the
+    # rows (#60, ADR-0042).
+    #
+    # Three queries rather than one union: the three tables share no
+    # shape, and a union would need padding columns that mean nothing
+    # for two thirds of the rows. Ordering is left to
+    # `.serialize_note`, which sorts each list by its own identity --
+    # this is the reader, and a reader that also ordered would be a
+    # second place for the rule to live.
+    def attached_of(note_id : Int64) : Attached
+      files = [] of FileEntry
+      @db.query("SELECT filename, mime_type, content_hash FROM sqlar WHERE note_id = :id", note_id) do |rs|
+        rs.each { files << FileEntry.new(rs.read(String), rs.read(String?), rs.read(String)) }
+      end
+      linked = [] of LinkedEntry
+      @db.query(<<-SQL, note_id) do |rs|
+        SELECT f.content_hash, nf.role, f.mime
+          FROM note_files nf JOIN files f ON f.id = nf.file_id
+         WHERE nf.note_id = :id
+        SQL
+        rs.each { linked << LinkedEntry.new(rs.read(String), rs.read(String), rs.read(String?)) }
+      end
+      shortcuts = [] of ShortcutEntry
+      @db.query("SELECT filename FROM shortcuts WHERE note_id = :id", note_id) do |rs|
+        rs.each { shortcuts << ShortcutEntry.new(rs.read(String)) }
+      end
+      Attached.new(files, linked, shortcuts)
+    end
+
+    # :ditto:, for every note at once -- what `#rebuild!` needs, and
+    # three queries rather than three per note.
+    def attached_by_note : Hash(Int64, Attached)
+      files = Hash(Int64, Array(FileEntry)).new { |h, k| h[k] = [] of FileEntry }
+      @db.query("SELECT note_id, filename, mime_type, content_hash FROM sqlar") do |rs|
+        rs.each { files[rs.read(Int64)] << FileEntry.new(rs.read(String), rs.read(String?), rs.read(String)) }
+      end
+      linked = Hash(Int64, Array(LinkedEntry)).new { |h, k| h[k] = [] of LinkedEntry }
+      @db.query(<<-SQL) do |rs|
+        SELECT nf.note_id, f.content_hash, nf.role, f.mime
+          FROM note_files nf JOIN files f ON f.id = nf.file_id
+        SQL
+        rs.each { linked[rs.read(Int64)] << LinkedEntry.new(rs.read(String), rs.read(String), rs.read(String?)) }
+      end
+      shortcuts = Hash(Int64, Array(ShortcutEntry)).new { |h, k| h[k] = [] of ShortcutEntry }
+      @db.query("SELECT note_id, filename FROM shortcuts") do |rs|
+        rs.each { shortcuts[rs.read(Int64)] << ShortcutEntry.new(rs.read(String)) }
+      end
+      ids = (files.keys + linked.keys + shortcuts.keys).uniq
+      ids.to_h do |id|
+        {id, Attached.new(files[id]? || [] of FileEntry,
+          linked[id]? || [] of LinkedEntry,
+          shortcuts[id]? || [] of ShortcutEntry)}
+      end
+    end
+
     def tag_mismatches : Array(TagMismatch)
       rows = [] of TagMismatch
       # Everything not written in the *current* tag for its kind comes
@@ -1086,9 +1279,13 @@ module Burl
         # answer: `.serialize_note` excludes every rowid by design, and
         # takes the parent's *stable* id as its own argument. See its
         # header for why.
+        # The attachments come from the *parsed object* rather than
+        # from the rows, because this restates what an object says
+        # rather than what the file now holds -- see the method header.
         Merkle.digest(Merkle.serialize_note(row, note.parent_stable_id,
           note.blocks.map { |block| restated(block) },
-          note.children.map { |child| restated(child) }))
+          note.children.map { |child| restated(child) },
+          note.attached))
       when "block"
         block = block_object(hash)
         Merkle.digest(Merkle.serialize_block(block.stable_id, block.text, block.rich_spans))
@@ -1291,7 +1488,8 @@ module Burl
       # child-before-parent discipline `#compute` builds its `blobs` array
       # in, for the same reason.
       store_leaves(block_blobs)
-      text = Merkle.serialize_note(row, parent_stable_id_of(row.parent_id), block_hashes, children)
+      text = Merkle.serialize_note(row, parent_stable_id_of(row.parent_id), block_hashes, children,
+        attached_of(note_id))
       # `object_edges` gets one flat ordered list: blocks, then child
       # notes. GC only asks what is reachable, and a block object that no
       # edge named would be collected out from under the note that hashes
@@ -2030,7 +2228,7 @@ module Burl
 
       hashes = {} of Int64 => String
       blobs = [] of Blob
-      children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs)
+      children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs, attached_by_note)
       settings = settings_blob
       blobs << settings if settings
       root_text = Merkle.serialize_root(children, settings.try(&.hash))
@@ -2070,16 +2268,18 @@ module Burl
                               blocks : Hash(Int64, Array(Blocks::Block)),
                               stable_ids : Hash(Int64, String),
                               hashes : Hash(Int64, String),
-                              blobs : Array(Blob)) : Array(String)
+                              blobs : Array(Blob),
+                              attached : Hash(Int64, Attached) = Hash(Int64, Attached).new) : Array(String)
       (by_parent[parent_id]? || [] of Row).map do |row|
-        kids = hash_children(row.id, by_parent, blocks, stable_ids, hashes, blobs)
+        kids = hash_children(row.id, by_parent, blocks, stable_ids, hashes, blobs, attached)
         block_hashes = (blocks[row.id]? || [] of Blocks::Block).map do |block|
           blob = Merkle.block_blob(block)
           blobs << blob
           blob.hash
         end
         parent_stable_id = row.parent_id.try { |pid| stable_ids[pid]? }
-        text = Merkle.serialize_note(row, parent_stable_id, block_hashes, kids)
+        text = Merkle.serialize_note(row, parent_stable_id, block_hashes, kids,
+          attached[row.id]? || Attached.none)
         blob = Blob.new(Merkle.digest(text), "note", text, block_hashes + kids)
         blobs << blob
         hashes[row.id] = blob.hash
