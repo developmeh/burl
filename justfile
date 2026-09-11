@@ -165,6 +165,12 @@ check:
     echo "nix flake check  ->  $log"
     echo "(minutes, and CPU-hungry; another worktree running the same thing"
     echo " shares the store and doubles the wall clock, not the work)"
+    # Printed here because this is the moment somebody is about to spend
+    # the minutes, and because `just spec` being green is no evidence
+    # about either of these -- `crystal spec` neither lints nor reads
+    # the formatter (#452).
+    echo "(cheaper first, and blind spots of the fast loop: \`just lint\` and"
+    echo " \`just format-check\`, about a second each)"
     echo
 
     # No pipe. The status below is nix's; with `| tee` it would be
@@ -534,6 +540,139 @@ format:
     echo "  hand rather than looping, and note the crystal version in the ticket." >&2
     exit 1
 
+# ---------------------------------------------------------------------
+
+# ## The two gates the local loop cannot reach (#452)
+#
+# `just spec` is the fast loop and it is **structurally blind to both
+# of these**. `crystal spec` does not lint and does not read the
+# formatter, so a lane doing everything right still discovers an ameba
+# finding by spending a rationed full-check slot. That is the sharper
+# version of this ticket's own framing: it is not that the cheapest
+# gate is the one nobody runs, it is that on this repo **the cheapest
+# gate is not reachable from the local loop at all**.
+#
+# Measured, which is what decides that neither wants a build slot:
+#
+#     nix build .#checks.x86_64-linux.burl-lint    1.0s cached, 4.3s cold
+#     nix build .#checks.x86_64-linux.burl-format  1.6s
+#
+# The slot wrapper exists for the ext4 journal and for `crystal` peaking
+# near 2.4 GB (#379). ameba parses rather than compiles and links
+# nothing, so these are seconds and belong in the loop rather than in
+# the queue. **Do not put them behind `burl-buildslot.sh`** -- a gate
+# you have to ask permission for is a gate that gets skipped, which is
+# the whole failure this ticket records.
+#
+# ## Why these wrap the check rather than running the tool
+#
+# `just format` runs `crystal` directly, and that is right for it: it
+# **fixes**, so it has to touch your tree. These two only **ask**, and
+# for a question whose answer must agree with `nix flake check`.
+#
+# Running the tool directly would mean `nix shell nixpkgs#ameba`, whose
+# ameba is whatever the *registry* nixpkgs holds rather than the one
+# `flake.lock` pins. Measured today they are the same, 1.6.4 and 1.6.4
+# -- and **nothing keeps them the same**. The day they part, `just
+# lint` goes green while `checks.burl-lint` goes red, which is a new
+# instance of the exact bug this ticket is about: a green thing that
+# does not mean what its name implies.
+#
+# The same argument covers `format-check`, and there it closes a gap
+# that already exists. `just format` keeps its own `paths=(...)` list
+# and `checks.burl-format` keeps another, and the recipe's own comment
+# says the two must agree. They do agree today. Nothing checks that
+# they still will, and wrapping the derivation makes the agreement a
+# property rather than a coincidence.
+
+# Run ameba -- the gate `crystal spec` cannot see. Seconds; no slot.
+lint:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    # `checks.burl-lint` is built from a fileset, so nix reads git's
+    # tracked set and an untracked `.cr` is linted by nothing. This
+    # refuses rather than warns, on the lint module's own argument:
+    # #205, #290 and #194 were each a gate that reported a number and
+    # passed anyway, and a linter is the easiest place to make that
+    # mistake again.
+    #
+    # Narrower than `just check`'s blanket refusal, deliberately. Only
+    # the paths `.ameba.yml`'s `Globs` actually inspect can change this
+    # answer, so a scratch file anywhere else is not this gate's
+    # business and blocking on it would teach people to skip the gate.
+    untracked="$(git ls-files --others --exclude-standard -- \
+      .ameba.yml backend/src todotxt/src plantuml/src raylib-widgets/src \
+      ui/src play.cr seed_playground.cr)"
+    if [ -n "$untracked" ]; then
+      echo "refusing to run: nix cannot see these, so ameba would not read them." >&2
+      echo >&2
+      printf '    %s\n' $untracked >&2
+      echo >&2
+      echo "This check is built from git's tracked set.  Edits to a tracked file" >&2
+      echo "are picked up, which is what makes this feel like it works -- an" >&2
+      echo "untracked one is inspected by nothing and the check passes anyway." >&2
+      echo >&2
+      echo "    git add -A && just lint" >&2
+      exit 1
+    fi
+
+    system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+
+    # No pipe: the status below is nix's. With `| tee` it would be
+    # tee's, which is 0 essentially always -- the trap this file opens
+    # with.
+    log="$(mktemp -t burl-lint-XXXXXXXX.log)"
+    nix build ".#checks.$system.burl-lint" --no-link --print-build-logs >"$log" 2>&1
+    status=$?
+
+    if [ "$status" -ne 0 ]; then
+      # ameba's own findings, which is the entire point of running it
+      # here rather than reading it out of a full check twenty minutes
+      # later. Every finding names a file and a rule.
+      sed -n 's/^ *> \{0,1\}//p' "$log" | grep -vE '^(Running phase|@nix|unpacking|source root|no configure)' \
+        || tail -n 40 "$log"
+      echo
+      echo "ameba FAILED (exit $status).  Full log: $log" >&2
+      exit "$status"
+    fi
+
+    # Read back out of the derivation's own log rather than off this
+    # run, because a cached check prints nothing here and "no output"
+    # would read as "no findings" -- which it also is, but for a
+    # different reason, and the two must not look the same.
+    counts="$(nix log ".#checks.$system.burl-lint" 2>/dev/null | grep -E '[0-9]+ inspected' | tail -1)"
+    echo "ameba: exit 0${counts:+  -- $counts}"
+    rm -f "$log"
+
+# ---------------------------------------------------------------------
+
+# `just format` is the one that fixes; this one only asks, so it is safe
+# to run against a tree you are not ready to change.
+# Ask whether the Crystal tree is formatted, without touching it.
+format-check:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+
+    log="$(mktemp -t burl-format-check-XXXXXXXX.log)"
+    nix build ".#checks.$system.burl-format" --no-link --print-build-logs >"$log" 2>&1
+    status=$?
+
+    if [ "$status" -ne 0 ]; then
+      sed -n 's/^ *> \{0,1\}//p' "$log" | grep -vE '^(Running phase|@nix|unpacking|source root|no configure)' \
+        || tail -n 40 "$log"
+      echo
+      echo "formatting FAILED (exit $status).  Full log: $log" >&2
+      echo "  \`just format\` fixes this, and runs a second pass if #310's edge needs one." >&2
+      exit "$status"
+    fi
+
+    echo "crystal tool format --check: exit 0"
+    rm -f "$log"
 # ---------------------------------------------------------------------
 
 # `--out-link result-ui`, not the default `result`, because
