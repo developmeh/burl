@@ -210,10 +210,17 @@ module Burl
     # The word a join is written as, and the join a word names. `any`
     # and `all` are what `Search::Join`'s own comment says a person
     # sees, so the file and the drawer agree by construction.
+    #
+    # Spelled with the members rather than with `in .any?` like
+    # `#kind_word` above, because `Performance/AnyInsteadOfEmpty` reads
+    # that predicate as `Enumerable#any?` and fires. Fixed rather than
+    # disabled, on `.ameba.yml`'s own precedent -- the findings it
+    # records were "fixed rather than configured away", and the
+    # members are the clearer spelling anyway.
     def self.join_word(join : Search::Join) : String
       case join
-      in .any? then "any"
-      in .all? then "all"
+      in Search::Join::Any then "any"
+      in Search::Join::All then "all"
       end
     end
 

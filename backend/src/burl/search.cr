@@ -788,7 +788,7 @@ module Burl
       # re-record; the wider sentence appears only for a query that
       # has earned it.
       unless query.terms.empty?
-        all_tags = query.terms.all? { |term| term.is_a?(Tag) }
+        all_tags = query.terms.all?(Tag)
         candidates << {WideningKind::DropTags,
                        all_tags ? "ignore the tag filters" : "ignore the chip filters",
                        query.copy_with(tags: [] of Term)}
