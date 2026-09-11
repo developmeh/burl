@@ -292,7 +292,16 @@ module Burl
         # pairing of clause text to block id intact for those views.
         query.terms.each { |term| lines << "#{term_key(term)}:#{term_token(term)}" }
       else
-        query.groups.each { |group| lines << group_clause(group) }
+        # **An unfilled row is not a filter, so it is not written.** A
+        # `group:` line with no terms says nothing the file needs to
+        # record, and writing one costs twice: it is a block that means
+        # nothing, and several of them arrive after a drain where two
+        # people each opened a row, so the *file* would decide how many
+        # empty rows the drawer draws. `Query#with_group` still makes
+        # one and the engine still passes it -- the live query is where
+        # an open row belongs. It simply does not survive a save, which
+        # is the right answer for a row nobody finished.
+        query.groups.reject(&.terms.empty?).each { |group| lines << group_clause(group) }
       end
       lines << "#{LINES}:#{query.context_lines}" if query.context_lines != Search::DEFAULT_CONTEXT_LINES
       lines
@@ -434,7 +443,14 @@ module Burl
           end
         when GROUP
           if group = group_of(value)
-            groups << group
+            # An empty `group:` line parses and is then **dropped**,
+            # not refused: `#serialize` never writes one, so the only
+            # way a body carries one is a hand edit or a build that
+            # predates this rule, and what it asks for is nothing. Read
+            # tolerantly, kept out of the query, never written back --
+            # which is also why several of them after a drain cannot
+            # turn into several rows in somebody's drawer.
+            groups << group unless group.terms.empty?
           else
             refused << line
           end

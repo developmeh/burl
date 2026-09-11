@@ -216,16 +216,53 @@ describe Burl::SmartView do
       SV.serialize(parsed.query).should eq(SV.serialize(grouped))
     end
 
-    it "keeps an empty group, written with no trailing colon" do
-      # The row `+ group` drew and the person has not filled.
-      # `Search.group_passes?` returns true for one, so it filters
-      # nothing while it is empty.
-      made = Q.new(text: "x").with_group(Burl::Search::Join::All)
-      SV.serialize(made).should eq(["find:x", "group:all"])
-      back = SV.parse(SV.body(made))
-      back.refused.should be_empty
-      back.query.should eq(made)
-      back.query.groups.map(&.terms).should eq([[] of Burl::Search::Term])
+    it "writes nothing at all for an unfilled row, so + group cannot rewrite a body" do
+      # The measurement that decided this (burl-41's seat, 2026-09-11).
+      # With `#default_grouping?` counting an empty group, a
+      # default-grouped view gaining one open row re-spelled **every**
+      # clause -- `tag:+burl ; tag:@home` became
+      # `group:any:+burl ; group:any:@home ; group:any` -- and
+      # `SmartView.rewrite` pairs clause text to block id byte for
+      # byte, so no line survived. N clauses deleted, N created, no
+      # conflict raised, and a person editing the same view elsewhere
+      # loses their clause silently.
+      strip = Q.new(tags: [
+        Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"),
+        Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "home"),
+      ] of Burl::Search::Term)
+      before = SV.body(strip)
+      opened = strip.with_group
+      # The row exists on the query, which is where an open row lives.
+      opened.groups.size.should eq(3)
+      opened.groups.last.terms.should be_empty
+      # And `+ group` is a zero-byte change to the file.
+      opened.default_grouping?.should be_true
+      SV.body(opened).should eq(before)
+      SV.serialize(opened).should eq(["tag:+burl", "tag:@home"])
+    end
+
+    it "drops an empty group line rather than refusing it, and never writes one back" do
+      # Tolerant on the way in, silent on the way out: a hand edit or
+      # an older build can carry one, it asks for nothing, and several
+      # after a drain must not become several rows in a drawer.
+      parsed = SV.parse("tag:+burl\ngroup:any\ngroup:all\ngroup:any")
+      parsed.refused.should be_empty
+      parsed.query.groups.size.should eq(1)
+      parsed.query.groups.first.terms.map(&.label).should eq(["+burl"])
+      SV.serialize(parsed.query).should eq(["tag:+burl"])
+    end
+
+    it "keeps an explicit grouping when a row is opened beside it" do
+      # The other half: a genuinely grouped view still writes `group:`
+      # lines, and the open row still writes nothing.
+      grouped_open = Q.new(groups: [
+        Burl::Search::Group.new(join: Burl::Search::Join::All, terms: [
+          Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"),
+          Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "desk"),
+        ] of Burl::Search::Term),
+      ]).with_group
+      grouped_open.default_grouping?.should be_false
+      SV.serialize(grouped_open).should eq(["group:all:+burl @desk"])
     end
 
     it "separates terms on whitespace, so a comma inside a tag survives" do
@@ -414,7 +451,6 @@ describe Burl::SmartView do
           Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [
             Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "old", exclude: true),
           ] of Burl::Search::Term),
-          Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [] of Burl::Search::Term),
         ],
         context_lines: 0)
 
@@ -429,10 +465,19 @@ describe Burl::SmartView do
       parsed.query.case_sensitive.should be_false
       parsed.query.scope.map(&.exclude).should eq([false, true])
       parsed.query.groups.map(&.join).should eq(
-        [Burl::Search::Join::All, Burl::Search::Join::Any, Burl::Search::Join::Any])
-      parsed.query.groups.last.terms.should be_empty
+        [Burl::Search::Join::All, Burl::Search::Join::Any])
       parsed.query.context_lines.should eq(0)
       SV.body(parsed.query).should eq(SV.body(every))
+
+      # **An empty group is the one thing deliberately not carried**,
+      # so it is asserted here rather than left as a hole in the
+      # fixture. An unfilled row is not a filter; it lives on the live
+      # query and does not survive a save. See the two examples above
+      # for why writing one costs a whole body's block ids.
+      opened = every.with_group
+      opened.groups.size.should eq(3)
+      SV.body(opened).should eq(SV.body(every))
+      SV.parse(SV.body(opened)).query.should eq(every)
     end
 
     it "fails when Query grows a field this round trip does not set" do

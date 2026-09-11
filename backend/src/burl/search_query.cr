@@ -361,8 +361,24 @@ module Burl
       # writes plain term clauses for a default-grouped query, so a
       # body already on disk round-trips byte-identically, and
       # `group:` lines only when somebody actually grouped.
+      # **An empty group is ignored here**, which is what keeps a
+      # gesture from rewriting a file. `+ group` adds a row carrying no
+      # filter; without this reject the query stops being
+      # default-grouped, `SmartView.serialize` takes the `group:`
+      # branch for *every* clause, and a body that was
+      # `tag:+burl / tag:@home` becomes
+      # `group:any:+burl / group:any:@home`. `SmartView.rewrite` pairs
+      # clause text to block id byte for byte, so **no line survives**:
+      # N clauses deleted and N unrelated ones created, applied with no
+      # conflict, and a person editing the same view elsewhere loses
+      # their clause with nothing to notice.
+      #
+      # That is the rule `#with_exclusion` already keeps for a
+      # right-clicked chip, arriving through a different gesture. With
+      # the reject, `+ group` is a **zero-byte change to the file**,
+      # which is stronger than "a small one".
       def default_grouping? : Bool
-        @groups == Query.default_grouping(terms)
+        @groups.reject(&.terms.empty?) == Query.default_grouping(terms)
       end
 
       # One entry per `stable_id`, sorted by it, **and exclusion
