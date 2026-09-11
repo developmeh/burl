@@ -1,0 +1,29 @@
+# AC 8: *"a CONTEXT edit commits on the act, not per keystroke... the
+# query field saves on Enter or blur."*
+#
+# `type:notes` replaces the selected `burl` and `view-query-commit` is
+# the Enter. Three things have to be true afterwards and all three are
+# here:
+#
+#   - FILTERS reads the new query, so the reference was retargeted;
+#   - `field_text none` with `field_caret -1`, so the field gave the
+#     keyboard back rather than staying live over a committed value;
+#   - **the band's title changed**, and that one is the database
+#     answering. The band draws titles from `Notes#views`, re-read
+#     inside `#commit_view_query!`, so `> SEARCH "notes"` in the tree
+#     cannot be produced by a reference that was retargeted in memory
+#     and never written.
+#
+# What no frame can show is the part that matters most to another copy:
+# the surviving clauses keep their block ids, because the write goes
+# through `SmartView.rewrite` and `#set_body_lines` rather than
+# `#set_body`. `backend/spec/smart_view_spec.cr` is where that is
+# asserted, and it asserts the ids rather than the count -- the bug it
+# guards leaves the count right and every id wrong.
+mode Tasks
+views > SEARCH "notes"
+filters notes | titles, body, tasks, tags
+field_text none
+field_caret -1
+search_views SEARCH "notes"
+rows 2

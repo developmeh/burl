@@ -1,11 +1,21 @@
-# The drawer's `burl` result, kept. The view is a row in `notes` and
-# nowhere a person can select: the tree still has its two collapsed
-# roots, the pane still shows the search reference -- now the view's --
-# and the only trace is the title in `search.views` and the note count
-# in the footer. Keeping is the one act that promotes a search (#507),
-# and the overlay goes away on it (Paul, note 99 entry 5): the strip is
-# closed and emptied, the transient slot is free, and the keys are on
-# the pane showing the kept view.
+# The drawer's `burl` result, kept. Keeping is the one act that promotes
+# a search (#507), and the overlay goes away on it (Paul, note 99 entry
+# 5): the strip is closed and emptied, the transient slot is free, and
+# the keys are on the pane showing the kept view.
+#
+# The view is a row in `notes` that no *tree verb* can reach -- `rows 2`
+# is still the fixture's two collapsed roots, and `Notes#all` and
+# `#children` still hide it, which is #500's guarantee and the reason
+# note 104's "hidden row meets a tree verb" chain cannot start.
+#
+# **What the saved-view band changed is the last clause of that
+# sentence, not the guarantee.** This file used to say the view was
+# "nowhere a person can select". It is now drawn, and selectable, in a
+# band of its own above the divider -- from `Notes#views`, the third
+# *reader* `notes.cr` says to add rather than the third predicate it
+# says not to. So `views` is asserted here beside `search_views`: the
+# file holds one view and the column draws it, collapsed, on the same
+# frame where the strip has already gone.
 mode Tasks
 footer_chip tasks
 search_open false
@@ -13,6 +23,7 @@ search_transient false
 search_query none
 search_text none
 search_views SEARCH "burl"
+views > SEARCH "burl"
 rows 2
 selected 0
 region body.results 400 0 160 430

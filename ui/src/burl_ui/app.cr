@@ -3271,6 +3271,12 @@ module Burl
         # commit and not cancel, and for the same-cell test that stops a
         # second click inside the focused cell resetting its caret.
         commit_table_cell_on_click!(px, py) if table_cell_focused?
+        # #507 AC 8'"'"'s "or blur", beside #213'"'"'s rule above and for the
+        # identical reason: every arm below is somewhere else, and none
+        # of them may discard what somebody typed. Committing rather than
+        # cancelling, for `#commit_table_cell_on_click!`'"'"'s reason -- a
+        # person who typed a query and clicked a result meant the query.
+        blur_view_query!(commit: true) if view_query_focused? && !on_view_query_row?(px, py)
         # #457: the footer's marked-line count, checked before every
         # pane arm because it is in none of them -- the footer is below
         # `content_h`, so a press here would otherwise fall through to
@@ -3313,6 +3319,20 @@ module Burl
           # user cannot even see. Only the column: a click in the body pane
           # still means "put the caret here" and still leaves Find, which
           # is the same click-into-the-body path every other mode has.
+          # #507's saved-view band, which occupies the top of the outline
+          # column whenever the tree is what that column is showing. It
+          # returns false everywhere it is not, so this arm is the band's
+          # own rectangle and nothing else.
+          #
+          # **Above the `Mode::Tasks` arm on purpose.** That one opens
+          # with `hide_reference!` -- a click in the tree column while a
+          # reference is shown is a jump away from it -- and a band click
+          # is the opposite gesture: it is how a view gets *shown*. Below
+          # it, selecting a view would hide the view it had just
+          # selected, and the frame would look exactly like a click that
+          # did nothing.
+        elsif @panes.tree.contains?(px, py) && handle_views_band_click(px, py)
+          # Consumed by the band.
         elsif @mode == Mode::Find && @panes.tree.contains?(px, py)
           handle_find_click(px, py)
           # ...and the same for the task list (#180), which replaces that
@@ -3456,8 +3476,14 @@ module Burl
         # resolves a y inside the footer to a scrolled-past row that is
         # nowhere on screen -- selecting something the user cannot see by
         # clicking on a status bar.
-        return if py < PANEL_Y || py >= content_h
-        row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
+        # #507's saved-view band sits above the tree's first row, so
+        # every row index here is measured from under it.
+        # `#handle_click` has already offered the click to the band, so a
+        # `py` still inside it at this point is the gap above the
+        # divider -- and must not resolve to row zero.
+        top = PANEL_Y + views_band_h
+        return if py < top || py >= content_h
+        row_index = @tree_scroll.offset + (py - top) // ROW_HEIGHT
         rows = @tree.visible_rows
         return unless row = rows[row_index]?
         # Everything left of the title toggles: the indent and both
@@ -3541,8 +3567,9 @@ module Burl
       private def tree_item_at(px : Int32, py : Int32) : Int64?
         # Same footer guard, same reason as `#handle_tree_click` -- this
         # is the press half of the gesture that one is the click half of.
-        return nil if py < PANEL_Y || py >= content_h
-        row_index = @tree_scroll.offset + (py - PANEL_Y) // ROW_HEIGHT
+        top = PANEL_Y + views_band_h
+        return nil if py < top || py >= content_h
+        row_index = @tree_scroll.offset + (py - top) // ROW_HEIGHT
         @tree.visible_rows[row_index]?.try(&.item.id)
       end
 
@@ -3551,8 +3578,11 @@ module Burl
       # is closer to, since a drop target is a gap *between* rows, not a
       # row itself the way a click's hit-test is.
       private def insertion_index_for(py : Int32) : Int32
-        return 0 if py < PANEL_Y
-        local = py - PANEL_Y
+        # The band's rows are not drop targets: a drag into it is a drag
+        # to the top of the tree, which is the gap under it.
+        top = PANEL_Y + views_band_h
+        return 0 if py < top
+        local = py - top
         row = local // ROW_HEIGHT
         extra = (local % ROW_HEIGHT) >= ROW_HEIGHT // 2 ? 1 : 0
         (@tree_scroll.offset + row + extra).clamp(0, @tree.visible_rows.size)
@@ -3632,6 +3662,13 @@ module Burl
 
         if Raylib::MouseButton::Left.pressed? && in_tree_pane
           @press_item_id = tree_item_at(mx, my)
+          # #507: a press in the saved-view band resolves to no tree row,
+          # and the release arm below only calls `#handle_click` when the
+          # press found one -- so without this the band would be inert to
+          # a real mouse while working perfectly under `BURL_UI_SCRIPT`,
+          # which dispatches into `#handle_click` directly. That is the
+          # exact blindness `CLAUDE.md` warns the scripted harness has.
+          @press_in_views_band = !views_band_hit(mx, my).nil?
           @press_x = mx
           @press_y = my
         elsif Raylib::MouseButton::Left.down? && (pressed_id = @press_item_id)
@@ -3645,10 +3682,11 @@ module Burl
         elsif Raylib::MouseButton::Left.released?
           if @drag_item_id
             commit_drag(@drag_target)
-          elsif @press_item_id
+          elsif @press_item_id || @press_in_views_band
             handle_click(@press_x, @press_y)
           end
           @press_item_id = nil
+          @press_in_views_band = false
           @drag_item_id = nil
           @drag_target = nil
         end
@@ -3808,7 +3846,11 @@ module Burl
         # whole window would draw its last row underneath it -- which the
         # render harness's "no ink outside the declared regions" rule
         # catches, but only after it has already looked wrong.
-        @visible_rows = {(content_h - PANEL_Y) // ROW_HEIGHT, 1}.max
+        # #507: the saved-view band comes out of the tree's rows before
+        # they are counted, so a view kept or expanded reflows the outline
+        # rather than drawing over its last row. Zero-height when the file
+        # has no views, which is every file until somebody saves one.
+        @visible_rows = {(content_h - PANEL_Y - views_band_h) // ROW_HEIGHT, 1}.max
         @panel_h = ROW_HEIGHT * @visible_rows
         apply_pane_row!(@splitter.position)
         # A real line-wrap layout pass at last (ticket #209), and the

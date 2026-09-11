@@ -707,7 +707,12 @@ module Burl
       # absent. One expression rather than two that would have to be kept
       # equal.
       def context_backlinks_top : Int32
-        return CONTEXT_ORIGIN_Y - @context_scroll.offset unless searches_section_visible?
+        # #507 removed the `unless searches_section_visible?` line that
+        # stood here. It short-circuited to the column's origin when
+        # SEARCHES was absent, which was right while FILTERS could not
+        # be drawn without it -- and would now draw BACKLINKS straight
+        # over a saved view's FILTERS. `#context_filters_top` answers
+        # the same question one level down and answers it for both.
         return context_filters_top unless filters_section_visible?
         context_filters_top + filters_section.height(ROW_HEIGHT) + CONTEXT_SECTION_GAP
       end

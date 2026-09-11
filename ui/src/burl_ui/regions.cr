@@ -126,6 +126,7 @@ module Burl
       # emits them in.
       PROMISED = %w[
         tree
+        tree.views
         tree.rename_field
         body
         body.caret
@@ -133,6 +134,7 @@ module Burl
         context
         context.searches
         context.filters
+        context.filters.query
         context.filters.kinds
         context.filters.chips
         context.filters.scope

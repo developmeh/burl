@@ -4627,3 +4627,43 @@ search-chips-wrapped-at-default	search,search-filter,type:+alphabet,search-filte
 # A term chip's right-click flips it to an exclusion, the scope chip's
 # own gesture (#499, Paul): drawn with a leading `-`.
 search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-click:90:413
+
+# --- #507: a saved view is a row in the tree -------------------------
+#
+# W1-C, which Paul chose against two drawn alternatives: saved views
+# live in the outline column above a divider, collapsible, expanding in
+# place. They are drawn from `Notes#views` in a band of their own and
+# never enter `@tree.items` -- `NOT_A_VIEW` stays exactly as #500 left
+# it, so note 104's "a hidden row met a tree verb" chain cannot start.
+#
+# The band, with the drawer dismissed so the column is the whole
+# picture. One view, collapsed, and the tree's two roots under a
+# divider that has moved them down by 31 pixels.
+views-band	search,type:burl,search-submit,search-keep,escape,escape
+# The chevron, at x=14 -- inside the marker cell and left of the title.
+# AC 6 is explicit that this shows the filters **without selecting**,
+# which is why the chevron and the row are different targets and why
+# FILTERS is still absent on this frame.
+views-expanded	search,type:burl,search-submit,search-keep,escape,escape,click:14:18
+# The row, at x=60 -- past the chevron, short of the `x`. AC 7: the view
+# is shown in the main pane and CONTEXT holds its query and its kinds in
+# an editable form. SEARCHES is *empty* here and that is the point: a
+# saved view is listed in the tree, and listing it in both places would
+# draw one view twice with two different `x` affordances on it.
+views-selected	search,type:burl,search-submit,search-keep,escape,escape,click:60:18
+# The query row clicked into: the field has the keyboard, loaded with
+# the stored query and fully selected, so typing replaces it.
+views-query-focused	search,type:burl,search-submit,search-keep,escape,escape,click:60:18,click:650:60
+# ...and edited. AC 8: the commit is on Enter, not per keystroke, and it
+# reaches the note -- the band's title is read back from `Notes#views`,
+# so `> SEARCH "notes"` in the tree is the database answering.
+views-query-edited	search,type:burl,search-submit,search-keep,escape,escape,click:60:18,click:650:60,type:notes,view-query-commit
+# ...and abandoned. Escape leaves the note as it was, which is the half
+# of AC 8 that a commit-shaped test cannot see: the field is gone, the
+# query is still `burl`, and nothing was written.
+views-query-cancelled	search,type:burl,search-submit,search-keep,escape,escape,click:60:18,click:650:60,type:notes,view-query-cancel
+# The row's `x`, at x=365 -- the last pixels of the row, the same slot
+# SEARCHES spends on its own remove. AC 9: it goes through the tree's
+# own deletion, so the band empties, the divider goes with it, and the
+# tree's rows come back up to where they started.
+views-deleted	search,type:burl,search-submit,search-keep,escape,escape,click:365:18

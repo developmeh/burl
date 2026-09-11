@@ -1611,6 +1611,12 @@ module Burl
           # and a field a script cannot type into is a field nothing
           # verifies.
         when Mode::Tree then table_cell_type_char(ch)
+          # #507's saved-view query row, on `Mode::Tree`'s terms exactly:
+          # `#view_query_type_char` is a no-op unless that field has the
+          # keyboard, so what this says is that typing while a reference
+          # is shown goes to the query row when there is a caret in one
+          # and nowhere otherwise.
+        when Mode::Tasks then view_query_type_char(ch)
           # ADR-0027 (#215): the Resolution pane, and only that one of the
           # merge editor's three -- Mine/Theirs are read-only by the same
           # "never call a mutating method on them" convention

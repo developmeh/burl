@@ -116,6 +116,14 @@ module Burl
           # two different outcomes, two entries, rather than one entry
           # with a flag.
           "rename-commit" => -> { commit_rename! },
+          # #507's saved-view query field. Actions rather than two calls
+          # inside `#update_view_query_keys`, on `"rename-commit"`'s
+          # precedent above and for `#handle_click`'s stated reason: the
+          # real Enter and a scripted `view-query-commit` have to land in
+          # the same place, or the render scenarios verify a path the
+          # keyboard does not take.
+          "view-query-commit" => -> { blur_view_query!(commit: true) },
+          "view-query-cancel" => -> { blur_view_query!(commit: false) },
 
           # Ctrl+V, wherever the caret happens to be (ticket #16). One
           # entry rather than one per field, and a router rather than a

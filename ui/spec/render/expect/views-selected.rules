@@ -1,0 +1,22 @@
+# AC 7: *"select a saved view: the overlay goes away, and CONTEXT holds
+# its query and filters in an editable form."*
+#
+# `mode Tasks` is the overlay being gone and the view being what the
+# main pane shows -- selecting a view is `#show_reference!` on the
+# reference `#seed_smart_views!` already opened for it, rather than a
+# second notion of "which search am I looking at".
+#
+# The band row is still collapsed. Selecting and expanding are different
+# gestures on the same row, and this frame is the mirror of
+# `views-expanded`: there, filters and no selection; here, selection and
+# no chevron turned.
+#
+# `searches none` with FILTERS drawn is a combination that could not
+# occur before this ticket, and it is why `#filters_section_visible?`
+# stopped asking about SEARCHES: the section AC 7 is about would have
+# disappeared exactly when a view was chosen.
+mode Tasks
+views > SEARCH "burl"
+searches none
+filters burl | titles, body, tasks, tags
+rows 2

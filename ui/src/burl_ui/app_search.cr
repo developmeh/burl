@@ -957,6 +957,12 @@ module Burl
         note = @notes.create(nil, source.label, body: Burl::SmartView.body(source.query),
           format: Burl::Note::VIEW_FORMAT)
         ref.view_id = note.id
+        # #507: the tree's saved-view band draws from `@view_notes`, which
+        # is refreshed here rather than waited for. Without it the view
+        # the person just saved would not appear in the tree until the
+        # next external write or reference refresh -- a gesture with no
+        # visible result, which reads as the save having failed.
+        seed_smart_views!
         # A row in `notes` is a change to the `.burl` exactly as any other
         # write is; the tree does not see it, but the lean tail must.
         @tail_autosaver.edited
@@ -972,6 +978,13 @@ module Burl
       def seed_smart_views! : Nil
         views = @notes.views
         ids = views.map(&.id)
+        # #507's band draws from here rather than from `Notes#views` per
+        # frame: the band's height is part of the tree's layout, and
+        # `#recompute_layout!` asks for it every frame.
+        @view_notes = views
+        # A view expanded and then deleted somewhere else would otherwise
+        # keep its chevron open against nothing.
+        @expanded_views = @expanded_views & ids.to_set
         @references.reject! { |ref| (id = ref.view_id) && !ids.includes?(id) }
         held = @references.compact_map(&.view_id)
         views.each do |view|
@@ -981,6 +994,11 @@ module Burl
           ref.view_id = view.id
           @references << ref
         end
+        # After the references, because #507's band reads a view's
+        # clauses off its reference rather than re-parsing its body --
+        # which is what keeps the band and the FILTERS section from
+        # disagreeing about what a view says.
+        rebuild_view_clauses!
       end
 
       # The kept views' titles, for the manifest.

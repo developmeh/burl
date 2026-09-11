@@ -566,9 +566,17 @@ module Burl
         scroll_offset = @tree_scroll.offset
 
         @drawn_rows.clear
+        # #507's saved views, above the divider and above everything the
+        # tree draws. First, because every row below is placed relative
+        # to it -- `#views_band_h` is the one number that crosses, and
+        # `#recompute_layout!` has already taken the same number out of
+        # `@visible_rows`, so the two cannot disagree about how many rows
+        # fit.
+        draw_views_band
+        band_h = views_band_h
         rows.each_with_index do |row, i|
           next if i < scroll_offset || i >= scroll_offset + @visible_rows
-          y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP
+          y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP + band_h
           indent = "  " * row.depth
           marker = row.has_children ? (row.expanded ? MARKER_EXPANDED : MARKER_COLLAPSED) : MARKER_LEAF
           # Still assembled, because the manifest reports it and 111

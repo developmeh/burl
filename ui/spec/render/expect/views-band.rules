@@ -1,0 +1,30 @@
+# #507 W1-C: the saved view, as a row in the outline column.
+#
+# Both escapes matter and are not one gesture repeated. The first closes
+# the drawer; the second takes the reference out of the main pane. What
+# is left is the state this frame is about -- a view that is saved and
+# *not* selected -- and it is the baseline the three frames below are
+# read against. Without it `views-selected`'s click would be selecting
+# something already selected, which is a click that proves nothing.
+#
+# `views` is the band's own rows, chevron included, because
+# collapsed-versus-expanded is the whole of AC 6 and a golden renders
+# that difference as three pixels.
+#
+# `searches none` is the decision, not an accident: a saved view is
+# listed in the tree now, and listing it here as well would draw one
+# view twice with two different `x` affordances on it -- this column's
+# drops the handle, the band's deletes the note.
+#
+# `rows 2` is #500's assertion kept intact. The tree still holds exactly
+# the fixture's two collapsed roots: the band is drawn *beside*
+# `@tree.items`, never inside it, so `NOT_A_VIEW` is unchanged and no
+# tree verb can reach a view.
+mode Tree
+views > SEARCH "burl"
+searches none
+filters none
+rows 2
+selected 0
+search_views SEARCH "burl"
+footer_file scenario.burl - 270.1 KB - 7 notes
