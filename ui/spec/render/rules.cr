@@ -2315,8 +2315,8 @@ class Rules
         end
         # The filters row (#507): `search_filter_open true|false`,
         # `search_filter_text <text|none>`, `search_picker_selected N`;
-        # `search_tags` and `search_picker` are lists like `search_scope`,
-        # a picker row spelt `label count`.
+        # `search_tags` is a list like `search_scope`; `search_picker` is
+        # ` | `-separated rows spelt `label count`.
       when "search_filter_open"
         want_filter = parts[1] == "true"
         check "search_filter_open: expected #{want_filter}, got #{@manifest.search_filter_open}" do
@@ -2336,7 +2336,11 @@ class Rules
       when "search_tags", "search_picker"
         want_raw = line.split(' ', 2)[1]? || ""
         want_raw = "" if want_raw == "none"
-        want_list = want_raw.split(", ").map(&.strip).reject(&.empty?)
+        # `search_picker` rows are ` | `-separated, `body_actions`' way,
+        # because a row's label can carry a comma: the fixture's own
+        # `@desk,` is one, and a comma-split would read it as two rows.
+        separator = parts[0] == "search_picker" ? " | " : ", "
+        want_list = want_raw.split(separator).map(&.strip).reject(&.empty?)
         got_list = parts[0] == "search_tags" ? @manifest.search_tags : @manifest.search_picker
         check "#{parts[0]}: expected #{want_list.inspect}, got #{got_list.inspect}" do
           got_list == want_list
