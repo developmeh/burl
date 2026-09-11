@@ -17,19 +17,12 @@
 # only ever saw red ones would prove they can say no. Neither alone is
 # the claim.
 #
-# ## Every case is paired with its opposite, and that is not symmetry
-# ## for its own sake
-#
-# A run that only ever saw green fixtures would prove the scripts can
-# say yes; a run that only ever saw red ones would prove they can say
-# no. Neither alone is the claim.
-#
-# The `--partial` cases below are where this stops being a principle
-# and starts being the only thing that works. **"The flag suppresses a
-# finding" and "the flag suppresses everything" look identical from a
-# green run.** The only way to tell them apart is to run the same tree
-# twice, once with the flag and once without, and require different
-# answers -- which is what those pairs do, in both directions.
+# The `--partial` cases below are where that stops being a principle and
+# becomes the only thing that works. **"The flag suppresses a finding"
+# and "the flag suppresses everything" look identical from a green
+# run.** The only way to tell them apart is to run one tree twice, once
+# with the flag and once without, and require different answers -- which
+# is what those pairs do, in both directions.
 #
 # ## The case that is the whole point
 #
