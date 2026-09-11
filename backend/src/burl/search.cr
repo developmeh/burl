@@ -138,7 +138,7 @@ module Burl
         return nil unless query.text?
         case query.match
         in Match::Text
-          Matcher.new(Regex.new(Regex.escape(query.text), Regex::Options::IGNORE_CASE))
+          Matcher.new(Regex.new(Regex.escape(query.text), query.regex_options))
         in Match::Regexp
           pattern = query.pattern
           pattern ? Matcher.new(pattern) : nil
@@ -486,7 +486,7 @@ module Burl
     private def self.scan(note : Burl::Note, query : Query,
                           matcher : Matcher?) : Section?
       lines = Burl::Blocks.split(note.body)
-      chipped = !query.tags.empty?
+      chipped = !query.terms.empty?
 
       title_spans = [] of Span
       if !chipped && query.kinds.includes?(Kind::Titles) && matcher
@@ -623,22 +623,51 @@ module Burl
     # exclude one, which is the answer `Burl::Tasks#all` gives for
     # the same input.
     private def self.chips_pass?(query : Query, vocabulary : Todotxt::TodoLine?) : Bool
-      return true if query.tags.empty?
-      included, excluded = query.tags.partition { |tag| !tag.exclude }
-      return false if excluded.any? { |tag| bears?(vocabulary, tag) }
-      included.group_by(&.kind).each_value do |group|
-        return false unless group.any? { |tag| bears?(vocabulary, tag) }
-      end
-      true
+      query.groups.all? { |group| group_passes?(group, vocabulary) }
     end
 
-    # Is this tag on this task's line? Exact and case-sensitive, on
-    # the reader's own terms -- `Burl::Tasks#all` explains at length
-    # why it refuses to fold case for its callers, and `Tag` repeats
-    # it: a file holding both `+Home` and `+home` holds two tags.
-    private def self.bears?(vocabulary : Todotxt::TodoLine?, tag : Tag) : Bool
+    # One group: `any` of its terms, or `all` of them.
+    #
+    # An **empty group passes**, which matters because `#with_group`
+    # appends one for the builder to fill: a row a person has not
+    # filled in yet must not exclude every task in the file while
+    # they are reaching for the completion.
+    private def self.group_passes?(group : Group, vocabulary : Todotxt::TodoLine?) : Bool
+      return true if group.terms.empty?
+      case group.join
+      in Join::Any then group.terms.any? { |term| satisfied?(term, vocabulary) }
+      in Join::All then group.terms.all? { |term| satisfied?(term, vocabulary) }
+      end
+    end
+
+    # Does this task answer this one term, exclusion included?
+    private def self.satisfied?(term : Term, vocabulary : Todotxt::TodoLine?) : Bool
+      held = bears?(vocabulary, term)
+      term.exclude ? !held : held
+    end
+
+    # Is this term on this task's line?
+    #
+    # Exact and case-sensitive throughout, on the reader's own terms
+    # -- `Burl::Tasks#all` explains at length why it refuses to fold
+    # case for its callers, and a file holding both `+Home` and
+    # `+home` holds two tags. The same argument covers a pair key and
+    # a pair value: `ike:sched` and `ike:Sched` are two pairs.
+    #
+    # A task with no vocabulary -- an unadopted markdown line -- bears
+    # nothing, which is what makes an include fail and an exclude pass
+    # for it, matching what `Burl::Tasks#all` answers for the same
+    # input.
+    private def self.bears?(vocabulary : Todotxt::TodoLine?, term : Term) : Bool
       return false unless todo = vocabulary
-      tag.kind.project? ? todo.projects.includes?(tag.name) : todo.contexts.includes?(tag.name)
+      case term
+      in Tag
+        term.kind.project? ? todo.projects.includes?(term.name) : todo.contexts.includes?(term.name)
+      in Pair
+        todo.pairs[term.key]? == term.value
+      in Priority
+        todo.priority == term.letter
+      end
     end
 
     private def self.record_hit(hits : Hash(Int32, Array(Kind)),
