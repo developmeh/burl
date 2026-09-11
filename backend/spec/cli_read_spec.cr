@@ -341,6 +341,67 @@ describe Burl::CLI do
       section["objects"].as_a.should be_empty
     end
 
+    # #445, beside #387's and for the identical reason: the field is
+    # always present so that "checked, none" and "this binary never
+    # looked" stay different answers. A report that omits a clean
+    # section teaches a reader to treat its absence as good news.
+    it "445: always reports body_mismatches, empty in the ordinary case" do
+      stats = Burl::Stats.new(
+        path: "clean.burl", schema_version: 16_i64, file_bytes: 40_000_i64,
+        page_size: 4096_i64, page_count: 9_i64, notes: 1_i64, blocks: 1_i64,
+        objects: {"note" => Burl::Stats::Objects.new(count: 1_i64, bytes: 10_i64)},
+        roots: {"live" => 1_i64}, object_edges: 0_i64,
+        freelist_bytes: 0_i64, garbage_bytes: 0_i64, needs_compaction: false,
+        compact_min_bytes: Burl::Database::COMPACT_MIN_BYTES,
+        compact_min_ratio: Burl::Database::COMPACT_MIN_RATIO)
+
+      buffer = IO::Memory.new
+      Burl::CLI.render_stats(stats, buffer).should eq(Burl::CLI::OK)
+      section = JSON.parse(buffer.to_s)["body_mismatches"]
+      section["count"].as_i.should eq(0)
+      section["differs"].as_i.should eq(0)
+      section["unhashed"].as_i.should eq(0)
+      section["notes"].as_a.should be_empty
+    end
+
+    # And the shape a person acts on. Unlike a tag mismatch, the handle
+    # here is the **note** -- they can open it and look -- so the id and
+    # the stable id are what the row leads with, and the hash is the
+    # third field rather than the only one.
+    it "445: names the note, not only the hash, and says which reason" do
+      stats = Burl::Stats.new(
+        path: "drifted.burl", schema_version: 16_i64, file_bytes: 40_000_i64,
+        page_size: 4096_i64, page_count: 9_i64, notes: 2_i64, blocks: 2_i64,
+        objects: {"note" => Burl::Stats::Objects.new(count: 2_i64, bytes: 20_i64)},
+        roots: {"live" => 1_i64}, object_edges: 0_i64,
+        freelist_bytes: 0_i64, garbage_bytes: 0_i64, needs_compaction: false,
+        compact_min_bytes: Burl::Database::COMPACT_MIN_BYTES,
+        compact_min_ratio: Burl::Database::COMPACT_MIN_RATIO,
+        body_mismatches: [
+          Burl::Merkle::BodyMismatch.new(7_i64, "s" * 32, "a" * 64,
+            Burl::Merkle::BodyMismatch::Reason::Differs),
+          Burl::Merkle::BodyMismatch.new(9_i64, "t" * 32, nil,
+            Burl::Merkle::BodyMismatch::Reason::Unhashed),
+        ])
+
+      buffer = IO::Memory.new
+      Burl::CLI.render_stats(stats, buffer).should eq(Burl::CLI::OK)
+      section = JSON.parse(buffer.to_s)["body_mismatches"]
+      section["count"].as_i.should eq(2)
+      # Split, because the two are different questions and one number
+      # over both would be unreadable the moment either is non-zero.
+      section["differs"].as_i.should eq(1)
+      section["unhashed"].as_i.should eq(1)
+      rows = section["notes"].as_a
+      rows[0]["note_id"].as_i.should eq(7)
+      rows[0]["stable_id"].as_s.should eq("s" * 32)
+      rows[0]["hash"].as_s.should eq("a" * 64)
+      rows[0]["reason"].as_s.should eq("differs")
+      rows[1]["note_id"].as_i.should eq(9)
+      rows[1]["hash"].raw.should be_nil
+      rows[1]["reason"].as_s.should eq("unhashed")
+    end
+
     # And the shape a person actually has to act on: what is stored,
     # what a reader would have accepted, and the hash -- which is the
     # only handle there is on an object the parser refuses to read.

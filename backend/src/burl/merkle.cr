@@ -809,6 +809,129 @@ module Burl
       rows
     end
 
+    # A note whose rows and whose hashed object disagree (#445).
+    #
+    # `#reason` says which of four things happened, because they are not
+    # one defect: an unhashed note and a note whose text moved are very
+    # different questions, and collapsing them would make the count
+    # unreadable the moment either is non-zero.
+    record BodyMismatch, note_id : Int64, stable_id : String, hash : String?, reason : Reason do
+      enum Reason
+        # `note_hashes` has no row for this note, so nothing was
+        # compared. Reported rather than skipped: a note nobody hashed
+        # is exactly the case that would otherwise make "checked, none"
+        # a claim about a note this never looked at.
+        Unhashed
+        # The hash names an object that is not in the store.
+        # `note_hashes.hash REFERENCES objects(hash)` and every
+        # connection burl opens sets `foreign_keys=1`, so burl cannot
+        # produce this -- and it is still reachable by the route this
+        # whole instrument exists for, a file written or repaired by
+        # something that did not enforce them.
+        Missing
+        # The note object is there and names a block object that is not.
+        Incomplete
+        # Both readable, and the body the rows spell is not the body the
+        # object spells. The state #412 closed the window on.
+        Differs
+      end
+
+      def unhashed? : Bool
+        reason.unhashed?
+      end
+
+      def differs? : Bool
+        reason.differs?
+      end
+    end
+
+    # Every note whose body rows disagree with the object its hash names
+    # (#445).
+    #
+    # ## What this is for
+    #
+    # #412 closed the window that produced this state: every body
+    # mutator now publishes its rows and the hash over them in one
+    # `WriteTransaction` (`Notes#publishing`), so a reader can no longer
+    # be handed a body and a hash describing different revisions.
+    # **Closing a window does not repair a file that went through it
+    # while it was open.** The rows and the hash used to be two
+    # transactions, so a process that died between them left a note
+    # whose body is a revision ahead of the object its hash names,
+    # permanently, and nothing repairs it on open -- `Migrate`'s only
+    # rehash is #169's one-time pass, which is a schema step rather than
+    # a consistency check.
+    #
+    # So the class is closed going forward and unmeasured backwards.
+    # This is the instrument for the backwards half.
+    #
+    # ## This measures; it does not repair and does not refuse
+    #
+    # `#tag_mismatches`' rule, for its reason: a refusal wired into the
+    # open path converts a latent defect nobody can currently reach into
+    # an outage for the person who has one. And it is deliberately not
+    # in the reader either -- putting it in `MCP::Tools#note_result`
+    # would make every read reconstruct the body from the object, which
+    # is defence that hides the measurement it is defending against.
+    #
+    # ## Cost, measured rather than argued (#445 asked for this)
+    #
+    # On this repo's own `burl.burl` -- 80 notes, 14,370 block objects
+    # read:
+    #
+    #     Stats.of, before this was in it   320.7 ms
+    #     #tag_mismatches                    11.0 ms
+    #     this                               55.1 ms
+    #     Stats.of, with it                 377.0 ms
+    #
+    # So it is about a sixth of a report that was already affordable,
+    # and roughly five times `#tag_mismatches` -- which is the right
+    # ratio to expect, because that one is a single scan with no parsing
+    # and this reconstructs an object per note and parses every block it
+    # names. `Stats.of` documents itself as affordable because a person
+    # or a CI job runs it once against a file; that argument now covers
+    # this with a number behind it rather than by inheritance.
+    #
+    # A `LEFT JOIN`, so a note with no `note_hashes` row is *reported*
+    # rather than quietly not compared. "Checked, none" has to be a
+    # statement about every note or it is not the statement it looks
+    # like.
+    def body_mismatches : Array(BodyMismatch)
+      rows = [] of {Int64, String, String, String?}
+      @db.query(<<-SQL) do |rs|
+        SELECT n.id, n.stable_id, n.body, nh.hash
+          FROM notes n
+          LEFT JOIN note_hashes nh ON nh.note_id = n.id
+         ORDER BY n.id
+        SQL
+        rs.each do
+          rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String?)}
+        end
+      end
+
+      found = [] of BodyMismatch
+      rows.each do |(id, stable_id, body, hash)|
+        unless hash
+          found << BodyMismatch.new(id, stable_id, nil, BodyMismatch::Reason::Unhashed)
+          next
+        end
+        object = note_object?(hash)
+        unless object
+          found << BodyMismatch.new(id, stable_id, hash, BodyMismatch::Reason::Missing)
+          next
+        end
+        blocks = block_objects?(object)
+        unless blocks
+          found << BodyMismatch.new(id, stable_id, hash, BodyMismatch::Reason::Incomplete)
+          next
+        end
+        if Blocks.join(blocks.map(&.text)) != body
+          found << BodyMismatch.new(id, stable_id, hash, BodyMismatch::Reason::Differs)
+        end
+      end
+      found
+    end
+
     def note_object(hash : String) : NoteObject
       text = object(hash) || raise Error.new("no object #{hash}")
       Merkle.parse_note(hash, text)
