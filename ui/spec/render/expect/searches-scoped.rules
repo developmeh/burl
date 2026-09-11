@@ -23,13 +23,13 @@ mode Search
 searches SEARCH "burl" in Second root n..  2 x
 filters titles, body, tasks, tags | Second root note
 
-# `context` is **372 tall, not 430**, and that is #496's drawer taking
+# `context` is **348 tall, not 430**, and that is #496's drawer taking
 # 58px off `content_h` while it is open (§14 Q2's reflow). Asserted
 # here because it is the one frame in this lane that proves the CONTEXT
 # column follows another lane's reflow rather than assuming a fixed
 # height -- every section below reads `content_h` at use, so the whole
 # column moved up with it and nothing here needed to know.
-region context 579 0 221 372
+region context 579 0 221 348
 region context.searches 580 28 220 44
 region context.filters 580 78 220 66
 # The scope field's own rectangle. This is the one place in this column

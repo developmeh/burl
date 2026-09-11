@@ -1,0 +1,11 @@
+# The strip stays; the search inside it is gone.
+mode Search
+footer_chip search
+search_open true
+search_transient false
+search_query none
+search_text none
+search_status none
+search_focus find
+region drawer 0 348 800 82
+region body 400 0 160 348

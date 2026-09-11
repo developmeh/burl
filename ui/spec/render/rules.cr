@@ -430,6 +430,12 @@ class Manifest
   # the query as its controls left it, the chips as drawn, the status.
   # A manifest that predates it reads as "closed, empty query".
   getter search_open : Bool
+  getter search_transient : Bool
+  getter search_tags : Array(String)
+  getter search_filter_open : Bool
+  getter search_filter_text : String
+  getter search_picker : Array(String)
+  getter search_picker_selected : Int32
   getter search_focus : String
   getter search_text : String
   getter search_query : String
@@ -640,6 +646,12 @@ class Manifest
     @tasks_tags = tasks.try(&.["tags"].as_a.map(&.as_s)) || [] of String
     search = j["search"]?
     @search_open = search.try(&.["open"].as_bool) || false
+    @search_transient = search.try(&.["transient"]?.try(&.as_bool)) || false
+    @search_tags = search.try(&.["tags"]?.try(&.as_a.map(&.as_s))) || [] of String
+    @search_filter_open = search.try(&.["filter_open"]?.try(&.as_bool)) || false
+    @search_filter_text = search.try(&.["filter_text"]?.try(&.as_s)) || ""
+    @search_picker = search.try(&.["picker"]?.try(&.as_a.map(&.as_s))) || [] of String
+    @search_picker_selected = search.try(&.["picker_selected"]?.try(&.as_i)) || 0
     @search_focus = search.try(&.["focus"].as_s) || ""
     @search_text = search.try(&.["text"].as_s) || ""
     @search_query = search.try(&.["query"].as_s) || ""
@@ -2291,6 +2303,47 @@ class Rules
         want_open = parts[1] == "true"
         check "search_open: expected #{want_open}, got #{@manifest.search_open}" do
           @manifest.search_open == want_open
+        end
+        # `search_transient true|false` (#507): whether the drawer holds
+        # its one unkept search reference. `false` after Escape, after
+        # `x`, and after `Save as view`, which is what makes "exactly one
+        # transient" a claim a frame can check rather than a count.
+      when "search_transient"
+        want_transient = parts[1] == "true"
+        check "search_transient: expected #{want_transient}, got #{@manifest.search_transient}" do
+          @manifest.search_transient == want_transient
+        end
+        # The filters row (#507): `search_filter_open true|false`,
+        # `search_filter_text <text|none>`, `search_picker_selected N`;
+        # `search_tags` is a list like `search_scope`; `search_picker` is
+        # ` | `-separated rows spelt `label count`.
+      when "search_filter_open"
+        want_filter = parts[1] == "true"
+        check "search_filter_open: expected #{want_filter}, got #{@manifest.search_filter_open}" do
+          @manifest.search_filter_open == want_filter
+        end
+      when "search_filter_text"
+        want = line.split(' ', 2)[1]? || ""
+        want = "" if want == "none"
+        check "search_filter_text: expected #{want.inspect}, got #{@manifest.search_filter_text.inspect}" do
+          @manifest.search_filter_text == want
+        end
+      when "search_picker_selected"
+        want_index = parts[1].to_i
+        check "search_picker_selected: expected #{want_index}, got #{@manifest.search_picker_selected}" do
+          @manifest.search_picker_selected == want_index
+        end
+      when "search_tags", "search_picker"
+        want_raw = line.split(' ', 2)[1]? || ""
+        want_raw = "" if want_raw == "none"
+        # `search_picker` rows are ` | `-separated, `body_actions`' way,
+        # because a row's label can carry a comma: the fixture's own
+        # `@desk,` is one, and a comma-split would read it as two rows.
+        separator = parts[0] == "search_picker" ? " | " : ", "
+        want_list = want_raw.split(separator).map(&.strip).reject(&.empty?)
+        got_list = parts[0] == "search_tags" ? @manifest.search_tags : @manifest.search_picker
+        check "#{parts[0]}: expected #{want_list.inspect}, got #{got_list.inspect}" do
+          got_list == want_list
         end
       when "search_focus", "search_text", "search_query", "search_match", "search_lines", "search_status"
         want = line.split(' ', 2)[1]? || ""

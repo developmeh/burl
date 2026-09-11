@@ -22,7 +22,7 @@ search_open true
 search_text spike
 search_query spike
 search_kinds titles
-region body.results 400 0 160 372
+region body.results 400 0 160 348
 # Three rows, and the count on the third is the engine's measurement
 # of the widened query rather than an estimate -- `spike` appears
 # once, in `Getting started`'s body, which is exactly what turning

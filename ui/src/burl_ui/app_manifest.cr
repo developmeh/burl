@@ -695,7 +695,20 @@ module Burl
             j.field "search" do
               j.object do
                 j.field "open", @search_open
+                # Whether the drawer holds its one transient (#507): the
+                # unkept search reference the last Enter produced, which a
+                # new query retargets and Escape or `x` throws away.
+                j.field "transient", !@search_transient.nil?
                 j.field "focus", @mode == Mode::Search ? @search_focus : ""
+                # The filters row (#507): the term chips as drawn, in the
+                # query's order and with their `-`; whether the field has
+                # replaced the button and what it holds; the completion's
+                # rows as `label count`, and which is selected.
+                j.field "tags" { j.array { @search_query.tags.each { |t| j.string SearchDrawer.tag_chip_label(t) } } }
+                j.field "filter_open", @search_filter_open
+                j.field "filter_text", @search_filter_field.text
+                j.field "picker" { j.array { @search_picker_rows.each { |r| j.string "#{r.label} #{r.count}" } } }
+                j.field "picker_selected", @search_picker_selected
                 j.field "text", @search_field.text
                 j.field "query", @search_query.text
                 j.field "kinds" { j.array { @search_query.kinds.each { |k| j.string SearchDrawer.kind_label(k) } } }

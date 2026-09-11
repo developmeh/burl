@@ -1,0 +1,12 @@
+# `+b` narrows the offer to the projects beginning with b.
+mode Search
+search_open true
+search_filter_open true
+search_filter_text +b
+search_focus filter
+search_tags none
+region drawer 0 348 800 82
+search_picker +burl 2
+search_picker_selected 0
+region drawer.filter 10 402 120 22
+region drawer.picker 10 360 160 34

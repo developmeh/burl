@@ -1,0 +1,7 @@
+# Escape in the field: the field is gone, the strip is not, no chip.
+mode Search
+search_open true
+search_filter_open false
+search_focus find
+search_tags none
+region drawer 0 348 800 82

@@ -24,4 +24,4 @@ mode Search
 search_open true
 search_query burl
 search_kinds body
-region body.results 400 0 160 372
+region body.results 400 0 160 348

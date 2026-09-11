@@ -23,7 +23,7 @@ search_open true
 search_text started
 search_query started
 search_kinds titles, body, tasks, tags
-region body.results 400 0 160 372
+region body.results 400 0 160 348
 # The whole model in one string, and each part of it is a claim the
 # arithmetic next door cannot make about *this* frame:
 #

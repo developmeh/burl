@@ -1,0 +1,10 @@
+# Seven chips at 800px: two chip rows, the strip a row taller, the
+# panes a row shorter. The chips are terms the file does not carry --
+# legal filters that match nothing, accepted as typed -- so the
+# fixture's own vocabulary cannot shorten the row.
+mode Search
+search_open true
+search_filter_open false
+search_tags +alphabet, +brontosaurus, +dictionary, +forthright, @carpentry, @elsewhere, @gardening
+region drawer 0 324 800 106
+region body 400 0 160 324

@@ -15,7 +15,7 @@
 mode Search
 searches SEARCH "burl" in Seco..  2 x
 filters titles, body, tasks, tags | Second root note
-region context 629 0 171 372
+region context 629 0 171 348
 region context.searches 630 28 170 44
 region context.filters.kinds 630 100 170 22
 region context.filters.scope 630 122 170 22

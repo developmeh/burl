@@ -1,5 +1,6 @@
 # Escape: the strip is gone, the panes are back at full height, and the
-# typed text survives for the next open.
+# typed text survives for the next open. Reconsidered under #507 and
+# kept (Paul): Escape closes, the strip's `x` discards.
 mode Tree
 search_open false
 search_text burl

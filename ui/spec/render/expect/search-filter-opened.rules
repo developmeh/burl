@@ -1,0 +1,24 @@
+# The field stands where the button was and has the keys; the offer is
+# the file's vocabulary, most-used first, nothing typed yet.
+mode Search
+footer_chip search
+search_open true
+search_filter_open true
+search_filter_text none
+search_focus filter
+search_tags none
+search_picker_selected 0
+region drawer 0 348 800 82
+# The offer before a letter is typed: the fixture's own words, most
+# used first, each with its count; a priority listed greyed. `@desk,`
+# is the file's word as the todotxt parser reads it -- the fixture's
+# task says `@desk, see [[...]]` and the comma travels with the context.
+# Deliberate, not a fixture slip: `burl-link-followed.rules` argues for
+# it as the corpus's one demonstration that the parser takes `\S+`
+# after the sigil, and Paul's own notebook carries no such tag (measured
+# 2026-09-11: 130 `+bug`, 77 `+feature`, 46 `@backend`, all clean). Do
+# not "fix" the fixture; a chip `@desk` not matching this task is the
+# rule working.
+search_picker +burl 2 | +family 1 | @desk, 1 | @errands 1 | @phone 1 | (A) 1
+region drawer.filter 10 402 120 22
+region drawer.picker 10 250 160 144

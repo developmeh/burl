@@ -4371,7 +4371,7 @@ search-regex-error	search,search-match-next,type:(,search-submit
 search-in-note	right-click:120:35,search-in-note
 # ...and a right-click on that chip turns the include into an exclude,
 # which is the only gesture for exclusion (Paul, 2026-09-07).
-search-scope-excluded	right-click:120:35,search-in-note,right-click:60:412
+search-scope-excluded	right-click:120:35,search-in-note,right-click:60:388
 # The typed escape hatch: `in:` takes names resolved as `[[links]]`
 # are, with a leading `-` for exclude, and Enter turns them into chips
 # even when the query itself is not yet runnable. Two submits rather
@@ -4381,7 +4381,8 @@ search-scope-typed	search,search-focus-next,type:Examples,search-submit,type:-We
 # A name nothing carries: the status says so, and nothing is added.
 search-scope-unknown	search,search-focus-next,type:Nowhere,search-submit
 # Escape: the strip goes and the panes reflow back to the full height,
-# with the typed query kept for the next open.
+# with the typed query kept for the next open -- reconsidered under
+# #507 and kept: Escape closes, the strip's `x` discards.
 search-escaped	search,type:burl,escape
 # The intersection of the two tickets, deliberately: the tree's menu
 # opened low while the drawer is open. `#open_context_menu_at` clamps the
@@ -4402,8 +4403,8 @@ search-menu-low	expand-all,search,right-click:120:100
 # (`search-scope-drop` is its named form), and a paste. burl-41's
 # 2026-09-10 finding: a method no scenario reaches is parsed and no
 # more, and `burl-ui-spec` never compiles `app_*.cr` at all.
-search-toggle-clicked	search,click:125:389
-search-field-clicked	search,search-focus-next,click:500:389
+search-toggle-clicked	search,click:125:365
+search-field-clicked	search,search-focus-next,click:500:365
 search-scope-dropped	right-click:120:35,search-in-note,search-focus-next,search-scope-drop
 search-pasted	search,clipboard:burl,paste
 # #497: the view menu clamped up onto the section it belongs to.
@@ -4562,7 +4563,67 @@ tag-click-context-row	expand-all,down,down,down,down,down,search,type:burl,searc
 # `view` format, one clause per block, that travels with the file. The
 # tree does not gain a row (`rows` is still the two collapsed roots),
 # Find never offers it, and the manifest's `search.views` lists it by
-# the title it was kept under. `Notes#count` does see it, which is why
+# the title it was kept under, and the overlay goes away on the act
+# (#507). `Notes#count` does see it, which is why
 # the footer says one more note than the fixture has: that number is
 # rows, and a view is a row.
 search-kept	search,type:burl,search-submit,search-keep
+# --- #507: one transient, and Escape closes what is visible ----------
+# A search is transient unless saved, and there is exactly one
+# transient, fixed to the overlay (Paul, note 99 entry 15). The manifest
+# says whether the drawer holds it (`search_transient`), and SEARCHES'
+# own region says how many references the session lists.
+#
+# Paul's stuck strip, reproduced before the fix and kept as the
+# regression: click the search's row under SEARCHES (the keys go to the
+# pane), then Escape. Before #507 that hid the reference, left the mode
+# in Tree and the strip on screen with nothing routing Escape to it --
+# "the search overlay doesn't go away but is not responsive and I
+# cannot clear it". Now Escape closes what is visible: the strip goes,
+# the pane is back on the selected note, and the transient is kept for
+# the next open (Paul: Escape closes, `x` discards).
+search-escape-from-pane	search,type:burl,search-submit,click:650:61,escape
+# The other half of the rule: anything drawn can be clicked back into
+# focus. Same path, then a click into the `Find` field instead of
+# Escape -- the drawer has the keys again, from `Tasks`.
+search-refocus-from-pane	search,type:burl,search-submit,click:650:61,click:533:365
+# Typing a new query replaces the transient rather than minting a
+# second reference: two Enters, one row under SEARCHES, the query the
+# second one ran.
+search-retargeted	search,type:burl,search-submit,type:x,search-submit
+# `x` on the strip (also `search-discard`): the transient is thrown
+# away and the drawer emptied, but the strip itself stays -- discarding
+# is about the search, closing is about the window. Nothing is listed
+# under SEARCHES afterwards, so the section is absent and the pane is
+# back on the selected note.
+search-discarded	search,type:burl,search-submit,search-discard
+# --- #507: the filters row -------------------------------------------
+# `+ filter` is the only way in (Paul, note 99 entry 9). Pressing it
+# puts a field where the button was and opens the completion over the
+# file's own tags, contexts and pair keys, counted, before a letter is
+# typed. `drawer.filter` is the button or the field; `drawer.picker` is
+# the box, declared only while it is drawn.
+search-filter-opened	search,search-filter
+# Typing narrows the offer by prefix; a leading sigil narrows it to a
+# family.
+search-filter-typed	search,search-filter,type:+b
+# Enter takes the selected row as a chip (W3-B): the term leaves the
+# field, the button is back, `Find` has the keys, and nothing has run.
+search-filter-accepted	search,search-filter,type:+burl,search-filter-accept
+# Escape in the field closes the field and only the field: the strip
+# stays, and what was typed is not a chip.
+search-filter-cancelled	search,search-filter,type:+b,search-filter-cancel
+# AC 5: a search with no query text, filtered by a chip alone. Enter
+# runs it, the transient exists, `search_query` is still empty.
+search-chips-only	search,search-filter,type:+burl,search-filter-accept,search-submit
+# The chip's own `x` is its remove; `search-tag-drop` is the same act
+# for a scenario, dropping the last chip.
+search-chip-dropped	search,search-filter,type:+burl,search-filter-accept,search-filter,type:@desk,search-filter-accept,search-tag-drop
+# Seven chips do not fit one row at 800px (W9): the row wraps, the
+# strip grows by a row, and the panes above it reflow -- no result row
+# is ever under a chip. The same seven at 1440x900 are one row.
+search-chips-wrapped	search,search-filter,type:+alphabet,search-filter-accept,search-filter,type:+brontosaurus,search-filter-accept,search-filter,type:@carpentry,search-filter-accept,search-filter,type:+dictionary,search-filter-accept,search-filter,type:@elsewhere,search-filter-accept,search-filter,type:+forthright,search-filter-accept,search-filter,type:@gardening,search-filter-accept
+search-chips-wrapped-at-default	search,search-filter,type:+alphabet,search-filter-accept,search-filter,type:+brontosaurus,search-filter-accept,search-filter,type:@carpentry,search-filter-accept,search-filter,type:+dictionary,search-filter-accept,search-filter,type:@elsewhere,search-filter-accept,search-filter,type:+forthright,search-filter-accept,search-filter,type:@gardening,search-filter-accept	4	1440x900
+# A term chip's right-click flips it to an exclusion, the scope chip's
+# own gesture (#499, Paul): drawn with a leading `-`.
+search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-click:90:413

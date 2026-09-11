@@ -1,0 +1,10 @@
+# The strip is gone and the pane is back on the selected note; the
+# transient is kept for the next open, query and all.
+mode Tree
+footer_chip nav
+search_open false
+search_transient true
+search_query burl
+search_text burl
+region body 400 0 160 430
+selected 0

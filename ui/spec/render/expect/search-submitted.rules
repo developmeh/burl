@@ -8,12 +8,12 @@ search_open true
 # The strip reserves the bottom 58px above the footer: the panes end
 # at 372 and the drawer is declared there, with the `Find` field as its
 # own child rectangle.
-region drawer 0 372 800 58
+region drawer 0 348 800 82
 search_focus find
 search_text burl
 search_query burl
 search_kinds titles, body, tasks, tags
-region body.results 400 0 160 372
+region body.results 400 0 160 348
 selected 5
 
 # **What the pane drew: the document, not the projection** (#498).
@@ -42,6 +42,6 @@ selected 5
 # this a document instead of a list. A long line meets the pane's
 # scissor, exactly as an over-wide table already does.
 search_status Searching 6 notes for "burl" - 2 hits in 1 note
-region drawer.search 349 378 369 22
+region drawer.search 349 354 369 22
 body_drawn Searching 6 notes for\n"burl"\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl
 body_lines 6

@@ -24,7 +24,7 @@ filters titles, body, tasks, tags
 # 372. Two window sizes, neither the one the reflow was written
 # against, same term: `content_h` is a layout quantity and not a number
 # tuned to the frame it was born in.
-region context 1219 0 221 822
+region context 1219 0 221 798
 region context.searches 1220 28 220 44
 region context.filters 1220 78 220 44
 region context.filters.kinds 1220 100 220 22

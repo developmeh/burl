@@ -151,6 +151,8 @@ module Burl
         footer.chips
         drawer
         drawer.search
+        drawer.filter
+        drawer.picker
         empty_state
         file_browser
         shader_offer

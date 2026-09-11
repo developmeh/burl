@@ -315,6 +315,18 @@ module Burl
           emit.call("drawer", dx, dy, dw, dh)
           fx, fy, fw, fh = search_field_bounds
           emit.call("drawer.search", fx, fy, fw, fh)
+          # The filters row's one control that takes keystrokes (#507):
+          # the `+ filter` button, or the field standing where it was.
+          # The chips, `Save as view...` and `x` are rows of the strip on
+          # the same rule as the toggles.
+          bx, by, bw, bh = search_filter_bounds
+          emit.call("drawer.filter", bx, by, bw, bh)
+          # The completion floats over the panes, so its ink needs a
+          # rectangle of its own; declared only while it is drawn.
+          if picker = search_picker_bounds
+            px, py, pw, ph = picker
+            emit.call("drawer.picker", px, py, pw, ph)
+          end
         end
         # The CONTEXT column's sections (#492), computed in
         # `app_context_pane.cr` where the column's geometry lives rather

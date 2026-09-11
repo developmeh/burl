@@ -337,9 +337,30 @@ module Burl
             # an overlay opened over it goes back to it (#495). The pane
             # and the keyboard move together, which `#update`'s first
             # line also guarantees.
-            # Escape in the drawer closes it (#496); the reference it showed
-            # stays, and gets the keys below.
-            close_search! if @mode == Mode::Search
+            # Escape closes the drawer **whenever it is drawn**, and throws
+            # its transient away with it (#507 AC 1 and AC 12). This line
+            # used to read `close_search! if @mode == Mode::Search`, and
+            # that condition was Paul's stuck strip: click the search's
+            # row under SEARCHES and `#show_reference!` hands the keys to
+            # the pane (`Tasks`); Escape there hides the reference and
+            # leaves the mode in `Tree`, where the strip is still up and
+            # nothing routes Escape to it any more -- "the search overlay
+            # doesn't go away but is not responsive and I cannot clear
+            # it". Reproduced as `search-escape-from-pane` before this
+            # line changed. His rule is wider than that path and is the
+            # one adopted: Escape closes what is *visible*, not what the
+            # mode happens to be, so the test is the window's own fact
+            # (`@search_open`) and `#update_tree` dispatches here on it.
+            #
+            # The strip closes; **the query, the chips and the transient
+            # stay** (Paul, 2026-09-11). One build of this lane had Escape
+            # discard them too, reading W7's "throws the whole thing
+            # away" as an instruction about the keys -- it was a sentence
+            # about persistence, and it reversed the argument
+            # `#open_search!` makes for keeping the query across a close.
+            # Two gestures, two meanings: Escape closes, the strip's `x`
+            # discards (`#discard_search!`), and neither is overloaded.
+            close_search! if @search_open
             hide_reference! if @mode == Mode::Tasks
             @mode = @shown ? Mode::Tasks : Mode::Tree
             nil
@@ -820,6 +841,16 @@ module Burl
           "search-in-note"    => -> { search_in_selected! },
           "search-scope-drop" => -> { set_search_query!(SearchDrawer.without_last_place(@search_query)) },
           "search-keep"       => -> { keep_search! },
+          "search-discard"    => -> { discard_search! },
+          # The filters row (#507 AC 2): `+ filter` opens the field and
+          # its completion; the four keys the field owns; the last chip
+          # dropped, the way `search-scope-drop` drops a scope.
+          "search-filter"        => -> { open_search_filter! },
+          "search-filter-accept" => -> { accept_search_filter! },
+          "search-filter-cancel" => -> { close_search_filter! },
+          "search-filter-up"     => -> { move_search_picker_selection(-1) },
+          "search-filter-down"   => -> { move_search_picker_selection(1) },
+          "search-tag-drop"      => -> { drop_last_search_tag! },
 
           # --- #296's reading-view filter -------------------------------
           #
