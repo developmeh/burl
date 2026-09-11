@@ -1040,8 +1040,15 @@ module Burl
     # the "who's next to whom" query the UI editing layer needs for Tab/
     # Shift-Tab reparenting and Enter-inserts-a-sibling, as distinct from
     # `subtree`'s "the whole descendant list, any depth" (ADR-0006).
+    #
+    # `NOT_A_VIEW`, because a sibling list is a selection surface for the
+    # verbs: `indent_selected` takes the previous sibling as the new
+    # parent, and a view -- which sorts after every root it was kept
+    # among, and before any root created after it -- must never be that
+    # neighbour. No `including_views` twin, deliberately: nothing needs
+    # one, and `#views` already lists them.
     def children(parent_id : Int64?) : Array(Note)
-      rows("SELECT * FROM notes WHERE parent_id IS :parent_id ORDER BY sort_key", parent_id)
+      rows("SELECT * FROM notes WHERE parent_id IS :parent_id AND #{NOT_A_VIEW} ORDER BY sort_key", parent_id)
     end
 
     # Reparents and/or reorders `id`. Raises `CycleError` rather than
@@ -1206,8 +1213,45 @@ module Burl
     # callers that need the whole tree in memory at once (single-user
     # desktop scale makes this the reasonable default, not a query per
     # visible node).
-    def all : Array(Note)
-      rows("SELECT * FROM notes")
+    # The selection-surface rule (#500, ADR-0041 §6), as one SQL predicate
+    # with two readers. A smart view is a `notes` row so that its clauses
+    # are blocks and travel, and it is hidden from every place a person
+    # selects a note: the tree (`#all`), and the sibling lists the tree
+    # verbs walk (`#children`, where an unfiltered list once made Tab
+    # reparent a note under a view the tree never draws, losing it from
+    # sight with no error anywhere). **Add a third reader here, never a
+    # third predicate**: two enforcement points that know about each
+    # other are fine; two that each believe they are the only one is how
+    # the third selection surface gets written without a filter.
+    #
+    # A literal rather than a bound parameter, so the two queries carry
+    # no extra argument to forget and the predicate reads on the page.
+    NOT_A_VIEW = "format != '#{Note::VIEW_FORMAT}'"
+
+    # Every note a person can select -- every row `NOT_A_VIEW` admits.
+    # No tree, listing or search offers a view as a note; the *copies* of
+    # the file keep it on purpose. The lean tail and the markdown export
+    # (`Database#notes_as_markdown`) are copies of the notebook rather
+    # than places a note is chosen, and a view left out of a recovery copy
+    # is data the file was meant to carry, silently gone -- the same
+    # failure one layer up. Likewise the two travellers ask for views by
+    # name: a checkout restores every row and a drain re-syncs every body.
+    # `#count` and `MAX_NOTES` count views too, and say so rather than
+    # special-case: a view is a row and the lean tail's cap is on rows.
+    #
+    # And a saved search is never a search result, in three places that
+    # should be read as one rule: the FTS triggers skip the format
+    # (`schema.sql`, `notes_fts_*`), `Search.run` reads `#all`, and
+    # `Tasks#all` selects by format. #180's objection to a row the tree
+    # verbs can reach is answered by the row never being handed to them.
+    def all(including_views : Bool = false) : Array(Note)
+      return rows("SELECT * FROM notes") if including_views
+      rows("SELECT * FROM notes WHERE #{NOT_A_VIEW}")
+    end
+
+    # The smart views alone (#500), for whoever lists or opens them.
+    def views : Array(Note)
+      rows("SELECT * FROM notes WHERE format = :view ORDER BY sort_key", Note::VIEW_FORMAT)
     end
 
     # How many notes the database holds.

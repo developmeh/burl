@@ -200,6 +200,10 @@ describe Burl::UI::VirtualNote::SearchSource do
       task = Burl::UI::VirtualNote::TaskSource.new
       task.scope_label(notes).should be_nil
       task.kind_glyph.should be_nil
+      task.kind_labels.should be_empty
+      source.kind_labels.should eq(["titles", "body", "tasks", "tags"])
+      Burl::UI::VirtualNote::SearchSource.new(Q.new(text: "x", kinds: [Kind::Tags, Kind::Titles]))
+        .kind_labels.should eq(["titles", "tags"])
     end
   end
 

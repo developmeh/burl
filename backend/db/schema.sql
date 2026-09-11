@@ -98,7 +98,11 @@ CREATE TABLE notes (
     -- a format means editing this line *and* that constant, and the
     -- suite says so.
     format        TEXT NOT NULL DEFAULT 'markdown'
-                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code')),
+                  CHECK (format IN ('plain', 'markdown', 'todotxt', 'richtext', 'code', 'view')),
+    -- `view` is a smart view (#500, ADR-0041 amended): a saved filter
+    -- set, one clause per block, that travels with the file and is
+    -- hidden from every selection surface by `Notes#all`. Not in
+    -- `Note::FORMATS` -- nothing may *switch* a note into one.
     -- Styling runs for a 'richtext' note: a JSON array of
     -- {from, to, bold, italic, color} objects whose `from`/`to` are
     -- half-open *character* offsets into `body`. See
@@ -267,19 +271,29 @@ CREATE VIRTUAL TABLE notes_fts USING fts5(
 -- their own -- these three triggers are the documented sync pattern
 -- (sqlite.org/fts5.html SS7), including the delete-then-reinsert shape
 -- UPDATE needs (a plain UPDATE would desync the index's internal state).
-CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes BEGIN
+-- A smart view (`format = 'view'`, #500) is never indexed: Find is a
+-- selection surface and a view is hidden from all of them. The WHEN on
+-- insert and delete, and the two guarded statements on update, are one
+-- rule written where the index is filled. **A saved search is never a
+-- search result**, and this is one of three places that enforce it as
+-- one rule: these triggers for Find, `Search.run` reading `Notes#all`
+-- for the drawer, and `Tasks#all` selecting by format for the task
+-- list. A fourth listing surface joins that rule; it does not discover
+-- it by accident.
+CREATE TRIGGER notes_fts_ai AFTER INSERT ON notes WHEN new.format != 'view' BEGIN
     INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
 END;
 
-CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes BEGIN
+CREATE TRIGGER notes_fts_ad AFTER DELETE ON notes WHEN old.format != 'view' BEGIN
     INSERT INTO notes_fts(notes_fts, rowid, title, body)
     VALUES ('delete', old.id, old.title, old.body);
 END;
 
 CREATE TRIGGER notes_fts_au AFTER UPDATE ON notes BEGIN
     INSERT INTO notes_fts(notes_fts, rowid, title, body)
-    VALUES ('delete', old.id, old.title, old.body);
-    INSERT INTO notes_fts(rowid, title, body) VALUES (new.id, new.title, new.body);
+    SELECT 'delete', old.id, old.title, old.body WHERE old.format != 'view';
+    INSERT INTO notes_fts(rowid, title, body)
+    SELECT new.id, new.title, new.body WHERE new.format != 'view';
 END;
 
 -- --------------------------------------------------------------- blocks
@@ -1351,4 +1365,4 @@ CREATE TABLE file_settings (
 -- file grows and its ZIP end-of-central-directory stops being where the
 -- tail says. Eight examples failed that way here, in five different
 -- spec files, and only three of them were about a version number.
-PRAGMA user_version = 18;
+PRAGMA user_version = 19;

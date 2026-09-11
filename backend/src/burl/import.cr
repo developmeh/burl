@@ -737,7 +737,7 @@ module Burl
       # computed subset: a renamed note changes which *other* bodies
       # resolve to it, so the honest touched-set is the file.
       notes = Notes.new(db.db)
-      notes.all.each { |note| notes.sync_links!(note.id, note.body) }
+      notes.all(including_views: true).each { |note| notes.sync_links!(note.id, note.body) }
 
       # Only a stamped copy gets a consumed record written back into it:
       # there is no row to update in a file burl did not stamp, and
@@ -2040,7 +2040,17 @@ module Burl
           base_order << block.stable_id
         end
         mine_rows = [] of BlockRow
+        # A smart view's blocks are clauses, and a clause changed on both
+        # sides queues, full stop (Paul, 2026-09-10; `Burl::SmartView`'s
+        # header): the second tier below composes disjoint character edits
+        # on one line, which for a structured value gives a filter nobody
+        # authored -- `find:burl` against `find:burl notes` parses and is
+        # still a query nobody typed. So the tier is skipped for that
+        # format, on the rich-spans carve-out's reasoning: no text merge
+        # can produce the right clause, so it is not attempted.
+        clauses = false
         if id = @ids[sid]?
+          clauses = @conn.query_one?("SELECT format FROM notes WHERE id = :id", id, as: String) == Note::VIEW_FORMAT
           @conn.query(<<-SQL, id) do |rs|
             SELECT stable_id, ordinal, text, rich_spans FROM blocks
             WHERE note_id = :id ORDER BY ordinal
@@ -2078,7 +2088,7 @@ module Burl
               # offset into anything.
               queue_block(sid, mine.stable_id, base, mine, theirs)
               kept << mine.copy_with(ordinal: here)
-            elsif base && (merged = Diff3.merge(base.text, mine.text, theirs.text))
+            elsif base && !clauses && (merged = Diff3.merge(base.text, mine.text, theirs.text))
               kept << BlockRow.new(mine.stable_id, here, merged, nil)
             else
               queue_block(sid, mine.stable_id, base, mine, theirs)

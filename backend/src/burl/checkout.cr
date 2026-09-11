@@ -169,7 +169,7 @@ module Burl
       # Titles all resolve before the first link is synced, which is the
       # ordering ADR-0016 §6 requires of any merge-shaped write.
       notes = Notes.new(db.db)
-      notes.all.each { |note| notes.sync_links!(note.id, note.body) }
+      notes.all(including_views: true).each { |note| notes.sync_links!(note.id, note.body) }
       retained
     end
 

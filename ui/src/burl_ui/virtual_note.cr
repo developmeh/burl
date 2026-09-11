@@ -398,8 +398,18 @@ module Burl
         getter source : Source
         getter note : VirtualNote
         property lens : String?
+        # The smart view this reference was opened from, or was kept as
+        # (#500): the `notes` row of `Note::VIEW_FORMAT` whose clauses are
+        # the source's query. Nil for a session-only reference. The row is
+        # what travels; the reference is still the session's handle.
+        property view_id : Int64?
 
-        def initialize(@source : Source, @note : VirtualNote, @lens : String? = nil)
+        def initialize(@source : Source, @note : VirtualNote, @lens : String? = nil,
+                       @view_id : Int64? = nil)
+        end
+
+        def kept? : Bool
+          !@view_id.nil?
         end
 
         def self.open(source : Source, db : DB::Database, lens : String? = nil) : Reference

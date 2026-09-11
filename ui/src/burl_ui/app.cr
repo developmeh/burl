@@ -1432,6 +1432,9 @@ module Burl
         @virtual_memo = nil
         @virtual_rows = [] of Int32?
         @virtual_notice = nil
+        # #500: the file's kept views are references from the moment it
+        # opens, so the CONTEXT pane can list them before any search runs.
+        seed_smart_views!
         # A scope names stable ids of the file that was just closed.
         @search_open = false
         @search_query = Search::Query.new

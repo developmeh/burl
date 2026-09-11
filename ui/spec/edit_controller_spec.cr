@@ -552,3 +552,30 @@ describe Burl::UI::EditController do
     end
   end
 end
+
+describe "Tab beside a smart view (#500)" do
+  it "indents under the visible previous sibling, never under the view" do
+    # A kept view is a root row the tree never draws. Before `Notes#children`
+    # filtered it out, a note created after the view (by an assistant, or a
+    # drain) had the view as its previous sibling, and Tab made the view its
+    # parent -- `TreeView#build_rows` never recurses into a key it has no
+    # item for, so the note vanished with no error. Asserted on the parent
+    # id, not on visibility: a move skipped entirely would also keep the
+    # note visible, for the wrong reason.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      first = notes.create(nil, "First")
+      view = notes.create(nil, "Kept", body: "find:burl", format: Burl::Note::VIEW_FORMAT)
+      late = notes.create(nil, "Late")
+      late.sort_key.should be > view.sort_key
+      ctl = controller_over(db)
+      ctl.tree.visible_rows.map(&.item.title).should eq(["First", "Late"])
+      ctl.tree.select_item(late.id)
+      ctl.indent_selected
+      moved = notes.find(late.id).not_nil!
+      moved.parent_id.should eq(first.id)
+      moved.parent_id.should_not eq(view.id)
+      ctl.tree.visible_rows.map(&.item.title).should eq(["First", "Late"])
+    end
+  end
+end

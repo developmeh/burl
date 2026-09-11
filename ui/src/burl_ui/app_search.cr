@@ -461,3 +461,59 @@ module Burl
     end
   end
 end
+
+module Burl
+  module UI
+    class App
+      # --- smart views (#500) ---------------------------------------------
+      #
+      # A kept search is a note of `Note::VIEW_FORMAT` whose blocks are
+      # the query's clauses (`Burl::SmartView`), hidden from every
+      # selection surface by `Notes#all` and travelling with the file.
+      # Here it is only ever *made* from the drawer's query and *opened*
+      # into the references the CONTEXT pane lists (#497); editing a
+      # clause is the smart-view editor's, which Paul asked for as its
+      # own piece rather than a text box.
+
+      # Keep the drawer's query: the reference the last Enter produced
+      # becomes a row, titled by its label. A query that has not run, or
+      # one already kept, keeps nothing.
+      def keep_search! : Nil
+        return unless ref = @search_last
+        return if ref.kept?
+        return unless (source = ref.source).is_a?(VirtualNote::SearchSource)
+        note = @notes.create(nil, source.label, body: Burl::SmartView.body(source.query),
+          format: Burl::Note::VIEW_FORMAT)
+        ref.view_id = note.id
+        # A row in `notes` is a change to the `.burl` exactly as any other
+        # write is; the tree does not see it, but the lean tail must.
+        @tail_autosaver.edited
+      end
+
+      # Every smart view in the file, as a reference, once. Called where
+      # the references are rebuilt so a view kept on another machine and
+      # drained here appears without a restart, and a view deleted there
+      # leaves the list.
+      def seed_smart_views! : Nil
+        views = @notes.views
+        ids = views.map(&.id)
+        @references.reject! { |ref| (id = ref.view_id) && !ids.includes?(id) }
+        held = @references.compact_map(&.view_id)
+        views.each do |view|
+          next if held.includes?(view.id)
+          parsed = Burl::SmartView.parse(view.body)
+          ref = VirtualNote::Reference.open(VirtualNote::SearchSource.new(parsed.query), @db.db)
+          ref.view_id = view.id
+          @references << ref
+        end
+      end
+
+      # The kept views' titles, for the manifest.
+      def kept_view_titles : Array(String)
+        @references.compact_map do |ref|
+          (id = ref.view_id) ? @notes.find(id).try(&.title) : nil
+        end
+      end
+    end
+  end
+end
