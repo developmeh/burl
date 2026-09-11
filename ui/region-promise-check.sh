@@ -163,7 +163,6 @@ fi
 # Fields: name|reason
 exemptions() {
   cat <<'EOF'
-help_panel|Emitted by `app_regions.cr` whenever `Mode::Help` is up, and drawn by **no render scenario at all** -- nothing opens the help overlay. Promoting it would trade a naming gap for a coverage one, so it waits for the scenario that draws it, at which point `region-drawn-check.sh` promotes it and this line fails as outlived (#507 AC 13).
 EOF
 }
 

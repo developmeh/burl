@@ -142,18 +142,24 @@ module Burl
       # unknown target id draws the default, ADR-0024 §1) and adds no
       # behaviour anybody can see today.
       #
-      # Two names are deliberately **not** among them, and both are
-      # coverage gaps wearing a naming gap's clothes:
+      # **`help_panel` was the ninth and is promoted here (#474).** This
+      # file used to say it stayed in the grep's exemption table "until a
+      # scenario draws it", which was the right rule and named the right
+      # condition; `help-over-markdown-note` is that scenario, so the
+      # condition is met and the line is gone. With it the grep's table
+      # is **empty** -- it could only ever shrink, and it has.
       #
-      #   - `help_panel` is emitted exactly like the eight, and **no
-      #     render scenario opens the help overlay at all**. Promoting it
-      #     would trade a naming gap for a coverage one, so it stays in
-      #     the grep's table until a scenario draws it.
-      #   - `shader_offer` is promised and drawn by no scenario either,
-      #     for the same kind of reason: no fixture carries a `.burl`
-      #     with a shader in it. It is the single entry in
-      #     `region-drawn-check.sh`'s table, and the eventual fix is the
-      #     scenario rather than the entry.
+      # It was a coverage gap rather than a naming one, and the coverage
+      # is what closed it: the panel had no frame, so Paul met #474's
+      # draw-order defect before any check did.
+      #
+      # One name is still deliberately not among them, and it is the same
+      # shape one ticket over:
+      #
+      #   - `shader_offer` is promised and drawn by no scenario, because
+      #     no fixture carries a `.burl` with a shader in it. It is the
+      #     single entry in `region-drawn-check.sh`'s table, and the
+      #     eventual fix is the scenario rather than the entry.
       #
       # And a correction worth keeping, because it was very nearly
       # written into this file as fact: `file_menu`, `context_menu`,
@@ -196,6 +202,7 @@ module Burl
         drawer.search
         drawer.filter
         drawer.picker
+        help_panel
         empty_state
         file_browser
         shader_offer
