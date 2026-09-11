@@ -56,7 +56,7 @@ exist to be waited for.
 That is what unblocks this, and it is the only reason the question is
 being answered now rather than in 2026-08.
 
-### The two storage tiers, and they are genuinely different shapes
+### The three attachment kinds, and they are genuinely different shapes
 
 ```sql
 CREATE TABLE sqlar (
@@ -93,6 +93,30 @@ Tier one is a blob in a row, named by a filename unique within its
 note. Tier two is content-addressed and deduplicated, bound to notes
 through a join table, and carries a `role` rather than a name.
 
+```sql
+CREATE TABLE shortcuts (
+    id            INTEGER PRIMARY KEY,
+    note_id       INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    filename      TEXT NOT NULL,
+    external_path TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (...)
+) STRICT;
+```
+
+Tier three stores no bytes at all: a filename and a path into the
+user's own filesystem. **This ADR was first written without it**, from
+the schema's storage tables, and `shortcuts` is not one — it stores
+nothing. It was found by going to the code to match `Attachment::Kind`'s
+own vocabulary rather than inventing names for the two tiers, and that
+enum has **three** members. Measured the same way `mode` was: **13
+shortcut rows across 13 files** on this machine, so they are in use and
+not theoretical.
+
+**Matching the codebase's words is what found the missing case.**
+Writing from the schema alone did not, and would have shipped a format
+that closed #60 for two kinds of three while its own ADR said the class
+was closed.
+
 ## Decision drivers
 
 - **A rowid is local.** #48 kept rowids deliberately local; `Note#stable_id`'s
@@ -112,9 +136,9 @@ through a join table, and carries a `role` rather than a name.
    rowid, which is the one thing that cannot travel.
 2. **Give attachments their own stable ids.** Rejected as reinventing
    what the schema already provides — see below.
-3. **Hash `(filename, bytes)` for tier one and `(role, content_hash)`
-   for tier two**, both under the note that already carries a
-   `stable_id`. **Chosen.**
+3. **Hash `(filename, bytes)` for tier one, `(role, content_hash)` for
+   tier two and `filename` alone for tier three**, all under the note
+   that already carries a `stable_id`. **Chosen.**
 
 ## Decision outcome
 
@@ -124,8 +148,8 @@ that note.** The rowid never enters the hash, because the rowid is only
 the local spelling of the note half and the serialisation already
 replaces it.
 
-Concretely, `serialize_note` gains two counted lists after
-`rich_spans`, both sorted so that two serialisations of one note are
+Concretely, `serialize_note` gains three counted lists after
+`rich_spans`, each sorted so that two serialisations of one note are
 one byte string:
 
 **Tier one**, ordered by `filename`, each contributing:
@@ -149,6 +173,74 @@ one byte string:
   to one note.
 - `mime` — `files.mime`, told for the same reason.
 
+
+**Tier three**, `shortcuts`, ordered by `filename`, each contributing:
+
+- `filename`, **and nothing else**. `external_path` is deliberately
+  out.
+
+### Why a shortcut is hashed by name only (Paul, 2026-09-11)
+
+His rule: *"shortcuts that are outside the burls storage match in name
+only but those that reference an internal attachment should match
+exactly to match"*.
+
+The criterion is **what the shortcut points at**, and for the kind that
+exists today — a path into the user's own filesystem — the answer is
+name only. Two copies whose shortcuts share a filename compare
+**equal**, whatever each machine's path resolves to.
+
+That reverses the recommendation this ADR's author brought, and his
+reason is the better one: **a path is the part of a shortcut that is
+about the machine rather than about the notebook.** `/home/me/doc.pdf`
+and `/Users/me/doc.pdf` are one shortcut seen from two places, and a
+format that called them different would manufacture a conflict on every
+sync between a laptop and a desktop — the exact failure `mode` was
+excluded to avoid, arriving through a field that looked authored.
+
+So `external_path` is *told* and still excluded, which is the one place
+this ADR departs from ADR-0040 §1's boundary being sufficient on its
+own. Told is necessary and not sufficient; it must also be about the
+document.
+
+### The missing uniqueness constraint is fine, and here is why
+
+`sqlar` enforces one filename per note through
+`CHECK (name = 'notes/' || note_id || '/' || filename)` with `name` as
+the primary key. **`shortcuts` enforces nothing of the kind** — two
+rows with the same `note_id` and `filename` are legal.
+
+Under name-only hashing that is harmless *because of the ordering*:
+sorted by `filename`, two same-named shortcuts contribute two identical
+entries, and both sides see two. The `(filename, external_path)` pair
+this ADR's author was considering as an identity is no longer needed,
+and the absent constraint is not an oversight to be corrected before
+this can ship.
+
+### The second half of the rule has no branch, deliberately
+
+A shortcut that references an **internal** attachment must hash so that
+it matches that attachment exactly — not its name, the thing.
+
+**It is not expressible today, so nothing implements it.** `shortcuts`
+carries `external_path TEXT NOT NULL` and no nullable internal
+reference; `Attachments#add_shortcut(note_id, external_path, filename)`
+is the only writer of that table in the whole shard; and
+`Attachment::Kind::Shortcut`'s own comment says *"No blob: a bare
+external path"*.
+
+This differs from the two unreachable branches in `Merkle#body_mismatches`
+(#445) and the difference is the reason there is no code here. Those
+are unreachable *through burl* and perfectly reachable by a writer that
+does not enforce foreign keys — which is the damage that instrument
+exists to measure, so the branches were built and fixtured. An
+internal-referencing shortcut is not in the schema at all, so no writer
+can produce one and a branch for it would be code no fixture could
+reach.
+
+The rule is recorded here as the answer for the day that kind gains the
+ability, so whoever adds it meets the decision rather than inventing
+one.
 ### The asymmetry between the tiers is real, and this is why
 
 A reader will trip on tier one contributing *a hash of its bytes* while
