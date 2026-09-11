@@ -714,7 +714,55 @@ module Burl
                 # query's order and with their `-`; whether the field has
                 # replaced the button and what it holds; the completion's
                 # rows as `label count`, and which is selected.
-                j.field "tags" { j.array { @search_query.tags.each { |t| j.string SearchDrawer.tag_chip_label(t) } } }
+                # **Every term, not every tag**, which is why the field
+                # is `terms`. A chip has been three things since the
+                # `Term` union -- a tag, a `key:value` pair, a priority
+                # -- and this enumerated only the first, so a pair or a
+                # priority chip was drawn on screen and absent from the
+                # manifest. A `.rules` file cannot assert a chip the
+                # manifest does not emit, so every rule written for AC
+                # 3 would have passed while the feature drew nothing:
+                # green, and not evidence.
+                #
+                # The expectations directive is still spelt
+                # `search_tags` and reads this field. That lag is
+                # deliberate and scheduled: forty expectation files
+                # spell it, two lanes are moving that corpus right now,
+                # and a rename that moves no pixels would collide
+                # textually with them for no behavioural gain.
+                #
+                # **It is safe to defer because the directive compares
+                # the whole list.** The defect this comment is about
+                # was fail-*open* -- a drawn chip absent from the
+                # manifest made a rule that never mentioned it pass. A
+                # name that undersells its contents is fail-*closed*:
+                # `search_tags +burl` against a query also holding
+                # `due:7d` fails, so no rule can read as correct while
+                # ignoring a pair. A misleading label on a correct
+                # assertion, not a hole.
+                j.field "terms" { j.array { @search_query.terms.each { |t| j.string SearchDrawer.tag_chip_label(t) } } }
+                # The grouping itself (#507 AC 3), one string per group
+                # spelt `<join> <terms>`.
+                #
+                # **Without this, AC 3 is unassertable.** `tags` is the
+                # flattened list, so `+burl, +design, @desk` is the
+                # same three chips whether they are one `all` group or
+                # three `any` groups -- the exact difference AC 3
+                # exists to make, invisible to every rule. A golden can
+                # photograph two rows and cannot say which join each
+                # one carries.
+                #
+                # Emitted on every frame the drawer is on, empty array
+                # and all: a field that exists only on some frames is
+                # one nobody can rely on.
+                j.field "groups" do
+                  j.array do
+                    @search_query.groups.each do |group|
+                      labels = group.terms.map { |t| SearchDrawer.tag_chip_label(t) }.join(", ")
+                      j.string labels.empty? ? SearchDrawer.join_label(group.join) : "#{SearchDrawer.join_label(group.join)} #{labels}"
+                    end
+                  end
+                end
                 j.field "filter_open", @search_filter_open
                 j.field "filter_text", @search_filter_field.text
                 j.field "picker" { j.array { @search_picker_rows.each { |r| j.string "#{r.label} #{r.count}" } } }
@@ -723,6 +771,11 @@ module Burl
                 j.field "query", @search_query.text
                 j.field "kinds" { j.array { @search_query.kinds.each { |k| j.string SearchDrawer.kind_label(k) } } }
                 j.field "match", SearchDrawer.match_label(@search_query.match)
+                # AC 4: case, beside the match mode rather than folded
+                # into it. Emitted on every frame the drawer is on, like
+                # every other field of this object -- a field that exists
+                # only on some frames is one nobody can rely on.
+                j.field "case", @search_query.case_sensitive
                 j.field "lines", SearchDrawer.lines_label(@search_query)
                 j.field "scope" do
                   j.array do

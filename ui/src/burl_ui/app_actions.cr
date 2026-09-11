@@ -860,6 +860,30 @@ module Burl
           "search-submit"     => -> { submit_search! },
           "search-focus-next" => -> { search_focus_next! },
           "search-match-next" => -> { set_search_query!(SearchDrawer.step_match(@search_query)) },
+          # AC 4's other toggle. `search-match-next` keeps its name
+          # rather than becoming `search-regex-*`: it still steps the
+          # match mode, three scenarios already drive it, and renaming
+          # it would churn them to say the same thing.
+          "search-case-next" => -> { set_search_query!(SearchDrawer.toggle_case(@search_query)) },
+          # #507 AC 3's two group verbs, as actions rather than only as
+          # clicks: a scripted `click:x:y` can reach a chip, but the
+          # row a group occupies moves as chips wrap, so a scenario
+          # that clicked coordinates would be asserting arithmetic
+          # rather than the gesture.
+          #
+          # `+ group` leaves the new group current, so the next
+          # `search-filter` adds to the row just made -- which is both
+          # the gesture a person makes and what lets a scenario spell
+          # two groups without computing a y.
+          "search-group-add" => -> {
+            groups = @search_query.groups.size
+            set_search_query!(@search_query.with_group)
+            @search_filter_group = groups
+            nil
+          },
+          "search-group-join" => -> {
+            set_search_query!(SearchDrawer.toggle_join(@search_query, search_filter_group))
+          },
           "search-lines-next" => -> { set_search_query!(SearchDrawer.step_lines(@search_query)) },
           "search-in-note"    => -> { search_in_selected! },
           "search-scope-drop" => -> { set_search_query!(SearchDrawer.without_last_place(@search_query)) },

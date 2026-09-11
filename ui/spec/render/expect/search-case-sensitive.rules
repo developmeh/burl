@@ -1,0 +1,13 @@
+# AC 4: `Aa` alone. Substring matching, case-sensitive -- one of the
+# two combinations note 99 §14 lists as "not reachable today", because
+# a single cycling chip could only ever reach `text` and `.re`.
+#
+# Both facts are asserted because neither implies the other any more.
+# That is the whole of AC 4: before it, `search_match text` was enough
+# to know that `Start` matched `start`, and now it is not.
+mode Search
+search_open true
+search_match text
+search_case true
+search_tags none
+search_groups none

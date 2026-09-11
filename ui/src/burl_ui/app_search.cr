@@ -77,18 +77,20 @@ module Burl
     # the pane, in its own declared rectangle (`drawer.picker`), because
     # the field it serves is at the bottom of the window.
     class App
-      # The strip's height with nothing wrapped: two pads around three
-      # rows. Wrapped chip rows add `SEARCH_ROW_H` each.
-      SEARCH_DRAWER_H = 82
-      SEARCH_ROWS     =  3
-      SEARCH_ROW_H    = 24
-      SEARCH_PAD      =  5
-      SEARCH_FIELD_H  = 22
-      SEARCH_CHIP_H   = 20
-      SEARCH_CHIP_PAD =  6
-      SEARCH_CHIP_GAP =  4
-      SEARCH_GAP      =  8
-      SEARCH_CARET_W  =  2
+      # The rows the strip always has, whatever the query holds: the
+      # toggles with `Find`, then `in:`. Everything below them is a
+      # group row or the `+ group` row (#507 AC 3), so the strip's
+      # height is a function of the query rather than a constant --
+      # which is why `SEARCH_DRAWER_H` is gone rather than adjusted.
+      SEARCH_FIXED_ROWS =  2
+      SEARCH_ROW_H      = 24
+      SEARCH_PAD        =  5
+      SEARCH_FIELD_H    = 22
+      SEARCH_CHIP_H     = 20
+      SEARCH_CHIP_PAD   =  6
+      SEARCH_CHIP_GAP   =  4
+      SEARCH_GAP        =  8
+      SEARCH_CARET_W    =  2
       # The widest a typed query or scope line may grow, the rename
       # field's own limit.
       SEARCH_MAX_CHARS = RENAME_MAX_CHARS
@@ -121,12 +123,14 @@ module Burl
         @search_open
       end
 
-      # The strip's height this frame: the base, plus a row for every
-      # chip row past the first (#507 AC 10). Read by `#content_h`, so a
-      # chip that wraps moves every pane up with it.
+      # The strip's height this frame: two pads around however many
+      # rows the query needs -- two fixed, one per wrapped group row,
+      # and one for `+ group` (#507 AC 3, AC 10). Read by `#content_h`,
+      # so adding a group or wrapping a chip moves every pane up with
+      # it, and a result row can never end up behind the strip.
       def search_drawer_h : Int32
         return 0 unless @search_open
-        SEARCH_DRAWER_H + (search_chip_rows - 1) * SEARCH_ROW_H
+        2 * SEARCH_PAD + search_total_rows * SEARCH_ROW_H
       end
 
       # Between the panes and the shader offer: the panes end at
@@ -146,7 +150,7 @@ module Burl
         search_drawer_bounds[1] + SEARCH_PAD + row * SEARCH_ROW_H
       end
 
-      # Row 1's controls, left to right: the match mode, the four
+      # Row 1's controls, left to right: case and regex, the four
       # kinds, `lines`. Yielded as `{name, label, lit, greyed, x, y, w}`
       # from one walk the drawing and the hit test share --
       # `#place_structured`'s rule.
@@ -157,7 +161,11 @@ module Burl
         # separated by `SEARCH_GAP`, the chips inside one by
         # `SEARCH_CHIP_GAP`.
         toggles = [] of {String, String, Bool, Bool, Int32}
-        toggles << {"search-match-next", SearchDrawer.match_label(q.match), q.match.regexp?, false, 0}
+        # AC 4: two independent toggles where one cycling chip used to
+        # be, in the same slot and the same chip group, so `Aa` and
+        # `(.*)` read as a pair and the kinds still read as theirs.
+        toggles << {"search-case-next", SearchDrawer::CASE_LABEL, q.case_sensitive, false, 0}
+        toggles << {"search-match-next", SearchDrawer::REGEX_LABEL, q.match.regexp?, false, 0}
         Search::Query::ALL_KINDS.each_with_index do |kind, i|
           toggles << {App.search_kind_action(kind), SearchDrawer.kind_label(kind),
                       q.kinds.includes?(kind), false, i.zero? ? SEARCH_GAP : 0}
@@ -179,12 +187,15 @@ module Burl
         right
       end
 
-      # The `Find` field: after the toggles and the label, up to the
-      # hint. The rectangle `drawer.search` names.
+      # The `Find` field: after the toggles and the label, up to
+      # `Save as view...`. The rectangle `drawer.search` names.
       def search_field_bounds : Tuple(Int32, Int32, Int32, Int32)
         x = search_toggles_end + SEARCH_GAP + measure_text(SearchDrawer::FIND_LABEL, MENU_FONT_SIZE) + SEARCH_GAP
-        hint_w = measure_text(SearchDrawer::HINT, MENU_FONT_SIZE)
-        w = {@window_w - TEXT_X - hint_w - SEARCH_GAP - x, 40}.max
+        # Row 0 now ends in `Save as view...` and the transient `x`
+        # rather than the `enter  esc` hint (#507 AC 3, W11-B), so the
+        # field stops at the button instead of at the hint.
+        sx, _ = search_save_x_w
+        w = {sx - SEARCH_GAP - x, 40}.max
         {x, search_row_y(0) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2, w, SEARCH_FIELD_H}
       end
 
@@ -222,28 +233,196 @@ module Burl
         id ? @tree.items.find { |note| note.id == id }.try(&.title) : nil
       end
 
-      # --- row 3: the filters (#507) --------------------------------------
+      # --- rows 3 and down: the groups (#507 AC 3) ------------------------
 
-      # **The row's x-geometry never asks the strip's y.** The strip's
-      # height is a function of how the chips wrap, and how they wrap is
-      # a function of the room between the button and `Save as view...`
-      # -- x alone. A placement that read `#search_row_y` would ask
+      # **The x-geometry never asks the strip's y.** The strip's height
+      # is a function of how many group rows there are and how each
+      # group's chips wrap, and how they wrap is a function of the room
+      # between the join chip and that group's own `x` -- x alone. A
+      # placement that read `#search_row_y` would ask
       # `#search_drawer_bounds`, which asks `#search_drawer_h`, which
       # asks the placement: the recursion the first build of this row
       # crashed on. So the widths and x-positions below are computed
       # without a y, and only the `*_bounds` methods, which nothing in
       # the height chain calls, add one.
 
-      # The `+ filter` button's width, or the field's while it stands
-      # where the button was.
-      private def search_filter_w : Int32
-        if @search_filter_open
+      # The left column, wide enough for either word so that every join
+      # chip on every row starts at the same x. A ragged left column
+      # would make the `and` between groups read as part of the first
+      # chip rather than as the operator joining the rows.
+      private def search_label_col_w : Int32
+        {measure_text(SearchDrawer::FILTERS_LABEL, MENU_FONT_SIZE),
+         measure_text(SearchDrawer::AND_LABEL, MENU_FONT_SIZE)}.max
+      end
+
+      # The left column's word for one row: the heading on the first,
+      # the conjunction on every row after it. **This is AC 3's whole
+      # "the groups are AND'd" affordance** -- there is no operator to
+      # click between groups and none to teach, because the top level
+      # is always AND and W11-B says so in words instead.
+      private def search_group_label(index : Int32) : String
+        index.zero? ? SearchDrawer::FILTERS_LABEL : SearchDrawer::AND_LABEL
+      end
+
+      # The join chip's column, wide enough for either word for the
+      # same reason: flipping `any` to `all` must not shuffle the chips
+      # to its right.
+      private def search_join_col_w : Int32
+        widest = {measure_text(SearchDrawer.join_label(Search::Join::Any), MENU_FONT_SIZE),
+                  measure_text(SearchDrawer.join_label(Search::Join::All), MENU_FONT_SIZE)}.max
+        widest + 2 * SEARCH_CHIP_PAD
+      end
+
+      private def search_join_x : Int32
+        TEXT_X + search_label_col_w + SEARCH_GAP
+      end
+
+      # Where a group's chips begin: past the label and the join chip.
+      private def search_chip_start_x : Int32
+        search_join_x + search_join_col_w + SEARCH_GAP
+      end
+
+      # A group's own `x`, right-aligned on its first row: it removes
+      # that group.
+      #
+      # **Distinct from the strip's `x`, which discards the whole
+      # transient and now lives on row 0.** Note 99 §15 gives those two
+      # acts very different weights -- one drops a row, the other
+      # throws away everything unsaved -- and W11-B puts the group's
+      # `x` in exactly the column the transient's used to occupy. Two
+      # different acts in one column is the collision that moved the
+      # transient `x` up to row 0.
+      private def search_group_x_w : Tuple(Int32, Int32)
+        w = measure_text(SearchDrawer::DISCARD_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
+        {@window_w - TEXT_X - w, w}
+      end
+
+      # The `+ filter` button's width for one group, or the field's
+      # while it stands where that group's button was. Per group,
+      # because W11-B gives every group row its own button and only
+      # one of them can be the open field.
+      private def search_filter_w(index : Int32) : Int32
+        if @search_filter_open && index == search_filter_group
           SEARCH_FILTER_W
         else
           measure_text(SearchDrawer::FILTER_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
         end
       end
 
+      # Which group owns the `+ filter` affordance this frame.
+      #
+      # Retained rather than derived, because a completion that opens
+      # on group 2 must still be adding to group 2 three keystrokes
+      # later -- and because retained state is what a script can set,
+      # where a `PopupMenu` selection is not. Clamped rather than
+      # asserted: a group can be removed while the field is open, and
+      # an index that outlived its row is the ordinary race.
+      def search_filter_group : Int32
+        groups = @search_query.groups
+        return 0 if groups.empty?
+        @search_filter_group.clamp(0, groups.size - 1)
+      end
+
+      # `{row, x}` for each chip of group `index`, and then for that
+      # group's own `+ filter`, which trails the chips and wraps with
+      # them (W11-B draws it after the last chip, not before the
+      # first). One placement feeds the drawing, the hit tests and the
+      # strip's height, so the three cannot disagree.
+      private def search_group_placement(index : Int32) : Array({Int32, Int32})
+        group = @search_query.groups[index]?
+        return [] of {Int32, Int32} unless group
+        widths = group.terms.map { |term| search_tag_chip_w(term) }
+        widths << search_filter_w(index)
+        SearchDrawer.wrap(widths, search_chip_start_x,
+          search_group_x_w[0] - SEARCH_GAP, SEARCH_CHIP_GAP)
+      end
+
+      private def search_group_rows(index : Int32) : Int32
+        SearchDrawer.wrapped_rows(search_group_placement(index))
+      end
+
+      # The drawer row this group's first line sits on.
+      private def search_group_first_row(index : Int32) : Int32
+        row = SEARCH_FIXED_ROWS
+        index.times { |i| row += search_group_rows(i) }
+        row
+      end
+
+      # The `+ group` row: always last, always present, never a group.
+      def search_add_group_row : Int32
+        search_group_first_row(@search_query.groups.size)
+      end
+
+      def search_total_rows : Int32
+        search_add_group_row + 1
+      end
+
+      # A group's `any`/`all` chip, and its `x`.
+      def search_group_join_bounds(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
+        y = search_row_y(search_group_first_row(index)) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
+        {search_join_x, y, search_join_col_w, SEARCH_CHIP_H}
+      end
+
+      def search_group_remove_bounds(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
+        x, w = search_group_x_w
+        y = search_row_y(search_group_first_row(index)) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
+        {x, y, w, SEARCH_CHIP_H}
+      end
+
+      # One group's `+ filter` button, or the field standing where it
+      # is: its own last placed slot, since the button trails that
+      # group's chips and wraps with them.
+      def search_group_filter_bounds(index : Int32) : Tuple(Int32, Int32, Int32, Int32)
+        placed = search_group_placement(index)
+        row, x = placed.last
+        y = search_row_y(search_group_first_row(index) + row) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2
+        {x, y, search_filter_w(index), SEARCH_FIELD_H}
+      end
+
+      # The rectangle `drawer.filter` names: the button or field of
+      # whichever group owns the affordance, or the one on the
+      # `+ group` row when the query holds no groups at all.
+      #
+      # Exactly one, always -- `region` matches the first rectangle of
+      # a name, so emitting one per group row would silently assert
+      # only the first and leave the rest unnamed.
+      def search_filter_bounds : Tuple(Int32, Int32, Int32, Int32)
+        if @search_query.groups.empty?
+          y = search_row_y(search_add_group_row) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2
+          return {search_chip_start_x, y, search_filter_w(0), SEARCH_FIELD_H}
+        end
+        search_group_filter_bounds(search_filter_group)
+      end
+
+      # `+ group`. When the query holds no groups it shares its row
+      # with the one `+ filter`, so that an empty drawer is three rows
+      # exactly as it was before AC 3 -- opening the search should not
+      # cost a row for a group nobody has made.
+      def search_add_group_bounds : Tuple(Int32, Int32, Int32, Int32)
+        w = measure_text(SearchDrawer::GROUP_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
+        x = if @search_query.groups.empty?
+              search_chip_start_x + search_filter_w(0) + SEARCH_GAP
+            else
+              search_chip_start_x
+            end
+        y = search_row_y(search_add_group_row) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
+        {x, y, w, SEARCH_CHIP_H}
+      end
+
+      # `Save as view...` and the transient `x`, right-aligned on row 0.
+      #
+      # **They are on row 0 rather than on a filters row, and that is a
+      # reading of W11-B rather than of note 99 §9.** §9 put `Save as
+      # view...` at the right-hand end of the `+ filter` row, and that
+      # sentence is pass 2 describing W8 -- which predates groups
+      # entirely. Under AC 3 there is no single `+ filter` row to
+      # anchor it to: every group row carries its own, because `+
+      # filter` adds to *that* group. W11-B moved it to row 0 for
+      # exactly that reason.
+      #
+      # The `enter  esc` hint gave up this end of row 0. W11-B has
+      # already dropped it, and no expectations file asserted it --
+      # checked rather than forgotten.
       private def search_discard_x_w : Tuple(Int32, Int32)
         w = measure_text(SearchDrawer::DISCARD_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
         {@window_w - TEXT_X - w, w}
@@ -255,59 +434,38 @@ module Burl
         {dx - SEARCH_GAP - w, w}
       end
 
-      # The `+ filter` button, or the field that replaces it while a
-      # term is being typed: the rectangle `drawer.filter` names.
-      def search_filter_bounds : Tuple(Int32, Int32, Int32, Int32)
-        y = search_row_y(2) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2
-        {TEXT_X, y, search_filter_w, SEARCH_FIELD_H}
-      end
-
-      # `Save as view...` and the discard `x`, right-aligned on the first
-      # filters row; the chips wrap in the room to their left.
       def search_discard_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, w = search_discard_x_w
-        y = search_row_y(2) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
-        {x, y, w, SEARCH_CHIP_H}
+        {x, search_row_y(0) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2, w, SEARCH_CHIP_H}
       end
 
       def search_save_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, w = search_save_x_w
-        y = search_row_y(2) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
-        {x, y, w, SEARCH_CHIP_H}
+        {x, search_row_y(0) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2, w, SEARCH_CHIP_H}
       end
 
       # A term chip's text and width: the label, then its own `x`.
-      private def search_tag_chip_text(tag : Search::Tag) : String
-        "#{SearchDrawer.tag_chip_label(tag)}  #{SearchDrawer::CHIP_REMOVE}"
+      private def search_tag_chip_text(term : Search::Term) : String
+        "#{SearchDrawer.tag_chip_label(term)}  #{SearchDrawer::CHIP_REMOVE}"
       end
 
-      # The chips laid out by `SearchDrawer.wrap`, from the right of the
-      # button to the left of `Save as view...`, in the query's order.
-      # `{row, x}` per chip; the same placement feeds the drawing, the
-      # hit tests and the strip's height, so the three cannot disagree.
-      private def search_tag_placement : Array({Int32, Int32})
-        start = TEXT_X + search_filter_w + SEARCH_GAP
-        sx, _ = search_save_x_w
-        widths = @search_query.tags.map { |tag| search_tag_chip_w(tag) }
-        SearchDrawer.wrap(widths, start, sx - SEARCH_GAP, SEARCH_CHIP_GAP)
+      private def search_tag_chip_w(term : Search::Term) : Int32
+        measure_text(search_tag_chip_text(term), MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
       end
 
-      private def search_tag_chip_w(tag : Search::Tag) : Int32
-        measure_text(search_tag_chip_text(tag), MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
-      end
-
-      def search_chip_rows : Int32
-        SearchDrawer.wrapped_rows(search_tag_placement)
-      end
-
-      # One walk for the drawing and the hit tests: `{tag, text, x, y,
-      # w}`, with `y` on the chip's own row.
-      private def each_search_tag_chip(& : Search::Tag, String, Int32, Int32, Int32 -> Nil) : Nil
-        placed = search_tag_placement
-        @search_query.tags.each_with_index do |tag, i|
-          row, x = placed[i]
-          y = search_row_y(2 + row) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
-          yield tag, search_tag_chip_text(tag), x, y, search_tag_chip_w(tag)
+      # One walk for the drawing and the hit tests: `{group, term,
+      # text, x, y, w}`, with `y` on the chip's own wrapped row. The
+      # group index rides along because every verb AC 3 needs takes
+      # one -- a term is removed *from a group*, not from the query.
+      private def each_search_tag_chip(& : Int32, Search::Term, String, Int32, Int32, Int32 -> Nil) : Nil
+        @search_query.groups.each_with_index do |group, index|
+          placed = search_group_placement(index)
+          first = search_group_first_row(index)
+          group.terms.each_with_index do |term, i|
+            row, x = placed[i]
+            y = search_row_y(first + row) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
+            yield index, term, search_tag_chip_text(term), x, y, search_tag_chip_w(term)
+          end
         end
       end
 
@@ -523,7 +681,18 @@ module Burl
         sync_search_picker!
         tag = FilterPicker.accept(@search_picker_rows, @search_picker_selected, @search_filter_field.text)
         return unless tag
-        set_search_query!(SearchDrawer.with_tag(@search_query, tag))
+        # **Which overload matters.** With no groups the term goes
+        # where the default grouping would put it, by kind. With
+        # groups, it goes to the group whose `+ filter` was pressed --
+        # naming the group on an ungrouped query would drop an
+        # `@context` into the projects group, which is the asymmetry
+        # `Query`'s two overloads exist for.
+        query = if @search_query.groups.empty?
+                  @search_query.with_term(tag)
+                else
+                  @search_query.with_term(search_filter_group, tag)
+                end
+        set_search_query!(query)
         close_search_filter!
       end
 
@@ -536,14 +705,17 @@ module Burl
       # way it takes the last scope chip from an empty `in:`.
       private def search_backspace_tag? : Bool
         return false unless @search_focus == SEARCH_FOCUS_FILTER && @search_filter_field.empty?
-        return false if @search_query.tags.empty?
+        return false if @search_query.terms.empty?
         drop_last_search_tag!
         true
       end
 
       def drop_last_search_tag! : Nil
-        return if (last = @search_query.tags.last?).nil?
-        set_search_query!(SearchDrawer.without_tag(@search_query, last.kind, last.name))
+        return if (last = @search_query.terms.last?).nil?
+        # `#without_term` names the term itself and passes `groups:`,
+        # so it keeps an explicit grouping where `copy_with(tags:)`
+        # would re-default it.
+        set_search_query!(@search_query.without_term(last))
       end
 
       private def set_search_query!(query : Search::Query) : Nil
@@ -723,31 +895,70 @@ module Burl
         end
         return unless in_search_drawer?(px, py)
         @mode = Mode::Search unless @mode == Mode::Search
-        case search_row_at(py)
+        row = search_row_at(py)
+        case row
         when 0 then handle_search_find_row_click(px, py)
         when 1 then handle_search_scope_row_click(px, py)
-        else        handle_search_filters_row_click(px, py)
+        else
+          # Rows 3 and down are a group's rows or the `+ group` row
+          # (#507 AC 3), and which is which is arithmetic rather than a
+          # constant now. `#search_group_at` answers it; a row past the
+          # last group is the `+ group` row.
+          if group = search_group_at(row)
+            handle_search_group_row_click(px, py, group)
+          else
+            handle_search_add_group_row_click(px, py)
+          end
         end
       end
 
-      # Which of the strip's rows `py` is on: 0 the toggles and `Find`,
-      # 1 `in:`, 2 and up the filters and their wrapped chip rows.
+      # Which of the strip's rows `py` is on: 0 the toggles, `Find` and
+      # the two acts; 1 `in:`; 2 and up the group rows, their wrapped
+      # chip rows, and finally `+ group`.
       private def search_row_at(py : Int32) : Int32
         {(py - search_drawer_bounds[1] - SEARCH_PAD) // SEARCH_ROW_H, 0}.max
+      end
+
+      # The group whose rows include drawer row `row`, or nil for the
+      # `+ group` row below them all. A row past the end is the
+      # `+ group` row rather than a raise: the strip can be clicked on
+      # the frame a group is removed, and that is the ordinary race
+      # `Query`'s own out-of-range verbs already treat as a no-op.
+      private def search_group_at(row : Int32) : Int32?
+        at = SEARCH_FIXED_ROWS
+        @search_query.groups.each_index do |index|
+          span = search_group_rows(index)
+          return index if row < at + span
+          at += span
+        end
+        nil
       end
 
       private def search_hit?(px : Int32, py : Int32, x : Int32, y : Int32, w : Int32, h : Int32) : Bool
         px >= x && px < x + w && py >= y && py < y + h
       end
 
-      # Row 1: a toggle acts, the `Find` field takes the keys. A press on
-      # the row while the filter field is open closes the field first,
-      # so the press lands on a strip in its resting shape.
+      # Row 0: a toggle acts, the two acts at the right end act, and
+      # the `Find` field takes the keys. A press on the row while the
+      # filter field is open closes the field first, so the press
+      # lands on a strip in its resting shape.
       private def handle_search_find_row_click(px : Int32, py : Int32) : Nil
         close_search_filter! if @search_filter_open
         each_search_toggle do |name, _, _, greyed, x, y, w|
           next unless search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
           @actions[name].call unless greyed
+          return
+        end
+        # `Save as view...` and the transient `x` live here since AC 3
+        # gave the filters row to the groups.
+        sx, sy, sw, sh = search_save_bounds
+        if search_hit?(px, py, sx, sy, sw, sh)
+          @actions["search-keep"].call
+          return
+        end
+        dx, dy, dw, dh = search_discard_bounds
+        if search_hit?(px, py, dx, dy, dw, dh)
+          @actions["search-discard"].call
           return
         end
         fx, fy, fw, fh = search_field_bounds
@@ -770,30 +981,53 @@ module Burl
         end
       end
 
-      # Row 3 and the rows the chips wrap onto (#507): the `+ filter`
-      # button or the field standing where it was, a term chip's `x`,
-      # `Save as view...`, the discard `x`.
-      private def handle_search_filters_row_click(px : Int32, py : Int32) : Nil
-        fx, fy, fw, fh = search_filter_bounds
-        if search_hit?(px, py, fx, fy, fw, fh)
-          @search_filter_open ? (@search_focus = SEARCH_FOCUS_FILTER) : @actions["search-filter"].call
-          return
-        end
-        close_search_filter! if @search_filter_open
-        each_search_tag_chip do |tag, _, x, y, w|
-          next unless search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
-          if on_search_tag_remove?(px, x, w)
-            set_search_query!(SearchDrawer.without_tag(@search_query, tag.kind, tag.name))
+      # One group's row and the rows its chips wrap onto (#507 AC 3):
+      # the group's own `+ filter`, its `any`/`all`, a term chip's `x`,
+      # and the `x` that removes the whole group.
+      private def handle_search_group_row_click(px : Int32, py : Int32, group : Int32) : Nil
+        bx, by, bw, bh = search_group_filter_bounds(group)
+        if search_hit?(px, py, bx, by, bw, bh)
+          if @search_filter_open && group == search_filter_group
+            @search_focus = SEARCH_FOCUS_FILTER
+          else
+            # Which group the completion is adding to is retained
+            # before it opens, so the accept knows where the term goes.
+            @search_filter_group = group
+            @actions["search-filter"].call
           end
           return
         end
-        sx, sy, sw, sh = search_save_bounds
-        if search_hit?(px, py, sx, sy, sw, sh)
-          @actions["search-keep"].call
+        close_search_filter! if @search_filter_open
+        jx, jy, jw, jh = search_group_join_bounds(group)
+        if search_hit?(px, py, jx, jy, jw, jh)
+          set_search_query!(SearchDrawer.toggle_join(@search_query, group))
           return
         end
-        dx, dy, dw, dh = search_discard_bounds
-        @actions["search-discard"].call if search_hit?(px, py, dx, dy, dw, dh)
+        each_search_tag_chip do |index, term, _, x, y, w|
+          next unless index == group && search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
+          set_search_query!(@search_query.without_term(group, term)) if on_search_tag_remove?(px, x, w)
+          return
+        end
+        rx, ry, rw, rh = search_group_remove_bounds(group)
+        set_search_query!(@search_query.without_group(group)) if search_hit?(px, py, rx, ry, rw, rh)
+      end
+
+      # The `+ group` row: `+ group`, and -- only while the query holds
+      # no groups at all -- the one `+ filter`, which adds under the
+      # default grouping rather than to any group. `Save as view...`
+      # and the transient `x` are deliberately not here; W11-B moved
+      # them to row 0 when the filters row became the group rows.
+      private def handle_search_add_group_row_click(px : Int32, py : Int32) : Nil
+        if @search_query.groups.empty?
+          bx, by, bw, bh = search_filter_bounds
+          if search_hit?(px, py, bx, by, bw, bh)
+            @search_filter_open ? (@search_focus = SEARCH_FOCUS_FILTER) : @actions["search-filter"].call
+            return
+          end
+        end
+        close_search_filter! if @search_filter_open
+        gx, gy, gw, gh = search_add_group_bounds
+        @actions["search-group-add"].call if search_hit?(px, py, gx, gy, gw, gh)
       end
 
       # The chip's right-click (#499, Paul 2026-09-07): include becomes
@@ -807,9 +1041,30 @@ module Burl
         end
         # A term chip takes the same gesture (#507): include becomes
         # exclude and back, drawn with a leading `-`.
-        each_search_tag_chip do |tag, _, x, y, w|
+        #
+        # **Which overload is not a style choice -- it decides what a
+        # saved view writes to disk.** On a strip the person never
+        # grouped, the no-group overload re-derives the default
+        # grouping, and #491's rule moves the newly excluded term into
+        # the single trailing `All` group. That movement is the
+        # feature: it is what stops `-+home -+work` widening from
+        # "neither of these" to "lacks home or lacks work". Naming the
+        # group instead would pin the exclusion beside its own kind and
+        # quietly write a grouping the model does not hold.
+        #
+        # Once the person *has* grouped, the reverse holds: flipping
+        # must happen in place, in the row they are pointing at, or
+        # every right-click would collapse their groups back to the
+        # default.
+        each_search_tag_chip do |group, term, _, x, y, w|
           next unless px >= x && px < x + w && py >= y && py < y + SEARCH_CHIP_H
-          set_search_query!(SearchDrawer.toggle_tag_exclude(@search_query, tag.kind, tag.name))
+          flipped = !term.exclude
+          query = if @search_query.default_grouping?
+                    @search_query.with_exclusion(term, flipped)
+                  else
+                    @search_query.with_exclusion(group, term, flipped)
+                  end
+          set_search_query!(query)
           return
         end
       end
@@ -840,8 +1095,7 @@ module Burl
         draw_text(SearchDrawer::FIND_LABEL, fx - SEARCH_GAP - measure_text(SearchDrawer::FIND_LABEL, MENU_FONT_SIZE),
           row1_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
         draw_search_field(@search_field, fx, fy, fw, fh, focused && @search_focus == SEARCH_FOCUS_FIND)
-        hint_w = measure_text(SearchDrawer::HINT, MENU_FONT_SIZE)
-        draw_text(SearchDrawer::HINT, @window_w - TEXT_X - hint_w, row1_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
+        draw_search_acts
 
         row2_text_y = search_row_y(1) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
         draw_text(SearchDrawer::IN_LABEL, TEXT_X, row2_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
@@ -856,36 +1110,79 @@ module Burl
         status_w = measure_text(status, MENU_FONT_SIZE)
         draw_text(status, @window_w - TEXT_X - status_w, row2_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
 
-        draw_search_filters_row(focused)
+        draw_search_group_rows(focused)
         draw_search_picker
       end
 
-      # Row 3 (#507): the button or its field, the term chips on as many
-      # rows as they need, and the two acts at the right end.
-      private def draw_search_filters_row(focused : Bool) : Nil
-        bx, by, bw, bh = search_filter_bounds
-        if @search_filter_open
-          draw_search_field(@search_filter_field, bx, by, bw, bh, focused && @search_focus == SEARCH_FOCUS_FILTER)
-        else
-          draw_thin_outline(bx, by, bw, bh, SEARCH_BORDER)
-          draw_text(SearchDrawer::FILTER_LABEL, bx + SEARCH_CHIP_PAD, by + (bh - MENU_FONT_SIZE) // 2,
-            MENU_FONT_SIZE, SEARCH_CHIP_ON)
-        end
-        each_search_tag_chip do |tag, text, cx, cy, cw|
-          Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, HIGHLIGHT) unless tag.exclude
-          draw_text(text, cx + SEARCH_CHIP_PAD, cy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
-            MENU_FONT_SIZE, tag.exclude ? SEARCH_CHIP_OFF : SEARCH_CHIP_ON)
-        end
-        # `Save as view...` is greyed until there is a transient to keep;
-        # `x` likewise has nothing to discard until then. Both stay drawn
-        # so the row reads the same before and after the first Enter.
+      # `Save as view...` and the transient `x`, at row 0's right end.
+      #
+      # Greyed until there is a transient to keep or discard, and drawn
+      # either way so the row reads the same before and after the first
+      # Enter. Note 99 §15 gives the two acts different weights and the
+      # same glyph: this `x` discards something never written, where a
+      # group's `x` drops a row and the tree's deletes a note.
+      private def draw_search_acts : Nil
         sx, sy, _, _ = search_save_bounds
         dx, dy, _, _ = search_discard_bounds
         act = @search_transient ? SEARCH_CHIP_ON : SEARCH_GREYED
-        draw_text(SearchDrawer::SAVE_LABEL, sx + SEARCH_CHIP_PAD, sy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
-          MENU_FONT_SIZE, act)
-        draw_text(SearchDrawer::DISCARD_LABEL, dx + SEARCH_CHIP_PAD, dy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
-          MENU_FONT_SIZE, act)
+        draw_text(SearchDrawer::SAVE_LABEL, sx + SEARCH_CHIP_PAD,
+          sy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, act)
+        draw_text(SearchDrawer::DISCARD_LABEL, dx + SEARCH_CHIP_PAD,
+          dy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, act)
+      end
+
+      # Rows 3 and down (#507 AC 3, W11-B): one row per group -- its
+      # label, its `any`/`all`, its chips, its own `+ filter` and its
+      # own `x` -- and then the `+ group` row underneath them all.
+      private def draw_search_group_rows(focused : Bool) : Nil
+        groups = @search_query.groups
+        groups.each_with_index do |group, index|
+          text_y = search_row_y(search_group_first_row(index)) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
+          draw_text(search_group_label(index), TEXT_X, text_y, MENU_FONT_SIZE, SEARCH_LABEL)
+          # The join chip, lit on `all`. Lit-means-`all` rather than
+          # lit-means-set, because `any` is the value a group is born
+          # with: a strip of lit chips saying `any` would be four
+          # controls announcing their default.
+          jx, jy, jw, _ = search_group_join_bounds(index)
+          Raylib.draw_rectangle(jx, jy, jw, SEARCH_CHIP_H, HIGHLIGHT) if group.join.all?
+          draw_text(SearchDrawer.join_label(group.join), jx + SEARCH_CHIP_PAD,
+            jy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
+            group.join.all? ? SEARCH_CHIP_ON : SEARCH_CHIP_OFF)
+          rx, ry, _, _ = search_group_remove_bounds(index)
+          draw_text(SearchDrawer::DISCARD_LABEL, rx + SEARCH_CHIP_PAD,
+            ry + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, SEARCH_CHIP_OFF)
+          draw_search_filter_control(index, focused)
+        end
+
+        each_search_tag_chip do |_, term, text, cx, cy, cw|
+          Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, HIGHLIGHT) unless term.exclude
+          draw_text(text, cx + SEARCH_CHIP_PAD, cy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
+            MENU_FONT_SIZE, term.exclude ? SEARCH_CHIP_OFF : SEARCH_CHIP_ON)
+        end
+
+        add_text_y = search_row_y(search_add_group_row) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
+        draw_text(search_group_label(groups.size), TEXT_X, add_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
+        # With no groups at all the one `+ filter` shares this row, and
+        # adds under the default grouping rather than to any group.
+        draw_search_filter_control(0, focused) if groups.empty?
+        gx, gy, gw, gh = search_add_group_bounds
+        draw_thin_outline(gx, gy, gw, gh, SEARCH_BORDER)
+        draw_text(SearchDrawer::GROUP_LABEL, gx + SEARCH_CHIP_PAD,
+          gy + (gh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, SEARCH_CHIP_ON)
+      end
+
+      # One group's `+ filter`: the button, or the field standing where
+      # it was while a term is being typed into that group.
+      private def draw_search_filter_control(index : Int32, focused : Bool) : Nil
+        bx, by, bw, bh = @search_query.groups.empty? ? search_filter_bounds : search_group_filter_bounds(index)
+        if @search_filter_open && index == search_filter_group
+          draw_search_field(@search_filter_field, bx, by, bw, bh,
+            focused && @search_focus == SEARCH_FOCUS_FILTER)
+        else
+          draw_thin_outline(bx, by, bw, bh, SEARCH_BORDER)
+          draw_text(SearchDrawer::FILTER_LABEL, bx + SEARCH_CHIP_PAD,
+            by + (bh - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, SEARCH_CHIP_ON)
+        end
       end
 
       # The completion over the filter field, the link picker's box

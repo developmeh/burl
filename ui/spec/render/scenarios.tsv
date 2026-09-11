@@ -4361,6 +4361,12 @@ search-task-kinds-only	search,search-kind-titles,search-kind-body
 # `lines` steps 1 -> 2, and the match toggle flips text -> regex.
 search-lines-stepped	search,search-lines-next
 search-regex-mode	search,search-match-next
+# AC 4 (note 99 §14): case and regex are two independent toggles, `Aa`
+# and `(.*)`, so all four combinations are reachable. These two are the
+# ones a single cycling chip could never express -- the engine has
+# always been able to perform them and nothing in the app could ask.
+search-case-sensitive	search,search-case-next
+search-regex-case-sensitive	search,search-match-next,search-case-next
 # A regex that does not compile: the engine refuses to run and the
 # drawer says why, in the status line, with no reference created.
 search-regex-error	search,search-match-next,type:(,search-submit

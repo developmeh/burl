@@ -34,6 +34,47 @@ describe Burl::UI::SearchDrawer do
     end
   end
 
+  describe ".toggle_case" do
+    it "flips case without touching the match mode" do
+      q = Q.new
+      q.case_sensitive.should be_false
+      cased = SD.toggle_case(q)
+      cased.case_sensitive.should be_true
+      cased.match.text?.should be_true
+      SD.toggle_case(cased).case_sensitive.should be_false
+    end
+
+    # The claim AC 4 actually makes, and the reason it is not just two
+    # icons: one cycling chip could reach the first row of note 99
+    # §14's table and the last, and the two in between were states the
+    # engine could always perform and nothing could ask for. Asserted
+    # as all four, because a spec that checked only the two new ones
+    # would pass just as happily if the two old ones had been lost.
+    it "reaches all four combinations of case and regex" do
+      reached = [] of {Bool, Bool}
+      [false, true].each do |want_case|
+        [false, true].each do |want_regex|
+          q = Q.new
+          q = SD.step_match(q) if want_regex
+          q = SD.toggle_case(q) if q.case_sensitive != want_case
+          reached << {q.case_sensitive, q.match.regexp?}
+        end
+      end
+      reached.should eq([{false, false}, {false, true}, {true, false}, {true, true}])
+    end
+
+    # The constraint from disk, not a preference (note 99 §14, and
+    # `Query`'s own `case_sensitive` default). A `match:regex` clause
+    # already written to a `.burl` carries no case line, so reading it
+    # back has to give case-sensitive regex -- and stepping the match
+    # mode from the drawer must *not* re-derive case that way, or the
+    # two toggles are welded again by the back door.
+    it "leaves a stored regex clause reading back case-sensitive" do
+      Q.new(match: Burl::Search::Match::Regexp).case_sensitive.should be_true
+      SD.step_match(Q.new).case_sensitive.should be_false
+    end
+  end
+
   describe ".step_lines" do
     it "cycles 0..2 and wraps" do
       q = Q.new(context_lines: 1)
@@ -266,18 +307,49 @@ describe "Burl::UI::SearchDrawer, the filters row (#507)" do
     end
   end
 
-  describe ".tag_chip_label and .toggle_tag_exclude" do
+  describe ".tag_chip_label" do
     it "labels a term with its sigil and a leading minus when excluded" do
       SD.tag_chip_label(Tag.new(kind: TagKind::Project, name: "burl")).should eq("+burl")
       SD.tag_chip_label(Tag.new(kind: TagKind::Context, name: "home", exclude: true)).should eq("-@home")
     end
 
-    it "flips one term between include and exclude and leaves the others" do
-      q = Q.new(tags: [Tag.new(kind: TagKind::Project, name: "burl"),
-                       Tag.new(kind: TagKind::Context, name: "home")])
-      flipped = SD.toggle_tag_exclude(q, TagKind::Context, "home")
-      flipped.tags.map { |t| {t.label, t.exclude} }.should eq([{"+burl", false}, {"@home", true}])
-      SD.toggle_tag_exclude(flipped, TagKind::Context, "home").tags.map(&.exclude).should eq([false, false])
+    # `Query#with_exclusion` is lane A's verb and these two examples are
+    # on loan to it, not a second opinion about it. `Query.term_with_
+    # exclusion` cases over the whole `Term` union and every example in
+    # `search_query_spec.cr` passes it a project tag, so the `Pair` and
+    # `Priority` arms are written and unexercised. They belong beside
+    # the verb; they live here until they are moved, because deleting
+    # them was the alternative and that would have taken the arms'
+    # only coverage with them.
+    it "flips a pair's exclusion, an arm no tag example reaches" do
+      pair = Burl::Search::Pair.new(key: "due", value: "7d")
+      q = Q.new(tags: [pair])
+      flipped = q.with_exclusion(pair, true)
+      flipped.terms.map { |t| {t.label, t.exclude} }.should eq([{"due:7d", true}])
+      flipped.with_exclusion(pair, false).should eq(q)
+    end
+
+    it "flips a priority's exclusion, likewise" do
+      pri = Burl::Search::Priority.new(letter: 'A')
+      q = Q.new(tags: [pri])
+      flipped = q.with_exclusion(pri, true)
+      flipped.terms.map { |t| {t.label, t.exclude} }.should eq([{"(A)", true}])
+      flipped.with_exclusion(pri, false).should eq(q)
+    end
+
+    # The movement the drawer has to draw, and the reason
+    # `#handle_search_right_click` picks its overload by
+    # `#default_grouping?`: on an ungrouped strip an exclusion leaves
+    # its own kind's row and joins the single trailing `All` group.
+    it "moves a newly excluded term into the trailing All group" do
+      burl = Tag.new(kind: TagKind::Project, name: "burl")
+      desk = Tag.new(kind: TagKind::Context, name: "desk")
+      q = Q.new(tags: [burl, desk])
+      q.groups.map(&.join).should eq([Burl::Search::Join::Any, Burl::Search::Join::Any])
+      flipped = q.with_exclusion(desk, true)
+      flipped.groups.size.should eq(2)
+      flipped.groups.last.join.should eq(Burl::Search::Join::All)
+      flipped.groups.last.terms.map(&.label).should eq(["@desk"])
     end
   end
 end
