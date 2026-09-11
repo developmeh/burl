@@ -485,6 +485,8 @@ default dev shell, and every recipe works without taking that shell:
     just check      # refuse on untracked files, flake check, print the counts
     just spec       # the local Crystal loop -- one shard or all three
     just format     # crystal tool format to a fixed point -- twice if it takes twice
+    just lint       # ameba, seconds -- `just spec` does not lint at all
+    just format-check  # ask whether it is formatted; `just format` fixes
     just ui         # nix build .#burl-ui --out-link result-ui
     just render     # verify the render goldens here; never writes them
     just goldens    # re-record them (destructive), then say what moved
