@@ -183,6 +183,8 @@ no longer be is something you have to have read to get a green run.
     just check      # refuse on untracked files, then flake check, then print the counts
     just spec       # the local Crystal loop -- one shard or all three
     just format     # crystal tool format to a fixed point -- twice if it takes twice
+    just lint       # ameba, seconds -- `just spec` does not lint at all
+    just format-check # ask whether it is formatted; `just format` fixes
     just ui         # nix build .#burl-ui --out-link result-ui
     just render     # verify the render goldens here; never writes them
     just goldens    # re-record them (destructive), then say what moved
@@ -384,6 +386,14 @@ first and hit anyway:
   needed; the check prints the sentence and stays a single `--check`,
   because one that reformats to decide whether reformatting is needed
   can never fail.
+- **The two gates the fast loop cannot reach (#452).** `crystal spec`
+  does not lint and does not read the formatter, so `just spec` being
+  green is no evidence about either — and both findings that cost a
+  check slot were ameba's. `just lint` and `just format-check` wrap the
+  same derivations `nix flake check` runs, in about a second each, so a
+  green here means what its name implies. They are deliberately not
+  behind `burl-buildslot.sh`: a gate you ask permission for is a gate
+  that gets skipped.
 - **Counts printed, never remembered.** A commit in this repo carries
   example counts its own run never printed, because the derivations were
   cached and nix said nothing. `just check` reads them back out of each
