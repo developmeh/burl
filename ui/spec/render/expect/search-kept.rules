@@ -16,6 +16,20 @@
 # says not to. So `views` is asserted here beside `search_views`: the
 # file holds one view and the column draws it, collapsed, on the same
 # frame where the strip has already gone.
+#
+# **`searches none` with FILTERS drawn is the other half of that
+# decision, and it is asserted here because nothing asserted it.** A
+# kept view leaves SEARCHES: listing it in the tree *and* in that column
+# would draw one view twice with two different `x` affordances on it --
+# the column's drops the handle, the band's deletes the note. That makes
+# a combination possible which could not occur before, FILTERS drawn
+# with SEARCHES absent, which is why `#filters_section_visible?` lost
+# its `unless searches_section_visible?` opener.
+#
+# It is in this file because a bbox of the moved golden found the
+# CONTEXT column had changed and no directive on this frame said so --
+# half the width of the diff was a decision nothing was pinning. A
+# golden catches that it changed; only a rule says what it should be.
 mode Tasks
 footer_chip tasks
 search_open false
@@ -24,6 +38,8 @@ search_query none
 search_text none
 search_views SEARCH "burl"
 views > SEARCH "burl"
+searches none
+filters burl | titles, body, tasks, tags
 rows 2
 selected 0
 region body.results 400 0 160 430
