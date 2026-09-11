@@ -1,0 +1,19 @@
+# AC 3: a group flipped to `all`.
+#
+# **This is the query option A could not express.** Note 99 §13 says
+# so in Paul's own terms: chips of one kind were always OR'd, so
+# `+burl AND +design` -- two tags on one task -- was unsayable, and it
+# is the reason option B was picked over printing the existing rule.
+# A single group set to `all` is that query.
+#
+# The chips are identical to `search-groups-two`. Only the join moved,
+# and only `search_groups` reports it: the pixels differ by one word
+# in one chip, which a golden can photograph and cannot name.
+#
+# `@desk,`'s comma is the fixture's own word -- see
+# `search-groups-two.rules`, which is this frame's pair.
+mode Search
+search_open true
+search_filter_open false
+search_tags +burl, @desk,
+search_groups any +burl | all @desk,

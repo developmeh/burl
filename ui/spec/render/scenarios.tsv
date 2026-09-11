@@ -4633,6 +4633,18 @@ search-chips-wrapped-at-default	search,search-filter,type:+alphabet,search-filte
 # A term chip's right-click flips it to an exclusion, the scope chip's
 # own gesture (#499, Paul): drawn with a leading `-`.
 search-chip-excluded	search,search-filter,type:+burl,search-filter-accept,right-click:90:413
+# AC 3's group rows (W11-B). `search-group-add` leaves the new group
+# current, so the `search-filter` after it adds to the row just made --
+# which is both the gesture a person makes and what lets these spell
+# two groups without computing a y that chip wrapping would move.
+#
+# The empty row is the point of the first one: `#with_group` is the
+# only verb that can leave a group with no terms, and the drawer draws
+# the rows from `#groups` rather than from `#terms` precisely so that
+# row survives the frame it is created on.
+search-group-empty	search,search-filter,type:+burl,search-filter-accept,search-group-add
+search-groups-two	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept
+search-groups-all	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept,search-group-join
 
 # --- #507: a saved view is a row in the tree -------------------------
 #
