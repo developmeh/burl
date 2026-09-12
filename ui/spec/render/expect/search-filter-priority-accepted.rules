@@ -1,0 +1,40 @@
+# #521, and this is the one that asserts Paul's sentence: "+filters does
+# not let me select anything". Typing `(A)` and pressing Enter produces
+# a chip. Before the fix it produced nothing -- `Vocabulary::Entry#term`
+# answered nil for a priority, so `FilterPicker.accept` returned nothing
+# and Enter was a no-op on a row the list had just counted.
+#
+# ## Deliberately a different claim from `search-filter-kv-and-priority`
+#
+# That frame asserts the **paint** -- which rows are drawn live and
+# which greyed. This one asserts the **outcome**. They fail for
+# different causes and neither covers the other:
+#
+#   - a greying regression moves that row set and leaves this chip
+#     alone, because a row can be painted live and still accept nothing;
+#   - an acceptance regression empties this chip and leaves that row set
+#     alone, because the paint is read from `#term` being non-nil and
+#     not from what `accept` does with it.
+#
+# Shipping only the first while believing it covered the second is how
+# #510 was closed while still broken for him. A row drawn as available
+# is not a row he can take.
+#
+# It also needs **no pasted file**: the demo seed already carries one
+# `(A)` task, which is why this scenario is three steps where the other
+# one is nine.
+#
+# `search_tags` is the drawer's term chips, so `(A)` here is the
+# priority having survived the whole trip -- vocabulary entry, term,
+# `Query#with_term`, and the chip row. `search_query none` says the
+# query has not been *run*; accepting a filter builds it and does not
+# search, which is `search-filter-accepted`'s assertion one row over and
+# is unchanged by this ticket.
+mode Search
+search_open true
+search_filter_open false
+search_focus find
+search_tags (A)
+search_transient false
+search_query none
+search_picker none

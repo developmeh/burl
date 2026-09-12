@@ -10,7 +10,19 @@ search_tags none
 search_picker_selected 0
 region drawer 0 348 800 82
 # The offer before a letter is typed: the fixture's own words, most
-# used first, each with its count; a priority listed greyed. `@desk,`
+# used first, each with its count.
+#
+# **The priority is drawn live since #521**, where this line used to say
+# "a priority listed greyed". That was the defect Paul reported, and
+# this frame is the smallest photograph of the fix there is: the golden
+# moved by 145 pixels in a 19x15 box, which is the `(A)` label and
+# nothing else, changing from `SEARCH_GREYED` to `SEARCH_CHIP_ON`.
+#
+# The assertion below did **not** change, and that is worth knowing
+# rather than rediscovering: a manifest row reads `label count` plus
+# `greyed` only when it is *not* acceptable, so `(A) 1` is the same
+# string before and after. The rules could not see this fix; only the
+# pixels could. `@desk,`
 # is the file's word as the todotxt parser reads it -- the fixture's
 # task says `@desk, see [[...]]` and the comma travels with the context.
 # Deliberate, not a fixture slip: `burl-link-followed.rules` argues for
