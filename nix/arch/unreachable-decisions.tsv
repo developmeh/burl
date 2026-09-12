@@ -1,0 +1,190 @@
+# One line per dead def, tab separated:
+#
+#   <verb>	<file> <Type#method>	<reason>
+#
+# The verb is one of three:
+#
+#   ?       nobody has ruled on it yet. THIS IS NOT A DECISION -- the
+#           check counts it as undecided and stays red. Every row below
+#           ships as `?` so the pass is an edit rather than a
+#           transcription.
+#   delete  agreed to go. Reported every run until it does, and NOT red:
+#           making agreed deletions red would paint the tree red the
+#           moment the decisions were made.
+#   keep    staying, and it needs a reason a later reader can check.
+#
+# The key carries no line or column. A def that moves down its file is
+# the same def, and a baseline that churns on formatting is one nobody
+# reads.
+#
+# ## What this list is, and what it is not
+#
+# Measured 2026-09-12 on master `972c5708` plus `lane-518-phase0`, by
+# `crystal tool unreachable --tallies -i lib` over all three binaries,
+# intersected: **a def is here only if every binary that compiles it
+# reports no callers.** 145 rows, out of 2,556 defs that are unreachable
+# in one binary and live in another -- those are shared code and are not
+# on this list, deliberately.
+#
+# It is NOT a list of things to delete. It is a list of things nobody
+# has ruled on. The analysis is the compiler's own whole-program pass
+# and it cannot see a call through a proc table, a macro or
+# `responds_to?`, so it errs toward reporting a live def as dead -- which
+# is exactly why `keep` exists and why a reason is asked for.
+#
+# Sections are the binaries that compile each def. That is context for
+# whoever later asks why a tree carries something, not part of the
+# decision.
+
+# --- compiled by all three binaries (70) ---
+?	src/burl/attachment.cr Burl::Attachment#present?	
+?	src/burl/attachments.cr Burl::Attachments#chunked_bytes_for_hash?	
+?	src/burl/blocks.cr Burl::Blocks#append	
+?	src/burl/blocks.cr Burl::Blocks#by_note	
+?	src/burl/blocks.cr Burl::Blocks#consistent?	
+?	src/burl/blocks.cr Burl::Blocks#count	
+?	src/burl/blocks.cr Burl::Blocks#delete	
+?	src/burl/blocks.cr Burl::Blocks#desynchronised	
+?	src/burl/blocks.cr Burl::Blocks#find	
+?	src/burl/blocks.cr Burl::Blocks#insert	
+?	src/burl/blocks.cr Burl::Blocks#max_ordinal	
+?	src/burl/blocks.cr Burl::Blocks#reorder	
+?	src/burl/blocks.cr Burl::Blocks#set_rich_spans	
+?	src/burl/blocks.cr Burl::Blocks#text_of	
+?	src/burl/checkout.cr Burl::Checkout.apply!	
+?	src/burl/checkout.cr Burl::Checkout.restore_settings	
+?	src/burl/checkout.cr Burl::Checkout.revert!	
+?	src/burl/checkout.cr Burl::Checkout.unwind_imports	
+?	src/burl/checkout.cr Burl::Checkout.upsert	
+?	src/burl/checkout.cr Burl::Checkout::Pass#initialize	
+?	src/burl/database.cr Burl::Database#publish_copy_to	
+?	src/burl/database.cr Burl::Database#revert_to!	
+?	src/burl/device_id.cr Burl::DeviceId.reset!	
+?	src/burl/dictionary.cr Burl::Dictionary#knows?	
+?	src/burl/file_settings.cr Burl::FileSettings#get	
+?	src/burl/file_settings.cr Burl::FileSettings#pairs	
+?	src/burl/file_settings.cr Burl::FileSettings#size	
+?	src/burl/ike.cr Burl::Ike.index	
+?	src/burl/link_identity.cr Burl::LinkIdentity.derived?	
+?	src/burl/markdown_display.cr Burl::MarkdownDisplay::Hidden#size	
+?	src/burl/markdown_flush.cr Burl::MarkdownFlush.adopted?	
+?	src/burl/markdown_tasks.cr Burl::MarkdownTasks::Item#sentinel	
+?	src/burl/merkle.cr Burl::Merkle#body_of	
+?	src/burl/merkle.cr Burl::Merkle#consistent?	
+?	src/burl/merkle.cr Burl::Merkle#garbage_count	
+?	src/burl/merkle.cr Burl::Merkle#object_count	
+?	src/burl/merkle.cr Burl::Merkle#recompute!	
+?	src/burl/merkle.cr Burl::Merkle#restated	
+?	src/burl/merkle.cr Burl::Merkle#root_settings	
+?	src/burl/merkle.cr Burl::Merkle#settings_object	
+?	src/burl/merkle.cr Burl::Merkle#stale_notes	
+?	src/burl/merkle.cr Burl::Merkle.parse_root	
+?	src/burl/merkle.cr Burl::Merkle.parse_settings	
+?	src/burl/merkle.cr Burl::Merkle::Attached#empty?	
+?	src/burl/merkle_diff.cr Burl::Merkle::Diff.between	
+?	src/burl/merkle_diff.cr Burl::Merkle::Diff::Change#content_changed?	
+?	src/burl/merkle_diff.cr Burl::Merkle::Diff::Change#moved?	
+?	src/burl/merkle_diff.cr Burl::Merkle::Diff::Change#reordered?	
+?	src/burl/notes.cr Burl::Notes#reachable	
+?	src/burl/notes.cr Burl::Notes#search_like	
+?	src/burl/notes.cr Burl::Notes#symlink_children	
+?	src/burl/notes.cr Burl::Notes#tagged_with	
+?	src/burl/search.cr Burl::Search::Span#to_range	
+?	src/burl/search_query.cr Burl::Search::Query#pairs	
+?	src/burl/search_query.cr Burl::Search::Query#priorities	
+?	src/burl/shaders.cr Burl::Shaders#count	
+?	src/burl/shaders.cr Burl::Shaders#exists?	
+?	src/burl/task_write.cr Burl::TaskWrite::Result#stale?	
+?	src/burl/task_write.cr Burl::TaskWrite::Result#written?	
+?	src/burl/tasks.cr Burl::Tasks#of	
+?	src/burl/tasks.cr Burl::Tasks::Task#blocked?	
+?	src/burl/tasks.cr Burl::Tasks::Task#due_date	
+?	src/burl/tasks.cr Burl::Tasks::Task#sentinel	
+?	src/burl/write_audit.cr Burl::WriteAudit.clear	
+?	src/burl/write_audit.cr Burl::WriteAudit.enabled=	
+?	src/burl/write_audit.cr Burl::WriteAudit.enabled?	
+?	src/burl/write_audit.cr Burl::WriteAudit.violations	
+?	src/burl/write_audit.cr Burl::WriteAudit.watching	
+?	src/burl/write_audit.cr Burl::WriteAudit::Violation#site	
+?	src/burl/write_audit.cr Burl::WriteAudit::Violation#to_s	
+
+# --- compiled by burl-ui only (66) ---
+?	src/burl_ui/app_settings.cr Burl::UI::App#settings_visible_rows	
+?	src/burl_ui/app_shader_icons.cr Burl::UI::App#shader_failures	
+?	src/burl_ui/app_structured_view.cr Burl::UI::App#structured_link_at	
+?	src/burl_ui/app_table_cell.cr Burl::UI::App#table_cell_focus	
+?	src/burl_ui/app_table_cell.cr Burl::UI::App#table_cell_ref	
+?	src/burl_ui/app_todo_context.cr Burl::UI::App#todo_tag_kind_of_row	
+?	src/burl_ui/app_write_conflicts.cr Burl::UI::App#line_conflict_rows	
+?	src/burl_ui/attachment_refs.cr Burl::UI::AttachmentRefs::Ref#end_index	
+?	src/burl_ui/attachment_refs.cr Burl::UI::AttachmentRefs::Ref#on?	
+?	src/burl_ui/body_blocks.cr Burl::UI::BodyBlocks.editor_for	
+?	src/burl_ui/clay_render.cr Burl::UI::ClayRender::Rect#empty?	
+?	src/burl_ui/context_section.cr Burl::UI::ContextSection#collapse	
+?	src/burl_ui/context_section.cr Burl::UI::ContextSection#expand_rows	
+?	src/burl_ui/context_section.cr Burl::UI::ContextSection#toggle_collapsed	
+?	src/burl_ui/context_section.cr Burl::UI::ContextSection#trailing_row_at	
+?	src/burl_ui/context_section.cr Burl::UI::ContextSection#with_state	
+?	src/burl_ui/edit_controller.cr Burl::UI::EditController#can_redo?	
+?	src/burl_ui/edit_controller.cr Burl::UI::EditController#can_undo?	
+?	src/burl_ui/fonts.cr Burl::UI::Fonts::MeasureCache#clear	
+?	src/burl_ui/fonts.cr Burl::UI::Fonts::MeasureCache#size	
+?	src/burl_ui/fonts.cr Burl::UI::Fonts::PenCache#clear	
+?	src/burl_ui/fonts.cr Burl::UI::Fonts::PenCache#size	
+?	src/burl_ui/icon.cr Burl::UI::Icon.glyph	
+?	src/burl_ui/icon.cr Burl::UI::Icon.scheme	
+?	src/burl_ui/icon_picker.cr Burl::UI::IconPicker::Entry#default?	
+?	src/burl_ui/icon_picker.cr Burl::UI::IconPicker::Status#selectable?	
+?	src/burl_ui/layout.cr Burl::UI::Layout.arena_bytes	
+?	src/burl_ui/layout.cr Burl::UI::Layout.clay_version	
+?	src/burl_ui/link_picker.cr Burl::UI::LinkPicker::Results#candidate_at	
+?	src/burl_ui/lru_budget.cr Burl::UI::LruBudget(K, V)#includes?	
+?	src/burl_ui/lru_budget.cr Burl::UI::LruBudget(K, V)#size	
+?	src/burl_ui/markdown.cr Burl::UI::Markdown.append_text	
+?	src/burl_ui/markdown.cr Burl::UI::Markdown.bullet_list?	
+?	src/burl_ui/markdown.cr Burl::UI::Markdown.document?	
+?	src/burl_ui/markdown.cr Burl::UI::Markdown.inline_code?	
+?	src/burl_ui/markdown.cr Burl::UI::Markdown.paragraph?	
+?	src/burl_ui/markdown.cr Burl::UI::Markdown.text	
+?	src/burl_ui/overlay.cr Burl::UI::Overlay::Budget#fits?	
+?	src/burl_ui/platform.cr Burl::UI::Platform.cache_dir	
+?	src/burl_ui/platform.cr Burl::UI::Platform.launcher	
+?	src/burl_ui/platform.cr Burl::UI::Platform.reset_launcher	
+?	src/burl_ui/regions.cr Burl::UI::Regions.all_named	
+?	src/burl_ui/regions.cr Burl::UI::Regions.innermost	
+?	src/burl_ui/regions.cr Burl::UI::Regions.promised?	
+?	src/burl_ui/regions.cr Burl::UI::Regions::Region#area	
+?	src/burl_ui/regions.cr Burl::UI::Regions::Region#contains?	
+?	src/burl_ui/search_results.cr Burl::UI::SearchResults.row_of	
+?	src/burl_ui/search_results.cr Burl::UI::SearchResults.total_rows	
+?	src/burl_ui/search_results.cr Burl::UI::SearchResults::Row#hit?	
+?	src/burl_ui/search_results.cr Burl::UI::SearchResults::Row#task?	
+?	src/burl_ui/settings.cr Burl::UI::Settings#decrease_font!	
+?	src/burl_ui/settings.cr Burl::UI::Settings#increase_font!	
+?	src/burl_ui/settings.cr Burl::UI::Settings.recent_label	
+?	src/burl_ui/shader_cache.cr Burl::UI::ShaderCache#failures	
+?	src/burl_ui/shader_cache.cr Burl::UI::ShaderCache#program	
+?	src/burl_ui/shader_cache.cr Burl::UI::ShaderCache#size	
+?	src/burl_ui/shader_cache.cr Burl::UI::ShaderCache::Entry#ok?	
+?	src/burl_ui/shader_inventory.cr Burl::UI::ShaderInventory.sources	
+?	src/burl_ui/table_cell.cr Burl::UI::TableCell.apply	
+?	src/burl_ui/table_cell.cr Burl::UI::TableCell.count	
+?	src/burl_ui/task_list.cr Burl::UI::TaskList.build	
+?	src/burl_ui/task_list.cr Burl::UI::TaskList.context_header	
+?	src/burl_ui/theme.cr Burl::UI::Theme#accents	
+?	src/burl_ui/theme.cr Burl::UI::Theme#illegible_slots	
+?	src/burl_ui/tree_hit.cr Burl::UI::TreeHit.marker_column_width	
+?	src/burl_ui/virtual_note.cr Burl::UI::VirtualNote::TaskSource#with_filter	
+
+# --- compiled by burl-backend and burl-ui (8) ---
+?	src/burl/serve/blobs.cr Burl::Serve::Blobs#bytes?	
+?	src/burl/serve/blobs.cr Burl::Serve::Blobs#indexed	
+?	src/burl/serve/blobs.cr Burl::Serve::Blobs::Blob#each_slice	
+?	src/burl/serve/client.cr Burl::Serve::Client::Identity#proof	
+?	src/burl/serve/gate.cr Burl::Serve::Gate#failures	
+?	src/burl/serve/host.cr Burl::Serve::Host#base_url	
+?	src/burl/serve/rehydrate.cr Burl::Serve::Rehydrate::Report#bytes	
+?	src/burl/serve/rehydrate.cr Burl::Serve::Rehydrate::Report#to_json	
+
+# --- compiled by burl-mcp only (1) ---
+?	src/burl/mcp/tools.cr Burl::MCP::Tools#todotxt_note	

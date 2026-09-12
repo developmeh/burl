@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# `checks.burl-shape`: how big the files and the defs are, ratcheted on
+# named violations (#518 phase 0, B item).
+#
+# Usage: bash shape-check.sh <repo-root>
+#
+# ## What is here and what is deliberately not
+#
+# The backlog item asks for three measurements: non-comment lines per
+# file, code lines per def, and **ivars and constants per type**. The
+# first two are here. The third is not, and the reason is the one this
+# directory keeps running into.
+#
+# `App` is one type reopened across 53 files. A per-file count of ivars
+# is not a count per type, and calling it one would be naming a proxy
+# after its subject -- the error `arch-lib.sh`'s header ends on. The
+# honest per-type answer needs to know which reopening belongs to which
+# type, which is a parser's job and phase 1's.
+#
+# What the item was reaching for is already measured, better, one file
+# over: `checks.burl-seams` counts which files write each piece of App's
+# state, which is the coupling question a raw ivar count is a proxy for.
+# So this omission is a decision rather than a gap, and duplicating it
+# badly here would have produced a second number that disagreed with the
+# first.
+#
+# ## Which way it fails
+#
+# Confident in one way and safe in the other, both argued in
+# `shape-rules.sh`: def extents come from indent-matched `end`s, so a
+# tree the formatter has not normalised would measure defs wrongly and
+# nothing would say so; and a `#` inside a string makes a file measure
+# slightly smaller than it is, which can only keep a file out of a
+# baseline rather than put one in.
+set -uo pipefail
+
+root="${1:?usage: shape-check.sh <repo-root>}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./arch-lib.sh
+. "$here/arch-lib.sh"
+# shellcheck source=./shape-rules.sh
+. "$here/shape-rules.sh"
+
+: "${ARCH_STORE:="$here/store"}"
+export ARCH_STORE
+arch_init
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+cd "$root" || exit 2
+
+# Found rather than listed, so a new source directory is covered the day
+# it is written. Repo-relative, because a baseline keyed by an absolute
+# path is unusable anywhere but the machine that recorded it.
+find backend/src ui/src raylib-widgets/src todotxt/src plantuml/src \
+  -name '*.cr' 2>/dev/null | sort >"$work/files"
+arch_population "Crystal source files" "$work/files"
+
+shape_file_lines "$work/files" "$work/lines"
+shape_defs "$work/files" "$work/defs"
+
+# The instrument's own sensitivity, and it is not decoration. If the def
+# scanner stops matching -- a Crystal syntax change, a formatter change,
+# a broken regex -- it returns nothing, every "over the limit" list is
+# empty, and every rule here reports green forever. Zero defs in a tree
+# this size is an instrument failure, never a clean result.
+arch_population "defs found across those files" "$work/defs"
+
+echo "  $(awk '$2 == "branching"' "$work/defs" | wc -l) branching, $(awk '$2 == "table"' "$work/defs" | wc -l) tables (no branch, excused)"
+
+shape_big_files "$work/lines" "$work/bigfiles"
+arch_rule "a source file is under $SHAPE_MAX_FILE_LINES non-comment lines" "$work/bigfiles"
+
+shape_big_defs "$work/defs" "$work/bigdefs"
+arch_rule "a branching def is under $SHAPE_MAX_DEF_LINES code lines" "$work/bigdefs"
+
+# The exemption's cost, printed every run and never a violation. An
+# exemption nobody can see the size of is one nobody can argue with.
+shape_excused_tables "$work/defs" "$work/tables"
+if [ -s "$work/tables" ]; then
+  echo "  tables over the def limit, excused for having no branch:"
+  sed 's/^/    /' "$work/tables"
+fi
+
+exit "$arch_rc"
