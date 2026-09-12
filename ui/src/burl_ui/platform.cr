@@ -159,9 +159,6 @@ module Burl
 
       @@launcher : Launcher = DEFAULT_LAUNCHER
 
-      def self.launcher : Launcher
-        @@launcher
-      end
 
       def self.launcher=(launcher : Launcher) : Launcher
         @@launcher = launcher
@@ -297,9 +294,6 @@ module Burl
         Burl::Paths.config_dir
       end
 
-      def self.cache_dir : String
-        Burl::Paths.cache_dir
-      end
 
       def self.state_dir : String
         Burl::Paths.state_dir

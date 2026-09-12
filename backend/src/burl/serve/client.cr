@@ -48,9 +48,6 @@ module Burl
       # from the host** -- a fingerprint the host stated would be a claim
       # compared against itself.
       record Identity, key : Bytes, fingerprint : String do
-        def proof(nonce : String) : String
-          HostKey.proof_with(key, nonce)
-        end
       end
 
       # What a completed fetch did. `resumed_from` is zero for a transfer

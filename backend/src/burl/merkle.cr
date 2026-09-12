@@ -691,11 +691,6 @@ module Burl
       BlockObject.new(hash, stable_id, block_text, rich_spans)
     end
 
-    # The note children only -- what every walker of the forest wants,
-    # and unchanged in meaning across the v1 -> v2 root bump.
-    def self.parse_root(text : String) : Array(String)
-      parse_root_object(text).children
-    end
 
     # Both root serialisations are read, and that is not leniency: a
     # fork pin, a checkpoint or a history root written before

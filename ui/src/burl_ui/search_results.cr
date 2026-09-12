@@ -179,9 +179,6 @@ module Burl
         widening : Burl::Search::Widening? = nil,
         task_index : Int32? = nil,
         tokens : Array(Token) = NO_TOKENS do
-        def hit? : Bool
-          kind.hit?
-        end
 
         # Can clicking this row take somebody somewhere?
         def jumpable? : Bool
@@ -366,14 +363,6 @@ module Burl
         previous.sections.reject { |section| held.includes?(section.note_id) }
       end
 
-      # The scrollable extent, which is every row: unlike the body
-      # pane's other producers there is no header row held outside the
-      # scroll. The header sentence scrolls with the document because
-      # it is *part of* the document -- section 2's reference prints it
-      # as the first line of the results buffer, not as chrome.
-      def self.total_rows(rows : Array(Row)) : Int32
-        rows.size
-      end
 
       # The row a note's line is on, or nil -- what a jump needs after
       # `Search.reresolve` has said which line to go to.

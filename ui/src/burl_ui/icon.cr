@@ -181,26 +181,6 @@ module Burl
         BUILTINS.find { |b| b.id == id }
       end
 
-      # What the tree's slot should paint for this value *if it paints
-      # text at all*, or nil to leave the row's chevron alone.
-      #
-      # Deliberately the only place that answers that question, and
-      # deliberately **not called by anything yet**: painting the slot is
-      # ticket #122's, for shaders and built-ins alike, and it is one
-      # ticket rather than two because both have to answer the same
-      # question first -- what happens to the expansion chevron, which is
-      # *information* (this row has children, and they are hidden) where
-      # an icon is decoration. ADR-0023 §3 answers it for shaders with the
-      # `open` uniform; a built-in has no uniform, so the answer for a
-      # built-in is a genuinely open design question and answering it here
-      # would be answering it in the wrong ticket, twice, in two ways.
-      #
-      # It exists now because the *picker* needs it: a list of built-ins
-      # that did not show what each one looks like would be asking the
-      # user to choose from eight words.
-      def self.glyph(value : String?) : String?
-        builtin(value).try(&.glyph)
-      end
 
       # `"marker"`/`"shader"`/whatever was written, or nil for the
       # default and for a value with no separator in it at all.

@@ -884,12 +884,6 @@ module Burl
         settings_scroll.visible?(row)
       end
 
-      # How many form rows are on screen. `SETTINGS_FORM_ROWS` is how
-      # many exist; the two are equal at every window with room for
-      # them.
-      def settings_visible_rows : Int32
-        settings_scroll.visible
-      end
 
       # A control's own box measured from the panel's top edge rather
       # than from the window's. Everything below is stated this way so

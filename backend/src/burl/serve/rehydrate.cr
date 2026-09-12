@@ -66,14 +66,6 @@ module Burl
           filled.sum(&.size_raw)
         end
 
-        def to_json(json : JSON::Builder) : Nil
-          json.object do
-            json.field "filled", filled.size
-            json.field "unavailable", unavailable.size
-            json.field "already_present", already.size
-            json.field "bytes", bytes
-          end
-        end
       end
 
       # Every handle in `db` whose bytes are absent -- what a

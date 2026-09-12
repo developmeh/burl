@@ -170,10 +170,6 @@ module Burl
         !@table_cell.nil?
       end
 
-      # The focused cell's ordinal, for `app_markdown.cr` and for specs.
-      def table_cell_focus : Int32?
-        @table_cell
-      end
 
       # What the caret is currently sitting in, as text. Nil with no
       # focus. Read by the render harness's manifest and by specs; the
@@ -194,11 +190,6 @@ module Burl
       # commit, not once per frame, and it is the same `Markdown.parse`
       # the structural view already runs on a memo miss.
 
-      # `ordinal` as the ticket's triple, or nil when the body has no
-      # such cell.
-      def table_cell_ref(ordinal : Int32) : TableCell::Ref?
-        TableCell.ref(body_text, ordinal)
-      end
 
       # The `ordinal`-th cell's **source** text, or nil when the source
       # has no such cell -- the ragged-row refusal and the out-of-range

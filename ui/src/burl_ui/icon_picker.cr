@@ -182,9 +182,6 @@ module Burl
         # default, which is what keeps every existing construction of an
         # `Entry` spelled the way it already was.
         install : String? = nil do
-        def default? : Bool
-          kind.default?
-        end
       end
 
       # What a library row says about itself.

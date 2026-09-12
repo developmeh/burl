@@ -994,12 +994,6 @@ module Burl
         kind.project? ? TODO_ROW_PROJECT : TODO_ROW_CONTEXT
       end
 
-      def todo_tag_kind_of_row(row : Int32) : TodoTagKind?
-        case row
-        when TODO_ROW_PROJECT then TodoTagKind::Project
-        when TODO_ROW_CONTEXT then TodoTagKind::Context
-        end
-      end
 
       # The caret's line's tags of this kind, in the order the sentence
       # has them -- which is `TodoLine`'s own order and therefore the
