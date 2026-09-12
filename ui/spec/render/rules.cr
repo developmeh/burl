@@ -143,6 +143,16 @@ class Frame
   end
 end
 
+# One half of the tree's drop visual: which row it describes, and the
+# `y` it was actually drawn at (#508).
+record DragTargetHalf, row : Int32, y : Int32
+
+# The drop visual a frame drew. Either half is nil when that half was not
+# drawn -- a drop at root outlines no parent, and either is skipped when
+# its row has scrolled out of the visible window -- and both nil is the
+# ordinary "no drag in progress" frame, which is 385 of them.
+record DragTarget, line : DragTargetHalf?, parent : DragTargetHalf?
+
 record Row,
   index : Int32,
   depth : Int32,
@@ -265,6 +275,20 @@ class Manifest
   # string when no drag is in progress -- and for any manifest that
   # predates the field.
   getter matrix_drag : String
+  # The tree drop target this frame *drew*, or `nil` when the manifest
+  # has no `drag_target` key at all -- which means a burl predating #508
+  # wrote it, not that nothing was drawn. #508.
+  #
+  # **Those two are different and this type is what keeps them apart.**
+  # A frame with no drag in progress is a present `DragTarget` with both
+  # halves nil; a frame nobody measured is nil here. Collapsing them
+  # would let `drag_target none` pass against a binary that never emitted
+  # the field, which is #205's shape -- an assertion that cannot fail
+  # reading as an assertion that held.
+  #
+  # The drawn `y`, not the row the model resolved, and the whole value of
+  # the field is in that choice -- see its note in `app_manifest.cr`.
+  getter drag_target : DragTarget?
   # Where each of #332's four quadrants is scrolled to, exactly as the
   # manifest spells it -- `"do 0 schedule 0 delegate 3 drop 0"`. Empty
   # for a manifest that predates the field.
@@ -581,6 +605,16 @@ class Manifest
     @extension = j["extension"]?.try(&.as_s) || ""
     @view = j["view"]?.try(&.as_s) || ""
     @matrix_drag = j["matrix_drag"]?.try(&.as_s) || ""
+    # Absent only for a manifest a burl older than #508 wrote, which is
+    # why this is `nil` rather than an empty `DragTarget`: the rules that
+    # read it have to be able to refuse that manifest instead of passing
+    # over it.
+    @drag_target = j["drag_target"]?.try do |dt|
+      half = ->(key : String) do
+        dt[key]?.try { |h| h.as_h? ? DragTargetHalf.new(row: h["row"].as_i, y: h["y"].as_i) : nil }
+      end
+      DragTarget.new(line: half.call("line"), parent: half.call("parent"))
+    end
     @matrix_scroll = j["matrix_scroll"]?.try(&.as_s) || ""
     @calendar_month = j["calendar_month"]?.try(&.as_s) || ""
     @calendar_scroll = j["calendar_scroll"]?.try(&.as_i) || -1
@@ -994,6 +1028,77 @@ class Rules
     check "rows are drawn top to bottom in index order" do
       ys = m.rows.sort_by(&.index).map { |r| r.text_bbox[1] }
       ys.each_cons(2).all? { |(a, b)| b > a }
+    end
+
+    # #508: the drop visual must sit on the row it describes.
+    #
+    # Built in rather than opt-in, and that is the whole point of it.
+    # `#draw_drag_target` computes its `y` from the row index a second
+    # time instead of reusing the loop's, so it is a second expression of
+    # one placement rule -- and #507 changed the other one and left this
+    # behind, which drew the insertion line and the outlined parent a
+    # saved-views band above the rows they meant. A rule somebody has to
+    # remember to write is a rule the next scenario inherits by not
+    # copying it.
+    #
+    # The comparison is against `band_bbox` out of `@drawn_rows`, which
+    # the row loop populated from *its* arithmetic. So this is two
+    # independently recorded numbers agreeing, not one number read back.
+    # It is also why the check names no pixel: a pinned `line_y 83` would
+    # be a third expression of the same rule and the next thing to expire,
+    # where "the line is on its row" survives any band height, any row
+    # height, and the next thing drawn above the tree.
+    #
+    # Vacuous on the 386 frames that hold no drag, which is correct and
+    # is also why `views-band-drag-hover` asserts the target's *presence*
+    # in its own `.rules`: an invariant that can only pass is not a
+    # guard, and something has to make this one answerable.
+    # A half naming a row the manifest does not hold is a FAILURE, not a
+    # skip, with exactly one arm for the case where that is legitimate.
+    #
+    # `line_row_index` runs to `rows.size` inclusive, because a drop
+    # *after* the last row is a real target -- there is no row there to
+    # compare against, so that one arm compares against the bottom edge
+    # of the last row's band instead. Every other way to reach a missing
+    # row is a defect: an index the model got wrong, or a target row
+    # scrolled out of view, which `#draw_drag_target` is supposed to skip
+    # drawing entirely rather than draw somewhere.
+    #
+    # Skipping instead would make all three green, and the third is the
+    # one that matters: a guard that passes when it cannot find what it
+    # was asked to measure is the shape this whole ticket is about.
+    #
+    # **Known blind spot, written down rather than left to be
+    # rediscovered: `scroll_offset` is 0 in every drag scenario there
+    # is.** Both sides of this comparison subtract the same local, so a
+    # wrong scroll basis cancels and this invariant could not see it.
+    # Closing that needs a drag held over a scrolled tree, which no
+    # scenario does; it is on the ledger rather than in this lane.
+    if dt = m.drag_target
+      {"line" => dt.line, "parent" => dt.parent}.each do |name, half|
+        next unless half
+        if row = m.row(half.row)
+          band_y = row.band_bbox[1]
+          check "drag target's #{name} is drawn on row #{half.row} " \
+                "(y #{half.y}, that row's band starts at #{band_y})" do
+            half.y == band_y
+          end
+        elsif name == "line" && half.row == m.rows.size && (last = m.row(m.rows.size - 1))
+          # The end-of-list drop: the line belongs on the bottom edge of
+          # the last row's band. No scenario exercises it -- see the
+          # ledger -- so this arm is written from the geometry rather
+          # than from a frame, and it is here so that the case fails
+          # loudly if it ever is exercised rather than passing silently.
+          bottom = last.band_bbox[1] + last.band_bbox[3]
+          check "drag target's line is drawn under the last row " \
+                "(y #{half.y}, last row's band ends at #{bottom})" do
+            half.y == bottom
+          end
+        else
+          check "drag target's #{name} names row #{half.row}, " \
+                "which the frame did not draw (#{m.rows.size} row(s))" { false }
+        end
+      end
     end
 
     selected = m.rows.select(&.selected)
@@ -1894,6 +1999,59 @@ class Rules
         want_view = parts[1] == "none" ? "" : parts[1]
         check "expected view #{want_view.inspect}, got #{@manifest.view.inspect}" do
           @manifest.view == want_view
+        end
+      when "drag_target"
+        # Which rows the tree's held drop visual describes, as
+        # `drag_target line 2 parent 1`, or `drag_target none` for a
+        # frame with no reparent drag. Either half takes `none` in place
+        # of an index -- `drag_target line 6 parent none` is a drop at
+        # root. #508.
+        #
+        # **Row indices only; this rule cannot name a `y`.** The pixel
+        # positions are in the manifest and the built-in invariant checks
+        # them against each row's own band, which is the comparison #507
+        # broke. Letting a `.rules` file pin `line_y 83` would put a
+        # third copy of the placement arithmetic in the corpus, in 387
+        # files instead of two, and guarantee the next band change
+        # expires all of them at once.
+        #
+        # So what this rule is for is making the invariant answerable. It
+        # asserts the drop visual was drawn *at all* and that it found
+        # the rows the gesture meant -- without which a scenario can stop
+        # being about a drag, keep matching its golden, and leave the
+        # invariant passing over nothing.
+        # Read by keyword rather than by position, so `drag_target none`
+        # and `drag_target line 6 parent none` are the same grammar as
+        # the full form rather than three shapes to keep in step. A
+        # keyword that is absent and one whose value is `none` mean the
+        # same thing here, which is what lets the short form exist.
+        # Named `drag_target_want` rather than `want`: every arm of this
+        # `case` shares one scope, so a bare `want` unions with the other
+        # branches' and the compiler rejects the call rather than the
+        # shadowing. Cheap to hit, cheap to avoid, and invisible until
+        # you build.
+        drag_target_want = ->(half : String) do
+          at = parts.index(half)
+          at ? parts[at + 1]?.try(&.to_i?) : nil
+        end
+        want_line = drag_target_want.call("line")
+        want_parent = drag_target_want.call("parent")
+        got_dt = @manifest.drag_target
+        if got_dt.nil?
+          # The manifest has no `drag_target` key, which means a burl
+          # older than #508 rendered it -- not that no drag was drawn.
+          # Refused rather than read as `none`, because `drag_target
+          # none` passing against a binary that never measured the thing
+          # is an assertion that cannot fail.
+          check "drag_target asserted, but the manifest has no such " \
+                "field (rendered by a burl predating #508)" { false }
+        else
+          got_line = got_dt.line.try(&.row)
+          got_parent = got_dt.parent.try(&.row)
+          check "expected drag target line #{want_line.inspect} parent #{want_parent.inspect}, " \
+                "got line #{got_line.inspect} parent #{got_parent.inspect}" do
+            got_line == want_line && got_parent == want_parent
+          end
         end
       when "matrix_drag"
         # Which quadrant #325's drag would drop into (`matrix_drag do`),

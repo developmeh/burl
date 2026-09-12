@@ -41,12 +41,29 @@ module Burl
       # Not caution — every `Edit` closure captures state from before the
       # other writer's change, and two of them capture whole `Note`
       # structs: `#delete_selected` holds the rows it deleted and
-      # `#perform_create` holds the row it made, and both replay through
-      # `Notes#restore`, which reinserts **by explicit id**. So an undo
-      # taken after somebody else edited one of those notes does not fail
-      # loudly; it silently writes the captured body back over theirs.
-      # `#perform_move`'s captured `sort_key`, and `#rename_selected`'s
-      # captured title, are the same bug with smaller blast radii.
+      # `#perform_create` holds the row it is about to delete, and both
+      # replay through `Notes#restore`, which reinserts **by explicit
+      # id**. So an undo taken after somebody else edited one of those
+      # notes does not fail loudly; it silently writes the captured body
+      # back over theirs. `#perform_move`'s captured `sort_key`, and
+      # `#rename_selected`'s captured title, are the same bug with
+      # smaller blast radii.
+      #
+      # ## #509 shrank one of those radii and did not close it
+      #
+      # `#perform_create` used to capture at the moment of the *create*,
+      # which is what this paragraph meant by "the row it made". It
+      # captures at the moment of the undo now, so the body its redo
+      # replays is the other writer's rather than an empty one: that half
+      # stopped being destructive and became merely stale.
+      #
+      # The undo half is untouched — it still deletes a note somebody
+      # else has been editing — and a window remains on the redo half,
+      # between the undo and the redo rather than between the create and
+      # the undo. Shorter, not zero. So this method is exactly as
+      # necessary as it was and the argument below is unchanged; what
+      # moved is the size of one of the four radii, not the shape of the
+      # problem.
       #
       # Losing the history is a real cost, and it is still the cheap side
       # of this trade: an undo stack that quietly reverts someone else's
@@ -303,7 +320,86 @@ module Burl
 
       private def perform_create(parent_id : Int64?, sort_key : String, title : String) : Note
         note = @notes.create(parent_id, title, sort_key: sort_key)
-        push_edit(Edit.new(-> { @notes.restore(note); nil }, -> { @notes.delete(note.id) }))
+        id = note.id
+        # Captured at the moment of the *undo*, the way `#delete_note!`
+        # one method up captures at the moment of the deletion -- and for
+        # the same reason, because this undo *is* a deletion (#509).
+        #
+        # What stood here closed over the `note` this method had just
+        # made and restored that. It loses every keystroke: the struct is
+        # the row as created, which is to say empty-bodied, and
+        # `#restore` writes its `body` column back verbatim. Undo the
+        # creation of a note you have been typing into, and redo hands
+        # back a blank one.
+        #
+        # Every other field survives that mistake, which is why it stood
+        # this long. Title, parent and sort key each push their own
+        # `Edit`, so the stack's ordering makes it impossible to reach
+        # this undo without having first undone those -- by the time you
+        # arrive here they are back to their created values anyway, and
+        # the stale struct is right about them by coincidence.
+        # **Body edits push no `Edit` at all.** They are the editor's own
+        # writes on the autosave path (`BodyBlocks` -> `#set_body_lines`),
+        # so the ordering invariant that protects every other field does
+        # not reach the body, and `Ctrl+Z` steps straight from "a note
+        # with content" to "no note".
+        #
+        # The blocks are captured too, for the reason ticket #46 gave
+        # `#delete_note!`: a block's `stable_id` is its identity rather
+        # than a derivation of its text, so restoring from the body alone
+        # returns a textually perfect note wearing fresh ids and a
+        # different hash, and every peer reads a delete-and-recreate
+        # where nothing happened.
+        #
+        # ## And the whole subtree, because the note may not be a leaf
+        #
+        # `#perform_create` only ever makes a leaf, and the tempting
+        # argument is that it therefore stays one: every verb in this
+        # class that could put a child under it pushes its own `Edit`,
+        # and the stack's LIFO order would take that child's create off
+        # first. That argument is true of *this class* and it is not the
+        # question. `notes.parent_id` is `ON DELETE CASCADE`, so the
+        # `#delete` below takes whatever is underneath the note whether a
+        # verb here put it there or not.
+        #
+        # **And something outside this class does.** The wikilink
+        # picker's `#create_link_picker_note!` calls `Notes#create`
+        # directly, with the note being edited as the parent and no
+        # `Edit` pushed at all. Type into a new note, write `[[Foo` and
+        # take the create, then undo: the cascade takes `Foo` and its
+        # body with it, redo restores only what was captured, and
+        # nothing raises. `#clear_history!` cannot save it either --
+        # that write is on this app's own connection, so
+        # `PRAGMA data_version` never moves and `#detect_external_change!`
+        # never fires.
+        #
+        # So the capture is the defence rather than the property, which
+        # is the way round that survives a fourth creator appearing. The
+        # property "no child of a controller-created note is made outside
+        # this controller" is **false today**, has no test, and would
+        # fail silently as lost text; the subtree capture is correct
+        # whether it holds or not.
+        captured = [note]
+        captured_blocks = @notes.subtree_blocks(id).group_by(&.note_id)
+        push_edit(Edit.new(
+          # Parent before child, which is the order `captured` is built
+          # in and the order `#restore` needs -- `#delete_note!`'s note on
+          # the same line says why the grouping happens before the rows
+          # are gone rather than at undo time.
+          -> { captured.each { |n| @notes.restore(n, blocks: captured_blocks[n.id]?) }; nil },
+          -> {
+            # Nil only when something outside this controller deleted the
+            # note first. The create-time capture is then the best that
+            # exists and the `#delete` below is a no-op -- which is the
+            # pre-#509 behaviour, kept for exactly the case where there
+            # is nothing better to be had.
+            if live = @notes.find(id)
+              captured = [live] + @notes.subtree(id, UNBOUNDED_DEPTH)
+              captured_blocks = @notes.subtree_blocks(id).group_by(&.note_id)
+            end
+            @notes.delete(id)
+          },
+        ))
         note
       end
 

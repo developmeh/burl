@@ -889,6 +889,21 @@ module Burl
         @tree_scroll = RaylibWidgets::Scrollbar.new
         @body_scroll = RaylibWidgets::Scrollbar.new
         @drawn_rows = [] of DrawnRow
+        # Where `#draw_drag_target` actually put the drop visual this
+        # frame, as `{row index, y}` -- the outlined parent and the
+        # insertion line, `nil` on a frame that drew neither (#508).
+        #
+        # The *drawn* position rather than the target the model resolved,
+        # and that distinction is the only reason these exist.
+        # `#insertion_index_for` was right about the row throughout #508
+        # and the drawing was a band-height above it, so a field
+        # reporting what the app *meant* would have read identically
+        # before and after the fix and asserted nothing. `matrix_drag`
+        # one pane over is deliberately the other way round, because
+        # there it is the hit test that goes wrong -- see its own note in
+        # `app_manifest.cr`.
+        @drag_target_parent = nil.as(Tuple(Int32, Int32)?)
+        @drag_target_line = nil.as(Tuple(Int32, Int32)?)
         @body_lines = 0
         @body_drawn = ""
 
@@ -1491,6 +1506,8 @@ module Burl
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
+        @drag_target_parent = nil
+        @drag_target_line = nil
         @body_lines = 0
         # The `open` ramps are keyed by note id, and an id in the file
         # being closed names something else (or nothing) in the one being

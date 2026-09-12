@@ -28,12 +28,30 @@ module Burl
     #     more importantly Alt-as-a-menu-key means holding a modifier that
     #     the body editor also wants.
     #   * A visible label costs a row of the tree pane, which every
-    #     existing render golden, every `click:x:y` render scenario and
-    #     every hit test in `handle_tree_click` measures from `PANEL_Y`.
-    #     Moving that origin to make room for a menu bar is a real layout
-    #     change and belongs with one -- not smuggled in under a file
-    #     menu, and especially not while other work is landing against
-    #     the same coordinates in parallel.
+    #     existing render golden and every `click:x:y` render scenario
+    #     measures from `PANEL_Y`. Moving that origin to make room for a
+    #     menu bar is a real layout change and belongs with one -- not
+    #     smuggled in under a file menu, and especially not while other
+    #     work is landing against the same coordinates in parallel.
+    #
+    #     **The hit tests no longer measure from `PANEL_Y`, and the
+    #     warning above has already been collected on once (#508).**
+    #     #507 put a saved-views band above the tree and moved the
+    #     origin to `PANEL_Y + views_band_h` -- in parallel with other
+    #     work, which is the case this paragraph names. Three of the
+    #     four places that needed the new term got it; `#draw_drag_target`
+    #     computed its own `y` from `TEXT_TOP` and did not, so the drop
+    #     line drew a band-height above the row it described while the
+    #     drop itself landed correctly.
+    #
+    #     So the conclusion here stands and the reasoning under it is
+    #     stronger than when it was written: the cost of moving that
+    #     origin is not hypothetical, it is one silent visual defect per
+    #     expression of the placement rule that nobody updated. What is
+    #     no longer true is the premise that there is a single origin to
+    #     move. Anything adding a row above the tree now owes the
+    #     enumeration in #508's ticket rather than a search for
+    #     `PANEL_Y`.
     #
     # The honest cost: F10 is not discoverable by looking at the window.
     # The follow-up that fixes it properly is a real menu bar row above

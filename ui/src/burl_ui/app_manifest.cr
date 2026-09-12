@@ -1213,6 +1213,36 @@ module Burl
             # the difference between a hit test that works and one that
             # is a row out and marking the neighbour.
             j.field "matrix_drag", matrix_drag_summary
+            # The tree's drop target, while a reparent drag is held:
+            # which row the insertion line and the outlined parent
+            # describe, and the `y` each was actually drawn at. `""` on
+            # every frame that drew neither. #508.
+            #
+            # **This is the drawing half, where `matrix_drag` above is
+            # the model half, and the two are opposite on purpose.**
+            # There, a correct hit test is the thing in doubt, so
+            # reporting which quadrant the app believes in is the useful
+            # question. Here the model was never wrong: `#insertion_index_for`
+            # resolved the right row throughout #508 -- which is why the
+            # drop landed where Paul aimed it -- and the drawing was a
+            # band-height above it. A field saying which row the app
+            # *meant* would have read identically before and after the
+            # fix, and the defect would still have no name.
+            #
+            # So the `y` is the payload and the row index is what gives
+            # it something to be checked against: `rules.cr` compares it
+            # to that row's own `band_y` out of `@drawn_rows`, which is
+            # two independently recorded numbers agreeing rather than one
+            # number repeated. That comparison is the invariant #507
+            # broke, and it holds whatever the band's height becomes --
+            # where a rule pinning `line_y 83` would be a third
+            # expression of the placement rule, and so the next thing to
+            # go stale.
+            #
+            # Emitted unconditionally, as an object whose two halves are
+            # nullable -- see `#build_drag_target` for why the shape
+            # rather than a string is the part that matters.
+            j.field "drag_target" { build_drag_target(j) }
             # Where each of #332's four quadrants is scrolled to, in
             # `Ike::QUADRANTS` order, as `"do 0 schedule 0 delegate 3
             # drop 0"`.

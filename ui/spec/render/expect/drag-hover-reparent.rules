@@ -13,3 +13,10 @@ rows 6
 selected 4
 footer_file move "Another one" -> Getting started - esc cancels
 footer_chip move
+# The same drop target as `views-band-drag-hover`, with no saved view
+# above the tree -- which is exactly why #508 could hide here. With an
+# empty band `#views_band_h` is zero, so the term `#draw_drag_target`
+# was missing added nothing and this frame was correct throughout the
+# life of the bug. The pair is the whole argument: identical gesture,
+# identical drop target, and only the band differs.
+drag_target line 2 parent 1

@@ -473,6 +473,157 @@ describe Burl::UI::EditController do
     end
   end
 
+  # Ticket #509, and the test directly above is the reason this is a
+  # separate example rather than two more assertions inside it. That one
+  # asks whether the id came back, which was true throughout the life of
+  # the bug: redo restored the note reliably, and restored it blank.
+  #
+  # An example is only worth the name if some plausible implementation
+  # fails it, so the two below are built against the two fixes that
+  # would have looked right. Capturing the creation-time struct fails the
+  # body assertion here; capturing the row but rebuilding its blocks from
+  # the body text passes here and fails the identities one underneath.
+  it "redoes a create with the body the note had when it was undone, not the empty one it was created as" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      created = ctl.create_child_of_selected("Child").not_nil!
+      # The separating condition, asserted before the gesture rather than
+      # argued about after it: the struct `#perform_create` closes over
+      # really is empty-bodied. So text coming back out of a redo can
+      # only have come from a capture taken later than the create, and
+      # the example cannot pass by the fixture happening to agree with
+      # the note's initial state.
+      created.body.should eq("")
+
+      # The editor's own write path, which is the whole of the ticket.
+      # `#set_body_lines` pushes no `Edit`, so after this line the undo
+      # stack still holds exactly one entry -- the create -- and knows
+      # nothing about the three lines now in the note.
+      lines = Array({String?, String}).new
+      lines << {nil, "one"}
+      lines << {nil, "two"}
+      lines << {nil, "three"}
+      notes.set_body_lines(created.id, lines)
+      notes.find(created.id).not_nil!.body.should eq("one\ntwo\nthree")
+      ctl.can_undo?.should be_true
+
+      ctl.undo
+      notes.all.map(&.id).should_not contain(created.id)
+
+      ctl.redo
+      notes.find(created.id).not_nil!.body.should eq("one\ntwo\nthree")
+    end
+  end
+
+  # The same gesture asked ticket #46's question, which
+  # "gives a deleted subtree its block identities back" asks of the
+  # delete path and nothing asked of the create path. A redo that
+  # rebuilt the blocks from the body text alone would satisfy the
+  # example above completely and still mint new `stable_id`s, which is a
+  # different note wearing the same words: every peer reads it as this
+  # note's blocks deleted and recreated, where the person at the screen
+  # pressed undo and then changed their mind.
+  it "gives a re-created note its block identities back, not just its text" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      created = ctl.create_child_of_selected("Child").not_nil!
+      lines = Array({String?, String}).new
+      lines << {nil, "one"}
+      lines << {nil, "two"}
+      notes.set_body_lines(created.id, lines)
+
+      before_ids = notes.blocks.of(created.id).map(&.stable_id)
+      before_hash = notes.merkle.hash_of(created.id)
+      # Guards the guard: two blocks really were written, so the
+      # comparison below is over something rather than over two empty
+      # arrays that would match however the restore was done.
+      before_ids.size.should eq(2)
+
+      ctl.undo
+      ctl.redo
+
+      notes.blocks.of(created.id).map(&.stable_id).should eq(before_ids)
+      notes.blocks.of(created.id).map(&.text).should eq(["one", "two"])
+      notes.merkle.hash_of(created.id).should eq(before_hash)
+      notes.blocks.consistent?.should be_true
+      notes.merkle.consistent?.should be_true
+    end
+  end
+
+  # The example that actually earns the subtree capture, and the one
+  # that would have caught the hole in "a created note is still a leaf
+  # when its create is undone".
+  #
+  # That claim is true of every verb in `EditController` -- each pushes
+  # its own `Edit`, so LIFO takes a child's create off the stack first --
+  # and it is not the question, because `notes.parent_id` is `ON DELETE
+  # CASCADE` and the undo's `#delete` does not care who made the child.
+  #
+  # `#create_link_picker_note!` is the live case: writing `[[Foo` in a
+  # note's body and taking the create calls `Notes#create` with that note
+  # as the parent and pushes nothing. The bare `notes.create` below
+  # stands in for it deliberately, because what matters is the shape --
+  # a child arriving outside the controller -- rather than which surface
+  # produced it, and a second such surface would be covered by the same
+  # example.
+  #
+  # It is also the case `#clear_history!` cannot reach: the picker writes
+  # on the app's own connection, so `PRAGMA data_version` never moves and
+  # the external-change detector never fires.
+  it "redoes a create with the children something outside the controller put under it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      created = ctl.create_child_of_selected("Child").not_nil!
+      # The picker's path: straight to `Notes`, no `Edit` pushed, the
+      # note being edited as the parent.
+      picked = notes.create(created.id, "Foo")
+      lines = Array({String?, String}).new
+      lines << {nil, "picked body"}
+      notes.set_body_lines(picked.id, lines)
+      before_ids = notes.blocks.of(picked.id).map(&.stable_id)
+      before_ids.size.should eq(1)
+      ctl.can_undo?.should be_true
+
+      ctl.undo
+      # The cascade is the mechanism, so assert it fired. Without this
+      # line an `undo` that had stopped deleting the subtree at all would
+      # satisfy every assertion below for entirely the wrong reason.
+      notes.all.map(&.id).should_not contain(picked.id)
+
+      ctl.redo
+      # Asked as its own assertion before the `not_nil!` below, so a redo
+      # that restores the parent alone fails by name here instead of
+      # raising a `NilAssertionError` three lines down -- the difference
+      # between a report that says the child was not brought back and one
+      # that says something was nil.
+      notes.find(picked.id).should_not be_nil
+      restored = notes.find(picked.id).not_nil!
+      restored.body.should eq("picked body")
+      # Still a child of the note it was made under, not re-rooted: a
+      # restore that put the subtree back at the top level would return
+      # the text and lose the structure.
+      restored.parent_id.should eq(created.id)
+      notes.blocks.of(picked.id).map(&.stable_id).should eq(before_ids)
+      notes.blocks.consistent?.should be_true
+      notes.merkle.consistent?.should be_true
+    end
+  end
+
   it "undoes and redoes a rename" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
