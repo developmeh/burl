@@ -16,6 +16,34 @@ crack. Nothing else here changes: there is still no tool that alters
 which database the other tools act on, which is the rule that was
 actually load-bearing.
 
+**Amended — 2026-09-12, because the shape of a write's answer was a
+decision this document never recorded, and #511 changed it.** Four
+tools — `burl_note_create`, `burl_note_set_body`, `burl_note_append`,
+and `burl_note_set_line`, which #511 added to replace one line by the
+id a read gave it — used to answer with the whole note and then a
+`blocks` array spelling that same body a second time, one
+`{stable_id, text}` per line. They now answer with the note's identity,
+its hash, its queued write-conflict count and the merge verdict, and
+with neither its text nor its blocks.
+
+**Four, not every write, and the population is worth stating rather
+than quantifying over.** `burl_note_rename`, `burl_note_move` and
+`burl_note_set_format` were already bodyless and are untouched; they
+carry no `hash`, so a rename does not hand a caller the `base` for a
+following body write. Of the tools that answer with one live note,
+`burl_note_read` is now the only one returning text or blocks — but
+`burl_note_delete` still answers with a body for every note of the
+subtree it took, and a `blocks` array beside them, deliberately and
+unchanged: that payload is the only undo on this side and
+`burl_note_restore` reads it back field by field. It is the largest
+answer this server can produce and #511 does not touch it.
+
+**This is a breaking change to a published tool contract** — a client
+that read `body` off one of those four gets a missing key rather than a
+smaller answer — which is why it is recorded here rather than only in a
+commit message. The transport rule is untouched: each of these is still
+one compact JSON object on one line.
+
 ## Context
 
 burl is meant to be *used* now, and the thing it was missing is a second
@@ -226,3 +254,104 @@ question).
   sequential and never nested (2000 simulated frames, one distinct value
   throughout). If that ever stops being true the symptom is a UI that
   reloads every frame, and `.in_memory`'s pinning is the fix.
+- **Four write tools answer with what happened to the note, not with
+  the note** (#511, amended 2026-09-12). `burl_note_create`,
+  `burl_note_set_body`, `burl_note_append` and `burl_note_set_line` were
+  each built by the same method that built a read, so their answers were
+  a read's worth of bytes on top of arguments that had just carried the
+  text — the body once as `body`, and again across `blocks` with a
+  32-character id on every line. The other mutating tools are untouched:
+  three were already bodyless, the task tools have their own shape, and
+  `burl_note_delete`'s payload is an undo and stays whole.
+
+  **The failure this fixes is not slowness, and measuring it is what
+  showed that.** Driven against a copy of a large `.burl`, every one of
+  these writes finishes server-side in well under a tenth of a second
+  and nothing waits on anything; the file's own `flock` and save are a
+  small fraction of that, and the merge costs under ten milliseconds
+  over an unconditional overwrite. The bytes were never the database's.
+  What the bytes do is defeat the client: a result past a client's
+  per-result ceiling is **refused**, and a refused result is not a
+  smaller answer, it is no answer. So on the notes where this mattered
+  most, a write that had already succeeded and been made durable came
+  back carrying nothing the caller could read — not the body, not
+  `merge`, not `write_conflicts`. Measured on a 1,000-line note on
+  2026-09-12: a read is about 122 KB, and each of the three writes now
+  answers in under 700 bytes.
+
+  **What a caller gives up is the merged text, not the knowledge that a
+  merge happened.** On a write that diverged, the returned body used to
+  be the answer where the caller's own text was not. That text is now
+  one `burl_note_read` away and `merge.diverged` is what says to go and
+  get it. The signal is untouched, and it was never the body's to
+  carry: `mcp_spec.cr`'s merge example asserted the returned body under
+  a comment claiming that without it a merged write and a clean one
+  were indistinguishable, and asserted `merge.diverged` three lines
+  below — so the property the comment reserved to the body was being
+  checked beside it, in the same example, the whole time.
+
+  `hash` stays in the answer deliberately. A caller that writes twice
+  in a row still has the `base` for its second write without reading in
+  between; removing it would have bought bytes and charged a round
+  trip.
+
+- **`burl_note_set_line` moves one line, and exists for the caller's
+  side of the wire** (#511). `burl_note_set_body` could already change
+  one line through `lines`, at the price of sending every other line
+  back to do it — so the safer of its two forms was also the larger,
+  and the tool surface was teaching the more expensive habit. The new
+  tool takes `{id, stable_id, text}` and one of `base` or `force`.
+
+  It deliberately does **not** save the server any work: it reads the
+  note's blocks, substitutes one, and hands the whole array to the same
+  three-way merge `burl_note_set_body` uses, with the same
+  `Side::Theirs` rule and the same refusals. That reconstitution is
+  cheap and measured; the expensive part was a caller emitting a note
+  to change a line of it.
+
+  Every id passes through unchanged, which is the property to preserve
+  if this is ever rewritten: a line the edit does not name has to reach
+  the merge **as itself**. Dropping those ids does not merely re-mint
+  the note — it resurrects the old text beside the new, because the
+  merge reads an unnamed line as an insert and the base's line as still
+  wanted. A spec asserts the ids across an edit, and a second asserts
+  the merged body, precisely so that the failure is caught as
+  duplication rather than as a subtle identity change nobody can see in
+  the text.
+- **What #511's A and B do not fix, stated because the amendment above
+  otherwise reads as though the large-note failure is closed.** It is
+  not. The byte figures quoted here are of the tool's JSON string, and
+  that is not what a client's ceiling counts. On the wire the string sits
+  escaped inside `content[0].text`, and the ceiling is tokens over the
+  unwrapped text, where a 32-character hex id tokenises at nearer two
+  characters per token than the four a bytes-over-four estimate assumes.
+  So the usual estimate **understates** a read, by roughly twofold across
+  the `blocks` half of it.
+
+  The direction is safe for every claim made above — a write's answer is
+  at most the bytes measured, and these writes got smaller by more than
+  any tokenisation factor — but it means a *read* is further past a
+  client's ceiling than the numbers suggest. Shrinking writes does not
+  move that. So #511's first acceptance criterion, a fresh session
+  reading its two largest notes with default arguments and no refusal,
+  is **not advanced by this change**, and the new instruction to read a
+  note again when `merge.diverged` is true routes a caller back to the
+  tool that is refused on exactly those notes. That is what a read
+  projection and a paged read are for, and neither is here.
+
+- **One real client is known, named, and survives** (#511). "Clients
+  cannot be enumerated" is true of a client nobody here knows about and
+  false of the one checked into this repository:
+  `hermes-memory-plugin/__init__.py` drives this server. It reads `id`
+  off a create and nothing else, takes a body only through
+  `burl_note_read`, and reaches every field with `.get()` rather than
+  indexing — so a key that stopped being there would not even raise in
+  it. It needs no change for this amendment.
+
+  Naming it is worth more than the disclaimer it replaces. A reader
+  asking "what broke" can check one file rather than weigh a general
+  warning, and the next person changing this surface has a concrete
+  first caller to run rather than an abstraction to worry about. The
+  honest residue is small and stays: a client neither this repository
+  nor its authors know about cannot be checked, and this is a breaking
+  change for one that read `body` off a write.

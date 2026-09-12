@@ -1064,7 +1064,7 @@ module Burl
     # `#tag_mismatches`' rule, for its reason: a refusal wired into the
     # open path converts a latent defect nobody can currently reach into
     # an outage for the person who has one. And it is deliberately not
-    # in the reader either -- putting it in `MCP::Tools#note_result`
+    # in the reader either -- putting it in `MCP::Tools#read_result`
     # would make every read reconstruct the body from the object, which
     # is defence that hides the measurement it is defending against.
     #
@@ -1314,12 +1314,13 @@ module Burl
 
     # `on` so a caller can ask this *inside* a read it has already
     # opened, rather than against whatever the pool hands out next
-    # (ticket #355). `burl-mcp`'s `#note_result` pairs a note's body with
-    # this hash, and two reads on two connections are two revisions: a
-    # peer landing between them hands back a hash naming a version the
-    # body does not have, which a later merge then takes as its base and
-    # so treats that peer's lines as already known. Defaulting to `@db`
-    # leaves every existing caller exactly as it was.
+    # (ticket #355). `burl-mcp`'s `#note_snapshot` pairs a note with this
+    # hash and `#read_result` is where that pair reaches a caller as a
+    # body beside a hash, and two reads on two connections are two
+    # revisions: a peer landing between them hands back a hash naming a
+    # version the body does not have, which a later merge then takes as
+    # its base and so treats that peer's lines as already known.
+    # Defaulting to `@db` leaves every existing caller exactly as it was.
     def hash_of(note_id : Int64, on : Session = @db) : String?
       on.query_one?("SELECT hash FROM note_hashes WHERE note_id = :id", note_id, as: String)
     end

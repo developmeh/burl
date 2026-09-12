@@ -8,8 +8,19 @@
 ' Source of truth for the mechanics: Blocks#merge_buffer
 ' (backend/src/burl/blocks.cr), Notes#merge_body and #blocks_at
 ' (backend/src/burl/notes.cr), Tools#note_set_body / #note_append and
-' #note_result (backend/src/burl/mcp/tools.cr), ADR-0016 part 6.
+' #write_result (backend/src/burl/mcp/tools.cr), ADR-0016 part 6.
 ' The defect at the bottom is ticket #338.
+'
+' SUPERSEDED IN ONE RESPECT, 2026-09-12 (#511), and left standing
+' because this is a record rather than a design. The arrows below are
+' labelled `note_result`, which is what the method was called on
+' 2026-09-05; it has since been split into `#read_result` and
+' `#write_result`. More than a rename: a write's answer no longer
+' carries the note's body or its blocks, only its identity, `hash`,
+' `write_conflicts` and `merge`. So every `-->` from MCP to AI in this
+' diagram was a full note at the time and would be a few hundred bytes
+' today. The merge behaviour this diagram is actually about -- what
+' diverges, what collides, what reaches the owner -- is unchanged.
 
 title Concurrent line writing, three rounds -- OBSERVED 2026-09-05, note 53 in burl.burl
 header OBSERVED -- a record of a live run. Not a proposal.

@@ -992,7 +992,8 @@ module Burl
     #
     # ## Why this is not `#find` plus `Merkle#hash_of`
     #
-    # That is what `burl-mcp`'s `#note_result` did, and the two reads
+    # That is what `burl-mcp`'s single-note answers did before #355;
+    # the pairing lives in `MCP::Tools#note_snapshot` now. The two reads
     # went out on two pooled connections at two different instants. A
     # peer writing in between -- the person typing in burl, or a second
     # assistant, which ADR-0015 says is the normal case rather than the

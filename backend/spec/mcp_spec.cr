@@ -399,6 +399,13 @@ describe Burl::MCP::Protocol do
           %({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"burl_note_read","arguments":{"id":404}}}),
           %({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"burl_attachment_list","arguments":{"note_id":1}}}),
           %({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"burl_attachment_delete","arguments":{"note_id":1,"filename":"absent.txt"}}}),
+          # #511's line-addressed write, both ways it can answer. The
+          # note above carries real newlines, so the success case is a
+          # write into a multi-line body, and the refusal quotes an id
+          # back at the caller -- the two shapes this tool can put on
+          # the transport.
+          %({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"burl_note_set_line","arguments":{"id":1,"stable_id":#{notes.blocks.of(note.id).first.stable_id.to_json},"text":"ONE","force":true}}}),
+          %({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"burl_note_set_line","arguments":{"id":1,"stable_id":"deadbeef","text":"x","force":true}}}),
         ].each do |request|
           response = protocol.handle_line(request).not_nil!
           response.should_not contain('\n')
@@ -824,6 +831,202 @@ describe Burl::MCP::Tools do
   end
 
   describe "writes" do
+    # Ticket #511. These four used to answer with the whole note and
+    # then `blocks`, spelling the body a second time with a 32-character
+    # id per line -- a read's worth of bytes on top of a write whose
+    # arguments already carried the text. On a large note that answer is
+    # refused by the client outright, so a write that had succeeded and
+    # been made durable came back unreadable.
+    #
+    # **These are negative assertions on purpose, and the read beside
+    # them is what makes them mean anything.** An assertion that a write
+    # carries the new fields passes just as happily on a tree where the
+    # old ones are still there and merely ignored; it is the absence that
+    # goes red if somebody puts `blocks` back. And asserting absence
+    # alone would pass on a tree where `blocks` had been deleted from the
+    # server entirely, so the read is asserted in the same example: the
+    # claim is that these two shapes *differ*, not that one field is
+    # gone.
+    describe "the shape a write answers with" do
+      it "carries the note's identity and the merge verdict, and neither its text nor its blocks" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Big", body: "alpha\nbeta\ngamma")
+
+          created = JSON.parse(tools.call("burl_note_create",
+            args(%({"title":"Made","body":#{"one\ntwo".to_json}}))))
+          appended = JSON.parse(tools.call("burl_note_append",
+            args(%({"id":#{note.id},"text":"delta"}))))
+          replaced = JSON.parse(tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"body":#{"alpha\nbeta".to_json},"force":true}))))
+          lined = JSON.parse(tools.call("burl_note_set_line",
+            args(%({"id":#{note.id},"stable_id":#{notes.blocks.of(note.id).first.stable_id.to_json},"text":"ALPHA","force":true}))))
+
+          # All four, not the three that existed when this was written.
+          # `burl_note_set_line` is the newest and the likeliest to be
+          # rewritten, so leaving it out would have left the guard
+          # pointing away from the tool most likely to need it.
+          {created, appended, replaced, lined}.each do |result|
+            hash = result.as_h
+            # The two that grow with the note, and the whole of #511.
+            hash.has_key?("body").should be_false
+            hash.has_key?("blocks").should be_false
+            # `icon` and `rich_spans` ride with `body` through
+            # `#write_note_fields`; named here so that restoring any one
+            # of the three is what fails rather than only the first.
+            hash.has_key?("icon").should be_false
+            hash.has_key?("rich_spans").should be_false
+
+            # Fixed-size whatever the note holds, and each load-bearing.
+            # `hash` is the one a caller needs to write twice without
+            # reading in between -- dropping it would have bought bytes
+            # and charged a round trip.
+            hash.has_key?("id").should be_true
+            hash.has_key?("hash").should be_true
+            hash.has_key?("write_conflicts").should be_true
+            hash.has_key?("merge").should be_true
+            hash.has_key?("format").should be_true
+            hash.has_key?("parent_id").should be_true
+          end
+
+          # The control, and the reason the assertions above are about
+          # writes rather than about the server having lost a feature.
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          read.as_h.has_key?("body").should be_true
+          read.as_h.has_key?("blocks").should be_true
+        end
+      end
+
+      # The acceptance criterion stated as an inequality rather than a
+      # byte count, because a number here would be a fact about this
+      # fixture that rots the moment somebody edits it -- and the claim
+      # that matters is the ordering, which holds at every size.
+      it "answers a write in fewer bytes than a read of the same note" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Long", body: (1..200).map { |i| "line #{i}" }.join("\n"))
+
+          written = tools.call("burl_note_append", args(%({"id":#{note.id},"text":"one more"})))
+          read = tools.call("burl_note_read", args(%({"id":#{note.id}})))
+
+          written.bytesize.should be < read.bytesize
+        end
+      end
+    end
+
+    # Ticket #511 option B. `burl_note_set_body` could already change one
+    # line through `lines`, and the cost was the caller sending every
+    # other line back to do it. These examples are about the line that
+    # was *not* edited as much as the one that was: passing every id
+    # through unchanged is what stops a one-line edit re-minting the
+    # note, and a re-mint is invisible in the body and fatal to every
+    # `base` a caller is holding.
+    describe "replacing one line" do
+      it "changes the named line, and leaves every other line's text and identity alone" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          before = read["blocks"].as_a.map(&.["stable_id"].as_s)
+
+          tools.call("burl_note_set_line", args(
+            %({"id":#{note.id},"stable_id":#{before[1].to_json},"text":"BETA","base":#{read["hash"].as_s.to_json}})))
+
+          notes.find(note.id).not_nil!.body.should eq("alpha\nBETA\ngamma")
+
+          after = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          after["blocks"].as_a.map(&.["stable_id"].as_s).should eq(before)
+        end
+      end
+
+      it "merges: a line somebody else changed since the base survives this edit" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
+          target = read["blocks"].as_a[0]["stable_id"].as_s
+
+          # Somebody else — the owner's app, another assistant — changes
+          # a different line, durably, after this caller's read.
+          notes.set_body(note.id, "alpha\nbeta\nGAMMA")
+
+          result = JSON.parse(tools.call("burl_note_set_line", args(
+            %({"id":#{note.id},"stable_id":#{target.to_json},"text":"ALPHA","base":#{base.to_json}}))))
+
+          # Both edits are in the note. That is the whole reason this
+          # takes a `base` rather than writing the line straight through.
+          notes.find(note.id).not_nil!.body.should eq("ALPHA\nbeta\nGAMMA")
+          result["merge"]["diverged"].should be_true
+          result["merge"]["conflicts"].should eq(0)
+        end
+      end
+
+      it "refuses a stable_id this note does not carry, rather than guessing which line was meant" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: "alpha")
+          other = notes.create(nil, "Other", body: "elsewhere")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          stranger = JSON.parse(tools.call("burl_note_read",
+            args(%({"id":#{other.id}}))))["blocks"].as_a[0]["stable_id"].as_s
+
+          # Ids are globally unique, so one from another note's read
+          # arrives here looking perfectly well-formed.
+          expect_raises(Burl::MCP::Tools::ToolFailure, /not a line of this note/) do
+            tools.call("burl_note_set_line", args(
+              %({"id":#{note.id},"stable_id":#{stranger.to_json},"text":"x","base":#{read["hash"].as_s.to_json}})))
+          end
+
+          notes.find(note.id).not_nil!.body.should eq("alpha")
+        end
+      end
+
+      it "refuses a newline in text, and refuses neither or both of base and force" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Doc", body: "alpha")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
+          target = read["blocks"].as_a[0]["stable_id"].as_s
+
+          expect_raises(Burl::MCP::Tools::ToolFailure, /must be one line/) do
+            tools.call("burl_note_set_line", args(
+              %({"id":#{note.id},"stable_id":#{target.to_json},"text":#{"a\nb".to_json},"base":#{base.to_json}})))
+          end
+
+          expect_raises(Burl::MCP::Tools::ToolFailure, /needs either base/) do
+            tools.call("burl_note_set_line", args(
+              %({"id":#{note.id},"stable_id":#{target.to_json},"text":"x"})))
+          end
+
+          expect_raises(Burl::MCP::Tools::ToolFailure, /not both/) do
+            tools.call("burl_note_set_line", args(
+              %({"id":#{note.id},"stable_id":#{target.to_json},"text":"x","base":#{base.to_json},"force":true})))
+          end
+
+          notes.find(note.id).not_nil!.body.should eq("alpha")
+        end
+      end
+
+      # #511's acceptance criterion, and the only example here that is
+      # about bytes rather than behaviour. Stated against the same edit
+      # expressed as a whole-body write, so it measures the difference
+      # this tool exists to make rather than a number that depends on
+      # how long the fixture happens to be.
+      it "costs a fraction of the same edit sent as a whole body" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Long", body: (1..200).map { |i| "line #{i}" }.join("\n"))
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
+          target = read["blocks"].as_a[7]["stable_id"].as_s
+
+          line_args = %({"id":#{note.id},"stable_id":#{target.to_json},"text":"line eight","base":#{base.to_json}})
+          answer = tools.call("burl_note_set_line", args(line_args))
+
+          body = (1..200).map { |i| i == 8 ? "line eight" : "line #{i}" }.join("\n")
+          body_args = %({"id":#{note.id},"body":#{body.to_json},"force":true})
+
+          line_args.bytesize.should be < (body_args.bytesize // 10)
+          answer.bytesize.should be < 1024
+        end
+      end
+    end
+
     it "creates a note whose body links resolve immediately" do
       with_tools do |tools, notes|
         target = notes.create(nil, "Target")
@@ -952,11 +1155,21 @@ describe Burl::MCP::Tools do
             args(%({"id":#{note.id},"body":#{"alpha\ngamma".to_json},"base":#{base.to_json}}))))
 
           notes.find(note.id).not_nil!.body.should eq("alpha\ngamma\ndelta")
-          result["body"].should eq("alpha\ngamma\ndelta")
           # The reporting half: the note spells a line this body did not,
-          # so the caller must read the result rather than trust its own
-          # text. Without this a merged write and a clean one are
-          # indistinguishable to the caller.
+          # so the caller must not trust its own text. Since #511 the
+          # answer *says* that rather than carrying the merged body --
+          # the text is one `burl_note_read` away, and `diverged` on the
+          # next line is what sends a caller to fetch it.
+          #
+          # This example used to assert the returned body right here,
+          # under a comment saying that without it a merged write and a
+          # clean one were indistinguishable to the caller. **That was
+          # false where it stood**: `diverged` is asserted on the very
+          # next line and is exactly the signal that distinguishes them.
+          # The body was a convenience on top of it, and #511 measured
+          # what the convenience cost -- on a note large enough, the
+          # whole answer is refused by the client and the caller learns
+          # nothing at all, `diverged` included.
           result["merge"]["diverged"].should be_true
           result["merge"]["conflicts"].should eq(0)
           result["merge"]["base"].should eq(base)
@@ -1444,7 +1657,7 @@ describe Burl::MCP::Tools do
 
       # The inner window, and the one only the read snapshot closes.
       #
-      # Re-reading the note in `#note_result` is already most of #355's
+      # Re-reading the note in `#note_snapshot` is already most of #355's
       # fix -- it moves the answer forward to whatever a peer has just
       # written. What it cannot do is stop the same race happening one
       # level down, between the note row and the hash of that row, which
