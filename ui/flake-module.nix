@@ -484,6 +484,12 @@
       # So the shared part is named and the raylib-cr part wraps it. The
       # next sibling shard is then one line in one place, which is what
       # the old shape only looked like.
+      # `backend/shards.nix`'s own vendoring, for `checks.burl-unreachable`
+      # below: the backend has to type-check too, and it needs db,
+      # sqlite3, cmark and todotxt. Imported rather than restated --
+      # `backend/flake-module.nix` argues at length against a second copy
+      # of that list, and this is exactly the second copy it means.
+      backendVendorShards = (import ../backend/shards.nix { inherit pkgs lib; }).vendorShards;
       vendorShardsHeadless = ''
         mkdir -p lib/burl-backend lib/raylib-widgets lib/todotxt lib/db lib/sqlite3 lib/cmark lib/clay-cr
         cp -r ${backendSrc}/. lib/burl-backend/
@@ -1169,6 +1175,57 @@
       });
 
       checks = {
+        # `checks.burl-unreachable`: defs no binary reaches and no spec
+        # reaches either, ratcheted on named decisions (#518 phase 0).
+        #
+        # **It lives in this file rather than beside the other arch checks
+        # because this is where the shards are.** The pass walks three
+        # binaries and two spec suites, so it needs both shard roots
+        # vendored, and `vendorShardsHeadless` is local to this module.
+        # Restating that list in `nix/arch/` is the second copy
+        # `backend/flake-module.nix` warns about at length; a cross-file
+        # reference is the cheaper of the two evils.
+        #
+        # Cost, measured cold on 2026-09-12 with a private Crystal cache so
+        # the figure is not a warm cache from an earlier run: **19 seconds
+        # for all five type-checks.** A reachability pass does no codegen,
+        # which is why it is seconds rather than the minutes a build takes.
+        #
+        # The check refuses before walking anything if the backend the UI
+        # analyses is not the backend in this tree. That is not defensive
+        # padding: a worktree whose `ui/lib/burl-backend` points at another
+        # checkout produced a dead count that *rose* after 38 defs were
+        # deleted, because the UI pass was reading a copy where they still
+        # existed.
+        burl-unreachable = pkgs.stdenv.mkDerivation {
+          name = "burl-unreachable";
+          src = lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.unions [
+              ../backend/src
+              ../backend/spec
+              ../backend/shard.yml
+              ../backend/shard.lock
+              ../backend/db
+              ../ui/src
+              ../ui/spec
+              ../ui/shard.yml
+              ../ui/shard.lock
+              ../raylib-widgets/src
+              ../todotxt/src
+              ../nix/arch
+            ];
+          };
+          nativeBuildInputs = [ pkgs.crystal ];
+          buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+          buildPhase = ''
+            export HOME=$TMPDIR
+            ( cd backend && ${backendVendorShards} )
+            ( cd ui && ${vendorShards} )
+            bash nix/arch/unreachable-check.sh "$PWD"
+          '';
+          installPhase = "touch $out";
+        };
         # The two files that only a Mac reads, checked on whatever system
         # runs `nix flake check` — which is overwhelmingly Linux, and is
         # the point. Both fail *silently* on the platform that consumes

@@ -1340,3 +1340,16 @@ shape:
     set -uo pipefail
     cd "{{ justfile_directory() }}"
     bash nix/arch/shape-check.sh "$PWD"
+
+# Defs nothing reaches: not the three binaries, and not the spec suites
+# either. Five whole-program type-checks, about twenty seconds cold.
+#
+# `checks.burl-unreachable` is the gate. This is the same script, for
+# when you want the numbers without a full check -- and it refuses if
+# this worktree's vendored backend is not this worktree's backend, which
+# is the failure that made the dead count rise after a deletion.
+unreachable:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    bash nix/arch/unreachable-check.sh "$PWD"

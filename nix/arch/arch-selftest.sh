@@ -813,5 +813,33 @@ if shards_are_local "$work/link/inside" . >/dev/null 2>&1; then
   echo "arch-selftest: FAIL -- a shard resolving OUTSIDE the tree was not refused" >&2
   failures=$((failures + 1))
 fi
+
+# The vendored backend must be the backend being analysed. A symlink test
+# cannot see the sandbox's form of this -- nix *copies* the backend into
+# `ui/lib/burl-backend`, and a stale copy is a real directory inside the
+# tree that passes every check a link test can make. So the bytes are
+# compared.
+mkdir -p "$work/vb/backend/src" "$work/vb/ui/lib/burl-backend/src"
+printf 'def a; end\n' >"$work/vb/backend/src/x.cr"
+printf 'def a; end\n' >"$work/vb/ui/lib/burl-backend/src/x.cr"
+checked=$((checked + 1))
+if ! vendored_backend_matches "$work/vb" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- identical backend copies were refused" >&2
+  failures=$((failures + 1))
+fi
+printf 'def a; end\ndef b; end\n' >"$work/vb/ui/lib/burl-backend/src/x.cr"
+checked=$((checked + 1))
+if vendored_backend_matches "$work/vb" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- a DIFFERENT vendored backend was not refused" >&2
+  failures=$((failures + 1))
+fi
+# No vendored copy at all is not a failure -- the backend's own passes do
+# not go through one.
+rm -rf "$work/vb/ui/lib/burl-backend"
+checked=$((checked + 1))
+if ! vendored_backend_matches "$work/vb" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- an absent vendored backend was treated as a mismatch" >&2
+  failures=$((failures + 1))
+fi
 echo "arch-selftest: $checked case(s), $failures failure(s)"
 [ "$failures" -eq 0 ] || exit 1

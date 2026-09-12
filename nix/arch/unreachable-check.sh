@@ -93,6 +93,7 @@ fi
 # local, so deleted code reads as present. `unreachable-rules.sh` carries
 # the measurement that made this a gate rather than a note.
 shards_are_local "$root" ui backend || exit 2
+vendored_backend_matches "$root" || exit 2
 
 echo "rule: every dead def has been ruled on"
 

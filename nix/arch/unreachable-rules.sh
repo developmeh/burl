@@ -384,3 +384,41 @@ shards_are_local() {
   done
   [ "$bad" -eq 0 ]
 }
+
+# The backend the UI analyses must be the backend we are analysing.
+#
+#   vendored_backend_matches <repo-root>
+#
+# `shards_are_local` catches the symlink form of this. It does not catch
+# the other form, and the sandbox uses the other form: a nix build
+# *copies* the backend into `ui/lib/burl-backend` rather than linking it,
+# and a copy that has gone stale is a real directory inside the tree,
+# which passes every check a symlink test can make.
+#
+# **So the property is compared rather than inferred.** Same bytes, or
+# refuse. It is the invariant both forms were only ever proxies for, and
+# it is what the measured failure was really about: after 38 defs were
+# deleted here, the UI pass read a backend where they still existed, and
+# the dead count rose after a deletion.
+#
+# Cheap: a sorted checksum of each tree, once per run, next to five
+# whole-program type-checks.
+vendored_backend_matches() {
+  local root="$1"
+  local vendored="$root/ui/lib/burl-backend/src"
+  [ -d "$vendored" ] || return 0
+
+  local a b
+  a=$(cd "$root/backend/src" && find . -name '*.cr' -type f -exec sha256sum {} + | sort -k2 | sha256sum)
+  b=$(cd "$vendored" && find . -name '*.cr' -type f -exec sha256sum {} + | sort -k2 | sha256sum)
+
+  if [ "$a" != "$b" ]; then
+    echo "arch-lib: refusing -- the backend vendored into ui/lib/burl-backend is not" \
+      "the backend in this tree. The UI pass would analyse one copy while the" \
+      "backend pass analyses another, so a def deleted here can still read as" \
+      "present and the dead count can rise after a deletion." >&2
+    echo "  backend/src:              $a" >&2
+    echo "  ui/lib/burl-backend/src:  $b" >&2
+    return 1
+  fi
+}
