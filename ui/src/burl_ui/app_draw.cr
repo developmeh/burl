@@ -484,9 +484,11 @@ module Burl
         # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
         # in this pane and drawn on the identical terms: gated on its own
         # mode, so a run that never opens it draws not one pixel of it.
-        # That is what keeps the 111 goldens still -- no fixture has a
-        # shader, no scenario dispatches `"icon"`, and this line is
-        # unreached in every one of them.
+        # That is what keeps the goldens still, and the mode gate is the
+        # whole of it: no scenario dispatches `"icon"`, so this line is
+        # unreached in every one of them. The clause about no fixture
+        # carrying a shader used to stand here beside it and is doing no
+        # work -- an open picker over a shader-less file still draws.
         draw_icon_picker if @mode == Mode::IconPicker
         # #352's viewer, same gating. Drawn last of this group for the
         # "list order matches when each mode was added" reason above --
@@ -543,8 +545,12 @@ module Burl
         # is not an overlay. Nothing is drawn underneath it, because
         # every pane above stopped at `#content_h` and `#content_h` is
         # short by exactly this strip. It draws nothing at all -- and the
-        # strip does not exist -- for any file with no shaders in it,
-        # which is every fixture the 111 goldens were recorded against.
+        # strip does not exist -- for any file with no shaders in it, and
+        # **also for any file that has them**, because
+        # `ShaderFeature::ENABLED` is `false` and `ShaderInventory.by_name`
+        # answers empty whatever the database holds. This used to cite
+        # the fixtures instead, which is true of them and is not what
+        # holds the strip at zero.
         # The search drawer (#496), in the strip `#content_h` reserved
         # between the panes and the shader offer. Not an overlay, for the
         # offer's reason: every pane above stopped at `#content_h`.
@@ -619,7 +625,7 @@ module Burl
           y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP + band_h
           indent = "  " * row.depth
           marker = row.has_children ? (row.expanded ? MARKER_EXPANDED : MARKER_COLLAPSED) : MARKER_LEAF
-          # Still assembled, because the manifest reports it and 111
+          # Still assembled, because the manifest reports it and the
           # goldens photograph the glyphs it describes -- but no longer
           # what gets drawn. See the `[slot][title]` split below.
           text = "#{indent}#{marker}#{row.item.title}"
@@ -644,7 +650,19 @@ module Burl
           # one `DrawTextEx` over indent + marker + title.
           #
           # #120 made that split while changing **zero pixels**, which is
-          # what let 111 untouched goldens prove it was sound. That was a
+          # what let the 111 goldens that existed then, untouched, prove
+          # it was sound.
+          #
+          # **This is the one place in the tree that still names that
+          # number, and it is kept on purpose**: it is the size of the
+          # corpus when #120 ran, and the claim is about that
+          # verification rather than about today. Every other instance
+          # was a claim about the *present* corpus, was stale, and now
+          # names no count at all -- which is the repair, because a
+          # count is a fact about the world and expires, where "the
+          # render corpus" does not.
+          #
+          # That was a
           # constraint on that ticket and not a permanent one, and the
           # gutter is where it is deliberately spent: the chevron gets a
           # cell that no longer varies with which chevron it is, and

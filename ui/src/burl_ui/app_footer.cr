@@ -83,12 +83,22 @@ module Burl
       #
       # Today that chrome is the shader-trust offer (ADR-0023 §5, ticket
       # #124) and nothing else, and `#shader_offer_h` is 0 on every frame
-      # the offer is not up -- which is every frame for every `.burl`
-      # that carries no shaders, including all 111 the render goldens
-      # were recorded from. So this is bit-for-bit the expression it has
-      # always been unless a file actually has GLSL in it, which is the
-      # property that lets a new bar exist at all without re-recording a
-      # single golden.
+      # the offer is not up -- which is every frame there is.
+      #
+      # **The reason is not the one this used to give.** It said "every
+      # `.burl` that carries no shaders, including all the render
+      # goldens", which is true of the fixtures and is not the operative
+      # fact. `ShaderFeature::ENABLED` is `false`, so
+      # `ShaderInventory.by_name` returns an empty map whatever the file
+      # holds, an empty source set digests to nil, and
+      # `#shader_offer_visible?` is false for **every** database --
+      # including one carrying GLSL. So this stays bit-for-bit the
+      # expression it has always been until somebody flips that constant,
+      # not until somebody opens a file with a shader in it.
+      #
+      # The difference is load-bearing, because the old wording told a
+      # reader that adding a shader to a fixture would move goldens. It
+      # would not, and #516 was filed and deferred on that misreading.
       #
       # Reserving rather than floating is the whole reason this is one
       # subtraction in one method: every pane, the divider, `@visible_rows`

@@ -405,7 +405,14 @@ Burl::UI::Clipboard.install!
 #
 # A no-op, and specifically a no-op that touches no driver, for an
 # untrusted file and for every `.burl` that carries no shaders at all
-# (ADR-0023 §5). That is what keeps the 111 render goldens still.
+# (ADR-0023 §5).
+#
+# That is not what keeps the render goldens still, which is what this
+# line used to claim. `ShaderFeature::ENABLED` is `false`, so
+# `ShaderInventory.by_name` answers empty for every database and there is
+# never anything to warm -- trusted or not, shader-bearing or not. The
+# fixtures carrying no shaders is true and is the weaker of the two
+# reasons; the gate is the one that holds.
 app.warm_shader_cache!
 
 Raylib.set_target_fps(60)

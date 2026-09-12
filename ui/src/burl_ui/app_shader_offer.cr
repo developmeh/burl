@@ -38,11 +38,25 @@ module Burl
     # to have to describe.
     #
     # It also means the offer is **exactly zero pixels** for a `.burl`
-    # with no shaders in it, which every fixture the 111 render goldens
-    # were recorded against is: `#shader_offer_h` returns 0, `#content_h`
-    # is the expression it always was, and `#draw_shader_offer` returns
+    # with no shaders in it: `#shader_offer_h` returns 0, `#content_h` is
+    # the expression it always was, and `#draw_shader_offer` returns
     # before drawing anything. That is not an accident of this design, it
     # is the requirement the design was chosen to meet.
+    #
+    # **And it is zero pixels for every other `.burl` too, which is a
+    # different fact and a stronger one.** This used to add "which every
+    # fixture the render goldens were recorded against is" -- true, and
+    # it reads as though a fixture carrying GLSL would make the strip
+    # appear. It would not. `ShaderFeature::ENABLED` is `false`, so
+    # `ShaderInventory.by_name` answers empty for any database at all and
+    # an empty source set digests to nil, so `#shader_offer_visible?`
+    # cannot be true in a built binary whatever is opened.
+    #
+    # Keep the two apart when reading this file. Zero-pixels-by-design is
+    # what would make the feature safe to turn on; the compiled-out gate
+    # is why it is unreachable now. #516 asked for a fixture carrying a
+    # shader so the offer could be photographed, and was deferred because
+    # only the second of those is what stops it.
     class App
       # The strip's height. Tall enough for a 14px line of text with a
       # button around it and its own top border; deliberately not

@@ -881,8 +881,8 @@ module Burl
             # Emitted on every frame, closed or open, exactly as `find`
             # and `link_picker` are -- "a rule that only exists on some
             # frames is a rule nobody can rely on". Closed is `open:
-            # false` with an empty list, which is every frame of all 111
-            # scenarios.
+            # false` with an empty list, which is every frame of every
+            # scenario in the corpus.
             #
             # A row is rendered as `[x] Label` / `[ ] Label` plus its
             # detail, which is what the panel draws -- the `[x]` is the
@@ -1460,7 +1460,7 @@ module Burl
                     # the default", which is the overwhelmingly common
                     # case and is a *value* worth asserting. Omitting it
                     # would make `row 0 icon` unassertable for exactly
-                    # the state 111 scenarios are in.
+                    # the state every scenario in the corpus is in.
                     j.field "icon", r.icon || ""
                     # And what the frame actually put in the slot
                     # (ADR-0023 §3, ticket #122). Emitted unconditionally

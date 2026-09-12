@@ -233,9 +233,22 @@ describe Burl::UI::ShaderInventory do
   it "finds no shaders in a file that carries none" do
     # Schema v7 has landed, so a fresh `.burl` has an *empty* `shaders`
     # table rather than none at all -- and the answer has to be the same
-    # either way. This is what makes the offer invisible for every render
-    # fixture, what stops the compile cache touching a driver on those
-    # runs, and it is the case the 111 goldens depend on.
+    # either way.
+    #
+    # **This is not what makes the offer invisible in a built binary**,
+    # which is what this comment used to claim, and the correction is the
+    # point of the example rather than a tidy-up. `ShaderFeature::ENABLED`
+    # is `false`, so `ShaderInventory.by_name` answers empty for any
+    # database whatever its `shaders` table holds -- a file carrying GLSL
+    # included. The gate is what holds the corpus still; an empty table
+    # is the weaker reason standing where the operative one belongs.
+    #
+    # What this example *does* pin is the layer underneath that gate:
+    # `.live_by_name` is the real reader kept under spec so the thing
+    # being switched back on later is a thing that still works, and it
+    # must answer empty for an empty table the same way it does for a
+    # missing one. That is worth asserting on its own terms and is why
+    # the example stays.
     with_test_db do |db|
       live_sources(db).should eq([] of String)
       live_by_name(db).should be_empty
