@@ -4806,6 +4806,32 @@ search-groups-all	search,search-filter,type:+burl,search-filter-accept,search-gr
 # arm selection underneath it.
 search-groups-all-clicked	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept,click:72:388
 
+# --- the field that moved the row out from under the click --------
+#
+# Paul, 2026-09-12, after #510 was closed once: the and/or still did
+# not respond. It was never the routing. `#search_filter_w` is 120
+# while the completion field stands where a group's `+ filter` button
+# was and about 57 when it is the button again, and
+# `#handle_search_group_row_click` closed the field **before** it
+# measured the rectangles it hit-tests. Closing it can un-wrap a row,
+# which changes the strip's height -- and the strip is anchored to the
+# footer, so one row fewer moves every row in it.
+#
+# **These two scenarios are a pair and neither is worth much alone.**
+# The click closes the field, so the frame that proves the click landed
+# cannot also show the layout it landed on. The first photographs the
+# precondition; the second does the click.
+#
+# Ten chips on the second group is the fixture, not a flourish: it is
+# the smallest count at 800x450 where the 63px difference crosses a
+# wrap boundary. Nine chips do not wrap either way and eleven wrap
+# both ways, and in both of those the bug cannot happen.
+search-filter-open-wraps-a-row	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,search-filter
+# ...and the click, at the y the chip is DRAWN at while the field is
+# open (331). Before the fix the hit test ran at 355 -- one row out --
+# and the only visible effect was the field closing.
+search-join-clicked-with-filter-open	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,search-filter,click:72:331
+
 # --- the drawer gestures, clicked rather than dispatched (#510) -----
 #
 # Ten drawer controls were reached by action name in every scenario

@@ -1,0 +1,30 @@
+# The and/or clicked while the completion field is open (Paul, after
+# #510 was closed once and the toggle still did not respond).
+#
+# 72,331 is where the chip is **drawn** with the field open. Before the
+# fix `#handle_search_group_row_click` closed the field first and then
+# measured, so the hit test ran against a 130-tall strip while the
+# person had clicked a 154-tall one -- the chip was tested at y 355, one
+# row below where it was painted. The click missed every time and the
+# only visible effect was the field closing, which is exactly what was
+# reported.
+#
+# So `search_groups` below is the assertion: group 0 is `all` because
+# the click landed. On the broken tree it stays `any` and
+# `search_filter_open` is still false, because the close happened and
+# nothing else did.
+#
+# **Its pair is `search-filter-open-wraps-a-row`**, which photographs the
+# open-field layout this click is aimed at. This frame cannot: clicking
+# closes the field, so by the time it is drawn the strip is 130 again
+# and the layout that made the bug possible is gone. Read them together.
+#
+# The `+ filter` arm is deliberately untouched by the fix and always
+# worked, because it is asked before the close -- which is the tell that
+# named the mechanism: the one control on these rows that still
+# responded was the one that opens the field.
+mode Search
+search_open true
+search_filter_open false
+region drawer 0 300 800 130
+search_groups all +burl | any +t0, +t1, +t2, +t3, +t4, +t5, +t6, +t7, +t8, +t9
