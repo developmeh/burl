@@ -369,13 +369,130 @@ module Burl
     # occurrences rather than one id to both -- `#set_body_lines` would
     # refuse the duplicate, and a view that opens is worth more than a
     # view that is tidy.
+    # ## A line this build did not write is carried, not dropped (#530)
+    #
+    # This used to map over `serialize(query)` alone, which meant the
+    # output could only ever contain lines *this* build knows how to
+    # write. Anything else in the note -- a clause kind from a newer
+    # build, a line somebody typed by hand, a known key whose value will
+    # not parse -- was absent from the result and gone from the file on
+    # the next write. A **no-op** write was enough: parse a body and hand
+    # the same query straight back, and the line went.
+    #
+    # `smart_view.cr`'s own `:145` promised the opposite. The half that
+    # was true is about a *read*: parsing writes nothing, so the line
+    # survives being opened. The half that was false is this method.
+    #
+    # **The rule for telling a removed clause from an unrecognised
+    # line**, which is the whole problem: *did this line contribute to
+    # the query?* A line that parsed into the query and is now absent
+    # from `serialize` was **removed by a person**, and dropping it is
+    # the point. A line that never contributed cannot have been removed
+    # that way, so its absence says nothing and it is carried.
+    #
+    # That covers **both** populations the parser fails on, and they are
+    # easy to conflate: an unknown key (`colour:red`), which `.parse`
+    # skips before recording anything, and a known key with a value that
+    # will not parse (`kind:bodies`), which lands in `Parsed#refused`.
+    # Only the first was in #530's report; the second is the same loss
+    # and is fixed here rather than left for somebody to find twice.
+    #
+    # `.parse` is called rather than a second is-this-a-clause table
+    # being written here, for the reason `#kind_word` gives about the
+    # drawer and the file: two tables that must agree are two tables
+    # that will not.
+    #
+    # **Position is kept by walking `existing`**, not by appending. The
+    # ADR asks for position and bytes, and a carried line appended to the
+    # end has neither. Lines `serialize` produces that were not in the
+    # note at all are genuinely new and go after, in its order.
+    #
+    # ### Deliberately undone here: the reporting half
+    #
+    # ADR-0039 asks for two things and this is one of them. *"An
+    # unrecognised line keeps its position and its bytes"* is what this
+    # method now does. *"The parser can be asked whether it understood
+    # everything, and callers that render are expected to ask"* is not
+    # done: an unknown key still never reaches `Parsed#refused`, so
+    # nothing can report it and no caller asks.
+    #
+    # **Putting unknown keys into `refused` would satisfy reporting and
+    # not preservation**, because nothing maps `refused` back into a
+    # body -- which is exactly why this fix could not be done there.
+    # Real compliance is `.parse` returning a **sequence** of
+    # known-clause-or-unsupported-line in body order, with this method
+    # mapping over that instead of over two inputs it has to reconcile.
+    # That is a structural change to a parse result and to every caller,
+    # it is a different piece of work, and ADR-0039 is still **Proposed**
+    # rather than Accepted -- so whether this grammar adopts its element
+    # model is a decision somebody takes, not a gap to fill quietly.
     def self.rewrite(query : Search::Query, existing : Array(Blocks::Block)) : Array({String?, String})
       pool = {} of String => Array(String)
       existing.each { |block| (pool[block.text] ||= [] of String) << block.stable_id }
-      serialize(query).map do |line|
+      take_id = ->(line : String) {
         ids = pool[line]?
-        {(ids && !ids.empty?) ? ids.shift : nil, line}
+        (ids && !ids.empty?) ? ids.shift : nil
+      }
+
+      # **`serialize` stays the backbone.** An earlier build of this
+      # walked `existing` instead and put carried lines back correctly,
+      # but it also imposed the note's order on the clauses the query
+      # owns -- so a group *edited* in place became a new string,
+      # counted as new, and moved below its neighbour. That broke
+      # "keeps every id when a group is edited beside its neighbours",
+      # which is the example guarding exactly that.
+      #
+      # Position for a clause is `serialize`'s business and always was.
+      # Position for a carried line is this method's, and only this
+      # method knows it. Keeping the two separate means **a body with
+      # nothing unrecognised in it comes out byte-identical to what this
+      # method produced before #530** -- the fix cannot regress a note it
+      # has no reason to touch.
+      backbone = serialize(query)
+
+      # Each carried line with the number of query-owned clauses ahead of
+      # it, which is where it goes back.
+      refused = parse(Blocks.join(existing.map(&.text))).refused
+      carried = [] of {Int32, String, String}
+      ahead = 0
+      existing.each do |block|
+        if contributed?(block.text, refused)
+          ahead += 1
+        else
+          carried << {ahead, block.stable_id, block.text}
+        end
       end
+
+      result = [] of {String?, String}
+      next_carried = 0
+      flush = ->(upto : Int32) {
+        while next_carried < carried.size && carried[next_carried][0] <= upto
+          _, id, text = carried[next_carried]
+          result << {id, text}
+          next_carried += 1
+        end
+      }
+      backbone.each_with_index do |line, i|
+        flush.call(i)
+        result << {take_id.call(line), line}
+      end
+      # Anything anchored past the last clause, including a note whose
+      # clauses were all removed.
+      flush.call(Int32::MAX)
+      result
+    end
+
+    # Whether this line was read into the query -- the only question
+    # `.rewrite` needs in order to tell a clause somebody deleted from a
+    # line this build cannot spell. Blank lines and lines with no `:` are
+    # not clauses; a key outside `KEYS` was never read; a key inside it
+    # whose value was refused did not reach the query either.
+    private def self.contributed?(line : String, refused : Array(String)) : Bool
+      return false if line.blank?
+      key, sep, _ = line.partition(':')
+      return false if sep.empty?
+      return false unless KEYS.includes?(key.strip)
+      !refused.includes?(line)
     end
 
     # A body back into a query. Blank lines are nothing; an unknown key

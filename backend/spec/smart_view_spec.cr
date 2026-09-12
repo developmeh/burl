@@ -138,7 +138,14 @@ describe Burl::SmartView do
     # survived: it asserts the defect and is named for the property it
     # violates, so the exact search a careful person runs returns a
     # green example with the right name and stops them.
-    it "loses a line it did not generate, which ADR-0039 says it does not" do
+    # **This example is weaker than ADR-0039 and a pass here is not
+    # compliance.** It asserts two named lines in order. The ADR asks
+    # that *any* unrecognised line keep its position and its bytes, which
+    # is todo.txt's documented round trip (`parse_line(s).to_line == s`)
+    # and is a property over all inputs, not a case. Nothing here
+    # establishes that, and the reporting half of the ADR is not done at
+    # all -- see `.rewrite`'s own note.
+    it "keeps a line it did not generate, at its position, bytes intact" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         view = notes.create(nil, "Kept", body: "find:burl\ncolour:red",
@@ -153,6 +160,36 @@ describe Burl::SmartView do
         notes.set_body_lines(view.id, SV.rewrite(parsed.query, notes.blocks.of(view.id)))
 
         notes.blocks.of(view.id).map(&.text).should eq(["find:burl", "colour:red"])
+      end
+    end
+
+    # **The second population, which #530's report did not name.** An
+    # unknown key (`colour:red`) is skipped by `.parse` before anything
+    # records it. A *known* key whose value will not parse
+    # (`kind:bodies`) lands in `Parsed#refused` instead -- a different
+    # route to the same place, since neither reaches the query and
+    # `serialize` therefore writes neither.
+    #
+    # Asserted rather than assumed: `.rewrite`'s note claims it carries
+    # both, and a claim in a comment with no example under it is the
+    # thing that made #530 possible in the first place.
+    #
+    # Note the middle position. `colour:red` at the end and `kind:bodies`
+    # between two clauses means a fix that appends carried lines rather
+    # than replacing them would pass the example above and fail here.
+    it "keeps a refused value too, not only an unknown key" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        view = notes.create(nil, "Kept", body: "find:burl\nkind:bodies\nlines:2\ncolour:red",
+          format: Burl::Note::VIEW_FORMAT)
+
+        parsed = SV.parse(notes.find(view.id).not_nil!.body)
+        parsed.refused.should eq(["kind:bodies"])
+
+        notes.set_body_lines(view.id, SV.rewrite(parsed.query, notes.blocks.of(view.id)))
+
+        notes.blocks.of(view.id).map(&.text)
+          .should eq(["find:burl", "kind:bodies", "lines:2", "colour:red"])
       end
     end
 
