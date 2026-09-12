@@ -1,0 +1,56 @@
+# #512: and `Ctrl+Z` takes it away again, which it could not before.
+#
+# The wikilink picker's create was the one note creation in burl that
+# was not undoable. It called `Notes#create` directly and pushed no
+# `Edit`, so this frame -- the same script as `link-picker-created` with
+# one `undo` on the end -- was identical to that one. Now it is not.
+#
+# Read against `link-picker-created`, which is the only way either frame
+# means anything. Three things move between them and they move together:
+#
+#   rows         7 -> 6     the projection lost the row
+#   row 5        the new note -> `Second root note`
+#   footer_file  7 notes -> 6 notes    the database lost the note
+#
+# `row 5` is the one worth keeping. `rows 6` alone would also be
+# satisfied by an undo that removed the *wrong* note, and by one that
+# removed the right note and left the projection one short somewhere
+# else. Naming what is at index 5 now says the row came out of the
+# middle and everything below closed up, which is what deleting Welcome's
+# last child actually does.
+#
+# `footer_file` is the independent witness again: it counts the database
+# where `rows` counts the projection, so an undo that re-projected
+# without deleting -- or deleted without re-projecting -- fails exactly
+# one of them.
+#
+# **`body_drawn` is deliberately unchanged from the created frame.** The
+# undo reverses the creation, not the sentence that mentioned it, so the
+# body still reads `see [[Brand new note]]` and that link now points at
+# a note that does not exist. That is an ordinary state this app already
+# draws, and asserting it here is what stops a future "tidy up the link
+# text on undo" from passing unnoticed -- it would be a real behaviour
+# change and it should have to argue for itself.
+#
+# `links_out none` against the created frame's `links_out Brand new
+# note` is the third witness, and the one that says the undo reached the
+# *database* rather than the projection: this column is derived from
+# where the note's links resolve, so the link stops resolving only
+# because its target is gone.
+#
+# Worth knowing rather than guessing at: the link goes to **nothing**
+# here, not to a dangling `Brand new note (new)` the way a typed-but-
+# never-created title does (see `context-dangling-link`). The picker
+# bound this link by stable id, and a bound link whose target has been
+# deleted resolves to neither a note nor a name. That is pre-existing
+# behaviour for bound links rather than anything this ticket changed,
+# and it is asserted here so that if it ever becomes a dangling entry
+# instead, some frame says so.
+mode Tree
+rows 6
+selected 0
+row 5 title Second root note
+row 5 depth 0
+footer_file scenario.burl - 274.1 KB - 6 notes
+links_out none
+body_drawn see [[Brand new\nnote]]Start here.

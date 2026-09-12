@@ -624,6 +624,89 @@ describe Burl::UI::EditController do
     end
   end
 
+  # #512. `#create_child_of` is the verb the wikilink picker now creates
+  # through, and the whole point of the ticket is that its result is on
+  # the undo stack -- so the assertion is the round trip, not the row.
+  it "creates a child of a named parent, and puts it on the undo stack" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      other = notes.create(nil, "Other")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      # Selecting the *wrong* note on purpose: `#create_child_of_selected`
+      # would put the child under this one, and the picker's parent is
+      # the note being written in rather than the row the outline has.
+      # Without this line the example would pass for a reused
+      # selection-based verb, which is the fix it must not accept.
+      tree.select_item(other.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      made = ctl.create_child_of(root.id, "Foo").not_nil!
+      made.parent_id.should eq(root.id)
+      tree.selected_row.try(&.item.id).should eq(other.id)
+      ctl.can_undo?.should be_true
+
+      ctl.undo
+      notes.all.map(&.id).should_not contain(made.id)
+
+      ctl.redo
+      notes.all.map(&.id).should contain(made.id)
+      notes.find(made.id).not_nil!.parent_id.should eq(root.id)
+    end
+  end
+
+  # The half the acceptance criteria single out, and for a reason: the
+  # example directly above asserts the id comes back, which is exactly
+  # what `undoes and redoes a create` asserted while #509's body loss
+  # shipped underneath it. A note made through the picker is a note
+  # somebody then types into.
+  it "redoes a picker-style create with the body typed into it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      tree.select_item(root.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      made = ctl.create_child_of(root.id, "Foo").not_nil!
+      made.body.should eq("")
+
+      lines = Array({String?, String}).new
+      lines << {nil, "typed after the link was made"}
+      notes.set_body_lines(made.id, lines)
+      before_ids = notes.blocks.of(made.id).map(&.stable_id)
+      before_ids.size.should eq(1)
+
+      ctl.undo
+      ctl.redo
+
+      notes.find(made.id).not_nil!.body.should eq("typed after the link was made")
+      notes.blocks.of(made.id).map(&.stable_id).should eq(before_ids)
+      notes.blocks.consistent?.should be_true
+      notes.merkle.consistent?.should be_true
+    end
+  end
+
+  # Nil rather than a root note, because the alternative is silent: a
+  # caller that asked for a child of a note that is gone would otherwise
+  # get one at the top level and no indication it had not got what it
+  # asked for.
+  it "refuses to create a child of a parent that does not exist" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      root = notes.create(nil, "Root")
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      ctl = Burl::UI::EditController.new(notes, tree)
+      gone = root.id + 9999
+
+      ctl.create_child_of(gone, "Foo").should be_nil
+      notes.all.map(&.title).should eq(["Root"])
+      # And nothing was pushed, so a later undo cannot pop a no-op and
+      # take an unrelated edit's place in the stack.
+      ctl.can_undo?.should be_false
+    end
+  end
+
   it "undoes and redoes a rename" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)

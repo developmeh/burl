@@ -410,14 +410,35 @@ module Burl
         return nil unless title = @link_picker_results.create_title
         return nil unless parent_id = @body_note_id
         flush_body! if @body_autosaver.dirty?
-        note = @notes.create(parent_id, title)
-        # The tree holds a snapshot of immutable `Note`s, so it has to be
-        # told -- the same re-projection every other structural edit in
-        # this app ends with. Deliberately no `reveal`: the selection
-        # belongs to the note being written, and yanking the outline to a
-        # note the user has not finished linking to yet would move the
-        # body pane out from under the caret.
-        @tree.replace_items(@notes.all)
+        # **Through the controller, not `Notes#create` (#512).** This was
+        # the one note creation in burl that `Ctrl+Z` could not touch:
+        # it wrote straight to `Notes` and pushed no `Edit`, so a note
+        # made by typing `[[New title` was the only one in the app that
+        # could not be taken back.
+        #
+        # It also put a child under the note being edited without the
+        # undo stack knowing, which is how #509's narrow capture was
+        # found: `notes.parent_id` cascades, so undoing the *parent's*
+        # create took this note with it. #509 made that survivable by
+        # capturing the subtree; this makes the creation itself
+        # reversible, which is the half a capture cannot give.
+        #
+        # `#create_child_of` rather than `#create_child_of_selected`
+        # because the parent here is the note being *written in*, which
+        # is not necessarily the row the outline has selected -- and
+        # because that method moves the selection, which is exactly what
+        # the paragraph below says must not happen.
+        return nil unless note = @ctl.create_child_of(parent_id, title)
+        # `#create_child_of` re-projects the tree through the
+        # controller's own `#refresh`, which is where the
+        # `@tree.replace_items` that used to stand here has gone -- and
+        # which also fires `on_notes_changed`, so the saved-view band is
+        # rebuilt too. This path never notified it before.
+        #
+        # Deliberately still no `reveal`: the selection belongs to the
+        # note being written, and yanking the outline to a note the user
+        # has not finished linking to yet would move the body pane out
+        # from under the caret.
         @tail_autosaver.edited
         LinkPicker::Candidate.new(id: note.id, title: note.title,
           stable_id: note.stable_id, path: "")

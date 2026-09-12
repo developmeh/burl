@@ -1,0 +1,46 @@
+# #512: a note made by the wikilink picker's create-on-miss.
+#
+# The first half of a pair. `link-picker-create-undone` beside it is the
+# assertion the ticket is about -- that `Ctrl+Z` takes this note away
+# again -- and that is an assertion about an *absence*, which passes
+# just as well against a create that never happened. This frame is what
+# stops it: it says the note was made, so the other one can say it was
+# unmade.
+#
+# `row 5` is the substance. The picker's parent is the note being
+# written in, which `edit-body` leaves as `Welcome` at row 0, so the new
+# note lands as Welcome's last child -- depth 1, after the whole of
+# `Examples`'s subtree and before `Second root note` at depth 0. A
+# create that rooted it, or that hung it off the tree's selection
+# instead of the body's note, moves that row somewhere this fails on.
+#
+# `footer_file` is a second witness rather than a restatement of `rows`.
+# It counts notes in the **database**, where `rows` counts rows in the
+# tree's projection, so a create that wrote the note without
+# re-projecting -- or re-projected without writing -- moves exactly one
+# of the two. Keeping those in step is what routing this through
+# `EditController` buys: the controller's `#refresh` does it, and the
+# direct `Notes#create` this replaced had to remember to.
+#
+# `body_drawn` is here because the link text is the other half of what
+# the gesture did, and because the undone frame asserts the same string.
+# Undoing the *creation* is not an undo of the sentence that mentioned
+# it, so a reader comparing the pair sees the text is deliberately
+# unchanged rather than wondering whether it was overlooked.
+#
+# `links_out` is a third witness and the most semantic of the three. It
+# is the CONTEXT column's reading of where this note points, derived
+# from the link the picker just bound -- so it says the create did not
+# merely add a row, it produced a note the half-typed `[[Brand new note`
+# now **resolves to**. `rows` could be right with the link dangling, and
+# `footer_file` could be right with the link bound to the wrong note.
+mode Tree
+rows 7
+selected 0
+row 5 title Brand new note
+row 5 depth 1
+row 6 title Second root note
+row 6 depth 0
+footer_file scenario.burl - 274.1 KB - 7 notes
+links_out Brand new note
+body_drawn see [[Brand new\nnote]]Start here.
