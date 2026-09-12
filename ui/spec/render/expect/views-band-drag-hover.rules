@@ -1,0 +1,60 @@
+# #508: a held drag with a saved view above the tree.
+#
+# **This scenario is why `drag_target` exists.** When it was written the
+# manifest described `#draw_drag_target` not at all -- no field for the
+# insertion line's `y`, none for the outlined parent -- so the 31 pixels
+# #508 moved them by were a pixel fact with no name, and the golden was
+# the only instrument that could see the defect. A photograph as the
+# sole guard is weaker than this suite settles for, so the field and the
+# built-in alignment invariant landed with the fix.
+#
+# `drag_target line 2 parent 1` below is the half that makes the
+# invariant answerable: it says the drop visual was drawn at all and
+# found the rows the gesture meant. The invariant then says each half is
+# on the band of the row it names, which is the comparison #507 broke.
+# Neither line names a pixel, deliberately -- see the rule's own note in
+# `rules.cr` for why a `.rules` file must not pin one.
+#
+# The rest of this file asserts that the fixture fired. A golden
+# is only evidence about a drag if a drag is actually in progress, and
+# the ways this frame could quietly stop being about one are all cheap
+# to close: the prefix could stop saving a view, `escape` could leave
+# the wrong mode, the coordinates could miss the row and pick up
+# nothing. Each of those leaves a frame that still renders, still
+# matches whatever golden was recorded from it, and tests nothing --
+# `#205`'s shape, arriving through the script rather than through a
+# missing file.
+#
+# So every line below is a precondition of the photograph being worth
+# taking, and they are asserted here rather than trusted:
+#
+# `views` is the band, which is the whole reason this scenario exists.
+# One collapsed row, so `#views_band_h` is one `ROW_HEIGHT` plus the
+# divider. If the band ever renders empty here the offset under test is
+# zero and the frame silently becomes `drag-hover-reparent` again -- the
+# exact failure mode that made #508 invisible for the life of the
+# corpus.
+#
+# `footer_file` is the drag. Its status line names both ends of the
+# gesture, so it fails if the press missed "Another one", if the hover
+# missed the gap under "Getting started", or if the drag committed or
+# cancelled instead of being held. `footer_chip move` is the same claim
+# from the mode side.
+#
+# `rows 6` and `selected 4` are `drag-hover-reparent`'s, unchanged and
+# deliberately so: the saved view is a note in the file (`footer_file`
+# counts 7 where the drag scenarios count 6) and the band is drawn
+# beside `@tree.items` rather than inside it, so the tree's own
+# projection must be identical to the frame without the band. A `rows 7`
+# here would mean the view had leaked into the outline, which is #500's
+# assertion and not this one's -- but it would also mean every row
+# coordinate below the leak had moved for a second reason, and a golden
+# with two causes in it is the thing that cannot be read.
+mode Tree
+views > SEARCH "burl"
+searches none
+rows 6
+selected 4
+drag_target line 2 parent 1
+footer_file move "Another one" -> Getting started - esc cancels
+footer_chip move

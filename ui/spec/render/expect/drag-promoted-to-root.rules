@@ -41,3 +41,8 @@ row 5 depth 0
 # started next time the file was opened.
 footer_save unsaved - autosave in 5s
 footer_chip nav
+# The drag committed, so no target is held. Asserted rather than
+# assumed for `drag-cancelled`s reason, one release instead of one
+# cancel: the frame shows the result, and a drop visual still on screen
+# after the move landed would be invisible to every other line here.
+drag_target none

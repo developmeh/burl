@@ -130,6 +130,40 @@ drag-cancelled	expand-all,drag-hover:100:103:45:52,escape
 # Second root note.
 drag-promoted-to-root	expand-all,drag:100:35:15:110
 
+# The same held drag as `drag-hover-reparent`, with a saved view above
+# the tree -- #508, and the frame the corpus could not produce.
+#
+# `#draw_drag_target` computed the drop line's `y` from `TEXT_TOP`
+# without `#views_band_h`, where the row loop that draws the rows it
+# describes adds it. Two expressions of one placement rule, and #507
+# changed one of them, so the insertion line and the parent outline drew
+# a whole band above the rows they meant.
+#
+# **Every existing drag scenario is structurally blind to it.**
+# `#views_band_h` is zero until a view is saved (`ViewsBand#height`
+# returns 0 when empty), and none of the three drags above saves one, so
+# the missing term adds nothing and a correct fix is byte-identical to
+# no fix at all across the whole corpus. The only saved-view scenario,
+# `views-band`, does no drag. This line is the intersection, and it
+# exists so the defect has somewhere to fail.
+#
+# The prefix is `views-band`'s verbatim, which leaves one collapsed view
+# in the band and the tree in `Mode::Tree` -- so the band is exactly one
+# row plus its divider, and every tree row below it moves down by that
+# much. **Coordinates are read off this scenario's own manifest, not
+# off `drag-hover-reparent`'s plus the band height.** The two agree
+# here, and agreeing is not the same as being derived: the arithmetic
+# stops being right the moment a second view is kept or the divider's
+# padding moves, and reading the manifest never does.
+#
+# The drag itself is deliberately the identical gesture -- "Another
+# one"(row 4) into the gap between "Getting started"(row 1) and
+# "Examples"(row 2) at depth 2 -- so this frame and `drag-hover-reparent`
+# differ in the band and in nothing else. That is what makes the pair
+# readable: one photograph of the visual without the offset and one
+# with it.
+views-band-drag-hover	search,type:burl,search-submit,search-keep,escape,expand-all,drag-hover:100:134:45:83
+
 # Right-click context menu (this session). `"right-click:x:y"` calls the
 # same `App#open_context_menu_at` a real right-click in
 # `App#handle_tree_mouse` calls -- select the row under the pointer, then

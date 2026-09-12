@@ -601,6 +601,11 @@ module Burl
         scroll_offset = @tree_scroll.offset
 
         @drawn_rows.clear
+        # Cleared on the `@drawn_rows` idiom above and for its reason:
+        # they report what this frame *drew*, so a frame with no drag in
+        # progress must not inherit the last one's drop target. #508.
+        @drag_target_parent = nil
+        @drag_target_line = nil
         # #507's saved views, above the divider and above everything the
         # tree draws. First, because every row below is placed relative
         # to it -- `#views_band_h` is the one number that crosses, and
@@ -773,7 +778,7 @@ module Burl
         draw_queued_icons
 
         if (target = @drag_target) && @drag_item_id
-          draw_drag_target(target, scroll_offset)
+          draw_drag_target(target, scroll_offset, band_h)
         end
       end
 
@@ -1065,18 +1070,45 @@ module Burl
       # the visible window -- nothing here auto-scrolls toward the drag
       # edge the way some editors do, so a target off-screen just isn't
       # drawn rather than drawn somewhere wrong.
-      private def draw_drag_target(target : RaylibWidgets::TreeView::DropTarget(Note), scroll_offset : Int32) : Nil
+      #
+      # ## `band_h` is passed, not asked for (#508)
+      #
+      # It is the caller's own local from `#draw_tree_column`, handed
+      # over beside `scroll_offset` because the two are the same kind of
+      # thing: the pair of numbers that turn a row *index* into a row
+      # *position*, and this method was only ever given the first of
+      # them.
+      #
+      # That omission is the whole of #508. #507 put the saved-views band
+      # above the tree and moved every row down by its height, and the
+      # row loop, the click hit test, the press hit test and the
+      # insertion hit test all learned the new term. This method computed
+      # its own `y` from `TEXT_TOP` and did not, so the outline and the
+      # insertion line drew one band-height above the rows they described
+      # while the drop itself landed exactly where the user aimed --
+      # which is why it read as "the visual is missing an offset" rather
+      # than as anything being broken.
+      #
+      # Taking the number rather than calling `#views_band_h` again is
+      # the point. A third expression of the placement rule is a third
+      # thing to remember; a parameter makes the next change to that rule
+      # break this call site, where a forgotten `+ views_band_h` breaks
+      # only the pixels.
+      private def draw_drag_target(target : RaylibWidgets::TreeView::DropTarget(Note),
+                                   scroll_offset : Int32, band_h : Int32) : Nil
         if parent_id = target.parent_id
           if idx = @tree.visible_rows.index { |r| r.item.id == parent_id }
             if idx >= scroll_offset && idx < scroll_offset + @visible_rows
-              y = (idx - scroll_offset) * ROW_HEIGHT + TEXT_TOP - 2
+              y = (idx - scroll_offset) * ROW_HEIGHT + TEXT_TOP + band_h - 2
+              @drag_target_parent = {idx, y}
               draw_thin_outline(PANEL_X, y, @panel_w, ROW_HEIGHT, DRAG_LINE)
             end
           end
         end
 
         return unless target.line_row_index >= scroll_offset && target.line_row_index <= scroll_offset + @visible_rows
-        line_y = (target.line_row_index - scroll_offset) * ROW_HEIGHT + TEXT_TOP - 2
+        line_y = (target.line_row_index - scroll_offset) * ROW_HEIGHT + TEXT_TOP + band_h - 2
+        @drag_target_line = {target.line_row_index, line_y}
         line_x = TEXT_X + target.depth * DEPTH_INDENT_PX
         # `#draw_hrule` takes a width, and that is one deliberate
         # behaviour change (#329). `draw_line` drew a *reversed* segment
@@ -1087,6 +1119,50 @@ module Burl
         # nothing instead. The drop parent's outline above is still drawn
         # at any depth, so the gesture keeps its feedback.
         draw_hrule(line_x, line_y, PANEL_X + @panel_w - line_x, DRAG_LINE)
+      end
+
+      # The tree drop target this frame drew, onto the manifest's JSON
+      # builder: `{"line": {"row": 2, "y": 83}, "parent": null}`. #508.
+      #
+      # **An object with two always-present keys, each nullable, and the
+      # shape is the load-bearing part.** The obvious alternative is a
+      # positional string like `"line 2 83 parent none"`, which is fewer
+      # characters here and pays for them at the other end: it has to be
+      # split by word index in two places, and — worse — its "nothing
+      # drawn" value is the empty string, which is what a reader also
+      # sees for a manifest written before this field existed. An absence
+      # meaning *not drawn* and an absence meaning *not measured* would be
+      # the same absence. That is #205's shape one layer down, and #205
+      # is why a `.rules` file that asserts nothing is a refusal here
+      # rather than a warning.
+      #
+      # With an object, `rules.cr` fails on the missing key and reads
+      # null as "drawn nothing", and nobody has to remember to emit a
+      # sentinel. It is also the first manifest field for this surface,
+      # so its shape is what the next one copies.
+      #
+      # The two halves are independently nullable because they go missing
+      # for unrelated reasons: a drop at root outlines no parent, and
+      # either half is skipped when its own row has scrolled out of the
+      # visible window. One combined flag could not tell "no drag" from
+      # "a drag whose parent is off-screen", so a rule asserting the
+      # gesture would pass on a frame where half of it never reached the
+      # framebuffer.
+      def build_drag_target(j : JSON::Builder) : Nil
+        j.object do
+          {"line" => @drag_target_line, "parent" => @drag_target_parent}.each do |name, half|
+            j.field name do
+              if half
+                j.object do
+                  j.field "row", half[0]
+                  j.field "y", half[1]
+                end
+              else
+                j.null
+              end
+            end
+          end
+        end
       end
 
       # Both `PopupMenu` consumers draw identically -- a `Palette.background` box,
