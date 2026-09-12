@@ -994,19 +994,19 @@ module Burl
       # failure naming `settings_panel` are talking about the same box.
       private def modal_overlay : Tuple(String, Tuple(Int32, Int32, Int32, Int32))?
         case @mode
-        when Mode::FileBrowser
+        in Mode::FileBrowser
           {"file_browser", file_browser_bounds}
-        when Mode::FileMenu
+        in Mode::FileMenu
           {"file_menu", popup_bounds(@file_menu)}
-        when Mode::ContextMenu
+        in Mode::ContextMenu
           {"context_menu", popup_bounds(@context_menu)}
-        when Mode::ViewMenu
+        in Mode::ViewMenu
           {"view_menu", popup_bounds(@view_menu)}
-        when Mode::SectionMenu
+        in Mode::SectionMenu
           {"section_menu", section_menu_bounds}
-        when Mode::SpellMenu
+        in Mode::SpellMenu
           {"spell_menu", popup_bounds(@spell_menu)}
-        when Mode::IconPicker
+        in Mode::IconPicker
           # Listed for the reason this method's comment insists every
           # covering panel is listed regardless of whether it visually
           # hides anything: the picker paints `Palette.background` over the tree
@@ -1014,21 +1014,21 @@ module Burl
           # asserting their own ink would be asserting the panel is
           # see-through.
           {"icon_picker", icon_picker_bounds}
-        when Mode::Settings
+        in Mode::Settings
           # Not `popup_bounds(@settings_menu)` any more: the menu is now
           # only the bottom strip of a panel that also holds four rows of
           # controls above it and, while it is open, a dropdown list
           # below. See `App#settings_panel_bounds`.
           {"settings_panel", settings_panel_bounds}
-        when Mode::Conflicts
+        in Mode::Conflicts
           # A fixed box with nothing overhanging it, so like the theme
           # editor and unlike the settings panel it needs no open-list
           # arithmetic.
           {"conflict_panel", conflict_panel_bounds}
-        when Mode::MergeEditor
+        in Mode::MergeEditor
           # :ditto: -- ADR-0027 (#215).
           {"merge_editor_panel", merge_editor_panel_bounds}
-        when Mode::LineConflict
+        in Mode::LineConflict
           # Listed on this method's own rule -- every covering panel,
           # whether or not it visually hides anything -- even though this
           # one is the first that covers *body* rows rather than tree
@@ -1041,19 +1041,57 @@ module Burl
           # `app_write_conflicts.cr` for why it is anchored rather than
           # centred.
           {"line_conflict_panel", line_conflict_panel_bounds}
-        when Mode::ThemeEditor
+        in Mode::ThemeEditor
           # A fixed box with nothing overhanging it -- there is no
           # dropdown in this panel -- so unlike the settings arm above
           # it needs no open-list arithmetic.
           {"theme_editor", theme_panel_bounds}
-        when Mode::Help
+        in Mode::Help
           # :ditto: -- a fixed box, no dropdown, no anchoring
           # arithmetic. #352.
           {"help_panel", help_panel_bounds}
-        when Mode::Serve
+        in Mode::Serve
           # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic.
           # #394.
           {"serve_panel", serve_panel_bounds}
+          # --- the modes that cover nothing, named rather than defaulted ---
+          #
+          # **`in` with no `else`, and it is the guard this method's own
+          # comment has been asking for (#510).** That comment already
+          # says an overlay the manifest forgot to name is an overlay the
+          # "no ink outside the declared regions" rule cannot see, and
+          # calls it the shape `ContextMenu`'s missing arm took once. An
+          # `else` is how a *new* mode joins that shape: it returns nil,
+          # and five readers all take nil to mean no overlay is up.
+          # `app_manifest.cr` writes no region for it,
+          # `#draw_tree_column` stops reporting the rows under it as
+          # occluded, `app_body.cr`'s link cursor and
+          # `app_write_conflicts.cr`'s conflict hover both draw *through*
+          # it, and `app_shader_offer.cr` accepts presses through it.
+          # Every one of the five fails confident.
+          #
+          # So the modes that cover nothing say so by name. These seven
+          # are whole-window modes with no panel at all.
+        in Mode::Tree, Mode::EditBody, Mode::Rename, Mode::Find,
+           Mode::Tasks, Mode::Dictionary, Mode::Search
+          nil
+          # **`MergePreview` is in this group and probably should not
+          # be, and it is named rather than quietly moved (#510).**
+          #
+          # `#draw_merge_preview_panel` fills its rectangle with
+          # `Palette.background` and outlines it, which is this method's
+          # own test for a covering panel, and `app_regions.cr` declares
+          # a `merge_preview` region for it -- *separately*, which is
+          # why the omission here has gone unnoticed. The region exists,
+          # so the "no ink outside" rule is satisfied, while the other
+          # four readers above are not.
+          #
+          # Moving it up would change five behaviours at once and none
+          # of them is #510's, so this lane names it and leaves it.
+          # Exhausting the `case` is what turned it from something
+          # nobody could see into a line somebody has to read.
+        in Mode::MergePreview
+          nil
         end
       end
 

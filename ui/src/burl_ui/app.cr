@@ -3338,7 +3338,16 @@ module Burl
         # The search drawer (#496), before every pane arm because it is
         # in none of them: the strip sits below `content_h`, where no
         # pane reaches, and a press in it is a toggle, a field or a chip.
-        if in_search_drawer?(px, py)
+        #
+        # `#on_search_surface?` rather than `#in_search_drawer?` since
+        # #510, because the strip is only half the drawer's surface. The
+        # completion box grows *upward* out of the filter field, so it is
+        # above `content_h` and partly over the tree pane. This gate
+        # asked for the strip alone while the method it guards asks the
+        # picker first -- and says in its own comment that the box is
+        # drawn outside the strip. Four of six offered rows could not be
+        # clicked, in every mode. The predicate carries the measurement.
+        if on_search_surface?(px, py)
           handle_search_click(px, py)
           return
         end
@@ -4207,9 +4216,9 @@ module Burl
         # pressed, so there is no press for the offer to take.
         unless update_shader_offer
           case @mode
-          when Mode::Rename
+          in Mode::Rename
             update_rename
-          when Mode::EditBody
+          in Mode::EditBody
             # The wikilink dropdown (ticket #41) is a *sub-state* of this
             # mode rather than a mode of its own, and this is the one place
             # that decides which of the two owns a frame's input.
@@ -4219,45 +4228,70 @@ module Burl
             # is exactly why the picker is not a mode. See
             # `app_link_picker.cr`.
             link_picker_open? ? update_link_picker : update_edit_body
-          when Mode::Settings
+          in Mode::Settings
             update_settings
-          when Mode::ThemeEditor
+          in Mode::ThemeEditor
             update_theme_editor
-          when Mode::ContextMenu
+          in Mode::ContextMenu
             update_context_menu
-          when Mode::ViewMenu
+          in Mode::ViewMenu
             update_view_menu
-          when Mode::SectionMenu
+          in Mode::SectionMenu
             update_section_menu
-          when Mode::IconPicker
+          in Mode::IconPicker
             update_icon_picker
-          when Mode::SpellMenu
+          in Mode::SpellMenu
             update_spell_menu
-          when Mode::FileMenu
+          in Mode::FileMenu
             update_file_menu
-          when Mode::FileBrowser
+          in Mode::FileBrowser
             update_file_browser
-          when Mode::Find
+          in Mode::Find
             update_find
-          when Mode::Conflicts
+          in Mode::Conflicts
             update_conflicts
-          when Mode::MergeEditor
+          in Mode::MergeEditor
             update_merge_editor
-          when Mode::Tasks
+          in Mode::Tasks
             update_tasks
-          when Mode::Search
+          in Mode::Search
             update_search
-          when Mode::Dictionary
+          in Mode::Dictionary
             update_dictionary
-          when Mode::LineConflict
+          in Mode::LineConflict
             update_line_conflict
-          when Mode::Help
+          in Mode::Help
             update_help
-          when Mode::Serve
+          in Mode::Serve
             update_serve
-          when Mode::MergePreview
+          in Mode::MergePreview
             update_merge_preview
-          else
+            # **`in Mode::Tree` with no `else`, and that is a guard
+            # rather than a tidy-up (#510).**
+            #
+            # This was `else update_tree`, and an `else` silently adopts
+            # every mode nobody wrote an arm for. Measured when it was
+            # changed: `Mode` has 22 members and this dispatch named 21,
+            # so exactly one mode reached the `else` -- and nothing
+            # anywhere said so. Add a mode tomorrow and forget its arm
+            # and it lands in `#update_tree`, which is the one update
+            # method that offers a press to the search drawer
+            # (`PressRoute.tree_press`). A modal overlay mode would then
+            # take drawer clicks through the panel drawn over the top of
+            # it, and nothing in this tree could see it: a scripted
+            # `click:x:y` already reaches the drawer in every mode, and
+            # `app_*.cr` is in no spec's require graph.
+            #
+            # Exhausting the `case` makes that a **compile error in the
+            # `burl-ui` build**. That the file is unreachable from any
+            # spec is exactly what makes the compiler the only instrument
+            # that can reach it, and it fails safe: the arm cannot be
+            # forgotten rather than being reported after it shipped.
+            #
+            # A future mode that genuinely wants the tree's frame is
+            # `in Mode::Tree, Mode::Whatever` -- one token, and a
+            # decision somebody made on purpose.
+          in Mode::Tree
             update_tree
           end
         end
@@ -4899,27 +4933,72 @@ module Burl
         # `#handle_tree_mouse` has always made, here for its reason. See
         # `#handle_matrix_mouse`.
         return if handle_matrix_mouse(mx, my)
-        if Raylib::MouseButton::Left.pressed? && in_body_pane?(mx, my)
-          handle_click(mx, my)
-          return
-        end
 
-        # The CONTEXT column, on the same "checked before
-        # `#handle_tree_mouse` and returning past it" footing as the body
-        # pane above, and for the identical reason: that method's press/
-        # drag/release state machine only ever hit-tests the tree pane,
-        # so a press out here would be silently dropped. Both buttons,
-        # because this column is the one surface where they mean two
-        # different things (open, and arm-then-remove) -- see
-        # `app_attachments.cr`.
-        if @panes.context.contains?(mx, my)
+        # The three arms below used to be three hit tests written out
+        # here; since #510 they are `PressRoute.tree_press`'s arms, for
+        # the reason that module was built and the reason it had only
+        # half of what it needed.
+        #
+        # **The drawer's arm is the one that was missing, and it is why
+        # this is a table now.** All three of these arms were pane-shaped
+        # -- the body pane, the CONTEXT column, and `#handle_tree_mouse`,
+        # which hit-tests the tree pane alone. The search strip is in
+        # none of them: it sits below `#content_h`, where no pane
+        # reaches. So a press in it reached no router at all in this
+        # mode, and every gesture the drawer has was inert here (#510).
+        #
+        # `Mode::Search` was never meant to be the only mode the strip is
+        # live in. `Mode`'s own comment says a click into the tree or the
+        # pane leaves the mode and leaves the strip up, and that "a click
+        # back into a field takes the keys again" -- the half that was
+        # never wired. `#update_tasks`, `#update_dictionary` and
+        # `#update_find` each call `#handle_click` unconditionally and so
+        # were always fine; this mode is the one that hit-tests instead,
+        # which is exactly how it acquired a hole the others could not.
+        #
+        # **Deliberately here, inside the mode's own method, rather than
+        # before the `case @mode` in `#update`.** Fifteen modes are modal
+        # overlays -- the settings panel, the theme editor, the two
+        # menus, the icon and spell pickers, the file menu and browser,
+        # the conflict resolver and merge editor, the line conflict, help,
+        # serve, the merge preview -- and a press on furniture behind a
+        # modal belongs to the modal. An arm up there would make the
+        # drawer clickable under all fifteen, and nothing would go red:
+        # `#handle_click` has no mode gating of its own, so a scripted
+        # `click:x:y` already reaches the drawer in every mode.
+        # `ui/tree-press-check.sh` is what fails if this call moves.
+        case PressRoute.tree_press(mx, my,
+          left_pressed: Raylib::MouseButton::Left.pressed?,
+          right_pressed: Raylib::MouseButton::Right.pressed?,
+          panes: @panes,
+          in_body_pane: in_body_pane?(mx, my),
+          on_search_surface: on_search_surface?(mx, my))
+        in PressRoute::TreePress::ClickDrawer
           handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
           handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
-          return if Raylib::MouseButton::Left.pressed? || Raylib::MouseButton::Right.pressed?
+          return
+        in PressRoute::TreePress::ClickBody
+          handle_click(mx, my)
+          return
+          # The CONTEXT column, on the same "checked before
+          # `#handle_tree_mouse` and returning past it" footing as the
+          # body pane above, and for the identical reason: that method's
+          # press/drag/release state machine only ever hit-tests the tree
+          # pane, so a press out here would be silently dropped. Both
+          # buttons, because this column is the one surface where they
+          # mean two different things (open, and arm-then-remove) -- see
+          # `app_attachments.cr`.
+        in PressRoute::TreePress::ClickContext
+          handle_click(mx, my) if Raylib::MouseButton::Left.pressed?
+          handle_right_click(mx, my) if Raylib::MouseButton::Right.pressed?
+          return
+        in PressRoute::TreePress::TreeMouse
+          # Falls through: click-to-select/expand, drag-to-reparent, and
+          # the wheel below -- see `#handle_tree_mouse`. This arm is
+          # reached on every frame with no press in it, which is what the
+          # drag's own `down?` and `released?` frames need.
         end
 
-        # Click-to-select/expand, drag-to-reparent, and wheel scrolling --
-        # see `#handle_tree_mouse`.
         handle_tree_mouse
 
         # Wheel over the body pane scrolls it in `Tree` mode too: it is a

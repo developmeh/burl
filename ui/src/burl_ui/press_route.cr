@@ -131,7 +131,8 @@ module Burl
                             in_body_pane : Bool,
                             on_toolbar : Bool,
                             in_context_controls : Bool,
-                            on_gutter : Bool = false) : Gesture
+                            on_gutter : Bool = false,
+                            on_search_surface : Bool = false) : Gesture
         return Gesture::ToolbarButton if left_pressed && on_toolbar
         # #338's conflict mark, and it is second for the reason the
         # toolbar is first: it is inside the body pane's rectangle, so
@@ -153,12 +154,32 @@ module Burl
         # #210, #231, #217); this is the fifth, found the same way.
         return Gesture::ClickBodyGutter if left_pressed && on_gutter
         return Gesture::RightClickInBody if right_pressed && in_body_pane
-        # The panes, not their x-bands (#217).
-        if right_pressed && (panes.tree.contains?(x, y) || panes.context.contains?(x, y))
+        # The panes, not their x-bands (#217) -- and the search drawer
+        # beside them since #510, because it is a surface with its own
+        # right-click and it is in neither pane. A chip's exclusion
+        # (#499, #507) is the drawer's only gesture for that button, and
+        # without this it was dead for as long as a note was open for
+        # editing.
+        if right_pressed && (on_search_surface ||
+           panes.tree.contains?(x, y) || panes.context.contains?(x, y))
           return Gesture::LeaveAndRightClick
         end
         if left_pressed && !in_body_pane
           return Gesture::ClickContextControls if in_context_controls
+          # The drawer, before the x-band below and **because of it**
+          # (#510). The band below routes a click-away that lands on
+          # something and the `Leave` under it one that lands on nothing,
+          # and the comment on that arm enumerates "nothing" as the
+          # divider, its two gaps and the footer. That enumeration was
+          # written before the strip existed (#496, #507): the strip
+          # spans the whole width, below all of them, so part of it falls
+          # in the band that routes nowhere. Measured at 800x450, the
+          # `Find` field is `376..645` and the dead band is
+          # `panes.tree.w`..`panes.context.x`, i.e. 380..580 -- so
+          # clicking the field while editing a body left the editor and
+          # did not focus the field, and the same for whatever else the
+          # strip draws in those two hundred pixels.
+          return Gesture::LeaveAndClick if on_search_surface
           # The left button keeps its x-only test on purpose, and that is
           # not #217 left half-fixed: the click-away here is
           # unconditional -- a press anywhere outside the body pane
@@ -261,6 +282,86 @@ module Burl
       def self.wheel_scrolls_body?(x : Int32, y : Int32, wheel : Float32,
                                    panes : Layout::Panes, body_open : Bool) : Bool
         wheel != 0 && body_open && panes.body.contains?(x, y)
+      end
+
+      # Which of `#update_tree`'s mouse arms this frame's press lands in
+      # (#510) -- the other half of the seam this module was built for,
+      # and the half that was never built.
+      #
+      # The module comment above names `#update_tree` and
+      # `#update_edit_body` as the two methods that decide whether a
+      # press reaches a router at all, and names four bugs that lived in
+      # that decision. Only the editor's half was modelled. **#510 is the
+      # fifth bug in the gap, on the side that was left open**: the
+      # search drawer had no arm in `#update_tree` at all, so in
+      # `Mode::Tree` every gesture the strip has was inert -- both
+      # toggles, the four kinds, `lines`, `Save as view...`, the
+      # transient `x`, both fields, each group's `+ filter`, its
+      # `any`/`all`, its chips' `x`es and its own, `+ group`, and both
+      # chips' right-click exclusions. One defect with eighteen faces,
+      # and every render scenario green throughout, for the reason this
+      # module exists: `click:x:y` calls `#handle_click` directly and
+      # never enters the method the defect lives in.
+      enum TreePress
+        # The search drawer: the strip, or the completion box floating
+        # above it. `App#handle_click` / `App#handle_right_click`.
+        ClickDrawer
+        # A left press in the body pane. `App#handle_click`.
+        ClickBody
+        # Either button in the CONTEXT column. Both, because it is the
+        # one column where they mean two different things -- open, and
+        # arm-then-remove.
+        ClickContext
+        # Everything else, **and every frame with no press in it**.
+        #
+        # `App#handle_tree_mouse` is not a click router; it is a
+        # press/drag/release machine, and the other two thirds of it
+        # answer `Left.down?` for a drag already in flight and
+        # `Left.released?` for its end. Both of those are frames with no
+        # press. So this arm has to be reachable without one, and an
+        # `Ignore` arm that skipped the call would abandon a drag
+        # between the press that began it and the release that commits
+        # it.
+        TreeMouse
+      end
+
+      # **The drawer is asked first, and that is not politeness.**
+      #
+      # The strip is below `content_h` and disjoint from every pane, so
+      # on its own its order would not matter. The *completion box* is
+      # not: it grows upward out of the filter field and is clamped to
+      # the window, which puts it over the tree pane. Measured at
+      # 800x450 with the offer open on an empty filter, the box is
+      # `98,250 160x144` and the tree pane is `0,0 380x300`. Ask the
+      # tree machine first and a press on a completion row is a tree
+      # click on whatever row happens to be under it.
+      #
+      # That is the ordering `App#handle_search_click` already makes one
+      # layer in, where the picker is asked before the strip's own
+      # guard. This arm is that decision's outer half rather than a
+      # second copy: `on_search_surface` arrives as one boolean, and
+      # which row a press picked stays `App`'s question.
+      #
+      # **`#handle_matrix_mouse` is deliberately excluded rather than
+      # forgotten.** Like `#handle_tree_mouse` it owns a
+      # press/drag/release cycle, and it additionally replays a
+      # zero-distance drag as a click on release -- a decision that
+      # depends on what happened on earlier frames, which is not
+      # something a pure function of this frame can make.
+      # `#update_tree` gives it first refusal before asking this.
+      #
+      # `panes` is asked directly and `in_body_pane` arrives as a
+      # `Bool`, both for the reasons `.body_gesture` gives above.
+      def self.tree_press(x : Int32, y : Int32,
+                          left_pressed : Bool, right_pressed : Bool,
+                          panes : Layout::Panes,
+                          in_body_pane : Bool,
+                          on_search_surface : Bool) : TreePress
+        pressed = left_pressed || right_pressed
+        return TreePress::ClickDrawer if pressed && on_search_surface
+        return TreePress::ClickBody if left_pressed && in_body_pane
+        return TreePress::ClickContext if pressed && panes.context.contains?(x, y)
+        TreePress::TreeMouse
       end
     end
   end

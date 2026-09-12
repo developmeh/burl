@@ -1,0 +1,34 @@
+# The join flipped by a CLICK on the chip rather than by its action
+# name (#510).
+#
+# `search-groups-all.rules` is this file's pair and asserts the same end
+# state; the difference is entirely in how the scenario got there. That
+# one dispatches `search-group-join` into `App#build_actions`, which is
+# the decision without the gesture. This one sends a press at 72,388 and
+# so goes through `App#handle_click`, `#handle_search_click`,
+# `#search_row_at`, `#search_group_at`, `#handle_search_group_row_click`
+# and finally the join chip's bounds test -- six steps no scenario in
+# this corpus had ever exercised, for the control Paul reported.
+#
+# So `search_groups` is the assertion that matters here, and it is
+# carrying a different question than it carries next door: not "does
+# `toggle_join` flip a group" but "does a press on that chip reach
+# `toggle_join` at all".
+#
+# The `+ filter` regions are asserted because the click has to miss
+# them. `#handle_search_group_row_click` hit-tests the group's own
+# `+ filter` *before* the join, and returns on a hit -- so if that
+# button ever moved left into the join column, the toggle would become
+# unreachable by construction and this scenario would fail with the
+# chips unchanged rather than with a wrong join. Naming both rectangles
+# is what makes that failure legible instead of mysterious.
+#
+# `@desk,`'s comma is the fixture's own word -- see
+# `search-groups-two.rules`.
+mode Search
+search_open true
+search_filter_open false
+search_tags +burl, @desk,
+search_groups any +burl | all @desk,
+region drawer 0 300 800 130
+region drawer.filter 166 354 57 22
