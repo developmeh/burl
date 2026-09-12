@@ -4806,6 +4806,78 @@ search-groups-all	search,search-filter,type:+burl,search-filter-accept,search-gr
 # arm selection underneath it.
 search-groups-all-clicked	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept,click:72:388
 
+# --- the drawer gestures, clicked rather than dispatched (#510) -----
+#
+# Ten drawer controls were reached by action name in every scenario
+# that touched them, so the decision each makes was covered and the
+# gesture that reaches it was not. `search-groups-all-clicked` above
+# is the first of these; these are the rest.
+#
+# **Every coordinate here is measured, and the y is anchored to the
+# bottom of the window.** `#search_drawer_bounds` is
+# `footer_y - shader_offer_h - h`, so the drawer is bottom-anchored:
+# rendered at 500x300, 800x450 and 1000x700 the x of every row-0
+# toggle is identical and the y differs by exactly the window-height
+# difference. These are written at the harness default and hold only
+# there.
+#
+# **And `shader_offer_h` is the other term.** It is 0 in all of these
+# only because no fixture carries a shader (#516). A fixture that
+# does moves every y here up by 28 -- and, through `#content_h`, every
+# pane height in the corpus. That is a rot mechanism nobody would
+# connect to a search scenario, and it is the argument for keeping the
+# number of coordinate sites small rather than writing one per control.
+#
+# Two sweeps rather than seven scenarios, because seven would mean
+# seven goldens and seven coordinates to re-derive for controls whose
+# only new claim is "the arm is there and the bounds match the paint".
+# They are split where they would otherwise be indistinguishable: each
+# control below writes to a different directive, and the four kinds
+# share one whose comparison is by name, so a red names its own cause.
+# `lines` is clicked while it still applies -- turning titles and body
+# off greys it, and a greyed frame could not report the click landing.
+search-toggles-clicked	search,search-filter,type:+burl,search-filter-accept,click:24:341,click:59:341,click:310:341,click:108:341,click:203:341
+# The other two kinds, whose coordinates are the only new claim.
+search-kinds-clicked	search,search-filter,type:+burl,search-filter-accept,click:155:341,click:249:341
+#
+# The completion row that was unreachable until #514. The box is
+# `98,250 160x144` and rows are 22 tall from 6 of padding, so row 0
+# spans y 256 to 277 -- 82 pixels above the strip, outside
+# `#in_search_drawer?`, and therefore outside every caller that gated
+# on it. Four of the six rows were in that position.
+search-picker-row-clicked	search,search-filter,click:140:266
+#
+# A chip dropped by clicking ITS OWN `x`, and it is the first of three
+# rather than the last on purpose: `search-tag-drop` drops
+# `terms.last`, so a scenario that dropped the last chip could not
+# tell the action and the gesture apart. Chip 0 spans x 98 to 172 --
+# derived from where `+ filter` lands, since the button trails the
+# chips and has a region while the chips do not.
+search-chip-dropped-by-click	search,search-filter,type:+alpha,search-filter-accept,search-filter,type:+beta,search-filter-accept,search-filter,type:+gamma,search-filter-accept,click:165:389
+# ...and its control: the same chip, clicked on the BODY rather than
+# the tail, removes nothing. `#on_search_tag_remove?` is the tail
+# alone, and without this the scenario above would pass for a handler
+# that removed a chip wherever it was clicked.
+search-chip-body-inert	search,search-filter,type:+alpha,search-filter-accept,search-filter,type:+beta,search-filter-accept,search-filter,type:+gamma,search-filter-accept,click:110:389
+#
+# One pixel outside the `lines` chip, which must do nothing.
+#
+# **This exists because the derivation it checks was wrong.** The
+# chip has no lit fill, so a frame diff shows only the digit that
+# changed -- an 8x11 bbox at x 320 -- and a click point derived from
+# that ink put the left edge at 314. The real edge is 281, measured
+# by bisection: 280 does nothing and 281 steps the count. The chip is
+# 33 pixels wider to the left than its ink, and an interior point
+# alone would never have said so.
+search-toggle-edge-inert	search,search-filter,type:+burl,search-filter-accept,click:280:341
+#
+# `+ group`, whose coordinate could not be measured the way the seven
+# toggles were: clicking it adds a row, so the frame diff is the whole
+# drawer rather than the button. Derived from the layout instead --
+# `#search_chip_start_x` is 98, which a group with no terms reports as
+# its own `drawer.filter` x -- and then verified by clicking it.
+search-group-added-by-click	search,search-filter,type:+burl,search-filter-accept,click:118:413
+
 # The completion box over the CONTEXT column (#510).
 #
 # The box is placed from the OPEN GROUP's `+ filter` button, and

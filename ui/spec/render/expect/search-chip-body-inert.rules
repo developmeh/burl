@@ -1,0 +1,15 @@
+# The same chip, clicked on its body rather than its `x`, removes
+# nothing (#510).
+#
+# The control for `search-chip-dropped-by-click`. Without it that
+# scenario passes equally well against a handler that removed a chip
+# wherever it was clicked, and `#on_search_tag_remove?` -- which is the
+# tail alone, not the chip -- would have no guard at all.
+#
+# An absence, so it is only worth having beside the presence: 110 is
+# inside chip 0 (x 98 to 172) and outside its tail, and 165 in the
+# scenario above is inside both.
+mode Search
+search_open true
+search_tags +alpha, +beta, +gamma
+search_groups any +alpha, +beta, +gamma
