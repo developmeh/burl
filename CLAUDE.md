@@ -556,6 +556,25 @@ first and hit anyway:
   pid, assert the binding, and refuse rather than fall back** — a
   matcher that falls back to "the only window I found" is the failure.
   The geometry assertion is what caught it.
+- **An ADR's status is machine-read, and the parser reads the *last*
+  qualifying paragraph (2026-09-12).** `checks.burl-adr-status` compares
+  each ADR's own `## Status` section against the Status column of
+  `docs/adr/README.md`, so **both move in one commit or the check goes
+  red** — that half is loud and fine.
+
+  The quiet half is how the file's own status is decided: the keyword of
+  the first paragraph, **overridden by any later paragraph that begins
+  with `**` followed by one of the five words.** So writing the history
+  of a newly-accepted ADR as *"**Proposed — 2026-09-05.** …"* underneath
+  the acceptance silently reverts it to Proposed, while reading exactly
+  like history to a person. Green check, right-looking file, wrong
+  status.
+
+  Start a history paragraph with prose — *"It was proposed on …"* — and
+  read `docs/adr/status-check.sh` before writing a Status section with
+  more than one paragraph in it. **A booby trap with no failure mode is
+  one only reading the parser finds.**
+
 - **Counts printed, never remembered.** A commit in this repo carries
   example counts its own run never printed, because the derivations were
   cached and nix said nothing. `just check` reads them back out of each
@@ -779,6 +798,48 @@ reads as a lane's carelessness**: the assignment named a reported defect
 and gave no ticket, treating it as an action. `AGENTS.md` says a
 ticket-worthy item gets **both** records. **The vacuum is what the
 invented number filled.**
+
+### A title summarises what a document used to say (2026-09-12)
+
+The third member, and the cheapest of the three: not a fact that
+**expired**, not a fact that was **wrong when typed**, but one that is
+**false at the top of the document and true further down**.
+
+`smart_view.cr:11` cites `(ADR-0041, amended)` for "a view is a note,
+clauses are blocks". ADR-0041 is titled *"an aggregate is addressed by a
+reference, never by a row"* — which says the opposite. A coordinator
+read the title and the Context, found them contradicting the citation,
+and struck it from a ticket as loose.
+
+**Section 6 is an amendment** — *"a smart view is a `notes` row of
+`format = 'view'`"*, *"a clause that is its own addressable content is a
+block"* — and it opens by naming the title's own position as **an
+argument to answer rather than a closed door**. So the title states
+exactly the thing the document later overturns. **Checking the title
+refutes the citation; reading the document confirms it.**
+
+The tell was already printed in the citation being checked:
+
+> **A citation carrying "amended", "superseded" or a section number is
+> telling you the top of the document will not answer your question.**
+
+It fires on a word that is already there, and it costs one section
+lookup. Compare the rest of this file, which mostly asks for a
+measurement.
+
+Two failure shapes, and the second is the one to plan around:
+
+- **Reading a prefix and concluding.** The read stopped at
+  `## Consequences` and never reached line 201 — so the half of the
+  document that *predates* the decision was the half consulted. A
+  partial read of a document that changes its mind is not a weaker
+  answer, it is the **previous** answer, stated confidently.
+- **Accepting a correction.** The correction came from the coordinator,
+  agreeing with it was free, and it would have left the ticket telling
+  its next reader that an ADR does not say a thing it says in a numbered
+  section. **A correction is a claim, and the direction it comes from is
+  not evidence.** The rule about verifying at the moment you make a
+  claim applies identically to a claim you are about to concede.
 
 ### An instrument you have just proved blind cannot predict the other one
 
