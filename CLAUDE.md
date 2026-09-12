@@ -38,6 +38,16 @@ assumes somebody knows who is in the fleet.
   questions that have paid: *does this assert what it claims, does the
   population it measures vary, and which way does the instrument fail?*
 
+  **And the reason it must not take a lane, in the seat's own words:**
+  a seat holding a worktree becomes one more party whose
+  finished-looking work needs a second reader, **and there is then
+  nobody to be it.** The capacity is not the scarce thing; the
+  disinterest is.
+
+  It should also report the reads that came back **clean**. A seat that
+  only reports findings looks like one that finds something in
+  everything, and the next coordinator needs the hit rate.
+
 **A lane closes by saying what it deliberately left undone**, with the
 reason, so it reaches *Open* rather than the gap between waves. "Nothing
 outstanding" is not a close.
