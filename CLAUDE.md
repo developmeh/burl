@@ -202,6 +202,89 @@ defensible, which is exactly why neither was visible while it happened.
   be deleted. **When an ask is one sentence long, the interpretation is
   doing most of the work — so the interpretation is the part to check.**
 
+### #510: the rule above, already written down, and read by everybody (2026-09-12)
+
+**Two days, four people, five explanations, one release — for a
+control that was never broken.** This is the most expensive instance of
+the rule directly above it, and the reason it is worth its own section
+is that **nothing was missing.** The rule existed, in this file, and
+every person who went wrong had read it.
+
+Paul's report, in full:
+
+> I found a new bug where the group and/or toggle doesn't work.
+
+We read *"the group and/or toggle"* as the `any`/`all` chip **on** a
+group row. He meant the greyed word `and` **between** groups. It is a
+label. It never toggled because it was never a control. On being asked,
+on the third day: *"any/all didn't fail"*, and *"it was and/or which
+wasn't a bug because it wasn't supposed to toggle"*.
+
+**What the two days produced, every item internally rigorous:**
+
+- a routing defect in `PressRoute`, real, fixed, **not his** — and
+  closed his ticket
+- a relayout defect in the group-row click handler, real, fixed,
+  shipped in v1.45.2, **not his**
+- a no-rerun defect in the status line, real, still open, **not his**,
+  and the only defect of the five that survives
+- an affordance reading of the `any`/`all` chip, **wrong about which
+  element** and right about the mechanism
+- a chip-count hypothesis built on a version skew, **a correct and
+  entirely wasted piece of reasoning**
+
+Four of those five are measurements. One shipped. None was the bug.
+
+**The three failures worth naming, because each is a rule this file
+already carries, applied to everything except the report itself:**
+
+- **A shape was invented for the reporter and then reasoned from.** The
+  claim *"at his shape nothing wraps"* appears in a commit body under
+  the subheading *"It is not Paul's bug, and that is reported rather
+  than assumed"*. Paul never stated a shape. The premise was
+  manufactured, the conclusion drawn from it was rigorous, and the
+  subheading makes it self-refuting in place. **A fact about the
+  reporter's configuration is a fact about the world, and expires the
+  same way a fact about layout does** — the existing tell names *layout,
+  size, ordering, or what exists*, and a bug reporter's setup does not
+  obviously read as any of those. It should.
+- **A non-reproduction was reported without a positive control for the
+  thing it was testing.** The pass varied window size, group count,
+  field open/closed and input method. The defect requires a wrap
+  boundary, and the only axis that crosses one is chip count, which was
+  not varied. So it returns *"toggles correctly"* on the unfixed tree as
+  readily as on the fixed one. This also **subsumes** the question of
+  which tree it ran against: a probe with no control for its boundary
+  gives the same answer on both, so the provenance stops being
+  answerable and stops mattering for one reason, not two.
+- **A reopen read the absence of a fix as the failure of that fix.**
+  Paul reported it still broken on v1.45.1. The fix was in v1.45.2. He
+  had never run it. *"Still broken"* is the predicted observation, not a
+  refutation.
+
+**The cheapest available action was never taken.** *"Which control did
+you click?"* was available on day one, and it is what ended it on day
+three. Everything in between was rigour spent on an unconfirmed
+interpretation — and rigour downstream of a bad reading makes the
+reading **harder** to doubt, because each confirming measurement feels
+like progress.
+
+So the operational form of the rule above, for a **report** rather than
+a request:
+
+> **Confirm which thing is broken before measuring why.** A one-sentence
+> bug report names a symptom, not a subject. The subject is your
+> interpretation, and no amount of measurement downstream of it can
+> test it — only the reporter can.
+
+And the part that generalises past bug reports, which is the reason
+this section is not simply a longer version of the paragraph above it:
+**being right about the mechanism is fully compatible with being wrong
+about the case.** Four correct findings pointed at the wrong element for
+two days, and the tell was not available anywhere in the code, the
+specs, the goldens or the tracker. It was available in one sentence from
+one person, and nobody spent it.
+
 ## Verifying changes
 
 Full command reference, the checks `nix flake check` runs, and the traps
