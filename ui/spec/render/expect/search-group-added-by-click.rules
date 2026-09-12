@@ -1,0 +1,21 @@
+# `+ group`, clicked (#510).
+#
+# **Its coordinate could not be measured the way the seven toggles
+# were**, and noticing why is what kept it from becoming a mystery:
+# clicking it adds a row, so the before/after frame diff is the whole
+# drawer -- `800x100+0+300` -- rather than the button. The technique
+# that measured every other control here structurally cannot measure
+# this one.
+#
+# Derived from the layout instead. `#search_add_group_bounds` anchors on
+# `#search_chip_start_x`, which is 98, and a group with no terms reports
+# exactly that as its own `drawer.filter` x -- so the number comes from a
+# declared region in a neighbouring frame rather than from arithmetic.
+# Row 3 of a drawer at y 324 puts the button at y 403.
+#
+# Then verified by clicking it, in that order: derive, then render. The
+# second group below is what the click produced.
+mode Search
+search_open true
+search_groups any +burl | any
+search_tags +burl

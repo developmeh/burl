@@ -1,0 +1,36 @@
+# Five row-0 controls reached by CLICKING them (#510).
+#
+# Every scenario that touched these dispatched the action name, which
+# proves the decision and says nothing about the gesture: an action goes
+# straight into `App#build_actions` and never enters
+# `#handle_search_find_row_click`, its `#each_search_toggle` walk, or the
+# bounds test inside it.
+#
+# **A sweep rather than five scenarios, and the split is where it would
+# otherwise be illegible.** Each control below writes to a different
+# directive -- `search_case`, `search_match`, `search_lines`, and the
+# kinds to `search_kinds`, which compares by name and prints both lists
+# -- so a red names the control that failed rather than saying "the
+# query is wrong". Two kinds are clicked here and the other two in
+# `search-kinds-clicked`, because clicking all four empties the list and
+# greys `lines`, and a greyed frame cannot report that the `lines` click
+# landed.
+#
+# `lines` is clicked THIRD, before titles and tasks. Turning titles and
+# body off makes `#context_lines_apply?` false, and from then on both
+# doors -- the click's `unless greyed` and `SearchDrawer.step_lines` --
+# refuse to move the value. Clicked last this rule would read `lines -`
+# and prove nothing.
+#
+# The coordinates are measured at 800x450 and hold only there: the
+# drawer is bottom-anchored, so every y here moves with the window's
+# height. See the block comment in `scenarios.tsv` for the `shader_offer_h`
+# term, which is 0 today only because no fixture carries a shader.
+mode Search
+search_open true
+search_filter_open false
+search_case true
+search_match regex
+search_lines lines 2
+search_kinds body, tags
+search_tags +burl

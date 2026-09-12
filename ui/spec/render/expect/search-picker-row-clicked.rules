@@ -1,0 +1,22 @@
+# The completion row that could not be clicked until #514.
+#
+# The offer's box is `98,250 160x144` while the strip starts at y 348,
+# so rows 0 to 3 sat entirely outside `#in_search_drawer?` -- and every
+# caller gated on that predicate before reaching the method that asks
+# the picker first. Four of six rows were unreachable in every mode.
+#
+# **Row 0 rather than row 5 on purpose.** Row 5 was always clickable, so
+# a scenario using it would prove neither the gesture nor the fix. Row 0
+# is also the row `#search_picker_row_at`'s scroll-offset arithmetic is
+# most likely to be wrong about, which is two reasons pointing at the
+# same coordinate.
+#
+# y 266 is row 0's band: the box top at 250, plus `SEARCH_PICKER_PAD` of
+# 6, plus part of a 22-tall row.
+#
+# `search_filter_open false` is the other half of the assertion: the row
+# was accepted, which closes the field, rather than merely selected.
+mode Search
+search_open true
+search_filter_open false
+search_tags +burl

@@ -1,0 +1,19 @@
+# A term chip removed by clicking its own `x` (#510).
+#
+# **The first of three chips, and that is the whole point.**
+# `search-tag-drop` removes `terms.last`; the click removes the term
+# under the pointer. They are one of only two controls in the drawer
+# where the action and the gesture choose different targets, so a
+# scenario that dropped the last chip could not tell the two paths
+# apart -- it would pass against a handler that ignored the pointer
+# entirely.
+#
+# Chip 0 spans x 98 to 172, derived rather than guessed: the chips have
+# no region, but `+ filter` trails them and does, so the button's x with
+# one chip, two chips and three chips gives each chip's width by
+# subtraction. 165 is inside the tail that `#on_search_tag_remove?`
+# accepts; `search-chip-body-inert` is the same chip clicked outside it.
+mode Search
+search_open true
+search_tags +beta, +gamma
+search_groups any +beta, +gamma

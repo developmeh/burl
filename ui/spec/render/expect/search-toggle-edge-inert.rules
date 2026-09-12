@@ -1,0 +1,22 @@
+# One pixel outside the `lines` chip, which must do nothing (#510).
+#
+# **This exists because the derivation it checks was wrong**, and it is
+# the only assertion here that measures a rectangle's edge rather than
+# its interior.
+#
+# The chip has no lit fill, so a frame diff of a click on it shows only
+# the digit that changed -- an 8x11 box at x 320 -- and a click point
+# derived from that ink put the chip's left edge at 314. The real edge
+# is 281. Measured by bisection against the live binary: 280 leaves
+# `search_lines` at `lines 1` and 281 steps it to `lines 2`. The chip is
+# 33 pixels wider to the left than its own ink.
+#
+# An interior point can never say that. `search-toggles-clicked` clicks
+# 310 and would pass with the edge anywhere at or left of 310; this one
+# fails if the rectangle grows leftwards past 280.
+mode Search
+search_open true
+search_lines lines 1
+search_kinds titles, body, tasks, tags
+search_case false
+search_match text

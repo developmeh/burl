@@ -1,0 +1,17 @@
+# The other two kind chips, clicked (#510).
+#
+# Their coordinates are the only new claim: `body` and `tags` reach the
+# same generated action and the same arm as the two in
+# `search-toggles-clicked`, so what this adds is that the rectangles at
+# x 133 and x 230 are the ones the frame paints those two labels into.
+#
+# Separate from that sweep because all four in one would empty
+# `search_kinds` and grey the `lines` chip, which would cost that
+# scenario its own assertion.
+mode Search
+search_open true
+search_kinds titles, tasks
+search_case false
+search_match text
+search_lines lines 1
+search_tags +burl
