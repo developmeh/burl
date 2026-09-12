@@ -99,7 +99,6 @@ module Burl
         @entries = {} of String => Entry
       end
 
-
       # The full outcome, compiled on first ask and remembered after.
       #
       # **Failures are cached too**, which is not an optimisation: a
@@ -123,8 +122,6 @@ module Burl
         @entries[key] = built
         built
       end
-
-
 
       # Drops every entry whose source is no longer one of `live`,
       # unloading the program behind it, and answers how many went.

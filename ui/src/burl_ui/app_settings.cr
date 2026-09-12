@@ -884,7 +884,6 @@ module Burl
         settings_scroll.visible?(row)
       end
 
-
       # A control's own box measured from the panel's top edge rather
       # than from the window's. Everything below is stated this way so
       # that where the panel *is* can be decided once, in

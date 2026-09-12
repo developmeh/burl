@@ -1352,7 +1352,6 @@ module Burl
         SQL
     end
 
-
     # Notes with an explicit `ref` link pointing at `id`.
     def backlinks(id : Int64) : Array(Note)
       rows(<<-SQL, id)
@@ -1776,7 +1775,6 @@ module Burl
         ORDER BY n.title
         SQL
     end
-
 
     # Find-as-you-type, ranked. FTS5's MATCH already parses quoted phrases
     # and its own NOT/AND/OR/NEAR operators; unlike Postgres's

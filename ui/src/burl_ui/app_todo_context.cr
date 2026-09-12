@@ -994,7 +994,6 @@ module Burl
         kind.project? ? TODO_ROW_PROJECT : TODO_ROW_CONTEXT
       end
 
-
       # The caret's line's tags of this kind, in the order the sentence
       # has them -- which is `TodoLine`'s own order and therefore the
       # order the body pane colours them in, one pane to the left. Empty

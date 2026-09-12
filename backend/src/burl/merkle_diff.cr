@@ -57,7 +57,6 @@ module Burl
         def reordered? : Bool
           fields.includes?("sort_key")
         end
-
       end
 
       # One side's unmatched objects, and what has already been walked, so

@@ -61,7 +61,6 @@ module Burl
         icon_shader_entry(name).try(&.failure)
       end
 
-
       # **The gate, and the only place it is applied to a compile.**
       # Untrusted file, no entry, nothing reaches a driver.
       private def icon_shader_entry(name : String) : ShaderCache::Entry?

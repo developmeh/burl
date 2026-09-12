@@ -3694,7 +3694,6 @@ module Burl
           "burl_note_set_format can change it.")
       end
 
-
       # `#todotxt_note` with the read's hash, `#task_note_with_hash`'s
       # reason exactly (#356).
       private def todotxt_note_with_hash(id : Int64) : {Note, String?}

@@ -153,7 +153,6 @@ module Burl
     @@open = Set(UInt64).new
     @@violations = [] of Violation
 
-
     # Installs the hook on every connection opened after this. The spec
     # suite sets it; nothing else does.
     def self.enabled=(value : Bool) : Bool
@@ -188,8 +187,6 @@ module Burl
         @@watching = previous
       end
     end
-
-
 
     # Arms every connection this pool hands out, now and later.
     #

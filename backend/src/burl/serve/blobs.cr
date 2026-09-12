@@ -127,7 +127,6 @@ module Burl
           @source.size
         end
 
-
         # `first`..`last` inclusive, written to `io` and nowhere else.
         #
         # The placement arithmetic is here rather than at the two call
@@ -220,8 +219,6 @@ module Burl
         end
         nil
       end
-
-
 
       private def index! : Nil
         @attachments.sqlar_names.each do |name|

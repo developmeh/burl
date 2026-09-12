@@ -65,7 +65,6 @@ module Burl
         def bytes : Int64
           filled.sum(&.size_raw)
         end
-
       end
 
       # Every handle in `db` whose bytes are absent -- what a

@@ -707,7 +707,6 @@ module Burl
     # `#sqlar_names` and `#sqlar_bytes?` are what it is built from.
     #
 
-
     # A tier-2 file whose bytes this database actually holds, named by
     # its content hash: what it takes to answer for it without reading
     # a byte of it (#345).

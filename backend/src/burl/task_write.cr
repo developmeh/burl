@@ -88,7 +88,6 @@ module Burl
       before : String? = nil,
       after : String? = nil,
       merge : Blocks::BufferMerge? = nil do
-
     end
 
     def initialize(@notes : Notes)

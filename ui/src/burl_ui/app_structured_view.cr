@@ -653,7 +653,6 @@ module Burl
         {box.dy, {box.h, ROW_HEIGHT}.max}
       end
 
-
       private def append_wrapped(lines : Array(StyledLine), spans : Array(StyledSpan), indent : Int32) : Nil
         lines.concat(wrapped_spans(spans, indent))
       end

@@ -161,7 +161,6 @@ module Burl
       rows(session, "#{SELECT_BLOCK} WHERE note_id = :note_id ORDER BY ordinal", note_id)
     end
 
-
     def find(stable_id : String) : Block?
       rows("#{SELECT_BLOCK} WHERE stable_id = :stable_id", stable_id).first?
     end

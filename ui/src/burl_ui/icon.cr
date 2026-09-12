@@ -181,7 +181,6 @@ module Burl
         BUILTINS.find { |b| b.id == id }
       end
 
-
       # `"marker"`/`"shader"`/whatever was written, or nil for the
       # default and for a value with no separator in it at all.
       #

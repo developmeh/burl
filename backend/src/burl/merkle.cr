@@ -691,7 +691,6 @@ module Burl
       BlockObject.new(hash, stable_id, block_text, rich_spans)
     end
 
-
     # Both root serialisations are read, and that is not leniency: a
     # fork pin, a checkpoint or a history root written before
     # `burl-tree-v2` is still in the store, still names a whole tree,

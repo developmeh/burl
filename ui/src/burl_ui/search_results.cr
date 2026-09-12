@@ -179,7 +179,6 @@ module Burl
         widening : Burl::Search::Widening? = nil,
         task_index : Int32? = nil,
         tokens : Array(Token) = NO_TOKENS do
-
         # Can clicking this row take somebody somewhere?
         def jumpable? : Bool
           !address.nil?
@@ -362,7 +361,6 @@ module Burl
         held = current.sections.map(&.note_id).to_set
         previous.sections.reject { |section| held.includes?(section.note_id) }
       end
-
 
       # The row a note's line is on, or nil -- what a jump needs after
       # `Search.reresolve` has said which line to go to.
