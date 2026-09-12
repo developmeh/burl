@@ -71,6 +71,22 @@ describe Burl::SmartView do
       parsed.query.kinds.should eq(Q::ALL_KINDS)
     end
 
+    # **This example's name is wrong and the assertion under it is
+    # right, which is why it has been green over a defect.** `colour:red`
+    # is the unknown key. It is in neither `refused` -- asserted here by
+    # exact equality -- nor `query`, which has nowhere to hold it. So the
+    # example positively establishes that an unknown key survives nowhere
+    # observable, under a title claiming it is kept.
+    #
+    # The name is left alone on purpose: the round trip below is what
+    # says the true thing, and renaming this one to match its assertion
+    # would remove the only signpost pointing at the promise nobody had
+    # tested. See `#.rewrite`'s "loses a line it did not generate".
+    #
+    # "Kept" is true in one narrow sense -- parsing writes nothing, so
+    # the line is still in the file afterwards. That is the sense
+    # `smart_view.cr:383` means by *"an unknown key is ignored"*, which
+    # is accurate. It is not the sense `:145` means.
     it "keeps an unknown key and refuses a value it cannot read" do
       parsed = SV.parse("find:burl\ncolour:red\nkind:bodies\nlines:7\nin:abc\ntag:burl\nmatch:fuzzy")
       parsed.query.text.should eq("burl")
@@ -87,6 +103,96 @@ describe Burl::SmartView do
   end
 
   describe ".rewrite" do
+    # **ADR-0039's promise, asserted for the first time, and it fails.**
+    #
+    # `smart_view.cr:145`: *"an unknown key is kept and ignored, so a
+    # file written by a build with one more clause kind than this one
+    # still opens here and loses nothing on the way back."*
+    #
+    # Two claims in one sentence and only the first is true. **Kept and
+    # ignored** is about a *read*: parsing writes nothing, so the line
+    # is still in the file. **Loses nothing on the way back** is about
+    # the *write*, and the write is `.rewrite`, which maps over
+    # `serialize(query)` and uses `existing` only as a pool of ids keyed
+    # by line text. A line `serialize` does not produce is simply not in
+    # its output. A comment accurate about the first claim and silent
+    # about the second reads exactly like this one.
+    #
+    # The line cannot even be carried by hand: `.parse` is
+    # `next unless KEYS.includes?(key)`, *before* anything records it,
+    # so an unknown key never reaches `Parsed#refused`. `refused`
+    # collects a **known** key whose *value* will not parse. Two
+    # populations, one sentence.
+    #
+    # **Reachable in shipped code, with no future build.** A view is a
+    # note in the tree, a person can type a line into one, and the
+    # comment above invites exactly that by promising the line survives.
+    # One tag click runs `App#commit_view_query!` and it is gone: no
+    # conflict, no refusal, nothing reported anywhere.
+    #
+    # The write below is a **no-op** -- the same query parsed out and
+    # handed straight back, nothing added and nothing removed -- so a
+    # red here cannot be read as "an edit lost an unrelated line".
+    #
+    # `.parse`'s own *"keeps an unknown key"* example is the reason this
+    # survived: it asserts the defect and is named for the property it
+    # violates, so the exact search a careful person runs returns a
+    # green example with the right name and stops them.
+    # **This example is weaker than ADR-0039 and a pass here is not
+    # compliance.** It asserts two named lines in order. The ADR asks
+    # that *any* unrecognised line keep its position and its bytes, which
+    # is todo.txt's documented round trip (`parse_line(s).to_line == s`)
+    # and is a property over all inputs, not a case. Nothing here
+    # establishes that, and the reporting half of the ADR is not done at
+    # all -- see `.rewrite`'s own note.
+    it "keeps a line it did not generate, at its position, bytes intact" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        view = notes.create(nil, "Kept", body: "find:burl\ncolour:red",
+          format: Burl::Note::VIEW_FORMAT)
+        notes.blocks.of(view.id).map(&.text).should eq(["find:burl", "colour:red"])
+
+        parsed = SV.parse(notes.find(view.id).not_nil!.body)
+        # Neither held nor reported: the query cannot carry it and
+        # `refused` never saw it.
+        parsed.refused.should be_empty
+
+        notes.set_body_lines(view.id, SV.rewrite(parsed.query, notes.blocks.of(view.id)))
+
+        notes.blocks.of(view.id).map(&.text).should eq(["find:burl", "colour:red"])
+      end
+    end
+
+    # **The second population, which #530's report did not name.** An
+    # unknown key (`colour:red`) is skipped by `.parse` before anything
+    # records it. A *known* key whose value will not parse
+    # (`kind:bodies`) lands in `Parsed#refused` instead -- a different
+    # route to the same place, since neither reaches the query and
+    # `serialize` therefore writes neither.
+    #
+    # Asserted rather than assumed: `.rewrite`'s note claims it carries
+    # both, and a claim in a comment with no example under it is the
+    # thing that made #530 possible in the first place.
+    #
+    # Note the middle position. `colour:red` at the end and `kind:bodies`
+    # between two clauses means a fix that appends carried lines rather
+    # than replacing them would pass the example above and fail here.
+    it "keeps a refused value too, not only an unknown key" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        view = notes.create(nil, "Kept", body: "find:burl\nkind:bodies\nlines:2\ncolour:red",
+          format: Burl::Note::VIEW_FORMAT)
+
+        parsed = SV.parse(notes.find(view.id).not_nil!.body)
+        parsed.refused.should eq(["kind:bodies"])
+
+        notes.set_body_lines(view.id, SV.rewrite(parsed.query, notes.blocks.of(view.id)))
+
+        notes.blocks.of(view.id).map(&.text)
+          .should eq(["find:burl", "kind:bodies", "lines:2", "colour:red"])
+      end
+    end
+
     # #507's editor writes here, and this is the assertion that makes it
     # worth writing: the clauses a person did not touch keep the
     # `stable_id` they had. A count is not that assertion -- the bug this

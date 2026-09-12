@@ -202,6 +202,89 @@ defensible, which is exactly why neither was visible while it happened.
   be deleted. **When an ask is one sentence long, the interpretation is
   doing most of the work — so the interpretation is the part to check.**
 
+### #510: the rule above, already written down, and read by everybody (2026-09-12)
+
+**Two days, four people, five explanations, one release — for a
+control that was never broken.** This is the most expensive instance of
+the rule directly above it, and the reason it is worth its own section
+is that **nothing was missing.** The rule existed, in this file, and
+every person who went wrong had read it.
+
+Paul's report, in full:
+
+> I found a new bug where the group and/or toggle doesn't work.
+
+We read *"the group and/or toggle"* as the `any`/`all` chip **on** a
+group row. He meant the greyed word `and` **between** groups. It is a
+label. It never toggled because it was never a control. On being asked,
+on the third day: *"any/all didn't fail"*, and *"it was and/or which
+wasn't a bug because it wasn't supposed to toggle"*.
+
+**What the two days produced, every item internally rigorous:**
+
+- a routing defect in `PressRoute`, real, fixed, **not his** — and
+  closed his ticket
+- a relayout defect in the group-row click handler, real, fixed,
+  shipped in v1.45.2, **not his**
+- a no-rerun defect in the status line, real, still open, **not his**,
+  and the only defect of the five that survives
+- an affordance reading of the `any`/`all` chip, **wrong about which
+  element** and right about the mechanism
+- a chip-count hypothesis built on a version skew, **a correct and
+  entirely wasted piece of reasoning**
+
+Four of those five are measurements. One shipped. None was the bug.
+
+**The three failures worth naming, because each is a rule this file
+already carries, applied to everything except the report itself:**
+
+- **A shape was invented for the reporter and then reasoned from.** The
+  claim *"at his shape nothing wraps"* appears in a commit body under
+  the subheading *"It is not Paul's bug, and that is reported rather
+  than assumed"*. Paul never stated a shape. The premise was
+  manufactured, the conclusion drawn from it was rigorous, and the
+  subheading makes it self-refuting in place. **A fact about the
+  reporter's configuration is a fact about the world, and expires the
+  same way a fact about layout does** — the existing tell names *layout,
+  size, ordering, or what exists*, and a bug reporter's setup does not
+  obviously read as any of those. It should.
+- **A non-reproduction was reported without a positive control for the
+  thing it was testing.** The pass varied window size, group count,
+  field open/closed and input method. The defect requires a wrap
+  boundary, and the only axis that crosses one is chip count, which was
+  not varied. So it returns *"toggles correctly"* on the unfixed tree as
+  readily as on the fixed one. This also **subsumes** the question of
+  which tree it ran against: a probe with no control for its boundary
+  gives the same answer on both, so the provenance stops being
+  answerable and stops mattering for one reason, not two.
+- **A reopen read the absence of a fix as the failure of that fix.**
+  Paul reported it still broken on v1.45.1. The fix was in v1.45.2. He
+  had never run it. *"Still broken"* is the predicted observation, not a
+  refutation.
+
+**The cheapest available action was never taken.** *"Which control did
+you click?"* was available on day one, and it is what ended it on day
+three. Everything in between was rigour spent on an unconfirmed
+interpretation — and rigour downstream of a bad reading makes the
+reading **harder** to doubt, because each confirming measurement feels
+like progress.
+
+So the operational form of the rule above, for a **report** rather than
+a request:
+
+> **Confirm which thing is broken before measuring why.** A one-sentence
+> bug report names a symptom, not a subject. The subject is your
+> interpretation, and no amount of measurement downstream of it can
+> test it — only the reporter can.
+
+And the part that generalises past bug reports, which is the reason
+this section is not simply a longer version of the paragraph above it:
+**being right about the mechanism is fully compatible with being wrong
+about the case.** Four correct findings pointed at the wrong element for
+two days, and the tell was not available anywhere in the code, the
+specs, the goldens or the tracker. It was available in one sentence from
+one person, and nobody spent it.
+
 ## Verifying changes
 
 Full command reference, the checks `nix flake check` runs, and the traps
@@ -220,6 +303,35 @@ to trip on from inside a session and costly once tripped:
   `lib/cmark/ext/`. `just spec` does the `nix develop` half for you and
   refuses with those instructions when the archives are missing, which
   is the failure you would otherwise meet as a linker error.
+- **A copied `ui/lib` points at master, and only one of the two local
+  loops goes through it (2026-09-12).** Vendoring a worktree's shards by
+  copying the main checkout's `ui/lib` leaves
+  `ui/lib/burl-backend` and `ui/lib/raylib-widgets` as **absolute**
+  symlinks into `~/repos/burl`. `ui/lib/todotxt` is already relative and
+  is the shape the other two should have.
+
+  **The asymmetry is the part that bites**, because it makes one green
+  sound and the other fabricated, with nothing distinguishing them:
+
+  - `cd backend && crystal spec` **never resolves the shard** — the
+    backend's own specs require `../src` relatively — so an un-repointed
+    worktree still measures its own backend.
+  - `cd ui && crystal build --no-codegen src/ui.cr` **does**, so it
+    compiles the worktree's `ui/src` against **master's** backend. For a
+    lane touching both halves that is not a weak green, it is a
+    measurement of somebody else's tree.
+
+  Repoint with `ln -sfn "$PWD/backend" ui/lib/burl-backend` and the same
+  for `raylib-widgets`, then require every `readlink -f ui/lib/*` to
+  start with the worktree path. And **the cheap proof that a spec read
+  your source is the mutation you were going to run anyway**: revert the
+  one file, watch the named example go red, restore it.
+
+  Worth correcting even when the re-run agrees, which it did here: **a
+  green you have since learned was measured wrong is still a wrong
+  measurement**, because the next person inherits the method rather than
+  your answer.
+
 - `BURL_UI_SCRIPT` dispatches straight into `App#build_actions`, never
   touching raylib's real keyboard/mouse pipeline — scripted scenarios
   are structurally blind to bugs that only exist there. Drive the real
@@ -473,6 +585,25 @@ first and hit anyway:
   pid, assert the binding, and refuse rather than fall back** — a
   matcher that falls back to "the only window I found" is the failure.
   The geometry assertion is what caught it.
+- **An ADR's status is machine-read, and the parser reads the *last*
+  qualifying paragraph (2026-09-12).** `checks.burl-adr-status` compares
+  each ADR's own `## Status` section against the Status column of
+  `docs/adr/README.md`, so **both move in one commit or the check goes
+  red** — that half is loud and fine.
+
+  The quiet half is how the file's own status is decided: the keyword of
+  the first paragraph, **overridden by any later paragraph that begins
+  with `**` followed by one of the five words.** So writing the history
+  of a newly-accepted ADR as *"**Proposed — 2026-09-05.** …"* underneath
+  the acceptance silently reverts it to Proposed, while reading exactly
+  like history to a person. Green check, right-looking file, wrong
+  status.
+
+  Start a history paragraph with prose — *"It was proposed on …"* — and
+  read `docs/adr/status-check.sh` before writing a Status section with
+  more than one paragraph in it. **A booby trap with no failure mode is
+  one only reading the parser finds.**
+
 - **Counts printed, never remembered.** A commit in this repo carries
   example counts its own run never printed, because the derivations were
   cached and nix said nothing. `just check` reads them back out of each
@@ -696,6 +827,48 @@ reads as a lane's carelessness**: the assignment named a reported defect
 and gave no ticket, treating it as an action. `AGENTS.md` says a
 ticket-worthy item gets **both** records. **The vacuum is what the
 invented number filled.**
+
+### A title summarises what a document used to say (2026-09-12)
+
+The third member, and the cheapest of the three: not a fact that
+**expired**, not a fact that was **wrong when typed**, but one that is
+**false at the top of the document and true further down**.
+
+`smart_view.cr:11` cites `(ADR-0041, amended)` for "a view is a note,
+clauses are blocks". ADR-0041 is titled *"an aggregate is addressed by a
+reference, never by a row"* — which says the opposite. A coordinator
+read the title and the Context, found them contradicting the citation,
+and struck it from a ticket as loose.
+
+**Section 6 is an amendment** — *"a smart view is a `notes` row of
+`format = 'view'`"*, *"a clause that is its own addressable content is a
+block"* — and it opens by naming the title's own position as **an
+argument to answer rather than a closed door**. So the title states
+exactly the thing the document later overturns. **Checking the title
+refutes the citation; reading the document confirms it.**
+
+The tell was already printed in the citation being checked:
+
+> **A citation carrying "amended", "superseded" or a section number is
+> telling you the top of the document will not answer your question.**
+
+It fires on a word that is already there, and it costs one section
+lookup. Compare the rest of this file, which mostly asks for a
+measurement.
+
+Two failure shapes, and the second is the one to plan around:
+
+- **Reading a prefix and concluding.** The read stopped at
+  `## Consequences` and never reached line 201 — so the half of the
+  document that *predates* the decision was the half consulted. A
+  partial read of a document that changes its mind is not a weaker
+  answer, it is the **previous** answer, stated confidently.
+- **Accepting a correction.** The correction came from the coordinator,
+  agreeing with it was free, and it would have left the ticket telling
+  its next reader that an ADR does not say a thing it says in a numbered
+  section. **A correction is a claim, and the direction it comes from is
+  not evidence.** The rule about verifying at the moment you make a
+  claim applies identically to a claim you are about to concede.
 
 ### An instrument you have just proved blind cannot predict the other one
 

@@ -134,8 +134,8 @@ describe Burl::UI::SearchDrawer do
 
   describe ".status" do
     it "names unknown scope names before anything else" do
-      SD.status(nil, ["Nowhere"]).should eq("no note named \"Nowhere\"")
-      SD.status(nil, [] of String).should eq("")
+      SD.status(nil, ["Nowhere"], false).should eq("no note named \"Nowhere\"")
+      SD.status(nil, [] of String, false).should eq("")
     end
 
     it "reads the document's header, count and skips" do
@@ -143,16 +143,53 @@ describe Burl::UI::SearchDrawer do
         notes = Burl::Notes.new(db.db)
         notes.create(nil, "Chores", "Call Mom +family\nShip it +burl\n", format: "todotxt")
         doc = Burl::Search.run(notes, Q.new(text: "Mom"))
-        status = SD.status(doc, [] of String)
+        status = SD.status(doc, [] of String, false)
         status.should start_with("Searching 1 note for \"Mom\"")
         status.should contain("1 hit in 1 note")
 
         none = Burl::Search.run(notes, Q.new(text: "zzz"))
-        SD.status(none, [] of String).should contain("no hits")
+        SD.status(none, [] of String, false).should contain("no hits")
 
         bad = Burl::Search.run(notes, Q.new(text: "(", match: Burl::Search::Match::Regexp))
-        SD.status(bad, [] of String).should eq(bad.error)
+        SD.status(bad, [] of String, false).should eq(bad.error)
       end
+    end
+
+    # The marker is appended to whatever the line already said rather
+    # than replacing it: the old answer is still the only answer there
+    # is, and hiding it would lose the counts a person is comparing
+    # against.
+    it "marks an answer the query has moved on from, on every shape of answer" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        notes.create(nil, "Chores", "Call Mom +family\nShip it +burl\n", format: "todotxt")
+
+        doc = Burl::Search.run(notes, Q.new(text: "Mom"))
+        fresh = SD.status(doc, [] of String, false)
+        stale = SD.status(doc, [] of String, true)
+        stale.should start_with(fresh)
+        stale.should end_with(SD::STALE_TEXT)
+        fresh.should_not contain(SD::STALE_TEXT)
+
+        none = Burl::Search.run(notes, Q.new(text: "zzz"))
+        SD.status(none, [] of String, true).should end_with(SD::STALE_TEXT)
+
+        # The `error` arm was a bare early return before the marker
+        # existed. It is the arm most likely to be missed, and the one
+        # where a person is most likely to edit the query and wonder
+        # why the complaint has not moved.
+        bad = Burl::Search.run(notes, Q.new(text: "(", match: Burl::Search::Match::Regexp))
+        SD.status(bad, [] of String, true).should eq("#{bad.error} - #{SD::STALE_TEXT}")
+      end
+    end
+
+    # Two negative controls. Without them the marker would look correct
+    # while firing in the two states that have no past answer to be
+    # stale about -- which is the failure mode a test aimed at the
+    # finding cannot see.
+    it "says nothing about staleness where there is no answer to be stale" do
+      SD.status(nil, [] of String, true).should eq("")
+      SD.status(nil, ["Nowhere"], true).should eq("no note named \"Nowhere\"")
     end
   end
 end

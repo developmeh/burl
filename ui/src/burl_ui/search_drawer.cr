@@ -311,6 +311,12 @@ module Burl
 
       FILTERS_LABEL = "filters"
       AND_LABEL     = "and"
+      # Appended to the status line when the query has moved on from the
+      # answer the line describes. It states the state and deliberately
+      # names no remedy: "press Enter to run" would presume the answer
+      # to the re-run question, which is Paul's to give and is not
+      # settled.
+      STALE_TEXT = "query changed since this ran"
       # The only way to make a group, the way `+ filter` is the only way
       # to make a term (note 99 §9: Paul asked for an explicit button
       # after a bare field failed to read as one).
@@ -387,15 +393,37 @@ module Burl
 
       # The drawer's one line of status: what the last run said, or
       # what stops the next one. Empty before anything has run.
-      def self.status(document : Search::Document?, unknown : Array(String)) : String
+      #
+      # **`stale` is not a detail of the wording, it is the whole
+      # claim.** Every other part of this string describes `document`
+      # -- an answer some query produced at some past moment -- while
+      # the strip above it draws the query as it is *now*. Nothing runs
+      # a query but `#submit_search!`, so a toggle, a chip removal or a
+      # group edit leaves the two describing different questions, with
+      # this line still reading as though it answered the visible one.
+      #
+      # Whether a toggle *should* re-run is a product decision and is
+      # deliberately not made here. That this line must stop claiming
+      # to describe the current query is true under either answer.
+      def self.status(document : Search::Document?, unknown : Array(String), stale : Bool) : String
         unless unknown.empty?
+          # Unresolved `in:` names are a fact about what is typed now
+          # rather than about a past run, so staleness cannot apply and
+          # is not appended.
           return "no note named #{unknown.map(&.inspect).join(", ")}"
         end
         return "" unless document
-        if reason = document.error
-          return reason
-        end
         parts = [] of String
+        if reason = document.error
+          # A regex that would not compile still describes the query
+          # that failed to compile, so it goes stale like any other
+          # answer. This was a bare `return reason` before the marker
+          # existed, and with `stale` false the join reproduces it
+          # exactly.
+          parts << reason
+          parts << STALE_TEXT if stale
+          return parts.join(" - ")
+        end
         if header = document.header
           parts << header
         end
@@ -408,6 +436,7 @@ module Burl
         if skipped = document.skipped_text
           parts << skipped
         end
+        parts << STALE_TEXT if stale
         parts.join(" - ")
       end
     end

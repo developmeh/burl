@@ -969,6 +969,10 @@ module Burl
         @search_unknown = [] of String
         @search_transient = nil.as(VirtualNote::Reference?)
         @search_result = nil.as(Search::Document?)
+        # The query `@search_result` answers. Nil exactly when there is
+        # no result, which is why `#search_stale?` asks about the result
+        # first and never reads a nil as "the query changed".
+        @search_result_query = nil.as(Search::Query?)
         # The filters row's field and picker (#507): whether the field
         # has replaced the `+ filter` button, what is typed in it, the
         # file's counted vocabulary read when it opened, and the rows on
@@ -1486,6 +1490,11 @@ module Burl
         @search_unknown = [] of String
         @search_transient = nil
         @search_result = nil
+        # Cleared with the result rather than left holding the closed
+        # file's query: a stale marker driven by a notebook that is no
+        # longer open would be the same class of wrong this whole change
+        # exists to remove.
+        @search_result_query = nil
         # The vocabulary is the closed file's; the field and its offer
         # go with it.
         close_search_filter!
