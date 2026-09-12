@@ -133,7 +133,31 @@ settings_scroll 1 9 10      # which form rows the panel had on screen
 body_lines 2                # how many wrapped lines the body pane drew
 body_drawn [x] Call Mom     # the text the read-only view laid out, `\n` per line
 body_image_size a.png 88 176 # the size an inline image was drawn at
+drag_target line 2 parent 1 # which rows the held drop visual describes
+drag_target none            # ...or that no reparent drag is in progress
 ```
+
+`drag_target` takes **row indices, never coordinates**, and either half
+may be `none` on its own — `drag_target line 6 parent none` is a drop at
+root, which outlines no parent. It names the rows the tree's insertion
+line and outlined parent describe while a drag is held.
+
+The pixels are deliberately not sayable here. Where each half was
+actually drawn is in the manifest, and a **built-in** invariant compares
+it against that row's own band — two independently recorded numbers
+agreeing, which is exactly the comparison #507 broke and #508 restored.
+A rule pinning `line_y 83` would be a third copy of the placement
+arithmetic, spread across every expectations file that asserts a drag,
+and the next change to the band's height would expire all of them at
+once.
+
+So this rule's job is to make that invariant *answerable*: it says the
+drop visual was drawn at all and found the rows the gesture meant.
+Without it a scenario can stop being about a drag, keep matching its
+golden, and leave the invariant passing over nothing. It is currently
+answerable on exactly two frames — `drag-hover-reparent` with no saved
+view, and `views-band-drag-hover` with one — and the variable that
+differs between them is the band, which is what #508 was about.
 
 `setting` names any row of the settings panel — `font_size`,
 `autosave_interval_seconds`, `save_on_close`, `wrap_at`,
