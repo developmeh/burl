@@ -617,6 +617,34 @@ store path; it does not necessarily change the program.** Stripped, two
 `.text`, `.rodata` and `.data` all the same, differing only in a section
 with flags `0` that is never loaded.
 
+### An instrument you have just proved blind cannot predict the other one
+
+**A golden is paint. Do not predict it from an assertion.**
+
+A lane established that the manifest could not see a change — a row's
+colour branches on a predicate the manifest never emitted — and got a
+new manifest field approved on exactly that argument. It then predicted
+**zero goldens would move**, reasoning from the manifest string, which
+is identical before and after.
+
+Three moved. 145 pixels each, one 19x15 box each, in three positions:
+the glyph whose colour changed.
+
+**The rule: once you have established that instrument A cannot see
+change X, A is disqualified from predicting anything about X —
+including what instrument B will show.** Easy to state and nearly
+impossible to feel, because A is right about everything else in the
+same breath.
+
+The measurement that would have caught it was already read: the line
+where the colour branches, opened hours earlier to name the field.
+**Present, and not in the argument being made.**
+
+**And a frame's explanation outlives the frame.** That scenario's
+`.rules` said the offer shows *"a priority listed greyed"*, which a
+re-record does not fix, because the assertion did not change — only the
+pixels did.
+
 ### A guard has two failure modes, and every test is built around one
 
 **Not firing when it should, and firing where it has no standing.** The
