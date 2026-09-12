@@ -1971,6 +1971,29 @@ link-picker-open	expand-all,edit-body,type:see [[note
 # `#update_link_picker` dispatches.
 link-picker-accepted	expand-all,edit-body,type:see [[note,link-picker-down,link-picker-accept
 
+# --- #512: the create-on-miss, and the undo it never had -------------
+#
+# Typing a title that matches nothing leaves the picker offering to
+# *make* it, and accepting that is the app's third way of creating a
+# note. It was the only one `Ctrl+Z` could not touch: it called
+# `Notes#create` directly and pushed no `Edit`, so the note it made was
+# the one note in burl that could not be taken back.
+#
+# The pair is the assertion, and neither half means anything alone. The
+# first says the note was made -- without it the second passes for a
+# create that never happened, which is the failure mode a scenario
+# asserting only an absence always has. The second says it went away
+# again, which before #512 it did not.
+#
+# `escape` between the accept and the undo for `edit-undone`'s reason:
+# it leaves the body editor, so `undo` is the tree's rather than the
+# text buffer's. The body keeps the `[[Brand new note]]` it typed either
+# way -- an undo of the *creation* is not an undo of the sentence that
+# mentioned it, and a link pointing at a note that no longer exists is
+# an ordinary state this app already draws.
+link-picker-created	expand-all,edit-body,type:see [[Brand new note,link-picker-accept,escape
+link-picker-create-undone	expand-all,edit-body,type:see [[Brand new note,link-picker-accept,escape,undo
+
 # --- #268: the debounce, photographed from both sides ----------------
 #
 # The two scenarios above look like they exercise the wikilink

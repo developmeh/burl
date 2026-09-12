@@ -129,6 +129,28 @@ module Burl
         note
       end
 
+      # A new last child of `parent_id`, for a caller that knows which
+      # note it means rather than going through the selection (#512).
+      #
+      # Two differences from `#create_child_of_selected` above, and both
+      # are why this exists rather than that one being reused. The parent
+      # is named rather than read off `@tree`, because the wikilink
+      # picker's parent is the note being *written in* and the outline
+      # may be selecting something else entirely. And this moves neither
+      # the selection nor the expansion state: the picker runs from
+      # inside the body editor, and pulling the outline over to a note
+      # the user has not finished linking to would take the body pane
+      # with it.
+      #
+      # Nil when `parent_id` names nothing, which is the shape
+      # `#create_child_of_selected` already uses for an empty tree: a
+      # caller asking to put a child under a note that is gone gets
+      # nothing back rather than a root-level note it never asked for.
+      def create_child_of(parent_id : Int64, title : String) : Note?
+        return nil unless @notes.find(parent_id)
+        perform_create(parent_id, @notes.next_sort_key(parent_id), title)
+      end
+
       def rename_selected(new_title : String) : Nil
         row = @tree.selected_row
         return unless row
@@ -362,23 +384,36 @@ module Burl
         # `#delete` below takes whatever is underneath the note whether a
         # verb here put it there or not.
         #
-        # **And something outside this class does.** The wikilink
-        # picker's `#create_link_picker_note!` calls `Notes#create`
-        # directly, with the note being edited as the parent and no
-        # `Edit` pushed at all. Type into a new note, write `[[Foo` and
-        # take the create, then undo: the cascade takes `Foo` and its
-        # body with it, redo restores only what was captured, and
-        # nothing raises. `#clear_history!` cannot save it either --
-        # that write is on this app's own connection, so
-        # `PRAGMA data_version` never moves and `#detect_external_change!`
-        # never fires.
+        # **And something outside this class did.** The wikilink picker's
+        # `#create_link_picker_note!` called `Notes#create` directly,
+        # with the note being edited as the parent and no `Edit` pushed
+        # at all. Type into a new note, write `[[Foo` and take the
+        # create, then undo: the cascade took `Foo` and its body with it,
+        # redo restored only what was captured, and nothing raised.
+        # `#clear_history!` could not save it either -- that write is on
+        # this app's own connection, so `PRAGMA data_version` never moves
+        # and `#detect_external_change!` never fires.
+        #
+        # **#512 routed the picker through `#create_child_of`, so the
+        # last known violation is closed. The class is not.**
+        #
+        # `app_search.cr:1247` is still a `Notes#create` outside this
+        # controller. It is harmless only because that *call site* passes
+        # `nil` and creates at root, where a child is what does the
+        # damage -- and a fact about one call site is not a property of
+        # the system. Nothing asserts that the next one will pass `nil`,
+        # or that a fourth creator will not appear, and the failure is
+        # silent text loss rather than an error.
+        #
+        # That distinction is the one worth carrying out of #509,
+        # because getting it backwards is how the narrow capture was
+        # justified in the first place: an enumeration of *this class's*
+        # verbs was read as a property of every writer.
         #
         # So the capture is the defence rather than the property, which
-        # is the way round that survives a fourth creator appearing. The
-        # property "no child of a controller-created note is made outside
-        # this controller" is **false today**, has no test, and would
-        # fail silently as lost text; the subtree capture is correct
-        # whether it holds or not.
+        # is the way round that survives a fourth creator appearing. It
+        # is correct whether the property holds or not, which is why it
+        # stays now that the picker is fixed.
         captured = [note]
         captured_blocks = @notes.subtree_blocks(id).group_by(&.note_id)
         push_edit(Edit.new(

@@ -2011,9 +2011,15 @@ class Rules
         # positions are in the manifest and the built-in invariant checks
         # them against each row's own band, which is the comparison #507
         # broke. Letting a `.rules` file pin `line_y 83` would put a
-        # third copy of the placement arithmetic in the corpus, in 387
-        # files instead of two, and guarantee the next band change
-        # expires all of them at once.
+        # third copy of the placement arithmetic in the corpus, spread
+        # across every expectations file that asserts a drag rather than
+        # the two expressions in the source, and guarantee the next band
+        # change expires all of them at once.
+        #
+        # (That sentence named the corpus size when it was written, and
+        # was wrong within the day. A count is a fact about the world and
+        # expires; "every file that asserts a drag" is a fact about the
+        # rule and does not.)
         #
         # So what this rule is for is making the invariant answerable. It
         # asserts the drop visual was drawn *at all* and that it found

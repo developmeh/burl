@@ -19,6 +19,7 @@
 #   OUT_DIR          where to write actual/diff images         (required)
 #   REGION_DRAWN_CHECK  path to ui/region-drawn-check.sh       (required)
 #   REGIONS_CR       path to ui/src/burl_ui/regions.cr         (required)
+#   DIFF_PIXELS      path to spec/render/diff-pixels.sh         (required)
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
 #   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
@@ -55,6 +56,18 @@ HARNESS_WINDOW=800x450
 : "${FUZZ:=1%}"
 : "${MAX_DIFF_PIXELS:=0}"
 : "${UPDATE_GOLDEN:=0}"
+
+# Refused here rather than inside the loop, on the same grounds as the
+# `REGION_DRAWN_CHECK` guard near the bottom of this file: a caller that
+# forgets it should get one sentence naming the variable, not 391
+# scenarios reporting "could not compare against golden". That is what
+# unsetting it actually looks like, and it reads like a corpus-wide
+# geometry problem rather than a missing path.
+if [ -z "${DIFF_PIXELS:-}" ]; then
+  echo "FAIL: DIFF_PIXELS is required -- it is what counts the pixels a" \
+    "golden differs by, and the count is the verdict (#513)"
+  exit 1
+fi
 
 mkdir -p "$OUT_DIR"
 [ "$UPDATE_GOLDEN" = "1" ] && mkdir -p "$GOLDEN_DIR"
@@ -384,13 +397,36 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     continue
   fi
 
-  # `compare` exits nonzero on any difference, so its status cannot
-  # distinguish "images differ" from "compare itself failed" -- the pixel
-  # count it prints is what decides, and a non-numeric result means the
-  # comparison did not happen (mismatched geometry, unreadable file).
-  diff_pixels=$(magick compare -metric AE -fuzz "$FUZZ" \
-    "$golden" "$actual" "$OUT_DIR/$name.diff.png" 2>&1)
-  diff_pixels=${diff_pixels%%[!0-9]*}
+  # **The verdict is an exact count, and `-metric AE` was never one
+  # (#513).** For the life of this suite `compare`'s metric decided every
+  # result: `AE` on an `srgba` frame returns `N x mean|delta| / 255`
+  # rather than a number of pixels, and the caller truncated it toward
+  # zero -- so a single changed pixel arrived as `0.49`, became `0`, and
+  # passed a suite whose entire contract is `MAX_DIFF_PIXELS=0`.
+  #
+  # `diff-pixels.sh` carries the measurement and the argument for why the
+  # replacement is still *fuzz-aware* rather than a plain threshold,
+  # which would have set `FUZZ` to zero without anybody deciding to.
+  # `diff-pixels-selftest.sh` asserts it against known counts, the
+  # one-pixel case included, and runs the old expression beside it so the
+  # difference is demonstrated rather than claimed.
+  #
+  # Still a non-numeric result means the comparison did not happen at
+  # all -- an unreadable file -- which the branch below must keep telling
+  # apart from "zero pixels differ".
+  #
+  # The mask is one reused scratch file rather than one per scenario:
+  # this loop is sequential and reads it immediately after writing it,
+  # and the per-scenario artefact worth keeping is the overlay above.
+  # Dot-prefixed so it does not read as some scenario's output.
+  # `bash "$DIFF_PIXELS"`, not `"$DIFF_PIXELS"`, matching how this file
+  # already runs `$REGION_DRAWN_CHECK` below: nix copies a path literal
+  # into the store with the mode it had in the tree, so invoking it
+  # directly makes every comparison depend on one file's executable bit.
+  # It does not fail quietly -- the whole corpus went red with "could not
+  # compare against golden" -- but it fails a long way from its cause.
+  diff_pixels=$(bash "$DIFF_PIXELS" "$golden" "$actual" "$FUZZ" \
+    "$OUT_DIR/.diff-mask.png")
 
   if [ -z "$diff_pixels" ]; then
     echo "FAIL $name: could not compare against golden (differing geometry?)"
@@ -402,6 +438,21 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   fi
 
   if [ "$diff_pixels" -gt "$MAX_DIFF_PIXELS" ]; then
+    # The human-readable overlay, written **here rather than for every
+    # scenario**, which is where #513's replacement pays for itself.
+    #
+    # Counting off a mask costs a second `compare`: 92 ms against the 64
+    # ms the metric alone took, which over 391 scenarios is about 36
+    # seconds added to every `just render` and every `just check`. This
+    # takes it back. The overlay is only ever *named* on this branch --
+    # the line below prints its path -- so a passing scenario's copy was
+    # an all-black image nobody opens, produced 390 times a run.
+    #
+    # A correctness fix that also makes the suite slower is one change
+    # with two effects, and shipping the second separately is how a check
+    # gets slow with nobody able to say which commit did it.
+    magick compare -metric AE -fuzz "$FUZZ" \
+      "$golden" "$actual" "$OUT_DIR/$name.diff.png" >/dev/null 2>&1
     echo "FAIL $name: $diff_pixels pixel(s) differ from golden (allowed $MAX_DIFF_PIXELS)"
     echo "    actual: $actual"
     echo "    diff:   $OUT_DIR/$name.diff.png"
