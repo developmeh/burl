@@ -736,14 +736,20 @@ module Burl
       end
 
       # Enter, or a click on a row: the term becomes a chip and the
-      # field goes. A row the query cannot hold yet, or typed text that
-      # spells no term, accepts nothing and leaves the field as it is --
+      # field goes. A row that cannot become a chip on its own -- only a
+      # **pair key** now (#519) -- or typed text that spells no term,
+      # accepts nothing and leaves the field as it is.
       # `FilterPicker.accept` says which.
+      #
+      # `term` rather than `tag`: this has been a `Search::Term` since
+      # #521, which is `Tag | Pair | Priority`. The old name read as a
+      # claim that only a tag could arrive here, which is how the
+      # priority gap stayed invisible from this side.
       def accept_search_filter! : Nil
         return unless @search_filter_open
         sync_search_picker!
-        tag = FilterPicker.accept(@search_picker_rows, @search_picker_selected, @search_filter_field.text)
-        return unless tag
+        term = FilterPicker.accept(@search_picker_rows, @search_picker_selected, @search_filter_field.text)
+        return unless term
         # **Which overload matters.** With no groups the term goes
         # where the default grouping would put it, by kind. With
         # groups, it goes to the group whose `+ filter` was pressed --
@@ -751,9 +757,9 @@ module Burl
         # `@context` into the projects group, which is the asymmetry
         # `Query`'s two overloads exist for.
         query = if @search_query.groups.empty?
-                  @search_query.with_term(tag)
+                  @search_query.with_term(term)
                 else
-                  @search_query.with_term(search_filter_group, tag)
+                  @search_query.with_term(search_filter_group, term)
                 end
         set_search_query!(query)
         close_search_filter!

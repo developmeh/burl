@@ -765,7 +765,41 @@ module Burl
                 end
                 j.field "filter_open", @search_filter_open
                 j.field "filter_text", @search_filter_field.text
-                j.field "picker" { j.array { @search_picker_rows.each { |r| j.string "#{r.label} #{r.count}" } } }
+                # One row as it is drawn: the label, the count, and
+                # `greyed` when it is drawn greyed (#521).
+                #
+                # **The suffix is the whole reason this field was not
+                # enough.** Until now a row reported its label and count
+                # and nothing about whether it could be accepted, so a
+                # `.rules` file could assert that `(A) 1` was *listed*
+                # and not that it was usable — and listed-but-greyed is
+                # exactly what Paul reported. The priority gap was
+                # therefore invisible to every instrument the corpus
+                # has: a unit spec cannot see a colour, and a golden can
+                # see it only as pixels nobody named.
+                #
+                # `greyed` rather than `unacceptable`, because this
+                # field says what the frame drew and `SEARCH_GREYED` is
+                # the colour's own name (`app_search.cr`, the one line
+                # that branches on `row.acceptable?`). A manifest
+                # reporting the model's predicate through a drawing
+                # channel would be answering a different question from
+                # the one it is named for.
+                #
+                # Appended only when a row is *not* acceptable, so every
+                # acceptable row keeps the string it has always had.
+                # Measured before it was written: three `.rules` files
+                # assert `search_picker`, six distinct rows between
+                # them, and the only non-acceptable one is `(A) 1` —
+                # which this same commit makes acceptable. No existing
+                # expectation changes.
+                j.field "picker" do
+                  j.array do
+                    @search_picker_rows.each do |r|
+                      j.string "#{r.label} #{r.count}#{r.acceptable? ? "" : " greyed"}"
+                    end
+                  end
+                end
                 j.field "picker_selected", @search_picker_selected
                 j.field "text", @search_field.text
                 j.field "query", @search_query.text

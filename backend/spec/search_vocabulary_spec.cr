@@ -57,15 +57,69 @@ describe Burl::Search::Vocabulary do
     end
   end
 
-  it "makes a chip of a project or a context, and none yet of a pair key or a priority" do
+  # #521. Paul: "priority and kv k are grayed out. they count but are
+  # grayed". Priority was greyed because this method still answered nil
+  # for it, long after `Search::Term` was widened to hold one -- the
+  # comment above it described the widening as pending, so it read as
+  # not done.
+  #
+  # **The pair key staying nil is a positive control, not an omission.**
+  # Without that line this example passes for a change that made every
+  # family acceptable, which is the wrong fix: `Search::Pair` is a key
+  # *and* a value, so `due:` alone is half a term. The split is asserted
+  # so it cannot be closed by accident.
+  #
+  # ## #519 step 2 is expected to make that line false
+  #
+  # Paul's design is that `ike:` becomes a filter in its own right --
+  # *any task carrying an `ike` key* -- and also the gateway to its
+  # values. When that lands, a `PairKey` **will** have a term and this
+  # assertion goes red. **That is the work succeeding, so change it
+  # rather than working around it.**
+  #
+  # What to preserve is the *shape* and not the value: this line is here
+  # to separate a deliberate widening from a careless one. If every
+  # family becomes acceptable, find another separating condition — do
+  # not delete the control and leave the example unable to fail.
+  #
+  # Said here as well as on #519 because the person who turns this red
+  # is reading the example, not the ticket. A red assertion reads as a
+  # regression unless somebody already knows it was meant to go red, and
+  # the one who knows wrote it and will not be here.
+  it "makes a chip of a project, a context or a priority, and none of a pair key" do
     with_vocabulary do |entries|
       entry(entries, Family::Project, "burl").term.should eq(
         Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"))
       entry(entries, Family::Context, "desk").term.should eq(
         Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "desk"))
+      entry(entries, Family::Priority, "A").term.should eq(
+        Burl::Search::Priority.new(letter: 'A'))
       entry(entries, Family::PairKey, "due").term.should be_nil
       entry(entries, Family::PairKey, "due").label.should eq("due:")
-      entry(entries, Family::Priority, "A").term.should be_nil
+    end
+  end
+
+  # The half Paul actually sees. `#term` is what `acceptable?` reads in
+  # `filter_picker.cr`, so "has a term" and "the row can be accepted"
+  # are one fact -- and putting the result into a query is what says the
+  # chip survives the trip rather than merely being constructed.
+  it "puts an accepted priority into the query, and a pair key has no term to put" do
+    with_vocabulary do |entries|
+      priority = entry(entries, Family::Priority, "A").term
+      priority.should_not be_nil
+      query = Burl::Search::Query.new.with_term(priority.not_nil!)
+      query.terms.map(&.label).should eq(["(A)"])
+
+      # The control beside it rather than in its own example: the same
+      # call on a pair key has nothing to pass. A fix that made `due:`
+      # acceptable would produce a term here and fail this line.
+      #
+      # **#519 step 2 is that fix, and is expected to turn this red** —
+      # see the example above for what to keep when it does. The two
+      # lines go together: this one and the one up there are the same
+      # control asserted at two depths, so a change should move both or
+      # neither.
+      entry(entries, Family::PairKey, "due").term.should be_nil
     end
   end
 

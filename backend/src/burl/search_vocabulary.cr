@@ -23,19 +23,37 @@ module Burl
     # population is the query's job, after a term is chosen; this only
     # says what the terms are.
     #
-    # ## Four families, and only two of them are terms today
+    # ## Four families, and three of them are terms
     #
-    # A project or a context is a `Search::Tag` and becomes a chip the
-    # moment it is accepted. A pair key and a priority are listed because
-    # Paul asked for them (*"when I press + or @ or start a kv like
-    # ike:"*, and `(B) only` is a chip in three of the wireframes) and
-    # because the count is as useful for `due:` as for `+burl` -- but
-    # the query model's term is a `Tag` today, so `#term` answers nil
-    # for those two and the picker draws them as something that cannot
-    # be accepted yet rather than hiding them. burl-a1's lane widens the
-    # term to `Tag | Pair | Priority`; when it lands `#term` is the one
-    # method that changes, and a pair key's acceptance still has to ask
-    # for its value.
+    # A project or a context is a `Search::Tag`, and a priority is a
+    # `Search::Priority`; all three become a chip the moment they are
+    # accepted. A **pair key** is listed and still cannot be accepted,
+    # for a reason that is about the key rather than about the query:
+    # `Search::Pair` is a key *and a value*, so `ike:` alone is not a
+    # filter and `ike:schedule` is. Accepting a key would have to ask
+    # for its value, and this vocabulary does not enumerate values --
+    # `.of` counts `todo.pairs.each_key`. See #519.
+    #
+    # ## What this paragraph used to say, and what it cost
+    #
+    # It said the query's term was a `Tag`, so priority answered nil
+    # too, and that "burl-a1's lane widens the term to
+    # `Tag | Pair | Priority`; **when it lands** `#term` is the one
+    # method that changes".
+    #
+    # That lane landed in #507. `Search::Term` has been
+    # `Tag | Pair | Priority` ever since, and `Query#with_term` has
+    # taken a `Term` ever since — so the query could hold a priority
+    # the whole time and this method was the only thing still refusing
+    # it. Paul reported it as *"priority and kv k are grayed out, they
+    # count but are grayed"*.
+    #
+    # **The comment is why the work was not done.** Written while the
+    # widening was genuinely pending, it kept describing it as pending
+    # after it landed, so every reader since — including the ones
+    # editing this file — read "when it lands" and concluded it had
+    # not. A comment about the world expires; this one expired into a
+    # missing feature rather than into a merely wrong sentence.
     #
     # Raylib-free and under `Burl::Search` beside the query it feeds, so
     # `checks.burl-backend-spec` covers it with no display, and so the
@@ -56,12 +74,26 @@ module Burl
       # for `(A)`.
       record Entry, family : Family, name : String, count : Int32 do
         # The chip this entry becomes when accepted, or nil for a family
-        # the query cannot hold yet.
-        def term : Tag?
+        # that cannot become one on its own.
+        #
+        # **Only `PairKey` is nil now**, and it is nil because a key
+        # without a value is half a `Pair` rather than because the query
+        # cannot hold one. `#acceptable?` in `filter_picker.cr` is
+        # defined as `!term.nil?`, so widening this method is the whole
+        # of the fix on the picker's side.
+        #
+        # `name` carries the bare letter for a priority — `"A"` for
+        # `(A)`, written by `.of` as `letter.to_s` — so `name[0]` is
+        # total here for any entry this module builds. A `Priority`
+        # holds a `Char` because a priority *is* one letter; the
+        # `String` is the vocabulary's own uniform key type and not a
+        # claim that a longer one is meaningful.
+        def term : Term?
           case family
-          in .project?              then Tag.new(kind: TagKind::Project, name: name)
-          in .context?              then Tag.new(kind: TagKind::Context, name: name)
-          in .pair_key?, .priority? then nil
+          in .project?  then Tag.new(kind: TagKind::Project, name: name)
+          in .context?  then Tag.new(kind: TagKind::Context, name: name)
+          in .priority? then Priority.new(letter: name[0])
+          in .pair_key? then nil
           end
         end
 
