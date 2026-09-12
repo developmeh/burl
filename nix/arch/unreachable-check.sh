@@ -87,6 +87,13 @@ if ! cmp -s "$work/declared" "$work/known"; then
   exit 2
 fi
 
+# Before walking anything: every vendored shard must resolve inside this
+# tree. A worktree whose `lib/burl-backend` points at another checkout
+# analyses that checkout's source and reports relative paths that look
+# local, so deleted code reads as present. `unreachable-rules.sh` carries
+# the measurement that made this a gate rather than a note.
+shards_are_local "$root" ui backend || exit 2
+
 echo "rule: every dead def has been ruled on"
 
 : >"$work/specs"
@@ -106,6 +113,41 @@ done <<<"$KNOWN"
 unreachable_intersection "$work/specs" "$work/found" "$work/live"
 echo "  $(wc -l <"$work/found") def(s) unreachable in every binary that compiles them"
 echo "  $(wc -l <"$work/live") def(s) unreachable somewhere but live somewhere else -- NOT deletion candidates"
+
+# --- the second pass: which of those a spec reaches ----------------------
+#
+# One walk per tree that has a spec suite, not one per binary: the
+# spec-reachable set is a union, and `burl-backend` and `burl-mcp` share
+# `backend/spec`, so a third walk would type-check the same suite twice
+# for the same answer. Five type-checks in total, three binaries and two
+# suites.
+: >"$work/spec-tallies"
+for tree in backend ui; do
+  probe="$tree/zz_arch_spec_probe.cr"
+  spec_probe_write "$tree" "$probe" || exit 2
+  echo "  walking $tree's spec suite"
+  (
+    cd "$tree" || exit 2
+    arch_capture "$work/spec.$tree" "$tree's spec-reachability pass" -- \
+      crystal tool unreachable --tallies -f csv -i lib "zz_arch_spec_probe.cr"
+  ) || { rm -f "$probe"; exit 2; }
+  rm -f "$probe"
+  echo "$work/spec.$tree" >>"$work/spec-tallies"
+done
+
+unreachable_classify "$work/found" "$work/spec-tallies" "$work/speconly" "$work/residue"
+echo "  $(wc -l <"$work/speconly") of those are reached by a spec -- kept, and not asked about"
+echo "  $(wc -l <"$work/residue") reached by nothing at all -- these are the question"
+
+# Only the residue is a decision. The spec-only number is reported and
+# never ruled: it is computed from the tree on every run, so freezing it
+# as a ruling would replace a live measurement with a memory of one.
+cp "$work/residue" "$work/found"
+
+if [ ! -s "$work/found" ]; then
+  echo "  nothing is unreachable to both the binaries and the specs."
+  exit "$arch_rc"
+fi
 
 if [ "$(unreachable_row_count "$decisions")" -eq 0 ]; then
   echo "unreachable-check: refusing -- $decisions holds no rows at all, so there is nothing to review and this" \

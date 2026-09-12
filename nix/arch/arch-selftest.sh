@@ -738,5 +738,80 @@ if ! grep -qx 'lru.cr Burl::LruBudget(K, V)#includes?' "$work/und-g"; then
   echo "arch-selftest: FAIL -- a key with a space in the def name was truncated" >&2
   failures=$((failures + 1))
 fi
+
+# --- spec-only versus residue, both directions ---------------------------
+#
+# The classification decides which defs a person is ever asked about, so
+# it needs a case each way: reachable only from a spec must be kept and
+# not asked about, reachable from nothing must be the question.
+cat >"$work/inter/spectally.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+3,Thing#used_by_spec,shared.cr,1,1,3,
+0,Thing#used_by_nothing,shared.cr,5,1,3,
+EOF
+printf '%s\n' 'shared.cr Thing#used_by_spec unreachable-in be' 'shared.cr Thing#used_by_nothing unreachable-in be' >"$work/inter/dead6"
+printf '%s\n' "$work/inter/spectally.csv" >"$work/inter/spectallies"
+unreachable_classify "$work/inter/dead6" "$work/inter/spectallies" \
+  "$work/inter/so" "$work/inter/res" >/dev/null 2>&1
+
+checked=$((checked + 1))
+if ! grep -qx 'shared.cr Thing#used_by_spec' "$work/inter/so"; then
+  echo "arch-selftest: FAIL -- a def reached only by a spec was not classified spec-only" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if ! grep -qx 'shared.cr Thing#used_by_nothing' "$work/inter/res"; then
+  echo "arch-selftest: FAIL -- a def reached by nothing was not left in the residue" >&2
+  failures=$((failures + 1))
+fi
+# ...and neither bucket may hold the other's row, which is what stops a
+# classifier that simply copies its input into both from passing.
+checked=$((checked + 1))
+if grep -q 'used_by_spec' "$work/inter/res" || grep -q 'used_by_nothing' "$work/inter/so"; then
+  echo "arch-selftest: FAIL -- the two buckets are not disjoint" >&2
+  failures=$((failures + 1))
+fi
+
+# The aggregator refusal. It is load-bearing rather than tidy: a partial
+# aggregator files genuinely dead code as spec-only, where it stops being
+# asked about, silently and for good.
+mkdir -p "$work/probe/spec"
+checked=$((checked + 1))
+if spec_probe_write "$work/probe" "$work/probe/p.cr" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- an empty spec directory did not refuse" >&2
+  failures=$((failures + 1))
+fi
+: >"$work/probe/spec/a_spec.cr"; : >"$work/probe/spec/b_spec.cr"; : >"$work/probe/spec/helper.cr"
+checked=$((checked + 1))
+if ! spec_probe_write "$work/probe" "$work/probe/p.cr" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- a populated spec directory refused" >&2
+  failures=$((failures + 1))
+fi
+# One require per *_spec.cr and nothing else -- a helper is not a spec.
+checked=$((checked + 1))
+if [ "$(grep -c '^require ' "$work/probe/p.cr")" != "2" ]; then
+  echo "arch-selftest: FAIL -- aggregator wrote $(grep -c '^require ' "$work/probe/p.cr") requires for 2 spec files" >&2
+  sed 's/^/    /' "$work/probe/p.cr" >&2
+  failures=$((failures + 1))
+fi
+
+# A vendored shard resolving outside the tree. Measured consequence: a
+# worktree whose `ui/lib/burl-backend` points at another checkout
+# analysed that checkout's backend, so 38 defs deleted here still read as
+# present and the dead count went UP after a deletion.
+mkdir -p "$work/link/inside/lib" "$work/link/outside"
+ln -sfn "$work/link/inside/real" "$work/link/inside/lib/ok"
+mkdir -p "$work/link/inside/real"
+checked=$((checked + 1))
+if ! shards_are_local "$work/link/inside" . >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- a shard resolving inside the tree was refused" >&2
+  failures=$((failures + 1))
+fi
+ln -sfn "$work/link/outside" "$work/link/inside/lib/escapes"
+checked=$((checked + 1))
+if shards_are_local "$work/link/inside" . >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- a shard resolving OUTSIDE the tree was not refused" >&2
+  failures=$((failures + 1))
+fi
 echo "arch-selftest: $checked case(s), $failures failure(s)"
 [ "$failures" -eq 0 ] || exit 1

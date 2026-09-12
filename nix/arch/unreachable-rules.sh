@@ -240,3 +240,147 @@ shard_targets() {
 unreachable_row_count() {
   awk -F'\t' '!/^#/ && NF >= 2' "$1" | wc -l
 }
+
+# Split the dead set into spec-only and residue.
+#
+# ## Why this is computed rather than ruled
+#
+# A def unreachable from every binary but reached by a spec is not a
+# deletion candidate: deleting it breaks a test rather than a build, and
+# the compiler says so immediately. That is a question about whether the
+# test still means anything, and it is not the question this check asks.
+#
+# It is **computed on every run rather than frozen as a ruling**, and the
+# difference matters. A frozen ruling says "these were spec-only in
+# September". A computed category says what is true of the tree in front
+# of you, and moves on its own when a def gains a real caller or loses
+# its last spec.
+#
+# It also keeps a machine out of the decisions file. Writing a hundred
+# keep-with-reason rows into a file whose whole design refuses
+# machine-written baselines would have been that refusal defeated by its
+# own author -- the same shape as a `?` row counting as a ruling.
+#
+# ## Which way it fails, and it is chosen rather than lucky
+#
+# **Toward keeping code.** A def wrongly classified spec-only is kept and
+# stops being asked about; a def wrongly left in residue is asked about
+# again. So every inaccuracy here costs a question rather than a
+# deletion, which is the right way round for a category that decides what
+# a person is shown.
+#
+# The one thing that could make it wrong in bulk is an aggregator that
+# does not cover the suite -- see `spec_probe_write`, which refuses
+# rather than reclassifying quietly.
+unreachable_classify() {
+  local dead="$1" spec_tallies="$2" speconly="$3" residue="$4"
+  local live="$dead.speclive"
+
+  : >"$live"
+  while read -r csv; do
+    [ -n "${csv:-}" ] || continue
+    tail -n +2 "$csv" |
+      awk -v FPAT='([^,]*)|("[^"]*")' '$1 > 0 { f = $3; sub(/^lib\/burl-backend\//, "", f); if (f ~ /^lib\//) next; n = $2; gsub(/"/, "", n); print f " " n }'
+  done <"$spec_tallies" | sort -u >"$live"
+
+  sed -E 's/ unreachable(-in .*)?$//' "$dead" | sort -u >"$dead.keys"
+  comm -12 "$dead.keys" "$live" >"$speconly"
+  comm -23 "$dead.keys" "$live" >"$residue"
+  rm -f "$live" "$dead.keys"
+}
+
+# Write a spec aggregator and refuse if it does not cover the suite.
+#
+#   spec_probe_write <shard-dir> <probe-path>
+#
+# **The aggregator is generated from the same glob `crystal spec` uses,
+# so coverage is by construction rather than by maintenance** -- there is
+# no static list to drift. The count is asserted anyway, because a glob
+# that quietly matches nothing is the failure this whole directory exists
+# to make impossible, and because a future nested spec directory would
+# change what `crystal spec` compiles without changing this line.
+#
+# This refusal is load-bearing rather than tidy. The classification above
+# decides which defs a person is ever asked about; an aggregator covering
+# half the suite would file genuinely dead code as spec-only and it would
+# stop being asked about, silently and for good.
+spec_probe_write() {
+  local dir="$1" probe="$2"
+  local n
+  n=$(find "$dir/spec" -maxdepth 1 -name '*_spec.cr' | wc -l)
+
+  if [ "$n" -eq 0 ]; then
+    echo "arch-lib: refusing -- no spec files found under $dir/spec, so the" \
+      "spec-reachability pass would walk nothing and every def would be" \
+      "classified residue. That is an empty population wearing a clean" \
+      "result." >&2
+    return 2
+  fi
+
+  find "$dir/spec" -maxdepth 1 -name '*_spec.cr' -printf '%f\n' |
+    sort | sed 's|^|require "./spec/|; s|\.cr$|"|' >"$probe"
+
+  local written
+  written=$(grep -c '^require ' "$probe")
+  if [ "$written" -ne "$n" ]; then
+    echo "arch-lib: refusing -- the spec aggregator covers $written of $n spec" \
+      "files under $dir/spec. A partial aggregator files genuinely dead code as" \
+      "spec-only, where it stops being asked about." >&2
+    return 2
+  fi
+  echo "  spec aggregator for $dir covers $written spec file(s)"
+}
+
+# Refuse if a vendored shard resolves outside the tree being analysed.
+#
+#   shards_are_local <repo-root> <tree>...
+#
+# ## The third time this trap has been met, and the first time it is a gate
+#
+# `ui/lib/burl-backend` is an **absolute symlink into the main checkout**.
+# So a worktree that passes `-i lib` analyses that checkout's backend
+# rather than its own branch's, and nothing says so: the paths in the
+# output are relative and look local.
+#
+# Measured here, and it is why this exists. After 38 defs were deleted in
+# a worktree, the pass reported 16 of them as still unreachable-and-
+# present -- because the UI walk was reading a copy where they had never
+# been deleted. The count went **up** rather than down, and every one of
+# the phantom rows named a file the same run had just seen shrink.
+#
+# What makes it worth a refusal rather than a note is the history. This
+# repo already knew: the trap is written into `just layering`'s own
+# output and into this directory's flake module, by the same author, in
+# the same day's work -- and a measurement was then built on top of it
+# anyway. **A documented hazard is not a mitigated one.** The nix checks
+# are unaffected, because `vendorShards` supplies the shard from the
+# flake's own source; this fires only where it is wrong, which is a local
+# run in a worktree.
+#
+# Which way it fails: **safe and loud.** It refuses rather than
+# reclassifying, so the bad outcome is a stopped check rather than a
+# silently wrong list of what to delete.
+shards_are_local() {
+  local root="$1"
+  shift
+  local bad=0 tree link target
+  for tree in "$@"; do
+    [ -d "$root/$tree/lib" ] || continue
+    for link in "$root/$tree/lib"/*; do
+      [ -L "$link" ] || continue
+      target=$(cd "$(dirname "$link")" && readlink -f "$(basename "$link")" 2>/dev/null)
+      case "$target" in
+        "$root"/*) ;;
+        *)
+          echo "arch-lib: refusing -- $tree/lib/$(basename "$link") resolves to" \
+            "$target, which is outside $root. A pass that follows it analyses" \
+            "another checkout's source while reporting relative paths that look" \
+            "local, so deleted code reads as present and present code can read" \
+            "as deleted." >&2
+          bad=1
+          ;;
+      esac
+    done
+  done
+  [ "$bad" -eq 0 ]
+}
