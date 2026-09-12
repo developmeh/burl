@@ -31,10 +31,27 @@ describe Burl::UI::FilterPicker do
       end
     end
 
-    it "lists a pair key and a priority, greyed rather than hidden" do
+    # **This example asserted the defect, and that is why it survived.**
+    # Until #521 it required `(A)` to be *unacceptable* -- the exact
+    # behaviour Paul reported as "priority and kv k are grayed out. they
+    # count but are grayed". It was written when the query genuinely
+    # could not hold a priority, and it kept passing for weeks after
+    # #507 made it able to, because nothing re-reads an assertion whose
+    # premise has moved.
+    #
+    # So the fix could not be verified against this suite: the suite was
+    # the thing pinning the bug in place. It went red on the fix, which
+    # is the only reason the pinning was visible at all -- a change is a
+    # coverage probe, and what it breaks names what was asserting the
+    # old answer.
+    #
+    # The pair key stays greyed and is asserted alongside deliberately,
+    # so a change that made *every* family acceptable -- the wrong fix
+    # -- fails here rather than passing.
+    it "lists a pair key greyed and a priority live, neither hidden" do
       with_vocabulary do |vocabulary|
         FP.run(vocabulary, "due").map { |r| {r.label, r.acceptable?} }.should eq([{"due:", false}])
-        FP.run(vocabulary, "(").map { |r| {r.label, r.acceptable?} }.should eq([{"(A)", false}])
+        FP.run(vocabulary, "(").map { |r| {r.label, r.acceptable?} }.should eq([{"(A)", true}])
         FP.run(vocabulary, "+bu").map(&.acceptable?).should eq([true])
       end
     end
@@ -48,7 +65,7 @@ describe Burl::UI::FilterPicker do
       end
     end
 
-    it "accepts nothing for a row the query cannot hold yet" do
+    it "accepts nothing for a pair key, which is half a term" do
       with_vocabulary do |vocabulary|
         rows = FP.run(vocabulary, "due")
         FP.accept(rows, 0, "due").should be_nil

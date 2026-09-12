@@ -4737,12 +4737,42 @@ search-discarded	search,type:burl,search-submit,search-discard
 # typed. `drawer.filter` is the button or the field; `drawer.picker` is
 # the box, declared only while it is drawn.
 search-filter-opened	search,search-filter
+
+# #521: the same offer over a file that carries kv pairs, so one row
+# set holds both halves of what can be accepted.
+#
+# A priority is a term and is drawn live; a pair key is not and is
+# drawn greyed, because Search::Pair is a key AND a value so `ike:`
+# alone is half a term (#519 is Paul's design for it). The demo seed
+# carries no kv pairs at all, so the pasted todotxt -- the matrix
+# scenarios' own fixture -- is what puts a PairKey in the vocabulary
+# for this frame to draw.
+#
+# Before #521 the priority was greyed too, which is what Paul
+# reported: "they count but are grayed". This is the only frame in
+# the corpus where a greyed row and a live one appear together, and
+# it is the one that fails if either half regresses.
+search-filter-kv-and-priority	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,search,search-filter
 # Typing narrows the offer by prefix; a leading sigil narrows it to a
 # family.
 search-filter-typed	search,search-filter,type:+b
 # Enter takes the selected row as a chip (W3-B): the term leaves the
 # field, the button is back, `Find` has the keys, and nothing has run.
 search-filter-accepted	search,search-filter,type:+burl,search-filter-accept
+
+# #521: and the half Paul reported -- "+filters does not let me
+# select anything". Taking a priority row produces a chip, which it
+# did not before: #term answered nil, so accept returned nothing and
+# Enter was a no-op on a row the list had just counted.
+#
+# Deliberately NOT the kv scenario above. That one asserts the paint
+# -- which rows are drawn live and which greyed -- and this one
+# asserts the outcome, so they fail for different causes: a greying
+# regression moves that row set and leaves this chip alone, and an
+# acceptance regression empties this chip and leaves that row set
+# alone. Needs no pasted file either, since the demo seed already
+# carries one (A) task.
+search-filter-priority-accepted	search,search-filter,type:(A),search-filter-accept
 # Escape in the field closes the field and only the field: the strip
 # stays, and what was typed is not a chip.
 search-filter-cancelled	search,search-filter,type:+b,search-filter-cancel

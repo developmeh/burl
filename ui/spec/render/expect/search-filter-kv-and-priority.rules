@@ -1,0 +1,43 @@
+# #521: one offer holding both halves of what can be accepted.
+#
+# A priority is a term and is drawn live; a pair key is not and is drawn
+# greyed, because `Search::Pair` is a key *and* a value so `ike:` alone
+# is half a term. **Before #521 the priorities were greyed too**, which
+# is what Paul reported: "priority and kv k are grayed out. they count
+# but are grayed".
+#
+# This is the only frame in the corpus where a greyed row and a live one
+# appear together, so it is the only one that can fail if either half
+# regresses -- and on master the same line carries no `greyed` at all,
+# because the marker arrives with this commit.
+#
+# ## Why the file is pasted rather than seeded
+#
+# The demo seed carries **no `key:value` at all**: its tasks are
+# `(A) Call Mom @phone +family` and `(B) Review the render goldens
+# +burl`. So no fixture in the corpus could draw a greyed row, and the
+# marker would have had no failing state anywhere -- a field that cannot
+# print is not a guard.
+#
+# Pasting the matrix scenarios' own todotxt puts pair keys in the
+# vocabulary for this one frame. Adding them to `demo_seed.cr` instead
+# would have put a kv pair in **every** scenario's database, which is a
+# corpus-wide change wearing a fixture's clothes.
+#
+# ## The row set is read off the manifest, and the arithmetic was wrong
+#
+# I predicted six rows including `+burl 2` and `@desk, 1`; the frame
+# draws **four**. `select-all,paste` replaces the edited note's body, so
+# the tags that note carried are gone. The counts differ too -- `(A) 2`,
+# not the 3 I derived.
+#
+# Recorded as the reason the rule exists rather than as an apology: the
+# arithmetic was a prediction and the manifest is the measurement, and
+# they disagreed about the contents *and* the count.
+mode Search
+search_open true
+search_filter_open true
+search_filter_text none
+search_focus filter
+search_picker_selected 0
+search_picker ike: 4 greyed | (A) 2 | (C) 2 | due: 1 greyed

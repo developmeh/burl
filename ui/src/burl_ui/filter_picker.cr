@@ -42,9 +42,19 @@ module Burl
           entry.count
         end
 
-        # A row the query can hold today. A pair key or a priority is
-        # listed with its count and drawn greyed until the query model
-        # has a term for it (`Vocabulary::Entry#term` says which).
+        # A row that can become a chip on its own. Only a **pair key**
+        # cannot: `Search::Pair` is a key and a value, so `ike:` is half
+        # a term (#519).
+        #
+        # Priorities were greyed here too until #521 — not because the
+        # query lacked a term for them, which it has had since #507, but
+        # because `Vocabulary::Entry#term` had never been widened to
+        # return one. Paul reported the greying; the cause was a comment
+        # in that file still describing the widening as pending.
+        #
+        # Still defined as "does it have a term" rather than by naming
+        # the families, which is why this line needed no edit for that
+        # fix and will need none for #519.
         def acceptable? : Bool
           !entry.term.nil?
         end
@@ -67,7 +77,7 @@ module Burl
       # is not an error, and a person who typed it in full meant it. A
       # selected row that cannot be accepted yet (a pair key) accepts
       # nothing, so Enter is a no-op rather than a surprise.
-      def self.accept(rows : Array(Row), selected : Int32, typed : String) : Burl::Search::Tag?
+      def self.accept(rows : Array(Row), selected : Int32, typed : String) : Burl::Search::Term?
         if row = rows[selected]?
           return row.entry.term
         end
@@ -76,9 +86,24 @@ module Burl
 
       # The typed text as a term: a sigil and a name with no whitespace
       # in it. Anything else -- bare words, `key:value`, `(A)` -- is nil
-      # here, because the query cannot hold it or because the file
-      # should be asked first.
-      def self.typed_term(typed : String) : Burl::Search::Tag?
+      # here.
+      #
+      # **The reason for `(A)` has changed and the old one was left
+      # standing.** This said such text is nil "because the query cannot
+      # hold it"; the query has held a `Priority` since #507, so that is
+      # no longer why. What is true is narrower: this method only runs
+      # when **no row matched**, and `Vocabulary.matching` ignores a
+      # closing parenthesis, so a priority the file actually carries is
+      # always offered as a row and accepted there. The only text this
+      # would newly admit is a priority letter **no task uses** —
+      # `(Z)` on a file with no `(Z)`.
+      #
+      # Whether that should be accepted is a decision rather than an
+      # oversight, and it is deliberately not taken here: the tag arms
+      # above do accept an unused `+design`, so the symmetry argues for
+      # it, and nobody has asked for it. Raised with the coordinator
+      # alongside #519 rather than settled in a patch about greyed rows.
+      def self.typed_term(typed : String) : Burl::Search::Term?
         text = typed.strip
         return nil if text.size < 2
         name = text[1..]
