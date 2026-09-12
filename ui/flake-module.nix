@@ -334,6 +334,7 @@
         WIDE_FIXTURE=${./spec/render/fixtures/wide-card.png} \
         REGION_DRAWN_CHECK=${./region-drawn-check.sh} \
         REGIONS_CR=${./src/burl_ui/regions.cr} \
+        DIFF_PIXELS=${./spec/render/diff-pixels.sh} \
         ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
         OUT_DIR=${outDir} \
         bash ${./spec/render/harness.sh}
@@ -1443,6 +1444,30 @@
           cp ${./region-promise-check.sh} ui/region-promise-check.sh
           cp ${./region-drawn-check.sh} ui/region-drawn-check.sh
           bash ${./region-check-selftest.sh} .
+          touch $out
+        '';
+
+        # `burl-region-check-selftest`'s argument, applied to the number
+        # the render harness prints (#513): a check that has only ever
+        # been run against cases it passes is not known to be able to
+        # fail. The harness compared every golden for the life of the
+        # suite with `-metric AE`, which is not a count, and nobody had
+        # ever checked its answer against a known one.
+        #
+        # Both directions, the way that file insists on. The red cases
+        # are a changed pixel the old expression truncated to zero; the
+        # green one is a sub-fuzz change that must still count zero, so
+        # that "the counter got exact" cannot quietly become "`FUZZ` went
+        # to zero". It runs the pre-#513 expression beside the new one
+        # and requires them to disagree, which is the demonstration
+        # rather than the claim.
+        #
+        # ImageMagick only -- no display, no Crystal, no render -- and it
+        # builds its own fixtures rather than reading a golden, so
+        # re-recording the corpus cannot change what it asserts.
+        burl-diff-pixels-selftest = pkgs.runCommand "burl-diff-pixels-selftest"
+          { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+          bash ${./spec/render/diff-pixels-selftest.sh} ${./spec/render/diff-pixels.sh}
           touch $out
         '';
 
