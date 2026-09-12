@@ -1060,18 +1060,53 @@ module Burl
           end
           return
         end
+        # **Every rectangle below is measured BEFORE the field closes,
+        # because closing it moves them.**
+        #
+        # `#search_filter_w` is `SEARCH_FILTER_W` (120) while the field
+        # stands where a group's `+ filter` button was, and about 57 when
+        # it is the button again. That 63px difference feeds
+        # `#search_group_placement`, so closing the field can un-wrap a
+        # row -- which changes `#search_group_rows` and therefore
+        # `#search_drawer_h`. The strip is anchored to the footer, so one
+        # row fewer moves **every** row in it.
+        #
+        # `close_search_filter!` used to run one line above the first
+        # `#search_group_join_bounds` call, and the hit tests then ran
+        # against a layout that did not exist when the press landed.
+        # Measured at 800x450 with ten chips on one group: the strip is
+        # 154 tall with the field open and 130 closed, so the `any`/`all`
+        # chip a person clicked at y 331 was hit-tested at y 355 -- one
+        # row out, every time, with the field closing as the only visible
+        # effect. The term chips' `x` and the group's own `x` were wrong
+        # by the same row.
+        #
+        # The `+ filter` arm above is unaffected and always was, because
+        # it is asked before the close. That is the tell: the one control
+        # on these rows that still worked was the one that opens the
+        # field.
+        join_rect = search_group_join_bounds(group)
+        remove_rect = search_group_remove_bounds(group)
+        chips = [] of {Search::Term, Int32, Int32, Int32}
+        each_search_tag_chip do |index, term, _, x, y, w|
+          chips << {term, x, y, w} if index == group
+        end
+        # The close still happens, and still here rather than at the top
+        # of the method: a press anywhere else on a group row dismisses
+        # the open field, which is the behaviour. Only the *measuring*
+        # moved above it.
         close_search_filter! if @search_filter_open
-        jx, jy, jw, jh = search_group_join_bounds(group)
+        jx, jy, jw, jh = join_rect
         if search_hit?(px, py, jx, jy, jw, jh)
           set_search_query!(SearchDrawer.toggle_join(@search_query, group))
           return
         end
-        each_search_tag_chip do |index, term, _, x, y, w|
-          next unless index == group && search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
+        chips.each do |(term, x, y, w)|
+          next unless search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
           set_search_query!(@search_query.without_term(group, term)) if on_search_tag_remove?(px, x, w)
           return
         end
-        rx, ry, rw, rh = search_group_remove_bounds(group)
+        rx, ry, rw, rh = remove_rect
         set_search_query!(@search_query.without_group(group)) if search_hit?(px, py, rx, ry, rw, rh)
       end
 

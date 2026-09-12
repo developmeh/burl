@@ -1,0 +1,35 @@
+# The precondition for `search-join-clicked-with-filter-open`, and it is
+# a scenario rather than a comment because a comment cannot fail.
+#
+# `#search_filter_w` is 120 while the completion field stands where this
+# group's `+ filter` button was and about 57 when it is the button. With
+# ten chips on the second group at 800x450 that 63px crosses a wrap
+# boundary, so the strip is **154 tall with the field open and 130 with
+# it shut**. That difference is the whole defect: the strip is anchored
+# to the footer, so a row fewer moves every row in it.
+#
+# **If this frame ever stops being 154, its pair stops testing anything
+# and passes anyway.** The click scenario asserts that the join flipped,
+# and the join flips whenever the hit test is correct -- including when
+# there was no relayout to get wrong. So the guard against that fixture
+# drifting is here, in the one frame that can still see the open field.
+#
+# Ten chips is the smallest count that crosses the boundary at this
+# size: nine do not wrap either way, eleven wrap both ways, and neither
+# can produce the bug. Re-derive it if the drawer's metrics move.
+mode Search
+search_open true
+search_filter_open true
+region drawer 0 276 800 154
+# The open field is 120 wide where the button is 57, and that width IS
+# the mechanism -- but it cannot be asserted here. `region` matches only
+# a name's FIRST rectangle, and `drawer.filter` is one name over N
+# rectangles, one per group (app_regions.cr argues why). The first is
+# group 0's button; the open field on group 1 is the second and is
+# unreachable from this directive. Writing both is what this file did
+# first, and #205's refusal caught it.
+#
+# So `search_filter_open true` above is the proxy for "the field is
+# open", and the drawer height below is the consequence that matters.
+region drawer.filter 166 330 57 22
+search_groups any +burl | any +t0, +t1, +t2, +t3, +t4, +t5, +t6, +t7, +t8, +t9
