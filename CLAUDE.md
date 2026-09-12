@@ -5,6 +5,43 @@ document: what has landed, what was verified live rather than assumed, and
 the gotchas that keep biting. If it disagrees with an ADR or the code,
 trust the ADR/code.
 
+## Establish the fleet, decide roles, then work (2026-09-12)
+
+**Paul's standing contract, and it is the first thing a session does.**
+Before any work is picked up: find out which sessions exist, what model
+each is, what each is holding, and agree what each one *is*. Only then
+consult *Open*.
+
+It costs one round of messages and it is what makes the rest of this
+file usable — every rule below about lanes, slots and collisions
+assumes somebody knows who is in the fleet.
+
+- **One coordinator.** Does no implementation. Holds the check queue,
+  merges, pushes, tags, files tickets, adjudicates collisions. Its own
+  contribution is **demanding a measurement rather than making a
+  decision about the work** — that is the thing it can do without
+  owning any of the code.
+- **Implementing lanes**, one worktree each, named for the worktree and
+  not the session. They never push and never merge.
+- **A support seat: no worktree, no branch, no build slot.** Consulted,
+  never assigned. **Staff this deliberately; it will not occur to you.**
+
+  Its whole value is owning no code, so it can read every lane's work
+  without defending any of it. Over two days it has caught, every time
+  inside work that already looked finished: a data-loss hole in a fix
+  two sessions had agreed on; a sentinel that could not fail; the fifth
+  way a new guard stayed green through the regression it existed to
+  catch; a false label on an example the coordinator had just endorsed;
+  and a ticket's premise that was true and inoperative.
+
+  **Ask it to try to break a thing, not to review it.** The three
+  questions that have paid: *does this assert what it claims, does the
+  population it measures vary, and which way does the instrument fail?*
+
+**A lane closes by saying what it deliberately left undone**, with the
+reason, so it reaches *Open* rather than the gap between waves. "Nothing
+outstanding" is not a close.
+
 ## Issue tracking
 
 Open work lives on the sr.ht todo tracker `burl`
@@ -71,6 +108,14 @@ Conventions:
   was the `Co-Authored-By:` line alone. Check with that (or
   `git interpret-trailers --parse`) before concluding the *server* is at
   fault — the whole failure is silent on both sides.
+
+  **All four keys CLOSE the ticket, `References:` included** (measured
+  2026-09-12). The standing habit of using `References:` for a partial
+  so the ticket outlives the branch does not work — #499 was trailed
+  that way *specifically* to keep it open and the push resolved it. On
+  a partial the trailer is not the tool: **leave it untrailered, name
+  the ticket in the prose, and close by hand.** That is also the answer
+  for follow-on work on a ticket that is already closed.
 
   It fires on **push**, and the pusher needs triage access on the
   tracker. That timing is what makes it fit the worktree/agent workflow
@@ -394,6 +439,30 @@ first and hit anyway:
   green here means what its name implies. They are deliberately not
   behind `burl-buildslot.sh`: a gate you ask permission for is a gate
   that gets skipped.
+- **A new script in the harness fails as a GEOMETRY ERROR if it is not
+  executable (2026-09-12).** `Write` creates at 644, nix copies the mode
+  into the store, a direct invocation fails, the comparison returns
+  empty, and `harness.sh` correctly reads empty as *"could not compare
+  against golden (differing geometry?)"*. Hit at **85 scenarios for
+  85** — loud and closed, but a long way from its cause: you check image
+  sizes, then the fixture, then the renderer, and the answer is a
+  permission bit. Invoke as `bash "$THE_SCRIPT"`, the way `harness.sh`
+  already runs `REGION_DRAWN_CHECK`. And put an is-it-set guard at the
+  **top**, because one sentence naming a variable beats 391 geometry
+  failures.
+- **`xdotool mousemove` on a bare Xvfb with NO WINDOW returns exit 0 and
+  does not move the pointer** — three times, `--sync` included. It works
+  once a window exists, which is why a real-display probe that clicks
+  can still be sitting on this. A fourth member of the family that
+  answers the same whether or not the thing is there (`fuser`, the
+  bracket trick, `dmesg`) and **the only one that reports success.**
+- **A window matcher is a pattern matcher.** `xdotool search --class`
+  matched *Paul's own open notebook* and drove four clicks into it. The
+  `pgrep`/`pkill` rule above is the same hazard on a shared machine and
+  nobody had written it down for a shared display. **Bind to your own
+  pid, assert the binding, and refuse rather than fall back** — a
+  matcher that falls back to "the only window I found" is the failure.
+  The geometry assertion is what caught it.
 - **Counts printed, never remembered.** A commit in this repo carries
   example counts its own run never printed, because the derivations were
   cached and nix said nothing. `just check` reads them back out of each
@@ -461,6 +530,110 @@ That is why #474 was ten members rather than one panel — and why naming
 naming the six that were not. **An enumeration that lists only the
 broken members is a sweep; one that lists all of them is a scope.**
 
+### The third member: true, checkable, and not the binding constraint (2026-09-12)
+
+**The hardest of the three, because checking it *confirms* it.**
+
+Sixteen comments in eleven files said the render goldens stay still
+because no fixture carries a shader. Every one accurate. **None of them
+the reason** — `ShaderFeature::ENABLED` is `false`, so the offer cannot
+draw for any database whatever it carries.
+
+The other two members fail by being *wrong* or by being right about the
+*wrong population*. This one is right about the right population and is
+standing where the operative fact belongs.
+
+**The tell is that only the reader's next action exposes it.** Each of
+those comments answers "why are the goldens still" in a way that
+survives inspection and then sends somebody to do the wrong thing: go
+find a fixture. **#516 is that misreading — filed, scoped, assigned and
+worked, by us.**
+
+And the reason a test suite cannot help:
+
+> A test cannot fail because of *why* it is there, only because of what
+> it checks. So a wrong reason sits in a green suite indefinitely, and
+> the only thing that surfaces it is somebody reading the reason and
+> acting on it.
+
+3604 passing examples cannot tell you one of them is there for a wrong
+reason. The justification is not executable, and no coverage changes
+that. **An example with a wrong justification and a correct assertion
+never fails.**
+
+### An instrument has a fitness, and it is not its correctness (2026-09-12)
+
+**Ask what a tool is fit for before asking what it says.** A rig can be
+sound for the question you asked and unsound for the one beside it, and
+a correct answer tells you nothing about which you were asking.
+
+Three members, all found by somebody being right by accident:
+
+- **A value read through a normalising filter is not the value.** An
+  assertion was copied from a manifest read through a whitespace strip;
+  the spaces were real. **Every convenience applied on the way to a
+  measurement is a transformation of it, and the ones that feel like
+  formatting are the ones nobody subtracts back out.**
+- **A probe rig is fit for deltas or for absolutes, rarely both.** The
+  real-display rig runs on `:0` with the host GL stack; goldens come
+  from the nix app's llvmpipe Xvfb. Compared directly: 781x441 box,
+  70.6 dB — #74's signature. Every conclusion survived **only because
+  every measurement was a difference between two renders from one
+  pipeline.** Drift cancels in a difference and does not cancel against
+  a golden.
+- **A cache hit is evidence, not the absence of it.** If a derivation
+  did not rebuild, its inputs hash identically — so a byte-different
+  restore *would* have rebuilt, and a skipped build is a **claim that
+  your change did not touch it.** The inverse of #515's trap.
+
+And the corollary that decided a check slot: **a rebuild changes the
+store path; it does not necessarily change the program.** Stripped, two
+`burl-ui` derivations across a comment-only commit were byte-identical —
+`.text`, `.rodata` and `.data` all the same, differing only in a section
+with flags `0` that is never loaded.
+
+### A guard has two failure modes, and every test is built around one
+
+**Not firing when it should, and firing where it has no standing.** The
+second is invisible to every test built around the first.
+
+A new rule was run red against the real pre-fix manifest and green
+after — the standing positive-control rule, satisfied. It then fired
+nine times against the selftest's own fixtures, which carry their own
+names and draw none of the panels. **Run a new rule against a corpus it
+does not apply to, where the correct behaviour is silence.**
+
+And after fixing that: **re-run it against the real case.** A seam that
+silences the rule it is a seam for is the obvious way to make a red go
+away by accident.
+
+### A probe whose finding is a PRESENCE needs a case producing the absence
+
+The inverse has been written here for months. This is the other half.
+
+A real-display probe read 513 changed pixels as the app responding to a
+click. **A two-second hold with no input at all changed the same 513**
+— the footer repaints on its own. Without that control, "the frame
+changed" was satisfiable by a frame that changes by itself.
+
+Cheap enough to be standing method: hold, take nothing, and see what
+moves anyway.
+
+### An assertion that cannot fail should not be written
+
+**Test the vacuity before writing, not by mutating afterwards.**
+
+Two instances. Three ordering examples over a routing table all passed
+— and all three **stayed green** under the mutation reversing the
+order, because none put the pointer where two arms compete and the
+fall-through arm is free to beat. And a greyed-control assertion was
+declined outright: two layers refuse independently, so deleting either
+guard leaves every frame identical.
+
+**A guard defended in depth by the layer beneath it is a fine thing to
+be and is not a thing a scenario can witness.** Ledger it with the
+reason rather than writing an assertion that cannot go red.
+
 ### And ask which way an instrument fails
 
 One question, asked before relying on anything that measures. Most of
@@ -473,6 +646,39 @@ not there.
 
 **A tool that fails safe can be trusted while it is still wrong. One
 that fails confident cannot be trusted even while it is right.**
+
+### The thread through all of it (2026-09-12)
+
+**Having the information written down is not the same as it being in
+the argument you are making.**
+
+Named after a build prediction that missed a derivation whose fileset
+is described, correctly, in this very file — predicted cached on "no
+Crystal changed", which is true and is not the question that fileset
+asks. But it is the whole day, six ways:
+
+- a seam was added directly **beneath the comment explaining why that
+  seam exists**, and ignored it
+- four files had already documented the problem somebody then spent an
+  afternoon rediscovering — and the fifth was the file being edited
+- nine comments were true and inoperative while the gate they omitted
+  was two files away
+- five enumerations were correct over an incomplete population
+- a rule was held about one artefact and not carried to its neighbour
+  in the same commit
+- and a paragraph written to say *why counts do not belong in comments*
+  contained a count, found by re-running the grep within a minute
+
+**So the filter is a re-run, not a re-read.** Especially against a
+sentence you have just written: *"every other X has been handled"* is
+generated from the memory of having looked rather than from looking,
+and is where the exposure is. **Verify the universal claim at the
+moment you make it.**
+
+Writing this down does not protect anyone either. Nothing here is
+carried by attention that could be carried by a gate — #205's refusal,
+the census, the exhaustive `case`, the selftests — and the parts still
+carried by attention are the parts that will rot.
 
 ## The playground is also an integration suite (#221)
 
