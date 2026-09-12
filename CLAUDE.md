@@ -303,6 +303,35 @@ to trip on from inside a session and costly once tripped:
   `lib/cmark/ext/`. `just spec` does the `nix develop` half for you and
   refuses with those instructions when the archives are missing, which
   is the failure you would otherwise meet as a linker error.
+- **A copied `ui/lib` points at master, and only one of the two local
+  loops goes through it (2026-09-12).** Vendoring a worktree's shards by
+  copying the main checkout's `ui/lib` leaves
+  `ui/lib/burl-backend` and `ui/lib/raylib-widgets` as **absolute**
+  symlinks into `~/repos/burl`. `ui/lib/todotxt` is already relative and
+  is the shape the other two should have.
+
+  **The asymmetry is the part that bites**, because it makes one green
+  sound and the other fabricated, with nothing distinguishing them:
+
+  - `cd backend && crystal spec` **never resolves the shard** — the
+    backend's own specs require `../src` relatively — so an un-repointed
+    worktree still measures its own backend.
+  - `cd ui && crystal build --no-codegen src/ui.cr` **does**, so it
+    compiles the worktree's `ui/src` against **master's** backend. For a
+    lane touching both halves that is not a weak green, it is a
+    measurement of somebody else's tree.
+
+  Repoint with `ln -sfn "$PWD/backend" ui/lib/burl-backend` and the same
+  for `raylib-widgets`, then require every `readlink -f ui/lib/*` to
+  start with the worktree path. And **the cheap proof that a spec read
+  your source is the mutation you were going to run anyway**: revert the
+  one file, watch the named example go red, restore it.
+
+  Worth correcting even when the re-run agrees, which it did here: **a
+  green you have since learned was measured wrong is still a wrong
+  measurement**, because the next person inherits the method rather than
+  your answer.
+
 - `BURL_UI_SCRIPT` dispatches straight into `App#build_actions`, never
   touching raylib's real keyboard/mouse pipeline — scripted scenarios
   are structurally blind to bugs that only exist there. Drive the real
