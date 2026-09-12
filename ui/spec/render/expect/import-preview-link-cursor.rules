@@ -1,0 +1,22 @@
+# The hand is not offered over a link behind the merge preview (#514).
+#
+# **The only rule in this corpus asserting something burl never
+# painted.** `#update_body_link_cursor` ends in
+# `Raylib.set_mouse_cursor`, so its whole effect is the shape of the OS
+# pointer: invisible to a golden, and invisible to a real-display pass
+# too, since a screen capture does not include the cursor. The manifest
+# field is the only instrument there is, which is how a modal panel
+# could stop suppressing the hand with nothing anywhere able to say so.
+#
+# `body-link-hover:2` pins the pointer on the third drawn link and
+# supplies a coordinate, nothing more: `blocked` still runs, still asks
+# `#modal_overlay_bounds`, and still decides. Verified by mutation
+# rather than by argument -- with that consultation removed this frame
+# reports `body_link_cursor true` while still naming the overlay
+# correctly, so the rule below fails for #514's reason or not at all.
+#
+# It photographs the hand; it does not test that hovering raises one.
+# Its sibling `body-conflict-hover:N` says the same about itself.
+mode MergePreview
+overlay merge_preview 180 85 440 260
+body_link_cursor false

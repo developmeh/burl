@@ -1054,6 +1054,33 @@ module Burl
           # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic.
           # #394.
           {"serve_panel", serve_panel_bounds}
+          # :ditto: again, and it was missing from this list for its whole
+          # life (#514). `#draw_merge_preview_panel` fills its rectangle
+          # with `Palette.background` and outlines it, which is this
+          # method's own test for a covering panel, and it was the one
+          # painting panel that had never joined the enumeration.
+          #
+          # **What hid it is worth keeping beside the arm.**
+          # `app_regions.cr` declares a `merge_preview` region on its own
+          # account, as it does for every panel here -- so the "no ink
+          # outside the declared regions" rule was satisfied by a second
+          # door, and that is the one consumer loud enough to have
+          # shouted. The other four have no such second source and all
+          # four failed *confident*: the manifest wrote no `overlay`, the
+          # rows behind the panel reported themselves as drawn text,
+          # `app_body.cr`'s link cursor and `app_write_conflicts.cr`'s
+          # conflict hover were offered through it, and
+          # `app_shader_offer.cr` accepted a press through it.
+          #
+          # The two paths are **not** duplicates and the split is
+          # deliberate: `app_regions.cr` answers "what has ink in it",
+          # this answers "what covers the frame", and `regions.cr`'s own
+          # comment says so where it refuses the five menus a region.
+          # Both read the same `*_bounds` method, so they cannot drift
+          # about *where*; what nothing checked was that a panel in one
+          # list is in the other.
+        in Mode::MergePreview
+          {"merge_preview", merge_preview_bounds}
           # --- the modes that cover nothing, named rather than defaulted ---
           #
           # **`in` with no `else`, and it is the guard this method's own
@@ -1074,23 +1101,6 @@ module Burl
           # are whole-window modes with no panel at all.
         in Mode::Tree, Mode::EditBody, Mode::Rename, Mode::Find,
            Mode::Tasks, Mode::Dictionary, Mode::Search
-          nil
-          # **`MergePreview` is in this group and probably should not
-          # be, and it is named rather than quietly moved (#510).**
-          #
-          # `#draw_merge_preview_panel` fills its rectangle with
-          # `Palette.background` and outlines it, which is this method's
-          # own test for a covering panel, and `app_regions.cr` declares
-          # a `merge_preview` region for it -- *separately*, which is
-          # why the omission here has gone unnoticed. The region exists,
-          # so the "no ink outside" rule is satisfied, while the other
-          # four readers above are not.
-          #
-          # Moving it up would change five behaviours at once and none
-          # of them is #510's, so this lane names it and leaves it.
-          # Exhausting the `case` is what turned it from something
-          # nobody could see into a line somebody has to read.
-        in Mode::MergePreview
           nil
         end
       end

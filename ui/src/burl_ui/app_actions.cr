@@ -1617,6 +1617,22 @@ module Burl
             @body_conflict_hover_pinned = marked_block(i)
             nil
           }
+          # #514's sibling, generated over the same range and for the
+          # same reason: a scenario cannot hover, and the hand a link
+          # puts up is the one piece of state that leaves no mark on a
+          # frame at all.
+          #
+          # One assignment where the conflict pin above needs two,
+          # because this pin holds an *index* and is resolved against
+          # `@drawn_body_links` at update time -- nothing has been drawn
+          # while the script runs. It supplies a pointer position and
+          # buys no exemption: `#update_body_link_cursor`'s `blocked`
+          # test, and so `#modal_overlay_bounds`, still decides whether
+          # the hand comes up.
+          actions[App.body_link_hover_action(i)] = -> {
+            @body_link_hover_pinned = i
+            nil
+          }
         end
         MAX_LINE_CONFLICT_TAKES.times do |i|
           actions[App.line_conflict_take_action(i)] = -> { resolve_line_conflict!(i); nil }
