@@ -224,13 +224,48 @@ module Burl
         The person who owns this database may have burl open on it at the
         same time; their app picks up your writes within a frame. Prefer
         small, targeted edits over rewriting a whole body, and read a note
-        before replacing its text. When you do replace one, pass the hash
-        `burl_note_read` gave you as `burl_note_set_body`'s `base`: the
-        write is then merged with whatever landed in between instead of
-        overwriting it. That read also reports `write_conflicts` — how
-        many lines of the note are already waiting on the owner's
-        decision. A non-zero count means somebody owes an answer about
-        text in it: say so rather than writing the note again.
+        before replacing its text. To change one line, use
+        `burl_note_set_line` with the `stable_id` that line has in
+        `burl_note_read`'s `blocks`: rewriting a whole note to change a
+        line of it means sending the whole note, which on a long note is
+        far more text than the edit. When you do replace a whole body,
+        pass the hash `burl_note_read` gave you as `burl_note_set_body`'s
+        `base`: the write is then merged with whatever landed in between
+        instead of overwriting it. That read also reports
+        `write_conflicts` — how many lines of the note are already
+        waiting on the owner's decision. A non-zero count means somebody
+        owes an answer about text in it: say so rather than writing the
+        note again.
+
+        `force: true` is the opposite of `base` and is worth knowing
+        before you reach for it: it skips the merge entirely, so a write
+        that succeeds may silently discard text the owner typed between
+        your read and your write. Nothing in the answer says so — no
+        conflict is queued and `awaiting_resolution` stays false. Use
+        `base` unless you specifically mean to throw away concurrent
+        edits.
+
+        `burl_note_create`, `burl_note_set_body`, `burl_note_set_line`
+        and `burl_note_append` answer with the note's identity, its
+        `hash`, its `write_conflicts` count and the `merge` verdict —
+        and deliberately not with the note's text or its lines. On a
+        large note that echo is big enough for the whole answer to be
+        refused before you can read it, which is how a write that
+        succeeded comes back looking like a failure. Because `hash` is
+        in the answer, those four chain: you can write twice in a row
+        without reading in between. When `merge.diverged` is true the
+        note now spells lines your write did not, so read it again
+        before writing to it a second time.
+
+        Those four only. `burl_note_rename`, `burl_note_move` and
+        `burl_note_set_format` answer with the note's fields and no
+        `hash`, so a rename does not hand you a `base` for a following
+        body write — read the note again for that. The task tools carry
+        `merge` but no `hash`. `burl_note_delete` and
+        `burl_note_restore` have their own shapes, and delete's is the
+        one answer here that is deliberately large: it carries the whole
+        deleted subtree because that payload is the only undo on this
+        side.
 
         Every non-blank line of a `todotxt` note is a task, as is every
         checkbox item of a `markdown` note. Tick one with
