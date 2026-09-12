@@ -1,0 +1,39 @@
+# The status line stops claiming to describe the current query.
+#
+# `search-submitted` is this frame's twin: identical prefix, and its
+# status reads `Searching 6 notes for "burl" - 2 hits in 1 note`. One
+# `search-case-next` later the query is case-sensitive, **nothing has
+# re-run** -- `#submit_search!` is the only thing in the app that runs a
+# query -- and `@search_result` still holds the case-insensitive answer.
+# Before this change the line reported those counts unchanged, as though
+# they answered the question now on the screen.
+#
+# Whether a toggle *should* re-run is Paul's decision and is not made
+# here. This frame is true under either answer: if a toggle ever does
+# re-run, the query and its answer agree again, and this rule goes red
+# by saying so.
+mode Search
+footer_chip search
+search_open true
+
+# **The positive control, and it is not decoration.** `search_case true`
+# is the only thing that says the toggle fired. Without it, a
+# `search-case-next` that silently stopped working would leave the query
+# unchanged, the marker correctly absent, and this file red in a way
+# that reads exactly like the fix having regressed. With both lines the
+# pair says which of the two happened: marker gone but case still true
+# is the fix; both gone is the fixture.
+search_case true
+
+# Unchanged from the twin, and here to bound what the toggle touched:
+# the typed text and the query text are the same strings they were, so
+# the marker below cannot be coming from a query that changed in some
+# other way.
+search_text burl
+search_query burl
+
+# The whole subject of the frame. The document's own sentence is intact
+# and the marker is appended to it rather than replacing it -- the old
+# counts are still the only counts there are, and a person refining a
+# query is usually comparing against them.
+search_status Searching 6 notes for "burl" - 2 hits in 1 note - query changed since this ran

@@ -567,7 +567,26 @@ module Burl
       # The drawer's status line: what the last run said, or the names
       # the `in:` field could not resolve.
       def search_status : String
-        SearchDrawer.status(@search_result, @search_unknown)
+        SearchDrawer.status(@search_result, @search_unknown, search_stale?)
+      end
+
+      # Whether the line above still describes the query on the screen.
+      #
+      # `@search_result_query` is the query that produced
+      # `@search_result`, recorded at the one place a result is ever
+      # made. Comparing whole queries rather than tracking a dirty flag
+      # is deliberate: a flag has to be set by every mutator and the
+      # next mutator somebody adds is the one that forgets, whereas
+      # `Search::Query` is a struct and gets structural equality for
+      # free, so a query edited and edited back is correctly **not**
+      # stale.
+      #
+      # Typing in the Find field cannot trip this: the typed text is
+      # folded into the query by `#submit_search!` and not before, so
+      # `@search_query` does not move while somebody types.
+      def search_stale? : Bool
+        return false unless @search_result
+        @search_result_query != @search_query
       end
 
       # The scope chips in the order they are drawn: by title, `(gone)`
@@ -634,6 +653,7 @@ module Burl
       private def empty_search_drawer! : Nil
         @search_transient = nil
         @search_result = nil
+        @search_result_query = nil
         @search_unknown = [] of String
         @search_field.clear
         @search_scope_field.clear
@@ -820,9 +840,17 @@ module Burl
         source = VirtualNote::SearchSource.new(@search_query)
         note = source.build(@db.db)
         @search_result = note.document
+        # The one place a result is made is the one place its query is
+        # recorded, immediately beside it, so the pair cannot drift.
+        # This is `@search_query` *after* the `#set_search_query!` above
+        # folded in the typed text and the scope -- the query the source
+        # was built from, which is what the answer describes.
+        @search_result_query = @search_query
         # A regex that does not compile runs nothing and creates no
         # reference (note 81 §11.7): the status line carries the reason
-        # and the pane keeps showing what it showed.
+        # and the pane keeps showing what it showed. The query is
+        # recorded above this line for that reason: the failure
+        # describes that query and goes stale with it.
         return if note.document.try(&.failed?)
         if ref = @search_transient
           ref.retarget!(source, @db.db)

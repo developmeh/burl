@@ -4472,8 +4472,17 @@ links-out-rows-all	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]
 # pointing (`search-in-note`, off the tree's menu) or by typing.
 search-open	search
 # Typing lands in the `Find` field and runs nothing: the drawer is
-# submit-driven (#491's 0.6s), so `search_query` -- what the engine
-# last ran -- stays empty while `search_text` fills.
+# submit-driven (#491's 0.6s), so `search_query` stays empty while
+# `search_text` fills.
+#
+# **`search_query` is `@search_query.text` -- the query as it is now,
+# not "what the engine last ran".** It reads as the latter here because
+# the two coincide in this frame: typed characters go to
+# `@search_field`, and `#submit_search!` is the only thing that folds
+# them into the query. The app tracks no last-run query at all. Noticed
+# while adding one for the stale-status marker and checking whether it
+# already existed; it did not, and this comment is why it nearly looked
+# like it did.
 search-typed	search,type:burl
 # Enter. The query runs, the result is a reference in the main pane
 # (ADR-0041), and the drawer keeps the keys for the refinement that
@@ -4481,6 +4490,13 @@ search-typed	search,type:burl
 # draws in this wave -- the two todotxt tasks carrying `+burl` -- and
 # the status line carries the document's own header.
 search-submitted	expand-all,down,down,down,down,down,search,type:burl,search-submit
+# The same frame one toggle later. `search-case-next` changes the query
+# and runs nothing -- only `search-submit` runs anything -- so the
+# status line is now describing an answer to a question the strip above
+# it no longer asks, and says so. `search-case-next` is the toggle here
+# because it needs no groups and no chips: the defect is a property of
+# every query edit, not of the group rows where it was found.
+search-status-stale-after-toggle	expand-all,down,down,down,down,down,search,type:burl,search-submit,search-case-next
 # The kind toggles, and the one rule §14 Q3 hangs on them: with only
 # task kinds lit the `lines` control greys, and the number it held is
 # kept for when a document kind comes back.
