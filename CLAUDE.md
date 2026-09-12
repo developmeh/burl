@@ -596,6 +596,21 @@ Three members, all found by somebody being right by accident:
   restore *would* have rebuilt, and a skipped build is a **claim that
   your change did not touch it.** The inverse of #515's trap.
 
+  **With one qualifier, established the same day and cutting the other
+  way.** A cache hit says the inputs match **something already built**,
+  and that something may be *your own build from five minutes ago*.
+  Three mispredicted caches in one run were cached because the lane had
+  built them by hand while working: `just lint` builds
+  `checks.burl-lint`, and `nix build .#burl-ui` produces the binary a
+  red/green comparison uses.
+
+  So: **whether the match is against master's build or against your own
+  is a fact about your session, not about the check**, and nothing in
+  the output distinguishes them. The restore case still holds — a
+  byte-exact restore hashes the same *because nothing was built in
+  between*. **Before reading a cache hit as "my branch is innocent of
+  it", ask whether you built it yourself.**
+
 And the corollary that decided a check slot: **a rebuild changes the
 store path; it does not necessarily change the program.** Stripped, two
 `burl-ui` derivations across a comment-only commit were byte-identical —
