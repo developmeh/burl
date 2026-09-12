@@ -842,14 +842,14 @@ module Burl
         @search_result = note.document
         # The one place a result is made is the one place its query is
         # recorded, immediately beside it, so the pair cannot drift.
-        # This is `@search_query` *after* the `#set_search_query!` above
-        # folded in the typed text and the scope -- the query the source
-        # was built from, which is what the answer describes.
+        # Note this is `@search_query` *after* the `#set_search_query!`
+        # above folded in the typed text and the scope -- the query the
+        # source was built from, which is what the answer describes.
         @search_result_query = @search_query
         # A regex that does not compile runs nothing and creates no
         # reference (note 81 §11.7): the status line carries the reason
-        # and the pane keeps showing what it showed. The query is
-        # recorded above this line for that reason: the failure
+        # and the pane keeps showing what it showed. It is recorded
+        # above rather than below this line for that reason: the failure
         # describes that query and goes stale with it.
         return if note.document.try(&.failed?)
         if ref = @search_transient
@@ -1199,6 +1199,9 @@ module Burl
 
         each_search_toggle do |_, label, lit, greyed, tx, ty, tw|
           Raylib.draw_rectangle(tx, ty, tw, SEARCH_CHIP_H, HIGHLIGHT) if lit
+          # Outlined whether lit, unlit or greyed: all three are states
+          # of a control (#529).
+          draw_control_outline(tx, ty, tw)
           color = greyed ? SEARCH_GREYED : (lit ? SEARCH_CHIP_ON : SEARCH_CHIP_OFF)
           draw_text(label, tx + SEARCH_CHIP_PAD, ty + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
             MENU_FONT_SIZE, color)
@@ -1215,6 +1218,10 @@ module Burl
         draw_text(SearchDrawer::IN_LABEL, TEXT_X, row2_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
         each_search_chip do |place, label, cx, cy, cw|
           Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, HIGHLIGHT) unless place.exclude
+          # An excluded scope chip is still a chip you can click to drop
+          # (#529): before this it was the fill alone that said so, and
+          # excluding one removed the only sign it was operable.
+          draw_control_outline(cx, cy, cw)
           draw_text(label, cx + SEARCH_CHIP_PAD, cy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
             MENU_FONT_SIZE, place.exclude ? SEARCH_CHIP_OFF : SEARCH_CHIP_ON)
         end
@@ -1228,6 +1235,41 @@ module Burl
         draw_search_picker
       end
 
+      # **The strip's one visual rule: an outline means "this is a
+      # control" (#529).**
+      #
+      # It is a permanent property of the element and never of its
+      # state. The three properties on these rows each carry exactly one
+      # distinction, and before this they carried two between them:
+      #
+      #   * **outline** -- is this operable *at all*: control or label;
+      #   * **fill** -- is this control currently *on*;
+      #   * **text colour** -- on (`SEARCH_CHIP_ON`), off
+      #     (`SEARCH_CHIP_OFF`), or unavailable (`SEARCH_GREYED`).
+      #
+      # A greyed control keeps its outline: it is still a control, and
+      # that it cannot be used *now* is what the colour says. Separating
+      # those two is what stops `Save as view...` before the first Enter
+      # from reading as a label.
+      #
+      # Why not a fourth grey: raylib offers three and this file has
+      # spent all of them -- `LIGHTGRAY` greyed, `GRAY` both label and
+      # off-chip, `DARKGRAY` the border -- so a colour fix means a tone
+      # whose whole job is being not-quite-another-tone, and control-ness
+      # would stay a shade rather than a shape.
+      #
+      # **This is what Paul reported in #510 and it took two days to
+      # read.** He clicked the greyed word `and`, which is a label
+      # painted in `SEARCH_LABEL` -- the same `Raylib::GRAY` as
+      # `SEARCH_CHIP_OFF`, same size, same row as the chips beside it.
+      # The model is unchanged and correct: `chips_pass?` is
+      # `query.groups.all?`, groups are ANDed, and `and` says so
+      # accurately. It was never a wrong word, only a word wearing a
+      # control's clothes.
+      private def draw_control_outline(x : Int32, y : Int32, w : Int32) : Nil
+        draw_thin_outline(x, y, w, SEARCH_CHIP_H, SEARCH_BORDER)
+      end
+
       # `Save as view...` and the transient `x`, at row 0's right end.
       #
       # Greyed until there is a transient to keep or discard, and drawn
@@ -1236,9 +1278,16 @@ module Burl
       # same glyph: this `x` discards something never written, where a
       # group's `x` drops a row and the tree's deletes a note.
       private def draw_search_acts : Nil
-        sx, sy, _, _ = search_save_bounds
-        dx, dy, _, _ = search_discard_bounds
+        sx, sy, sw, _ = search_save_bounds
+        dx, dy, dw, _ = search_discard_bounds
         act = @search_transient ? SEARCH_CHIP_ON : SEARCH_GREYED
+        # Outlined even with no transient to keep or discard (#529).
+        # These two are the clearest case for separating control-ness
+        # from availability: greyed, unoutlined and sitting in a row of
+        # words, `Save as view...` read as a caption rather than as a
+        # button waiting for its first Enter.
+        draw_control_outline(sx, sy, sw)
+        draw_control_outline(dx, dy, dw)
         draw_text(SearchDrawer::SAVE_LABEL, sx + SEARCH_CHIP_PAD,
           sy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, act)
         draw_text(SearchDrawer::DISCARD_LABEL, dx + SEARCH_CHIP_PAD,
@@ -1259,10 +1308,16 @@ module Burl
           # controls announcing their default.
           jx, jy, jw, _ = search_group_join_bounds(index)
           Raylib.draw_rectangle(jx, jy, jw, SEARCH_CHIP_H, HIGHLIGHT) if group.join.all?
+          # **The chip immediately right of the label Paul clicked**
+          # (#529). On `any` -- the value a group is born with -- it had
+          # no fill and no outline, so the row read as three grey words
+          # of which one happened to be operable.
+          draw_control_outline(jx, jy, jw)
           draw_text(SearchDrawer.join_label(group.join), jx + SEARCH_CHIP_PAD,
             jy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
             group.join.all? ? SEARCH_CHIP_ON : SEARCH_CHIP_OFF)
-          rx, ry, _, _ = search_group_remove_bounds(index)
+          rx, ry, rw, _ = search_group_remove_bounds(index)
+          draw_control_outline(rx, ry, rw)
           draw_text(SearchDrawer::DISCARD_LABEL, rx + SEARCH_CHIP_PAD,
             ry + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, SEARCH_CHIP_OFF)
           draw_search_filter_control(index, focused)
@@ -1270,6 +1325,10 @@ module Burl
 
         each_search_tag_chip do |_, term, text, cx, cy, cw|
           Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, HIGHLIGHT) unless term.exclude
+          # Left-click drops the term and right-click flips exclude
+          # (#499), so an excluded chip is doubly operable and was drawn
+          # with nothing at all saying so (#529).
+          draw_control_outline(cx, cy, cw)
           draw_text(text, cx + SEARCH_CHIP_PAD, cy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2,
             MENU_FONT_SIZE, term.exclude ? SEARCH_CHIP_OFF : SEARCH_CHIP_ON)
         end
