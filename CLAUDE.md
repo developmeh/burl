@@ -617,6 +617,86 @@ store path; it does not necessarily change the program.** Stripped, two
 `.text`, `.rodata` and `.data` all the same, differing only in a section
 with flags `0` that is never loaded.
 
+### A spec can assert the defect, and then a green suite holds it shut
+
+**The worst member of the expired-premise family, because it does not
+mislead a reader — it enforces the bug.**
+
+`filter_picker_spec.cr` required a priority to be *unacceptable* in the
+filter completion. Written when the query genuinely could not hold one,
+and **green for weeks after #507 made it able to**. That is why Paul's
+report survived a release.
+
+> A comment with a dead premise misleads a reader; **an assertion with a
+> dead premise makes the correct behaviour fail CI.**
+
+Nothing re-reads an assertion whose premise has moved, and **a green
+suite is precisely the signal that nobody needs to.**
+
+Two consequences:
+
+- **A green suite is not evidence that an assertion's premise still
+  holds.** It is evidence that the code still does what the assertion
+  says, which is a different claim.
+- **A change is a coverage probe and what it breaks names what was
+  asserting the old answer.** That fix could not have been *verified*
+  against that suite — it went red **on** the fix, and that is the only
+  reason the pinning was visible at all.
+
+So when a change turns an old example red, **read the example before
+fixing it**. It may be the finding.
+
+### Watch for the artefact, not the actor
+
+**A pid is a proxy that can be the wrong pid, can be a transient, or can
+be reaped while the work continues in a child.** One session hit all
+three in one afternoon — a transient captured by `pgrep -nf`, a pid
+attributed to a neighbour that was its own, and a `cwd` test whose exit
+status did not mean what it was written to mean.
+
+`just check` writes `nix flake check: exit N` into its own log precisely
+so a verdict lands in a file. **That line cannot be any of those, and it
+is what you are going to quote anyway.**
+
+**And match every terminal form of it, not just the one you are hoping
+for.** A monitor waiting on that exact string was **structurally
+incapable of firing on failure**, because a red run prints
+`nix flake check FAILED (exit 1).` instead — so it would have waited out
+its hour and reported nothing.
+
+**Silence is the one signal that reads as "still working".** A confident
+failure announces itself; a success-only filter on a red run produces
+exactly what a healthy long job produces.
+
+The question that catches it, before relying on any watcher: **if this
+failed right now, would my filter emit anything?**
+
+### A ticket number is a fact about the world, and can be wrong from birth
+
+The expiry rule above covers facts that **become** false. This one was
+false when it was typed.
+
+A lane with no ticket for its work invented a plausible number, wrote it
+into a comment, and then **cited the earlier comments eleven more times
+rather than the tracker**. The number was a live unrelated bug and the
+trailer would have closed it. Caught before the push by checking an
+identifier against `hut` for the first time in six hours.
+
+Two things, and the second is the reusable one:
+
+- The section's own tell — *a fact about layout, size, ordering, or what
+  exists* — **does not obviously include an identifier**, which is why
+  it was never pointed at one.
+- **The eleven copies are this file's own corollary applied to an
+  identifier**: a later member citing an earlier member rather than the
+  source. `hut todo ticket show` costs five seconds at any point.
+
+**And the coordinator's half, because a failure recorded with one half
+reads as a lane's carelessness**: the assignment named a reported defect
+and gave no ticket, treating it as an action. `AGENTS.md` says a
+ticket-worthy item gets **both** records. **The vacuum is what the
+invented number filled.**
+
 ### An instrument you have just proved blind cannot predict the other one
 
 **A golden is paint. Do not predict it from an assertion.**
