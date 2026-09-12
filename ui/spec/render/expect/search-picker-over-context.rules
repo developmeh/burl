@@ -1,0 +1,40 @@
+# The completion box reaching the CONTEXT column (#510).
+#
+# The point of this frame is the pair of rectangles below, and they are
+# the assertion rather than decoration: `drawer.picker` spans x 538 to
+# 698 and `context` begins at 579, so the offer overlaps the column by
+# 119 pixels -- in the default window, with four tag chips in one group
+# and no divider drag.
+#
+# **It is the positive control for a spec example.**
+# `press_route_spec.cr` asserts that `PressRoute.tree_press` prefers the
+# drawer to the CONTEXT column, and that assertion means nothing unless
+# the two can overlap. A spec whose inputs are booleans cannot answer
+# that; this can. The example was originally labelled unreachable, on an
+# argument that the box is anchored near the left margin -- true of the
+# box over a group with no chips, and false as soon as one has any,
+# because `SearchDrawer.wrap` puts the `+ filter` button after the
+# chips on the same row whenever it fits.
+#
+# So if the two rectangles below ever stop overlapping, the spec example
+# has quietly become a claim about the function instead of about burl,
+# and somebody should be told rather than left with a green example that
+# has stopped testing its subject (#464's shape, one layer over).
+#
+# Four chips, not five: a fifth wraps the row and sends the button back
+# to the left margin. This is the last width before `.wrap` intervenes.
+#
+# `filter_open` is true and the focus is the filter field, because the
+# box only exists while the field is open -- both asserted so that a
+# frame which lost the offer fails here rather than silently passing the
+# region checks with no picker in it at all.
+mode Search
+search_open true
+search_filter_open true
+search_focus filter
+search_tags +alphabet, +brontosaurus, +carpentry, +dictionary
+search_groups any +alphabet, +brontosaurus, +carpentry, +dictionary
+region drawer 0 324 800 106
+region drawer.filter 538 378 120 22
+region drawer.picker 538 226 160 144
+region context 579 0 221 324

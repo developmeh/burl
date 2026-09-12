@@ -4705,6 +4705,63 @@ search-group-empty	search,search-filter,type:+burl,search-filter-accept,search-g
 search-groups-two	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept
 search-groups-all	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept,search-group-join
 
+# ...and the same flip reached by CLICKING the chip instead of
+# dispatching its action name (#510).
+#
+# `search-groups-all` above proves `SearchDrawer.toggle_join` and
+# `Query#with_join`. It proves nothing about the gesture: a
+# `search-group-join` step goes straight into `App#build_actions`
+# and never touches `#handle_search_click`, `#search_row_at`,
+# `#search_group_at` or the bounds test. This one enters through
+# `#handle_click` and reaches all four.
+#
+# It also toggles a DIFFERENT group, which is why both scenarios
+# are worth having rather than one replacing the other. The action
+# uses `search_filter_group`, the index the completion last opened
+# against; the click uses the group under the pointer. Here they
+# agree on group 1 and the two frames match, and that agreement is
+# a fact about this fixture, not about the two paths.
+#
+# 72,388 is measured rather than guessed (#464): the chip is
+# `36x20+54+379` at this window size, read off the bounding box of
+# the diff between `search-groups-two` and `search-groups-all` --
+# the only pixels that move when the join flips are the chip
+# itself. Re-derive it the same way if the drawer's rows move;
+# there is no `drawer.join` region to read it from.
+#
+# **What this cannot see, stated so nobody reads it as more than
+# it is.** `BURL_UI_SCRIPT`'s `click:x:y` calls `App#handle_click`
+# directly, past the mode dispatch, so this scenario is green
+# whether or not the mode a press arrives in offers it to the
+# drawer at all -- which is exactly the half of #510 that was
+# broken. `press_route_spec.cr` covers that half; this covers the
+# arm selection underneath it.
+search-groups-all-clicked	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:@desk,search-filter-accept,click:72:388
+
+# The completion box over the CONTEXT column (#510).
+#
+# The box is placed from the OPEN GROUP's `+ filter` button, and
+# `SearchDrawer.wrap` puts that button after the group's chips on
+# the same row whenever it fits -- so the button walks right as
+# chips are added, and the box walks with it. Four tag chips in one
+# group is enough, in the default window, with no divider drag:
+# `drawer.picker` lands at `538,226 160x144` and `context` starts
+# at 579.
+#
+# **It is here as a positive control for a spec example, which is
+# a use this corpus has not had before.** `press_route_spec.cr`
+# asserts that `PressRoute.tree_press` prefers the drawer to the
+# CONTEXT column. That assertion is only worth anything if the two
+# can overlap, and a spec taking booleans cannot say whether they
+# do. This frame can. The first version of that example was
+# labelled unreachable and was wrong, which is how the pairing
+# came about.
+#
+# A fifth chip wraps the row and sends the button back to the left
+# margin, so four is not an arbitrary number -- it is the last one
+# before `.wrap` intervenes at this width.
+search-picker-over-context	search,search-filter,type:+alphabet,search-filter-accept,search-filter,type:+brontosaurus,search-filter-accept,search-filter,type:+carpentry,search-filter-accept,search-filter,type:+dictionary,search-filter-accept,search-filter
+
 # --- #507: a saved view is a row in the tree -------------------------
 #
 # W1-C, which Paul chose against two drawn alternatives: saved views

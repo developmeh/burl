@@ -1301,6 +1301,52 @@
           touch $out
         '';
 
+        # `checks.burl-tree-press`: `PressRoute.tree_press` is consulted
+        # from `App#update_tree` and from nowhere else (#510).
+        #
+        # Fourth of the shape `burl-help-keys`, `burl-merge-input` and
+        # `burl-gl-primitives` established, and the one with the clearest
+        # case for it: the property it guards has **no runtime form at
+        # all**, and that was established by trying rather than assumed.
+        #
+        # A render scenario would be *inverted*. `App#handle_click` has
+        # no mode gating of its own -- its drawer arm fires in whatever
+        # mode it is called in, and the gating lives entirely in who
+        # calls it. A `BURL_UI_SCRIPT` step reaches `#handle_click`
+        # directly, past the dispatch that does the gating. So a scenario
+        # that opened a modal with the search strip up and clicked the
+        # `any`/`all` chip would see the toggle flip today, against
+        # correct code, and would go green on the hoist this refuses.
+        # Red on correct, green on the bug.
+        #
+        # And a Crystal spec cannot reach it either: `app_*.cr` is not in
+        # the spec binary's require graph, so only the `burl-ui` build
+        # type-checks `#update_tree`. Two reasons, of different kinds.
+        #
+        # What it protects is fifteen behaviours nobody is watching. The
+        # modal overlay modes -- settings, theme editor, both menus, the
+        # section menu, the icon and spell pickers, the file menu and
+        # browser, the conflict resolver, the merge editor, the line
+        # conflict, help, serve and the merge preview -- swallow a press
+        # on furniture behind them, and hoisting the drawer's arm above
+        # `case @mode` would quietly overturn all of them.
+        #
+        # The script's header carries the rest, including the one
+        # direction it fails *confident*: somebody open-coding the
+        # dispatch without calling `tree_press` leaves it green. It was
+        # run red before it was wired -- the call hoisted into
+        # `#update_after_layout` (named, exit 1) and the call deleted
+        # (zero references, exit 1) -- and green against a tree where a
+        # naive grep counts two hits in `app.cr`, one of which is the
+        # arm's own backticked comment.
+        burl-tree-press = pkgs.runCommand "burl-tree-press" { } ''
+          mkdir -p ui
+          cp -r ${./src} ui/src
+          cp ${./tree-press-check.sh} tree-press-check.sh
+          bash tree-press-check.sh ui/src
+          touch $out
+        '';
+
         # `checks.burl-region-promises`: `Regions::PROMISED` and the
         # region names the code actually emits agree, in both directions
         # (#492).

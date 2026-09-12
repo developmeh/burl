@@ -40,13 +40,36 @@ require "../src/burl_ui/press_route"
 #   - Where the caret actually lands, and which word gets selected.
 #     `PlaceAndSelectWord` says the word check is asked; `raylib-widgets`'
 #     own specs say what it answers.
-#   - `Mode::Tree`'s press routing, and the keyboard. A press that
-#     arrives in Tree mode goes straight to `#handle_click`, which is
-#     script-reachable; the keyboard has no mode-gated router in front of
-#     it at all.
+#   - The keyboard, which has no mode-gated router in front of it at all.
+#
+# This list used to carry a fifth entry, and **#510 is what that entry
+# cost**, so it is worth leaving the corrected version here rather than
+# quietly deleting it. It read:
+#
+#   `Mode::Tree`'s press routing [...] A press that arrives in Tree mode
+#   goes straight to `#handle_click`, which is script-reachable.
+#
+# The premise is false and was false when it was written. A press in
+# Tree mode goes straight to `#handle_click` **only if it lands in a
+# pane**: `#update_tree` had exactly three arms, the body pane, the
+# CONTEXT column and `#handle_tree_mouse`, which hit-tests the tree pane
+# alone. The search drawer is in none of the three -- it sits below
+# `content_h`, where no pane reaches -- so a press in the strip reached
+# no router at all, and every gesture the drawer has was inert in
+# `Mode::Tree`. That is #510, and it is the fifth bug in the gap this
+# file's opening paragraph names.
+#
+# It is also the exact shape this repo's reading rule warns about: a
+# comment justifying a decision by a fact about what exists. "A press
+# goes straight to `#handle_click`" was a claim about the arms that
+# existed in `#update_tree` on the day it was written, and it stopped
+# being true when a surface was added outside every pane. The half of
+# the sentence that is still correct is "which is script-reachable" --
+# a property of the code, checkable forever.
 
 private alias Gesture = Burl::UI::PressRoute::Gesture
 private alias Caret = Burl::UI::PressRoute::Caret
+private alias TreePress = Burl::UI::PressRoute::TreePress
 
 # A real pane row rather than four rectangles invented here.
 #
@@ -68,14 +91,72 @@ private IN_BODY    = {PANES.body.x + 40, 300}
 private IN_CONTEXT = {PANES.context.x + 40, 200}
 private FOOTER_Y   = 710
 
+# The search drawer's strip, and a point on the completion box that
+# floats above it.
+#
+# `IN_DRAWER` is below `content_h` (700) and inside the band the left
+# button's click-away routes nowhere: `PANES.tree.w` is 320 and
+# `PANES.context.x` is 1090, and 500 is between them. That is not a
+# convenient coordinate, it is the defect -- the strip spans the whole
+# window width, so part of it lands in the x-band `#body_gesture`'s
+# `Leave` arm was written to mean "the divider, its gaps and the
+# footer".
+#
+# `ON_PICKER` is over the *tree* pane, which is where the completion box
+# actually is: it grows upward out of the filter field and is clamped to
+# the window. Measured on the real binary at 800x450 with the offer open
+# on an empty filter, the box is `98,250 160x144` while the strip starts
+# at y 348 -- four of its six rows above the strip entirely. Both points
+# arrive here as the one `on_search_surface` boolean, exactly as
+# `on_toolbar` and `on_gutter` do; what these examples assert is the
+# order the arms are asked in, not where the rectangle's edges are.
+#
+# Its x is 200 rather than something nearer the left edge on purpose:
+# 200 is inside `PANES.tree` and outside `NARROW_PANES.tree` (120), so
+# the same point answers the ordering question from both sides of a
+# dragged divider. The first version of this used `tree.x + 40`, which
+# is inside *both* tree panes -- so the narrow-pane example asserted the
+# same arrangement as the wide one and passed for the wrong reason. It
+# failed on its own precondition, which is the only reason that was
+# visible.
+private IN_DRAWER = {500, 720}
+private ON_PICKER = {PANES.tree.x + 200, 250}
+
 private def gesture(x : Int32, y : Int32,
                     left_pressed = false, right_pressed = false,
                     in_body_pane = false, on_toolbar = false,
-                    in_context_controls = false, on_gutter = false) : Gesture
+                    in_context_controls = false, on_gutter = false,
+                    on_search_surface = false) : Gesture
   Burl::UI::PressRoute.body_gesture(x, y,
     left_pressed: left_pressed, right_pressed: right_pressed, panes: PANES,
     in_body_pane: in_body_pane, on_toolbar: on_toolbar,
-    in_context_controls: in_context_controls, on_gutter: on_gutter)
+    in_context_controls: in_context_controls, on_gutter: on_gutter,
+    on_search_surface: on_search_surface)
+end
+
+# The same window with the tree pane dragged narrow.
+#
+# `ON_PICKER`'s x is inside `PANES.tree` and outside this one, which is
+# what makes the ordering examples below a claim about the *order the
+# arms are asked in* rather than about one arrangement. The completion
+# box does not move when the divider does -- it is placed from the
+# filter field's x, which is `TEXT_X` plus two fixed columns -- so a
+# drag that narrows the tree slides the divider out from under a box
+# that stays put, and a point that was over the tree pane ends up over
+# the body. If the drawer's arm only won where the picker happened to
+# be inside the tree, this pane row is where that would show.
+private NARROW_PANES = Burl::UI::Layout.pane_row(
+  window_w: 1280, content_h: 700,
+  tree_pane_width: 120, divider_gap: 20, context_pane_w: 170,
+)
+
+private def tree_press(x : Int32, y : Int32,
+                       left_pressed = false, right_pressed = false,
+                       in_body_pane = false, on_search_surface = false,
+                       panes = PANES) : TreePress
+  Burl::UI::PressRoute.tree_press(x, y,
+    left_pressed: left_pressed, right_pressed: right_pressed, panes: panes,
+    in_body_pane: in_body_pane, on_search_surface: on_search_surface)
 end
 
 # `left_down` defaults to `left_pressed` because that is what raylib
@@ -413,5 +494,246 @@ describe Burl::UI::PressRoute do
     it "declines a frame the wheel did not move in" do
       Burl::UI::PressRoute.wheel_scrolls_body?(*IN_BODY, 0.0_f32, PANES, true).should be_false
     end
+  end
+end
+
+# The search drawer's own examples, split in two because the strip is
+# reached from two modes by two different tables (#510).
+#
+# Both halves failed before the fix and neither could have been written
+# as a scenario: `BURL_UI_SCRIPT`'s `click:x:y` calls `App#handle_click`
+# directly, so it enters *past* the two methods these tables model and
+# sees the drawer working in every mode, broken or not.
+describe "the search drawer in Mode::Tree (#510)" do
+  # The defect itself. `#update_tree` had three arms -- the body pane,
+  # the CONTEXT column, and `#handle_tree_mouse`, which hit-tests the
+  # tree pane alone -- and the strip is in none of them, so a press in it
+  # reached no router at all and every gesture the drawer has was inert.
+  it "routes a left press on the strip to the drawer" do
+    tree_press(*IN_DRAWER, left_pressed: true,
+      on_search_surface: true).should eq TreePress::ClickDrawer
+  end
+
+  # The right button is the half Paul did not report and that goes dead
+  # with it: a chip's include/exclude (#499, #507) is the drawer's only
+  # gesture for that button.
+  it "routes a right press on the strip to the drawer" do
+    tree_press(*IN_DRAWER, right_pressed: true,
+      on_search_surface: true).should eq TreePress::ClickDrawer
+  end
+
+  # The strip is drawn whenever `@search_open`, and that outlives
+  # `Mode::Search` on purpose. With it closed the same pixel is nobody's.
+  it "leaves the same pixel to the tree machine when the strip is closed" do
+    tree_press(*IN_DRAWER, left_pressed: true,
+      on_search_surface: false).should eq TreePress::TreeMouse
+  end
+
+  it "does not consume a frame with no button pressed" do
+    tree_press(*IN_DRAWER, on_search_surface: true).should eq TreePress::TreeMouse
+  end
+
+  # ...and that arm is load-bearing rather than tidy. `#handle_tree_mouse`
+  # is a press/drag/release machine, and its `Left.down?` and
+  # `Left.released?` halves run on frames with no press in them. An
+  # `Ignore` arm that skipped the call would abandon a drag between the
+  # press that began it and the release that commits it.
+  it "hands every pressless frame to the tree machine, wherever the pointer is" do
+    tree_press(*IN_BODY, in_body_pane: true).should eq TreePress::TreeMouse
+    tree_press(*IN_CONTEXT).should eq TreePress::TreeMouse
+  end
+
+  # The three arms that were already there, so that adding a fourth in
+  # front of them is a claim with a failure mode rather than an
+  # assumption.
+  it "still routes a left press in the body pane" do
+    tree_press(*IN_BODY, left_pressed: true,
+      in_body_pane: true).should eq TreePress::ClickBody
+  end
+
+  it "still leaves a right press in the body pane to the tree machine" do
+    tree_press(*IN_BODY, right_pressed: true,
+      in_body_pane: true).should eq TreePress::TreeMouse
+  end
+
+  it "still routes both buttons in the CONTEXT column" do
+    tree_press(*IN_CONTEXT, left_pressed: true).should eq TreePress::ClickContext
+    tree_press(*IN_CONTEXT, right_pressed: true).should eq TreePress::ClickContext
+  end
+
+  it "still hands a press on a tree row to the tree machine" do
+    tree_press(*IN_TREE, left_pressed: true).should eq TreePress::TreeMouse
+  end
+end
+
+# **Why the drawer is asked first, asserted on three points rather than
+# one.**
+#
+# The strip alone would not need an order: it is below `content_h` and
+# disjoint from every pane. The *completion box* is the reason, because
+# it grows upward out of the filter field and lands over the panes.
+#
+# One point cannot establish this. "Drawer before tree" is only
+# answerable where the two overlap, and the overlap moves -- with the
+# drawer's row, and with the tree width, which is draggable. So the
+# examples carry a point inside both, a point inside the tree and
+# outside the box, and the same box point under a narrower tree where
+# the box has come off the tree pane entirely.
+describe "the completion box's place in the order (#510)" do
+  it "gives the drawer a press where the box lies over the tree pane" do
+    PANES.tree.contains?(*ON_PICKER).should be_true
+    tree_press(*ON_PICKER, left_pressed: true,
+      on_search_surface: true).should eq TreePress::ClickDrawer
+  end
+
+  # The control, and the example that makes the one above mean
+  # something: the same pane, the same y, with no box under the pointer.
+  # Without this the assertion above is satisfied by a table that always
+  # answers `ClickDrawer`.
+  it "gives the tree machine a press in the same pane with no box there" do
+    tree_press(*ON_PICKER, left_pressed: true,
+      on_search_surface: false).should eq TreePress::TreeMouse
+  end
+
+  # And the same box point once the divider has been dragged out from
+  # under it. The answer must not depend on which pane the box happens
+  # to be over, which is exactly what asking the tree machine first
+  # would have made it depend on.
+  it "gives the drawer the same press when the tree has been dragged narrow" do
+    NARROW_PANES.tree.contains?(*ON_PICKER).should be_false
+    tree_press(*ON_PICKER, left_pressed: true, on_search_surface: true,
+      panes: NARROW_PANES).should eq TreePress::ClickDrawer
+  end
+
+  # **The two examples that make this describe block about ordering at
+  # all**, and they are here because the four above did not.
+  #
+  # Moving the drawer's arm from first to last was run as a mutation and
+  # every example above stayed green. They had to: none of them puts the
+  # pointer anywhere a *later* arm would also claim, so the drawer won
+  # on its own whatever its position. That is the "a spec that only
+  # names rows the drawer already wins cannot tell `drawer first` from
+  # `drawer wherever it happens to win`" trap, met in this file rather
+  # than argued about.
+  #
+  # The collision is real geometry, not a contrivance. The completion
+  # box is placed from the filter field's x -- `TEXT_X` plus the label
+  # and join columns, about 98 -- and does not move when the divider
+  # does. Drag the tree narrow enough and the box sits over the *body
+  # pane*, where `ClickBody` would otherwise take the press and put a
+  # caret in the note behind the offer.
+  it "outranks the body pane where the box floats across the divider" do
+    NARROW_PANES.body.contains?(*ON_PICKER).should be_true
+    tree_press(*ON_PICKER, left_pressed: true, in_body_pane: true,
+      on_search_surface: true, panes: NARROW_PANES).should eq TreePress::ClickDrawer
+  end
+
+  # The CONTEXT column's side of the same ordering, and it is **live**.
+  #
+  # This comment first said the opposite -- that the box is anchored
+  # near the left edge, the column is at the far right, and no window
+  # burl allows brings them together -- and labelled the example a
+  # claim about the table rather than about the app. That was wrong,
+  # and wrong in the direction that matters: an example mislabelled as
+  # unreachable is one nobody will think to give a positive control.
+  #
+  # The box is placed from the *open group's* `+ filter` button, and
+  # `SearchDrawer.wrap` puts that button after the group's chips on the
+  # same row whenever it fits, so it walks right as chips are added and
+  # the box walks with it. Rendered rather than argued: four tag chips
+  # in one group, default 800x450, no divider drag, and the manifest
+  # says `drawer.picker` is `538,226 160x144` while `context` starts at
+  # 579. A hundred and nineteen pixels of overlap.
+  # `search-picker-over-context` is that frame, kept as this example's
+  # positive control -- the spec says the table prefers the drawer, and
+  # the scenario says the geometry happens.
+  #
+  # **Which kind of claim an example makes is still worth labelling**,
+  # and this block now holds one of each: the body-pane example and this
+  # one are claims about burl, and the non-claim below is a statement
+  # about what cannot arise. The labelling practice survives; this
+  # instance of it was false, and it took a second reader to say so.
+  it "outranks the CONTEXT column, which four chips in one group reach" do
+    tree_press(*IN_CONTEXT, left_pressed: true,
+      on_search_surface: true).should eq TreePress::ClickDrawer
+  end
+
+  # **`ClickBody` against `ClickContext` is deliberately a non-claim.**
+  #
+  # `Layout.pane_row` builds the tree, the divider and the body inside
+  # `window_w - context_pane_w`, and gives the CONTEXT column the box
+  # that is left. Dragging the divider redistributes the tree/body split
+  # *inside* that left box and never moves its boundary with the column,
+  # so the two are disjoint at every divider position and no press can
+  # satisfy both arms. Their relative order in the table is therefore
+  # untested on purpose rather than by omission -- there is no
+  # arrangement in which it could decide anything.
+end
+
+# **The strip while the caret is in the body**, which is the same defect
+# at a different address and was found looking for this one.
+#
+# `#body_gesture`'s left-button click-away splits on x: outside the two
+# panes' own x range it is `LeaveAndClick`, and between them it is
+# `Leave` -- "the divider, its two gaps, and the footer", says the arm's
+# comment. That enumeration was written before the strip existed (#496,
+# #507). The strip spans the whole width below all of them, so part of
+# it fell in the band that routes nowhere: measured at 800x450, the
+# `Find` field is 376..645 and the dead band is 380..580, so clicking
+# the field while editing a note left the editor and did not focus the
+# field.
+describe "the search drawer in Mode::EditBody (#510)" do
+  it "leaves the editor and routes a press on the strip" do
+    gesture(*IN_DRAWER, left_pressed: true,
+      on_search_surface: true).should eq Gesture::LeaveAndClick
+  end
+
+  # The control for the example above, and the one that keeps the fix
+  # from being read as "widen the band": the identical x and y, with no
+  # strip there, is still the click-away that routes nowhere.
+  it "still swallows a press in that band when the strip is closed" do
+    gesture(*IN_DRAWER, left_pressed: true,
+      on_search_surface: false).should eq Gesture::Leave
+  end
+
+  # **Not an independent example, and worth saying so rather than
+  # letting the count flatter the file.** `on_search_surface` was folded
+  # into #217's own right-button condition rather than given a line of
+  # its own, so reintroducing the pre-#217 x-band reddens this example
+  # too. It fails for a related reason, not an unrelated one -- but a
+  # mutation of #217 that turns three examples red is covering two
+  # claims, not three.
+  it "leaves the editor and routes a right press on the strip" do
+    gesture(*IN_DRAWER, right_pressed: true,
+      on_search_surface: true).should eq Gesture::LeaveAndRightClick
+  end
+
+  # #217's ruling survives the new arm: a right-click on the footer is
+  # not a right-click on a pane, and the strip is not the footer.
+  it "still declines a right press on the footer" do
+    gesture(500, FOOTER_Y, right_pressed: true,
+      on_search_surface: false).should eq Gesture::Ignore
+  end
+
+  # The body pane keeps its own press. The strip cannot overlap it --
+  # the panes stop at `content_h` -- but the arm above is asked before
+  # the pane arms, so "the drawer never steals a press from the buffer"
+  # is a claim worth having rather than a geometry to trust.
+  it "never takes a press the body pane owns" do
+    gesture(*IN_BODY, left_pressed: true, in_body_pane: true,
+      on_search_surface: true).should eq Gesture::Ignore
+    gesture(*IN_BODY, right_pressed: true, in_body_pane: true,
+      on_search_surface: true).should eq Gesture::RightClickInBody
+  end
+
+  # The toolbar and the conflict gutter are asked before everything,
+  # including this. Both sit inside the body pane, so neither can
+  # collide with the strip in practice -- and both are asserted here
+  # anyway, because the ordering is what this table is.
+  it "loses to the rich-text toolbar and to the conflict gutter" do
+    gesture(*IN_BODY, left_pressed: true, on_toolbar: true,
+      on_search_surface: true).should eq Gesture::ToolbarButton
+    gesture(*IN_BODY, left_pressed: true, on_gutter: true,
+      on_search_surface: true).should eq Gesture::ClickBodyGutter
   end
 end

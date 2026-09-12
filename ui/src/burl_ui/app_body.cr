@@ -1718,7 +1718,13 @@ module Burl
           panes: @panes, in_body_pane: in_body_pane?(mx, my),
           on_toolbar: !toolbar_button.nil?,
           in_context_controls: in_context_controls,
-          on_gutter: !gutter_block.nil?)
+          on_gutter: !gutter_block.nil?,
+          # #510: the strip can be up while the caret is in the body, and
+          # it is in neither pane, so the table needs to be told about it
+          # the same way it is told about the toolbar and the gutter.
+          # Asked for both buttons rather than only a press, since the
+          # right-button arm above consults it too.
+          on_search_surface: (left_pressed || right_pressed) && on_search_surface?(mx, my))
         in PressRoute::Gesture::ClickBodyGutter
           # Opens the three-way for that line and leaves the caret
           # exactly where it was. That is the point of it being its own

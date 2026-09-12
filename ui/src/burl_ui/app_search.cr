@@ -148,6 +148,39 @@ module Burl
         px >= x && px < x + w && py >= y && py < y + h
       end
 
+      # Does a press at this point belong to the drawer? The strip's own
+      # rectangle **and the completion box floating above it** (#510).
+      #
+      # The two are separate rectangles because the box is deliberately
+      # not inside the strip: it grows upward out of the filter field and
+      # is clamped to the window, so most of it is above `#content_h` and
+      # some of it is over the tree pane. `#handle_search_click` has
+      # always known that -- it asks `#search_picker_row_at` *before* its
+      # own `in_search_drawer?` guard, with a comment saying the box is
+      # drawn outside the strip. Every caller then gated on
+      # `#in_search_drawer?` before calling it, so the rows above the
+      # strip's top edge could never be reached: a correct hit test,
+      # correctly placed, behind a gate nobody checked it against.
+      #
+      # Measured at 800x450 with the offer open on an empty filter: the
+      # strip is `0,348 800x82` and the box is `98,250 160x144`, rows 22
+      # tall from the box top plus 6 of padding. Four of the six rows sat
+      # entirely above the strip, the fifth overlapped it for 18 of its
+      # 22 pixels, and only the sixth was clickable -- in every mode,
+      # `Search` included.
+      #
+      # The whole box rather than `#search_picker_row_at`, so that a
+      # press on the box's padding belongs to the drawer too. Which rows
+      # exist and which one a press picked stays that method's question;
+      # this one only answers whose surface the press is on.
+      def on_search_surface?(px : Int32, py : Int32) : Bool
+        return false unless @search_open
+        return true if in_search_drawer?(px, py)
+        return false unless bounds = search_picker_bounds
+        x, y, w, h = bounds
+        px >= x && px < x + w && py >= y && py < y + h
+      end
+
       private def search_row_y(row : Int32) : Int32
         search_drawer_bounds[1] + SEARCH_PAD + row * SEARCH_ROW_H
       end
@@ -495,7 +528,26 @@ module Burl
         end
         w = (widest + 2 * SEARCH_PICKER_PAD).clamp(SEARCH_PICKER_MIN_W, {@window_w - 2 * TEXT_X, SEARCH_PICKER_MIN_W}.max)
         y = {fy - SEARCH_GAP - h, 0}.max
-        {fx, y, w, h}
+        # The x is clamped for the same reason the y above it always was,
+        # and the asymmetry is the whole finding: the box grows *upward*
+        # out of the field, so somebody thought about the top edge and
+        # nobody thought about the right one (#510).
+        #
+        # `fx` is the open group's `+ filter` button, and `SearchDrawer`
+        # places that button after the group's chips on the same row
+        # whenever it fits -- so it walks right as chips are added, and
+        # the box walks with it. At 800x450 the button reaches about 600
+        # while the box is at least `SEARCH_PICKER_MIN_W` wide, which
+        # puts its right edge past the window. Measured rather than
+        # feared: four tag chips in one group put the box at `538,226
+        # 160x144`, so the overflow is a few chips further along the
+        # same walk.
+        #
+        # A clamp and not a re-anchor: the box is the field's own
+        # completion and has to stay attached to it, so sliding it left
+        # to fit is the behaviour, the way the `y` slides down.
+        x = fx.clamp(0, {@window_w - w, 0}.max)
+        {x, y, w, h}
       end
 
       private def search_picker_row_at(px : Int32, py : Int32) : Int32?
