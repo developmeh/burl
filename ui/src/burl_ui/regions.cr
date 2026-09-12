@@ -76,9 +76,11 @@ module Burl
       # second convention being invented for it.
       #
       # The first eight are ADR-0013's, unchanged and un-renamed. That is
-      # deliberate: they are already asserted by 111 scenarios' rules, and
-      # a rename here would be the exact compatibility break this list is
-      # written to prevent.
+      # deliberate: they are already asserted by the render corpus's own
+      # rules, and a rename here would be the exact compatibility break
+      # this list is written to prevent. (Deliberately no count -- the
+      # corpus grows, and "the rules assert them" is what makes a rename
+      # a break at any size.)
       # **A name is only promised if something draws into it.** Three
       # candidates were dropped on exactly that rule while #140 was being
       # built, and they are recorded here because the next person to ask

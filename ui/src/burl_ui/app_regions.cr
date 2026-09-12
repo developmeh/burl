@@ -78,9 +78,9 @@ module Burl
 
       # The eight ADR-0013 declared, moved here verbatim from
       # `#write_manifest` and deliberately not renamed or reordered:
-      # they are asserted by 111 scenarios' rules, and they are the names
-      # ticket #140 promises hardest, having been public in all but name
-      # for a year.
+      # they are asserted by the render corpus's rules, and they are the
+      # names ticket #140 promises hardest, having been public in all but
+      # name for a year.
       private def layout_regions : Array(Regions::Region)
         out = [] of Regions::Region
         emit = ->(name : String, x : Int32, y : Int32, w : Int32, h : Int32) do

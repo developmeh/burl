@@ -778,9 +778,17 @@ module Burl
       # The row's sentence, and the deliberate decision the ticket asked
       # for: **what this says about a file with no shaders in it.**
       #
-      # Every fixture the 111 render goldens were recorded against is
-      # such a file, and so is very nearly every `.burl` anyone will ever
-      # open, so this string is the one this row mostly *is*.
+      # Every fixture in the render corpus is such a file, and so is very
+      # nearly every `.burl` anyone will ever open, so this string is the
+      # one this row mostly *is*.
+      #
+      # Though not today, and the qualifier matters more than the count
+      # this used to carry: `SETTINGS_SHADER_ROWS` is
+      # `ShaderFeature::ENABLED ? 1 : 0` and the constant is `false`, so
+      # the row this sentence belongs to **is not built at all**. What
+      # follows is the decision as it was taken, kept whole against the
+      # day the feature comes back, rather than a description of
+      # anything currently on screen.
       #
       # "Shaders: not enabled" was the obvious phrasing and is the wrong
       # one. It answers a question about a permission that has no

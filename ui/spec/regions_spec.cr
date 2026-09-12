@@ -51,7 +51,7 @@ describe Burl::UI::Regions do
 
   describe ".promised?" do
     it "knows the eight names ADR-0013 declared" do
-      # These are the names 111 render scenarios already assert, and the
+      # These are the names the render corpus already asserts, and the
       # ones #140 promises hardest. A rename here is the compatibility
       # break the whole ticket exists to prevent.
       %w[tree body context divider footer empty_state file_browser

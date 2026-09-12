@@ -27,7 +27,7 @@ module Burl
     # in `#update`'s dispatch, an arm in `#modal_overlay_bounds`, and a
     # `draw_*` gated on the mode.
     #
-    # ## Why the 111 goldens do not move
+    # ## Why the goldens do not move
     #
     # Because a modal that is not open draws nothing, and nothing opens
     # this one but a deliberate act. `#draw_icon_picker` is called under
@@ -516,7 +516,7 @@ module Burl
       # Drawn with the other tree-pane overlays, gated on the mode by its
       # caller (`app_draw.cr`) exactly as they are — nothing here is owed
       # a per-frame teardown that would force an unconditional draw
-      # (ADR-0018), which is what keeps the 111 goldens still.
+      # (ADR-0018), which is what keeps the goldens still.
       def draw_icon_picker : Nil
         return if @icon_picker_entries.empty?
         x, y, w, h = icon_picker_bounds
