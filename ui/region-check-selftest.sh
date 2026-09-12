@@ -69,6 +69,12 @@ empty_table="$work/empty-table"
 : >"$empty_table"
 export REGION_DRAWN_TABLE="$empty_table"
 export REGION_EXEMPTIONS="$empty_table"
+# ...and the panel list rule 5 checks, for the identical reason: a line
+# about `merge_preview` has nothing to say about a corpus of `alpha` and
+# `beta`, and its absence half would fail every passing case below with a
+# statement that is true of a fixture and meaningless about it. The two
+# cases at the end of this file supply their own.
+export REGION_DRAWN_PANELS="$empty_table"
 
 failures=0
 checked=0
@@ -293,6 +299,94 @@ expect 0 "...and --partial holds that back too, being the same absence" -- \
 # failure this whole file exists to make impossible, one argument over.
 expect 2 "an unknown third argument is an error, not a silent full run" -- \
   bash "$drawn_check" "$work/agree.cr" "$work/agree" --partal
+
+
+# --- rule 5: a panel's region and the frame's overlay must agree (#514) --
+#
+# The rule that was missing when `Mode::MergePreview` was declared a
+# region and left out of `App#modal_overlay`: the region satisfied the
+# "no ink outside" rule, so the only loud consumer was the one being fed
+# through the other door, and four quiet readers were told no panel was
+# up.
+#
+# **These cases exist because the rule's own first version broke this
+# file.** Its absence half is a statement about *this tree's* corpus and
+# had no seam saying so, so it fired nine times on every fixture here and
+# turned three passing cases red. The seam is `REGION_DRAWN_PANELS`,
+# exported empty at the top like its two siblings; below, two cases
+# supply their own list of one name so the rule is covered rather than
+# merely silenced.
+write_manifest_with_overlay() {
+  local dir="$1" region="$2" overlay="$3"
+  mkdir -p "$dir"
+  {
+    echo "{"
+    echo '  "regions": ['
+    echo "    {"
+    echo "      \"name\": \"$region\","
+    echo '      "bbox": ['
+    echo "        0,"
+    echo "        0,"
+    echo "        10,"
+    echo "        10"
+    echo "      ]"
+    echo "    }"
+    echo "  ],"
+    if [ "$overlay" = "null" ]; then
+      echo '  "overlay": null,'
+    else
+      echo '  "overlay": {'
+      echo "    \"name\": \"$overlay\","
+      echo '    "bbox": ['
+      echo "      0,"
+      echo "      0,"
+      echo "      1,"
+      echo "      1"
+      echo "    ]"
+      echo "  },"
+    fi
+    echo '  "images": []'
+    echo "}"
+  } >"$dir/frame.json"
+}
+
+panel_list="$work/panel-list"
+echo "alpha" >"$panel_list"
+
+write_regions "$work/panel.cr" alpha
+write_manifest_dir "$work/panel-drawn" alpha
+
+# The defect itself: the panel's rectangle is in `regions` and the frame
+# says nothing covers it.
+write_manifest_with_overlay "$work/panel-null" alpha null
+expect 1 "a panel's region with no overlay is refused (#514)" -- \
+  env REGION_DRAWN_PANELS="$panel_list" \
+  bash "$drawn_check" "$work/panel.cr" "$work/panel-null"
+
+# ...and its opposite, which is the case that makes the one above mean
+# something: the identical fixture with the overlay named.
+write_manifest_with_overlay "$work/panel-named" alpha alpha
+expect 0 "...and the same frame naming it as the overlay passes" -- \
+  env REGION_DRAWN_PANELS="$panel_list" \
+  bash "$drawn_check" "$work/panel.cr" "$work/panel-named"
+
+# A frame that names a *different* panel as its overlay: two covering
+# panels in one frame, or the wrong one named.
+write_manifest_with_overlay "$work/panel-wrong" alpha some_other_panel
+expect 1 "a panel's region with a different overlay named is refused" -- \
+  env REGION_DRAWN_PANELS="$panel_list" \
+  bash "$drawn_check" "$work/panel.cr" "$work/panel-wrong"
+
+# The absence half, which is the one that broke this file: a listed
+# panel no frame draws. Held back by `--partial` for rule 2's reason.
+missing_list="$work/missing-panel-list"
+echo "never_drawn_panel" >"$missing_list"
+expect 1 "a listed panel no frame draws is refused" -- \
+  env REGION_DRAWN_PANELS="$missing_list" \
+  bash "$drawn_check" "$work/panel.cr" "$work/panel-named"
+expect 0 "...and --partial holds that back, being the same absence" -- \
+  env REGION_DRAWN_PANELS="$missing_list" \
+  bash "$drawn_check" "$work/panel.cr" "$work/panel-named" --partial
 
 if [ "$failures" -ne 0 ]; then
   echo "region-check-selftest: $failures of $checked case(s) failed" >&2

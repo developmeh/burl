@@ -8,7 +8,14 @@
 # merge -- so this line is the behaviour change stated as a fact rather
 # than as a picture, and it is what fails first if the panel is ever
 # skipped again.
+# #514: this frame painted a covering panel and reported no overlay
+# for its whole life, and nothing here said so. The field drives row
+# occlusion, the body link cursor, the conflict hover and the shader
+# offer's refusal of a press -- and every one of those readers
+# RELAXES an assertion when a panel is present, so a null read as
+# fine. That is what makes naming it here worth an edit.
 mode MergePreview
+overlay merge_preview 280 210 440 260
 
 # Nothing has been written. The drain this panel describes has a
 # conflict to queue and has not queued it: `#preview_copy!` calls

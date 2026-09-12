@@ -1,0 +1,32 @@
+# The merge preview is a covering panel, and the rows behind it say so
+# (#514).
+#
+# Until this, `Mode::MergePreview` was absent from `App#modal_overlay`,
+# so the app painted a filled, outlined panel over half the outline
+# column and reported `overlay: null` -- and `#draw_tree_column`, which
+# reads that same method, went on marking the rows underneath as drawn
+# text. `rules.cr` believed them and asserted their ink, which is the
+# assertion #474 showed is really "a modal panel is see-through".
+#
+# **The window size is the fixture, not a detail.** The panel is centred
+# in `#content_h`, so at `import-preview-open`s 1000x700 it lands at
+# y 210 while the demo tree occupies y 8 to 118 -- no row is behind it at
+# any expansion, and that scenario could not have shown this whatever
+# else it asserted. At 800x450 the panel is at `180,85 440x260` and
+# covers the last three of six rows. Re-recording this at another size
+# moves which rows are occluded and is a change to what the scenario
+# tests, not to how it looks.
+#
+# `expand-all` runs last, after the preview is up: the import flow ends
+# in the *second* database, so expanding the first has nothing to do with
+# what is on screen at the end.
+mode MergePreview
+overlay merge_preview 180 85 440 260
+region merge_preview 179 84 442 262
+row 0 rendered_as text
+row 1 rendered_as text
+row 2 rendered_as text
+row 3 rendered_as occluded
+row 4 rendered_as occluded
+row 5 rendered_as occluded
+merge_preview scenario-2.burl 0 1 1

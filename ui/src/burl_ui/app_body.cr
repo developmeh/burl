@@ -299,6 +299,26 @@ module Burl
       # have nothing to read (see `#place_structured`).
       record DrawnLink, target : String, x : Int32, y : Int32, w : Int32, h : Int32
 
+      # `body-link-hover:N` -- put the pointer on the Nth drawn body
+      # link, without a pointer (#514).
+      #
+      # **The sibling of `App.body_conflict_hover_action`**
+      # (app_write_conflicts.cr), named so that whoever finds one finds
+      # the other. Both exist for one reason: `BURL_UI_SCRIPT` dispatches
+      # into `#build_actions` and never touches raylib's mouse pipeline,
+      # so a render scenario is structurally unable to hover anything.
+      # That file's comment carries the failure this one would otherwise
+      # have repeated, and is worth reading first.
+      #
+      # This one photographs the **hand**, which is the single thing burl
+      # does that leaves no mark on a frame: its whole effect is
+      # `Raylib.set_mouse_cursor`, so no golden and no screen capture can
+      # see it. It is not a test that hovering produces a hand -- that
+      # needs a real pointer.
+      def self.body_link_hover_action(index : Int32) : String
+        "body-link-hover:#{index}"
+      end
+
       # What a `DrawnLink` reports as its target: the note title for a
       # `[[wikilink]]`, the address for an external URL (#156).
       #
@@ -367,6 +387,38 @@ module Burl
       # hand, so that `Raylib.set_mouse_cursor` is called on the frames
       # the answer *changes* rather than sixty times a second.
       @body_link_cursor = false
+
+      # A pointer position held down by a script, as the index of a drawn
+      # body link (#514). `body-link-hover:N` sets it.
+      #
+      # **It stands in for the pointer and for nothing else**, which is
+      # the whole of why it is an honest fixture. `#update_body_link_cursor`
+      # still asks `blocked`, still consults `#modal_overlay_bounds`,
+      # still runs `#body_interaction_at` and still asks
+      # `#followable_link?`; the pin only answers "where is the pointer".
+      # Everything the scenario is about happens downstream of it.
+      #
+      # It exists because a render scenario cannot hover: `BURL_UI_SCRIPT`
+      # dispatches into `#build_actions` and never touches raylib's mouse
+      # pipeline. `@body_conflict_hover_pinned` (app_write_conflicts.cr)
+      # is this one's sibling and was written first; **read them
+      # together**, because that file's comment records the failure this
+      # one would otherwise have repeated -- a script runs entirely
+      # before the first frame, so anything a per-frame update recomputes
+      # is unset again before a pixel is drawn.
+      #
+      # An *index* rather than a position, resolved against
+      # `@drawn_body_links` at update time, for that same reason: at the
+      # moment the script runs nothing has been drawn and the list is
+      # empty. `#marked_block` makes the identical point one file over
+      # and solves it the other way, off the model rather than off the
+      # drawn list, because a conflict exists before it is painted and a
+      # link's rectangle does not.
+      #
+      # What it cannot do, said as plainly as its sibling says it: this
+      # photographs the hand, it does not test that hovering produces
+      # one. That needs a real pointer.
+      @body_link_hover_pinned : Int32? = nil
 
       # --- ticket #82: the selection band ------------------------------
       #
@@ -1087,7 +1139,21 @@ module Burl
         # honest answer -- it only has to declare its bounds to be
         # excluded.
         blocked = @mode == Mode::EditBody || @mode == Mode::ContextMenu || !modal_overlay_bounds.nil?
-        ref, action = blocked ? {nil, nil} : body_interaction_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        # The pointer, or the position a script pinned in its place
+        # (#514) -- see `@body_link_hover_pinned`. Resolved here rather
+        # than where the pin is set, because the drawn list is empty
+        # while a script is running.
+        #
+        # Deliberately *below* `blocked` and feeding the same call: a pin
+        # supplies a coordinate and buys no exemption, so a scenario that
+        # pins a link and then opens a panel over it gets the same `false`
+        # a real pointer would.
+        px, py = if (i = @body_link_hover_pinned) && (link = @drawn_body_links[i]?)
+                   {link.x + link.w // 2, link.y + link.h // 2}
+                 else
+                   {Raylib.get_mouse_x, Raylib.get_mouse_y}
+                 end
+        ref, action = blocked ? {nil, nil} : body_interaction_at(px, py)
         # `#followable_link?` rather than `#dangling_link?` since #156:
         # the two kinds of link have two ways of pointing at nothing (a
         # target that does not resolve, a scheme burl will not hand to

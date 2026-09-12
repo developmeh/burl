@@ -449,6 +449,13 @@ class Manifest
   getter write_conflicts_queued : Int32
   getter write_conflicts_marked : Int32
   getter write_conflict_hover : Bool
+  # Is the pointer being offered a link or a checkbox (#514)?
+  #
+  # The manifest's only report of something burl does NOT paint: the
+  # OS cursor shape. Absent from every manifest recorded before the
+  # field existed, which reads as `false` -- the honest answer, since
+  # those frames could not have been asserting it.
+  getter body_link_cursor : Bool
   getter write_conflict_versions : Array(String)
   getter write_conflict_mine : String
   # The top-level task list's model side (ticket #180): which chip is
@@ -682,6 +689,7 @@ class Manifest
     @write_conflicts_queued = write_conflicts.try(&.["queued"].as_i) || 0
     @write_conflicts_marked = write_conflicts.try(&.["marked"].as_i) || 0
     @write_conflict_hover = write_conflicts.try(&.["hover"]?.try(&.as_bool)) || false
+    @body_link_cursor = j["body_link_cursor"]?.try(&.as_bool?) || false
     versions = write_conflicts.try(&.["versions"]?.try(&.as_a)) || [] of JSON::Any
     @write_conflict_versions = versions.map do |v|
       "#{v["n"].as_i} #{v["origin"].as_s} #{v["theirs"].as_s}"
@@ -1674,6 +1682,30 @@ class Rules
         check "write_conflict_hover: expected #{hover_want}, got #{@manifest.write_conflict_hover}" do
           @manifest.write_conflict_hover == hover_want
         end
+      when "body_link_cursor"
+        # `body_link_cursor true|false` -- whether the pointer is being
+        # offered a link or a checkbox this frame (#514).
+        #
+        # **The only rule in this file that asserts something burl never
+        # painted.** `App#update_body_link_cursor` ends in
+        # `Raylib.set_mouse_cursor`, so a golden cannot see it -- and
+        # neither can a real-display pass, because a screen capture does
+        # not include the cursor. Before the manifest carried it, this
+        # was unassertable by any instrument the project has.
+        #
+        # Which is how #514 hid in it. A modal panel is one of the three
+        # things that method refuses on, `Mode::MergePreview` was absent
+        # from `App#modal_overlay`, and so the hand came up over a link
+        # *behind* the merge preview.
+        #
+        # As with `write_conflict_hover` above, a script cannot move a
+        # pointer, so the frame is reached by putting the panel over a
+        # link rather than by hovering one. The `false` this asserts is
+        # one the app computed, not the absence of a hover.
+        cursor_want = parts[1] == "true"
+        check "body_link_cursor: expected #{cursor_want}, got #{@manifest.body_link_cursor}" do
+          @manifest.body_link_cursor == cursor_want
+        end
       when "write_conflict_version"
         # "write_conflict_version 2 submitted the assistant's line" --
         # the number, how that version arrived, and what it says, as one
@@ -1795,6 +1827,43 @@ class Rules
                    end
         check "expected region #{want_name} at #{want_bbox}, got #{got_desc}" do
           !got_region.nil? && got_region.not_nil!.bbox == want_bbox
+        end
+      when "overlay"
+        # `overlay <name> <x> <y> <w> <h>`, or `overlay none` -- the one
+        # floating panel this frame reports as covering it.
+        #
+        # **A different question from `region` above, and #514 is what
+        # the difference cost.** A `region` is a rectangle with ink in
+        # it; this is the app's own answer to "what is on top". Every
+        # painting panel is declared both ways, and both read the same
+        # `*_bounds` method so they cannot disagree about *where* -- but
+        # nothing compared *membership*, and `Mode::MergePreview` was
+        # declared a region and was absent from `App#modal_overlay`. The
+        # region satisfied the "no ink outside the declared regions"
+        # rule, so the one loud consumer was fed through the other door
+        # while four quiet ones were told no panel was up.
+        #
+        # **The field's readers are why it could stay wrong.** It drives
+        # link containment, `pane_gap_clear`'s banding and the footer
+        # fit, and every one of those *relaxes* an assertion when a
+        # panel is present. A field whose only readers skip work when it
+        # is set reads as fine while it is null. Naming it in an
+        # expectation file is what makes it cost an edit.
+        if parts[1]? == "none"
+          got = @manifest.overlay.try { |o| "#{o.name} at #{o.bbox}" } || "none"
+          check "expected no overlay, got #{got}" { @manifest.overlay.nil? }
+        else
+          want_name = parts[1]
+          want_bbox = parts[2..5].map(&.to_i)
+          got_overlay = @manifest.overlay
+          got_desc = got_overlay.try { |o| "#{o.name} at #{o.bbox}" } || "none"
+          check "expected overlay #{want_name} at #{want_bbox}, got #{got_desc}" do
+            if o = got_overlay
+              o.name == want_name && o.bbox == want_bbox
+            else
+              false
+            end
+          end
         end
       when "pane_gap_clear"
         # **Nothing reaches the strip between the outline column and the

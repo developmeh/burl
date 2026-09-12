@@ -1042,6 +1042,31 @@ module Burl
                 end
               end
             end
+            # Is the pointer being offered a link or a checkbox right
+            # now (#514)?
+            #
+            # **The one thing this app does that leaves no mark on the
+            # frame.** `#update_body_link_cursor` ends in
+            # `Raylib.set_mouse_cursor`, so its entire effect is the
+            # shape of the OS pointer: not drawn by burl, not in a
+            # screenshot, and not recoverable from a real-display pass
+            # either, since the capture does not include the cursor.
+            # Every other rule in the render suite reads something burl
+            # painted.
+            #
+            # That is how a modal panel could stop suppressing it
+            # without anything noticing. `#modal_overlay_bounds` is one
+            # of the three things that method refuses on, and
+            # `Mode::MergePreview` was absent from it, so the hand came
+            # up over a link behind the merge preview and no gate in the
+            # tree could have said so.
+            #
+            # A plain `Bool`, and deliberately the *latch* rather than a
+            # fresh computation: `@body_link_cursor` exists so
+            # `set_mouse_cursor` fires only on the frames the answer
+            # changes on, which makes it the value the app acted on
+            # rather than a second opinion about it.
+            j.field "body_link_cursor", @body_link_cursor
             # The inline images the body pane drew this frame, in draw
             # order (#87), on exactly the contract `body_links` above
             # keeps -- and for a reason that is sharper here than it is

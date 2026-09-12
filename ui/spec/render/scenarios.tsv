@@ -3414,6 +3414,51 @@ import-refusal-wrapped	new-database,browse-confirm,create-sibling,escape,import-
 # `Conflicts`, and ends in `MergePreview`.
 import-preview-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open	4	1000x700
 
+# #514: the merge preview is a covering panel, and until this it was
+# absent from `App#modal_overlay` -- so the app reported no overlay
+# while painting one. These two scenarios are the two consequences of
+# that a frame can see.
+#
+# **Both run at the harness default size, and that is load-bearing
+# rather than incidental.** The panel is centred in `#content_h`, so
+# at `import-preview-open`s 1000x700 it lands at y 210 while the demo
+# tree occupies y 8 to 118 -- no row is behind it even fully
+# expanded, and that scenario therefore could not have shown this. At
+# 800x450 the panel is at `180,85 440x260` and covers three of the
+# six rows. Measured, not chosen.
+#
+# `expand-all` runs last, after the preview is up, because the import
+# flow ends in the *second* database and expanding the first one has
+# nothing to do with what is on screen at the end.
+import-preview-occludes	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,expand-all
+#
+# The write-conflict hover under the same panel. `app_write_conflicts.cr`
+# already says a scenario that opens a modal after pinning must not
+# photograph a popup underneath it; the merge preview was simply
+# outside the set that sentence applied to.
+#
+# The conflict is seeded in the second database, and the buffer is
+# left UNCOMMITTED before `remote-write` -- an `escape` there flushes
+# the edit, the remote write merges cleanly, and nothing is queued.
+# That was the first version of this line and it asserted nothing.
+import-preview-conflict-hover	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict-hover:0,import-copy,browse-down,browse-open
+#
+# The hand over a link behind the panel (#514). `body-link-hover:2`
+# pins the pointer on the third drawn link, and the panel then covers
+# it -- so `body_link_cursor` is the app's own answer to "am I
+# offering a follow that a click cannot deliver".
+#
+# **The one thing burl does that leaves no mark on a frame.** Its
+# whole effect is `Raylib.set_mouse_cursor`, so no golden and no
+# screen capture can see it; the manifest field is the only
+# instrument. The pin supplies a pointer position and nothing else --
+# verified by mutation, and the mutation is the point: remove
+# `#modal_overlay_bounds` from `#update_body_link_cursor`s `blocked`
+# test and this frame reports `true` instead, with the overlay still
+# correctly named. The rule below fails for #514's reason or not at
+# all.
+import-preview-link-cursor	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:a [[Getting started]] one\n\nb [[Getting started]] two\n\nc [[Getting started]] three\n\nd [[Getting started]] four,paste,escape,body-link-hover:2,import-copy,browse-down,browse-open
+
 # The half that makes a preview a preview: Escape from it writes
 # nothing. Same chain, one action further, and the assertion that
 # matters is `conflicts_queued 0` -- the drain this panel was
