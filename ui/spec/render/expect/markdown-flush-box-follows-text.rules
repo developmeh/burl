@@ -14,8 +14,16 @@
 # looking at twice: a box hand-ticked in the *editor* is corrected on
 # the next leave rather than honoured, because there is one source of
 # truth and it is not the checkbox. Known and accepted -- the reading
-# view is the way to tick a task, and #292 leaves the markdown checkbox
-# deliberately unclickable there.
+# view is the way to tick a task.
+#
+# **That justification used to end "and #292 leaves the markdown
+# checkbox deliberately unclickable there", which made it a paragraph
+# refuting itself in place** -- the correction is offered as *use the
+# reading view*, and the same sentence said the reading view would not
+# take the click. It stood for two releases, and Paul's #522 report is
+# what found it: the correction had nowhere to send anybody. Since
+# #522 the first half is true and the second is gone -- see
+# `markdown-task-ticked`, which is that click.
 #
 # There is no arbitration and no three-way comparison here, and that is
 # a decision. An earlier design made the box authoritative and needed

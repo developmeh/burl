@@ -1,0 +1,19 @@
+# #522's other direction, and it is not the first one seen twice
+# (#176's pairing, for its reason). Completing prepends a marker and a
+# date; un-completing removes **both** and leaves the creation date
+# alone, and only an assertion of each says the second half happened.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+# ADR-0031's identity: the line that comes back is byte for byte the
+# line that was there before it was completed. `2026-08-23` goes, the
+# `x` goes, `2026-08-22` stays -- a `#reopened` that stamped a date for
+# symmetry would leave a task claiming to have been created the day
+# after it was finished, which is the case that method refuses.
+body_text - [ ] 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens
+body_drawn [ ] write the ADR\n[ ] record the goldens
+body_lines 2
+body_actions todo-toggle:0 | todo-toggle:1
