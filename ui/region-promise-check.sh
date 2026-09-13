@@ -185,27 +185,111 @@ fi
 # --- the two lists in regions.cr -----------------------------------------
 #
 # Parsed rather than hand-copied, so this script cannot disagree with the
-# constant it is checking. Both blocks are `NAME = %w[` ... `]` with one
-# bare word per line, which is the shape they have had since #140 and the
-# shape `crystal tool format` keeps them in.
+# constant it is checking. `region-drawn-check.sh` parses them with this same block
+# and the two have to stay identical.
+#
+# ## Three shapes, because the formatter preserves all three (#528)
+#
+# The opener used to be spelled `%w\[` and nothing else, on the stated
+# grounds that both blocks have had that shape since #140 and that
+# `crystal tool format` keeps them in it. **The formatter keeps whichever
+# shape the author wrote**, and the reserved list is declared
+# `RESERVED = [] of String` -- so it never matched, parsed to zero names,
+# and branch 3 below could not fire for either script.
+#
+# So: `NAME = %w[` over several lines, `NAME = %w[a b]` on one, and
+# `NAME = ["a", "b"]` or `NAME = [] of String` as an array literal. A
+# reader adding a fourth shape should expect this to refuse rather than
+# to quietly parse nothing, which is what the located/parsed split below
+# is for.
+#
+# ## Located and parsed are two facts and both are reported
+#
+# **An empty RESERVED is a legitimate state and an unlocatable RESERVED
+# is not**, and the old guard could not tell them apart because it only
+# ever asked `[ -s ]` of the promised file. Zero names is a fine answer
+# to *"what is reserved"*; zero declarations means this script stopped
+# reading the file it is about. They exit differently and they say
+# different sentences, and neither is reachable from the other's cause.
 promised_file="$work/promised"
 reserved_file="$work/reserved"
-awk -v promised="$promised_file" -v reserved="$reserved_file" '
-  /^[ \t]*PROMISED[ \t]*=[ \t]*%w\[/ { where = promised; next }
-  /^[ \t]*RESERVED[ \t]*=[ \t]*%w\[/ { where = reserved; next }
-  where && /^[ \t]*\]/               { where = ""; next }
-  where {
-    gsub(/[ \t\r]/, "", $0)
-    if ($0 != "") print $0 > where
+located_file="$work/located"
+awk -v promised="$promised_file" -v reserved="$reserved_file" \
+    -v located="$located_file" '
+  # Whitespace- and comma-separated, quotes stripped: one function for
+  # `%w[a b]` and for `["a", "b"]`, because the only difference between
+  # them is punctuation this throws away.
+  function emit(s, where,   n, i, a) {
+    gsub(/[",]/, " ", s)
+    n = split(s, a, "[ \t\r]+")
+    for (i = 1; i <= n; i++)
+      if (a[i] != "") print a[i] > where
   }
-' "$regions_cr"
+  # First, so a comment mentioning either constant is prose and a
+  # comment *inside* a list is not a name.
+  /^[ \t]*#/ { next }
+  /^[ \t]*(PROMISED|RESERVED)[ \t]*=/ {
+    if ($0 ~ /^[ \t]*PROMISED/) { which = "PROMISED"; where = promised }
+    else                        { which = "RESERVED"; where = reserved }
+    rest = $0
+    sub(/^[ \t]*[A-Z]+[ \t]*=[ \t]*/, "", rest)
+    # **Located is recorded with how it was read**, which is the third
+    # state the old guard had nowhere to put: a declaration that is
+    # there and whose opener this does not recognise is neither
+    # "missing" nor "empty", and reporting it as empty is how the #528
+    # defect would come back wearing a new shape.
+    if (!sub(/^%w\[/, "", rest) && !sub(/^\[/, "", rest)) {
+      print which " unparsed" > located
+      where = ""
+      next
+    }
+    print which " ok" > located
+    # `] of String` and `a b]` both end the list on its own line; `%w[`
+    # and a bare `[` keep capturing.
+    if (sub(/\].*$/, "", rest)) { emit(rest, where); where = ""; next }
+    emit(rest, where)
+    next
+  }
+  where && /^[ \t]*\]/ { where = ""; next }
+  where { emit($0, where) }
+' <"$regions_cr"
 : >>"$promised_file"
 : >>"$reserved_file"
+: >>"$located_file"
 
-if [ ! -s "$promised_file" ]; then
-  echo "region-promise-check: parsed no PROMISED names out of $regions_cr." \
-    "The constant's shape changed and this script did not; fix the awk" \
-    "above rather than deleting the check." >&2
+promised_n="$(wc -l <"$promised_file")"
+reserved_n="$(wc -l <"$reserved_file")"
+
+# **Three states, three messages, and none of them reachable from
+# another cause** -- which is the rule this pass is about and the reason
+# #533 cost its reader an hour reading well-formed JSON.
+#
+#   missing   the declaration is not in the file     -> the awk stopped matching
+#   unparsed  it is there and its opener is new      -> the awk needs the shape
+#   ok        it was read; the count may still be 0  -> a real answer
+for list in PROMISED RESERVED; do
+  if grep -qx "$list unparsed" "$located_file"; then
+    echo "region-promise-check: located the $list declaration in $regions_cr and could" \
+      "not read its shape. That is neither an empty list nor a missing" \
+      "one: its opener is not %w[ and not [, so a population of zero" \
+      "would be reported about a list that may hold anything. Teach the" \
+      "awk above the new shape rather than deleting the check." >&2
+    exit 2
+  fi
+  if ! grep -qx "$list ok" "$located_file"; then
+    echo "region-promise-check: could not locate the $list declaration in $regions_cr." \
+      "That is not the same as finding no names in it -- this script did" \
+      "not read the constant at all. Its shape changed and the awk above" \
+      "did not; fix the awk rather than deleting the check." >&2
+    exit 2
+  fi
+done
+
+if [ "$promised_n" -eq 0 ]; then
+  echo "region-promise-check: located the PROMISED declaration in $regions_cr and" \
+    "parsed no names out of it. An empty PROMISED would mean this build" \
+    "promises no region at all, which is not a state this tree has; the" \
+    "declaration's shape changed inside its opener." >&2
   exit 2
 fi
 
@@ -215,6 +299,25 @@ find "$@" -type f -name '*.cr' -print0 | sort -z >"$work/files"
 emitted="$work/emitted"
 : >"$emitted"
 while IFS= read -r -d '' file; do
+  # **This is the sharpest instance of #533 and its severity is a
+  # different kind, not a different degree.** The awk below took its
+  # path as a *file operand*, and an operand that looks like
+  # `name=value` before its first `/` is a variable assignment -- so a
+  # relative path carrying an `=` made awk fall back to **stdin**, and
+  # stdin here is this loop's own file list. It would then parse the
+  # list of filenames as Crystal source *and eat the loop's input*,
+  # ending the walk early: a truncated population reported as clean,
+  # exit 0, nothing said. `-v file=` still being set correctly is what
+  # makes the output look structurally fine.
+  #
+  # Compare the manifest read in `region-drawn-check.sh`, which is the
+  # same bug pointing the other way: it fails closed and loudly. Which
+  # way a given operand points is what decides how alarmed to be.
+  if [ ! -r "$file" ]; then
+    echo "region-promise-check: could not read $file. This is not the" \
+      "same report as reading it and finding no names in it." >&2
+    exit 2
+  fi
   awk -v file="$file" '
     {
       line = $0
@@ -235,11 +338,11 @@ while IFS= read -r -d '' file; do
         line = substr(line, RSTART + RLENGTH)
       }
     }
-  ' "$file" >>"$emitted"
+  ' <"$file" >>"$emitted"
 done <"$work/files"
 
 sort -u "$emitted" >"$work/emitted.sorted"
-awk -F: '{ print $3 }' "$work/emitted.sorted" | sort -u >"$work/emitted.names"
+awk -F: '{ print $3 }' <"$work/emitted.sorted" | sort -u >"$work/emitted.names"
 
 rc=0
 rule_printed=0
@@ -358,6 +461,7 @@ if [ "$rc" -eq 0 ]; then
   exempt_n="$(grep -c . "$exempt_file")"
   emitted_n="$(grep -c . "$work/emitted.names")"
   echo "region-promise-check: ok -- $emitted_n name(s) emitted," \
-    "$promised_n promised, $reserved_n reserved, $exempt_n exempt"
+    "$promised_n promised, $reserved_n reserved, $exempt_n exempt" \
+    "(both declarations located)"
 fi
 exit "$rc"
