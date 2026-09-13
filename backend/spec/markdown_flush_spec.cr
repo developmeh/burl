@@ -78,14 +78,39 @@ describe Burl::MarkdownFlush do
         .should be_nil
     end
 
-    it "never touches the text, whatever the parser makes of it" do
-      # #284's rule and #292's restatement: the parser is the only
-      # opinion, and there is no guard on the `x`. `x marks the spot`
-      # parses done, so an edited line flushes to a ticked box -- and
-      # the sentence is left exactly as it was written, so nothing is
-      # lost and the odd reading is on screen to be fixed.
+    it "asks the parser before the write, so a prose `x` stays a word" do
+      # **This example replaced #284/#292's rule rather than deleting
+      # it**, because a retired rule with no successor reads to the next
+      # person as an oversight.
+      #
+      # It used to be called *"never touches the text, whatever the
+      # parser makes of it"* and asserted
+      # `- [ ] x marks the spot` -> `- [x] x marks the spot`: the parser
+      # is the only opinion, `x marks the spot` parses done, the box
+      # follows, and the sentence is left alone. Every word of that was
+      # true and it produced a **ticked box on a line carrying no
+      # dates**, which is the shape Paul's ruling of 2026-09-12 forbids:
+      #
+      # > *"an x should be smart enough to insert the timestamps
+      # > required for the parser ... an x in the note should before
+      # > save insert the right date and the same when its clicked be
+      # > x <date> <date>"*
+      #
+      # The parser is **still the only opinion**. It is asked before the
+      # write now rather than left to misread what the write produced:
+      # the date goes in front first, which moves the `x` out of the
+      # marker slot, and the line reads back as an open task whose text
+      # begins with the word.
       Burl::MarkdownFlush.flush("- [ ] x marks the spot", false, "2026-09-02", adopt: true)
-        .should eq("- [x] x marks the spot")
+        .should eq("- [ ] 2026-09-02 x marks the spot")
+
+      # ...and with the box ticked, the completed form the ruling names,
+      # with every character of the sentence still in it. Under the
+      # retired rule this line was unreachable: `TaskDates.stamp`
+      # refuses to date a task the parser already calls done, so it
+      # adopted to nothing and the box was all it had.
+      Burl::MarkdownFlush.flush("- [x] x marks the spot", true, "2026-09-02", adopt: true)
+        .should eq("- [x] x 2026-09-02 2026-09-02 x marks the spot")
     end
 
     it "refuses to date a task after its own completion, and still flushes the box" do
@@ -133,6 +158,218 @@ describe Burl::MarkdownFlush do
       Burl::MarkdownFlush.set_done("- [x] x 2026-09-03 2026-09-02 Call Mom", true, "2026-09-09")
         .should be_nil
       Burl::MarkdownFlush.set_done("- [ ] 2026-09-02 Call Mom", false, "2026-09-09").should be_nil
+    end
+  end
+
+  # #522, and the half of it that is a pure function. The gesture is the
+  # render corpus's to assert (`markdown-task-*`); this is what the
+  # gesture writes.
+  describe ".toggle" do
+    it "adopts an unadopted line and completes it, in one write" do
+      # Paul's decision, 2026-09-12: "adopt on click is fine, ship it
+      # that way". The cost is visible right here -- three things the
+      # person never typed appear in their own sentence from one click
+      # on a box: the `x`, today's date, and the creation date.
+      #
+      # The two dates are different dates and that is the whole of why
+      # `.toggle` takes both. `2026-09-02` is the creation date
+      # ADR-0031 rule 3 derives from the row's block id; `2026-09-12` is
+      # when the click happened.
+      Burl::MarkdownFlush.toggle("- [ ] Call Mom +family", false, "2026-09-12", "2026-09-02")
+        .should eq("- [x] x 2026-09-12 2026-09-02 Call Mom +family")
+    end
+
+    it "un-ticks a legacy ticked box, which is what was clicked" do
+      # **The control that separates adopt-then-flip from
+      # flip-then-adopt**, and nothing else here can. The box says
+      # ticked and the text says nothing about being done, so adoption
+      # runs `#completed` to bring the text up to the box *first*; only
+      # then does `!checked` mean "un-tick this".
+      #
+      # Flip first and this line comes back `- [x] x 2026-09-12
+      # 2026-09-02 read the ticket` -- ticked, when a ticked box was
+      # what was pressed. A spec asserting only that the line changed
+      # passes on both.
+      Burl::MarkdownFlush.toggle("- [x] read the ticket", true, "2026-09-12", "2026-09-02")
+        .should eq("- [ ] 2026-09-02 read the ticket")
+    end
+
+    it "ticks an adopted line, and its creation date is not the click's to move" do
+      # `created` is deliberately a date that appears nowhere in the
+      # answer: an adopted line already has one, so the argument is
+      # unused and `2026-09-02` has to survive the write.
+      #
+      # **This is not the control the ticket asked for, and saying so is
+      # the point of the sentence.** It reads like one -- "a fix that
+      # adopts on every click moves this date" -- and it is not, because
+      # `TaskDates.stamp` opens with `return todo if todo.creation_date`
+      # and cannot restamp. Measured: deleting `.toggle`'s
+      # `if todo.creation_date.nil?` guard leaves every example in this
+      # file green. So what this pins is the *outcome*, and the guard it
+      # looks like it defends is defended one layer down.
+      Burl::MarkdownFlush.toggle("- [ ] 2026-09-02 Call Mom", false, "2026-09-12", "2026-08-01")
+        .should eq("- [x] x 2026-09-12 2026-09-02 Call Mom")
+    end
+
+    it "gives back the line it was, byte for byte, on the click that un-ticks it" do
+      # ADR-0031's identity, which is `.set_done`'s and is asserted
+      # again here because `.toggle` reaches `#reopened` down a
+      # different path.
+      line = "- [ ] 2026-09-02 Call Mom"
+      ticked = Burl::MarkdownFlush.toggle(line, false, "2026-09-12", "2026-09-12")
+      ticked.should eq("- [x] x 2026-09-12 2026-09-02 Call Mom")
+      Burl::MarkdownFlush.toggle(ticked.not_nil!, true, "2026-09-19", "2026-09-19")
+        .should eq(line)
+    end
+
+    it "catches the box up to the text when the two disagree, and restamps nothing" do
+      # An adopted line written out of process -- `burl-mcp`'s
+      # `burl_task_complete` on a note somebody has open -- whose box
+      # has not been flushed yet. The box is what is drawn and the box
+      # is what was clicked, so the wanted state is `!checked`; the text
+      # is already in it, so neither date moves.
+      #
+      # This is why the state that flips is read off *checked* and not
+      # off `todo.done`. Read it off the text and this click leaves the
+      # pressed pixel looking exactly as it did.
+      Burl::MarkdownFlush.toggle("- [ ] x 2026-09-03 2026-09-02 Call Mom", false,
+        "2026-09-12", "2026-09-12")
+        .should eq("- [x] x 2026-09-03 2026-09-02 Call Mom")
+      Burl::MarkdownFlush.toggle("- [x] 2026-09-02 Call Mom", true, "2026-09-12", "2026-09-12")
+        .should eq("- [ ] 2026-09-02 Call Mom")
+    end
+
+    it "ticks a prose `x` line in both directions, keeping the word" do
+      # **The case option A could not serve, and Paul's format ruling is
+      # what made it serveable.** This example used to assert `be_nil`
+      # under the name *"never writes the text of a line adoption
+      # refused, and loses no word"*, and that was the right answer at
+      # the time: `TaskDates.stamp` refuses to date a task the parser
+      # already calls done, adoption could not happen, and falling
+      # through reached `#reopened`, which strips a done marker --
+      # measured on the branch as `- [ ] marks the spot`, one word of
+      # somebody's sentence gone from one press on a box. The guard that
+      # stopped it stands and is now reached by a narrower case.
+      #
+      # Adoption puts the date in front of the raw text now, so the `x`
+      # is no longer in the marker slot and the line has somewhere to be
+      # both **done** and **a sentence beginning with "x"**. The box
+      # answers the click in both directions and the word is in every
+      # answer.
+      Burl::MarkdownFlush.toggle("- [x] x marks the spot", true, "2026-09-12", "2026-09-02")
+        .should eq("- [ ] 2026-09-02 x marks the spot")
+      Burl::MarkdownFlush.toggle("- [ ] x marks the spot", false, "2026-09-12", "2026-09-02")
+        .should eq("- [x] x 2026-09-12 2026-09-02 x marks the spot")
+    end
+
+    it "writes not one character of a line already past the repair's reach" do
+      # **`.toggle` on its own never repairs, and that separation is
+      # deliberate.** `- [ ] x 2026-08-22 Call Mom` parses done with
+      # `2026-08-22` in the *completion* slot and no creation date, so
+      # adoption's reparse arm does not apply and `TaskDates.stamp`
+      # refuses -- correctly, since it would be dating a task after its
+      # own completion. What is left is the box following the text,
+      # which is `#flush`'s write and cannot lose a character.
+      #
+      # `.restamp` is the method that repairs this shape and both app
+      # callers run it **first**, so a click in the app fixes the line
+      # rather than reaching here. The second assertion is the one that
+      # says where the repair stops: with the box already ticked the
+      # contradiction is gone, the corruption has been through a leave
+      # pass and is in the file, and neither method touches it.
+      #
+      # Asserted rather than left implicit, because "the repair did not
+      # fire" and "the repair is broken" produce the same silence.
+      Burl::MarkdownFlush.toggle("- [ ] x 2026-08-22 Call Mom", false, "2026-09-12", "2026-09-12")
+        .should eq("- [x] x 2026-08-22 Call Mom")
+      Burl::MarkdownFlush.toggle("- [x] x 2026-08-22 Call Mom", true, "2026-09-12", "2026-09-12")
+        .should be_nil
+      Burl::MarkdownFlush.restamp("- [x] x 2026-08-22 Call Mom", true, "2026-09-12").should be_nil
+    end
+
+    it "repairs a marker a person typed onto a line burl had dated" do
+      # #522's second defect, and the one Paul's sentence is about. The
+      # rule and its costs are `TaskDates.restamp_marker`'s; what this
+      # pins is that the markdown side finds it, puts the sentinel back
+      # and ticks the box in one write.
+      #
+      #     - [ ] 2026-08-22 Call Mom      adopted, open, created 2026-08-22
+      #       type "x "
+      #     - [ ] x 2026-08-22 Call Mom    creation date now reads as a completion date
+      #
+      Burl::MarkdownFlush.restamp("- [ ] x 2026-08-22 Call Mom", false, "2026-09-12")
+        .should eq("- [x] x 2026-09-12 2026-08-22 Call Mom")
+    end
+
+    it "takes the open box as its whole evidence, and refuses without it" do
+      # **The one line this method adds over the rule it delegates to.**
+      # A ticked box on a done line is burl's own writing -- `#flush`
+      # leaves every line that way -- so there is no contradiction to
+      # read and nothing to repair. The identical text with the box
+      # ticked is left alone.
+      Burl::MarkdownFlush.restamp("- [x] x 2026-08-22 Call Mom", true, "2026-09-12").should be_nil
+      # And a line that is not a checkbox line at all has no sentinel to
+      # put back.
+      Burl::MarkdownFlush.restamp("just prose", false, "2026-09-12").should be_nil
+    end
+
+    it "leaves every line with its box agreeing with its text, which is what the repair reads" do
+      # **A positive control for `.restamp`'s premise rather than for
+      # `.restamp`.** Its evidence is that burl never writes a line
+      # whose box disagrees with its own text -- a property of `#flush`,
+      # asserted here so that the day `#flush` stops holding it is the
+      # day this goes red, rather than the day `.restamp` quietly starts
+      # repairing lines burl did write.
+      #
+      # Every shape in this file that `#flush` can be handed, run
+      # through it and read back with cmark: the box the line ends up
+      # with and the done-ness its todo.txt half parses to must be the
+      # same answer, always.
+      [
+        {"- [ ] 2026-09-02 Call Mom", false},
+        {"- [x] 2026-09-02 Call Mom", true},
+        {"- [ ] x 2026-09-03 2026-09-02 Call Mom", false},
+        {"- [x] x 2026-09-03 2026-09-02 Call Mom", true},
+        {"- [ ] Call Mom +family", false},
+        {"- [x] read the ticket", true},
+        {"- [ ] x marks the spot", false},
+        {"- [x] x marks the spot", true},
+      ].each do |(raw, checked)|
+        written = Burl::MarkdownFlush.flush(raw, checked, "2026-09-09", adopt: true) || raw
+        item = Burl::MarkdownTasks.scan(written).first
+        item.raw.should eq(written)
+        Todotxt.parse_line(item.after_sentinel).done.should eq(item.checked)
+      end
+    end
+
+    it "comes back a tasklist item whose second half is a todo.txt line" do
+      # The shape rather than the string, because every example above
+      # asserts one spelling and none of them asserts that the spelling
+      # is still *a markdown checkbox carrying a todo.txt task*. A
+      # rewrite that dropped the sentinel, or one that wrote a todo.txt
+      # line where the markdown goes, satisfies every `eq` above that it
+      # happened to match and fails here.
+      [
+        {"- [ ] Call Mom +family", false},
+        {"- [x] read the ticket", true},
+        {"- [ ] 2026-09-02 Call Mom", false},
+        {"   10.  [ ] deep +work", false},
+      ].each do |(raw, checked)|
+        out = Burl::MarkdownFlush.toggle(raw, checked, "2026-09-12", "2026-09-02")
+        line = out.should_not be_nil
+        items = Burl::MarkdownTasks.scan(line)
+        items.size.should eq(1)
+        items[0].raw.should eq(line)
+        # The box and the task agree, which is the invariant `#flush`
+        # spends every leave restoring and which a toggle must not be
+        # able to break in the first place.
+        items[0].checked.should eq(!checked)
+        Todotxt.parse_line(items[0].after_sentinel).done.should eq(!checked)
+      end
+    end
+
+    it "is nil for a line that carries no sentinel" do
+      Burl::MarkdownFlush.toggle("just prose", false, "2026-09-12", "2026-09-02").should be_nil
     end
   end
 end

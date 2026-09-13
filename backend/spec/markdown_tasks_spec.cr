@@ -92,6 +92,67 @@ describe Burl::MarkdownTasks do
     end
   end
 
+  describe ".ordinals" do
+    it "is .scan's own order, keyed on the line both walks already hold" do
+      # The whole point of it existing: the renderer holds cmark's
+      # `tasklist_item_line` for the box it is about to draw, and the
+      # toggle holds `Item#line` for the task it is about to write. Same
+      # number, so the ordinal a click carries is this list's position
+      # rather than a count taken in a different walk.
+      Burl::MarkdownTasks.ordinals(
+        "- [ ] parent\n  - [x] child\n    - [ ] grandchild\n- [ ] sibling\n", 512)
+        .should eq({0 => 0, 1 => 1, 2 => 2, 3 => 3})
+    end
+
+    it "numbers tasks and skips everything that is not one" do
+      # Prose, a plain bullet and a fenced `- [ ]` all sit between the
+      # two tasks, and none of them takes a number -- so the second task
+      # is task 1 and not task 4. cmark decides what a task is here
+      # exactly as it does in `.scan`, which is the only reason a
+      # checkbox in a code fence cannot claim an ordinal.
+      body = <<-MD
+      # heading
+
+      - [ ] first
+
+      - a plain bullet
+
+      ```
+      - [ ] not a task
+      ```
+
+      - [x] second
+      MD
+      Burl::MarkdownTasks.ordinals(body, 512).should eq({2 => 0, 10 => 1})
+    end
+
+    it "stops at limit, and the task past it has no ordinal at all" do
+      # `App::MAX_TODO_TOGGLES`' boundary, established rather than left
+      # to be discovered (#522). The task at `limit` is still a task and
+      # `.scan` still reports it; what it does not get is a number, so
+      # the producer puts no action on its box and nothing is ever
+      # looked up and missed.
+      #
+      # Asserted at three points around the edge rather than one,
+      # because an off-by-one here is a task that silently stops
+      # responding to clicks and a `>=` written as `>` looks right.
+      body = (0...5).map { |i| "- [ ] task #{i}" }.join('\n')
+      Burl::MarkdownTasks.scan(body).size.should eq(5)
+
+      Burl::MarkdownTasks.ordinals(body, 5).should eq({0 => 0, 1 => 1, 2 => 2, 3 => 3, 4 => 4})
+      Burl::MarkdownTasks.ordinals(body, 4).should eq({0 => 0, 1 => 1, 2 => 2, 3 => 3})
+      Burl::MarkdownTasks.ordinals(body, 3).should eq({0 => 0, 1 => 1, 2 => 2})
+    end
+
+    it "is empty for a limit of zero and for a body with no tasks in it" do
+      # Two different reasons for the same empty map, and both are
+      # states a caller meets: a note of prose, and a bound of zero. The
+      # producer reads a miss as "no action on this box" either way.
+      Burl::MarkdownTasks.ordinals("- [ ] task", 0).should be_empty
+      Burl::MarkdownTasks.ordinals("just prose\n\n- a bullet\n", 512).should be_empty
+    end
+  end
+
   describe ".set_checked" do
     it "changes the checkbox cell and not one other character" do
       Burl::MarkdownTasks.set_checked("- [ ] task  ", true).should eq("- [x] task  ")

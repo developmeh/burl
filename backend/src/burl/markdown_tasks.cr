@@ -147,6 +147,49 @@ module Burl
       found
     end
 
+    # Which task each checkbox line is, as `{0-based body line =>
+    # position in `.scan`}`, for the first *limit* tasks only (#522).
+    #
+    # ## Why the producer looks this up rather than counting
+    #
+    # The reading view draws a markdown checkbox from cmark's tree in
+    # `App#append_list`, and the click on it has to resolve back to a
+    # task -- which `App#toggle_markdown_task!` does by indexing
+    # `.scan`. Those are two walks over two parses, and a number counted
+    # in the first and trusted in the second is an *agreement* between
+    # them. `#todotxt_lines` and `#todo_row_at` are allowed that
+    # agreement because a paragraph can argue it: `BodyDisplay.strip`
+    # cannot add, remove or blank a line, so two walks over non-blank
+    # lines cannot diverge.
+    #
+    # No such paragraph is available here. So the producer asks this,
+    # keyed on the source line both sides already hold -- cmark's
+    # `tasklist_item_line` there, `Item#line` here -- and the ordinal a
+    # drawn box carries is `.scan`'s by identity rather than by
+    # arithmetic that happens to match.
+    #
+    # ## *limit* is the caller's bound and this module has no opinion on it
+    #
+    # `App::MAX_TODO_TOGGLES` is what is passed, because a box is only
+    # clickable if a named action was registered for its index and that
+    # table is built once at startup. A task past the bound is still
+    # **drawn**; it is simply absent from this map, so nothing puts a
+    # name on its span and nothing is ever looked up and missed -- the
+    # same limitation `MAX_TODO_TOGGLES` already states for todo.txt,
+    # reached here for the same reason.
+    #
+    # Deliberately not "the first *limit* lines": the bound counts
+    # tasks, so a checkbox on line 900 of a note with four tasks in it
+    # is the fourth task and is clickable.
+    def self.ordinals(body : String, limit : Int32) : Hash(Int32, Int32)
+      map = {} of Int32 => Int32
+      scan(body).each_with_index do |item, i|
+        break if i >= limit
+        map[item.line] = i
+      end
+      map
+    end
+
     # `line` with its checkbox cell set to `checked`, and **no other
     # character touched** — lowercase `x` always, whatever case the body
     # had (#273 writes `[x]`; it only ever *reads* `[X]`). Nil when the
