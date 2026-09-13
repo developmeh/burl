@@ -309,6 +309,18 @@ class Manifest
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
   getter rich_spans : String
+
+  # What the four rich-text toolbar buttons report, as
+  # `bold:on italic:mixed color-red:off color-blue:off` (#102). Empty
+  # whenever the strip is not drawn -- which is not the same claim as a
+  # strip whose buttons are all off, and the rule arm keeps them apart.
+  getter rich_toolbar : String
+
+  # The style QUEUED at the caret, as `bold=on` / `bold=off italic=on` /
+  # `color=clear` (#102). Empty when nothing is queued -- which is every
+  # frame but the one between a toolbar press with no selection and the
+  # next thing the caret does.
+  getter rich_pending : String
   # The footer bar's three text zones, as drawn. Empty strings for a
   # manifest that predates the footer, which is what those frames meant.
   getter footer_file : String
@@ -630,6 +642,8 @@ class Manifest
     @calendar_scroll = j["calendar_scroll"]?.try(&.as_i) || -1
     @context_scroll = j["context_scroll"]?.try(&.as_i) || -1
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
+    @rich_toolbar = j["rich_toolbar"]?.try(&.as_s) || ""
+    @rich_pending = j["rich_pending"]?.try(&.as_s) || ""
     footer = j["footer"]?
     @footer_file = footer.try(&.["file"].as_s) || ""
     @footer_save = footer.try(&.["save"].as_s) || ""
@@ -1596,6 +1610,8 @@ class Rules
   #   calendar_scroll 3
   #   context_scroll 66
   #   rich_spans [{"from":0,"to":4,"bold":true,"italic":false,"color":null}]
+  #   rich_toolbar bold:on italic:mixed color-red:off color-blue:off
+  #   rich_pending bold=on
   #   footer_save saved 14:32
   #   footer_file scenario.burl - 20.0 KB - 6 notes
   #   footer_chip nav
@@ -2067,6 +2083,52 @@ class Rules
         body_want = body_want.gsub("\\n", "\n")
         check "expected body text #{body_want.inspect}, got #{@manifest.body_text.inspect}" do
           @manifest.body_text == body_want
+        end
+      when "rich_toolbar"
+        # `rich_toolbar bold:on italic:mixed color-red:off color-blue:off`
+        # -- what the four buttons SAY, in row order (#102, criterion 5
+        # of #3). `rich_toolbar none` spells "the strip is not drawn",
+        # the same convention `format none` below uses for its empty
+        # value.
+        #
+        # The assertion a golden cannot make. A golden witnesses the lit
+        # The assertion a golden cannot make: a golden witnesses the lit
+        # bar but cannot name the button. It does NOT separate "lit
+        # because the caret is in a bold run" from "lit because a bold is
+        # queued" -- both are `bold:on` here, as they are both one lit
+        # bar there. `rich_pending` below is the field that separates
+        # them, and this comment said otherwise until the scenario that
+        # needed it was written.
+        # a frame lighting the wrong one fails with the answer in the
+        # message.
+        #
+        # **`none` is not `all off`.** A frame with no strip and a frame
+        # whose every button is off are different claims, and collapsing
+        # them would let a scenario that stopped drawing the toolbar keep
+        # passing a rule about its buttons.
+        want_toolbar = parts[1] == "none" ? "" : parts[1..].join(" ")
+        check "expected rich_toolbar #{want_toolbar.inspect}, " \
+              "got #{@manifest.rich_toolbar.inspect}" do
+          @manifest.rich_toolbar == want_toolbar
+        end
+      when "rich_pending"
+        # `rich_pending bold=on` -- the style QUEUED at the caret, or
+        # `rich_pending none` for nothing queued (#102).
+        #
+        # This is the feature's own state and the only field that can
+        # fail when it stops working. `rich_toolbar bold:on` above is
+        # satisfied by a caret sitting in a bold run, so a scenario
+        # asserting only that would pass on a build where pressing B
+        # with no selection did nothing at all -- which is precisely the
+        # behaviour #102 exists to change.
+        #
+        # `bold=off` is a value, not an absence: two presses at a caret
+        # inside a bold run queue an explicit false so the next character
+        # is not bold. `none` is the absence.
+        want_pending = parts[1] == "none" ? "" : parts[1..].join(" ")
+        check "expected rich_pending #{want_pending.inspect}, " \
+              "got #{@manifest.rich_pending.inspect}" do
+          @manifest.rich_pending == want_pending
         end
       when "format"
         # The body pane's `notes.format` (ticket #2). One token, no

@@ -14,3 +14,11 @@ mode EditBody
 row 4 title Another one
 row 4 depth 2
 body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+
+# What the strip SAYS, which the golden above cannot name (#102).
+# The caret lands at offset 0 on entering the body, and the seeded bold
+# run is [0,4), so B reports the run the caret is in -- the toolbar
+# answering a question it could not answer before #100 gave it a
+# `toggled` and #102 wired one.
+rich_toolbar bold:on italic:off color-red:off color-blue:off
+rich_pending none

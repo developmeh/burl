@@ -136,7 +136,20 @@ module Burl
           note_before = @body_note_id
           text_before = body_text
           run_script_step(step)
-          sync_rich_spans!(text_before, body_text) if @body_note_id == note_before
+          # `consume_pending: true`, on the same grounds as the guard
+          # above: this compare is standing in for `#update_edit_body`'s
+          # for a scripted run, and a queued style that the real keyboard
+          # consumes and a scripted `"type:"` does not would be a feature
+          # that works in the app and not in any scenario asserting it --
+          # which is the shape CLAUDE.md records `BURL_UI_SCRIPT` being
+          # structurally blind to (#102).
+          sync_rich_spans!(text_before, body_text, consume_pending: true) if @body_note_id == note_before
+          # And the other half of `#update_edit_body`'s pair, for the
+          # same reason: a step that moved the caret without typing --
+          # `down`, a `click:`, a `select:` -- must discard a queued
+          # style here too, or a scenario could assert a pending bold
+          # surviving a gesture that cancels it in the real app.
+          rich_discard_pending_if_caret_moved
         end
       end
 

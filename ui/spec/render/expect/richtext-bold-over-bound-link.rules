@@ -94,3 +94,11 @@ body_selection_covers 410 36
 body_selection_covers 500 58
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
 rich_spans [{"from":0,"to":63,"bold":true,"italic":false},{"from":63,"to":69,"bold":true,"italic":true},{"from":69,"to":75,"bold":true,"italic":false},{"from":75,"to":83,"bold":true,"italic":false,"color":[230,41,55]},{"from":83,"to":88,"bold":true,"italic":false},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]
+
+# The selection is still standing after the press, so the strip reports
+# it (#102): B on, because the whole selection is now bold -- which is
+# also what makes the SECOND press clear it (#101, criterion 3). Italic
+# and red are mixed because the selection straddles the seeded runs;
+# blue is off because that run is on the third line and outside it.
+rich_toolbar bold:on italic:mixed color-red:mixed color-blue:off
+rich_pending none

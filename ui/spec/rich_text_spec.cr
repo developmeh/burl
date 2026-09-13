@@ -704,3 +704,83 @@ describe Burl::UI::RichText do
     # where the bug was.
   end
 end
+
+# --- #101: clearing --------------------------------------------------
+#
+# `RichText.apply`'s own comment used to say attributes could be set but
+# not cleared. Two of the three always could, and **nothing asserted
+# it**: `bold: false` appeared nowhere in `ui/src` and nowhere in this
+# file across 585 lines, which is how a false comment sat on top of
+# working code long enough for ADR-0020 to correct it and the comment to
+# survive the correction. A behaviour with no caller and no assertion is
+# indistinguishable from one that does not exist.
+describe Burl::UI::RichText do
+  describe "clearing an attribute" do
+    it "removes bold when passed an explicit false, rather than storing one" do
+      bolded = Burl::UI::RichText.apply([] of Span, 0, 4, bold: true)
+      bolded.should eq [span(0, 4, bold: true)]
+
+      # Not `[span(0, 4, bold: false)]`: a run carrying nothing is
+      # `plain?`, and `#normalize` drops it. Clearing goes all the way
+      # back to the absence of a run, which is what makes it a true
+      # inverse rather than a second state that renders the same.
+      Burl::UI::RichText.apply(bolded, 0, 4, bold: false).should eq [] of Span
+    end
+
+    it "clears bold without disturbing italic on the same run" do
+      both = Burl::UI::RichText.apply([] of Span, 0, 4, bold: true, italic: true)
+      Burl::UI::RichText.apply(both, 0, 4, bold: false).should eq [span(0, 4, italic: true)]
+    end
+
+    it "clears only the characters the range covers" do
+      bolded = Burl::UI::RichText.apply([] of Span, 0, 8, bold: true)
+      Burl::UI::RichText.apply(bolded, 2, 5, bold: false).should eq [
+        span(0, 2, bold: true),
+        span(5, 8, bold: true),
+      ]
+    end
+
+    # The case clearing adds that setting never had: a run whose styling
+    # is removed may now match its neighbours, and the fuse has to notice.
+    it "fuses neighbours that match once the middle run is cleared" do
+      spans = [span(0, 3, italic: true), span(3, 6, bold: true, italic: true), span(6, 9, italic: true)]
+      Burl::UI::RichText.apply(spans, 3, 6, bold: false).should eq [span(0, 9, italic: true)]
+    end
+  end
+
+  # `nil` means "leave this attribute alone" -- every B press passes
+  # `color: nil` -- so clearing a colour needed a value of its own rather
+  # than an overload of `nil` that would strip every colour in the
+  # selection each time somebody bolded something (#101).
+  describe "clearing a colour" do
+    red = {255_u8, 0_u8, 0_u8}
+
+    it "removes the colour when passed Clear" do
+      reddened = Burl::UI::RichText.apply([] of Span, 0, 4, color: red)
+      reddened.should eq [span(0, 4, color: red)]
+      Burl::UI::RichText.apply(reddened, 0, 4,
+        color: Burl::UI::RichText::ColorOp::Clear).should eq [] of Span
+    end
+
+    it "leaves the colour alone when passed nil, which is what every B press does" do
+      reddened = Burl::UI::RichText.apply([] of Span, 0, 4, color: red)
+      Burl::UI::RichText.apply(reddened, 0, 4, bold: true).should eq [
+        span(0, 4, bold: true, color: red),
+      ]
+    end
+
+    it "keeps bold while clearing the colour" do
+      both = Burl::UI::RichText.apply([] of Span, 0, 4, bold: true, color: red)
+      Burl::UI::RichText.apply(both, 0, 4,
+        color: Burl::UI::RichText::ColorOp::Clear).should eq [span(0, 4, bold: true)]
+    end
+
+    # Text inside the range that carried no run has no colour to keep, so
+    # `Clear` and `nil` agree there and only there.
+    it "leaves plain text plain when clearing a colour across a gap" do
+      spans = [span(0, 2, color: red), span(6, 8, color: red)]
+      Burl::UI::RichText.apply(spans, 0, 8,
+        color: Burl::UI::RichText::ColorOp::Clear).should eq [] of Span
+    end
+  end
+end

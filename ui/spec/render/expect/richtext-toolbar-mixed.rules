@@ -1,0 +1,18 @@
+# A mixed selection, which is the state ADR-0020 says the two-state
+# button had to lie about.
+#
+# `select-all` covers all four seeded runs and the plain text between
+# them, so every one of the four buttons disagrees with itself. The
+# `rich_toolbar` line is the assertion this scenario exists for: a
+# golden shows four half bars, and only this says which button each one
+# belongs to and that `mixed` is what it means.
+rows 6
+selected 4
+mode EditBody
+format richtext
+# Nothing is queued: a selection was styled, not a caret.
+rich_pending none
+rich_toolbar bold:mixed italic:mixed color-red:mixed color-blue:mixed
+# The document is untouched. Reporting a state is a read.
+rich_spans [{"from":0,"to":4,"bold":true,"italic":false},{"from":6,"to":12,"bold":false,"italic":true},{"from":18,"to":26,"bold":false,"italic":false,"color":[230,41,55]},{"from":38,"to":44,"bold":false,"italic":false,"color":[0,121,241]}]
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
