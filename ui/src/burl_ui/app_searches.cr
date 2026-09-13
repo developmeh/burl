@@ -519,7 +519,16 @@ module Burl
         # day there is, this is the line that has to notice.
         was_auto = view.title == VirtualNote::SearchSource.new(
           Burl::SmartView.parse(view.body).query).label
-        @notes.set_body_lines(id, Burl::SmartView.rewrite(source.query, @notes.blocks.of(id)))
+        # **The sequence comes from here now, not from inside
+        # `.rewrite`** (#531). It is parsed from the BLOCKS rather than
+        # from `view.body` because the blocks' text is what `.rewrite`
+        # used to parse internally, and the two are only the same while
+        # nothing has written one without the other -- a difference this
+        # line must not be the first to discover. `existing` below is
+        # the id pool and nothing else; preservation comes from `parsed`.
+        blocks = @notes.blocks.of(id)
+        body_parsed = Burl::SmartView.parse(Burl::Blocks.join(blocks.map(&.text)))
+        @notes.set_body_lines(id, Burl::SmartView.rewrite(body_parsed, source.query, blocks))
         @notes.rename(id, source.label) if was_auto && view.title != source.label
         # `@view_notes` holds the rows the band draws its titles from and
         # `@view_clauses` the words under them; both just changed.

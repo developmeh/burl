@@ -149,6 +149,23 @@ So the rule correctly predicted its own next instance, in a grammar it
 did not list, in a document still Proposed, where the new author knew
 the property well enough to promise it.
 
+**#531 closed it, and the shape test is what said how.** `SmartView.parse`
+answers a sequence with one element per body line — a clause, an
+unknown key, a value it could not read, or a line that is not a clause
+at all — so the parse result is now the same shape as the input and
+writing is carrying again. `.rewrite` builds its output from that
+sequence, and the note's blocks are reduced to an id pool: hand it an
+empty one and an unrecognised line still comes back, at its position,
+byte for byte. Before #531 that line survived only because `.rewrite`
+happened to be given the blocks and re-parsed them, which is a property
+of one call site rather than of the grammar.
+
+The reporting half exists now too — both populations, told apart — and
+**it has no caller.** Paul has decided an unsupported clause gets a mark
+in the margin; it is unscheduled rather than undecided. Until it lands,
+`Parsed#gaps` is reachable from specs alone, which is a deletion
+candidate's profile and is not one.
+
 ### The shape test
 
 **Ask of a new grammar: is the parse result the same shape as the
