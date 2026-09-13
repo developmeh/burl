@@ -508,6 +508,9 @@ class Manifest
   getter link_picker_query : String
   getter link_picker_selected : Int32
   getter link_picker_rows : Array(String)
+  getter file_browser_open : Bool
+  getter file_browser_selected : String
+  getter file_browser_rows : Array(String)
   # The rename field's model side: what it holds, and whether all of it
   # is still selected. Empty/false for a manifest that predates
   # double-click rename, and for every frame not in `Mode::Rename`.
@@ -735,6 +738,10 @@ class Manifest
     @link_picker_query = picker.try(&.["query"].as_s) || ""
     @link_picker_selected = picker.try(&.["selected"].as_i) || 0
     @link_picker_rows = picker.try(&.["rows"].as_a.map(&.as_s)) || [] of String
+    browser = j["file_browser"]?
+    @file_browser_open = browser.try(&.["open"].as_bool) || false
+    @file_browser_selected = browser.try(&.["selected"].as_s) || ""
+    @file_browser_rows = browser.try(&.["rows"].as_a.map(&.as_s)) || [] of String
     @body_links = j["body_links"]?.try(&.as_a.map { |l|
       BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
     }) || [] of BodyLink
@@ -2804,6 +2811,42 @@ class Rules
         check "dictionary_armed: expected #{armed_want.inspect}, " \
               "got #{@manifest.dictionary_armed.inspect}" do
           @manifest.dictionary_armed == armed_want
+        end
+      when "file_browser_open"
+        # The file browser's list (#78), on `link_picker`'s precedent
+        # directly above and for its reason: the panel's rows are not in
+        # `rows`, so before this the golden was the only thing asserting
+        # anything about them.
+        browser_flag = parts[1] == "true"
+        check "expected file_browser_open #{browser_flag}, got #{@manifest.file_browser_open}" do
+          @manifest.file_browser_open == browser_flag
+        end
+      when "file_browser_selected"
+        # The selected entry **by name**, because the manifest's `rows`
+        # are the visible window and an index into all entries would not
+        # line up with them. `none` for a panel with no selection.
+        browser_sel = line.split(' ', 2)[1]? || ""
+        browser_sel = "" if browser_sel == "none"
+        check "expected file_browser_selected #{browser_sel.inspect}, " \
+              "got #{@manifest.file_browser_selected.inspect}" do
+          @manifest.file_browser_selected == browser_sel
+        end
+      when "file_browser_rows"
+        # The rows as drawn, `, `-separated, each `<mark> <name>` -- so
+        # naming the rows names their marks (#249) in the same breath.
+        # The four marks are `parent`, `directory`, `database`, `file`.
+        #
+        # **These are the VISIBLE rows, not every entry**, which is what
+        # makes "is the selected row still on screen" answerable here
+        # rather than by counting scanlines of the highlight colour
+        # inside the region's bbox (#52). If the name on
+        # `file_browser_selected` is in this list, it is on screen.
+        browser_raw = line.split(' ', 2)[1]? || ""
+        browser_raw = "" if browser_raw == "none"
+        browser_want = browser_raw.split(", ").map(&.strip).reject(&.empty?)
+        check "expected file_browser_rows #{browser_want.inspect}, " \
+              "got #{@manifest.file_browser_rows.inspect}" do
+          @manifest.file_browser_rows == browser_want
         end
       when "link_picker_open"
         # The wikilink dropdown (ticket #41). Worth its own rule because

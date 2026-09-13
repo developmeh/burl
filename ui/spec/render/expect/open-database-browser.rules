@@ -8,13 +8,21 @@
 # rows of the collapsed demo tree, so neither is occluded and both still
 # have to pass the ordinary ink and selection-colour rules.
 #
+#
 # Since #249 each row also draws a mark in front of its name, and this
 # frame is where `Listing::Databases` shows the pair that purpose is
 # about: the up triangle on `..` and a solid page on `scenario.burl`.
-# Nothing here asserts either -- the golden is the whole pixel-side
-# claim, because the manifest publishes the panel's rectangle and not
-# its rows (#78). `attach-browser-open.rules` argues that at length and
-# `ui/spec/browser_mark_spec.cr` is where the classification is checked.
+# **Both are asserted now (#78)** -- the two rows below carry their
+# marks, so this frame states the pair rather than describing it.
+#
+# Two rows, not the five `attach-browser-open` has, and that difference
+# is the listing doing its job: `Listing::Databases` filters the
+# sidecars this purpose has no use for, where `AnyFile` shows them.
+# Asserting both frames is what makes that a claim about the filter
+# rather than a coincidence of two fixtures.
+file_browser_open true
+file_browser_selected ..
+file_browser_rows parent .., database scenario.burl
 rows 2
 selected 0
 mode FileBrowser
