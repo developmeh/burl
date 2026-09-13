@@ -118,6 +118,72 @@ describe Burl::Blocks do
       end
     end
 
+    # Ticket #104, and it is the example above with the one condition
+    # that makes it a different case removed: **the buffer is untouched.**
+    #
+    # #104 reports the loss as happening "if toggling between src and nav
+    # modes", and the mode toggle is what produces this exact state.
+    # `App#leave_body_editor!` calls `#flush_body!` **unconditionally** --
+    # there is no dirty guard on it, by design, because a flush that
+    # merges costs nothing when there is nothing to merge. So leaving the
+    # editor writes, whether or not a key was pressed, and the buffer it
+    # writes is one that has never named the appended block.
+    #
+    # **This was the empty cell of a 2x2**, and the grid is the argument:
+    #
+    # |               | foreign REWRITE            | foreign APPEND |
+    # |---------------|----------------------------|----------------|
+    # | buffer TOUCHED| (covered elsewhere)        | line 102       |
+    # | buffer IDLE   | lines 194, 213             | **here**       |
+    #
+    # An idle buffer and an append are separately covered and were never
+    # covered together. That matters because they fail differently: a
+    # rewrite re-mints an id in an existing slot, which the
+    # ordinal-successor matching handles, while an append is a block at
+    # an ordinal the base has nothing at -- and pre-#270 it was deleted
+    # as a line the buffer never named. An idle buffer names fewer lines
+    # than a typed-in one, so it is the weakest case for the splice, not
+    # the strongest.
+    #
+    # An earlier draft of this comment claimed every other example has
+    # the buffer differing from its base. That was false when it was
+    # typed -- 194 and 213 both pass `buffer_of(base)` untouched -- and a
+    # count in a spec file is exactly what the next reader trusts instead
+    # of re-counting. "This was the missing cell" is checkable forever.
+    #
+    # The App-level path this stands in for cannot be scripted today:
+    # `App#run_script` replays every step before the first `#update`
+    # (`app_script.cr:49`), while `BURL_UI_EXTERNAL_WRITE` fires at a
+    # frame number, so "enter the editor, write from outside, leave the
+    # editor" is not expressible as a render scenario. This is the same
+    # sequence at the layer that actually decides it.
+    it "104: an untouched buffer flushed on a mode switch keeps an external append" do
+      with_test_db do |db|
+        notes, id = note_with(db, "alpha\nbeta")
+        base = notes.blocks.of(id)
+        # Not edited, not re-keyed, not marked dirty: the buffer as
+        # `BodyBlocks.load` built it and as a person who typed nothing
+        # leaves it.
+        buffer = buffer_of(base)
+
+        notes.set_body(id, "alpha\nbeta\n\nappended by mcp")
+
+        merged = notes.merge_body_lines(id, buffer, base, Burl::Blocks::Side::Mine)
+        # `diverged` rather than "nothing happened": the flush has to
+        # report that the buffer no longer spells the note, because that
+        # is what makes `#flush_body!` rebuild the editor instead of
+        # leaving the person looking at text the file does not hold.
+        merged.diverged.should be_true
+        merged.conflicts.should eq(0)
+        merged_and_sane(notes, id).should eq("alpha\nbeta\n\nappended by mcp")
+        # And the buffer's own two lines kept their identities rather
+        # than being re-minted by a write that had nothing to say about
+        # them -- the property a whole-body write would lose silently.
+        surviving = notes.blocks.of(id).map(&.stable_id)
+        surviving[0, 2].should eq(base.map(&.stable_id))
+      end
+    end
+
     # #277, and it is the file's headline example moved a few
     # microseconds later.
     #
