@@ -64,6 +64,43 @@ private def tail_entry_names(path : String) : Array(String)
   names
 end
 
+# A directory of our own to publish into (#83).
+#
+# `with_scratch_path` hands out names in the **shared** temp directory,
+# which is right for everything else here and wrong for these: the sweep
+# reads the whole directory it is publishing into, so a neighbouring spec
+# process's leftovers would be in the population under test and the
+# assertions would be about somebody else's machine state.
+private def with_publish_directory(&)
+  directory = File.tempname("burl-spec-publish", "")
+  Dir.mkdir_p(directory)
+  begin
+    yield directory
+  ensure
+    FileUtils.rm_rf(directory)
+  end
+end
+
+# Run a block as though this were a different machine (#83).
+#
+# `Burl::DeviceId` re-reads `BURL_DEVICE_ID` on every call precisely so
+# this works, and `Database.publish_device_tag` deliberately does not
+# memoise for the same reason -- a cached tag would make the two-device
+# example quietly measure one device.
+private def with_device_id(id : String, &)
+  previous = ENV["BURL_DEVICE_ID"]?
+  ENV["BURL_DEVICE_ID"] = id
+  begin
+    yield
+  ensure
+    if previous
+      ENV["BURL_DEVICE_ID"] = previous
+    else
+      ENV.delete("BURL_DEVICE_ID")
+    end
+  end
+end
+
 describe "a .burl seen from outside" do
   describe "#publish_copy_to" do
     it "is never caught half-written by a process copying it" do
@@ -201,6 +238,126 @@ describe "a .burl seen from outside" do
             db.close
           end
         end
+      end
+    end
+  end
+
+  # #83: a hard kill between writing the temporary and the `rename(2)`
+  # that consumes it leaves `.<name>.publish-...` behind, in a directory
+  # ADR-0017 assumes something else is watching — so a sync client
+  # uploads it and replicates it to every peer. Nothing removed it.
+  #
+  # **The ticket's own suggested fix — sweep "only for pids that are
+  # gone" — is unsound, and these examples are mostly about why.** In a
+  # replicated directory the leftover may have been written on another
+  # machine, and the pid in its name indexes *that machine's* process
+  # table. Reading it locally is not a weak test, it is the wrong
+  # question, and it is wrong in both directions: a live local pid 12345
+  # hides a genuinely stale file forever, and an absent one makes us
+  # delete another machine's publish *in flight* — a delete the watcher
+  # then replicates. The name carries a device tag for that reason and
+  # the third example is the one that holds it.
+  describe "stale publish temporaries (#83)" do
+    # A pid that cannot be live rather than one that probably is not:
+    # Linux caps `pid_max` at 4194304, far below this. Spawning a process
+    # and reaping it would give a pid that is merely *likely* free, and a
+    # flake here would look exactly like the sweep being wrong.
+    dead_pid = 2147483647
+
+    it "removes a leftover this device wrote whose writer is gone" do
+      with_publish_directory do |directory|
+        # The fixture is built by the **production namer**, not typed out
+        # here. A writer and a sweeper that disagreed about the filename
+        # would fail silently — the sweep would match nothing, every file
+        # would leak, and a hand-typed fixture would still be swept — so
+        # generating it from `#publish_temp_path` is what turns that
+        # drift into a red example rather than a green one.
+        leftover = Burl::Database.publish_temp_path(
+          File.join(directory, "notes.burl"), pid: dead_pid)
+        File.write(leftover, "a dead writer's partial output")
+
+        # The fixture asserts its own premise: if this pid were live the
+        # example would pass for the wrong reason.
+        Process.exists?(dead_pid).should be_false
+
+        # Two files the sweep has no business touching, because "deletes
+        # the right thing" and "deletes only that" are separate claims.
+        bystander = File.join(directory, ".hidden-but-not-ours")
+        ordinary = File.join(directory, "notes.txt")
+        File.write(bystander, "not a publish temporary")
+        File.write(ordinary, "plainly not one either")
+
+        with_test_db do |db|
+          db.publish_copy_to(File.join(directory, "notes.burl"))
+        end
+
+        File.exists?(leftover).should be_false
+        File.exists?(bystander).should be_true
+        File.exists?(ordinary).should be_true
+      end
+    end
+
+    it "leaves a leftover alone while its writer is still running" do
+      with_publish_directory do |directory|
+        # Our own pid, which is live by definition: this is the shape of
+        # a second burl on this machine publishing into the same
+        # directory right now, and deleting it would be the bug the
+        # sweep exists to avoid rather than the leak it exists to fix.
+        live = Burl::Database.publish_temp_path(
+          File.join(directory, "notes.burl"), pid: Process.pid)
+        File.write(live, "a live writer's partial output")
+
+        with_test_db do |db|
+          db.publish_copy_to(File.join(directory, "notes.burl"))
+        end
+
+        File.exists?(live).should be_true
+      end
+    end
+
+    it "leaves another device's leftover alone however dead its pid is" do
+      with_publish_directory do |directory|
+        target = File.join(directory, "notes.burl")
+        foreign = with_device_id("a-device-on-another-machine") do
+          Burl::Database.publish_temp_path(target, pid: dead_pid)
+        end
+        mine = Burl::Database.publish_temp_path(target, pid: dead_pid)
+
+        # Without this the example could pass with no device tag in the
+        # name at all: it asserts that the two fixtures really are
+        # distinguishable before asking the sweep to distinguish them.
+        File.basename(foreign).should_not eq(File.basename(mine))
+
+        File.write(foreign, "another machine's partial output")
+        File.write(mine, "ours, and its writer is gone")
+
+        with_test_db { |db| db.publish_copy_to(target) }
+
+        # Ours goes, theirs stays. The pid is identical and dead in both
+        # names, so the tag is the only thing that can be deciding it.
+        File.exists?(mine).should be_false
+        File.exists?(foreign).should be_true
+      end
+    end
+
+    it "names the temporary after the device, re-reading it every call" do
+      with_publish_directory do |directory|
+        target = File.join(directory, "notes.burl")
+        a = with_device_id("device-a") { Burl::Database.publish_temp_path(target) }
+        b = with_device_id("device-b") { Burl::Database.publish_temp_path(target) }
+        again = with_device_id("device-a") { Burl::Database.publish_temp_path(target) }
+
+        tag = ->(name : String) { File.basename(name).split('-')[1] }
+        tag.call(a).should_not eq(tag.call(b))
+        tag.call(a).should eq(tag.call(again))
+
+        # `device-a` is not hex, and that is the point: `BURL_DEVICE_ID`
+        # is returned verbatim by `DeviceId.current` so a spec can
+        # simulate two machines, which is exactly why this is hashed
+        # before it goes anywhere near a filename. A scheme that assumed
+        # 32 hex characters would put an arbitrary string — a `/`
+        # included — into a path.
+        tag.call(a).should match(/\A[0-9a-f]{12}\z/)
       end
     end
   end

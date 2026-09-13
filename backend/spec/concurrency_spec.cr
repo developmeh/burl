@@ -809,7 +809,7 @@ describe "a .burl that is not already in WAL" do
 
           journal_mode_of(published).should eq("wal")
 
-          # The temporary is `.<name>.publish-<pid>-<hex>`, so SQLite
+          # The temporary is `.<name>.publish-<device>-<pid>-<hex>`, so SQLite
           # would name its sidecars from that and `File.rename` would
           # leave them behind under a name whose database no longer
           # exists. This is the assertion that says the handle really was
