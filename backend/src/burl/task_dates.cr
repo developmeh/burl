@@ -88,6 +88,100 @@ module Burl
       Todotxt.parse_line(stamped.to_line).creation_date == on ? stamped : todo
     end
 
+    # *current* repaired, when a person has just typed an `x` marker
+    # onto a line burl had already dated — or nil when the line is not
+    # that (#522).
+    #
+    # ## The corruption this exists for
+    #
+    # Measured, on a markdown checkbox line burl wrote itself:
+    #
+    #     - [ ] 2026-08-22 Call Mom      adopted, open, created 2026-08-22
+    #       type "x "
+    #     - [ ] x 2026-08-22 Call Mom    done=true completion=2026-08-22 creation=nil
+    #
+    # todo.txt puts the **completion** date in the first slot after the
+    # marker, so the person's creation date silently becomes a
+    # completion date, the task claims it was finished on the day it was
+    # made and was never made, and `Tasks::Task#adopted?` — which asks
+    # for a creation date — starts answering **false**. Every todo.txt
+    # filter and the whole vocabulary gate on that predicate, so the
+    # task drops out of search and out of the aggregate as well.
+    #
+    # `.stamp` cannot fix it and must not: it sees a completed task
+    # whose completion predates today and refuses, which is the right
+    # answer to the question it is asked. *Which slot a date is in* is a
+    # different question.
+    #
+    # Paul's ruling of 2026-09-12 is that a marker must carry the dates
+    # the parser requires — `x <completion> <creation> text`. This is
+    # the half of it that is about a date already on the line.
+    #
+    # ## The evidence is the caller's, and it is a contradiction
+    #
+    # **This method reads only the line. The caller supplies the one
+    # fact that makes the reading sound: that the checkbox says
+    # *open*.** `MarkdownFlush.restamp` is the caller and its comment
+    # carries the argument; the short version is that burl never writes
+    # a line whose box disagrees with its text, so a line saying both
+    # *not done* and *done* is one somebody has just typed into.
+    #
+    # An earlier form of this took the editing session's entry snapshot
+    # and compared the line to its former self, which was **proof**
+    # rather than inference. It was retired on a measurement: that
+    # snapshot is keyed by block id, `BodyBlocks.flush!` re-mints ids on
+    # every autosave, and the evidence therefore expired one debounce
+    # after the keystroke. A repair that is right and usually absent is
+    # indistinguishable from no repair at all.
+    #
+    # ## What the person pays, stated as a person would meet it
+    #
+    # Somebody who types `x 2026-08-22 Call Mom` into an **open** box
+    # *meaning* "I finished this on the 22nd" has that date moved to the
+    # creation slot and today stamped as the completion. That is a
+    # reassignment, not a loss: both dates are still on the line, the
+    # line is valid todo.txt, and it is visible in the note. The
+    # alternative is the task silently losing `adopted?` and every
+    # filter with it, which is neither visible nor recoverable by
+    # reading.
+    #
+    # ## And it is not the whole of the defect
+    #
+    # A corruption that has already **reached the file** has been
+    # through a leave pass, which set the box from the text — so it
+    # reads `- [x] x 2026-08-22 Call Mom`, the contradiction is gone,
+    # and this correctly does not repair it. A line that arrived broken
+    # from another writer or another tool is not repaired either, for
+    # the same reason and rightly: nothing distinguishes it from one
+    # somebody meant.
+    #
+    # So the window closes on a **flush** rather than on a clock, which
+    # is the opposite shape to the snapshot form's and is the reason
+    # this one is worth having: every corruption is live in the session
+    # that types it, and that is when this fires.
+    def self.restamp_marker(current : String, on : String) : String?
+      todo = Todotxt.parse_line(current)
+      return nil unless todo.done
+      return nil unless displaced = todo.completion_date
+      return nil unless todo.creation_date.nil?
+      # The marker and the whitespace after it, which is the whole of
+      # what a person typing `x ` adds. Anchored, so a line whose *text*
+      # begins with an x is not mistaken for one whose marker does --
+      # that distinction is the reason #522 exists.
+      return nil unless /\Ax[ \t]+/.match(current)
+      # The lone date put back where it came from, then the completion
+      # ADR-0031 rule 1 asks for. `#reopened` first because the date has
+      # to leave the completion slot before `.stamp` will write the
+      # creation slot -- and `#completed` rather than a field assignment
+      # for `App#toggle_todo!`'s reason: the transitions move the
+      # priority too, and doing it by hand is how a line ends up spelled
+      # `x (A) 2026-08-23 ...`, which burl reads back perfectly and no
+      # other todo.txt tool does.
+      reopened = todo.reopened
+      return nil unless reopened.creation_date.nil?
+      TaskDates.stamp(reopened, displaced).completed(on: on).to_line
+    end
+
     # The day a `blocks.stable_id` was minted, or nil for an id that
     # cannot answer.
     #

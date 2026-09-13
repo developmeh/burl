@@ -1,0 +1,30 @@
+# #522's acceptance criterion that the **box** is the target and the
+# sentence is not -- asserted through something that has to happen.
+#
+# A click on the `[[wikilink]]` inside a task line follows it. The
+# alternative wording of this check, *"a click on the words leaves
+# `body_text` alone"*, is satisfied by a click that landed on nothing at
+# all, and is the shape of assertion that cannot fail. This one cannot
+# pass by accident: the selection has to move to another note and the
+# body pane has to become that note's, and only a click that resolved to
+# the link does either.
+#
+# It is also the failure #176 rejected the line-wide hit target over,
+# reached from the markdown side. A box widened to the whole item would
+# swallow exactly this press -- and the person pressing it would tick a
+# task instead of following a link, with nothing drawn to say which of
+# the two the pixel meant.
+mode Tree
+rows 6
+
+# `Getting started` (`link-followed-by-click`'s landing, from the same
+# `expand-all,down,down,down` start and for the same reason), and its
+# own body in the pane rather than the checklist that was there.
+selected 1
+row 1 title Getting started
+body_text D2 tree spike.
+
+# The note that was clicked out of still points here, which says the
+# paste flushed and the link is a real one rather than blue text that
+# happened to be under the pointer.
+backlinks A nested note, Second root note

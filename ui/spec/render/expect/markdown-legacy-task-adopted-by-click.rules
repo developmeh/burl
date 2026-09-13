@@ -1,0 +1,40 @@
+# **#522's adoption, and Paul's decision of 2026-09-12 photographed.**
+#
+# > *"adopt on click is fine, ship it that way"*
+#
+# The line clicked here is one burl has never written -- the
+# `set-format-plain` detour is `markdown-legacy-untouched`'s and for its
+# reason, since anything pasted into a *markdown* note is a line burl
+# wrote. So this is the frame that shows the cost the decision accepts:
+# a date and a marker the person never typed, in their own note, from
+# one press on a box.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+# Both dates are `2026-08-23` because `#todo_creation_date` returns
+# `today` whenever `BURL_UI_TODAY` is set, rather than inferring one
+# from the block's uuid -- the same reason
+# `markdown-legacy-edited-adopts` reads that way, and the reason this
+# frame does not expire at midnight.
+#
+# **The two neighbours are the assertion, not the decoration.** A build
+# that adopted the note rather than the line rewrites them here and
+# nowhere else in the suite: `- [x] read the ticket` keeps a `x` that is
+# the word it was written as, and `- [ ] record the goldens` gains no
+# date. `markdown-legacy-edited-adopts` makes that claim about the
+# editor's leave pass; this makes it about the gesture, which is a
+# different caller reaching the same rule.
+body_text - [x] x 2026-08-23 2026-08-23 write the ADR\n- [x] read the ticket\n- [ ] record the goldens
+
+# And the reason #309 made this a defect worth fixing rather than a
+# cosmetic complaint: **all three lines draw identically**, one adopted
+# and two prose, with nothing on screen to say which is which. That is
+# the sentence the ticket ends on -- consistency of appearance without
+# consistency of behaviour is worse than neither -- and it is now true
+# in the harmless direction, because all three boxes answer a click.
+body_drawn [x] write the ADR\n[x] read the ticket\n[ ] record the goldens
+body_lines 3
+body_actions todo-toggle:0 | todo-toggle:1 | todo-toggle:2

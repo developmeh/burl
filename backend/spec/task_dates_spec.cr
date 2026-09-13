@@ -128,4 +128,57 @@ describe Burl::TaskDates do
       Burl::TaskDates.minted_on?(UUID.random.to_s.delete('-')).should be_nil
     end
   end
+
+  describe ".restamp_marker" do
+    it "moves a lone date out of the completion slot, where a typed marker put it" do
+      # The defect in one line. `2026-08-22` was a creation date until
+      # somebody typed two characters; todo.txt puts the first date
+      # after a marker in the **completion** slot, so it became a
+      # completion date and the task started claiming it was finished on
+      # the day it was made and never made at all.
+      Burl::TaskDates.restamp_marker("x 2026-08-22 Call Mom", "2026-09-12")
+        .should eq("x 2026-09-12 2026-08-22 Call Mom")
+    end
+
+    it "is ADR-0031 rule 1's shape, priority and tags carried through" do
+      # `#completed` rather than a field assignment, and this is the
+      # example that shows why. The priority ends up **after both
+      # dates** -- `x <completion> <creation> (A) text` -- which is the
+      # spelling every other todo.txt tool reads. Setting the fields by
+      # hand at a call site produces `x (A) <date> ...` instead, which
+      # burl reads back perfectly and nothing else does; that sentence
+      # is `App#toggle_todo!`'s and this is it asserted.
+      #
+      # The expectation was written the other way round first and the
+      # run corrected it. Left recorded rather than quietly fixed,
+      # because the shape is not the one it looks like it should be.
+      Burl::TaskDates.restamp_marker("x (A) 2026-08-22 Call Mom @phone +family", "2026-09-12")
+        .should eq("x 2026-09-12 2026-08-22 (A) Call Mom @phone +family")
+    end
+
+    it "refuses every line that is not one date short of the completed form" do
+      # Each nil has its own reason and all of them are *leave it
+      # alone*, which is the side to fail on.
+      #
+      # Already both dates: correct, and not this method's business.
+      Burl::TaskDates.restamp_marker("x 2026-09-12 2026-08-22 Call Mom", "2026-09-12").should be_nil
+      # No date at all behind the marker: there is nothing in the wrong
+      # slot, and adoption is what serves that line.
+      Burl::TaskDates.restamp_marker("x Call Mom", "2026-09-12").should be_nil
+      # Not done: nothing has been marked.
+      Burl::TaskDates.restamp_marker("2026-08-22 Call Mom", "2026-09-12").should be_nil
+    end
+
+    it "reads the marker slot and not the first letter" do
+      # The distinction #522 exists for. A leading `x` is a marker at
+      # position zero and a word everywhere else, and the anchored match
+      # is what tells `x-ray` from `x `.
+      #
+      # It is belt and braces over the parse above -- a line the parser
+      # calls done with a completion date **has** a marker -- and it is
+      # kept because a reader meeting `todo.done` alone would have to go
+      # and check that the shard agrees about where a marker can sit.
+      Burl::TaskDates.restamp_marker("x-ray 2026-08-22 notes", "2026-09-12").should be_nil
+    end
+  end
 end

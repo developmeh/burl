@@ -35,3 +35,19 @@ body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-23 read the
 # than of the feature, and an unasserted one quietly changes meaning
 # when somebody edits the fixture.
 links_out none
+
+# **The numbering skips the hidden task rather than closing the gap**
+# (#522, and #296's rule in the second grammar).
+#
+# `read the ticket` is done and hidden, so the note draws two boxes and
+# they carry `0` and `2`. A producer that numbered what it was *drawing*
+# would put `1` on the second one, and then a click on `record the
+# goldens` would resolve to the task above it -- which is a silent
+# corruption of somebody's note that looks, on screen, exactly like the
+# box they clicked working. `#todotxt_lines` states that hazard for
+# todo.txt; this is the line that makes it false here.
+#
+# It is also the assertion that goes red on the tree before this ticket,
+# where the markdown marker span carried no action at all and this read
+# `body_actions none`.
+body_actions todo-toggle:0 | todo-toggle:2

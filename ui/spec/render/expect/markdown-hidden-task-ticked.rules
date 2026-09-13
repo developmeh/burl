@@ -1,0 +1,42 @@
+# #522's sharpest frame, and the one an ordinal can be wrong about.
+#
+# `tasks-hidden-markdown` is this note one step earlier: three adopted
+# tasks, the middle one done and hidden by `toggle-completed-tasks`, so
+# the pane draws two boxes carrying `todo-toggle:0` and `todo-toggle:2`.
+# The click lands on the second **drawn** row, which is the **third**
+# task -- the one case where "which box did I press" and "which task is
+# that" are different questions.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+completed_tasks hidden
+
+# The whole assertion. `record the goldens` is what got the `x`, and the
+# two lines above it are untouched -- `read the ticket` in particular,
+# which is what a renumbering build would have reached instead and
+# which is already done, so getting there would have *un*-ticked it.
+#
+# The creation dates are all `2026-08-23` because the paste is what
+# wrote these lines and `#todo_creation_date` returns today whenever
+# `BURL_UI_TODAY` is set, which is `tasks-hidden-markdown`'s own
+# reading one entry up.
+body_text - [ ] 2026-08-23 write the ADR\n- [x] x 2026-08-23 2026-08-23 read the ticket\n- [x] x 2026-08-23 2026-08-23 record the goldens
+
+# ...and the filter swallows the task the click just completed, which is
+# the second half of the same gesture and is why `body_drawn` is one
+# line. A frame asserting only `body_text` would photograph a pane that
+# still showed two boxes.
+body_drawn [ ] write the ADR
+body_lines 1
+
+# One box left, and it is still task zero rather than having been
+# renumbered by the row disappearing from under it.
+body_actions todo-toggle:0
+
+# The counts from the other side of the app, which read the note's text
+# rather than the pane: one open, two done. A click that reached the
+# wrong line leaves this at `2 open - 1 done` unchanged, or at
+# `3 open - 0 done` if it un-ticked the hidden one.
+task_counts 1 open - 2 done

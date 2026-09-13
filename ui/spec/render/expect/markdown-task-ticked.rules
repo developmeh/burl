@@ -1,0 +1,45 @@
+# #522: **a markdown checkbox is a control now, and the click is what
+# this asserts.** Before this ticket the identical frame was reachable
+# and the box was paint -- #309 drew it, nothing put a name on the span,
+# and `#structured_hit_at` had nothing to find. So the step is a
+# `click:` at the pixels the box was drawn into, never `todo-toggle:0`:
+# the named action was already dispatchable at a markdown note through
+# `#build_actions`, and it was refused one line later by
+# `#toggle_todo!`'s format guard. A scenario dispatching it would have
+# gone from one wrong answer to another without touching the gesture.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+# The write, which is the ticket. The clicked line gains the `x` and
+# today's completion date and **keeps the creation date it arrived
+# with** -- `2026-08-22`, not `2026-08-23`. That pair is the control the
+# ticket asked for by name: a fix that adopts on every click rather than
+# only on first contact ticks the box correctly and moves that date,
+# and every assertion about the box passes while it does.
+#
+# The second line is untouched, which says the ordinal resolved to the
+# line that was clicked rather than to the first task in the note.
+body_text - [x] x 2026-08-23 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens
+
+# ...and the screen, which holds none of it (#309). Both lines are
+# adopted, so `MarkdownDisplay` suppresses the marker and both dates,
+# and what is left is a checklist. This is the pair of assertions
+# `markdown-adopted-item-drawn` established: `body_text` is the file and
+# `body_drawn` is the screen, and this ticket is the second thing in the
+# suite for which those are different strings.
+body_drawn [x] write the ADR\n[ ] record the goldens
+body_lines 2
+
+# **The half a golden cannot photograph.** A box that carries a named
+# action and a box that does not are the same pixels; the pointer shape
+# is the only thing on screen that differs, and the X server draws the
+# cursor. So this line is the assertion that goes red on master's
+# binary, where the marker span is built with no `action:` at all.
+#
+# Two names and not one: `todo-toggle:1` is the neighbour nobody
+# clicked, and it is here because the producer has to number every task
+# rather than only the one it is drawing an action for.
+body_actions todo-toggle:0 | todo-toggle:1

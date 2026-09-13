@@ -495,10 +495,24 @@ module Burl
       # `#apply_spell_suggestion!` states as its own reason for gating
       # on the mode.
       #
-      #   * **The format**, because a `[ ]` is only drawn for a todotxt
-      #     note. A `todo-toggle:0` scripted at a markdown note would
-      #     otherwise rewrite its first non-blank line as a todo.txt
+      #   * **The format**, because this method's body spells a todo.txt
+      #     line. A `todo-toggle:0` arriving here at a note of another
+      #     format would rewrite its first non-blank line as a todo.txt
       #     task, which is a corruption no click can produce.
+      #
+      #     **Its premise moved, and the guard did not (#522).** It used
+      #     to read "a `[ ]` is only drawn for a todotxt note", which
+      #     stopped being true when #309 made an adopted markdown
+      #     checkbox draw as a task -- box and all -- and stayed
+      #     untouched for the two releases in between, because a guard
+      #     that refuses is still correct when the thing it refuses has
+      #     become reachable. What it was refusing then became a bug
+      #     Paul reported: the box looked exactly like the clickable
+      #     one beside it and nothing was behind it. So markdown now has
+      #     an arm of its own above rather than a share of this one, and
+      #     the reason written here is a fact about this **code** --
+      #     what its body spells -- rather than about what the screen
+      #     happens to draw.
       #   * **The editing view**, which is the ticket's own open
       #     question and the answer is *nothing happens*. The box is
       #     drawn by the structural producer and `#structured_body_lines`
@@ -538,6 +552,17 @@ module Burl
         # of the aggregate, written where it lives through its address
         # rather than through a buffer. See `app_tasks.cr`.
         return toggle_virtual_task!(index) if @shown
+        # #522's arm. A markdown checkbox is a task in a different
+        # grammar and the write is a different write, so it gets a
+        # method rather than a share of the guard below -- see
+        # `#toggle_markdown_task!` for what differs and why the box and
+        # the text have to move together.
+        #
+        # Above that guard rather than inside it, on the `@shown` arm's
+        # pattern directly overhead: which *kind* of task this index
+        # names is settled first, and the todo.txt body below is then
+        # written under one answer instead of three.
+        return toggle_markdown_task!(index) if @body_format == Tasks::MARKDOWN_FORMAT
         return unless @body_format == "todotxt"
         return if editing_body?
         return unless @body_note_id

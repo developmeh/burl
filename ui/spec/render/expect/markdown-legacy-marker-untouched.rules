@@ -1,0 +1,46 @@
+# #522's repair, and the line it must leave alone.
+#
+# `MarkdownFlush.restamp` reads *box open, text done, one date in the
+# completion slot* as proof that somebody has just typed an `x` onto a
+# line burl had dated. The proof is sound for a line burl wrote; it is
+# not a fact about who typed it, and a person can write that shape by
+# hand. So the leave pass gates the repair on `#body_row_written?` and
+# a note it has only ever read comes out byte for byte as it went in.
+#
+# **This frame is that gate's only witness.** No other legacy fixture in
+# the corpus carries a marker with a lone date behind it, so removing
+# the gate leaves every other scenario identical -- which is why the
+# hole was found by asking what population the rule runs over rather
+# than by a run.
+mode Tree
+format markdown
+rows 6
+selected 3
+row 3 title A nested note
+
+# Byte for byte. Under a repair that ran here, the first line would read
+# `- [x] x 2026-08-23 2026-08-22 Call Mom`: a completion date invented
+# today, the creation slot filled from the person's own date, and a box
+# ticked in a note nobody asked burl to write to.
+body_text - [ ] x 2026-08-22 Call Mom\n- [ ] Buy milk
+
+# And drawn whole, because an unadopted line has no marker behind its
+# sentinel for `MarkdownDisplay` to hide -- the `x` and the date are the
+# person's text and stay on screen, which is `markdown-unadopted-item-drawn`'s
+# claim met by a second shape.
+#
+# **These two lines were predicted and the run corrected them**, which
+# is why they are worth reading rather than skimming: the first task
+# wraps. `[ ] x 2026-08-22 Call Mom` is wider than the pane once the
+# date is on screen -- and it is on screen *because* nothing was
+# repaired, so the wrap is a second-order consequence of this frame's
+# own subject. A prediction of two laid-out rows was wrong for a reason
+# the assertion it guards does not care about, and the harness refused
+# to record a golden for it rather than blessing the frame.
+body_drawn [ ] x 2026-08-22 Call\nMom\n[ ] Buy milk
+body_lines 3
+
+# Both boxes are still clickable. The gate is about what the *leave
+# pass* may rewrite, not about what a person may press -- a click
+# carries Paul's adopt-on-click authority and the leave pass does not.
+body_actions todo-toggle:0 | todo-toggle:1

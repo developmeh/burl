@@ -4128,6 +4128,123 @@ markdown-adopted-item-drawn	expand-all,down,down,down,edit-body,select-all,clipb
 # else is to put it in while the note is plain and reload.
 markdown-unadopted-item-drawn	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [x] x marks the spot\n- [ ] due:tomorrow +family Call Mom,paste,escape,set-format-markdown,up,down,edit-body,escape
 
+# --- #522: the markdown checkbox becomes the control it was drawn as --
+#
+# Paul reported this as a regression and it never worked: `#todo_spans`
+# is the only place a toggle action is ever emitted, it is called from
+# the todotxt, matrix and calendar views alone, and `todo_spans` has
+# only ever existed in six files on any commit -- none of them markdown.
+# What #309 shipped was the *picture* of a control, which is the reason
+# the report was right about the screen and wrong about the history.
+#
+# **Every one of these drives `click:`, never `todo-toggle:N`.** The
+# named action is reachable either way and dispatching it would prove
+# the write and nothing about the gesture -- and the gesture is the
+# whole ticket here, because before this the span carried no name for a
+# hit test to find. `todotxt-task-ticked` says the same sentence about
+# #176; this is the second producer to need it, and the first one where
+# a passing `todo-toggle:0` and a dead box were the state of the tree.
+#
+# Neither passes through raylib's real mouse polling -- `BURL_UI_SCRIPT`
+# dispatches into `#build_actions` -- so this landed with an xdotool
+# pass on a private Xvfb as well, exactly as #176 did.
+#
+# The pixels are #176's: x 400 is the body pane's left edge and the
+# `[ ] ` run is the first span on the item's own line at indent 0, so
+# 406 is inside the box and y 16 is row 0's band. `#place_structured`
+# places both producers, which is why the same arithmetic reads the
+# same here -- and is the whole of why the hit target is the drawn
+# rectangle by identity rather than by #176's assertion being inherited.
+
+# An adopted item, ticked by clicking its box. Both pasted lines already
+# carry a creation date and boxes that agree with their text, so the
+# leave pass writes nothing and the only write in the frame is the
+# click's.
+#
+# `body_text` is the assertion, not the golden: the line gains the `x`
+# and today's completion date, keeps the creation date it had, and the
+# neighbour is untouched. A fix that adopted on every click would move
+# `2026-08-22` to `2026-08-23` here.
+markdown-task-ticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens,paste,escape,click:406:16
+
+# ...and the other direction, which is not the first one seen twice.
+# Un-ticking removes the marker *and* the completion date it stamped
+# while leaving the creation date alone, so only an assertion of each
+# says the second half happened -- #176's pairing, for its reason.
+markdown-task-unticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [x] x 2026-08-23 2026-08-22 write the ADR\n- [ ] 2026-08-22 record the goldens,paste,escape,click:406:16
+
+# **Adoption on a click, which is Paul's decision of 2026-09-12** --
+# *"adopt on click is fine, ship it that way"* -- and the frame that
+# shows what it costs somebody: one click on a box, and a date and a
+# marker they never typed are in their own note.
+#
+# The legacy detour is `markdown-legacy-untouched`'s and for its reason:
+# anything pasted into a *markdown* note is a line burl wrote, so the
+# only way to get a checklist that arrived from somewhere else is to
+# paste it while the note is plain and reload. What is clicked here is
+# therefore a line burl has never written.
+#
+# The two neighbours are the control, and they are why this is not
+# `markdown-legacy-edited-adopts` again: adoption must reach the line
+# that was clicked and no other. A build that adopted the note rather
+# than the line fails on the second and third lines in this one frame.
+markdown-legacy-task-adopted-by-click	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,set-format-markdown,up,down,click:406:16
+
+# The acceptance criterion that the box is the target and the sentence
+# is not, asserted through something that has to *happen* rather than
+# through something that has to not.
+#
+# A click on the wikilink inside a task line follows it: `selected`
+# moves and the body pane is another note's. Asserting instead that a
+# click on the words leaves `body_text` alone is satisfied by a click
+# that landed on nothing at all, which is the shape of a case that
+# cannot fail -- and a box widened to the whole line would swallow this
+# click, which is the failure #176 rejected the line-wide target over.
+markdown-task-link-still-follows	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] 2026-08-22 read [[Getting started]],paste,escape,click:500:16
+
+# ...and the click that only the filtered note can be wrong about
+# (#522, `tasks-hidden-task-ticked`'s claim in the other grammar).
+#
+# `tasks-hidden-markdown` directly above is the before frame: three
+# adopted tasks, the middle one done and hidden, so the pane draws two
+# boxes. `click:406:43` is the **second drawn row** -- rows tile from
+# `TEXT_TOP` 10 on the `ROW_HEIGHT` 22 grid, so row 1's band is y 32 to
+# 53 and row 0's is the y 16 the scenarios above click.
+#
+# The second drawn row is the **third** task. A producer that numbered
+# the boxes it was drawing rather than the tasks in the note sends
+# `todo-toggle:1` from that pixel, and `body_text` is the only thing in
+# the frame that can tell the difference: it names which line got the
+# `x`. Every pixel rule in this file passes either way.
+#
+# Both ways of being wrong are red here. A build that renumbers *and*
+# keeps the hidden-task guard reaches `read the ticket`, which is
+# hidden, so the click is refused and `body_text` does not move at all.
+# One that renumbers without the guard un-ticks it, and `body_text`
+# moves the wrong way. Neither is the line below.
+markdown-hidden-task-ticked	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR\n- [x] read the ticket\n- [ ] record the goldens,paste,escape,toggle-completed-tasks,click:406:43
+
+# ...and the line the repair must **not** touch, which no fixture in
+# this file carried before (#522).
+#
+# `- [ ] x 2026-08-22 Call Mom` is the contradiction `MarkdownFlush.restamp`
+# reads as evidence -- box open, text done, one date in the completion
+# slot -- and it reads identically whoever typed it. Here a person did,
+# in a note burl has only ever read, and a repair would put a date into
+# a line #292's ruling says stays prose.
+#
+# The leave pass gates its repair on `#body_row_written?` for exactly
+# this, and **nothing else in the corpus can fail if that gate goes**:
+# no other legacy fixture happens to carry a marker with a lone date
+# behind it, so every other frame is identical gated or not. This
+# scenario is the gate's only witness.
+#
+# The detour is `markdown-legacy-untouched`'s and for its reason:
+# anything pasted into a markdown note is a line burl wrote, so the only
+# way to get one that arrived from somewhere else is to paste it while
+# the note is plain and reload.
+markdown-legacy-marker-untouched	expand-all,down,down,down,set-format-plain,edit-body,select-all,clipboard:- [ ] x 2026-08-22 Call Mom\n- [ ] Buy milk,paste,escape,set-format-markdown,up,down,edit-body,escape
+
 # The icon gutter is paid for per row (ADR-0023 §4, ticket #328).
 #
 # Two things needed photographing and neither had a frame. Every other
