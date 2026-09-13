@@ -556,6 +556,36 @@ first and hit anyway:
   iowait, and attributing the iowait to the swap, is a comparison that
   cannot tell those two apart. Isolating one variable beat it.
 
+  **UNVERIFIED AND UNREPRODUCED, 2026-09-13 — re-derive before citing
+  again.** Not *wrong*: nobody has refuted the 4.7x, and the mechanism
+  is sound. What has happened is that the number could not be
+  reproduced and one of its supporting explanations died.
+
+  - **The sandbox is not the explanation.** Same suite, same tree, nix
+    against local: **340 s against 323 s — 1.05x.** A sandbox build of
+    this suite costs five percent.
+  - **The absolute figure does not reproduce.** #379's ext4 arm is
+    **3.21 s/example**; the same suite on an idle box today is
+    **0.205 s/example**, or ~0.314 corrected back to before #546. Still
+    **ten times** apart. Normalising by *files* rather than examples —
+    which is the right noun, since the tax is per-database — it is
+    ~0.43 s/file against ~3.2, **still ~7x**.
+  - **The 4.7x RATIO is untested.** Testing it needs the tmpfs arm run
+    again, which nobody has done. It is on *Open* with its method.
+  - **And part of the gap is now explained structurally.** #546 found
+    `apply_schema` paying **172 fsyncs per new `.burl`** on a raw
+    handle with no pragmas. tmpfs removes those; a `synchronous` pragma
+    cannot reach them. So #379's ratio and the pragma's 1.04x were
+    never measuring the same tax, and #546 alone took the suite
+    **34.9%** without touching either.
+
+  **What is NOT established is whether the 19:17 arm was taken on a
+  contended box.** If it was, the ratio is partly a load artefact and
+  the slot count and the rationing below rest on it. **Nothing here
+  licenses changing those** — they are working, and a number being
+  unreproduced is not a number being refuted. It licenses one thing:
+  **re-derive before you cite it in a new argument.**
+
   Still true and unchanged: **an OOM kill surfaces as a confusing
   compiler or linker error** in a diff that is fine, and gets debugged as
   a code problem — check `dmesg` before the diff. And still worth using,
