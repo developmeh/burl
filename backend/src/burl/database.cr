@@ -169,6 +169,42 @@ module Burl
     # (which SQLite never sees) is simply invisible to it — opening a
     # polyglot file is an ordinary SQLite open, nothing polyglot-specific
     # to do here.
+    # SQLite's file header, which every `.burl` starts with -- fifteen
+    # characters and a NUL, measured on this repo's own `burl.burl`
+    # rather than copied off the format's spec sheet. ADR-0011's
+    # polyglot puts the ZIP structures in the *tail*, so the front of a
+    # `.burl` is ordinary SQLite and this is a stable thing to look at.
+    SQLITE_HEADER = "SQLite format 3\0"
+
+    # **Is this file one of ours, answered by a READ (#520).**
+    #
+    # `.open` decides by opening: it connects, runs the migration ladder
+    # and saves. So asking it "is this a burl database" about a path
+    # that turns out not to be one means burl has already written to the
+    # file. That is acceptable when a person picked the file out of
+    # their own browser and it is not when the path arrived in a URL
+    # from a web page -- `burl://open/<path>` has to be able to refuse a
+    # wrong path *without having touched it*.
+    #
+    # So this reads sixteen bytes and closes. It does **not** promise
+    # the file is a valid or current burl database; `.open` and the
+    # migration ladder still own that, and a truncated or corrupt one
+    # fails there exactly as it always did. It promises only that
+    # opening it is not obviously a mistake, which is the question a
+    # caller holding an untrusted path actually has.
+    def self.database_file?(path : String) : Bool
+      return false unless File.file?(path)
+      File.open(path) do |io|
+        header = Bytes.new(SQLITE_HEADER.bytesize)
+        io.read_fully?(header) ? String.new(header) == SQLITE_HEADER : false
+      end
+    rescue File::Error
+      # Unreadable is not ours, for this question's purpose. A caller
+      # that needs to tell "absent" from "forbidden" apart has
+      # `File.exists?` and its own error; this one is a gate.
+      false
+    end
+
     # Every `.burl` that is opened is also brought up to the current
     # schema (`Burl::Migrate`, keyed on `PRAGMA user_version`). A file
     # already at the current version costs one header read and nothing

@@ -1,0 +1,164 @@
+require "./note_ref"
+
+module Burl
+  module UI
+    # What a `burl://` URL asks burl to do (#520).
+    #
+    # Its own raylib-free module for `note_ref.cr`'s reason: the grammar
+    # is specced without a window, and this one is reached from `ui.cr`
+    # before any window exists at all.
+    #
+    # ## Two verbs, and the split between them is the decision
+    #
+    # `NoteRef` owns the spelling of **one** verb -- `burl://note/<id>`,
+    # an address *inside* a database. This module owns the question one
+    # level up: which verb is this, and is it one we have.
+    #
+    #     burl://note/<32-hex|digits>[#<line>]   an address in the open file
+    #     burl://open/<local path>               a file to open
+    #
+    # **`open` and `import` are two functions, not one with a mode.**
+    # Paul's words on #520: *"burl open paths can be local only and
+    # import is something else. So you are colluding burl open with burl
+    # import 2 functions."*
+    #
+    # **Local is what `open` IS, not a restriction placed on it.** There
+    # is no remote variant to guard against: a remote `.burl` cannot be
+    # had without an authenticated session, and that gate is deliberate
+    # -- *"I would not be able to blind download a burl without authing
+    # first which is intentional."* So the `://` refusal below is a
+    # statement about **spelling** (a URL is not a path) rather than a
+    # security measure standing between a caller and a fetch. There is
+    # nothing on the other side of it.
+    #
+    # Which is why `import/` will take a **source** and not a path, and
+    # why neither verb should grow a parameter the other could reuse.
+    # The precedent this file sets, deliberately: two verbs, different
+    # shapes, no shared argument.
+    #
+    # ## The surface, since any page can emit one of these
+    #
+    # A forged `burl://open/...` link can ask you to open **a burl file
+    # you already have on this machine**. That is the whole of it, and
+    # Paul weighed it and declined a gate: *"I guess someone could
+    # fabricate this but now I am wondering what the value would be."*
+    # No confirmation dialog, no directory allowlist.
+    #
+    # Two conditions still hold, and they are about being *correct*
+    # rather than about being safe. Both are the caller's in `ui.cr`,
+    # because both are questions about the filesystem:
+    #
+    #   * **it must already exist** -- `open/` never creates, so a wrong
+    #     path is a visible refusal and not a new empty database;
+    #   * **it must already be a burl database**, decided by
+    #     `Burl::Database.database_file?`, which *reads* sixteen bytes.
+    #     Deciding by opening would mean a mistyped path becomes a file
+    #     burl has written to.
+    #
+    # This module's own job stops where the filesystem starts: it says
+    # what the URL *asks for*, never whether the answer is available.
+    module BurlUrl
+      SCHEME = "burl://"
+
+      # The verbs this build knows. An unknown verb parses to `nil` --
+      # the same position `NoteRef.parse` takes about an unknown
+      # spelling, and for the same reason: a link written against a
+      # future verb should fail visibly rather than being bent into the
+      # nearest one we do have.
+      NOTE_VERB = "note/"
+      OPEN_VERB = "open/"
+
+      # `burl://open/<path>`: open this database.
+      #
+      # The path is carried verbatim. Percent-decoding happens here
+      # because a URL is where a space becomes `%20`, and a person's
+      # `~/My Notes/work.burl` is a perfectly ordinary path that cannot
+      # survive a URL otherwise.
+      record OpenDatabase, path : String
+
+      # `burl://note/<id>`: an address inside whichever database is
+      # open. Carries `NoteRef`'s own parsed target rather than
+      # re-spelling it, so there is one authority on that grammar.
+      record OpenNote, target : NoteRef::Target
+
+      alias Request = OpenDatabase | OpenNote
+
+      # `nil` for anything that is not ours, exactly as
+      # `NoteRef.parse`. A caller hands this any argument it was given
+      # and asks "is this a burl URL, and which".
+      def self.parse(url : String) : Request?
+        return nil unless url.starts_with?(SCHEME)
+        rest = url[SCHEME.size..]
+
+        if rest.starts_with?(OPEN_VERB)
+          path = decode(rest[OPEN_VERB.size..])
+          return nil if path.empty?
+          # A path, not a URL -- a spelling rule, not a gate. Nothing
+          # here would fetch `burl://open/https://host/x.burl` if it
+          # were allowed through; it would be treated as a relative
+          # path named `https:` and refused one layer down as not a
+          # file. Refusing it *here* is the difference between "burl
+          # cannot find https:/host/x.burl" and saying what is actually
+          # wrong: `open` takes a path and this is a URL.
+          return nil if path.includes?("://")
+          OpenDatabase.new(path)
+        elsif rest.starts_with?(NOTE_VERB)
+          # Handed back whole, because `NoteRef` owns this spelling and
+          # a second parser for it is a second thing to keep in step.
+          (target = NoteRef.parse(url)) ? OpenNote.new(target) : nil
+        end
+      end
+
+      FILE_SCHEME = "file://"
+
+      # A `file://` URL back into the path it names; anything else
+      # unchanged.
+      #
+      # **This is the other half of registering the scheme, not a
+      # nicety.** A desktop entry that handles `x-scheme-handler/burl`
+      # must use `%u`, and `%u` is what a file manager fills with
+      # `file:///home/...` for an ordinary double-click where `%f`
+      # would have given a plain path. Without this, adding the scheme
+      # to the entry that already carried `MimeType=` would have broken
+      # the file-type association v1.46.1 landed.
+      #
+      # A host part is dropped when it is empty or `localhost`, which
+      # is the only shape a local file manager produces, and refused
+      # otherwise -- `file://otherbox/x.burl` names a file on another
+      # machine and burl has no way to open that.
+      def self.strip_file_scheme(argument : String) : String
+        return argument unless argument.starts_with?(FILE_SCHEME)
+        rest = argument[FILE_SCHEME.size..]
+        # `file:///path` -- empty host, the usual form.
+        return decode(rest) if rest.starts_with?('/')
+        host, slash, tail = rest.partition('/')
+        return argument if slash.empty?
+        host == "localhost" ? decode("/#{tail}") : argument
+      end
+
+      # Minimal percent-decoding: `%NN` and nothing else.
+      #
+      # Not `URI.decode`, and that is deliberate rather than
+      # not-invented-here. `URI.decode` also turns `+` into a space,
+      # which is a form-encoding rule and not a path rule -- and a file
+      # called `c++ notes.burl` is a real thing somebody has. A path
+      # that arrives here has exactly one transformation applied to it
+      # on the way out, so a round trip is something a spec can state.
+      private def self.decode(raw : String) : String
+        String.build do |io|
+          i = 0
+          while i < raw.bytesize
+            if raw.byte_at(i) == '%'.ord && i + 2 < raw.bytesize &&
+               (hex = raw[i + 1, 2].to_u8?(16))
+              io.write_byte(hex)
+              i += 3
+            else
+              io.write_byte(raw.byte_at(i).to_u8)
+              i += 1
+            end
+          end
+        end
+      end
+    end
+  end
+end
