@@ -770,6 +770,36 @@
           # file its own icon rather than SQLite's generic one.
           install -Dm644 assets/burl-mime.xml \
             $out/share/mime/packages/burl.xml
+
+          # #520: **the two files above are declarations, and on a
+          # `nix profile` install nobody compiles them.** home-manager
+          # collects `share/applications` and `share/icons` and compiles
+          # the mime database; `nix profile` symlinks the output and
+          # runs no activation hooks, so `share/mime/packages/burl.xml`
+          # stays a source file and `application/x-burl` never exists.
+          # Reproduced in an isolated profile -- a `.burl` reads as
+          # `application/vnd.sqlite3` there, identically to a machine
+          # with burl not installed at all.
+          #
+          # The database is **not** compiled here, and that is measured
+          # rather than a preference: `shared-mime-info` ships
+          # `share/mime/mime.cache` itself, so a second provider
+          # collides in `buildEnv` -- and with it installed alongside,
+          # the profile's cache becomes a symlink to *its* prebuilt one,
+          # which knows nothing about burl. The profile's cache is stale
+          # with respect to its own `packages/` directory either way.
+          #
+          # So the compilation is a step the person runs once, into
+          # `XDG_DATA_HOME`, which is searched unconditionally. See the
+          # script's own header for the full argument and for what was
+          # left unmeasured.
+          install -Dm755 ${./register-desktop.sh} $out/bin/burl-register-desktop
+          substituteInPlace $out/bin/burl-register-desktop \
+            --subst-var-by prefix "$out" \
+            --subst-var-by update_mime_database \
+              "${pkgs.shared-mime-info}/bin/update-mime-database" \
+            --subst-var-by update_desktop_database \
+              "${pkgs.desktop-file-utils}/bin/update-desktop-database"
         '' + lib.optionalString isDarwin ''
           # The macOS counterpart of the XDG block above -- a different
           # shape rather than a translation of the same one. Linux
