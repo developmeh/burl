@@ -9,6 +9,9 @@ require "../database"
 require "../import"
 require "../conflicts"
 require "../write_conflicts"
+require "../search"
+require "../search_vocabulary"
+require "../smart_view"
 
 module Burl
   module MCP
@@ -133,6 +136,33 @@ module Burl
       # published schema and compares it to the canonical list, so the
       # derivation is asserted and not merely written.
       FORMAT_ENUM = Burl::Note::FORMATS.to_json
+
+      # The `enum`s for `burl_search_query`'s own word-valued
+      # properties, and for `burl_search_vocabulary`'s `family`, ready
+      # to interpolate into the schemas below (#540).
+      #
+      # Derived for the reason `FORMAT_ENUM` directly above is: a
+      # schema here is a JSON *string literal* that no compiler reaches
+      # into, so a fifth search kind, a third join or a fifth
+      # vocabulary family added to the engine and not to a heredoc
+      # would be a value this server accepts and its own advertised
+      # schema calls invalid. Through `SmartView`'s words rather than
+      # through `Enum#to_s`, because those are the words a saved view's
+      # body already spells and the whole point of this surface is that
+      # the two are one grammar.
+      KIND_ENUM   = Search::Query::ALL_KINDS.map { |kind| SmartView.kind_word(kind) }.to_json
+      JOIN_ENUM   = Search::Join.values.map { |join| SmartView.join_word(join) }.to_json
+      FAMILY_ENUM = Search::Vocabulary::Family.values
+        .map { |family| Tools.vocabulary_family_word(family) }.to_json
+
+      # `match` and `case` are the two whose default is spelled by
+      # *absence* in a view body -- a `match:` line is written only for
+      # a regex, a `case:` line only when it disagrees with `match`. So
+      # "text" is this surface's name for the default rather than a
+      # constant `SmartView` holds, and it is written out here while
+      # the other three sides come from `SmartView`.
+      MATCH_ENUM = ["text", SmartView::MATCH_REGEX].to_json
+      CASE_ENUM  = [SmartView::CASE_SENSITIVE, SmartView::CASE_INSENSITIVE].to_json
 
       # The three spellings `Attachment::Kind.from_sql` reads and
       # `#write_attachment` emits — lowercase, matching the SQL text
@@ -333,15 +363,17 @@ module Burl
       # name is not one of them.
       private def dispatch_read(name : String, arguments : JSON::Any) : String?
         case name
-        when "burl_search"          then search(arguments)
-        when "burl_note_read"       then note_read(arguments)
-        when "burl_tree"            then tree(arguments)
-        when "burl_backlinks"       then backlinks(arguments)
-        when "burl_links_out"       then links_out(arguments)
-        when "burl_ancestors"       then ancestors(arguments)
-        when "burl_links_graph"     then links_graph(arguments)
-        when "burl_attachment_list" then attachment_list(arguments)
-        when "burl_task_list"       then task_list(arguments)
+        when "burl_search"            then search(arguments)
+        when "burl_search_vocabulary" then search_vocabulary(arguments)
+        when "burl_search_query"      then search_query(arguments)
+        when "burl_note_read"         then note_read(arguments)
+        when "burl_tree"              then tree(arguments)
+        when "burl_backlinks"         then backlinks(arguments)
+        when "burl_links_out"         then links_out(arguments)
+        when "burl_ancestors"         then ancestors(arguments)
+        when "burl_links_graph"       then links_graph(arguments)
+        when "burl_attachment_list"   then attachment_list(arguments)
+        when "burl_task_list"         then task_list(arguments)
           # Reintegration is read-only here (#149): these two say what a
           # drain would do and what a past one queued, and nothing in the
           # table drains or resolves.
@@ -427,6 +459,446 @@ module Burl
             end
           end
         end
+      end
+
+      # The vocabulary listing is capped like every other listing here,
+      # and its own number rather than the task default: this counts
+      # *words*, and a notebook has far fewer distinct tags than tasks.
+      DEFAULT_VOCABULARY_LIMIT = 200
+
+      # The words this file's filters can be made of, counted (#540).
+      #
+      # `Search::Vocabulary.of` is the whole of the work, and it is the
+      # same call the drawer's `+ filter` completion makes -- so what a
+      # model may filter on and what a person is offered are one list
+      # rather than two that drift. The population is every task in the
+      # file, done or not, in either grammar; filtering the population
+      # is `burl_search_query`'s job, after a term has been chosen.
+      #
+      # **`filter` is the field to read, not `label`.** Three of the
+      # four families become a `burl_search_query` term on their own
+      # and one does not: a pair *key* is half a `Search::Pair`, so
+      # `due:` is a word this file uses and is not a filter, and
+      # `filter` is null for exactly those. That is a fact about the
+      # key rather than a gap in the query -- #519 is the ticket that
+      # enumerates pair *values*, and until it lands there is nothing
+      # here to complete `due:` with.
+      private def search_vocabulary(args : JSON::Any) : String
+        limit = change_limit(args, DEFAULT_VOCABULARY_LIMIT)
+        entries = Search::Vocabulary.of(@tasks)
+        if word = arg_s?(args, "family")
+          wanted = vocabulary_family(word)
+          entries = entries.select { |entry| entry.family == wanted }
+        end
+
+        JSON.build do |json|
+          json.object do
+            # The same pair every capped listing in this table reports,
+            # and for the same reason: `count` is the full number
+            # matched, above a listing that may be shorter than it.
+            json.field "count", entries.size
+            json.field "truncated", entries.size > limit
+            json.field "terms" do
+              json.array do
+                entries.first(limit).each do |entry|
+                  json.object do
+                    json.field "family", vocabulary_family_word(entry.family)
+                    json.field "name", entry.name
+                    json.field "label", entry.label
+                    json.field "count", entry.count
+                    json.field "filter", entry.term ? entry.label : nil
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      # A structured search: the engine the drawer runs, executed and
+      # never stored (#540).
+      #
+      # ## It answers in two lists because a query asks two questions
+      #
+      # `notes` is every note that matched, as `{id, title}` --
+      # `burl_search`'s shape, so the two search tools answer in one
+      # vocabulary. `tasks` is every *task line* that matched, in
+      # `burl_task_list`'s row shape, so a row this returns is
+      # addressed by the same `{note_id, line}` pair `burl_task_complete`
+      # and `burl_task_edit` take.
+      #
+      # A note whose task matched is in **both** lists, which is the
+      # honest answer rather than a tidy one: `notes` says which notes
+      # the query found and `tasks` says which of their lines did, and
+      # a rule that hid one behind the other would be a rule nobody
+      # could guess from the output.
+      #
+      # ## Executed, never stored
+      #
+      # Nothing here writes. A slice a model wants for the length of
+      # one answer is this call; a slice a *person* asked to keep is a
+      # saved view, and saving one is a different tool with a reason
+      # attached to it.
+      private def search_query(args : JSON::Any) : String
+        limit = change_limit(args, DEFAULT_TASK_LIMIT)
+        done = arg_b?(args, "done")
+        query = build_query(args)
+
+        # A query with no text and no terms is not a refusal in the
+        # drawer -- it is an open panel nobody has typed into yet, and
+        # `Search.run` correctly answers it with an empty document. A
+        # tool call has no such state, and that empty document would
+        # reach a model as "your filters matched nothing" when what
+        # happened is that it asked no question. Refused here for
+        # exactly the reason `#task_list` refuses to go through
+        # `Tasks#of`: a zero a model will believe is worse than an
+        # error it can act on.
+        unless query.runnable?
+          raise ToolFailure.new(
+            "A query needs something to look for: pass find, or at least one " \
+            "tag, pair, prio or group term. Filters alone (kind, in, case, " \
+            "match, lines) narrow a search and are not one.")
+        end
+
+        document = Search.run(@notes, query)
+        # `Match::Regexp` with a pattern that does not compile. The
+        # engine reports it rather than raising because a drawer keeps
+        # drawing while somebody types half a pattern; a tool call is
+        # one shot with no half-typed state to preserve, so it becomes
+        # the failure the caller can act on.
+        if reason = document.error
+          raise ToolFailure.new("find is not a valid regular expression: #{reason}")
+        end
+
+        JSON.build do |json|
+          json.object { write_search_result(json, document, search_query_tasks(document, done), limit) }
+        end
+      end
+
+      # One search document as JSON, and it is a method rather than the
+      # tail of `#search_query` so that a **second** caller answers in
+      # the same shape: #540's saved-view runner is the same document
+      # from a different source, and a client that has learned to read
+      # one answer should not have to learn a second.
+      #
+      # It writes fields into an object somebody else opened, so that
+      # caller can add its own beside these -- the view runner's report
+      # of the lines it could not read has no place in a search's
+      # answer and every place in a view's.
+      private def write_search_result(json : JSON::Builder,
+                                      document : Search::Document,
+                                      tasks : Array(Tasks::Task),
+                                      limit : Int32) : Nil
+        # What the query actually was, as the clause lines a saved view
+        # carries. Serialised out of the `Query` rather than echoed back
+        # from the arguments, so it says what the engine was given --
+        # normalisation, defaults and grouping included.
+        json.field "query" do
+          json.array { SmartView.serialize(document.query).each { |line| json.string(line) } }
+        end
+        json.field "note_count", document.sections.size
+        json.field "notes_truncated", document.sections.size > limit
+        json.field "notes" do
+          json.array do
+            document.sections.first(limit).each do |section|
+              json.object do
+                json.field "id", section.note_id
+                json.field "title", section.title
+              end
+            end
+          end
+        end
+        json.field "task_count", tasks.size
+        json.field "tasks_truncated", tasks.size > limit
+        json.field "tasks" do
+          json.array { tasks.first(limit).each { |task| write_task(json, task) } }
+        end
+        # Facts about the run rather than about the hits: how many notes
+        # the scope let this look at, out of how many the file holds. A
+        # `searched` far below `total` with a scope nobody meant to set
+        # is the one thing that explains an answer that looks too small.
+        json.field "searched", document.searched
+        json.field "total", document.total
+        # A scope entry that named no note -- a subtree deleted since
+        # the view was written, typically. Reported rather than raised:
+        # the search ran on what was left, and saying so is what stops
+        # that being silent.
+        json.field "skipped" do
+          json.array do
+            document.skipped.each do |skip|
+              json.object do
+                json.field "stable_id", skip.stable_id
+                json.field "exclude", skip.exclude
+                json.field "reason", skip.reason.to_s.underscore
+              end
+            end
+          end
+        end
+        # Only ever present on a hitless search, and every one of them
+        # has been run: `hit_count` is measured rather than estimated,
+        # which is what makes this an offer and not a guess.
+        json.field "widenings" do
+          json.array do
+            document.widenings.each do |widening|
+              json.object do
+                json.field "kind", widening.kind.to_s.underscore
+                json.field "label", widening.label
+                json.field "hit_count", widening.hit_count
+              end
+            end
+          end
+        end
+      end
+
+      # The task rows behind a document's task-line hits.
+      #
+      # A `Search::Line` is a line of a body that carries *why* it hit;
+      # a `Tasks::Task` is the addressed, parsed thing every task tool
+      # in this table takes. This is the join between the two, and it
+      # is a join rather than a second search: the hit lines whose
+      # `reasons` include a `#task_line?` kind are exactly the task
+      # lines the engine matched, and `Tasks.of_body` turns those line
+      # numbers into rows.
+      #
+      # ## The second read is the dangerous part, and it re-resolves
+      #
+      # A `Search::Section` holds an id and a title by design -- a
+      # result document is a result, not a second copy of the database
+      # -- so the note is fetched again here. That is **two reads of one
+      # note**, and burl is explicitly meant to be running on this file
+      # at the same time: between them a line can be inserted above a
+      # hit, which moves every number below it and leaves an address
+      # that still names a task, just the wrong one. Silently.
+      # `#task_list` avoids this by reading once; here reading once is
+      # not available, so the numbers are re-resolved instead.
+      #
+      # `TaskWrite.locate` is that rule, and reaching for it rather than
+      # comparing the text here is the point: `search.cr`'s own
+      # `.reresolve` says this promise "was two implementations, which
+      # **disagreed**" until #498 unified them, and a third would be the
+      # same bug again. It answers the line when the text is still
+      # there, the line the text moved to, and nil when it is gone or
+      # when two identical lines make the new home unnameable. `nil`
+      # drops the row: the note is still in `notes`, so the answer says
+      # "this note matched, the line moved" rather than handing out an
+      # address that would edit somebody else's text.
+      #
+      # `.reresolve` itself is not the call because it fetches the note
+      # per line and maps a miss to 0 -- the note's top, which is right
+      # for a cursor to jump to and wrong for a task address.
+      #
+      # `done` filters here rather than in the query for the reason it
+      # is not a `Search` concept at all: the grammar has no clause for
+      # it, so a saved view could not carry one. It is a listing option
+      # of `burl_task_list`'s, applied to a listing, and passing it
+      # through `of_body` is what keeps it exactly that tool's rule
+      # rather than a second opinion about what "done" means.
+      #
+      # **The asymmetry is forced rather than chosen**, and it is worth
+      # saying so because the next reader will meet it as an oversight:
+      # a `done` *clause* on the query would be a filter no saved view
+      # could ever round-trip. `SmartView` has no key to spell it, so a
+      # query holding one would serialise to a body that parses back
+      # without it -- the same query saved and reloaded answering a
+      # different question. The place to fix that is the grammar, the
+      # way #540's `archived` member does it, not this tool.
+      private def search_query_tasks(document : Search::Document,
+                                     done : Bool?) : Array(Tasks::Task)
+        rows = [] of Tasks::Task
+        document.sections.each do |section|
+          matched = section.hit_lines.select(&.reasons.any?(&.task_line?))
+          next if matched.empty?
+          note = @notes.find(section.note_id)
+          next unless note && Tasks.reads?(note.format)
+          fresh = Blocks.split(note.body)
+          wanted = matched.compact_map do |line|
+            TaskWrite.locate(fresh,
+              LineAddress.new(note_id: section.note_id, line: line.number, text: line.text))
+          end.to_set
+          next if wanted.empty?
+          Tasks.of_body(note.id, note.title, note.body, note.format, done: done)
+            .each { |task| rows << task if wanted.includes?(task.line) }
+        end
+        rows
+      end
+
+      # A `Search::Query` out of tool arguments, in the saved view's
+      # own grammar.
+      #
+      # **Every value here is a clause token**, read by the same
+      # `SmartView` functions `.parse` uses on a `format = 'view'`
+      # body: `+project`, `@context`, `key:value`, `(A)`, a leading
+      # `-` to exclude, and `+<stable_id>` / `-<stable_id>` for a scope
+      # entry. One grammar and one parser, so a query a model runs here
+      # and a view somebody keeps are the same query -- and a token
+      # this stops accepting stops being accepted in a `.burl` at the
+      # same moment, rather than drifting into a second dialect.
+      #
+      # The key says which member a token must be, exactly as it does
+      # in a body: `prio:+work` is refused rather than quietly becoming
+      # a tag. ADR-0039's "refuse, do not guess", at token level.
+      #
+      # Nothing is clamped. `Query` clamps `context_lines` because a
+      # slider cannot leave its range and a file written by a later
+      # build might; an argument out of range is a caller asking for
+      # something this cannot do, and the answer to that is a refusal
+      # it can read rather than a silently different search.
+      # One reader per clause, and the assembly here. Split that way
+      # because `checks.burl-shape` asked for it -- and the split it
+      # forced is the grammar's own, one method per `SmartView` key, so
+      # the thing to check against a clause's rule is a method named
+      # after that clause rather than a paragraph of a long one.
+      private def build_query(args : JSON::Any) : Search::Query
+        Search::Query.new(
+          text: arg_s?(args, SmartView::FIND) || "",
+          kinds: query_kinds(args),
+          match: query_match(args),
+          scope: query_scope(args),
+          tags: query_terms(args),
+          groups: query_groups(args),
+          case_sensitive: query_case(args),
+          context_lines: query_context_lines(args))
+      end
+
+      # "text" is this surface's name for the default because a view
+      # body spells it by *absence* -- see `MATCH_ENUM`.
+      private def query_match(args : JSON::Any) : Search::Match
+        case word = arg_s?(args, SmartView::MATCH)
+        when nil, "text"            then Search::Match::Text
+        when SmartView::MATCH_REGEX then Search::Match::Regexp
+        else
+          raise ToolFailure.new(
+            %(match must be "text" or "#{SmartView::MATCH_REGEX}", got #{word.inspect}))
+        end
+      end
+
+      # `nil` rather than a default, deliberately: `Query` welds the
+      # default to `match` -- insensitive for text, sensitive for a
+      # regex -- and that weld is a constraint from disk rather than a
+      # preference, so choosing a value here would quietly break it.
+      private def query_case(args : JSON::Any) : Bool?
+        case word = arg_s?(args, SmartView::CASE)
+        when nil                         then nil
+        when SmartView::CASE_SENSITIVE   then true
+        when SmartView::CASE_INSENSITIVE then false
+        else
+          raise ToolFailure.new(
+            %(case must be "#{SmartView::CASE_SENSITIVE}" or ) +
+            %("#{SmartView::CASE_INSENSITIVE}", got #{word.inspect}))
+        end
+      end
+
+      private def query_kinds(args : JSON::Any) : Array(Search::Kind)
+        words = arg_strings?(args, SmartView::KIND)
+        return Search::Query::ALL_KINDS unless words
+        # An empty array is refused rather than read as "all four".
+        # `Query` takes no kinds to mean no text hits anywhere, which is
+        # a state the drawer's toggles can reach and an argument cannot
+        # have been meant to ask for.
+        raise ToolFailure.new("kind must name at least one kind") if words.empty?
+        words.map do |token|
+          SmartView.kind_of(token) ||
+            raise ToolFailure.new(
+              "kind must be one of #{Search::Query::ALL_KINDS.map { |k| SmartView.kind_word(k) }.join(", ")}, " \
+              "got #{token.inspect}")
+        end
+      end
+
+      private def query_scope(args : JSON::Any) : Array(Search::Place)
+        (arg_strings?(args, SmartView::IN) || [] of String).map do |token|
+          SmartView.place_of(token) ||
+            raise ToolFailure.new(
+              "in entries are +<stable_id> to search a subtree or -<stable_id> " \
+              "to exclude one, got #{token.inspect}")
+        end
+      end
+
+      # The loose `tag:`, `pair:` and `prio:` clauses. The key says
+      # which member the token must be, so `prio:+work` refuses rather
+      # than quietly becoming a tag -- `.parse`'s own rule, and the
+      # reason this reads all three keys in one place rather than
+      # three.
+      private def query_terms(args : JSON::Any) : Array(Search::Term)
+        terms = [] of Search::Term
+        {SmartView::TAG, SmartView::PAIR, SmartView::PRIO}.each do |key|
+          next unless tokens = arg_strings?(args, key)
+          tokens.each do |token|
+            term = SmartView.term_of(token)
+            unless term && SmartView.term_key(term) == key
+              raise ToolFailure.new("#{key} entries look like #{term_example(key)}, " \
+                                    "optionally with a leading - to exclude; got #{token.inspect}")
+            end
+            terms << term
+          end
+        end
+        terms
+      end
+
+      private def query_groups(args : JSON::Any) : Array(Search::Group)
+        (arg_objects?(args, SmartView::GROUP) || [] of JSON::Any).map do |entry|
+          word = arg_s(entry, "join")
+          join = SmartView.join_of(word) ||
+                 raise ToolFailure.new(%(group join must be "any" or "all", got #{word.inspect}))
+          members = (arg_strings?(entry, "terms") || [] of String).map do |token|
+            SmartView.term_of(token) ||
+              raise ToolFailure.new("group terms look like +project, @context, key:value or (A), " \
+                                    "optionally with a leading - to exclude; got #{token.inspect}")
+          end
+          Search::Group.new(join: join, terms: members)
+        end
+      end
+
+      private def query_context_lines(args : JSON::Any) : Int32
+        lines = arg_i32?(args, SmartView::LINES) || Search::DEFAULT_CONTEXT_LINES
+        unless (Search::MIN_CONTEXT_LINES..Search::MAX_CONTEXT_LINES).includes?(lines)
+          raise ToolFailure.new(
+            "lines must be between #{Search::MIN_CONTEXT_LINES} and " \
+            "#{Search::MAX_CONTEXT_LINES}, got #{lines}")
+        end
+        lines
+      end
+
+      # What a refusal shows the caller a token of this key looks like.
+      # One sentence per key rather than one for all three, because the
+      # sigil *is* the key here and a message naming all four sigils
+      # would not say which one was wrong.
+      private def term_example(key : String) : String
+        case key
+        when SmartView::TAG  then "+project or @context"
+        when SmartView::PAIR then "key:value"
+        else                      "(A)"
+        end
+      end
+
+      # The word a vocabulary family is written as, and the family a
+      # word names. An exhaustive `case` rather than `#to_s.underscore`
+      # so that a fifth family is a compile error at both ends instead
+      # of a word that silently appears in one and is unmatchable in
+      # the other.
+      # A class method rather than an instance one so that
+      # `FAMILY_ENUM` below is built from it: the published schema and
+      # the value this emits are then the same table, which is #170's
+      # rule and the reason `FORMAT_ENUM` exists.
+      def self.vocabulary_family_word(family : Search::Vocabulary::Family) : String
+        case family
+        in .project?  then "project"
+        in .context?  then "context"
+        in .pair_key? then "pair_key"
+        in .priority? then "priority"
+        end
+      end
+
+      private def vocabulary_family_word(family : Search::Vocabulary::Family) : String
+        Tools.vocabulary_family_word(family)
+      end
+
+      private def vocabulary_family(word : String) : Search::Vocabulary::Family
+        Search::Vocabulary::Family.each do |family|
+          return family if vocabulary_family_word(family) == word
+        end
+        raise ToolFailure.new(
+          "family must be one of #{Search::Vocabulary::Family.values.map { |f| vocabulary_family_word(f) }.join(", ")}, " \
+          "got #{word.inspect}")
       end
 
       private def note_read(args : JSON::Any) : String
@@ -4288,6 +4760,38 @@ module Burl
         end
       end
 
+      # An array-of-strings argument, or nil when it is absent (#540).
+      #
+      # Absent and empty are **not** folded together here, which is the
+      # whole reason this returns a nilable array rather than an empty
+      # one: `burl_search_query`'s `kind` reads an empty array as a
+      # caller asking for no kinds at all and refuses it, while an
+      # absent `kind` means the default four. A helper that returned
+      # `[] of String` for both would make those two calls
+      # indistinguishable at the point that has to tell them apart.
+      private def arg_strings?(args : JSON::Any, key : String) : Array(String)?
+        value = args[key]?
+        return nil if value.nil? || value.raw.nil?
+        array = value.as_a? || raise ToolFailure.new("#{key} must be an array of strings")
+        array.map do |entry|
+          entry.as_s? || raise ToolFailure.new("Each entry in #{key} must be a string")
+        end
+      end
+
+      # An array-of-objects argument, as `JSON::Any` so that the `arg_`
+      # readers above can be turned on each entry in turn -- which is
+      # what keeps one object's bad field reported with that field's
+      # own message rather than as "group is malformed".
+      private def arg_objects?(args : JSON::Any, key : String) : Array(JSON::Any)?
+        value = args[key]?
+        return nil if value.nil? || value.raw.nil?
+        array = value.as_a? || raise ToolFailure.new("#{key} must be an array of objects")
+        array.map do |entry|
+          entry.as_h? || raise ToolFailure.new("Each entry in #{key} must be an object")
+          entry
+        end
+      end
+
       # A `YYYY-MM-DD` argument as a `Time`. JSON has no date type, and
       # `Todotxt.parse_date` is the codebase's single opinion on whether
       # a date token is a date — including the calendar check that makes
@@ -4321,6 +4825,117 @@ module Burl
                "mode":{"type":"string","enum":["text","regexp","titles"],"description":"Search strategy; defaults to text"},
                "limit":{"type":"integer","description":"Maximum results, default 20"}},
              "required":["query"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_search_vocabulary",
+          title: "List the filter vocabulary",
+          description: "List the words burl_search_query's filters can be made of, each " \
+                       "with how many tasks carry it -- the projects, contexts, key: pair " \
+                       "keys and priorities THIS file already uses, not a dictionary. It " \
+                       "is the same list burl offers a person completing a filter, so " \
+                       "asking this first is how a query is built out of words that exist " \
+                       "rather than guessed. The count is the useful half: two tags that " \
+                       "differ by a letter look identical in a list, and the one on forty " \
+                       "tasks and the one on two do not. " \
+                       "READ filter, NOT label: filter is the exact token to pass to " \
+                       "burl_search_query (in its tag, pair or prio array), and it is null " \
+                       "for a pair_key -- a key on its own is half a filter, because a " \
+                       "pair is a key AND a value and this does not yet enumerate values " \
+                       "(ticket #519). label is how the word is written for a person: " \
+                       "+project, @context, due: for a pair key, (A) for a priority. name " \
+                       "is the bare word without any of that. " \
+                       "The population is every task in the file, done or not, in both " \
+                       "task grammars -- a tag that only appears on finished work is still " \
+                       "a word this file uses. Narrowing the tasks is the query's job, " \
+                       "after a term is chosen. Most-used first; count is the full number " \
+                       "of words matched and truncated says whether the listing was cut.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "family":{"type":"string","enum":#{FAMILY_ENUM},"description":"List only this family of word; omit for all four"},
+               "limit":{"type":"integer","description":"Maximum words to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_VOCABULARY_LIMIT}. count is always the full total and truncated says whether the listing was cut"}},
+             "required":[]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_search_query",
+          title: "Run a structured search",
+          description: "Run one structured search: text, tags, contexts, key:value pairs, " \
+                       "priorities, which kinds of line to look at, which subtrees to look " \
+                       "in, and any/all grouping. This is the engine behind burl's own " \
+                       "search drawer -- burl_search is the older, simpler tool over " \
+                       "titles and bodies, and this is the one that can filter. " \
+                       "EXECUTED, NEVER STORED: nothing here writes, and no note appears " \
+                       "in the database as a result of calling it. Ask " \
+                       "burl_search_vocabulary first for the words this file actually " \
+                       "uses. " \
+                       "TWO ANSWERS, because a query asks two questions. notes is every " \
+                       "note that matched, as {id, title}. tasks is every TASK LINE that " \
+                       "matched, in burl_task_list's row shape -- so a row here is " \
+                       "addressed by the same note_id and line that burl_task_complete, " \
+                       "burl_task_edit, burl_task_delete and burl_task_move take. A note " \
+                       "whose task matched appears in BOTH lists: notes says which notes " \
+                       "the query found, tasks says which of their lines did. A line only " \
+                       "reaches tasks if it matched AS a task, which is what the default " \
+                       "kinds do -- narrow kind to body alone and a task line that matches " \
+                       "is a note hit with no row, because you asked about lines and not " \
+                       "about tasks. " \
+                       "EVERY FILTER VALUE IS A TOKEN, spelled the way burl's own saved " \
+                       "views spell it, so a query run here can be kept as a view " \
+                       "unchanged: tag takes +project or @context, pair takes key:value, " \
+                       "prio takes (A), and a leading - excludes instead of requiring -- " \
+                       "so \"-@home\" means not at home. The key says which member a token " \
+                       "must be: prio:+work is refused rather than quietly read as a tag. " \
+                       "in takes +<stable_id> to search that note and everything under it, " \
+                       "or -<stable_id> to exclude that subtree; a stable id names the " \
+                       "same note after a sync, which a note id does not. " \
+                       "HOW TERMS COMBINE: passed loosely in tag/pair/prio, terms of the " \
+                       "same kind are OR'd and the kinds are AND'd -- two projects means " \
+                       "either project, a project and a context means both. group is the " \
+                       "explicit form for anything else: each group joins its own terms " \
+                       "with any or all, and the groups are AND'd with each other. There " \
+                       "is ONE level and no nesting, so an OR of ANDs cannot be expressed " \
+                       "and is not silently approximated. " \
+                       "kind chooses what the find text is compared against: titles, body " \
+                       "(every line), tasks (task lines by their whole text) or tags (task " \
+                       "lines by their +project and @context tokens only, so \"home\" " \
+                       "finds +home and not \"buy home insurance\"). Omit for all four. " \
+                       "Tag, pair and priority filters always restrict to task lines " \
+                       "whatever kind says, because they are task vocabulary. " \
+                       "A query needs something to look for -- find, or at least one tag, " \
+                       "pair, prio or group term. kind, in, match, case and lines narrow a " \
+                       "search and are not one, so a call carrying only those is refused " \
+                       "rather than answered with an empty result you would read as " \
+                       "\"nothing matches\". " \
+                       "query echoes back what your arguments became, as the clause lines " \
+                       "a saved view carries. searched and total say how many notes the " \
+                       "scope let this look at out of how many the file holds, and skipped " \
+                       "names a scope entry whose note is gone -- the search ran on what " \
+                       "was left. widenings appear only when nothing matched: each is a " \
+                       "relaxation that WAS RUN, with the hits it would really find. " \
+                       "Both listings are capped independently: note_count and task_count " \
+                       "are the full totals matched, notes_truncated and tasks_truncated " \
+                       "say whether each was cut. The caps are on the listings and not on " \
+                       "the search, so a row in tasks can name a note the cut notes list " \
+                       "did not reach -- raise limit or narrow the query rather than " \
+                       "reading that as an inconsistency.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "find":{"type":"string","description":"Text to look for; omit for a filters-only query"},
+               "match":{"type":"string","enum":#{MATCH_ENUM},"description":"How find is compared: text (default) is a plain substring, #{SmartView::MATCH_REGEX} compiles it as a regular expression"},
+               "case":{"type":"string","enum":#{CASE_ENUM},"description":"Whether find distinguishes case; defaults to #{SmartView::CASE_INSENSITIVE} for text and #{SmartView::CASE_SENSITIVE} for #{SmartView::MATCH_REGEX}"},
+               "kind":{"type":"array","items":{"type":"string","enum":#{KIND_ENUM}},"description":"Which kinds of line find is compared against; omit for all four. An empty array is refused"},
+               "in":{"type":"array","items":{"type":"string"},"description":"Scope entries: +<stable_id> searches that note and its subtree, -<stable_id> excludes one. Omit to search the whole file"},
+               "tag":{"type":"array","items":{"type":"string"},"description":"+project or @context tokens, a leading - to exclude. Same-kind tokens are OR'd"},
+               "pair":{"type":"array","items":{"type":"string"},"description":"key:value tokens, e.g. due:2026-09-13, a leading - to exclude"},
+               "prio":{"type":"array","items":{"type":"string"},"description":"Priority tokens written (A), a leading - to exclude"},
+               "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio"}},"required":["join"]}},
+               "lines":{"type":"integer","description":"Context lines reported around a hit, #{Search::MIN_CONTEXT_LINES}-#{Search::MAX_CONTEXT_LINES}, default #{Search::DEFAULT_CONTEXT_LINES}"},
+               "done":{"type":"boolean","description":"Filters the tasks listing only: true keeps completed tasks, false keeps open ones; omit for both. Same rule as burl_task_list"},
+               "limit":{"type":"integer","description":"Maximum notes and maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. note_count and task_count are always the full totals"}},
+             "required":[]}
             JSON
         ),
         Definition.new(

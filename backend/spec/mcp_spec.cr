@@ -136,6 +136,40 @@ private class PeerBeforeHash < Burl::Notes
   end
 end
 
+# A `Notes` that lets a writer land between the search engine's scan and
+# `burl_search_query`'s own re-read of a note it matched (#540).
+#
+# A third window, and a different one from the two above. `Search.run`
+# reads every note through `#all`; the tool then fetches each matching
+# note again through `#find`, because a result document carries ids and
+# titles rather than bodies. Everything between those two reads is a
+# line number that may have moved, which is why the tool re-resolves
+# them through `TaskWrite.locate` instead of trusting them.
+#
+# The hook is `#all` rather than the tool's `#find` for the reason
+# `HashHookedMerkle` hooks `touch!`: it is the read the *engine* makes,
+# so an example written against it describes the window rather than this
+# implementation's way of reaching it.
+#
+# One shot, so the peer does not fire again on the widening pass a
+# hitless search makes.
+private class PeerAfterScan < Burl::Notes
+  @peer : Proc(Nil)? = nil
+
+  def peer_after_scan(&block : -> Nil) : Nil
+    @peer = block
+  end
+
+  def all(including_views : Bool = false) : Array(Burl::Note)
+    found = super
+    if peer = @peer
+      @peer = nil
+      peer.call
+    end
+    found
+  end
+end
+
 private def with_tools(&)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
@@ -219,6 +253,52 @@ private def with_markdown_tasks(&)
     note = notes.create(nil, "Plan", body: MD_TASKS_BODY, format: Burl::Tasks::MARKDOWN_FORMAT)
     yield tools, notes, note.id, db
   end
+end
+
+# The body #540's structured-search examples address into, and every
+# line of it is carrying a distinction those examples have to be able to
+# tell apart.
+#
+# `+burl` is on three tasks and `due:` on two of them, so a pair filter
+# has a task to return AND a task to leave behind -- a filter that
+# returned nothing would satisfy half of that on its own. One of the
+# three is **done** and still carries its priority and its project, which
+# is what separates "the vocabulary counts every task" from "the
+# vocabulary happens to agree about the open ones". `@home` sits on one
+# +burl task and one task that is not, so an exclusion has to cross the
+# project rather than coincide with it. And the blank line is the same
+# rule every task example in this file keeps: a line index is an index
+# into the note, not a position in a listing.
+SEARCH_BODY = "(A) Ship the drawer +burl @desk due:2026-09-20\n" \
+              "Ship the manual +burl @home\n" \
+              "x 2026-09-01 (B) Old ship +burl due:2026-08-01\n" \
+              "\n" \
+              "(C) Sweep the hall +chores @home"
+
+# The same body as the tasks it holds, for counting against. Written as
+# a derivation of `SEARCH_BODY` rather than as a second list, so a line
+# edited above cannot leave a count below it describing the old text --
+# which is the whole value of an arithmetic control.
+SEARCH_TASK_LINES = SEARCH_BODY.lines.reject(&.blank?)
+
+private def with_search_notes(&)
+  with_tools do |tools, notes, db|
+    tasks = notes.create(nil, "Errands", body: SEARCH_BODY, format: Burl::Tasks::FORMAT)
+    # A second note with no tasks at all, so a title-only hit has
+    # somewhere to come from and a scope has two notes to choose
+    # between. Its body says "ship" as prose, which is the word that is
+    # in no task vocabulary -- the separation the `kind` examples need.
+    prose = notes.create(nil, "Shipping", body: "Everything ships on Friday.")
+    yield tools, notes, tasks.id, prose.id, db
+  end
+end
+
+# The `line` of every task `burl_search_query` returned, in order. The
+# number that addresses a task, which is what these examples are about
+# whenever they are about which tasks came back.
+private def search_task_lines(tools : Burl::MCP::Tools, arguments : String) : Array(Int32)
+  JSON.parse(tools.call("burl_search_query", args(arguments)))["tasks"]
+    .as_a.map(&.["line"].as_i)
 end
 
 # The note that produced #298, rebuilt at the size that produced it.
@@ -4975,6 +5055,471 @@ describe Burl::MCP::Tools do
       with_tools do |tools|
         expect_raises(Burl::MCP::Tools::UnknownTool) { tools.call("burl_nope", args("{}")) }
       end
+    end
+  end
+
+  # Ticket #540. `burl_search` answers over titles and bodies; these two
+  # answer over the *filters* -- which words this file's tasks carry, and
+  # which tasks and notes a structured query finds.
+  #
+  # Everything here runs against `SEARCH_BODY`, whose shape is the whole
+  # point: a pair on one task and not on the one beside it, a done task
+  # that still carries the vocabulary, a blank line so a line index is
+  # not a list position, and a second note with no tasks at all so a
+  # title-only hit has somewhere to come from.
+  describe "structured search" do
+    it "returns the task carrying a pair and not the one without it" do
+      with_search_notes do |tools|
+        # AC 1, and it is two assertions rather than one on purpose: a
+        # filter that returned nothing would satisfy "does not return
+        # the task without the pair" perfectly.
+        lines = search_task_lines(tools, %({"pair":["due:2026-09-20"]}))
+        lines.should eq([0])
+
+        # The control: the same query with no pair reaches the task the
+        # filter dropped, so the population it was filtering was not
+        # empty.
+        search_task_lines(tools, %({"tag":["+burl"]})).should eq([0, 1, 2])
+      end
+    end
+
+    it "counts every word in the file, and the counts partition the tasks" do
+      with_search_notes do |tools|
+        result = JSON.parse(tools.call("burl_search_vocabulary", args("{}")))
+        counts = {} of String => Int32
+        result["terms"].as_a.each { |term| counts[term["label"].as_s] = term["count"].as_i }
+
+        # AC 2, the free arithmetic control: these numbers are counted
+        # here off the fixture text rather than copied out of the
+        # answer, so the two ways of counting have to agree.
+        burl_tasks = SEARCH_TASK_LINES.count { |line| line.includes?("+burl") }
+        counts["+burl"].should eq(burl_tasks)
+        counts["+burl"].should eq(3)
+        counts["@home"].should eq(SEARCH_TASK_LINES.count { |line| line.includes?("@home") })
+        counts["due:"].should eq(SEARCH_TASK_LINES.count { |line| line.includes?("due:") })
+        # Every priority in the file, each on one task, which is what
+        # makes the three of them add up to the lettered tasks.
+        {"(A)", "(B)", "(C)"}.each { |label| counts[label].should eq(1) }
+        # The words this file uses and no others: four tasks produce
+        # exactly these eight, so a ninth appearing is a count landing
+        # in the wrong family rather than a harmless extra row.
+        counts.keys.sort.should eq(["(A)", "(B)", "(C)", "+burl", "+chores", "@desk", "@home", "due:"].sort)
+      end
+    end
+
+    it "counts done tasks too, because a finished tag is still a word this file uses" do
+      with_search_notes do |tools|
+        result = JSON.parse(tools.call("burl_search_vocabulary", args("{}")))
+        entry = result["terms"].as_a.find { |term| term["label"].as_s == "(B)" }.not_nil!
+        # `(B)` is only ever on the completed task. A vocabulary that
+        # filtered the population would not list it at all, so this is
+        # the one assertion that can tell "counts done tasks" from
+        # "happens to agree on the open ones".
+        entry["count"].as_i.should eq(1)
+        SEARCH_TASK_LINES.select(&.includes?("(B)")).all?(&.starts_with?("x ")).should be_true
+      end
+    end
+
+    it "offers a filter token for three families and null for a pair key" do
+      with_search_notes do |tools|
+        result = JSON.parse(tools.call("burl_search_vocabulary", args("{}")))
+        by_label = {} of String => JSON::Any
+        result["terms"].as_a.each { |term| by_label[term["label"].as_s] = term }
+
+        # The distinction the description tells a client to read, and
+        # the reason it is `filter` rather than `label`: a pair is a key
+        # *and* a value, and this vocabulary does not enumerate values
+        # (#519). Everything else is a token you can paste straight
+        # into `burl_search_query`.
+        by_label["+burl"]["filter"].as_s.should eq("+burl")
+        by_label["@home"]["filter"].as_s.should eq("@home")
+        by_label["(A)"]["filter"].as_s.should eq("(A)")
+        by_label["due:"]["filter"].raw.should be_nil
+        by_label["due:"]["family"].as_s.should eq("pair_key")
+
+        # And `name` is the bare word under all four spellings, which is
+        # what a client building its own label needs.
+        by_label["+burl"]["name"].as_s.should eq("burl")
+        by_label["due:"]["name"].as_s.should eq("due")
+      end
+    end
+
+    it "narrows the vocabulary to one family, and refuses a family it does not have" do
+      with_search_notes do |tools|
+        result = JSON.parse(tools.call("burl_search_vocabulary", args(%({"family":"project"}))))
+        result["terms"].as_a.map(&.["label"].as_s).should eq(["+burl", "+chores"])
+        result["count"].as_i.should eq(2)
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /family must be one of/) do
+          tools.call("burl_search_vocabulary", args(%({"family":"pairkey"})))
+        end
+      end
+    end
+
+    it "caps the vocabulary listing and still reports the full count" do
+      with_search_notes do |tools|
+        whole = JSON.parse(tools.call("burl_search_vocabulary", args("{}")))
+        capped = JSON.parse(tools.call("burl_search_vocabulary", args(%({"limit":2}))))
+        # The pair every capped listing here reports: `count` is the
+        # total matched, not the size of the array beside it.
+        capped["count"].should eq(whole["count"])
+        capped["terms"].as_a.size.should eq(2)
+        capped["truncated"].as_bool.should be_true
+        whole["truncated"].as_bool.should be_false
+      end
+    end
+
+    it "answers in two lists, and a note whose task matched is in both" do
+      with_search_notes do |tools, _, task_id, prose_id|
+        result = JSON.parse(tools.call("burl_search_query", args(%({"tag":["+chores"]}))))
+
+        result["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
+        result["note_count"].as_i.should eq(1)
+        result["tasks"].as_a.map(&.["line"].as_i).should eq([4])
+        result["task_count"].as_i.should eq(1)
+
+        # A note that matched by its *title* is a note hit with no task
+        # row -- there is no line to address. Both lists are answers to
+        # the query and neither is a subset of the other.
+        title = JSON.parse(tools.call("burl_search_query", args(%({"find":"Shipping"}))))
+        title["notes"].as_a.map(&.["id"].as_i64).should eq([prose_id])
+        title["tasks"].as_a.should be_empty
+      end
+    end
+
+    it "puts a line in tasks only when it matched as a task" do
+      with_search_notes do |tools, _, task_id|
+        # The default kinds include `tasks`, so a word on a task line is
+        # a task row and a note row at once.
+        both = JSON.parse(tools.call("burl_search_query", args(%({"find":"Ship"}))))
+        both["notes"].as_a.map(&.["id"].as_i64).should contain(task_id)
+        both["tasks"].as_a.map(&.["line"].as_i).should eq([0, 1, 2])
+
+        # Narrowed to `body`, the *same lines* match and none of them is
+        # a task row: the caller asked about lines, not about tasks. It
+        # is the one query that can tell the reason filter from a filter
+        # that never fires, because every other query here matches as a
+        # task anyway.
+        lines_only = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","kind":["body"]}))))
+        lines_only["notes"].as_a.map(&.["id"].as_i64).should contain(task_id)
+        lines_only["tasks"].as_a.should be_empty
+        lines_only["task_count"].as_i.should eq(0)
+      end
+    end
+
+    it "re-resolves a hit whose line moved between the scan and the row" do
+      with_test_db do |db|
+        notes = PeerAfterScan.new(db.db)
+        tools = Burl::MCP::Tools.new(notes, db)
+        note = notes.create(nil, "Errands", body: SEARCH_BODY, format: Burl::Tasks::FORMAT)
+        notes.peer_after_scan { notes.set_body(note.id, "Unpack the boxes\n#{SEARCH_BODY}") }
+
+        rows = JSON.parse(tools.call("burl_search_query",
+          args(%({"prio":["(A)"]}))))["tasks"].as_a
+        rows.size.should eq(1)
+        # The engine matched line 0; by the time the row is built that
+        # task is line 1 and line 0 is somebody else's sentence -- which
+        # is a task too, because every non-blank line of a todotxt note
+        # is one. Trusting the number returns a row whose text the
+        # search never matched, and nothing anywhere would say so.
+        rows[0]["line"].as_i.should eq(1)
+        rows[0]["text"].as_s.should contain("Ship the drawer")
+      end
+    end
+
+    it "drops a hit whose line is gone rather than addressing the text now there" do
+      with_test_db do |db|
+        notes = PeerAfterScan.new(db.db)
+        tools = Burl::MCP::Tools.new(notes, db)
+        note = notes.create(nil, "Errands", body: SEARCH_BODY, format: Burl::Tasks::FORMAT)
+        # The matched task is deleted outright, so there is no line to
+        # re-resolve to.
+        notes.peer_after_scan do
+          notes.set_body(note.id, SEARCH_BODY.lines.reject(&.includes?("(A)")).join("\n"))
+        end
+
+        result = JSON.parse(tools.call("burl_search_query", args(%({"prio":["(A)"]}))))
+        result["tasks"].as_a.should be_empty
+        # And the note is still named, so the answer is "this matched,
+        # the line moved" rather than a silent nothing.
+        result["notes"].as_a.map(&.["id"].as_i64).should eq([note.id])
+      end
+    end
+
+    it "hands back rows the task tools can address" do
+      with_search_notes do |tools, notes, task_id|
+        rows = JSON.parse(tools.call("burl_search_query", args(%({"prio":["(A)"]}))))["tasks"].as_a
+        rows.size.should eq(1)
+        row = rows[0]
+        row["note_id"].as_i64.should eq(task_id)
+        row["source"].as_s.should eq(Burl::Tasks::FORMAT)
+
+        # `burl_task_list`'s row shape means the addressing contract as
+        # well as the fields: `line` is an index into the note's own
+        # lines, blank ones counted, so the body's line 0 is the task
+        # and not the list's position 0 of some filtered listing.
+        body = notes.find(task_id).not_nil!.body
+        Burl::Blocks.split(body)[row["line"].as_i].should eq(row["raw"].as_s)
+
+        # And the tool that takes that address accepts it, which is the
+        # only thing that makes "same row shape" a claim rather than a
+        # resemblance.
+        completed = JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{task_id},"line":#{row["line"].as_i}}))))
+        completed["changed"].as_bool.should be_true
+      end
+    end
+
+    it "filters the tasks listing by done the way burl_task_list does" do
+      with_search_notes do |tools|
+        # `done` is not a `Search` clause -- the grammar has none, so a
+        # saved view could not carry one. It is a listing option applied
+        # to the listing, and omitting it keeps both, which is exactly
+        # `burl_task_list`'s rule.
+        search_task_lines(tools, %({"tag":["+burl"]})).should eq([0, 1, 2])
+        search_task_lines(tools, %({"tag":["+burl"],"done":false})).should eq([0, 1])
+        search_task_lines(tools, %({"tag":["+burl"],"done":true})).should eq([2])
+      end
+    end
+
+    it "combines loose terms the way a saved view does, exclusions included" do
+      with_search_notes do |tools|
+        # Same-kind OR'd, kinds AND'd: `+burl` and not-`@home` keeps the
+        # two +burl tasks that are not at home.
+        search_task_lines(tools, %({"tag":["+burl","-@home"]})).should eq([0, 2])
+        # And the explicit grouping reaches the same rows by saying it
+        # out loud, which is the property that makes `group` an
+        # alternative spelling rather than a second engine.
+        search_task_lines(tools,
+          %({"group":[{"join":"all","terms":["+burl","-@home"]}]})).should eq([0, 2])
+      end
+    end
+
+    it "echoes the query back as the clause lines a saved view carries" do
+      with_search_notes do |tools|
+        result = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","tag":["+burl"],"prio":["(A)"],"lines":0}))))
+        clauses = result["query"].as_a.map(&.as_s)
+        clauses.should eq(["find:Ship", "tag:+burl", "prio:(A)", "lines:0"])
+
+        # The property that makes saving one of these free: the echo is
+        # a view body, and parsing it back gives the query that ran.
+        # One grammar, one parser -- a token this tool stops accepting
+        # stops being accepted in a `.burl` at the same moment.
+        parsed = Burl::SmartView.parse(clauses.join("\n"))
+        parsed.refused.should be_empty
+        Burl::SmartView.serialize(parsed.query).should eq(clauses)
+        # Not only the same body: the same *query*, so the round trip is
+        # through the value type rather than through the text.
+        parsed.query.should eq(Burl::SmartView.parse(clauses.join("\n")).query)
+        parsed.query.terms.map { |term| Burl::SmartView.term_token(term) }
+          .should eq(["+burl", "(A)"])
+      end
+    end
+
+    it "reports the run, not only the hits" do
+      with_search_notes do |tools|
+        result = JSON.parse(tools.call("burl_search_query", args(%({"find":"Ship"}))))
+        result["searched"].as_i.should eq(2)
+        result["total"].as_i.should eq(2)
+        result["skipped"].as_a.should be_empty
+
+        # A scope entry naming a note that is not here is reported, not
+        # raised: the search ran on what was left, and `searched: 0` is
+        # what says how little that was.
+        missing = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","in":["+nosuchstableid"]}))))
+        missing["searched"].as_i.should eq(0)
+        missing["total"].as_i.should eq(2)
+        skip = missing["skipped"].as_a[0]
+        skip["stable_id"].as_s.should eq("nosuchstableid")
+        skip["exclude"].as_bool.should be_false
+        skip["reason"].as_s.should eq("missing")
+      end
+    end
+
+    it "searches a subtree by stable id" do
+      with_search_notes do |tools, notes, task_id, prose_id|
+        stable = notes.find(prose_id).not_nil!.stable_id
+        inside = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","in":["+#{stable}"]}))))
+        inside["notes"].as_a.map(&.["id"].as_i64).should eq([prose_id])
+        # The control: unscoped, the same text reaches the other note
+        # too -- so the scope narrowed something rather than the text
+        # only ever matching one note.
+        JSON.parse(tools.call("burl_search_query", args(%({"find":"Ship"}))))["notes"]
+          .as_a.map(&.["id"].as_i64).sort.should eq([task_id, prose_id].sort)
+      end
+    end
+
+    it "offers a widening only when it was run and found something" do
+      with_search_notes do |tools|
+        # `Ship` is in a body and in a title and in no *task* vocabulary,
+        # so a tags-only search finds nothing and the all-kinds widening
+        # is the way out. The count beside it is measured by running it.
+        narrow = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","kind":["tags"]}))))
+        narrow["note_count"].as_i.should eq(0)
+        widening = narrow["widenings"].as_a.find { |w| w["kind"].as_s == "all_kinds" }.not_nil!
+        widening["hit_count"].as_i.should be > 0
+
+        # And the negative control, because a widening list that is
+        # never empty says nothing: a word in no note at all has no
+        # widening to offer, since none of them would find anything
+        # either.
+        JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"zzzznotarealword"}))))["widenings"].as_a.should be_empty
+      end
+    end
+
+    it "caps the two listings independently and reports both full totals" do
+      with_search_notes do |tools|
+        capped = JSON.parse(tools.call("burl_search_query",
+          args(%({"tag":["+burl"],"limit":1}))))
+        capped["task_count"].as_i.should eq(3)
+        capped["tasks"].as_a.size.should eq(1)
+        capped["tasks_truncated"].as_bool.should be_true
+        capped["note_count"].as_i.should eq(1)
+        capped["notes"].as_a.size.should eq(1)
+        capped["notes_truncated"].as_bool.should be_false
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between/) do
+          tools.call("burl_search_query", args(%({"find":"Ship","limit":0})))
+        end
+      end
+    end
+
+    it "writes nothing" do
+      with_search_notes do |tools, notes|
+        before = notes.all.map(&.id)
+        tools.call("burl_search_query", args(%({"tag":["+burl"],"prio":["(A)"]})))
+        tools.call("burl_search_vocabulary", args("{}"))
+        # AC 4: an ad hoc query leaves no row behind. "Executed, never
+        # stored" is Paul's rule for this tool, and the only way to see
+        # it is to count the table it would have written to.
+        notes.all.map(&.id).should eq(before)
+        Burl::MCP::Tools::MUTATING.includes?("burl_search_query").should be_false
+        Burl::MCP::Tools::MUTATING.includes?("burl_search_vocabulary").should be_false
+      end
+    end
+
+    it "refuses a query that asks nothing rather than answering it with zero" do
+      with_search_notes do |tools|
+        # The failure this is here for: `Search.run` answers an empty
+        # query with an empty document, which is right for a drawer
+        # nobody has typed into and reads to a model as "your filters
+        # matched nothing". Same argument `#task_list` makes for not
+        # going through `Tasks#of`.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /needs something to look for/) do
+          tools.call("burl_search_query", args(%({"kind":["tasks"]})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /needs something to look for/) do
+          tools.call("burl_search_query", args("{}"))
+        end
+        # The control: one term is enough, and the same call with one
+        # answers rather than refusing.
+        JSON.parse(tools.call("burl_search_query",
+          args(%({"kind":["tasks"],"tag":["+burl"]}))))["task_count"].as_i.should eq(3)
+      end
+    end
+
+    it "refuses a token of the wrong member rather than reading it as another" do
+      with_search_notes do |tools|
+        # ADR-0039's "refuse, do not guess", at token level and in the
+        # same shape `SmartView.parse` applies it: the key says which
+        # member the token must be.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /prio entries look like/) do
+          tools.call("burl_search_query", args(%({"prio":["+burl"]})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /tag entries look like/) do
+          tools.call("burl_search_query", args(%({"tag":["(A)"]})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /pair entries look like/) do
+          tools.call("burl_search_query", args(%({"pair":["+burl"]})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /in entries are/) do
+          tools.call("burl_search_query", args(%({"find":"Ship","in":["abc"]})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /group join must be/) do
+          tools.call("burl_search_query", args(%({"group":[{"join":"either","terms":["+burl"]}]})))
+        end
+      end
+    end
+
+    it "refuses out-of-range and empty arguments instead of quietly changing the search" do
+      with_search_notes do |tools|
+        # `Query` clamps `context_lines` because a slider cannot leave
+        # its range; an argument out of range is a caller asking for
+        # something this cannot do, and a clamp would answer a different
+        # question than the one asked.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /lines must be between 0 and 2/) do
+          tools.call("burl_search_query", args(%({"find":"Ship","lines":5})))
+        end
+        # An empty `kind` array reaches `Query` as "no kinds", which is
+        # a state the drawer's toggles can reach and an argument cannot
+        # have meant.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /at least one kind/) do
+          tools.call("burl_search_query", args(%({"find":"Ship","kind":[]})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /kind must be one of/) do
+          tools.call("burl_search_query", args(%({"find":"Ship","kind":["bodies"]})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /not a valid regular expression/) do
+          tools.call("burl_search_query", args(%({"find":"[","match":"regex"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /match must be/) do
+          tools.call("burl_search_query", args(%({"find":"Ship","match":"glob"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /case must be/) do
+          tools.call("burl_search_query", args(%({"find":"Ship","case":"folded"})))
+        end
+      end
+    end
+
+    it "publishes the engine's own words rather than a second copy of them" do
+      # #170's rule, one surface further on: a schema here is a JSON
+      # string literal no compiler reaches into, so the `enum` a client
+      # validates against is read back out and compared to the tables it
+      # was built from. A fifth kind, a third join or a fifth vocabulary
+      # family added to the engine and not to a heredoc would be a value
+      # this server accepts and its own advertised schema calls invalid.
+      query = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_search_query" }.not_nil!
+      schema = JSON.parse(query.input_schema)["properties"]
+      schema["kind"]["items"]["enum"].as_a.map(&.as_s).should eq(
+        Burl::Search::Query::ALL_KINDS.map { |kind| Burl::SmartView.kind_word(kind) })
+      schema["group"]["items"]["properties"]["join"]["enum"].as_a.map(&.as_s).should eq(
+        Burl::Search::Join.values.map { |join| Burl::SmartView.join_word(join) })
+      schema["case"]["enum"].as_a.map(&.as_s).should eq(
+        [Burl::SmartView::CASE_SENSITIVE, Burl::SmartView::CASE_INSENSITIVE])
+      schema["match"]["enum"].as_a.map(&.as_s).should contain(Burl::SmartView::MATCH_REGEX)
+
+      vocabulary = Burl::MCP::Tools::DEFINITIONS
+        .find { |d| d.name == "burl_search_vocabulary" }.not_nil!
+      JSON.parse(vocabulary.input_schema)["properties"]["family"]["enum"].as_a
+        .map(&.as_s).should eq(Burl::Search::Vocabulary::Family.values
+        .map { |family| Burl::MCP::Tools.vocabulary_family_word(family) })
+    end
+
+    it "teaches a client the two rules it cannot guess from the tool names" do
+      query = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_search_query" }.not_nil!
+      # Paul's rule for this tool, in the place a client reads: a slice
+      # a model wants for one answer is this call, and nothing here
+      # keeps it.
+      query.description.should contain("EXECUTED, NEVER STORED")
+      # And the one that decides whether a filter value is even
+      # spellable: the tokens are the saved view's own, so a query run
+      # here can be kept unchanged.
+      query.description.should contain("+project")
+      query.description.should contain("key:value")
+
+      vocabulary = Burl::MCP::Tools::DEFINITIONS
+        .find { |d| d.name == "burl_search_vocabulary" }.not_nil!
+      # Why a pair key comes back with a null filter, named as a ticket
+      # rather than as a shortfall -- the client that reads this is the
+      # one that would otherwise report it as a bug.
+      vocabulary.description.should contain("#519")
+      vocabulary.description.should contain("filter")
     end
   end
 

@@ -376,6 +376,24 @@ module Burl
       end
     end
 
+    # An `in:` clause's value back into a `Place`, or nil. `+id`
+    # includes the subtree rooted at that stable id, `-id` excludes it
+    # -- the spelling `#serialize` writes.
+    #
+    # Public, and beside `.term_of` rather than inlined in `.parse`,
+    # for the reason `.term_of` is: a second reader of this grammar
+    # must reach the *parser* and not a copy of it. `MCP::Tools` takes
+    # its `in` argument as these same tokens, so a scope entry a model
+    # types and one a saved view carries are read by one function --
+    # and a sign this stopped accepting would stop being accepted in
+    # both places at once rather than in one of them.
+    def self.place_of(value : String) : Search::Place?
+      return nil unless signed_value = signed(value)
+      exclude, stable_id = signed_value
+      return nil if stable_id.empty?
+      Search::Place.new(stable_id: stable_id, exclude: exclude)
+    end
+
     # The clauses of `query`, one per line, in a fixed order so two
     # serialisations of one query are one body.
     def self.serialize(query : Search::Query) : Array(String)
@@ -689,8 +707,8 @@ module Burl
             refused << line
           end
         when IN
-          if (place = signed(value)) && !place[1].empty?
-            scope << Search::Place.new(stable_id: place[1], exclude: place[0])
+          if place = place_of(value)
+            scope << place
           else
             refused << line
           end
