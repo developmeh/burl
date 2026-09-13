@@ -8,3 +8,9 @@ search_filter_open false
 search_tags +alphabet, +brontosaurus, +dictionary, +forthright, @carpentry, @elsewhere, @gardening
 region drawer 0 300 800 130
 region body 400 0 160 300
+
+# #517: the strip draws nothing left of its margin. Here the answer
+# is silence -- this is one of the widths where both rows fit, and a
+# rule that only ever appears on the frames it was written for cannot
+# show that it stays quiet where it has no finding to make.
+drawer_margin_clear 10

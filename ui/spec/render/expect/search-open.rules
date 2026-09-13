@@ -21,3 +21,9 @@ region body 400 0 160 348
 selected 0
 
 region drawer.search 376 354 269 22
+
+# #517: the strip draws nothing left of its margin. Here the answer
+# is silence -- this is one of the widths where both rows fit, and a
+# rule that only ever appears on the frames it was written for cannot
+# show that it stays quiet where it has no finding to make.
+drawer_margin_clear 10

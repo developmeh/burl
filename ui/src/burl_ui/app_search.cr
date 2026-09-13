@@ -84,15 +84,24 @@ module Burl
       # group row or the `+ group` row (#507 AC 3), so the strip's
       # height is a function of the query rather than a constant --
       # which is why `SEARCH_DRAWER_H` is gone rather than adjusted.
-      SEARCH_FIXED_ROWS =  2
-      SEARCH_ROW_H      = 24
-      SEARCH_PAD        =  5
-      SEARCH_FIELD_H    = 22
-      SEARCH_CHIP_H     = 20
-      SEARCH_CHIP_PAD   =  6
-      SEARCH_CHIP_GAP   =  4
-      SEARCH_GAP        =  8
-      SEARCH_CARET_W    =  2
+      #
+      # **Since #517 it is a function of the window width too, and so
+      # it is `#search_fixed_rows` rather than a constant.** Either of
+      # the two fixed rows can split in half: when the right-anchored
+      # thing on it -- the acts on row 0, the status on `in:` -- cannot
+      # leave the field its floor, it moves to a row of its own instead
+      # of overrunning. At 500x300, burl's own minimum window, both do.
+      SEARCH_ROW_H   = 24
+      SEARCH_PAD     =  5
+      SEARCH_FIELD_H = 22
+      # The narrowest either field is allowed to be, and the number the
+      # split above is decided by rather than clamped to (#517).
+      SEARCH_FIELD_MIN_W = 40
+      SEARCH_CHIP_H      = 20
+      SEARCH_CHIP_PAD    =  6
+      SEARCH_CHIP_GAP    =  4
+      SEARCH_GAP         =  8
+      SEARCH_CARET_W     =  2
       # The widest a typed query or scope line may grow, the rename
       # field's own limit.
       SEARCH_MAX_CHARS = RENAME_MAX_CHARS
@@ -185,13 +194,22 @@ module Burl
         search_drawer_bounds[1] + SEARCH_PAD + row * SEARCH_ROW_H
       end
 
-      # Row 1's controls, left to right: case and regex, the four
-      # kinds, `lines`. Yielded as `{name, label, lit, greyed, x, y, w}`
+      # Row 0's controls, left to right: case and regex, the four
+      # kinds, `lines`. Yielded as `{name, label, lit, greyed, x, w}`
       # from one walk the drawing and the hit test share --
       # `#place_structured`'s rule.
-      private def each_search_toggle(& : String, String, Bool, Bool, Int32, Int32, Int32 -> Nil) : Nil
+      #
+      # **x only, and that is load-bearing since #517.** The strip's
+      # height now depends on where this walk ends -- a row whose acts
+      # do not fit beside the field splits in two -- so anything in the
+      # height chain that asked for a y would ask
+      # `#search_drawer_bounds`, which asks `#search_drawer_h`, which
+      # asks this. The section comment below records the same recursion
+      # crashing the first build of the group rows; this is that hazard
+      # arriving on two more walks, and `#each_search_toggle` is the
+      # one-line wrapper that adds the y for the callers that draw.
+      private def each_search_toggle_x(& : String, String, Bool, Bool, Int32, Int32 -> Nil) : Nil
         q = @search_query
-        y = search_row_y(0) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
         # `{name, label, lit, greyed, gap-before}`: the three groups are
         # separated by `SEARCH_GAP`, the chips inside one by
         # `SEARCH_CHIP_GAP`.
@@ -210,57 +228,140 @@ module Burl
         toggles.each do |(name, label, lit, greyed, gap)|
           x += gap
           w = measure_text(label, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
-          yield name, label, lit, greyed, x, y, w
+          yield name, label, lit, greyed, x, w
           x += w + SEARCH_CHIP_GAP
+        end
+      end
+
+      private def each_search_toggle(& : String, String, Bool, Bool, Int32, Int32, Int32 -> Nil) : Nil
+        y = search_row_y(SEARCH_FIND_ROW) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
+        each_search_toggle_x do |name, label, lit, greyed, x, w|
+          yield name, label, lit, greyed, x, y, w
         end
       end
 
       # Where row 1's toggles end, which is where `Find` begins.
       private def search_toggles_end : Int32
         right = TEXT_X
-        each_search_toggle { |_, _, _, _, x, _, w| right = x + w }
+        each_search_toggle_x { |_, _, _, _, x, w| right = x + w }
         right
       end
 
-      # The `Find` field: after the toggles and the label, up to
-      # `Save as view...`. The rectangle `drawer.search` names.
-      def search_field_bounds : Tuple(Int32, Int32, Int32, Int32)
-        x = search_toggles_end + SEARCH_GAP + measure_text(SearchDrawer::FIND_LABEL, MENU_FONT_SIZE) + SEARCH_GAP
-        # Row 0 now ends in `Save as view...` and the transient `x`
-        # rather than the `enter  esc` hint (#507 AC 3, W11-B), so the
-        # field stops at the button instead of at the hint.
-        sx, _ = search_save_x_w
-        w = {sx - SEARCH_GAP - x, 40}.max
-        {x, search_row_y(0) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2, w, SEARCH_FIELD_H}
+      # Where the `Find` field starts: after the toggles and the label.
+      # x only, like everything else in this section -- the strip's own
+      # comment below says why the geometry may never ask its y.
+      private def search_field_x : Int32
+        search_toggles_end + SEARCH_GAP +
+          measure_text(SearchDrawer::FIND_LABEL, MENU_FONT_SIZE) + SEARCH_GAP
       end
 
-      # Row 2's scope chips, after the `in:` label, one walk for the
+      # `Save as view...`, a gap and the transient `x`, measured as one
+      # thing. #517's rule is about the **pair** meeting the field, not
+      # about either of them: splitting them would leave `x` at the
+      # edge with `Save as view...` on the row below, which is two
+      # controls that read as one taken apart by a layout rule.
+      private def search_acts_w : Int32
+        measure_text(SearchDrawer::SAVE_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD +
+          SEARCH_GAP +
+          measure_text(SearchDrawer::DISCARD_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
+      end
+
+      # Row 0's split: `{field_w, acts_x, wrapped}` (#517).
+      private def search_find_split : {Int32, Int32, Bool}
+        SearchDrawer.row_split(search_field_x, search_acts_w, @window_w,
+          TEXT_X, SEARCH_GAP, SEARCH_FIELD_MIN_W)
+      end
+
+      # The `in:` row's split, on the identical rule with the status
+      # line as the right-anchored half.
+      #
+      # **An empty status never wraps.** `#search_status` is empty
+      # until something has run, and a row added for a string with no
+      # glyphs is a blank row the panes pay for. The width is still
+      # taken from the split, so a wide chip set gets the whole row
+      # rather than the 40px floor it used to be given.
+      private def search_scope_split : {Int32, Int32, Bool}
+        w, right_x, wrapped = SearchDrawer.row_split(search_chips_end,
+          measure_text(search_status, MENU_FONT_SIZE), @window_w,
+          TEXT_X, SEARCH_GAP, SEARCH_FIELD_MIN_W)
+        {w, right_x, wrapped && !search_status.empty?}
+      end
+
+      # Row 0 is always the toggles, `Find` and its field. The acts sit
+      # there too until they wrap, and every row below them is named
+      # relative to that rather than by a literal, because a literal is
+      # what made this arithmetic wrong to begin with.
+      SEARCH_FIND_ROW = 0
+
+      def search_acts_row : Int32
+        search_find_split[2] ? SEARCH_FIND_ROW + 1 : SEARCH_FIND_ROW
+      end
+
+      def search_scope_row : Int32
+        search_acts_row + 1
+      end
+
+      def search_status_row : Int32
+        search_scope_split[2] ? search_scope_row + 1 : search_scope_row
+      end
+
+      # Two rows, three if either half wrapped, four if both did.
+      def search_fixed_rows : Int32
+        search_status_row + 1
+      end
+
+      # The `Find` field: after the toggles and the label, up to the
+      # acts -- or the window's edge on a width where they have moved
+      # down. The rectangle `drawer.search` names.
+      def search_field_bounds : Tuple(Int32, Int32, Int32, Int32)
+        # Row 0 ends in `Save as view...` and the transient `x` rather
+        # than the `enter  esc` hint (#507 AC 3, W11-B), so the field
+        # stops at the button instead of at the hint -- and since #517
+        # it stops there or takes the row, never both.
+        w, _, _ = search_find_split
+        {search_field_x,
+         search_row_y(SEARCH_FIND_ROW) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2,
+         w, SEARCH_FIELD_H}
+      end
+
+      # The `in:` row's scope chips, after the label, one walk for the
       # drawing and both hit tests. Titles are looked up as they are
       # drawn: a chip holds a stable id (`search_drawer.cr` says why),
       # and `(gone)` is the answer for one the notebook no longer has.
-      private def each_search_chip(& : Search::Place, String, Int32, Int32, Int32 -> Nil) : Nil
-        y = search_row_y(1) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
+      #
+      # Split x-only from the y-carrying wrapper for the reason
+      # `#each_search_toggle_x` gives at length: `#search_chips_end`
+      # feeds the row's split, the split feeds the strip's height, and
+      # the height feeds every y in it.
+      private def each_search_chip_x(& : Search::Place, String, Int32, Int32 -> Nil) : Nil
         x = TEXT_X + measure_text(SearchDrawer::IN_LABEL, MENU_FONT_SIZE) + SEARCH_GAP
         search_scope_chips.each do |(place, title)|
           label = SearchDrawer.chip_label(title, place.exclude)
           w = measure_text(label, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
-          yield place, label, x, y, w
+          yield place, label, x, w
           x += w + SEARCH_CHIP_GAP
         end
       end
 
+      private def each_search_chip(& : Search::Place, String, Int32, Int32, Int32 -> Nil) : Nil
+        y = search_row_y(search_scope_row) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2
+        each_search_chip_x { |place, label, x, w| yield place, label, x, y, w }
+      end
+
       private def search_chips_end : Int32
         right = TEXT_X + measure_text(SearchDrawer::IN_LABEL, MENU_FONT_SIZE) + SEARCH_GAP
-        each_search_chip { |_, _, x, _, w| right = x + w + SEARCH_CHIP_GAP }
+        each_search_chip_x { |_, _, x, w| right = x + w + SEARCH_CHIP_GAP }
         right
       end
 
-      # The `in:` field: after the chips, to the status text's left.
+      # The `in:` field: after the chips, to the status line's left --
+      # or to the window's edge on a width where the status has moved
+      # down to a row of its own (#517).
       def search_scope_field_bounds : Tuple(Int32, Int32, Int32, Int32)
-        x = search_chips_end
-        status_w = measure_text(search_status, MENU_FONT_SIZE)
-        w = {@window_w - TEXT_X - status_w - SEARCH_GAP - x, 40}.max
-        {x, search_row_y(1) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2, w, SEARCH_FIELD_H}
+        w, _, _ = search_scope_split
+        {search_chips_end,
+         search_row_y(search_scope_row) + (SEARCH_ROW_H - SEARCH_FIELD_H) // 2,
+         w, SEARCH_FIELD_H}
       end
 
       private def search_place_title(place : Search::Place) : String?
@@ -378,7 +479,7 @@ module Burl
 
       # The drawer row this group's first line sits on.
       private def search_group_first_row(index : Int32) : Int32
-        row = SEARCH_FIXED_ROWS
+        row = search_fixed_rows
         index.times { |i| row += search_group_rows(i) }
         row
       end
@@ -473,12 +574,12 @@ module Burl
 
       def search_discard_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, w = search_discard_x_w
-        {x, search_row_y(0) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2, w, SEARCH_CHIP_H}
+        {x, search_row_y(search_acts_row) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2, w, SEARCH_CHIP_H}
       end
 
       def search_save_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, w = search_save_x_w
-        {x, search_row_y(0) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2, w, SEARCH_CHIP_H}
+        {x, search_row_y(search_acts_row) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2, w, SEARCH_CHIP_H}
       end
 
       # A term chip's text and width: the label, then its own `x`.
@@ -993,14 +1094,25 @@ module Burl
         return unless in_search_drawer?(px, py)
         @mode = Mode::Search unless @mode == Mode::Search
         row = search_row_at(py)
-        case row
-        when 0 then handle_search_find_row_click(px, py)
-        when 1 then handle_search_scope_row_click(px, py)
+        # **Every arm but the first is a computed row since #517**, and
+        # the order matters: with nothing wrapped `search_acts_row` is
+        # 0 and `search_status_row` is `search_scope_row`, so the
+        # earlier arm wins and the later one is unreachable -- which is
+        # the behaviour this had when the rows were literals.
+        if row == SEARCH_FIND_ROW
+          handle_search_find_row_click(px, py)
+        elsif row == search_acts_row
+          handle_search_acts_row_click(px, py)
+        elsif row == search_scope_row
+          handle_search_scope_row_click(px, py)
+        elsif row == search_status_row
+          # A line of text with no controls on it. Named rather than
+          # left to the `else`, which would hand it to the groups.
         else
-          # Rows 3 and down are a group's rows or the `+ group` row
-          # (#507 AC 3), and which is which is arithmetic rather than a
-          # constant now. `#search_group_at` answers it; a row past the
-          # last group is the `+ group` row.
+          # The rows below the fixed ones are a group's rows or the
+          # `+ group` row (#507 AC 3), and which is which is arithmetic
+          # rather than a constant. `#search_group_at` answers it; a row
+          # past the last group is the `+ group` row.
           if group = search_group_at(row)
             handle_search_group_row_click(px, py, group)
           else
@@ -1009,9 +1121,11 @@ module Burl
         end
       end
 
-      # Which of the strip's rows `py` is on: 0 the toggles, `Find` and
-      # the two acts; 1 `in:`; 2 and up the group rows, their wrapped
-      # chip rows, and finally `+ group`.
+      # Which of the strip's rows `py` is on. Row 0 is the toggles,
+      # `Find` and its field; what each row after it means is
+      # `#search_acts_row`, `#search_scope_row`, `#search_status_row`
+      # and then the group rows, because since #517 two of those rows
+      # exist only at some window widths.
       private def search_row_at(py : Int32) : Int32
         {(py - search_drawer_bounds[1] - SEARCH_PAD) // SEARCH_ROW_H, 0}.max
       end
@@ -1022,7 +1136,7 @@ module Burl
       # the frame a group is removed, and that is the ordinary race
       # `Query`'s own out-of-range verbs already treat as a no-op.
       private def search_group_at(row : Int32) : Int32?
-        at = SEARCH_FIXED_ROWS
+        at = search_fixed_rows
         @search_query.groups.each_index do |index|
           span = search_group_rows(index)
           return index if row < at + span
@@ -1047,19 +1161,56 @@ module Burl
           return
         end
         # `Save as view...` and the transient `x` live here since AC 3
-        # gave the filters row to the groups.
+        # gave the filters row to the groups -- unless #517's split has
+        # moved them down, in which case these two rectangles are on
+        # another row and the hit test says so on its own. The call is
+        # unconditional for that reason: a second `wrapped?` test here
+        # would be a second place to get the answer wrong.
+        return if handle_search_acts_click(px, py)
+        fx, fy, fw, fh = search_field_bounds
+        @search_focus = SEARCH_FOCUS_FIND if search_hit?(px, py, fx, fy, fw, fh)
+      end
+
+      # The acts on the row of their own that #517's split gives them at
+      # narrow widths. Nothing else is on it.
+      #
+      # **Measured before the filter field is closed, not after, and
+      # that is deliberately not what its two neighbours do.** Closing
+      # that field can un-wrap a group row, and the strip is anchored to
+      # the footer, so one row fewer moves every rectangle on this one.
+      # #510 is that defect, `#handle_search_group_row_click` is where
+      # it was fixed, and `#handle_search_find_row_click` and
+      # `#handle_search_scope_row_click` still open with the close.
+      # Those two are read rather than measured and are not changed
+      # here; this row is new and starts on the fixed side of it rather
+      # than inheriting the pattern from the rows beside it.
+      private def handle_search_acts_row_click(px : Int32, py : Int32) : Nil
+        return if handle_search_acts_click(px, py)
+        close_search_filter! if @search_filter_open
+      end
+
+      # `Save as view...` then the transient `x`, wherever they are.
+      # True when one of them took the press.
+      #
+      # **The order against the `Find` field no longer decides
+      # anything, and that is the fix rather than a detail of it.**
+      # These two were tested before the field and reached it first at
+      # every width; what changed is that they can no longer be in the
+      # same pixels as it, so whichever is asked first gets the same
+      # answer. #517 was that ordering meeting an overlap the layout
+      # was free to create.
+      private def handle_search_acts_click(px : Int32, py : Int32) : Bool
         sx, sy, sw, sh = search_save_bounds
         if search_hit?(px, py, sx, sy, sw, sh)
           @actions["search-keep"].call
-          return
+          return true
         end
         dx, dy, dw, dh = search_discard_bounds
         if search_hit?(px, py, dx, dy, dw, dh)
           @actions["search-discard"].call
-          return
+          return true
         end
-        fx, fy, fw, fh = search_field_bounds
-        @search_focus = SEARCH_FOCUS_FIND if search_hit?(px, py, fx, fy, fw, fh)
+        false
       end
 
       # Row 2: the `in:` field and its chips take the keys; a chip's
@@ -1185,8 +1336,9 @@ module Burl
 
       # --- drawing ---------------------------------------------------------
 
-      # The strip: a rule along its top, the toggles and the `Find` field
-      # on row 1, the chips, the `in:` field and the status on row 2.
+      # The strip: a rule along its top, the toggles and the `Find`
+      # field, then the chips and the `in:` field, with the acts and
+      # the status on those two rows or on rows of their own (#517).
       # Nothing here is drawn unless the strip is open, and everything
       # here lands inside `drawer` -- the region the manifest declares on
       # the same predicate.
@@ -1207,14 +1359,14 @@ module Burl
             MENU_FONT_SIZE, color)
         end
 
-        row1_text_y = search_row_y(0) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
+        row1_text_y = search_row_y(SEARCH_FIND_ROW) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
         fx, fy, fw, fh = search_field_bounds
         draw_text(SearchDrawer::FIND_LABEL, fx - SEARCH_GAP - measure_text(SearchDrawer::FIND_LABEL, MENU_FONT_SIZE),
           row1_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
         draw_search_field(@search_field, fx, fy, fw, fh, focused && @search_focus == SEARCH_FOCUS_FIND)
         draw_search_acts
 
-        row2_text_y = search_row_y(1) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
+        row2_text_y = search_row_y(search_scope_row) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2
         draw_text(SearchDrawer::IN_LABEL, TEXT_X, row2_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
         each_search_chip do |place, label, cx, cy, cw|
           Raylib.draw_rectangle(cx, cy, cw, SEARCH_CHIP_H, HIGHLIGHT) unless place.exclude
@@ -1227,9 +1379,7 @@ module Burl
         end
         sx, sy, sw, sh = search_scope_field_bounds
         draw_search_field(@search_scope_field, sx, sy, sw, sh, focused && @search_focus == SEARCH_FOCUS_IN)
-        status = search_status
-        status_w = measure_text(status, MENU_FONT_SIZE)
-        draw_text(status, @window_w - TEXT_X - status_w, row2_text_y, MENU_FONT_SIZE, SEARCH_LABEL)
+        draw_search_status
 
         draw_search_group_rows(focused)
         draw_search_picker
@@ -1292,6 +1442,35 @@ module Burl
           sy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, act)
         draw_text(SearchDrawer::DISCARD_LABEL, dx + SEARCH_CHIP_PAD,
           dy + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, act)
+      end
+
+      # The status line, right-anchored on whichever row #517's split
+      # put it.
+      #
+      # **Elided from the left on its own row, and only there.** Once
+      # the status has a row to itself there is nothing further to give
+      # it -- it already has the strip's width less both margins -- and
+      # a string wider than that has nowhere to go but off the left
+      # edge and across the `in:` label, which is exactly what it did
+      # at 500x300 before this: drawn from x=7 against a 10px margin.
+      # Where it still shares the row it cannot overrun, because
+      # sharing the row is the case where the field got its floor and
+      # therefore the status starts at least `SEARCH_FIELD_MIN_W +
+      # SEARCH_GAP` right of the field's own x.
+      #
+      # `.elide_left` carries why the left end goes rather than the
+      # right: the right end is #529's staleness marker.
+      private def draw_search_status : Nil
+        status = search_status
+        return if status.empty?
+        if search_scope_split[2]
+          status = SearchDrawer.elide_left(status, @window_w - 2 * TEXT_X) do |text|
+            measure_text(text, MENU_FONT_SIZE)
+          end
+        end
+        draw_text(status, @window_w - TEXT_X - measure_text(status, MENU_FONT_SIZE),
+          search_row_y(search_status_row) + (SEARCH_ROW_H - MENU_FONT_SIZE) // 2,
+          MENU_FONT_SIZE, SEARCH_LABEL)
       end
 
       # Rows 3 and down (#507 AC 3, W11-B): one row per group -- its

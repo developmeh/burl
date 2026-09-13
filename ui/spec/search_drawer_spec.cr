@@ -456,3 +456,90 @@ describe "Burl::UI::SearchDrawer, the filters row (#507)" do
     end
   end
 end
+
+# #517: the two pure functions the fixed rows are laid out by. Not
+# under the filters-row describe above, because these are about the
+# strip's own two rows and the widths at which each splits in half.
+describe "Burl::UI::SearchDrawer, a row that will not fit (#517)" do
+  # #517. The arithmetic that decides whether a strip row holds its
+  # right-anchored element or gives it a row of its own.
+  #
+  # **The numbers in the boundary example are measured, not invented.**
+  # They are burl's own row 0 at the widths the render harness
+  # photographed: `Find`'s field starts at x=376, the acts cluster is
+  # 137 wide (`Save as view...` 109, a gap of 8, the `x` 20), the
+  # margin is `TEXT_X` and the floor is `SEARCH_FIELD_MIN_W`. So
+  # `.row_split` has to put the break between 571 and 570, and a change
+  # to any of those constants moves this example rather than passing
+  # quietly.
+  describe ".row_split" do
+    it "leaves the right-anchored element at the edge while both fit" do
+      flex_w, right_x, wrapped = SD.row_split(376, 137, 800, 10, 8, 40)
+      wrapped.should be_false
+      right_x.should eq(653)
+      flex_w.should eq(269)
+    end
+
+    it "still shares the row where the flexible half is exactly at its floor" do
+      flex_w, _, wrapped = SD.row_split(376, 137, 571, 10, 8, 40)
+      wrapped.should be_false
+      flex_w.should eq(40)
+    end
+
+    it "gives the right-anchored element its own row one pixel further in" do
+      flex_w, right_x, wrapped = SD.row_split(376, 137, 570, 10, 8, 40)
+      wrapped.should be_true
+      # The half that was competing takes the width it was competing
+      # for; before #517 it was floored at 40 and the two overlapped.
+      flex_w.should eq(184)
+      right_x.should eq(423)
+    end
+
+    it "keeps the floor on the wrapped row, below any window burl opens" do
+      flex_w, _, wrapped = SD.row_split(376, 137, 300, 10, 8, 40)
+      wrapped.should be_true
+      flex_w.should eq(40)
+    end
+
+    it "hands the whole row over when there is nothing anchored to the right" do
+      # An empty status: `right_w` is zero, so the split reduces to the
+      # formula this replaced with its clamp never reached.
+      flex_w, right_x, wrapped = SD.row_split(33, 0, 800, 10, 8, 40)
+      wrapped.should be_false
+      right_x.should eq(790)
+      flex_w.should eq(749)
+    end
+  end
+
+  # #517's other half: what a status line does when even its own row
+  # cannot hold it. The measurer here is one unit per character, so the
+  # examples are about the algorithm rather than about a font.
+  describe ".elide_left" do
+    it "leaves a string that already fits alone" do
+      SD.elide_left("2 hits", 10, &.size).should eq("2 hits")
+    end
+
+    it "drops from the left and keeps the tail" do
+      got = SD.elide_left("Searching 6 notes - query changed since this ran", 40, &.size)
+      got.size.should be <= 40
+      got.should start_with("...")
+      # The tail is #529's staleness marker, and dropping it would
+      # leave a line that reads as describing the current query --
+      # which is the defect #529 exists to make impossible.
+      got.should end_with("query changed since this ran")
+    end
+
+    it "takes exactly as much as it has to" do
+      # 10 characters of room: the ellipsis plus the last seven.
+      SD.elide_left("abcdefghijklmnop", 10, &.size).should eq("...jklmnop")
+    end
+
+    it "gives back the ellipsis alone when even that is too wide" do
+      SD.elide_left("anything at all", 2, &.size).should eq("...")
+    end
+
+    it "gives back the ellipsis alone when nothing of the text fits beside it" do
+      SD.elide_left("abcdef", 3, &.size).should eq("...")
+    end
+  end
+end

@@ -1,0 +1,18 @@
+# #517's original acceptance criterion, which master already met: at
+# the minimum window `Save as view...` is drawn and can be pressed.
+#
+# Kept rather than dropped now that the filed mechanism turned out to
+# point the other way. An AC that turns out already-true is a
+# measurement, and deleting it loses the record that somebody checked.
+#
+# `keep_search!` closes the drawer and puts the view in the tree, so
+# these two lines are what say the press landed on the control and not
+# merely inside the strip -- neither is a fact about a coordinate.
+#
+# The title is `SEARCH "burl"` -- `VirtualNote::SearchSource#label`
+# over `Search::Document.subject`, quotes and all -- and it is pinned
+# from the frame rather than from what the name looked like it would
+# be. It was wrong the first time for exactly that reason.
+mode Tasks
+search_open false
+search_views SEARCH "burl"

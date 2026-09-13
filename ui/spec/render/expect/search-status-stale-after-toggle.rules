@@ -37,3 +37,9 @@ search_query burl
 # counts are still the only counts there are, and a person refining a
 # query is usually comparing against them.
 search_status Searching 6 notes for "burl" - 2 hits in 1 note - query changed since this ran
+
+# #517: the strip draws nothing left of its margin. Here the answer
+# is silence -- this is one of the widths where both rows fit, and a
+# rule that only ever appears on the frames it was written for cannot
+# show that it stays quiet where it has no finding to make.
+drawer_margin_clear 10

@@ -1,0 +1,21 @@
+# #517: at the minimum window a click in the `Find` field focuses the
+# `Find` field.
+#
+# `search-focus-next` puts the keys on `in:` first, so `find` here can
+# only have come from the click -- the same discriminator
+# `search-field-clicked` uses at 800.
+#
+# On master's binary the identical x reached `Save as view...`, whose
+# rectangle contained the whole field, and `search_focus` stayed on
+# `in`. That comparison is on the ticket rather than in this file: the
+# acts now have a row of their own, so the strip is a row taller and
+# this scenario's y is not a y that exists on master.
+mode Search
+search_open true
+search_focus find
+drawer_margin_clear 10
+# Four rows -- no status to give a fifth to -- and the field spans
+# x=376..489, so the click at 396 is inside it. On master it was
+# [376, 416) with `Save as view...` at [353, 462) around it.
+region drawer 0 174 500 106
+region drawer.search 376 180 114 22
