@@ -658,6 +658,63 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
       end
     end
 
+    it "hashes an attachment's CONTENT, not merely that it has one" do
+      # **The count is hashed outside the loop**, so "attaching moved the
+      # hash" is satisfied by `net(io, sorted_files.size.to_s)` alone.
+      # Measured: with the bodies of all three attachment loops in
+      # `#serialize_note` emptied -- filename, mime, content hash, role,
+      # shortcut name, every field gone -- both examples above stay
+      # green, because 0 -> 1 moves the count either way.
+      #
+      # So this one holds the note AND the count fixed and varies only
+      # the bytes: same note, same filename, same mime, one attachment
+      # throughout, different content. That is #60's actual claim, and
+      # it is the half a count cannot make.
+      #
+      # **It compares one note with itself across two states, not two
+      # notes.** Two notes never share a `stable_id`, which is hashed,
+      # so a two-note version of this passes whatever the attachment
+      # code does -- an assertion that cannot fail. That was the first
+      # draft here and the mutation above is what exposed it.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+        note = notes.create(nil, "Same shape", body: "same")
+        hash_now = -> {
+          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        }
+
+        first = attachments.add_sqlar(note.id, "plan.txt", "alpha".to_slice, "text/plain")
+        with_alpha = hash_now.call
+        attachments.remove(first)
+        attachments.add_sqlar(note.id, "plan.txt", "omega".to_slice, "text/plain")
+
+        hash_now.call.should_not eq(with_alpha)
+      end
+    end
+
+    it "hashes a tier-2 attachment's content too, with the count held fixed" do
+      # The same claim for the other storage tier. `add_chunked` is
+      # content-addressed and deduped, so `linked` carries a content
+      # hash and a role -- and a count of one says nothing about which
+      # content.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+        note = notes.create(nil, "Same shape", body: "same")
+        hash_now = -> {
+          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        }
+
+        first = attachments.add_chunked(note.id, "b.bin", "alpha".to_slice, nil)
+        with_alpha = hash_now.call
+        attachments.remove(first)
+        attachments.add_chunked(note.id, "b.bin", "omega".to_slice, nil)
+
+        hash_now.call.should_not eq(with_alpha)
+      end
+    end
+
     it "gives a shortcut the same hash whatever path it points at" do
       # Paul's rule (ADR-0042): a shortcut outside burl's storage
       # matches **in name only**, because the path is the part that is
