@@ -303,9 +303,16 @@ module Burl
 
         # `SEARCH "invoice" +burl`: the panel's word, then the subject the
         # document's own header names.
+        #
+        # The composition itself moved to `SmartView.default_title` when
+        # a second door opened onto it (#540): a view kept over the MCP
+        # must be named the way one kept from this drawer is, and one
+        # function is what makes that true rather than two that agree
+        # today. Still read from here, because the panel's label and a
+        # kept view's title are the same string by design -- that is
+        # what `#keep_search!` means by "titled by its label".
         def label : String
-          subject = Burl::Search::Document.subject(@query)
-          subject.empty? ? "SEARCH" : "SEARCH #{subject}"
+          Burl::SmartView.default_title(@query)
         end
 
         def with_query(query : Burl::Search::Query) : SearchSource

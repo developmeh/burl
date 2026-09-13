@@ -1,5 +1,7 @@
 require "./blocks"
 require "./note"
+require "./notes"
+require "./search"
 require "./search_query"
 
 module Burl
@@ -444,6 +446,48 @@ module Burl
 
     def self.body(query : Search::Query) : String
       Blocks.join(serialize(query))
+    end
+
+    # What a kept search is called when nobody named it.
+    #
+    # `SEARCH "invoice" +burl`: the panel's word, then the subject the
+    # result document's own header names. It was `SearchSource#label` in
+    # `ui/`, and it is here because a **second door opened onto this**
+    # (#540): `burl_view_create` keeps a slice a person asked for, and a
+    # view kept that way must be the same note as one kept from the
+    # drawer -- same parent, same body, same title. Two doors onto one
+    # thing that disagree about what they produce is #510's whole
+    # lesson, and the cheapest way not to have that argument is for
+    # there to be one function rather than two that match today.
+    #
+    # A UI word in the backend, and it belongs here anyway: the moment a
+    # search is kept, this string is a row in `notes` that travels in
+    # the merkle and shows up on another machine. It is data, not
+    # chrome.
+    def self.default_title(query : Search::Query) : String
+      subject = Search::Document.subject(query)
+      subject.empty? ? "SEARCH" : "SEARCH #{subject}"
+    end
+
+    # Keep `query` as a view, and it is the *only* way one is minted.
+    #
+    # **Parent `nil` -- the root -- is not the caller's choice.** Where a
+    # kept view lives is a property of the feature rather than of who
+    # kept it, so this takes no parent argument to be inconsistent
+    # about. `Note::VIEW_FORMAT` for the same reason, and because that
+    # value is deliberately outside `Note::FORMATS`: a view is made by
+    # keeping a search, never by switching a note's format, and a
+    # function that mints one is the only place that distinction can be
+    # kept honest.
+    #
+    # `title` is the one half a caller may supply, defaulting to
+    # `.default_title`, because a person asking for a slice to be kept
+    # may well have named it -- and an unnamed save through either door
+    # produces the identical note.
+    def self.create!(notes : Burl::Notes, query : Search::Query,
+                     title : String? = nil) : Burl::Note
+      notes.create(nil, title || default_title(query),
+        body: body(query), format: Burl::Note::VIEW_FORMAT)
     end
 
     # The clauses of `query` as `{stable_id?, text}` pairs, carrying over

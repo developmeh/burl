@@ -1675,8 +1675,14 @@ module Burl
       def keep_search! : Nil
         return unless ref = @search_transient
         return unless (source = ref.source).is_a?(VirtualNote::SearchSource)
-        note = @notes.create(nil, source.label, body: Burl::SmartView.body(source.query),
-          format: Burl::Note::VIEW_FORMAT)
+        # Through `SmartView.create!` rather than composing the three
+        # arguments here, because #540 opened a second door onto this:
+        # `burl_view_create` keeps a slice a person asked for, and a
+        # view kept that way has to be the same note as this one --
+        # root, `VIEW_FORMAT`, the query's clauses, the query's default
+        # title. Two doors onto one thing that disagree about what they
+        # produce is #510's lesson; one function is how they cannot.
+        note = Burl::SmartView.create!(@notes, source.query)
         ref.view_id = note.id
         # #507: the tree's saved-view band draws from `@view_notes`, which
         # is refreshed here rather than waited for. Without it the view

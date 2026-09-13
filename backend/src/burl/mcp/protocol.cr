@@ -193,6 +193,19 @@ module Burl
       #
       # Every paragraph earns its place by preventing a *named* mistake,
       # which is the rule to apply to the next one somebody wants to add.
+      #
+      # **The views paragraph is the one exception, and it is deliberate
+      # (#540).** It names a mistake nobody has made yet, because it
+      # names one this tool surface has only just become able to make:
+      # `burl_view_create` lets an assistant leave a permanent note in
+      # somebody else's notebook, and the default behaviour of a model
+      # that can save a query is to save queries. Waiting for a named
+      # instance means waiting for a notebook full of views nobody asked
+      # for, and the instruction is Paul's own -- *"making saved queries
+      # should be to support a user request when it needs a slice"*. The
+      # asymmetry is worth marking rather than quietly breaking the rule
+      # above: everything else here is evidence, this one is a decision.
+      # #540 asks for it in both places, and `mcp_spec.cr` asserts both.
       # The tasks paragraph is #294's: four assistants in one wave were
       # each told to record progress in a `todotxt` note and every one of
       # them reached for `burl_note_append`, putting a second done-marked
@@ -290,6 +303,13 @@ module Burl
         repositions a line that already exists, and a `key:value` pair
         belongs at the end of a line: pass it as `kv`, never inside the
         sentence.
+
+        `burl_search_query` runs a structured search — tags, contexts,
+        `key:value` pairs, priorities — and stores nothing. That is the
+        one to reach for when you need a slice of this notebook for an
+        answer. `burl_view_create` keeps such a query as a permanent
+        note, and it is for when the **person has asked** for a slice to
+        be kept, not for making your own next query easier.
 
         Deleting a note deletes its entire subtree. `burl_note_delete`
         returns every deleted row so `burl_note_restore` can put them
