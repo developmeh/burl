@@ -11,7 +11,10 @@ contradicting itself; implemented by #289, amended by #292 (rule 3's
 second reason withdrawn, rule 2's own coin toss fixed, and the markdown
 grammar's adoption ruled on) and by #309 (what the markdown reading
 view draws of an adopted line), and on 2026-09-10 by #490/#495 (the MCP
-server is a second writer this file never named; which rules bind it).
+server is a second writer this file never named; which rules bind it),
+and on 2026-09-13 by #522 (a marker carries the dates the parser
+requires, which supersedes #284/#292's rule about the `x`; and adoption
+reaches a prose `x` without eating it).
 `CONFORMANCE.md` deliberately says none of this — see "Where this is
 written down".
 
@@ -376,6 +379,114 @@ two things, the defect and the citation, and the citation is the part
 somebody acts on. The defect was real; the rule cited excluded the
 writer by name, and the file's own text made that easy to miss because
 it never said the writer existed.
+
+## A marker carries the dates the parser requires (2026-09-13, #522)
+
+Paul's ruling, on the day a markdown checkbox first became clickable:
+
+> *"an x should be smart enough to insert the timestamps required for
+> the parser so an x in the note should before save insert the right
+> date and the same when its clicked be `x <date> <date>` and so on"*
+
+Rule 1 above already says a line burl **completes** carries both dates.
+This extends it to a line burl **finds** marked: wherever a done marker
+arrives without the dates the completed form needs, burl supplies them
+before the write rather than storing a line the format reads as
+something else. Three consequences, and the first supersedes a rule.
+
+### Adoption asks the parser before the write, not after
+
+The section above says adoption runs checkbox-to-text on first contact.
+It did that by parsing the line's todo.txt half and letting the parser
+decide done-ness -- #284's rule, restated by #292: *the parser is the
+only opinion, and there is no guard on the `x`*.
+
+**That produced a ticked box on a line carrying no dates at all**, which
+this section forbids. `x marks the spot` is a sentence whose first word
+is a word; the parser reads it as a completed task with the word eaten,
+`TaskDates.stamp` then refuses to date a task it believes is already
+finished, and adoption wrote a box and nothing else.
+
+The parser is still the only opinion. It is asked **before** the write
+now: the creation date goes in front of the raw text first, which moves
+the `x` out of the marker slot, and only then is done-ness applied --
+from the **box**, which for a line burl has never written is the only
+thing that carries it. `2026-09-02 x marks the spot` parses open, dated,
+with its text intact; completing it gives
+`x 2026-09-12 2026-09-02 x marks the spot`, which round-trips with every
+character in place.
+
+This is not the box becoming authoritative in general. The objection to
+that stands and is about the *steady state* of a line that already has a
+todo.txt half to disagree with; a prose line has none.
+
+### A marker typed onto a dated line displaces its date, and that is repaired
+
+Measured on a line burl wrote itself:
+
+    - [ ] 2026-08-22 Call Mom      adopted, open, created 2026-08-22
+      type "x "
+    - [ ] x 2026-08-22 Call Mom    done, completion 2026-08-22, creation nil
+
+todo.txt puts the completion date in the first slot after a marker, so
+the person's creation date silently becomes a completion date. The task
+then claims it was finished on the day it was made and never made at
+all -- and `Tasks::Task#adopted?` asks for a creation date, so it starts
+answering **false** and the line drops out of every todo.txt filter and
+out of the aggregate. Rule 2's own inference cannot help: `.stamp`
+correctly refuses to date a task after its own completion.
+
+`TaskDates.restamp_marker` puts the date back in the creation slot and
+completes on today. Its evidence is a contradiction rather than a
+memory: the leave pass sets the box from the text on every adopted line,
+so **burl never leaves a line whose box disagrees with its own text**,
+and a line saying *not done* in its box and *done* in its text is one
+somebody has typed into since the last flush. That invariant belongs to
+a different method and is asserted rather than assumed.
+
+An earlier form compared the line to the editing session's entry
+snapshot, which was proof rather than inference. It was retired on a
+measurement: the snapshot is keyed by block id, `BodyBlocks.flush!`
+writes fresh ids back into the buffer on every autosave, and the
+evidence therefore expired one debounce after the keystroke. A repair
+that is right and usually absent is indistinguishable from no repair at
+all.
+
+**What it costs, and it is a reassignment rather than a loss.** Somebody
+who types `x 2026-08-22 Call Mom` into an *open* box meaning "I finished
+this on the 22nd" has that date moved to the creation slot and today
+stamped as the completion. Both dates survive, the line is valid
+todo.txt, and it is visible in the note -- against the alternative of a
+task silently losing `adopted?` and every filter with it.
+
+**Where it stops.** A corruption that has already reached the file has
+been through a leave pass, so its box was set from its text, the
+contradiction is gone and it is not repaired. Nor is a line that arrived
+broken from another writer. The window closes on a flush rather than on
+a clock, which is why it covers every corruption in the session that
+types it.
+
+### Rule 4's boundary holds, and the two writers differ about it
+
+Rule 4 says burl rewrites a line only when it writes one. The repair
+obeys it on the **leave pass**, which gates on "did this session write
+this row" -- a note somebody else maintains can contain that same
+contradiction because a person typed it, and repairing there would put a
+date into a line burl has only ever read.
+
+The **click** is deliberately ungated, and the asymmetry is the ruling
+rather than an oversight. Paul ruled the same day that a click adopts,
+which is already a rewrite of somebody's text; a click that also
+repositions a displaced date is inside the authority the gesture was
+given. The leave pass has no such authority over a row nobody touched.
+
+### And the cost recorded above is now cheaper to pay
+
+The section above accepts that *"a markdown note you only ever read
+stays inert ... until each line is edited"*. Since #522 a **click on a
+box** is one of those edits -- one press, no keyboard. That sentence
+now describes a much larger set of moments than it did when it was
+written, and the inertness it names is correspondingly easier to leave.
 
 ## Consequences
 
