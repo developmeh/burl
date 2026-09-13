@@ -1,0 +1,13 @@
+# #534's positive control: the same toggle, the same fixture, the same
+# assertion, in the state where the strip does not move under the
+# press.
+#
+# It passes on the unfixed tree as well, and that is the point of it
+# rather than a weakness. What it establishes is that the gesture
+# reaches the control at all, which is the premise its pair's red
+# result rests on.
+mode Search
+search_open true
+search_case true
+search_filter_open false
+region drawer 0 300 800 130

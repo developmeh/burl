@@ -1093,6 +1093,43 @@ module Burl
         end
         return unless in_search_drawer?(px, py)
         @mode = Mode::Search unless @mode == Mode::Search
+        # **All four row handlers, and which of them a frame has actually
+        # witnessed (#534).** The shared hazard is that closing the
+        # completion field can un-wrap a group row, and the strip is
+        # anchored to the footer, so a row fewer moves every rectangle in
+        # it. `#search_row_at` above chooses the row on the pre-close
+        # layout, so any handler that closes before it measures asks two
+        # layouts one question.
+        #
+        #   group row   measures first   #510, fixed v1.45.2, has a frame
+        #   acts row    measures first   #517, written that way, see below
+        #   find row    measures first   #534, MEASURED red then green
+        #   `in:` row   measures first   #534, MEASURED red then green
+        #
+        # **#510's fix named the first of those and nothing recorded that
+        # the others existed**, which is how this came back eleven months
+        # of comments later. The table is here so the next person does not
+        # have to rediscover which were checked; an enumeration that lists
+        # only the broken members is a sweep.
+        #
+        # `Save as view...` and the transient `x` have **no frame of their
+        # own for the ordering**, and that is a deliberate shortfall with
+        # a reason. They are resolved by the same
+        # `#resolve_search_find_row_click` the toggles are, so the toggle
+        # frame witnesses that function running before the close, and
+        # there is one call site rather than two; their own rectangles
+        # have had a frame since #517's `search-save-clicked-at-minimum`.
+        # What is unwitnessed is only the combination, and it cannot
+        # differ from the parts. A scenario for it would need a transient
+        # first, and `search-submit` may close the completion field --
+        # which would remove the precondition without the frame saying so
+        # and leave a scenario reporting green forever.
+        #
+        # A spec cannot hold it either: **no `ui/spec` file reaches `App`
+        # at all** -- every one requires an extracted module, which is why
+        # `press_route_spec.cr` exists -- so a spec-level witness needs
+        # this dispatch extracted the way `PressRoute` was. That is worth
+        # doing and is not this ticket.
         row = search_row_at(py)
         # **Every arm but the first is a computed row since #517**, and
         # the order matters: with nothing wrapped `search_acts_row` is
@@ -1153,8 +1190,32 @@ module Burl
       # the `Find` field takes the keys. A press on the row while the
       # filter field is open closes the field first, so the press
       # lands on a strip in its resting shape.
+      # **The press is resolved against the strip as drawn, and the
+      # completion field is closed afterwards (#534).**
+      #
+      # Closing that field can un-wrap a group row, and the strip is
+      # anchored to the footer, so one row fewer moves every rectangle
+      # in it. `#search_row_at` has already chosen this row using the
+      # pre-close layout one call up, so measuring after the close
+      # asked two different layouts one question. Measured at 800x450
+      # on the ten-chip fixture, where the strip is 154 tall with the
+      # field open and 130 with it shut: a press on the `Aa` toggle at
+      # its drawn y did nothing at all, and `search_filter_open` going
+      # false was the only effect -- the press arrived, closed the
+      # field, and was then tested 24px away. The two bands cannot even
+      # overlap (row 0 is 281..304 open, the toggles are drawn 307..326
+      # shut), so **every control on this row was dead in that state**,
+      # not merely some of them.
+      #
+      # The close still happens on every path, including the ones that
+      # act: a press anywhere on this row returns the strip to its
+      # resting shape, which is what the line it replaces was for.
       private def handle_search_find_row_click(px : Int32, py : Int32) : Nil
+        resolve_search_find_row_click(px, py)
         close_search_filter! if @search_filter_open
+      end
+
+      private def resolve_search_find_row_click(px : Int32, py : Int32) : Nil
         each_search_toggle do |name, _, _, greyed, x, y, w|
           next unless search_hit?(px, py, x, y, w, SEARCH_CHIP_H)
           @actions[name].call unless greyed
@@ -1213,10 +1274,21 @@ module Burl
         false
       end
 
-      # Row 2: the `in:` field and its chips take the keys; a chip's
-      # exclusion is its right-click, not a click.
+      # The `in:` field and its chips take the keys; a chip's exclusion
+      # is its right-click, not a click.
+      #
+      # Same ordering as row 0 and for the same reason (#534): resolved
+      # against the strip as drawn, closed afterwards. **This row's
+      # defect was reasoned rather than measured** -- the ten-chip probe
+      # read row 0 -- so it is fixed on the strength of carrying the
+      # identical opening line rather than on a frame of its own, and
+      # that is said here rather than left to look like a measurement.
       private def handle_search_scope_row_click(px : Int32, py : Int32) : Nil
+        resolve_search_scope_row_click(px, py)
         close_search_filter! if @search_filter_open
+      end
+
+      private def resolve_search_scope_row_click(px : Int32, py : Int32) : Nil
         sx, sy, sw, sh = search_scope_field_bounds
         if search_hit?(px, py, sx, sy, sw, sh)
           @search_focus = SEARCH_FOCUS_IN

@@ -1,0 +1,26 @@
+# #534: a row-0 toggle pressed while the completion field is open.
+#
+# Before the fix `#handle_search_find_row_click` closed the field and
+# then measured, so the press was tested against a strip 24px lower
+# than the one it was aimed at. Its only effect was the field closing,
+# which is how #510 was reported one row down.
+#
+# `search_case true` is the assertion and it is the whole ticket: the
+# toggle fired. Its pair is `search-toggle-clicked-with-filter-shut`,
+# which does the same gesture where there is no relayout to get wrong;
+# without that pair, this frame going red would be as consistent with a
+# click the pane never received as with the defect.
+mode Search
+search_open true
+search_case true
+# The field closed too. That was always the other half of the press and
+# it is still done -- afterwards now, not before.
+search_filter_open false
+region drawer 0 300 800 130
+# **This frame is byte-identical to its shut pair's, and that is the
+# fix rather than a fault in the pair.** The two differ on master --
+# `search_case` is false here and true there -- and converge once the
+# press is resolved against the strip as drawn, because the field ends
+# shut either way. The assertions above are what separate them; the
+# goldens cannot, and a reader finding two identical PNGs should not
+# have to work out why.
