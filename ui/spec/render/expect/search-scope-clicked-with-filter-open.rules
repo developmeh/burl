@@ -1,0 +1,19 @@
+# #534 on the `in:` row, which carried the identical opening line and
+# is measured here rather than reasoned about.
+#
+# The field is drawn 306..327 with the completion field open and sits
+# at 330..351 once it is shut, so a press at 316 was tested 24px below
+# where it was aimed. `search_focus in` says it landed.
+mode Search
+search_open true
+search_focus in
+search_filter_open false
+region drawer 0 300 800 130
+# **The witness that the offer box did not take this press.** It floats
+# above the strip and is asked before it, so the first version of this
+# scenario measured the box rather than the row: it accepted a row and
+# added `@errands` as a twelfth term. `type:qqq` empties the offer so
+# no box is drawn, and this line is what makes that a thing the suite
+# checks rather than a thing I remembered to do -- a term appearing
+# here is the box having eaten the click.
+search_groups any +burl | any +t0, +t1, +t2, +t3, +t4, +t5, +t6, +t7, +t8, +t9

@@ -5189,3 +5189,42 @@ views-deleted	search,type:burl,search-submit,search-keep,escape,click:365:18
 # above, not by reading the code: the note came back and the column
 # stayed empty, with no gesture in the app that recovered it.
 views-deleted-undone	search,type:burl,search-submit,search-keep,escape,click:365:18,undo
+#
+# --- #534: a press is resolved against the strip as DRAWN ------------
+#
+# The three rows above all share one hazard: closing the completion
+# field can un-wrap a group row, and the strip is footer-anchored, so a
+# row fewer moves every rectangle in it. #510 fixed
+# `#handle_search_group_row_click` and named only that one. These are
+# the other two, on the same ten-chip fixture, where the strip is 154
+# tall with the field open and 130 with it shut.
+#
+# Measured on master before the fix: the toggle click below did
+# nothing, and `search_filter_open` going false was its only effect.
+# The bands cannot overlap -- row 0 is 281..304 in the open layout and
+# the toggles are drawn 307..326 in the shut one -- so every control on
+# that row was dead in that state, not merely some.
+# The `Aa` toggle at the y it is DRAWN at with the field open (290,
+# off the 154-tall strip). `search_case true` is the whole assertion.
+search-toggle-clicked-with-filter-open	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,search-filter,click:24:290	4
+# **The positive control, and it is why the one above means anything.**
+# The same gesture on the same fixture in the state where the strip
+# does not move -- field shut, toggle drawn at 314 off the 130-tall
+# strip. A click that does nothing is otherwise indistinguishable from
+# a click the pane never received.
+search-toggle-clicked-with-filter-shut	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,click:24:314	4
+# The `in:` row, which was REASONED to share the defect and is
+# measured here rather than assumed: the field is drawn 306..327 with
+# the completion field open, and after the close it is 330..351, so a
+# press at 316 used to miss it. `search_focus in` is the assertion.
+#
+# **`type:qqq` is the load-bearing step, not decoration.** The offer
+# box floats ABOVE the strip and is hit-tested before it, outside
+# `#in_search_drawer?`. The first version of this scenario clicked
+# 100,316 with the offer up and the BOX took the press: it accepted a
+# row, added `@errands` as a twelfth term, and the `in:` row was never
+# reached. Text that matches nothing empties the offer, and
+# `#search_picker_bounds` returns nil for an empty one, so the row
+# underneath becomes clickable. The group assertion below is what
+# stops that failure ever passing quietly again.
+search-scope-clicked-with-filter-open	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,search-filter,type:qqq,click:100:316	4
