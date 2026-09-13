@@ -906,6 +906,79 @@ module Burl
                 end
               end
             end
+            # The file browser's list (#78), on `link_picker`'s precedent
+            # directly above and for the same reason: its rows are not in
+            # `@drawn_rows`, so before this a golden was the only thing
+            # asserting anything about them, and "is `scenario.burl` the
+            # row wearing the solid page" had no answer on the model side.
+            #
+            # **Three choices here are the whole of it.**
+            #
+            # **Visible rows, not every entry.** The question #52 needed
+            # was *is the selected row still on screen after a held
+            # Down*, and a list of everything cannot answer that without
+            # also exporting the scroll offset and the row capacity and
+            # making the reader do arithmetic. Emitting what was drawn
+            # answers it directly: the selected name is in `rows` or it
+            # is not. That question was previously settled by scanning
+            # the screenshot for scanlines of `colors.highlight`, which
+            # is the pixel-inference this object exists to retire.
+            #
+            # **`selected` is a NAME, not an index.** An index into all
+            # entries does not line up with a window of visible ones, so
+            # the two fields would need to be read together to mean
+            # anything. A `.rules` line saying `scenario.burl` is also
+            # something a person can check against the picture; `3` is
+            # not.
+            #
+            # **Mark and label in one string**, `link_picker`'s shape:
+            # `database scenario.burl`. #249 gave every row a mark -- up
+            # triangle for `..`, folder, solid page for a `.burl`, hollow
+            # page otherwise -- and `browser_mark_spec.cr` asserts the
+            # classification while nothing asserted the *mapping onto
+            # rows*. One string per row carries both, so a rule that
+            # names the rows names their marks for free.
+            #
+            # The label is `#entry_label`'s, before `Footer.truncate`.
+            # Truncation is a width concern and the render rule about ink
+            # inside the region already owns it; what a caller wants from
+            # here is which file, not how much of its name fitted.
+            #
+            # Emitted on every frame, closed or open, on this file's
+            # standing rule that a field existing only sometimes is one
+            # nobody can rely on.
+            j.field "file_browser" do
+              j.object do
+                if browser = @file_browser
+                  offset = @file_browser_scroll.offset
+                  visible = file_browser_visible_rows
+                  j.field "open", true
+                  # Emitted for a person reading a manifest, and NOT
+                  # assertable from a `.rules` file: the harness gives
+                  # every scenario a fresh `mktemp -d`, so the whole
+                  # tail is random per run. A `file_browser_directory`
+                  # directive existed here briefly and was removed once
+                  # its first assertion could not be written -- "ends
+                  # with tmp." is satisfied by nothing, because what
+                  # follows `tmp.` is the random part.
+                  j.field "directory", browser.directory
+                  j.field "selected", browser.selected_entry.try(&.name) || ""
+                  j.field "rows" do
+                    j.array do
+                      browser.entries.each_with_index do |entry, i|
+                        next if i < offset || i >= offset + visible
+                        j.string "#{BrowserMark.for(entry).to_s.downcase} #{entry_label(entry)}"
+                      end
+                    end
+                  end
+                else
+                  j.field "open", false
+                  j.field "directory", ""
+                  j.field "selected", ""
+                  j.field "rows" { j.array { } }
+                end
+              end
+            end
             # The icon picker (ADR-0023 §4, ticket #123), on the same
             # contract the two objects above keep and needing it for the
             # same reason: the panel has no column of its own, so its
