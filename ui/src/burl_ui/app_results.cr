@@ -54,7 +54,7 @@ module Burl
       # the run the person asked about is the emphasised part of the
       # line. `link` for a widening is literal -- it is a row you
       # click to run a different search.
-      private def results_face(kind : SearchResults::Kind) : Raylib::Color
+      private def results_color(kind : SearchResults::Kind) : Raylib::Color
         case kind
         in SearchResults::Kind::Header, SearchResults::Kind::Skipped,
            SearchResults::Kind::Notice, SearchResults::Kind::Blank
@@ -144,7 +144,7 @@ module Burl
           return
         end
         if row.gutter.empty?
-          append_wrapped(lines, results_runs(row, results_face(row.kind), MENU_FONT_SIZE), 0)
+          append_wrapped(lines, results_runs(row, results_color(row.kind), MENU_FONT_SIZE), 0)
           return
         end
         lines << results_line(row, size, gutter_w, text_x)
@@ -163,7 +163,7 @@ module Burl
 
         # Only numbered rows reach here, so the run size is the body's
         # and the first run is always pinned past the gutter column.
-        runs = results_runs(row, results_face(row.kind), size)
+        runs = results_runs(row, results_color(row.kind), size)
         runs = runs.map_with_index do |span, i|
           i.zero? && text_x > 0 ? span.copy_with(x: text_x) : span
         end
@@ -303,10 +303,10 @@ module Burl
       # **same** action, so a click on either half resolves the same
       # token — which is why the identity is on the span rather than
       # inferred from its text, since `+bu` and `rl` are not tokens.
-      private def results_runs(row : SearchResults::Row, face : Raylib::Color,
+      private def results_runs(row : SearchResults::Row, color : Raylib::Color,
                                size : Int32) : Array(StyledSpan)
         text = row.text
-        return [StyledSpan.new(text, face, size)] if row.spans.empty? && row.tokens.empty?
+        return [StyledSpan.new(text, color, size)] if row.spans.empty? && row.tokens.empty?
 
         cuts = [0, text.size]
         row.spans.each { |s| cuts << s.start.clamp(0, text.size) << s.finish.clamp(0, text.size) }
@@ -319,8 +319,8 @@ module Burl
           matched = row.spans.any? { |s| s.start <= from && to <= s.finish }
           token = row.tokens.find { |t| t.span.start <= from && to <= t.span.finish }
           runs << StyledSpan.new(text[from...to],
-            matched ? Palette.strong : face, size,
-            bold: matched,
+            matched ? Palette.strong : color, size,
+            face: matched ? Fonts::Face::Bold : Fonts::Face::Regular,
             action: token.try { |t| "tag:#{t.label}" })
         end
         runs

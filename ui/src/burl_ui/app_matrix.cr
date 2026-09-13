@@ -1014,9 +1014,9 @@ module Burl
                                width : Int32) : Array(StyledSpan)
         spans.map do |span|
           next span if span.box
-          next span if measure_text(span.text, span.size, span.bold) <= width
+          next span if measure_text(span.text, span.size, span.face) <= width
           span.copy_with(text: Footer.truncate(span.text, width) { |s|
-            measure_text(s, span.size, span.bold)
+            measure_text(s, span.size, span.face)
           })
         end
       end
