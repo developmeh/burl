@@ -1253,10 +1253,18 @@ module Burl
           # about what Ctrl+B does in a *non*-richtext note that nothing
           # has asked for yet. Being in this table is what makes adding
           # one later a one-line change in `#update_edit_body`.
-          "rich-bold"       => -> { rich_apply_to_selection(bold: true) },
-          "rich-italic"     => -> { rich_apply_to_selection(italic: true) },
-          "rich-color-red"  => -> { rich_apply_to_selection(color: RICH_RED) },
-          "rich-color-blue" => -> { rich_apply_to_selection(color: RICH_BLUE) },
+          # **Presses, not applications** (#101, #102). These four used to
+          # pass `true` and nothing else, which is complaint 3 of
+          # ADR-0020 -- no action could turn a style off -- and the
+          # reason `grep -rn 'bold: false' ui/src` returned nothing while
+          # `RichText.apply` had handled an explicit `false` all along.
+          # Each now asks what the text already says and sends the
+          # opposite, and each queues at the caret when there is no
+          # selection instead of doing nothing.
+          "rich-bold"       => -> { rich_press_bold },
+          "rich-italic"     => -> { rich_press_italic },
+          "rich-color-red"  => -> { rich_press_color(RICH_RED) },
+          "rich-color-blue" => -> { rich_press_color(RICH_BLUE) },
 
           # Ticket #154: the selected note's `burl-mcp` reference onto
           # the system clipboard. Right-click menu only, like the four

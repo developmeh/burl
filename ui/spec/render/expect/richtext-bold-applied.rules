@@ -15,3 +15,11 @@ body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not ins
 # them stops at the end of what row 0 draws rather than gaining a
 # newline's worth of band, because there is no newline there.
 body_selection 2
+
+# The selection is still standing after the press, so the strip reports
+# it (#102): B on, because the whole selection is now bold -- which is
+# also what makes the SECOND press clear it (#101, criterion 3). Italic
+# and red are mixed because the selection straddles the seeded runs;
+# blue is off because that run is on the third line and outside it.
+rich_toolbar bold:on italic:mixed color-red:mixed color-blue:off
+rich_pending none

@@ -1440,6 +1440,33 @@ module Burl
             # exactly the string the database would receive, and empty
             # for every note that has never been styled.
             j.field "rich_spans", RichText.serialize(@rich_spans)
+            # What the four toolbar buttons SAY, which no other field and
+            # no golden can name (#102, criterion 5 of #3).
+            #
+            # A golden can witness the lit bar under a button; it cannot
+            # say which button, and it cannot tell "lit because the caret
+            # is in a bold run" from "lit because a bold is queued" --
+            # they paint the same pixels. A rule reading this field names
+            # the button and the state, so a frame that lights the wrong
+            # one fails with the answer in the message instead of as a
+            # rectangle somebody has to go and look at.
+            #
+            # Empty whenever the strip is not drawn, which is every
+            # non-richtext scenario and every richtext one not in
+            # EditBody. **Emitted unconditionally all the same**, on
+            # `rich_spans` above's precedent: a field that appears only
+            # sometimes makes "absent" and "nothing to say" the same
+            # string, and this file's whole job is keeping those apart.
+            #
+            # Derived from each button's own `action` rather than a
+            # hand-written label list, so a fifth button cannot be added
+            # without appearing here.
+            j.field "rich_toolbar", rich_toolbar_manifest
+            # And what is QUEUED there, which the line above cannot say:
+            # `bold:on` is the same string whether the caret sits in a
+            # bold run or a bold is waiting for the next character. Two
+            # fields because they are two claims (#102).
+            j.field "rich_pending", rich_pending_manifest
             # The rename field's model-side state. Both fields matter and
             # neither is visible to a golden with any confidence:
             # `rename_text` is what will be committed on Enter (the row's

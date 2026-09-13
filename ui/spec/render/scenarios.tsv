@@ -5245,3 +5245,55 @@ search-toggle-clicked-with-filter-shut	search,search-filter,type:+burl,search-fi
 # underneath becomes clickable. The group assertion below is what
 # stops that failure ever passing quietly again.
 search-scope-clicked-with-filter-open	search,search-filter,type:+burl,search-filter-accept,search-group-add,search-filter,type:+t0,search-filter-accept,search-filter,type:+t1,search-filter-accept,search-filter,type:+t2,search-filter-accept,search-filter,type:+t3,search-filter-accept,search-filter,type:+t4,search-filter-accept,search-filter,type:+t5,search-filter-accept,search-filter,type:+t6,search-filter-accept,search-filter,type:+t7,search-filter-accept,search-filter,type:+t8,search-filter-accept,search-filter,type:+t9,search-filter-accept,search-filter,type:qqq,click:100:316	4
+
+# --- #102: the toolbar says what the text is, and a press with no
+# --- selection queues a style instead of doing nothing.
+
+# A mixed selection, and the state the two-state button could not tell.
+#
+# `select-all` covers all four seeded runs and the plain text between
+# them, so every button disagrees with itself: bold over "Bold" and not
+# elsewhere, italic over "italic", red over "coloured", blue over
+# "beside". Four half bars, and `rich_toolbar` names all four as `mixed`
+# rather than the frame merely differing from `richtext-toolbar`'s.
+#
+# The blue swatch is why this uses `select-all` rather than a drag: the
+# blue run is on the THIRD line ([38,44), "beside"), so any selection
+# confined to line one reports `color-blue:off` and the scenario would
+# assert three states instead of four.
+richtext-toolbar-mixed	expand-all,down,down,down,down,edit-body,select-all
+
+# A style queued at a caret in plain text -- #102's actual subject.
+#
+# `click:555:128` is read off this fixture's own manifest, not derived:
+# the `body` region is `400,0,160,430`, so the pane is 160px wide and
+# ends at 560, and `body.caret` is `400,30,2,22`, so body rows start at
+# y=30 and are 22 tall -- putting the fifth and last at 118..140. x=555
+# is inside the pane and past the end of that row's text, which resolves
+# to end-of-row. The last line is "...not inside it." and carries no
+# span, so the caret inherits nothing and every button starts off, which
+# is what makes the press's effect visible rather than a state the frame
+# already had.
+#
+# **It said `click:900:40` first, and that is why this comment exists.**
+# x=900 is past the 800px window, and `richtext-bold-applied` above gets
+# away with it because there it is the second point of a `select:` drag,
+# where out-of-range clamps to end-of-row. A standalone click there does
+# not clamp -- it missed the body entirely and left the app in Tree mode
+# on row 1, asserting a markdown note. A coordinate that works as a drag
+# endpoint is not a coordinate that works as a click.
+#
+# **`rich_pending bold=on` is the assertion, not `rich_toolbar
+# bold:on`.** The second is satisfied by a caret sitting in a bold run,
+# so a build where pressing B with no selection did nothing would still
+# pass it if the caret happened to land inside "Bold". The first can
+# only be true if the press was recorded.
+richtext-pending-bold	expand-all,down,down,down,down,edit-body,click:555:128,rich-bold
+
+# And the characters that land take it.
+#
+# The same script with one `type:` on the end. This is the round trip
+# #102 is for -- press, type, and the new text is bold -- and it is
+# asserted on `rich_spans`, which is what the database would receive,
+# rather than on the picture of it.
+richtext-pending-typed	expand-all,down,down,down,down,edit-body,click:555:128,rich-bold,type:XY

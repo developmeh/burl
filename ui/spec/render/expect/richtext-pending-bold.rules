@@ -1,0 +1,21 @@
+# B pressed with no selection, at a caret in plain text (#102).
+#
+# Before #102 this frame was identical to `richtext-toolbar`'s with the
+# caret moved: the press reached `#rich_apply_to_selection`, found no
+# selection and returned. The three lines below are what changed.
+rows 6
+selected 4
+mode EditBody
+format richtext
+# **The assertion.** `rich_toolbar bold:on` underneath is satisfied by a
+# caret that merely sits inside a bold run, so it cannot fail on a build
+# where the press did nothing. This can.
+rich_pending bold=on
+rich_toolbar bold:on italic:off color-red:off color-blue:off
+# And the document is untouched -- a queued style is not an edit. This
+# is the half that would catch a press which "worked" by styling
+# something the user never selected, which is exactly what the old
+# no-selection guard existed to prevent and what #102 had to preserve
+# while changing the behaviour around it.
+rich_spans [{"from":0,"to":4,"bold":true,"italic":false},{"from":6,"to":12,"bold":false,"italic":true},{"from":18,"to":26,"bold":false,"italic":false,"color":[230,41,55]},{"from":38,"to":44,"bold":false,"italic":false,"color":[0,121,241]}]
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.

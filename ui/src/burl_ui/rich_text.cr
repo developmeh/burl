@@ -47,6 +47,35 @@ module Burl
       # `colour` is `nil` for "whatever the renderer's default body colour
       # is", not black: a note should follow the theme unless it was
       # explicitly given a colour.
+      # What a colour argument to `.apply` can say, which is one thing
+      # more than a colour (#101).
+      #
+      # `nil` already means "leave this attribute alone" -- every B and
+      # every I press passes `color: nil` and must not disturb a colour
+      # -- so there was no value that meant *remove* one. A user who
+      # reddened a word could not un-redden it; the only escape was
+      # another colour, and there is no black swatch.
+      #
+      # The argument therefore has three meanings, and this type is how
+      # it says so: absent, a colour, or `Clear`. #101 lists that third
+      # meaning as the cost of keeping one entry point. It is the point:
+      # the domain has exactly three, and the alternatives -- a second
+      # `clear_color : Bool` that can contradict the colour beside it, or
+      # a separate `#clear` verb that drifts the first time somebody
+      # clears bold and sets italic in one gesture -- both make an
+      # illegal state representable in order to keep the signature short.
+      enum ColorOp
+        # **Not a colour and not "no colour yet"**: a caller that does not
+        # want to touch the colour passes `nil`, the way it always did.
+        # This value is a request to remove whatever colour is there.
+        Clear
+      end
+
+      # The colour argument's full type. Named because it appears in
+      # `.apply` and in everything that forwards to it, and a widened
+      # union spelled out at each is a union somebody narrows by accident.
+      alias ColorArg = Tuple(UInt8, UInt8, UInt8) | ColorOp | Nil
+
       record Span,
         from : Int32,
         to : Int32,
@@ -317,15 +346,44 @@ module Burl
       # matches" is the fiddly part, and the fiddly part is the part that
       # should be specced without a window open.
       #
-      # v1 gap: attributes can be *set* but not cleared, because `nil`
-      # already means "don't touch". Un-bolding needs a second verb (a
-      # `clear` taking explicit falses) and no toolbar button asks for it
-      # yet.
+      # **Clearing works, and this comment used to say it did not** (#101).
+      # What stood here was:
+      #
+      #   > v1 gap: attributes can be *set* but not cleared, because
+      #   > `nil` already means "don't touch". Un-bolding needs a second
+      #   > verb (a `clear` taking explicit falses) and no toolbar button
+      #   > asks for it yet.
+      #
+      # Wrong about two of the three. `bold` and `italic` are `Bool?` and
+      # the merge below is `bold.nil? ? s.bold : bold`, so an explicit
+      # `false` has always passed straight through -- and `#normalize`
+      # then drops the run entirely, because a span with nothing on it is
+      # `plain?`. Clearing bold and italic round-trips and always did.
+      # Nothing called it: `bold: false` appeared nowhere in `ui/src` and
+      # nowhere in `ui/spec`, so the behaviour was not merely unwired, it
+      # was unasserted, which is why a false comment could sit on top of
+      # it. ADR-0020's Context had already recorded the correction; the
+      # comment was never updated to match, and `app_rich_text.cr` copied
+      # it onward **citing this file for authority**.
+      #
+      # It was right about colour, and that is now fixed rather than
+      # documented: `color` takes `ColorArg`, so `ColorOp::Clear` removes
+      # one while `nil` still means "leave it alone". See that type.
       def self.apply(spans : Array(Span), from : Int32, to : Int32,
                      bold : Bool? = nil, italic : Bool? = nil,
-                     color : Tuple(UInt8, UInt8, UInt8)? = nil) : Array(Span)
+                     color : ColorArg = nil) : Array(Span)
         base = normalize(spans)
         return base if to <= from
+
+        # The colour argument's three meanings, resolved in one place
+        # (#101). `nil` keeps whatever the run already had, `Clear`
+        # removes it, a tuple sets it -- and text the selection covers
+        # that had no run at all has nothing to keep, so both `nil` and
+        # `Clear` leave it uncoloured there. Written as one method rather
+        # than inline at the three merge sites below, because those sites
+        # disagree about `nil` and agree about `Clear`, which is exactly
+        # the shape somebody copies wrong.
+        fresh = color.is_a?(Tuple) ? color : nil
 
         pieces = [] of Span
         cursor = from
@@ -338,17 +396,30 @@ module Burl
             # Unstyled text between the previous run and this one still
             # has to receive the new style, or bolding a selection that
             # straddles a plain gap would come out striped.
-            pieces << Span.new(cursor, lo, bold || false, italic || false, color) if cursor < lo
+            pieces << Span.new(cursor, lo, bold || false, italic || false, fresh) if cursor < lo
             pieces << Span.new(lo, hi,
               bold.nil? ? s.bold : bold,
               italic.nil? ? s.italic : italic,
-              color.nil? ? s.color : color)
+              merge_color(color, s.color))
             cursor = hi
           end
           pieces << Span.new({s.from, to}.max, s.to, s.bold, s.italic, s.color) if s.to > to
         end
-        pieces << Span.new(cursor, to, bold || false, italic || false, color) if cursor < to
+        pieces << Span.new(cursor, to, bold || false, italic || false, fresh) if cursor < to
         normalize(pieces)
+      end
+
+      # The colour a run ends up with, given what the caller asked for and
+      # what the run already carried. Exhaustive over `ColorArg` on
+      # purpose: adding a fourth meaning to that type should stop the
+      # compiler here rather than fall through to "leave it alone".
+      private def self.merge_color(asked : ColorArg,
+                                   existing : Tuple(UInt8, UInt8, UInt8)?) : Tuple(UInt8, UInt8, UInt8)?
+        case asked
+        in Nil                        then existing
+        in ColorOp                    then nil
+        in Tuple(UInt8, UInt8, UInt8) then asked
+        end
       end
 
       # Sorted, non-overlapping, gap-preserving, no empties, adjacent runs

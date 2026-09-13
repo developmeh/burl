@@ -4,6 +4,7 @@ require "./app"
 require "./app_structured_view"
 require "./body_display"
 require "./rich_text"
+require "./rich_style_state"
 
 module Burl
   module UI
@@ -98,6 +99,13 @@ module Burl
       # were recorded on.
       RICH_TOOLBAR_BG = Raylib::LIGHTGRAY
 
+      # The lit bar under a toggled toolbar button, and its height. Black
+      # rather than an accent: it has to read against `LIGHTGRAY` on the
+      # letter buttons and against a saturated red or blue on the
+      # swatches, and black is the only one of the palette that does both.
+      RICH_TOOLBAR_BAR   = Raylib::BLACK
+      RICH_TOOLBAR_BAR_H = 2
+
       # Whether the toolbar's row is *reserved* in the body pane's
       # layout -- true for any richtext note, in either mode.
       #
@@ -161,10 +169,14 @@ module Burl
       # is another `@actions` entry and another golden, not another
       # design decision.
       #
-      # There is no "remove formatting" button, and that is the visible
-      # face of `RichText.apply`'s stated v1 gap -- `nil` there already
-      # means "leave this attribute alone", so clearing needs a second
-      # verb rather than a second button.
+      # There is no "remove formatting" button, and since #101 that is a
+      # layout decision rather than a gap. Clearing is what a lit button
+      # does: pressing B on bold text un-bolds it, pressing red on red
+      # text removes the colour. This comment used to say the opposite --
+      # that no such button could exist because `RichText.apply` had a
+      # "stated v1 gap" and clearing "needs a second verb" -- which was
+      # the THIRD copy of a claim that was wrong about bold and italic
+      # from the day it was written, and the one #101 did not name.
       #
       # Built once, not rebuilt per frame: a `Button` carries state (see
       # `RaylibWidgets::Button`), and a strip rebuilt every access would
@@ -174,6 +186,16 @@ module Burl
       # An ivar with a class-body initializer, so it needs no line in
       # `App#initialize`; the same allowance `@rich_display_memo` above
       # takes, and for the same reason.
+      # A style pressed with nothing selected, waiting for characters to
+      # land on (#102). Empty except between a toolbar press and the next
+      # thing the caret does.
+      @rich_pending = RichStyleState::Pending.new
+
+      # Where the caret was when that style was queued, so a caret that
+      # moved on its own can be told from one that moved because
+      # characters were typed into it. Nil whenever nothing is queued.
+      @rich_pending_at : Int32? = nil
+
       @rich_toolbar = RaylibWidgets::ButtonRow.new(
         [
           RaylibWidgets::Button.new("B", "rich-bold", width: RICH_TOOLBAR_BTN_W),
@@ -214,11 +236,27 @@ module Burl
 
       # Folds a style over the body editor's current selection.
       #
-      # A no-op with no selection rather than styling the whole note or
-      # the word under the caret: pressing B with nothing selected is
-      # far more often a misfire than a request, and a v1 with no way to
-      # clear formatting (see `RichText.apply`) should not have an easy
-      # way to apply it to everything by accident.
+      # **A no-op with no selection, and `#rich_press_bold` is why that
+      # is no longer the whole story** (#102). What stood here was:
+      #
+      #   > pressing B with nothing selected is far more often a misfire
+      #   > than a request, and a v1 with no way to clear formatting (see
+      #   > `RichText.apply`) should not have an easy way to apply it to
+      #   > everything by accident.
+      #
+      # The misfire half is still true and is still the reason this
+      # method refuses. The justification after it was the SECOND copy of
+      # a claim the file it cites disproves -- `RichText.apply` clears
+      # bold and italic and always did (#101) -- and it was load-bearing:
+      # it is what ADR-0020 quotes as the reason the guard exists, and
+      # what #102 had to overturn to let a bold run be started at all.
+      # A later member inheriting an earlier member's justification
+      # unchecked, where the justification was false when it was copied.
+      #
+      # So the refusal stays and the *caller* changed: a press with no
+      # selection queues a pending style at the caret rather than
+      # reaching this method, and nothing here styles a whole note by
+      # accident.
       #
       # The *primary* cursor's selection (`#selection_range`), not all
       # of them. Multi-cursor styling would be a genuine feature rather
@@ -226,7 +264,7 @@ module Burl
       # `rich_text.cr` already records multi-cursor as this feature's
       # known-coarse corner.
       def rich_apply_to_selection(bold : Bool? = nil, italic : Bool? = nil,
-                                  color : Tuple(UInt8, UInt8, UInt8)? = nil) : Nil
+                                  color : RichText::ColorArg = nil) : Nil
         return unless @body_format == "richtext"
         return unless range = @body_editor.selection_range
         from = body_offset_of(range[0])
@@ -238,6 +276,208 @@ module Burl
         # the debounced flush is what writes `rich_spans`, and it only
         # runs for a body the autosaver was told about.
         @body_autosaver.edited
+      end
+
+      # --- the toolbar's three answers (#101, #102, ADR-0020) ---------
+
+      # The caret, as an offset into the body buffer.
+      def rich_caret_offset : Int32
+        body_offset_of(@body_editor.cursor)
+      end
+
+      # What each button should say about the text it describes, asked
+      # fresh every frame from the spans and the caret rather than
+      # remembered.
+      #
+      # `Button#toggled` is set by its owner and never derived by the
+      # widget -- that shard knows nothing about any text, and says so at
+      # its own declaration. This is the owner half, which #100 left
+      # unwired: `toggled` appeared nowhere in this file until #102.
+      #
+      # With no selection the answer is about the caret, not about the
+      # note: a pending style if one is queued, otherwise the run the
+      # caret sits in, so the strip says what the next character typed
+      # will look like. That is the same question ADR-0020 asks the
+      # buttons to answer and the reason they are toggles at all.
+      # The manifest's view of that answer: `bold:on italic:mixed
+      # color-red:off color-blue:off`, or empty when the strip is not
+      # drawn.
+      #
+      # Calls `#rich_toolbar_state` first rather than reading whatever
+      # the last draw left behind. A manifest is written on frames a draw
+      # may not have run on, and a stale `toggled` here would be a field
+      # describing the previous frame -- the exact failure this field
+      # exists to make impossible for the buttons.
+      # What is QUEUED at the caret, which is #102's actual subject and
+      # which `#rich_toolbar_manifest` above cannot express.
+      #
+      # `bold:on` reads identically whether the caret sits in a bold run
+      # or a bold is queued for the next character -- same pixels, same
+      # string, different claims. This is the one that separates them,
+      # and without it a scenario asserting the feature would be
+      # satisfied by a frame in which the feature did nothing.
+      #
+      # `bold=off` is a real value and not the absence of one: pressing
+      # B twice at a caret inside a bold run queues an explicit false, so
+      # that the next character is NOT bold. Empty means nothing queued.
+      def rich_pending_manifest : String
+        parts = [] of String
+        case @rich_pending.bold
+        when true  then parts << "bold=on"
+        when false then parts << "bold=off"
+        end
+        case @rich_pending.italic
+        when true  then parts << "italic=on"
+        when false then parts << "italic=off"
+        end
+        case c = @rich_pending.color
+        in Nil                        then nil
+        in RichText::ColorOp          then parts << "color=clear"
+        in Tuple(UInt8, UInt8, UInt8) then parts << "color=#{c[0]},#{c[1]},#{c[2]}"
+        end
+        parts.join(" ")
+      end
+
+      def rich_toolbar_manifest : String
+        return "" unless rich_toolbar_visible?
+        rich_toolbar_state
+        @rich_toolbar.buttons.map do |b|
+          name = b.action.lchop("rich-")
+          state = case b.toggled
+                  in RaylibWidgets::Button::Toggle::On            then "on"
+                  in RaylibWidgets::Button::Toggle::Off           then "off"
+                  in RaylibWidgets::Button::Toggle::Indeterminate then "mixed"
+                  end
+          "#{name}:#{state}"
+        end.join(" ")
+      end
+
+      def rich_toolbar_state : Nil
+        bold, italic = rich_tri_bold_italic
+        @rich_toolbar.buttons.each do |button|
+          button.toggled =
+            case button.action
+            when "rich-bold"       then to_toggle(bold)
+            when "rich-italic"     then to_toggle(italic)
+            when "rich-color-red"  then to_toggle(rich_tri_color(RICH_RED))
+            when "rich-color-blue" then to_toggle(rich_tri_color(RICH_BLUE))
+            else                        RaylibWidgets::Button::Toggle::Off
+            end
+        end
+      end
+
+      # `RichStyleState::Tri` is this module's own three-state answer and
+      # `Button::Toggle` is the widget's. They are deliberately separate
+      # types -- `rich_style_state.cr` must not require raylib, and the
+      # widget must not know what a span is -- so something has to carry
+      # a value across, and it is one exhaustive `case` rather than an
+      # integer they happen to agree on.
+      private def to_toggle(tri : RichStyleState::Tri) : RaylibWidgets::Button::Toggle
+        case tri
+        in RichStyleState::Tri::On    then RaylibWidgets::Button::Toggle::On
+        in RichStyleState::Tri::Off   then RaylibWidgets::Button::Toggle::Off
+        in RichStyleState::Tri::Mixed then RaylibWidgets::Button::Toggle::Indeterminate
+        end
+      end
+
+      private def rich_tri_bold_italic : {RichStyleState::Tri, RichStyleState::Tri}
+        if range = @body_editor.selection_range
+          from = body_offset_of(range[0])
+          to = body_offset_of(range[1])
+          return {RichStyleState.bold(@rich_spans, from, to),
+                  RichStyleState.italic(@rich_spans, from, to)}
+        end
+        at = RichStyleState.at_caret(@rich_spans, rich_caret_offset)
+        {tri(@rich_pending.bold, at.try(&.bold) || false),
+         tri(@rich_pending.italic, at.try(&.italic) || false)}
+      end
+
+      private def rich_tri_color(want : Tuple(UInt8, UInt8, UInt8)) : RichStyleState::Tri
+        if range = @body_editor.selection_range
+          return RichStyleState.color(@rich_spans, body_offset_of(range[0]),
+            body_offset_of(range[1]), want)
+        end
+        pending = @rich_pending.color
+        return RichStyleState::Tri::Off if pending.is_a?(RichText::ColorOp)
+        return (pending == want ? RichStyleState::Tri::On : RichStyleState::Tri::Off) if pending
+        at = RichStyleState.at_caret(@rich_spans, rich_caret_offset)
+        at.try(&.color) == want ? RichStyleState::Tri::On : RichStyleState::Tri::Off
+      end
+
+      # A queued answer wins over the text's, which is the whole point of
+      # queueing one: the strip has to show what the *next* character
+      # will be, not what the last one was.
+      private def tri(pending : Bool?, from_text : Bool) : RichStyleState::Tri
+        value = pending.nil? ? from_text : pending
+        value ? RichStyleState::Tri::On : RichStyleState::Tri::Off
+      end
+
+      # A toolbar press.
+      #
+      # With a selection this folds the style over it, **clearing when
+      # the button is already lit** -- criterion 3 of #3, and the half
+      # `RichText.apply` could always do and no caller ever asked for
+      # (#101). With no selection it queues the style at the caret
+      # instead of doing nothing, which is #102 and the reason the
+      # no-selection guard's justification above had to be rewritten.
+      #
+      # A **mixed** selection resolves toward ON. Pressing B on a
+      # half-bold run is a request for bold, not a request for nothing,
+      # and ADR-0020's objection to the two-state button is that it
+      # answers "off" for a mixed run -- so the button reports
+      # indeterminate and the press still applies.
+      def rich_press_bold : Nil
+        rich_press { |from, to| RichStyleState.bold(@rich_spans, from, to).on? ? false : true }
+      end
+
+      def rich_press_italic : Nil
+        rich_press(italic: true) { |from, to| RichStyleState.italic(@rich_spans, from, to).on? ? false : true }
+      end
+
+      private def rich_press(italic : Bool = false, & : Int32, Int32 -> Bool) : Nil
+        return unless @body_format == "richtext"
+        if range = @body_editor.selection_range
+          from = body_offset_of(range[0])
+          to = body_offset_of(range[1])
+          want = yield from, to
+          italic ? rich_apply_to_selection(italic: want) : rich_apply_to_selection(bold: want)
+        else
+          @rich_pending = italic ? @rich_pending.toggle_italic : @rich_pending.toggle_bold
+          @rich_pending_at = rich_caret_offset
+        end
+      end
+
+      # A swatch press. Not a two-state toggle: pressing red while the
+      # selection is already red removes the colour, because "not red"
+      # is not a colour and there is no black swatch to mean "none".
+      def rich_press_color(want : Tuple(UInt8, UInt8, UInt8)) : Nil
+        return unless @body_format == "richtext"
+        if range = @body_editor.selection_range
+          from = body_offset_of(range[0])
+          to = body_offset_of(range[1])
+          lit = RichStyleState.color(@rich_spans, from, to, want).on?
+          rich_apply_to_selection(color: lit ? RichText::ColorOp::Clear : want)
+        else
+          @rich_pending = @rich_pending.toggle_color(want)
+          @rich_pending_at = rich_caret_offset
+        end
+      end
+
+      # Discards a queued style when the caret went somewhere the typing
+      # did not take it (ADR-0020 section 1: moving the caret discards
+      # it).
+      #
+      # Called on the frames that changed no text, so "the caret moved"
+      # means the user moved it -- an arrow key, a click, a search hit.
+      # Typing moves the caret too, and is not this: on those frames the
+      # style is consumed by `#sync_rich_spans!` before this runs, and
+      # `@rich_pending_at` is nil by the time it does.
+      def rich_discard_pending_if_caret_moved : Nil
+        return if @rich_pending.empty?
+        return unless was = @rich_pending_at
+        return if was == rich_caret_offset
+        @rich_pending = RichStyleState::Pending.new
+        @rich_pending_at = nil
       end
 
       # Re-maps every span after the body text changed from `before` to
@@ -270,16 +510,56 @@ module Burl
       # Consumed rather than merely read: the description belongs to one
       # edit, and a leftover would be applied to the next one. Cleared
       # before the empty-span early return for exactly that reason.
-      def sync_rich_spans!(before : String, after : String) : Nil
-        pending = @rich_row_shifts
+      def sync_rich_spans!(before : String, after : String,
+                           consume_pending : Bool = false) : Nil
+        row_shifts = @rich_row_shifts
         @rich_row_shifts = nil
-        return if @rich_spans.empty?
-        if pending
-          shift_rich_spans_by_row!(pending[0], pending[1])
+        if row_shifts
+          shift_rich_spans_by_row!(row_shifts[0], row_shifts[1]) unless @rich_spans.empty?
           return
         end
         edit_start, removed, inserted = RichText.diff(before, after)
-        @rich_spans = RichText.shift(@rich_spans, edit_start, removed, inserted)
+        @rich_spans = RichText.shift(@rich_spans, edit_start, removed, inserted) unless @rich_spans.empty?
+
+        # **Consumed here, at the point the characters land** (#102), and
+        # after the shift above so the range is in the new buffer's
+        # coordinates rather than the old one's.
+        #
+        # `consume_pending` is a parameter and defaults to false because
+        # this method is the funnel for **fourteen** callers -- a link
+        # picker insertion, a reflow, a spell-menu replacement, a todotxt
+        # rewrite -- and a queued bold is about what the *user is about
+        # to type*, not about the next text that happens to arrive from
+        # anywhere. Only `#update_edit_body`'s end-of-frame compare,
+        # which is the keyboard, passes true.
+        #
+        # `removed == 0` as well as `inserted > 0`: a replacement is not
+        # a thing the user typed into a queued style, it is a thing that
+        # overwrote text which already had styling of its own.
+        #
+        # The early return this method used to open with --
+        # `return if @rich_spans.empty?` -- had to go, and that is the
+        # subtle half. A note with no spans at all is exactly the note
+        # somebody queues the first bold on, so the one case this feature
+        # exists for was the one case that returned before reaching it.
+        # The two shifts above are now guarded individually instead,
+        # which is what that line was really for.
+        return unless consume_pending
+        # **Only when the text actually changed.** `#update_edit_body`
+        # calls this behind an `if text_after != text_before`; the
+        # script loop in `app_script.cr` calls it after EVERY step,
+        # including the `rich-bold` step that queued the style. Without
+        # this line that press would consume its own pending style one
+        # instruction after setting it, and every scripted scenario for
+        # this feature would record a frame with nothing queued.
+        return if before == after
+        return if @rich_pending.empty?
+        if removed == 0 && inserted > 0
+          @rich_spans = RichText.apply(@rich_spans, edit_start, edit_start + inserted,
+            @rich_pending.bold, @rich_pending.italic, @rich_pending.color)
+        end
+        @rich_pending = RichStyleState::Pending.new
+        @rich_pending_at = nil
       end
 
       # The remap for an edit that changed several lines at once, each
@@ -837,6 +1117,11 @@ module Burl
       # it so that a long first line can never paint over a button --
       # nothing here clips, and z-order is the cheapest way to be sure.
       def draw_rich_toolbar : Nil
+        # Asked fresh here rather than remembered: the answer depends on
+        # the caret and the selection, both of which move without
+        # anything calling into this file. A `toggled` set at press time
+        # would be right for one frame and then quietly wrong.
+        rich_toolbar_state
         rich_toolbar.buttons.each do |button|
           b = button.bounds
           x, y, w, h = b.x, b.y, b.w, b.h
@@ -853,6 +1138,44 @@ module Burl
             label_w = measure_text(button.label, MENU_FONT_SIZE)
             draw_text(button.label, x + (w - label_w) // 2, y + 1, MENU_FONT_SIZE, Raylib::BLACK)
           end
+          draw_rich_toolbar_toggle(button, x, y, w, h)
+        end
+      end
+
+      # The bar under a button that says what its `toggled` is.
+      #
+      # **An underline rather than a background**, and that is the whole
+      # reason this is a separate method: two of the four buttons ARE a
+      # background -- the swatches are a rectangle of their own colour --
+      # so a lit state expressed as a fill would be invisible on half the
+      # strip and would change what a swatch means on the other half. A
+      # bar underneath is the one treatment that reads the same on a
+      # letter and on a colour.
+      #
+      # Three states, three widths, and the middle one is the point:
+      #
+      #   Off            nothing drawn
+      #   On             a full-width bar
+      #   Indeterminate  a half-width bar, centred
+      #
+      # `Indeterminate` is a mixed selection, and ADR-0020's objection to
+      # the two-state button is precisely that it had to draw that case
+      # as one of the other two. A half bar is neither on nor off to look
+      # at, which is what the state means.
+      private def draw_rich_toolbar_toggle(button : RaylibWidgets::Button,
+                                           x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        case button.toggled
+        in RaylibWidgets::Button::Toggle::Off
+          # Nothing. Deliberately not a bar in the background colour: an
+          # unlit button and a button whose owner never set a state must
+          # look identical, because they are the same claim.
+        in RaylibWidgets::Button::Toggle::On
+          Raylib.draw_rectangle(x, y + h - RICH_TOOLBAR_BAR_H, w, RICH_TOOLBAR_BAR_H,
+            RICH_TOOLBAR_BAR)
+        in RaylibWidgets::Button::Toggle::Indeterminate
+          half = w // 2
+          Raylib.draw_rectangle(x + (w - half) // 2, y + h - RICH_TOOLBAR_BAR_H, half,
+            RICH_TOOLBAR_BAR_H, RICH_TOOLBAR_BAR)
         end
       end
     end

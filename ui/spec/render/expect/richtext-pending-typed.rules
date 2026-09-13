@@ -1,0 +1,27 @@
+# ...and the characters that land take it.
+#
+# The round trip #102 exists for: press B with nothing selected, type,
+# and the new text is bold. Asserted on `rich_spans` -- the string the
+# database would receive -- rather than on the picture, because a bold
+# glyph and a plain one two pixels apart is exactly the difference a
+# golden reports as "something moved".
+rows 6
+selected 4
+mode EditBody
+format richtext
+# Consumed. A queued style that survived its own consumption would
+# bold every subsequent character typed anywhere in the note.
+rich_pending none
+# **The round trip, on the string the database would receive.** Written
+# from this run's own got-value, not from arithmetic: the caret lands at
+# offset 75 (the end of "...not inside it."), so the two typed
+# characters are [75,77) and they are bold. The four seeded runs are
+# byte-identical to the fixture, which is the half that would catch a
+# pending style applied to the wrong range.
+rich_spans [{"from":0,"to":4,"bold":true,"italic":false},{"from":6,"to":12,"bold":false,"italic":true},{"from":18,"to":26,"bold":false,"italic":false,"color":[230,41,55]},{"from":38,"to":44,"bold":false,"italic":false,"color":[0,121,241]},{"from":75,"to":77,"bold":true,"italic":false}]
+body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.XY
+# And the strip follows the caret into the run the typing just made:
+# after consuming a queued bold, B is lit because the character before
+# the caret is now bold -- for the ordinary reason, not the queued one,
+# which is why `rich_pending` above is empty.
+rich_toolbar bold:on italic:off color-red:off color-blue:off

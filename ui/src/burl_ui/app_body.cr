@@ -2317,9 +2317,17 @@ module Burl
           # that can drift apart -- including for undo/redo, which
           # change the text without passing through any single "this is
           # an edit" call above.
-          sync_rich_spans!(text_before, text_after)
+          sync_rich_spans!(text_before, text_after, consume_pending: true)
           @body_autosaver.edited
         end
+
+        # A queued style that nothing was typed into is discarded the
+        # moment the caret goes somewhere else (#102, ADR-0020 section
+        # 1). Here rather than inside the `if` above, because the frames
+        # it is about are exactly the frames that changed no text: an
+        # arrow key, a click, a search hit. A frame that typed has
+        # already consumed the style and left nothing to discard.
+        rich_discard_pending_if_caret_moved
 
         # Ticket #41's one hook, last so it sees the caret this frame
         # left behind: is it inside an unclosed `[[`? Everything that

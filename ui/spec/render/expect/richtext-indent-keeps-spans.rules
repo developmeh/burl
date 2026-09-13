@@ -26,3 +26,9 @@ selected 4
 format richtext
 body_text     Bold, italic, and coloured runs\n\n    live beside the plain text, not inside it.
 rich_spans [{"from":4,"to":8,"bold":true,"italic":false},{"from":10,"to":16,"bold":false,"italic":true},{"from":22,"to":30,"bold":false,"italic":false,"color":[230,41,55]},{"from":46,"to":52,"bold":false,"italic":false,"color":[0,121,241]}]
+
+# `select-all` before the indent, so every button disagrees with itself
+# and reports mixed (#102). Four half bars in the golden; this says
+# which button each belongs to.
+rich_toolbar bold:mixed italic:mixed color-red:mixed color-blue:mixed
+rich_pending none
