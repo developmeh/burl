@@ -138,6 +138,19 @@ module Burl
         @md_table_index = 0
         @md_table_cell_ordinal = 0
         @md_source_lines = source.split('\n')
+        # #522's ordinals, armed here for the two counters' reason and
+        # then *not* counted: `#append_list` looks a box's number up by
+        # its source line rather than incrementing as it walks, so the
+        # number a click carries is `MarkdownTasks.scan`'s position by
+        # identity and not by two walks agreeing. `.ordinals` argues
+        # that at length, including why the todo.txt view is allowed the
+        # agreement this one is not.
+        #
+        # A second cmark parse of the same body, and it is affordable
+        # for the reason `@md_source_lines` is split here rather than
+        # read per row: this method runs once per `@body_structured_memo`
+        # miss, not once per frame.
+        @md_task_ordinals = MarkdownTasks.ordinals(source, MAX_TODO_TOGGLES)
         # #262's indent, armed the same way and for the same reason.
         # Every `#append_block` below rewrites it, so this only matters
         # for a document with no blocks at all -- but leaving one pass's
@@ -407,7 +420,44 @@ module Burl
           # The marker goes on the item's first line, pulled back to the
           # item's own indent. An item that laid out to nothing at all
           # (an empty `-`) still gets a line, so the list keeps its shape.
-          marker_span = StyledSpan.new(marker, Palette.marker, size)
+          #
+          # ## #522: and for a checkbox it is the clickable thing
+          #
+          # The `action` is a *name* the click resolves in
+          # `#build_actions`, which is what keeps a mouse press and a
+          # scripted `todo-toggle:2` one code path -- `#todo_spans` says
+          # the same sentence about the todo.txt view's box, and this is
+          # the second producer to say it.
+          #
+          # **The hit target is this rectangle by identity**, and it is
+          # #176's rule reached by a different road rather than #176's
+          # assertion inherited. That ticket's rectangle is a todotxt
+          # span; nothing it asserts runs over this draw. What carries
+          # is the mechanism: `#place_structured` walks these spans and
+          # `#structured_hit_at` walks the same output, so the pixels
+          # the marker went to *are* the pixels a click is tested
+          # against, at any font size, with no second arithmetic to
+          # drift. The trailing space after `]` belongs to this run and
+          # widens the target by one space's width, exactly as it does
+          # there, because `marker` is the whole `"[ ] "`.
+          #
+          # Only the box carries it, so a click on the item's sentence
+          # still reaches whatever is under it -- a `[[wikilink]]` in a
+          # task line still follows, which the todo.txt view has always
+          # done and which this ticket's acceptance criteria ask for by
+          # name.
+          #
+          # Nil for every non-task marker (`- `, `1. `), and nil for a
+          # task with no ordinal: past `MAX_TODO_TOGGLES` there is no
+          # registered name to put on, so the box is drawn and is simply
+          # not interactive. `#todotxt_lines` states that limitation for
+          # its own view and this is the same one, arrived at through
+          # `.ordinals` rather than through a comparison here.
+          toggle = if item.tasklist_item? && (line = item.tasklist_item_line) > 0
+                     @md_task_ordinals[line - 1]?
+                   end
+          marker_span = StyledSpan.new(marker, Palette.marker, size,
+            action: toggle ? App.todo_toggle_action(toggle) : nil)
           if head = lines[first_line]?
             lines[first_line] = StyledLine.new([marker_span] + head.spans, indent)
           else
