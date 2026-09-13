@@ -2259,18 +2259,95 @@ module Burl
     # break. sqlite3_exec (the same call crystal-sqlite3's own Connection
     # uses internally for its pragma_statement) parses the whole script
     # correctly in one call.
-    private def self.apply_schema(path : String) : Nil
-      handle = uninitialized LibSQLite3::SQLite3
-      flags = SQLite3::Flag::READWRITE | SQLite3::Flag::CREATE
-      code = LibSQLite3.open_v2(path, pointerof(handle), flags, nil)
-      raise SQLite3::Exception.new(handle) unless code.zero?
+    # `SCHEMA_SQL` wrapped in one transaction, for the file bootstrap
+    # only (#546).
+    #
+    # ## What it is worth
+    #
+    # The handle below carries **no pragmas at all** -- not
+    # `synchronous`, not `journal_mode` -- so SQLite's compiled-in
+    # defaults apply: rollback journal at `synchronous = FULL`, and each
+    # of `schema.sql`'s 44 top-level statements is its own implicit
+    # transaction. Measured with `strace -f -c -w`: **172 fsyncs and
+    # 0.14-0.16 s** for one bootstrap, about four per statement --
+    # journal header, journal, directory, database.
+    #
+    # One transaction takes that to **4 fsyncs and ~0.004 s**, ~40x, for
+    # the identical 62 objects in `sqlite_master`. It is paid once per
+    # new `.burl`: once per notebook a person creates, and once per spec
+    # example that builds one.
+    #
+    # ## Two things that look like the fix and are not
+    #
+    # **`synchronous=NORMAL` on this handle buys 25%, not 40x** (172 ->
+    # 129). It is the obvious one-line change and it is the wrong one.
+    #
+    # **Switching this handle to WAL makes it WORSE.** `WAL + NORMAL +
+    # one transaction` measures 8 fsyncs against the plain transaction's
+    # 4, because the mode switch and the close checkpoint each cost
+    # their own. The WAL switch belongs where it already is, on
+    # `.enter_wal_mode_on_new_file`, afterwards.
+    #
+    # ## Why the wrapper is here and not in `schema.sql`
+    #
+    # The script is shared. `.apply_schema_to` runs it on `:memory:`,
+    # `SchemaKnowledge.reference` execs it on `:memory:`, and two specs
+    # read the DDL text as text. A transaction in the file would reach
+    # all of them for the benefit of none -- an in-memory database has
+    # no journal to fsync -- and would change a string those specs
+    # match against. Wrapping at this call site is the narrowest place
+    # that gets the whole win.
+    #
+    # The newlines around `COMMIT` are not decoration: `schema.sql` ends
+    # in a statement today, and the day it ends in a `--` comment a
+    # concatenated `COMMIT` on the same line would be commented out and
+    # the transaction would silently never close.
+    private BOOTSTRAP_SQL = "BEGIN;\n#{SCHEMA_SQL}\nCOMMIT;\n"
 
+    private def self.apply_schema(path : String) : Nil
+      applied = false
       begin
-        err = Pointer(UInt8).null
-        code = LibSQLite3.exec(handle, SCHEMA_SQL, nil, nil, pointerof(err))
+        handle = uninitialized LibSQLite3::SQLite3
+        flags = SQLite3::Flag::READWRITE | SQLite3::Flag::CREATE
+        code = LibSQLite3.open_v2(path, pointerof(handle), flags, nil)
         raise SQLite3::Exception.new(handle) unless code.zero?
+
+        begin
+          err = Pointer(UInt8).null
+          code = LibSQLite3.exec(handle, BOOTSTRAP_SQL, nil, nil, pointerof(err))
+          raise SQLite3::Exception.new(handle) unless code.zero?
+          applied = true
+        ensure
+          LibSQLite3.close(handle)
+        end
       ensure
-        LibSQLite3.close(handle)
+        # **The transaction gives rollback, not absence** (#546), and the
+        # two differ in a way that matters: a failed bootstrap used to
+        # leave a half-built file and would now leave an *empty* one, and
+        # both are stuck -- `.create` refuses the path because it exists,
+        # and `.open` hands it to `Migrate` at `user_version` 0 with no
+        # tables to migrate.
+        #
+        # **Unlinking is safe rather than merely convenient**, because
+        # this method has exactly one caller: `.create` at the line
+        # immediately after `raise AlreadyExistsError.new(path) if
+        # File.exists?(path)`. So the only file this can remove is one
+        # this call made. The narrow write-write race between that check
+        # and the `open_v2` above is inherited from `.create` and is not
+        # introduced here.
+        #
+        # **This `ensure` wraps `open_v2` as well as the exec**, which
+        # the first version of it did not: `open_v2` carries `CREATE`, so
+        # a failure *inside it* -- a read-only directory, a full disk at
+        # the wrong moment -- can leave the file behind on its way out.
+        # An ensure that only covered the exec would have left exactly
+        # the residue this exists to prevent, in the case hardest to
+        # reproduce.
+        #
+        # `delete?` rather than `delete`: the raising form turns a clean
+        # "could not create" into a second exception **from inside an
+        # ensure**, which replaces the real error with a misleading one.
+        File.delete?(path) unless applied
       end
     end
 
