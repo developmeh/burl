@@ -117,6 +117,23 @@
       # paired lines rather than discovering the second one later.
       uiBoldFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-Bold.ttf";
 
+      # The oblique pair (ticket #96), on the reasoning directly above
+      # and for the same reason: raylib offers no synthetic slanting, so
+      # a slanted glyph is a face or it is nothing.
+      #
+      # `BoldOblique` is a real fourth atlas rather than bold-italic
+      # resolving to one of its halves. `Fonts::Face` is only safe
+      # because every member it declares has an atlas behind it -- a
+      # member without one draws some other face's glyphs with nothing
+      # saying so.
+      #
+      # Same package again, and checked by listing the store path this
+      # flake actually pins rather than the one the `nixpkgs` registry
+      # resolves to: on this machine those are two different paths of
+      # the same version, and only the first is what gets built.
+      uiObliqueFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-Oblique.ttf";
+      uiBoldObliqueFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-BoldOblique.ttf";
+
       # The spellcheck dictionary (ADR-0022, ticket #113), baked into the
       # binary as a compile-time env var on exactly the pattern the two
       # font paths above use -- the store path becomes a string literal
@@ -574,6 +591,8 @@
         # build.
         BURL_UI_FONT_PATH = uiFontPath;
         BURL_UI_FONT_BOLD_PATH = uiBoldFontPath;
+        BURL_UI_FONT_OBLIQUE_PATH = uiObliqueFontPath;
+        BURL_UI_FONT_BOLD_OBLIQUE_PATH = uiBoldObliqueFontPath;
         # Same one-variable-covers-both arrangement as the fonts: read at
         # compile time by the `{{ env(...) }}` macro in burl_ui/spell.cr,
         # and at runtime by `Spell.default_path`.
@@ -625,6 +644,12 @@
           # regular face at load, so a build without this still runs --
           # headings just stop having weight again.
           export BURL_UI_FONT_BOLD_PATH=${uiBoldFontPath}
+          # The oblique pair (ticket #96), same arrangement. Missing or
+          # unreadable degrades to the regular and bold faces at load, so
+          # a build without these still runs -- emphasis just goes back
+          # to being colour-only.
+          export BURL_UI_FONT_OBLIQUE_PATH=${uiObliqueFontPath}
+          export BURL_UI_FONT_BOLD_OBLIQUE_PATH=${uiBoldObliqueFontPath}
           # Same compile-time-macro arrangement as the font path above,
           # read by `{{ env("BURL_VERSION") }}` in burl_ui/version.cr.
           # Unset outside nix on purpose -- an unpackaged `crystal build`
@@ -1135,6 +1160,8 @@
           # being compared against is not the thing it would replace.
           export BURL_UI_FONT_PATH=${uiFontPath}
           export BURL_UI_FONT_BOLD_PATH=${uiBoldFontPath}
+          export BURL_UI_FONT_OBLIQUE_PATH=${uiObliqueFontPath}
+          export BURL_UI_FONT_BOLD_OBLIQUE_PATH=${uiBoldObliqueFontPath}
           crystal build bench/shader_icon_bench.cr -o shader-icon-bench --release
         '';
         installPhase = ''

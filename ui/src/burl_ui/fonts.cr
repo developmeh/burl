@@ -2,6 +2,7 @@ require "raylib-cr"
 require "raylib-cr/raygui"
 require "./settings"
 require "./fonts_charset"
+require "./fonts_face"
 
 module Burl
   module UI
@@ -15,48 +16,6 @@ module Burl
     # `app.cr`/`app_draw.cr` now goes through `App#draw_text`/
     # `#measure_text` against it.
     module Fonts
-      # Which atlas a run of text is drawn from.
-      #
-      # **An enum rather than the `Bool` this was, and the reason is
-      # arithmetic rather than taste.** Bold and not-bold are two states,
-      # so a flag expressed them exactly; #64 was right to use one.
-      # Adding a slanted face makes it four, and a second `Bool` beside
-      # the first would spell all four while letting a caller name a
-      # combination no atlas exists for. #96 says this in its own words
-      # -- *"`StyledSpan#bold` would become a face selector rather than a
-      # boolean, and so would `#draw_text`'s argument. That is the change
-      # worth designing rather than growing a second and third `Bool`."*
-      #
-      # ## Two members, deliberately, and that is the whole safety of it
-      #
-      # `Oblique` and `BoldOblique` are **not** here, because burl cannot
-      # draw them: `DejaVuSans-Oblique.ttf` is not loaded and raylib
-      # offers no synthetic slanting. A member with no atlas behind it
-      # would resolve to some other face and draw the wrong thing with
-      # nothing saying so -- a value the type promises and the renderer
-      # silently declines.
-      #
-      # So this type says exactly what this build can draw, and adding
-      # the atlas (#96) adds the members. **Every `case` over it in
-      # `App` is exhaustive (`in`, not `when`), so that day the compiler
-      # names every place that has to answer for a new face** -- which is
-      # a completeness guarantee a grep cannot give, and is the reason
-      # this widening is worth landing before either font ticket rather
-      # than inside one.
-      #
-      # ## Not `RichText::Span#bold`, which stays a `Bool`
-      #
-      # That field is **stored** -- it is `rich_spans` JSON on disk and
-      # in the merkle -- and it records that somebody pressed B, not
-      # which atlas answers. An intent and a resolution are different
-      # facts, and only the second one is a face. Widening the stored
-      # field would change a serialised format for no gain; `#rich_color`
-      # and its sibling are where one becomes the other.
-      enum Face
-        Regular
-        Bold
-      end
-
       # Loaded once at this size and *scaled down* per draw, rather than
       # reloaded whenever the settings panel changes the font size:
       # raylib rasterises a TTF into a bitmap atlas once, at load time,
@@ -179,6 +138,57 @@ module Burl
       # and keeps it. Nothing raygui draws is bold, and handing it this
       # one would silently embolden the rename field.
       def self.load_bold(path : String? = bold_default_path) : Raylib::Font?
+        load_face(path)
+      end
+
+      # The oblique pair (ticket #96), on exactly the pattern above.
+      #
+      # `*emphasis*` was `Palette.emphasis` and nothing else until now,
+      # for the reason this file used to state as a fact about the
+      # world: there was no oblique atlas, and raylib offers no
+      # synthetic slanting -- `Fonts` loads faces, it does not transform
+      # them. The second half is still true. The first stopped being
+      # true here.
+      #
+      # `DejaVuSans-Oblique.ttf` and `DejaVuSans-BoldOblique.ttf` are in
+      # the **same** `pkgs.dejavu_fonts` store path the regular and bold
+      # faces already come from, verified against the path the flake
+      # actually pins rather than against whatever `nixpkgs` the
+      # registry resolves to -- those are different store paths on this
+      # machine, same version. So the closure does not grow.
+      OBLIQUE_COMPILED_IN_PATH = {{ env("BURL_UI_FONT_OBLIQUE_PATH") || "" }}
+
+      def self.oblique_default_path : String?
+        ENV["BURL_UI_FONT_OBLIQUE_PATH"]?.presence || OBLIQUE_COMPILED_IN_PATH.presence
+      end
+
+      BOLD_OBLIQUE_COMPILED_IN_PATH = {{ env("BURL_UI_FONT_BOLD_OBLIQUE_PATH") || "" }}
+
+      def self.bold_oblique_default_path : String?
+        ENV["BURL_UI_FONT_BOLD_OBLIQUE_PATH"]?.presence ||
+          BOLD_OBLIQUE_COMPILED_IN_PATH.presence
+      end
+
+      def self.load_oblique(path : String? = oblique_default_path) : Raylib::Font?
+        load_face(path)
+      end
+
+      def self.load_bold_oblique(path : String? = bold_oblique_default_path) : Raylib::Font?
+        load_face(path)
+      end
+
+      # One body for all three, extracted when the second and third
+      # arrived rather than copied a third time. The regular face keeps
+      # its own `#load`, because that one also calls `#use` to hand
+      # raygui its font and this one deliberately must not: nothing
+      # raygui draws is styled, and handing it any of these would
+      # silently embolden or slant the rename field.
+      #
+      # Returns nil rather than falling back to the regular face itself,
+      # because it has no way to reach the loaded one -- `ui.cr` owns
+      # that pairing, and the fallback it applies is what makes a build
+      # missing a face merely look like burl did before rather than fail.
+      private def self.load_face(path : String?) : Raylib::Font?
         return nil unless path && File.exists?(path)
         font = Raylib.load_font_ex(path, BASE_FONT_SIZE, CODEPOINTS.to_unsafe, CODEPOINTS.size)
         # Same `LoadFontEx`-returns-the-default-silently check `#load`

@@ -1,8 +1,15 @@
 # The markdown fixture, viewed rather than edited: Tree mode, so the body
 # pane draws `App#markdown_lines`' structural layout -- heading larger and
-# black, `- ` markers indented, bold/italic as distinct colours, the fence
-# as green code lines -- instead of the raw source `body-open-nested`
-# photographs from the very same buffer.
+# black, `- ` markers indented, bold and italic each a distinct colour
+# **and a distinct face**, the fence as green code lines -- instead of the
+# raw source `body-open-nested` photographs from the very same buffer.
+#
+# It read "bold/italic as distinct colours" until #96, and the golden
+# below is what refutes that: `*emphasis*` is drawn in the oblique atlas
+# as well as in `Palette.emphasis`. **No rule in this file changed** --
+# only the pixels did -- which is exactly why the comment had to, since
+# nothing else here would tell the next reader that the picture now
+# means something it did not mean before.
 #
 # `body_text` is deliberately still the *source*, not the rendering: the
 # structural view is drawn from the editor's buffer and never replaces it,

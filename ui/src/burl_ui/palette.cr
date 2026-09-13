@@ -312,8 +312,14 @@ module Burl
       end
 
       # `*emphasis*`, the editing view's `:emphasis`, the richtext I
-      # button. A colour and nothing else, because there is no oblique
-      # atlas to switch to.
+      # button. **A colour that now sits alongside a face** -- this said
+      # "a colour and nothing else, because there is no oblique atlas to
+      # switch to" until #96 loaded one.
+      #
+      # The colour is kept rather than retired, on exactly the argument
+      # `.strong` has carried since #64: at `MIN_FONT_SIZE` on a
+      # 2x-reduced atlas the slant is a couple of pixels of shear, which
+      # is real but not much, and the colour was never the complaint.
       #
       # **`base0C`**, "Support, Regular Expressions, Escape Characters,
       # **Markup Quotes**" -- and this is the one role whose slot is a

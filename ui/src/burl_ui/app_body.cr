@@ -45,7 +45,7 @@ module Burl
     # here so the next reader does not have to rediscover it.
     #
     # There is a third cluster sitting between the two halves: the pixel
-    # <-> character arithmetic. `#prefix_width`, `#segment_bold_ranges`,
+    # <-> character arithmetic. `#prefix_width`, `#segment_face_ranges`,
     # `#token_runs`, `#body_line_tokens`, `#visual_column_for_pixel` and
     # `#body_misspellings` are each called from *both* sides -- from
     # `#draw_body_pane` to place a glyph, and from `#body_position_at`
@@ -177,6 +177,18 @@ module Burl
       # they leave (a heading is not *bigger* while you edit it) is the
       # cost, stated rather than rediscovered.
       TOKEN_BOLD = Set{:heading, :strong}
+
+      # And which are drawn in an oblique atlas (ticket #96), on exactly
+      # the reasoning above: the slant is a face, the row grid does not
+      # move, and a run's width is measured on the atlas it is drawn in.
+      #
+      # `:emphasis` alone. A heading is `TOKEN_BOLD` and not this, so
+      # `# A *slanted* word` is bold-oblique in the structural view --
+      # where the faces nest -- and, here in the source view, a run that
+      # the tokenizer already reports as exactly one kind. The two views
+      # differ on nesting because the tokenizer does, which is a fact
+      # about `#token_runs` rather than a decision taken here.
+      TOKEN_OBLIQUE = Set{:emphasis}
 
       # A `[[link]]` that points at nothing (ticket #42).
       #
@@ -2504,25 +2516,47 @@ module Burl
         true
       end
 
-      # Shared empty, so a segment with nothing bold in it -- almost
-      # every segment of almost every note -- allocates nothing per
-      # frame and takes `#prefix_width`'s single-measurement path.
-      private NO_BOLD_RANGES = [] of {Int32, Int32}
+      # Shared empty, so a segment drawn entirely in the regular face --
+      # almost every segment of almost every note -- allocates nothing
+      # per frame and takes `#prefix_width`'s single-measurement path.
+      private NO_FACE_RANGES = [] of {Int32, Int32, Fonts::Face}
 
-      # Which of a segment's `#token_runs` are drawn in the bold atlas,
-      # as segment-local `[from, to)` ranges (ticket #155).
+      # Which of a segment's columns are drawn in a face that is not
+      # `Regular`, as segment-local `[from, to)` ranges carrying the
+      # face (tickets #155, #96).
+      #
+      # **`{from, to, face}` rather than the `{from, to}` of bold
+      # columns this was until #96**, and the widening is a correctness
+      # fix rather than generalisation for its own sake. *"Which columns
+      # are bold"* is a true question with two faces and the wrong one
+      # with four: an `*emphasis*` run measured against the regular
+      # atlas puts the caret, the selection band and the run's own
+      # origin somewhere the glyphs are not, which is exactly the class
+      # of bug #155 exists to have fixed. DejaVu's oblique is a drawn
+      # face rather than a shear of the regular one, so its advances are
+      # its own and cannot be assumed equal.
       #
       # Ascending and non-overlapping, inherited from `#token_runs`'
       # own contract rather than re-established here -- which is what
       # lets `#prefix_width` walk them in one pass.
-      private def bold_ranges(runs : Array({Int32, Int32, Symbol})) : Array({Int32, Int32})
-        bold = NO_BOLD_RANGES
+      private def face_ranges(runs : Array({Int32, Int32, Symbol})) : Array({Int32, Int32, Fonts::Face})
+        faces = NO_FACE_RANGES
         runs.each do |(from, to, kind)|
-          next unless TOKEN_BOLD.includes?(kind)
-          bold = [] of {Int32, Int32} if bold.same?(NO_BOLD_RANGES)
-          bold << {from, to}
+          face = token_face(kind)
+          next if face.regular?
+          faces = [] of {Int32, Int32, Fonts::Face} if faces.same?(NO_FACE_RANGES)
+          faces << {from, to, face}
         end
-        bold
+        faces
+      end
+
+      # The one place a markdown token kind becomes a face, so the
+      # glyphs drawn and the columns measured are the same question
+      # asked twice rather than two answers kept in step by hand.
+      # `#face_ranges` and the draw loop both read it.
+      private def token_face(kind : Symbol?) : Fonts::Face
+        return Fonts::Face::Regular if kind.nil?
+        Fonts::Face.for(TOKEN_BOLD.includes?(kind), TOKEN_OBLIQUE.includes?(kind))
       end
 
       # The same answer for a caller that has a segment and no runs --
@@ -2531,10 +2565,19 @@ module Burl
       # cached: `#body_line_tokens` is already memoised on the buffer,
       # so this is a clip of tokens that are lying there, and a click is
       # not sixty times a second.
-      private def segment_bold_ranges(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32})
-        return NO_BOLD_RANGES if @body_format == "richtext"
+      #
+      # **A richtext body no longer returns empty here (ticket #95).**
+      # It used to, on grounds that were true when written: a richtext
+      # body asked for the bold atlas exactly never, because the B
+      # button recoloured rather than emboldening. Now that it does
+      # embolden, returning empty would place every click in a styled
+      # richtext note by regular-atlas widths while the glyphs were
+      # drawn in another face -- the hit test and the paint disagreeing,
+      # which is the one thing `#prefix_width` exists to prevent.
+      private def segment_face_ranges(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Fonts::Face})
+        return rich_segment_face_ranges(wl) if @body_format == "richtext"
         tokens = body_line_tokens(body_layout)[wl.logical_row]? || NO_TOKENS
-        bold_ranges(token_runs(wl, tokens))
+        face_ranges(token_runs(wl, tokens))
       end
 
       # How many pixels of `text`'s first `col` characters are drawn,
@@ -2563,18 +2606,18 @@ module Burl
       # *same* rounding for every caller since they all come through
       # here, and the alternative is glyphs and caret disagreeing by the
       # several pixels a bold face is genuinely wider.
-      private def prefix_width(text : String, bold : Array({Int32, Int32}), col : Int32) : Int32
+      private def prefix_width(text : String, faces : Array({Int32, Int32, Fonts::Face}), col : Int32) : Int32
         size = @settings.font_size
-        return measure_text(text[0, col], size) if bold.empty?
+        return measure_text(text[0, col], size) if faces.empty?
         px = 0
         at = 0
-        bold.each do |(from, to)|
+        faces.each do |(from, to, face)|
           break if at >= col
           stop = {from, col}.min
           px += measure_text(text[at...stop], size) if stop > at
           at = stop
           stop = {to, col}.min
-          px += measure_text(text[at...stop], size, Fonts::Face::Bold) if stop > at
+          px += measure_text(text[at...stop], size, face) if stop > at
           at = stop
         end
         px += measure_text(text[at...col], size) if col > at
@@ -2598,9 +2641,9 @@ module Burl
                                           target_px : Int32) : Int32
         return 0 if target_px <= 0
         text = wl.text
-        bold = segment_bold_ranges(wl)
+        faces = segment_face_ranges(wl)
         0.upto(text.size) do |i|
-          return i if prefix_width(text, bold, i) >= target_px
+          return i if prefix_width(text, faces, i) >= target_px
         end
         text.size
       end
@@ -2807,10 +2850,10 @@ module Burl
           # `#prefix_width` is the single conversion all four of the
           # things below make.
           kind_runs = rich ? nil : token_runs(wl, line_tokens[wl.logical_row])
-          bold = kind_runs ? bold_ranges(kind_runs) : NO_BOLD_RANGES
+          faces = kind_runs ? face_ranges(kind_runs) : rich_segment_face_ranges(wl)
           runs = if kind_runs
                    kind_runs.map do |(from, to, kind)|
-                     {from, to, Palette.token_colors[kind]? || Palette.token_colors[:plain], kind.as(Symbol?)}
+                     {from, to, Palette.token_colors[kind]? || Palette.token_colors[:plain], kind.as(Symbol?), token_face(kind)}
                    end
                  else
                    # Rich runs used to carry no kind at all, on the
@@ -2855,8 +2898,8 @@ module Burl
               # `#measure_text` adds inter-character spacing, so
               # `measure(prefix) + measure(slice)` is a different and
               # slightly wrong number.
-              band_x = body_text_x + prefix_width(wl.text, bold, band_from)
-              band_end = body_text_x + prefix_width(wl.text, bold, band_to)
+              band_x = body_text_x + prefix_width(wl.text, faces, band_from)
+              band_end = body_text_x + prefix_width(wl.text, faces, band_to)
               band_end += eol_width if band_eol
               Raylib.draw_rectangle(band_x, y - 2, band_end - band_x, ROW_HEIGHT, HIGHLIGHT)
               @drawn_body_selection << DrawnBand.new(
@@ -2884,7 +2927,7 @@ module Burl
               # conversion the caret needs, and it is a no-op for every
               # note with nothing hidden in it.
               caret_col = (display_pos(state.cursor).col - wl.start_col).clamp(0, wl.text.size)
-              caret_x = body_text_x + prefix_width(wl.text, bold, caret_col)
+              caret_x = body_text_x + prefix_width(wl.text, faces, caret_col)
               Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
               # Ticket #140, and the region that made a target id name a
               # *set* of rectangles rather than one.
@@ -2900,7 +2943,7 @@ module Burl
               record_region("body.caret", caret_x, y - 2, 2, ROW_HEIGHT)
             end
           end
-          runs.each do |(from, to, color, kind)|
+          runs.each do |(from, to, color, kind, face)|
             # Which link, asked of the one scanner rather than parsed
             # back out of the drawn text -- a soft wrap can cut
             # `[[Getting started]]` in half, and half a link parses to
@@ -2952,20 +2995,29 @@ module Burl
             # bold run on this row is wider than the regular atlas would
             # measure it, and the caret, the selection band and this
             # origin all have to agree (ticket #155).
-            run_x = body_text_x + prefix_width(wl.text, bold, from)
+            run_x = body_text_x + prefix_width(wl.text, faces, from)
             run_text = wl.text[from...to]
-            # The face, from the kind rather than from a fifth tuple
-            # element (ticket #155): a rich run's kind is nil or
-            # `:link`, so a richtext body asks for the bold atlas
-            # exactly never, which is the truth about it -- the B
-            # button still recolours rather than emboldening, and
-            # `app_rich_text.cr`'s rendering note is where that is
-            # filed. Read here and in `#bold_ranges` from the one map, so
-            # the glyphs
-            # drawn bold and the columns measured bold are the same
-            # question asked twice rather than two answers.
-            run_face = (!kind.nil? && TOKEN_BOLD.includes?(kind)) ? Fonts::Face::Bold : Fonts::Face::Regular
-            draw_text(run_text, run_x, y, @settings.font_size, color, run_face)
+            # **The face is now the run's fifth tuple element, which is
+            # exactly what #155 declined to add and #95 made necessary.**
+            #
+            # That decision rested on a fact about the world: *"a rich
+            # run's kind is nil or `:link`, so a richtext body asks for
+            # the bold atlas exactly never"*. True when written, and
+            # true only because the B button recoloured rather than
+            # emboldening. With richtext drawing real faces the kind can
+            # no longer answer -- `:link` says nothing about weight, and
+            # nil says nothing at all -- so the producer that knows
+            # (`#rich_face`, or `#token_face` for markdown) puts the
+            # answer on the run and this reads it.
+            #
+            # Still the one map, which was the good half of #155's
+            # argument and is unchanged: `#face_ranges` measures the
+            # columns from the same `#token_face` the markdown runs are
+            # drawn from, and `#rich_segment_face_ranges` from the same
+            # `#rich_face`. The glyphs drawn in a face and the columns
+            # measured in it stay the same question asked twice rather
+            # than two answers that have to be kept in step.
+            draw_text(run_text, run_x, y, @settings.font_size, color, face)
             # What says "link" in a richtext body instead of the colour
             # the plain path uses: the same 1px rule the structural view
             # draws under one (`#draw_structured`), in the run's own
@@ -2974,7 +3026,7 @@ module Burl
             # hardware GL and llvmpipe and would cost the goldens.
             if rich && ref
               Raylib.draw_rectangle(run_x, y + {@settings.font_size, ROW_HEIGHT - 2}.min,
-                measure_text(run_text, @settings.font_size, run_face), 1, color)
+                measure_text(run_text, @settings.font_size, face), 1, color)
             end
             next unless ref
             # #93: an attachment reference is reported by `body_chips`
@@ -2984,7 +3036,7 @@ module Burl
             next if ref.is_a?(AttachmentRefs::Ref)
             @drawn_body_links << DrawnLink.new(
               target: link_manifest_target(ref), x: run_x, y: y,
-              w: measure_text(run_text, @settings.font_size, run_face), h: ROW_HEIGHT)
+              w: measure_text(run_text, @settings.font_size, face), h: ROW_HEIGHT)
           end
 
           # The squiggles, after the glyphs so the wave is not painted
@@ -3012,8 +3064,8 @@ module Burl
               # `#measure_text` adds inter-character spacing, so
               # measuring the slice instead would put the squiggle a
               # fraction off the word on every row but the first.
-              x0 = body_text_x + prefix_width(wl.text, bold, from)
-              x1 = body_text_x + prefix_width(wl.text, bold, to)
+              x0 = body_text_x + prefix_width(wl.text, faces, from)
+              x1 = body_text_x + prefix_width(wl.text, faces, to)
               draw_squiggle(x0, x1, y + {@settings.font_size, ROW_HEIGHT - 3}.min)
             end
           end
@@ -3294,7 +3346,7 @@ module Burl
       private NO_MISSPELLINGS = [] of Array(Spell::Word)
       private NO_TOKENS       = [] of RaylibWidgets::SyntaxHighlighter::Token
       # The same shared empty, one level up: "this buffer has no tokens
-      # at all", which is what a richtext body is (`#segment_bold_ranges`
+      # at all", which is what a PLAIN body is (`#segment_face_ranges`
       # returns early for it, and `#recompute_layout!` skips asking).
       # Shared so that the wrap key's identity test -- see
       # `App#body_wrap_key` -- sees the *same* array on every frame a
