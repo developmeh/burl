@@ -383,7 +383,19 @@ Two consequences for anyone writing rules here:
   is drift by every measure except the one that matters here. `FUZZ` and
   `MAX_DIFF_PIXELS` remain for a nixpkgs mesa or font bump; on failure
   the harness prints the diff bounding box and PSNR, and a frame-spanning
-  box at high PSNR means drift, not a regression.
+  box at high PSNR means drift, not a regression — **with two
+  qualifications #547 added, because that sentence was written on
+  margin-preserving drift and is silent on the other kind.** A change
+  that touches every pixel (a background, a palette, a theme) is also
+  frame-spanning, so the box no longer separates it from drift; the
+  count and the PSNR do. And until #547 such a change did not print a
+  frame-spanning box at all: `%@` trims a uniform surround, and the
+  changed pixels can be the surround, in which case it reported the
+  bounding box of the pixels that did NOT change. Measured on a golden
+  with every pixel shifted 4%: 359933 of 360000 changed and the line
+  printed `179x248+431+8`, the box of the 67 that did not. The boxes
+  now come off `diff-pixels.sh --bbox`, which reads the same mask the
+  count is read from.
 - `update-render-golden` refuses to record a frame the rules already
   reject, so a broken render cannot be blessed as the reference.
 - The harness has been verified to fail, not only to pass — see

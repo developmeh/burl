@@ -438,23 +438,52 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # all -- an unreadable file -- which the branch below must keep telling
   # apart from "zero pixels differ".
   #
-  # The mask is one reused scratch file rather than one per scenario:
-  # this loop is sequential and reads it immediately after writing it,
-  # and the per-scenario artefact worth keeping is the overlay above.
-  # Dot-prefixed so it does not read as some scenario's output.
+  # The mask `diff-pixels.sh` counts off is private to that invocation
+  # (#547). It used to be one path -- `$OUT_DIR/.diff-mask.png` -- shared
+  # by all 421 scenarios, and the comment here used to defend that with
+  # "this loop is sequential and reads it immediately after writing it".
+  # Sequential is true and was never the question: the count is read off
+  # the file, so an invocation whose own write did not land counts
+  # whatever was there before, and one pair's pixel count is printed
+  # under another pair's name. Nine byte-identical frames were reported
+  # FAILED and five moved frames reported ok, in one run of 421.
+  #
+  # The script's stderr is captured rather than inherited: it names which
+  # of the several ways a comparison can fail to happen actually
+  # happened, and the branch below needs that to stop guessing at a cause
+  # (see the geometry note there). `mktemp` for the capture file, not
+  # `$OUT_DIR`, so this loop does not acquire a second shared path while
+  # removing the first.
+  #
   # `bash "$DIFF_PIXELS"`, not `"$DIFF_PIXELS"`, matching how this file
   # already runs `$REGION_DRAWN_CHECK` below: nix copies a path literal
   # into the store with the mode it had in the tree, so invoking it
   # directly makes every comparison depend on one file's executable bit.
   # It does not fail quietly -- the whole corpus went red with "could not
   # compare against golden" -- but it fails a long way from its cause.
-  diff_pixels=$(bash "$DIFF_PIXELS" "$golden" "$actual" "$FUZZ" \
-    "$OUT_DIR/.diff-mask.png")
+  diff_err=$(mktemp)
+  diff_pixels=$(bash "$DIFF_PIXELS" "$golden" "$actual" "$FUZZ" 2>"$diff_err")
+  diff_reason=$(cat "$diff_err" 2>/dev/null)
+  rm -f "$diff_err"
 
   if [ -z "$diff_pixels" ]; then
-    echo "FAIL $name: could not compare against golden (differing geometry?)"
-    echo "    golden: $(magick identify -format '%wx%h' "$golden" 2>&1)"
-    echo "    actual: $(magick identify -format '%wx%h' "$actual" 2>&1)"
+    # Two unrelated failures used to share one sentence, and the sentence
+    # guessed. *"differing geometry?"* was printed over seven frames that
+    # were both 800x450 (#547), which sends the reader to measure images
+    # that agree. Ask the images rather than guessing, and when they do
+    # agree, print what the comparison itself said went wrong.
+    golden_geom=$(magick identify -format '%wx%h' "$golden" 2>&1)
+    actual_geom=$(magick identify -format '%wx%h' "$actual" 2>&1)
+    if [ "$golden_geom" != "$actual_geom" ]; then
+      echo "FAIL $name: golden and actual differ in geometry"
+    else
+      echo "FAIL $name: could not compare against golden (both $golden_geom, so not geometry)"
+    fi
+    echo "    golden: $golden_geom"
+    echo "    actual: $actual_geom"
+    if [ -n "$diff_reason" ]; then
+      printf '%s\n' "$diff_reason" | sed 's/^/    /'
+    fi
     flush_rules
     failed=$((failed + 1))
     continue
@@ -479,12 +508,41 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     echo "FAIL $name: $diff_pixels pixel(s) differ from golden (allowed $MAX_DIFF_PIXELS)"
     echo "    actual: $actual"
     echo "    diff:   $OUT_DIR/$name.diff.png"
-    # Spatial extent separates the two ways a golden fails: a tight box
-    # is a localised regression, a frame-spanning one at low amplitude is
-    # rasterisation drift after a toolchain bump. Magnitude alone cannot
-    # tell those apart.
-    echo "    diff bbox: $(magick "$golden" "$actual" -compose difference \
-      -composite -threshold 0 -format '%@' info: 2>/dev/null)"
+    # Two boxes, because they answer two questions and #547 turned on
+    # somebody reading one as the other -- a count of 1164 printed
+    # beside a `0x0` box.
+    #
+    # Both come off `diff-pixels.sh`'s own mask, which is the point: the
+    # number and the boxes on these lines are then taken from the same
+    # instrument about the same pair, and cannot be about different
+    # pixels. `counted bbox` is the extent of what this count is about,
+    # at the suite's `FUZZ`. `any-difference bbox` drops the fuzz and
+    # keeps the older question: a tight box is a localised regression,
+    # and an above-fuzz count sitting inside frame-wide drift is a third
+    # thing neither box says alone.
+    #
+    # **A frame-spanning box no longer means drift on its own**, and the
+    # standing sentence to that effect (ui/spec/render/README.md) was
+    # written before these lines could print one. A change touching every
+    # pixel -- a background, a palette, a theme -- is frame-spanning too;
+    # the count and the PSNR are what separate it from a toolchain bump,
+    # because drift is low-amplitude and a repaint is not.
+    #
+    # The expression that used to print this line --
+    # `-compose difference -composite -threshold 0 -format '%@'` --
+    # could not say where a whole-frame change was. `%@` trims a uniform
+    # surround, and the changed pixels can BE the surround: every pixel
+    # changed bounds nothing and prints `0x0`, and a real 800x450 golden
+    # with 359933 of 360000 changed printed `179x248+431+8` -- the box
+    # of the 67 that did NOT. It could not see alpha either. Measured in
+    # `diff-pixels.sh`'s header. So `0x0` meant both "nothing differs"
+    # and "everything differs", #547's report quotes it as the first,
+    # and the non-degenerate case is worse: it names a region, and the
+    # region it names is the one that was fine.
+    echo "    counted bbox:        $(bash "$DIFF_PIXELS" --bbox \
+      "$golden" "$actual" "$FUZZ" 2>/dev/null)"
+    echo "    any-difference bbox: $(bash "$DIFF_PIXELS" --bbox \
+      "$golden" "$actual" 0 2>/dev/null)"
     echo "    PSNR:      $(magick compare -metric PSNR "$golden" "$actual" \
       null: 2>&1 >/dev/null)"
     flush_rules
