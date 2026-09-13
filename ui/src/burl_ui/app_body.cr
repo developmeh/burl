@@ -152,7 +152,7 @@ module Burl
 
       # The kinds drawn in `Fonts.load_bold`'s atlas rather than the
       # regular one -- the weight half of #155, and the same two runs
-      # `app_markdown.cr` already passes `bold: true` for
+      # `app_markdown.cr` already passes `face: Fonts::Face::Bold` for
       # (`#append_block`'s heading, and `#inline_spans`' `**strong**`).
       #
       # A weight and not merely a colour because the reading view made
@@ -2574,7 +2574,7 @@ module Burl
           px += measure_text(text[at...stop], size) if stop > at
           at = stop
           stop = {to, col}.min
-          px += measure_text(text[at...stop], size, true) if stop > at
+          px += measure_text(text[at...stop], size, Fonts::Face::Bold) if stop > at
           at = stop
         end
         px += measure_text(text[at...col], size) if col > at
@@ -2964,8 +2964,8 @@ module Burl
             # the glyphs
             # drawn bold and the columns measured bold are the same
             # question asked twice rather than two answers.
-            run_bold = !kind.nil? && TOKEN_BOLD.includes?(kind)
-            draw_text(run_text, run_x, y, @settings.font_size, color, run_bold)
+            run_face = (!kind.nil? && TOKEN_BOLD.includes?(kind)) ? Fonts::Face::Bold : Fonts::Face::Regular
+            draw_text(run_text, run_x, y, @settings.font_size, color, run_face)
             # What says "link" in a richtext body instead of the colour
             # the plain path uses: the same 1px rule the structural view
             # draws under one (`#draw_structured`), in the run's own
@@ -2974,7 +2974,7 @@ module Burl
             # hardware GL and llvmpipe and would cost the goldens.
             if rich && ref
               Raylib.draw_rectangle(run_x, y + {@settings.font_size, ROW_HEIGHT - 2}.min,
-                measure_text(run_text, @settings.font_size, run_bold), 1, color)
+                measure_text(run_text, @settings.font_size, run_face), 1, color)
             end
             next unless ref
             # #93: an attachment reference is reported by `body_chips`
@@ -2984,7 +2984,7 @@ module Burl
             next if ref.is_a?(AttachmentRefs::Ref)
             @drawn_body_links << DrawnLink.new(
               target: link_manifest_target(ref), x: run_x, y: y,
-              w: measure_text(run_text, @settings.font_size, run_bold), h: ROW_HEIGHT)
+              w: measure_text(run_text, @settings.font_size, run_face), h: ROW_HEIGHT)
           end
 
           # The squiggles, after the glyphs so the wave is not painted

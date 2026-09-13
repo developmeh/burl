@@ -15,6 +15,48 @@ module Burl
     # `app.cr`/`app_draw.cr` now goes through `App#draw_text`/
     # `#measure_text` against it.
     module Fonts
+      # Which atlas a run of text is drawn from.
+      #
+      # **An enum rather than the `Bool` this was, and the reason is
+      # arithmetic rather than taste.** Bold and not-bold are two states,
+      # so a flag expressed them exactly; #64 was right to use one.
+      # Adding a slanted face makes it four, and a second `Bool` beside
+      # the first would spell all four while letting a caller name a
+      # combination no atlas exists for. #96 says this in its own words
+      # -- *"`StyledSpan#bold` would become a face selector rather than a
+      # boolean, and so would `#draw_text`'s argument. That is the change
+      # worth designing rather than growing a second and third `Bool`."*
+      #
+      # ## Two members, deliberately, and that is the whole safety of it
+      #
+      # `Oblique` and `BoldOblique` are **not** here, because burl cannot
+      # draw them: `DejaVuSans-Oblique.ttf` is not loaded and raylib
+      # offers no synthetic slanting. A member with no atlas behind it
+      # would resolve to some other face and draw the wrong thing with
+      # nothing saying so -- a value the type promises and the renderer
+      # silently declines.
+      #
+      # So this type says exactly what this build can draw, and adding
+      # the atlas (#96) adds the members. **Every `case` over it in
+      # `App` is exhaustive (`in`, not `when`), so that day the compiler
+      # names every place that has to answer for a new face** -- which is
+      # a completeness guarantee a grep cannot give, and is the reason
+      # this widening is worth landing before either font ticket rather
+      # than inside one.
+      #
+      # ## Not `RichText::Span#bold`, which stays a `Bool`
+      #
+      # That field is **stored** -- it is `rich_spans` JSON on disk and
+      # in the merkle -- and it records that somebody pressed B, not
+      # which atlas answers. An intent and a resolution are different
+      # facts, and only the second one is a face. Widening the stored
+      # field would change a serialised format for no gain; `#rich_color`
+      # and its sibling are where one becomes the other.
+      enum Face
+        Regular
+        Bold
+      end
+
       # Loaded once at this size and *scaled down* per draw, rather than
       # reloaded whenever the settings panel changes the font size:
       # raylib rasterises a TTF into a bitmap atlas once, at load time,

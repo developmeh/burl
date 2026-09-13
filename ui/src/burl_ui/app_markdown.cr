@@ -199,7 +199,7 @@ module Burl
           # or two larger than an h2 where there is room for it, which
           # is now a refinement on top of the weight rather than the
           # whole of the distinction.
-          append_wrapped(lines, inline_spans(node, Palette.heading, heading_size, bold: true), indent)
+          append_wrapped(lines, inline_spans(node, Palette.heading, heading_size, face: Fonts::Face::Bold), indent)
         when Markdown.list?(node)
           append_list(lines, node, indent)
         when Markdown.code_block?(node)
@@ -584,7 +584,7 @@ module Burl
           header = Markdown.table_header_row?(row)
           color = header ? Palette.heading : Palette.text
           row.children.select { |cell| Markdown.table_cell?(cell) }
-            .map { |cell| inline_spans(cell, color, size, bold: header) }
+            .map { |cell| inline_spans(cell, color, size, face: header ? Fonts::Face::Bold : Fonts::Face::Regular) }
         end
 
         # #213: the focused cell shows its **source**, and it is
@@ -779,7 +779,7 @@ module Burl
                 if cell_row && !cell_row.empty?
                   head = cell_row.first
                   spans << StyledSpan.new(head.text, head.color, head.size, head.link,
-                    x: col_x[k], box: head.box, bold: head.bold, strike: head.strike)
+                    x: col_x[k], box: head.box, face: head.face, strike: head.strike)
                   spans.concat(cell_row[1..])
                 end
                 if caret = table_caret_span(caret_text, ranges, j, col_x[k], size)
@@ -822,7 +822,7 @@ module Burl
               head = cell_row.first
               spans << StyledSpan.new(head.text, head.color, head.size, head.link,
                 x: col_x[k] + dx, box: head.box, image: head.image,
-                bold: head.bold, strike: head.strike, underline: head.underline,
+                face: head.face, strike: head.strike, underline: head.underline,
                 action: head.action)
               spans.concat(cell_row[1..])
             end
@@ -1015,25 +1015,25 @@ module Burl
       end
 
       # The inline content of `node`, flattened into styled runs.
-      # `color`, `bold` and `strike` are what unstyled text inherits,
+      # `color`, `face` and `strike` are what unstyled text inherits,
       # which is how a heading's plain words come out heading-coloured
       # and heading-weight while a `**strong**` run inside it still
       # stands out -- and how `~~a ~~struck~~ [[link]]~~` keeps its rule
       # across the link without the link losing its own colour.
       private def inline_spans(node : Markdown::Node, color : Raylib::Color, size : Int32,
-                               bold : Bool = false, strike : Bool = false) : Array(StyledSpan)
+                               face : Fonts::Face = Fonts::Face::Regular, strike : Bool = false) : Array(StyledSpan)
         spans = [] of StyledSpan
-        append_inline(spans, node, color, size, bold, strike)
+        append_inline(spans, node, color, size, face, strike)
         spans
       end
 
       private def append_inline(spans : Array(StyledSpan), node : Markdown::Node,
                                 color : Raylib::Color, size : Int32,
-                                bold : Bool = false, strike : Bool = false) : Nil
+                                face : Fonts::Face = Fonts::Face::Regular, strike : Bool = false) : Nil
         node.children.each do |child|
           case
           when child.type.text?
-            append_text_with_links(spans, child.literal, color, size, bold, strike)
+            append_text_with_links(spans, child.literal, color, size, face, strike)
           when child.type.code?
             # Stripped for the same reason a fenced block is; see there.
             # Regular weight even inside a `**bold**` run: inline code is
@@ -1048,19 +1048,19 @@ module Burl
             # retired: at `MIN_FONT_SIZE` on a 2x-reduced atlas the
             # weight difference is a stem a pixel wider, which is real
             # but not much, and the colour was never the complaint.
-            append_inline(spans, child, Palette.strong, size, true, strike)
+            append_inline(spans, child, Palette.strong, size, Fonts::Face::Bold, strike)
           when Markdown.emphasis?(child)
             # Still colour only. There is no oblique atlas, and
             # synthetic slanting is a shear raylib does not offer --
             # `Fonts` loads faces, it does not transform them.
-            append_inline(spans, child, Palette.emphasis, size, bold, strike)
+            append_inline(spans, child, Palette.emphasis, size, face, strike)
           when Markdown.strikethrough?(child)
             # GFM `~~text~~` (ticket #86). The colour is *inherited*
             # rather than set to something dimmer, because a rule
             # through the glyphs already says "struck" unambiguously and
             # a second signal would take the decision away from whatever
             # the run actually is -- a struck link stays link-coloured.
-            append_inline(spans, child, color, size, bold, true)
+            append_inline(spans, child, color, size, face, true)
           when child.type.link?
             # **Followable now** (ticket #156). This comment used to say
             # the opposite, at length, and the reason it gave was
@@ -1076,7 +1076,7 @@ module Burl
             # spans the link's children produce; see there for why the
             # children are re-walked rather than replaced by the URL
             # text, and for what happens to a `javascript:` destination.
-            append_link(spans, child, size, bold, strike)
+            append_link(spans, child, size, face, strike)
           when child.type.image?
             # A thumbnail now (#87), resolved against this note's own
             # attachments -- `#append_image` (app_images.cr) is the whole
@@ -1092,7 +1092,7 @@ module Burl
             # attachment to the OS's default handler, exactly as the
             # CONTEXT column's ATTACHMENTS row does. See ADR-0019, which
             # was rejected in favour of precisely that.
-            append_image(spans, child, size, bold, strike)
+            append_image(spans, child, size, face, strike)
           when child.type.linebreak?
             # A GFM hard break -- two trailing spaces, or a backslash --
             # now ends the line for real (ticket #86). It was a space
@@ -1104,7 +1104,7 @@ module Burl
             # it is a newline the author's editor inserted for wrapping,
             # and markdown's own semantics are that it does not break
             # the line.
-            spans << StyledSpan.new(" ", color, size, bold: bold, strike: strike)
+            spans << StyledSpan.new(" ", color, size, face: face, strike: strike)
           else
             # Footnote references and definitions, inline and block HTML,
             # and anything cmark grows later: keep the text, lose the
@@ -1121,7 +1121,7 @@ module Burl
             # numbering means a second numbering pass and a definition
             # block laid out apart from the flow, and no note in this
             # database has one. Left here knowingly.
-            append_inline(spans, child, color, size, bold, strike)
+            append_inline(spans, child, color, size, face, strike)
           end
         end
       end
@@ -1162,7 +1162,7 @@ module Burl
       # caret in the text -- the same treatment a dangling `[[wikilink]]`
       # has had since #17, arrived at for the same reason.
       private def append_link(spans : Array(StyledSpan), node : Markdown::Node,
-                              size : Int32, bold : Bool, strike : Bool) : Nil
+                              size : Int32, face : Fonts::Face, strike : Bool) : Nil
         url = node.url
         # #93: a destination naming an attachment of this note is a
         # chip, not a run of blue text. Asked before the children are
@@ -1175,12 +1175,12 @@ module Burl
         # edited before it is complete and a reference to an attachment
         # somebody has not added yet should read as the text they typed.
         if !url.empty? && (attachment = AttachmentRefs.resolve(@attachments, url))
-          append_attachment_chip(spans, node, url, attachment, size, bold, strike)
+          append_attachment_chip(spans, node, url, attachment, size, face, strike)
           return
         end
 
         first = spans.size
-        append_inline(spans, node, Palette.link, size, bold, strike)
+        append_inline(spans, node, Palette.link, size, face, strike)
         return if url.empty?
         target = ExternalLinks::Ref.new(url)
         (first...spans.size).each do |i|
@@ -1214,7 +1214,7 @@ module Burl
       private def append_attachment_chip(spans : Array(StyledSpan),
                                          node : Markdown::Node, url : String,
                                          attachment : Burl::Attachment,
-                                         size : Int32, bold : Bool,
+                                         size : Int32, face : Fonts::Face,
                                          strike : Bool) : Nil
         # `#inline_spans` and join, which is `#image_alt`'s way of
         # asking a node for its text and is the only one that survives
@@ -1223,11 +1223,11 @@ module Burl
         ref = AttachmentRefs::Ref.new(url, written.presence)
         label = ref.display
         state = attachment.absent? ? CHIP_STATE_ABSENT : CHIP_STATE_OPENABLE
-        width = measure_text(label, size, bold) + 2 * CHIP_PAD_X
+        width = measure_text(label, size, face) + 2 * CHIP_PAD_X
         spans << StyledSpan.new(label, Palette.link, size, ref,
           box: SpanBox.new(dy: 0, w: width, h: ROW_HEIGHT - 2),
           chip: SpanChip.new(name: attachment.filename, state: state),
-          bold: bold, strike: strike)
+          face: face, strike: strike)
       end
 
       # One run of literal text, with any `[[...]]` in it split out and
@@ -1254,15 +1254,15 @@ module Burl
       # method for the same reason.
       private def append_text_with_links(spans : Array(StyledSpan), text : String,
                                          color : Raylib::Color, size : Int32,
-                                         bold : Bool = false, strike : Bool = false) : Nil
+                                         face : Fonts::Face = Fonts::Face::Regular, strike : Bool = false) : Nil
         refs = Burl::WikiLinks.extract(text)
         if refs.empty?
-          spans << StyledSpan.new(text, color, size, bold: bold, strike: strike)
+          spans << StyledSpan.new(text, color, size, face: face, strike: strike)
           return
         end
         at = 0
         refs.each do |ref|
-          spans << StyledSpan.new(text[at...ref.start], color, size, bold: bold, strike: strike) if ref.start > at
+          spans << StyledSpan.new(text[at...ref.start], color, size, face: face, strike: strike) if ref.start > at
           # The one place a span is given a `link` (ticket #17): this is
           # where `Burl::WikiLinks` -- the one scanner -- has already
           # said where the link starts and ends, so the span that gets
@@ -1274,10 +1274,10 @@ module Burl
           # pass with no database in it.
           link_color = dangling_link?(ref) ? Palette.link_dangling : Palette.link
           spans << StyledSpan.new(ref.literal(text), link_color, size, ref,
-            bold: bold, strike: strike)
+            face: face, strike: strike)
           at = ref.end_index
         end
-        spans << StyledSpan.new(text[at..], color, size, bold: bold, strike: strike) if at < text.size
+        spans << StyledSpan.new(text[at..], color, size, face: face, strike: strike) if at < text.size
       end
     end
   end

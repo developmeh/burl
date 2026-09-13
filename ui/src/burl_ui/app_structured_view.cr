@@ -191,7 +191,7 @@ module Burl
       #
       # ## The three flags (#64, #86)
       #
-      # `bold` picks the second font atlas. It is on the span rather
+      # `face` picks the atlas (`Fonts::Face`). It is on the span rather
       # than on the line because `**strong**` is a run inside a
       # paragraph, and it joins `size` as something that must be
       # identical at measure time and at draw time -- `#span_width`
@@ -279,7 +279,7 @@ module Burl
         box : SpanBox? = nil,
         image : SpanImage? = nil,
         chip : SpanChip? = nil,
-        bold : Bool = false,
+        face : Fonts::Face = Fonts::Face::Regular,
         strike : Bool = false,
         hard_break : Bool = false,
         underline : Bool = false,
@@ -362,7 +362,7 @@ module Burl
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h,
               CHIP_BG)
             draw_text(span.text, placed.x + CHIP_PAD_X, placed.y, span.size,
-              span.color, span.bold)
+              span.color, span.face)
           elsif box = span.box
             # `placed.y` is the top of the row band, so `dy` is what
             # decides whether a rule sits under a header (`ROW_HEIGHT - 2`)
@@ -386,7 +386,7 @@ module Burl
             next if span.color.a.zero?
             Raylib.draw_rectangle(placed.x, placed.y + box.dy, box.w, box.h, span.color)
           else
-            draw_text(span.text, placed.x, placed.y, span.size, span.color, span.bold)
+            draw_text(span.text, placed.x, placed.y, span.size, span.color, span.face)
             # Strikethrough (#86), drawn after the glyphs and in their
             # own colour, so a struck link stays blue and a struck
             # `**bold**` run stays `Palette.strong`. Deliberately a
@@ -479,7 +479,7 @@ module Burl
         if box = span.box
           box.w
         else
-          measure_text(span.text, span.size, span.bold)
+          measure_text(span.text, span.size, span.face)
         end
       end
 
@@ -733,7 +733,7 @@ module Burl
           # left to overflow rather than shrunk: the shrinking already
           # happened, in `InlineImages.fit`.
           if box = span.box
-            gap = pending ? measure_text(" ", span.size, span.bold) : 0
+            gap = pending ? measure_text(" ", span.size, span.face) : 0
             if !current.empty? && x + gap + box.w > max_width
               lines << coalesce(current)
               current = [] of StyledSpan
@@ -741,7 +741,7 @@ module Burl
               pending = false
             elsif pending
               current << StyledSpan.new(" ", span.color, span.size, span.link,
-                bold: span.bold, strike: span.strike, underline: span.underline,
+                face: span.face, strike: span.strike, underline: span.underline,
                 action: span.action)
               x += gap
               pending = false
@@ -756,8 +756,8 @@ module Burl
               pending = true unless current.empty?
               next
             end
-            gap = pending ? measure_text(" ", span.size, span.bold) : 0
-            width = measure_text(token, span.size, span.bold)
+            gap = pending ? measure_text(" ", span.size, span.face) : 0
+            width = measure_text(token, span.size, span.face)
             if !current.empty? && x + gap + width > max_width
               lines << coalesce(current)
               current = [] of StyledSpan
@@ -779,7 +779,7 @@ module Burl
               # apart.
               current << StyledSpan.new(" ", span.color, span.size, span.link,
                 image: span.image,
-                bold: span.bold, strike: span.strike, underline: span.underline,
+                face: span.face, strike: span.strike, underline: span.underline,
                 action: span.action)
               x += gap
               pending = false
@@ -805,7 +805,7 @@ module Burl
             # left to record.
             current << StyledSpan.new(token, span.color, span.size, span.link,
               image: span.image,
-              bold: span.bold, strike: span.strike, underline: span.underline,
+              face: span.face, strike: span.strike, underline: span.underline,
               action: span.action)
             x += width
           end
@@ -851,7 +851,7 @@ module Burl
             next
           end
           span.text.scan(/\S+/) do |match|
-            width = measure_text(match[0], span.size, span.bold)
+            width = measure_text(match[0], span.size, span.face)
             widest = width if width > widest
           end
         end
@@ -890,7 +890,7 @@ module Burl
           # a span *before* this pass today -- `#append_table` sets `x`
           # on already-coalesced runs -- so this splits nothing that
           # used to merge; it is here so that it cannot start to.
-          # `bold` and `strike` join the key for the same reason `size`
+          # `face` and `strike` join the key for the same reason `size`
           # is in it (#64, #86): two runs merged into one are measured
           # and drawn as one string, so merging a bold run into a
           # regular one would measure the whole of it in the wrong
@@ -914,11 +914,11 @@ module Burl
           if last && span.x.nil? && span.box.nil? && last.box.nil? &&
              last.color == span.color && last.size == span.size && last.link == span.link &&
              last.image == span.image &&
-             last.bold == span.bold && last.strike == span.strike &&
+             last.face == span.face && last.strike == span.strike &&
              last.underline == span.underline && last.action == span.action
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
               x: last.x, box: last.box, image: last.image,
-              bold: last.bold, strike: last.strike,
+              face: last.face, strike: last.strike,
               underline: last.underline, action: last.action)
           else
             merged << span

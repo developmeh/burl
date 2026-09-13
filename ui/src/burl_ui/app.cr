@@ -3015,16 +3015,53 @@ module Burl
       # `Int32` in and out, so every caller keeps the integer pixel
       # coordinates the layout math is written in and the float
       # conversion lives in exactly one place.
-      # `bold` picks the second atlas (ticket #64). It is a parameter on
-      # this pair rather than a field somewhere because that is the whole
-      # point of the pair: the drawn glyphs and the measured width have
-      # to come from an identical `(font, size, spacing)` triple, and a
-      # *mode* somebody could forget to set back would be a fourth way
-      # for those to drift apart. Passing the face as an argument makes
-      # every call site state which one it means.
+      # `face` picks the atlas (ticket #64 added the second one). It is a
+      # parameter on this pair rather than a field somewhere because that
+      # is the whole point of the pair: the drawn glyphs and the measured
+      # width have to come from an identical `(font, size, spacing)`
+      # triple, and a *mode* somebody could forget to set back would be a
+      # fourth way for those to drift apart. Passing the face as an
+      # argument makes every call site state which one it means.
+      #
+      # ## The three resolvers are the only places that know the mapping
+      #
+      # There are three pairs of parallel names -- `@font`/`@bold_font`,
+      # `@pen_cache`/`@bold_pen_cache`,
+      # `@measure_cache`/`@bold_measure_cache` -- and before this they
+      # were each unpacked at the point of use by a ternary on a `Bool`.
+      # Six such ternaries, all of which had to agree, and a third face
+      # would have needed six more names chosen in six places.
+      #
+      # Now the pairs are storage and the `case` is the lookup. **Each
+      # one is `in`, not `when`**, so adding `Face::Oblique` (#96) is a
+      # compile error in exactly three places rather than a silent
+      # fallthrough to the regular atlas in any of them. That is the
+      # completeness guarantee this widening is for; `Fonts::Face` argues
+      # the rest.
+      private def face_font(face : Fonts::Face) : Raylib::Font
+        case face
+        in .regular? then @font
+        in .bold?    then @bold_font
+        end
+      end
+
+      private def face_pen_cache(face : Fonts::Face) : Fonts::PenCache
+        case face
+        in .regular? then @pen_cache
+        in .bold?    then @bold_pen_cache
+        end
+      end
+
+      private def face_measure_cache(face : Fonts::Face) : Fonts::MeasureCache
+        case face
+        in .regular? then @measure_cache
+        in .bold?    then @bold_measure_cache
+        end
+      end
+
       private def draw_text(text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color,
-                            bold : Bool = false) : Nil
-        Raylib.draw_text_ex(bold ? @bold_font : @font, text,
+                            face : Fonts::Face = Fonts::Face::Regular) : Nil
+        Raylib.draw_text_ex(face_font(face), text,
           Raylib::Vector2.new(x: x.to_f32, y: y.to_f32),
           size.to_f32, Fonts::TEXT_SPACING, color)
       end
@@ -3044,13 +3081,13 @@ module Burl
       # `draw_text` means "the layout math is in whole pixels", and
       # `draw_text_at` means "this x came out of `#pen_advance` and is
       # deliberately not whole". `y` stays `Int32` because row layout
-      # genuinely is integral, and `bold` is here for the same reason it
+      # genuinely is integral, and `face` is here for the same reason it
       # is on the pair: whoever draws bold text must pen-walk it with the
       # bold face too, and a parameter is what makes each call site say
       # which it meant.
       private def draw_text_at(text : String, x : Float32, y : Int32, size : Int32, color : Raylib::Color,
-                               bold : Bool = false) : Nil
-        Raylib.draw_text_ex(bold ? @bold_font : @font, text,
+                               face : Fonts::Face = Fonts::Face::Regular) : Nil
+        Raylib.draw_text_ex(face_font(face), text,
           Raylib::Vector2.new(x: x, y: y.to_f32),
           size.to_f32, Fonts::TEXT_SPACING, color)
       end
@@ -3063,12 +3100,9 @@ module Burl
       # argument for why those are different numbers; the short version
       # is that a measured width is rounded and is computed by a
       # different expression than the one `DrawTextEx` walks.
-      private def pen_advance(text : String, size : Int32, bold : Bool = false) : Float32
-        if bold
-          @bold_pen_cache.advance(@bold_font, text, size)
-        else
-          @pen_cache.advance(@font, text, size)
-        end
+      private def pen_advance(text : String, size : Int32,
+                              face : Fonts::Face = Fonts::Face::Regular) : Float32
+        face_pen_cache(face).advance(face_font(face), text, size)
       end
 
       # Rounded, not truncated: this is a width in pixels, and
@@ -3083,12 +3117,9 @@ module Burl
       # measured width to drift apart, which is the one thing this pair
       # of wrappers exists to prevent. See that class for why measuring
       # the same strings every frame was 15-23% of the frame.
-      private def measure_text(text : String, size : Int32, bold : Bool = false) : Int32
-        if bold
-          @bold_measure_cache.measure(@bold_font, text, size)
-        else
-          @measure_cache.measure(@font, text, size)
-        end
+      private def measure_text(text : String, size : Int32,
+                               face : Fonts::Face = Fonts::Face::Regular) : Int32
+        face_measure_cache(face).measure(face_font(face), text, size)
       end
 
       # --- burl as a Clay render target (#216) ---
@@ -3116,7 +3147,7 @@ module Burl
         Raylib.draw_rectangle(x, y, width, height, raylib_color(color))
       end
 
-      # No `bold` argument, and that is not an oversight -- see
+      # No `face` argument, and that is not an oversight -- see
       # `clay_render.cr`'s "What is *not* claimed here". Clay's text
       # config carries a `font_id`, not a weight, and no surface burl
       # declares through Clay asks for the bold atlas yet, so the bold

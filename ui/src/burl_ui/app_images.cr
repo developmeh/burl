@@ -213,13 +213,13 @@ module Burl
       # they can disappoint is an ordinary state, enumerated in
       # `ImageFailure`.
       private def append_image(spans : Array(StyledSpan), node : Markdown::Node,
-                               size : Int32, bold : Bool, strike : Bool) : Nil
+                               size : Int32, face : Fonts::Face, strike : Bool) : Nil
         url = node.url
         alt = image_alt(node, size)
         attachment = AttachmentRefs.resolve(@attachments, url)
         unless attachment
           spans << unavailable_image_span(alt, url.presence || "(no source)",
-            ImageFailure::Missing, size, bold, strike)
+            ImageFailure::Missing, size, face, strike)
           return
         end
         # Asked of the row, before the cache and before any read (#335,
@@ -236,19 +236,19 @@ module Burl
         # that can never be uploaded.
         if attachment.absent?
           spans << unavailable_image_span(alt, attachment.filename,
-            ImageFailure::Absent, size, bold, strike)
+            ImageFailure::Absent, size, face, strike)
           return
         end
         entry = @textures.get(attachment) { attachment_image_bytes(attachment) }
         case entry
         in ImageFailure
-          spans << unavailable_image_span(alt, attachment.filename, entry, size, bold, strike)
+          spans << unavailable_image_span(alt, attachment.filename, entry, size, face, strike)
         in ImageTexture
           w, h = InlineImages.fit(entry.natural_w, entry.natural_h,
             image_max_width, image_max_height)
           if w <= 0 || h <= 0
             spans << unavailable_image_span(alt, attachment.filename,
-              ImageFailure::Undecodable, size, bold, strike)
+              ImageFailure::Undecodable, size, face, strike)
             return
           end
           # `Raylib::WHITE` is the *tint* `#draw_structured` passes to
@@ -300,12 +300,12 @@ module Burl
       # `#append_list`'s marker and #84's table rules work under.
       private def unavailable_image_span(alt : String, name : String,
                                          failure : ImageFailure,
-                                         size : Int32, bold : Bool, strike : Bool) : StyledSpan
+                                         size : Int32, face : Fonts::Face, strike : Bool) : StyledSpan
         marker = "[image #{failure.label}: #{name}]"
         text = alt.empty? ? marker : "#{alt} #{marker}"
         StyledSpan.new(text, Palette.muted, size,
           image: SpanImage.new(name: name, state: failure.label),
-          bold: bold, strike: strike)
+          face: face, strike: strike)
       end
 
       # An image node's alt text: its inline children, flattened.
