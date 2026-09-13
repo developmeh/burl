@@ -482,6 +482,15 @@ module Burl
       # exactly how burl looked before #64.
       property bold_font : Raylib::Font
 
+      # The oblique pair (ticket #96), on exactly the arrangement above.
+      # `ui.cr` assigns the regular face here when no oblique atlas could
+      # be loaded, and the *bold* face for a missing bold-oblique, so
+      # neither is ever a font that cannot draw. A build without them
+      # renders emphasis in the regular face, which is how burl looked
+      # before this.
+      property oblique_font : Raylib::Font
+      property bold_oblique_font : Raylib::Font
+
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
       getter body_editor : RaylibWidgets::TextEditor
@@ -782,6 +791,8 @@ module Burl
       def initialize(@notes : Notes, @db : Database)
         @font = Raylib.get_font_default
         @bold_font = Raylib.get_font_default
+        @oblique_font = Raylib.get_font_default
+        @bold_oblique_font = Raylib.get_font_default
         # Every `#measure_text` in the app goes through this. It keys on
         # the font as well as (text, size), so assigning `#font=` later --
         # which `ui.cr` does, once the GL context exists -- needs no
@@ -797,6 +808,12 @@ module Burl
         # doing what it was written to do, adds no hashing to the hot
         # path, and needed no change to the class.
         @bold_measure_cache = Fonts::MeasureCache.new
+        # One per face, four faces since #96, on the reasoning directly
+        # above: the cache clears on a font mismatch, so sharing one
+        # across faces turns a memo into a slowdown on any line that
+        # alternates them.
+        @oblique_measure_cache = Fonts::MeasureCache.new
+        @bold_oblique_measure_cache = Fonts::MeasureCache.new
         # And the pen-position memos behind `#pen_advance`, one per face
         # for the same reason the measure caches are one per face. They
         # are separate from those two on purpose: a measured width and a
@@ -805,6 +822,8 @@ module Burl
         # of them to be rounded on read.
         @pen_cache = Fonts::PenCache.new
         @bold_pen_cache = Fonts::PenCache.new
+        @oblique_pen_cache = Fonts::PenCache.new
+        @bold_oblique_pen_cache = Fonts::PenCache.new
         # Key repeat's whole state (ticket #32). Nothing repeats until a
         # key is actually pressed, so the initial instant is never read.
         @repeat_key = nil
@@ -3040,22 +3059,28 @@ module Burl
       # the rest.
       private def face_font(face : Fonts::Face) : Raylib::Font
         case face
-        in .regular? then @font
-        in .bold?    then @bold_font
+        in .regular?      then @font
+        in .bold?         then @bold_font
+        in .oblique?      then @oblique_font
+        in .bold_oblique? then @bold_oblique_font
         end
       end
 
       private def face_pen_cache(face : Fonts::Face) : Fonts::PenCache
         case face
-        in .regular? then @pen_cache
-        in .bold?    then @bold_pen_cache
+        in .regular?      then @pen_cache
+        in .bold?         then @bold_pen_cache
+        in .oblique?      then @oblique_pen_cache
+        in .bold_oblique? then @bold_oblique_pen_cache
         end
       end
 
       private def face_measure_cache(face : Fonts::Face) : Fonts::MeasureCache
         case face
-        in .regular? then @measure_cache
-        in .bold?    then @bold_measure_cache
+        in .regular?      then @measure_cache
+        in .bold?         then @bold_measure_cache
+        in .oblique?      then @oblique_measure_cache
+        in .bold_oblique? then @bold_oblique_measure_cache
         end
       end
 
@@ -3150,9 +3175,10 @@ module Burl
       # No `face` argument, and that is not an oversight -- see
       # `clay_render.cr`'s "What is *not* claimed here". Clay's text
       # config carries a `font_id`, not a weight, and no surface burl
-      # declares through Clay asks for the bold atlas yet, so the bold
+      # declares through Clay asks for a non-regular face yet, so every
       # face `#prefix_width` selects is unexercised through this path
-      # rather than covered by it.
+      # rather than covered by it. This said "the bold atlas" until #96,
+      # when there were two faces to be unexercised rather than four.
       def clay_draw_text(text : String, x : Int32, y : Int32, size : Int32,
                          color : LibClay::Color) : Nil
         draw_text(text, x, y, size, raylib_color(color))
@@ -4048,9 +4074,9 @@ module Burl
       # the same eight characters are two different widths depending on
       # which logical row they sit on.
       #
-      # ## Why `tokens` is a parameter and not `#segment_bold_ranges`
+      # ## Why `tokens` is a parameter and not `#segment_face_ranges`
       #
-      # `#segment_bold_ranges` is the same three lines and asks
+      # `#segment_face_ranges` is the same three lines and asks
       # `#body_line_tokens` for the array itself. That is right for a
       # click -- one call, and the memo is already warm -- and wrong
       # here by two orders of magnitude, because `BodyMemo` validates by
@@ -4064,10 +4090,41 @@ module Burl
       # re-tokenise invalidates the wrap cache. Identity and not
       # contents: `BodyMemo` returns the very same array while the
       # buffer is unchanged, and hands back a new one when it is not.
+      # **Richtext takes its own arm since #95, and that is a premise
+      # expiring rather than a special case being added.**
+      #
+      # A richtext body is wrapped with `NO_LINE_TOKENS` -- it has no
+      # syntax tokens, correctly -- and until #95 that also meant it had
+      # no non-regular faces, so measuring every segment on the regular
+      # atlas was exact rather than merely close. Now that the B and I
+      # buttons draw real faces, a styled run is wider than this would
+      # measure it, and a segment measured narrow wraps *late*: the last
+      # column runs past the right margin `body_right_margin` asserts.
+      #
+      # The arms differ in where the faces come from and in nothing
+      # else. `#prefix_width` and the agreement it holds together --
+      # caret, selection band, run origin, hit test -- are shared.
       private def body_measure_with(tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))) : RaylibWidgets::TextEditor::WrapWidth::Measure
+        if @body_format == "richtext"
+          # Both of this arm's inputs are fetched once and closed over,
+          # for the reason the section above gives about the tokens and
+          # against the same two costs: `#rich_display_spans` is a
+          # `BodyMemo` that validates by comparing *every* line object
+          # in the buffer, and a per-`wl` offset would walk the rows
+          # above it. Hoisted, a wrap is linear in the note; left in the
+          # closure it is quadratic with an O(lines) check inside each
+          # step -- the identical trap, one arm away from where it is
+          # explained.
+          spans = rich_display_spans
+          starts = rich_line_starts(body_layout)
+          return ->(wl : RaylibWidgets::TextEditor::WrappedLine) do
+            base = (starts[wl.logical_row]? || 0) + wl.start_col
+            prefix_width(wl.text, rich_face_ranges_at(spans, base, wl.text.size), wl.text.size)
+          end
+        end
         ->(wl : RaylibWidgets::TextEditor::WrappedLine) do
           line_tokens = tokens[wl.logical_row]? || NO_TOKENS
-          prefix_width(wl.text, bold_ranges(token_runs(wl, line_tokens)), wl.text.size)
+          prefix_width(wl.text, face_ranges(token_runs(wl, line_tokens)), wl.text.size)
         end
       end
 
@@ -4094,9 +4151,20 @@ module Burl
       #     input to tokenising without naming any of them, which is the
       #     point of using the array rather than its inputs.
       #   - the format: `#recompute_layout!` branches on it before the
-      #     tokens are asked for at all (a richtext body has no token
-      #     bold), so it is an input to the measurement that the token
-      #     array cannot speak for.
+      #     tokens are asked for at all, so it is an input to the
+      #     measurement that the token array cannot speak for.
+      #   - **the rich spans' identity (ticket #95).** Until #95 the
+      #     bullet above read "a richtext body has no token bold", and
+      #     the token array's identity therefore covered every input to
+      #     every measurement. That stopped being true when the B and I
+      #     buttons started drawing faces: a richtext body is wrapped
+      #     with `NO_LINE_TOKENS`, whose identity never changes, so
+      #     styling a run would otherwise move its width with **nothing
+      #     in this key moving at all** -- a stale wrap that looks like
+      #     a wrapping bug rather than a cache bug. `#rich_display_spans`
+      #     is memoised on the editor and `@rich_spans`, so its array is
+      #     the same object until the spans change, exactly as
+      #     `BodyMemo`'s is for tokens.
       #
       # What is deliberately *absent* is the buffer. `TextEditor`
       # validates its wrap cache against its own line objects, which is
@@ -4106,7 +4174,19 @@ module Burl
         {@settings.font_size,
          @font.texture.id, @font.base_size, @font.glyph_count,
          @bold_font.texture.id, @bold_font.base_size, @bold_font.glyph_count,
-         @body_format, tokens.object_id}.hash.to_i32!
+         @oblique_font.texture.id, @oblique_font.base_size, @oblique_font.glyph_count,
+         @bold_oblique_font.texture.id, @bold_oblique_font.base_size,
+         @bold_oblique_font.glyph_count,
+         @body_format, tokens.object_id, rich_wrap_identity}.hash.to_i32!
+      end
+
+      # The rich spans' identity for the key above, and zero for every
+      # format that has none -- so a markdown or plain note's key is
+      # unchanged in value as well as in meaning, and its goldens cannot
+      # move for this.
+      private def rich_wrap_identity : UInt64
+        return 0_u64 if @body_format != "richtext"
+        rich_display_spans.object_id
       end
 
       # The rest of one frame: the selection/body sync, the CONTEXT

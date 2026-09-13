@@ -128,16 +128,26 @@ module Burl
     # honest first cut and dark is its own ticket (#171, which is about
     # the chrome and raygui's style rather than about `base00`).
     #
-    # ## There is no italic atlas, so a scheme is colour and nothing else
+    # ## A scheme is colour and nothing else, and since #96 that is a
+    # ## boundary rather than a missing atlas
     #
-    # `Fonts.load` bakes regular and bold over ~95 ASCII glyphs and
-    # raylib does no synthetic slanting. base16 describes `base0E` as
-    # "Keywords, Storage, Selector, Markup Italic, Diff Changed" and
-    # several schemes are authored expecting comments or emphasis to be
-    # *slanted* as well as coloured. Burl takes the colour and drops the
-    # slant, silently, because there is no atlas to switch to. That is
-    # why `Palette.emphasis` is a colour at all (#163), and it is the
-    # one thing a scheme can ask for here that it will not get.
+    # base16 describes `base0E` as "Keywords, Storage, Selector, Markup
+    # Italic, Diff Changed", and several schemes are authored expecting
+    # comments or emphasis to be *slanted* as well as coloured. Burl
+    # takes the colour and drops the slant.
+    #
+    # **This used to say there was no italic atlas to switch to, which
+    # was true until #96 and is not now** -- `Fonts::Face::Oblique` and
+    # `BoldOblique` are loaded. Left as it was, the paragraph would send
+    # its next reader off to add a font that is already there.
+    #
+    # What a scheme cannot do is *choose a face*. `Theme` is colour
+    # roles, `Palette` converts them, and which atlas a run draws from
+    # is decided by the **markup** (`app_body.cr`'s `#token_face`) or by
+    # the **span** (`app_rich_text.cr`'s `#rich_face`) -- never by the
+    # theme. So burl's own `*emphasis*` is genuinely slanted now while
+    # `base0E` still contributes only its colour: a narrower gap than
+    # this paragraph used to describe, and a deliberate one.
     #
     # ## No raylib in this file, deliberately
     #

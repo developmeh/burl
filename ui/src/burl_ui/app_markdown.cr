@@ -43,13 +43,22 @@ module Burl
       # What is still worth saying *here*, because it is about this
       # file's producer rather than about the colours:
       #
-      # **Two font faces since ticket #64, so "bold" is a weight *and* a
-      # colour -- but "italic" is still only a colour.** `Fonts.load`
-      # rasterises DejaVu Sans regular and `Fonts.load_bold` its bold,
-      # so `**strong**` below is drawn in `Palette.strong` *and* in the
-      # bold atlas. There is no oblique atlas and raylib offers no
-      # synthetic slanting, so `*emphasis*` is `Palette.emphasis` and
-      # nothing else.
+      # **Four font faces since ticket #96, so "bold" and "italic" are
+      # each a weight and a colour.** From #64 until #96 this paragraph
+      # said two faces and *"italic is still only a colour"*: there was
+      # no oblique atlas, and raylib offers no synthetic slanting, so
+      # `*emphasis*` was `Palette.emphasis` and nothing else.
+      #
+      # The slanting half is still true, and is exactly why this needed
+      # a face rather than a transform -- `Fonts` loads faces, it does
+      # not shear them. `load_oblique` and `load_bold_oblique` are what
+      # arrived, out of the same `dejavu_fonts` store path the other two
+      # already came from.
+      #
+      # Both colours stay alongside their faces: at `MIN_FONT_SIZE` on a
+      # 2x-reduced atlas the weight is a stem a pixel wider and the
+      # slant a couple of pixels of shear -- real, but not much, and
+      # neither colour was the complaint.
       #
       # Body text keeps the plain path's own grey deliberately: a
       # markdown note that is one paragraph of prose should render
@@ -1048,12 +1057,24 @@ module Burl
             # retired: at `MIN_FONT_SIZE` on a 2x-reduced atlas the
             # weight difference is a stem a pixel wider, which is real
             # but not much, and the colour was never the complaint.
-            append_inline(spans, child, Palette.strong, size, Fonts::Face::Bold, strike)
+            #
+            # `face.with_bold`, not `Face::Bold`: inline styles nest, and
+            # replacing the inherited face here threw the outer one away.
+            # Invisible with two members -- bold-inside-emphasis and bold
+            # alone were the same face -- and the difference between
+            # `BoldOblique` and `Bold` with four (ticket #96).
+            append_inline(spans, child, Palette.strong, size, face.with_bold, strike)
           when Markdown.emphasis?(child)
-            # Still colour only. There is no oblique atlas, and
-            # synthetic slanting is a shear raylib does not offer --
-            # `Fonts` loads faces, it does not transform them.
-            append_inline(spans, child, Palette.emphasis, size, face, strike)
+            # A face as well as a colour since #96, on exactly the
+            # arrangement `**strong**` has had since #64 -- and for the
+            # same reason the colour stays alongside it: at
+            # `MIN_FONT_SIZE` on a 2x-reduced atlas the slant is a
+            # couple of pixels of shear, which is real but not much.
+            #
+            # It is still true that raylib offers no synthetic slanting;
+            # what changed is that `DejaVuSans-Oblique.ttf` is now
+            # loaded. `Fonts` loads faces, it does not transform them.
+            append_inline(spans, child, Palette.emphasis, size, face.with_oblique, strike)
           when Markdown.strikethrough?(child)
             # GFM `~~text~~` (ticket #86). The colour is *inherited*
             # rather than set to something dimmer, because a rule

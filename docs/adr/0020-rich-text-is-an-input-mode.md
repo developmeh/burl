@@ -201,6 +201,14 @@ pane wants one.
 - **Every richtext golden moves**, twice: once when the buttons gain
   states, once if #95 lands real bold weight. Worth sequencing so they
   are re-recorded once.
+
+  Recorded 2026-09-13: **both have now happened and the sequencing did
+  not.** #100 landed in August and spent the first re-record; #95 and
+  #96 together spend the second, and they also move every *markdown*
+  golden drawing `*emphasis*`, which this forecast did not anticipate.
+  The saving is gone rather than still collectable — so this is history
+  now, and not an instruction to defer a re-record while waiting for a
+  partner that has already landed.
 - **The "misfire" argument is answered rather than overruled.** Pressing
   B by accident with no selection used to be unrecoverable-ish because
   nothing could clear it; with toggles it costs one more press, which is

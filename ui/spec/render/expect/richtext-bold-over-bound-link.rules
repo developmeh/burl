@@ -63,10 +63,33 @@ footer_save unsaved - autosave in 2s
 # through the same display mapping the caret does. The 34 hidden
 # characters of the id are inside the selected range and occupy no
 # pixels, so a band drawn from buffer columns would run a third of a
-# row past where the drag stopped. Two bands, and both of these two
-# pixels are still inside them at #209's wider wrap: the bands got
-# longer, not shorter, which is the whole direction of that change.
-body_selection 3
+# row past where the drag stopped.
+#
+# **Four bands since #95, and the count moved because the WRAP moved,
+# not because the selection did.** `body_text` and `rich_spans` below
+# are byte-identical either side of this change: the same characters
+# are selected, and they occupy one more visual row because a bold run
+# is genuinely wider than the regular atlas measures it.
+#
+# This scenario is where that surfaced. Until #95 a richtext body was
+# wrapped with `NO_LINE_TOKENS` and therefore measured entirely on the
+# regular atlas -- which was *exact* while nothing in a richtext body
+# drew another face, and became an under-measurement the moment the B
+# button emboldened. It wrapped late; the old `3` recorded that.
+#
+# **A rule pinning a wrap computed with the wrong widths is an
+# assertion holding a defect shut**, and the only reason it was seen at
+# all is #205's refusal: the harness would not record a golden for a
+# frame its own rules reject, so the re-record stopped here instead of
+# blessing it.
+#
+# The count has been wrong in this file before -- the prose said "two
+# bands" while the rule said three. Both numbers are named now, so a
+# third move is visible rather than quiet.
+#
+# Both probe pixels are still inside their bands: (410,36) in the
+# first, `400,30,113,22`, and (500,58) in the second, `400,52,121,22`.
+body_selection 4
 body_selection_covers 410 36
 body_selection_covers 500 58
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.

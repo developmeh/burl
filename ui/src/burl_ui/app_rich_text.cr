@@ -435,37 +435,41 @@ module Burl
       # roles, the aliases were a third name for a thing that already
       # had one, so they went; this note is what they were carrying.
       #
-      # **Bold and italic are colours here, not weights** -- and for
-      # bold that is now an inconsistency rather than a constraint.
-      # `Fonts.load` once rasterised one regular atlas and there was no
-      # bold face to draw with; **ticket #64 changed that and this did
-      # not follow**, so markdown's `**strong**` is genuinely bold while
-      # this toolbar's B button still only recolours. Filed rather than
-      # left as a surprise: it is a one-line change plus the same
-      # `bold:` argument threaded through `#rich_segment_runs` and
-      # `#richtext_lines`, and it moves every richtext golden, which is
-      # why it was not smuggled into #64's commit.
+      # **Bold and italic are a colour AND a face here since #95/#96.**
+      # This paragraph used to say they were colours and not weights,
+      # which was true and had stopped being a constraint: #64 loaded a
+      # bold atlas and this view did not follow, so markdown's
+      # `**strong**` was genuinely bold while the toolbar's B button
+      # only recoloured. Same app, same palette, two answers to "what
+      # does bold look like". #95 is that gap closed, and #96 added the
+      # oblique pair so `I` has a face to reach for at all.
       #
-      # Italic has no face to follow at all -- there is no oblique atlas
-      # and raylib does no synthetic slanting -- which is its own filed
-      # ticket, and the reason `Palette.emphasis` is a colour in every
-      # view rather than a slant in any of them.
+      # The colour did **not** go when the weight arrived, and that is
+      # the deliberate half: at `MIN_FONT_SIZE` on a 2x-reduced atlas
+      # the weight is a stem a pixel wider and the slant a couple of
+      # pixels of shear. Real, but not much, and the colour was never
+      # the complaint. Markdown keeps both for the same reason.
+      #
+      # `#rich_face` next door is where a span's stored intent becomes
+      # an atlas, and it is the only place in this file that decides.
 
       # What one run is drawn in. An explicit colour always wins -- the
       # user asked for that exact colour and nothing else in the model
       # outranks that.
       #
-      # Italic beats bold when a run is both, which is the one arbitrary
-      # call here and is made to match what `app_draw.cr`'s markdown
-      # renderer already does with `**bold *and italic***`: the inner
-      # run's colour replaces the outer's. So bold-italic reads as
-      # italic. While both are colours there is no third thing it could
-      # honestly read as, and inventing a fourth colour for it would
-      # claim a distinction the rest of the app doesn't make. (If bold
-      # ever takes the face #64 added, this stops being arbitrary on its
-      # own: bold-italic would be the italic colour in the bold atlas,
-      # which is the one combination two channels can express and one
-      # cannot.)
+      # Italic beats bold when a run is both, matching what the markdown
+      # renderer does with `**bold *and italic***`: the inner run's
+      # colour replaces the outer's, so bold-italic reads as italic.
+      #
+      # **That used to be "the one arbitrary call here" and is not any
+      # more, and the parenthetical predicting this was right.** It said
+      # that if bold ever took a face, the call would stop being
+      # arbitrary on its own -- bold-italic being the italic colour in
+      # the bold atlas, the one combination two channels express and one
+      # cannot. #95 and #96 did exactly that, and `#rich_face` supplies
+      # the second channel. The arm below is unchanged because it was
+      # already the right answer for the *colour*; what changed is that
+      # the colour is no longer carrying the whole distinction.
       def rich_color(span : RichText::Span?) : Raylib::Color
         return Palette.text unless span
         if c = span.color
@@ -477,6 +481,40 @@ module Burl
         else
           Palette.text
         end
+      end
+
+      # Which atlas a span's run is drawn in (tickets #95, #96), beside
+      # the colour rather than instead of it.
+      #
+      # **This is where an intent becomes a resolution**, and it is why
+      # `RichText::Span#bold` stays a `Bool`: that field is *stored* --
+      # `rich_spans` JSON on disk and in the merkle -- and it records
+      # that somebody pressed B, not which atlas answers. One name, two
+      # facts, and only the second is a face.
+      #
+      # **`Fonts::Face.for`, not a ternary of its own.** #96 asks for
+      # one face-selection mechanism rather than two inventing
+      # themselves in parallel, and `app_body.cr`'s `#token_face` is the
+      # markdown half reading that same function. Re-spelling it here
+      # would agree on the day it was written, which is the drift #510
+      # and #498 are records of.
+      #
+      # **The colour stays alongside the weight, as markdown's does.**
+      # At `MIN_FONT_SIZE` on a 2x-reduced atlas the weight difference
+      # is a stem a pixel wider and the slant a couple of pixels of
+      # shear -- real, but not much, and the colour was never the
+      # complaint. A user swatch still takes the colour outright above.
+      #
+      # What this retires is `#rich_color`'s "one arbitrary call":
+      # bold-italic resolved to the *italic* colour because with a
+      # single channel there was no third thing to say. With a weight
+      # channel and a colour channel it is now the emphasis colour in
+      # the bold-oblique atlas -- the combination two channels express
+      # and one cannot. The colour arm above is deliberately unchanged;
+      # it is still the right answer for the colour.
+      def rich_face(span : RichText::Span?) : Fonts::Face
+        return Fonts::Face::Regular unless span
+        Fonts::Face.for(span.bold, span.italic)
       end
 
       # `{from, to, colour}` runs covering one soft-wrapped segment
@@ -499,13 +537,71 @@ module Burl
       # Mixing the two -- real offsets against drawn columns -- would put
       # every colour 34 characters to the right of the words it belongs
       # to on any line after a bound link.
-      def rich_segment_runs(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Raylib::Color})
+      def rich_segment_runs(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Raylib::Color, Fonts::Face})
         layout = body_layout
         base = body_offset_of(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col), layout)
         line_spans = RichText.slice(rich_display_spans, base, base + wl.text.size)
         RichText.runs(line_spans, wl.text.size).map do |(from, to, span)|
-          {from, to, rich_color(span)}
+          {from, to, rich_color(span), rich_face(span)}
         end
+      end
+
+      # The same runs reduced to what `#prefix_width` needs: the
+      # stretches drawn in something other than the regular face, with
+      # that face (tickets #95, #96).
+      #
+      # This is richtext's half of `#segment_face_ranges`, and it is the
+      # whole of what stops a click in a styled richtext note being
+      # placed by regular-atlas widths while the glyphs are drawn in
+      # another face. Before #95 the editing view had no bold to place
+      # around, so the empty answer was correct; it stopped being
+      # correct the moment the B button emboldened.
+      #
+      # Ascending and non-overlapping because `RichText.runs` covers the
+      # segment completely and in order -- the same contract
+      # `#token_runs` gives the markdown half, which is what lets
+      # `#prefix_width` walk either of them in one pass.
+      def rich_segment_face_ranges(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Fonts::Face})
+        base = body_offset_of(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col), body_layout)
+        rich_face_ranges_at(rich_display_spans, base, wl.text.size)
+      end
+
+      # The same answer from spans and an offset the caller already has,
+      # which is what the wrap measurement needs and the click path does
+      # not.
+      #
+      # **Split out because the convenient form above is two hidden
+      # costs per call**, and `#body_measure_with` is called several
+      # times per line per wrap: `#rich_display_spans` is a `BodyMemo`
+      # whose validation compares *every* line object in the buffer, and
+      # `#body_offset_of` walks the rows above. One click pays both
+      # happily; a wrap of a 60 KB note pays them thousands of times,
+      # which is the identical trap `#body_measure_with`'s own comment
+      # documents for the token array -- and it would have been
+      # reintroduced one arm over from where it is explained.
+      def rich_face_ranges_at(spans : Array(RichText::Span), base : Int32,
+                              length : Int32) : Array({Int32, Int32, Fonts::Face})
+        faces = [] of {Int32, Int32, Fonts::Face}
+        line_spans = RichText.slice(spans, base, base + length)
+        RichText.runs(line_spans, length).each do |(from, to, span)|
+          face = rich_face(span)
+          faces << {from, to, face} unless face.regular?
+        end
+        faces
+      end
+
+      # Every logical row's start offset, once, so a wrap measurement
+      # can convert a `wl` to a span offset in O(1) instead of walking
+      # the rows above it -- which over a whole note is the difference
+      # between linear and quadratic.
+      def rich_line_starts(editor : RaylibWidgets::TextEditor) : Array(Int32)
+        starts = Array(Int32).new(editor.line_count)
+        offset = 0
+        editor.line_count.times do |row|
+          starts << offset
+          offset += editor.line(row).size + 1
+        end
+        starts
       end
 
       # A whole richtext body laid out for the read-only view, as the
@@ -556,7 +652,7 @@ module Burl
             links = rich_link_ranges(raw, hidden[row]? || BodyDisplay::NONE)
             spans = [] of StyledSpan
             RichText.runs(line_spans, line.size).each do |(from, to, span)|
-              append_rich_run(spans, line, from, to, rich_color(span), size, links)
+              append_rich_run(spans, line, from, to, rich_color(span), size, links, rich_face(span))
             end
             append_wrapped(lines, spans, 0)
           end
@@ -645,10 +741,16 @@ module Burl
       private def append_rich_run(spans : Array(StyledSpan), line : String,
                                   from : Int32, to : Int32,
                                   color : Raylib::Color, size : Int32,
-                                  links : Array({Int32, Int32, Burl::WikiLinks::Ref})) : Nil
+                                  links : Array({Int32, Int32, Burl::WikiLinks::Ref}),
+                                  face : Fonts::Face = Fonts::Face::Regular) : Nil
         rich_link_pieces(from, to, links).each do |(piece_from, piece_to, ref)|
+          # The face goes on every piece, for the same reason the colour
+          # does: a link cut out of a bold run is still bold.
+          # `StyledSpan` has taken a face since #64 and a richtext body
+          # had never asked for one -- ticket #95 is that sentence
+          # stopping being true.
           spans << StyledSpan.new(line[piece_from...piece_to], color, size, ref,
-            underline: !ref.nil?)
+            underline: !ref.nil?, face: face)
         end
       end
 
@@ -707,20 +809,25 @@ module Burl
       # `wl.start_col` -- both are *display* columns (see
       # `#rich_segment_runs` on why that matters and what mixing them
       # would cost).
-      def rich_segment_link_runs(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Raylib::Color, Symbol?})
+      # The face rides along as a fifth element rather than being
+      # recomputed at the draw (tickets #95, #96). A link piece inherits
+      # the face of the run it was cut out of, which is what keeps
+      # `**a [[link]] b**` emboldened across the cut -- the same reason
+      # the colour has always ridden along.
+      def rich_segment_link_runs(wl : RaylibWidgets::TextEditor::WrappedLine) : Array({Int32, Int32, Raylib::Color, Symbol?, Fonts::Face})
         base = rich_segment_runs(wl)
         links = rich_link_ranges(@body_editor.line(wl.logical_row),
           body_hidden_runs[wl.logical_row]? || BodyDisplay::NONE)
         if links.empty?
-          return base.map { |(from, to, color)| {from, to, color, nil.as(Symbol?)} }
+          return base.map { |(from, to, color, face)| {from, to, color, nil.as(Symbol?), face} }
         end
         shifted = links.map do |(from, to, ref)|
           {from - wl.start_col, to - wl.start_col, ref}
         end
-        runs = [] of {Int32, Int32, Raylib::Color, Symbol?}
-        base.each do |(from, to, color)|
+        runs = [] of {Int32, Int32, Raylib::Color, Symbol?, Fonts::Face}
+        base.each do |(from, to, color, face)|
           rich_link_pieces(from, to, shifted).each do |(piece_from, piece_to, ref)|
-            runs << {piece_from, piece_to, color, (ref ? :link : nil).as(Symbol?)}
+            runs << {piece_from, piece_to, color, (ref ? :link : nil).as(Symbol?), face}
           end
         end
         runs

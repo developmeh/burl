@@ -450,6 +450,20 @@ app.font = Burl::UI::Fonts.load
 # precisely how burl rendered headings before #64, so the degraded mode
 # is a known-good one rather than a new one.
 app.bold_font = Burl::UI::Fonts.load_bold || app.font
+# The oblique pair (ticket #96), and the fallback chain that keeps a
+# build without them working. **The two fall back differently, and that
+# is deliberate rather than an inconsistency:** a missing oblique face
+# degrades to regular, and a missing bold-oblique degrades to whatever
+# `bold_font` ended up being -- the bold atlas if there is one, and the
+# regular face if there is not.
+#
+# So the worst case loses the slant and never loses the weight. Falling
+# bold-oblique back to `app.font` would silently *un-bold* a run the
+# user marked bold, which is a wrong answer rather than a degraded one.
+# `Fonts::Face` is only safe because every member it declares can draw
+# something sensible, and this is the line where that promise is kept.
+app.oblique_font = Burl::UI::Fonts.load_oblique || app.font
+app.bold_oblique_font = Burl::UI::Fonts.load_bold_oblique || app.bold_font
 
 # Ctrl-C/X/V reach the real system clipboard from here on. Like the
 # font above this needs a live window (raylib forwards both calls to
