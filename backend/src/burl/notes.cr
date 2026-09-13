@@ -1352,26 +1352,6 @@ module Burl
         SQL
     end
 
-    # Notes reachable from `id` via `ref` links, within `depth` hops.
-    # `UNION` (not `UNION ALL`): the links graph is not a tree and cycles
-    # are normal (ADR-0006).
-    def reachable(from id : Int64, depth : Int32) : Array(Note)
-      rows(<<-SQL, id, depth) # :id repeats -- see subtree's comment above
-        WITH RECURSIVE reachable(id, depth) AS (
-            SELECT :id, 0
-            UNION
-            SELECT l.dst_id, r.depth + 1
-            FROM reachable r
-            JOIN links l ON l.src_id = r.id AND l.kind = 'ref'
-            WHERE r.depth < :depth
-        )
-        SELECT DISTINCT n.*
-        FROM reachable r
-        JOIN notes n ON n.id = r.id
-        WHERE r.id <> :id
-        SQL
-    end
-
     # Notes with an explicit `ref` link pointing at `id`.
     def backlinks(id : Int64) : Array(Note)
       rows(<<-SQL, id)
@@ -1793,18 +1773,6 @@ module Burl
         JOIN notes n ON n.id = l.src_id
         WHERE l.dst_id = :id AND l.kind = 'tag'
         ORDER BY n.title
-        SQL
-    end
-
-    # Virtual children of `id` via symlink -- combine with a plain
-    # `parent_id = id` query for the real children to get the full
-    # rendered child list (docs/design/0002-schema.md).
-    def symlink_children(id : Int64) : Array(Note)
-      rows(<<-SQL, id)
-        SELECT n.*
-        FROM links l
-        JOIN notes n ON n.id = l.dst_id
-        WHERE l.src_id = :id AND l.kind = 'symlink'
         SQL
     end
 

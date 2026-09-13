@@ -3694,18 +3694,6 @@ module Burl
           "burl_note_set_format can change it.")
       end
 
-      # `#task_note`'s narrower sibling, for the two writers that speak
-      # only todo.txt. `burl_task_create` and `burl_task_edit` deal in a
-      # priority slot, `due:` and `key:value` pairs, none of which a
-      # markdown checkbox item has a place for (#273 keeps it that way),
-      # so a markdown note is refused by name rather than half-served —
-      # and the message points at the one task tool that does take it.
-      private def todotxt_note(id : Int64) : Note
-        note = fetch(id)
-        check_todotxt_format(note)
-        note
-      end
-
       # `#todotxt_note` with the read's hash, `#task_note_with_hash`'s
       # reason exactly (#356).
       private def todotxt_note_with_hash(id : Int64) : {Note, String?}

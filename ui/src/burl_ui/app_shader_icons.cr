@@ -61,13 +61,6 @@ module Burl
         icon_shader_entry(name).try(&.failure)
       end
 
-      # Everything this session could not build, in the order it failed.
-      # The same set `ShaderLog` has on disk, for a surface that wants to
-      # list them without reading a file back.
-      def shader_failures : Array(ShaderCache::Entry)
-        @shader_cache.failures
-      end
-
       # **The gate, and the only place it is applied to a compile.**
       # Untrusted file, no entry, nothing reaches a driver.
       private def icon_shader_entry(name : String) : ShaderCache::Entry?

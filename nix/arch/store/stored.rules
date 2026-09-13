@@ -1,0 +1,5 @@
+a branching def is under 60 code lines	a-branching-def-is-under-60-code-lines.txt
+a source file is under 500 non-comment lines	a-source-file-is-under-500-non-comment-lines.txt
+app state is written in one file	app-state-is-written-in-one-file.txt
+backend never requires ui or raylib	backend-never-requires-ui-or-raylib.txt
+raylib-widgets never requires burl	raylib-widgets-never-requires-burl.txt

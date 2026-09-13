@@ -127,12 +127,6 @@ module Burl
           @source.size
         end
 
-        # Every original byte, in order, in whatever pieces the storage
-        # hands them over in.
-        def each_slice(& : Bytes ->) : Nil
-          each_slice_from(0) { |slice| yield slice }
-        end
-
         # `first`..`last` inclusive, written to `io` and nowhere else.
         #
         # The placement arithmetic is here rather than at the two call
@@ -224,24 +218,6 @@ module Burl
           end
         end
         nil
-      end
-
-      # The original bytes this database holds under `hash`, whole, or
-      # nil. Kept for callers with no range to answer and no reason to
-      # stream -- it is `#open?` plus a buffer, never a second lookup.
-      def bytes?(hash : String) : Bytes?
-        blob = open?(hash)
-        return nil unless blob
-        buffer = IO::Memory.new(blob.size)
-        blob.copy_to(buffer, 0_i64, blob.size - 1)
-        buffer.to_slice
-      end
-
-      # How many tier-1 rows have been hashed so far. For a spec that
-      # wants to prove the second question costs nothing the first one
-      # did not already pay.
-      def indexed : Int32
-        @hashed.size
       end
 
       private def index! : Nil

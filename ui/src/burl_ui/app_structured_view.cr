@@ -653,11 +653,6 @@ module Burl
         {box.dy, {box.h, ROW_HEIGHT}.max}
       end
 
-      # The `[[target]]` under the pixel, or nil (ticket #17).
-      private def structured_link_at(lines : Array(StyledLine), px : Int32, py : Int32) : LinkTarget?
-        structured_hit_at(lines, px, py).try(&.link)
-      end
-
       private def append_wrapped(lines : Array(StyledLine), spans : Array(StyledSpan), indent : Int32) : Nil
         lines.concat(wrapped_spans(spans, indent))
       end

@@ -250,14 +250,6 @@ module Burl
           @token = nil.as(FontToken?)
         end
 
-        def size : Int32
-          @widths.size
-        end
-
-        def clear : Nil
-          @widths.clear
-        end
-
         def measure(font : Raylib::Font, text : String, size : Int32) : Int32
           token = FontToken.new(font.texture.id, font.base_size, font.glyph_count)
           if @token != token
@@ -405,14 +397,6 @@ module Burl
         def initialize
           @advances = Hash({String, Int32}, Float32).new
           @token = nil.as(FontToken?)
-        end
-
-        def size : Int32
-          @advances.size
-        end
-
-        def clear : Nil
-          @advances.clear
         end
 
         def advance(font : Raylib::Font, text : String, size : Int32) : Float32

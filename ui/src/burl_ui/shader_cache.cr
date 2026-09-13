@@ -82,9 +82,6 @@ module Burl
         name : String,
         shader : Raylib::Shader?,
         failure : ShaderFailure? do
-        def ok? : Bool
-          !shader.nil?
-        end
       end
 
       # Which `.burl` the sources being compiled came from, for the
@@ -100,12 +97,6 @@ module Burl
 
       def initialize(@log : ShaderLog = ShaderLog.new)
         @entries = {} of String => Entry
-      end
-
-      # The compiled program for `source`, or nil for anything that did
-      # not build (and for anything asked before there is a context).
-      def program(name : String, source : String) : Raylib::Shader?
-        entry(name, source).shader
       end
 
       # The full outcome, compiled on first ask and remembered after.
@@ -130,16 +121,6 @@ module Burl
         built = compile(key, name, source)
         @entries[key] = built
         built
-      end
-
-      # Every source this session tried and could not build. What the
-      # icon UI (#123) lists, and the same set the logfile holds.
-      def failures : Array(Entry)
-        @entries.values.select { |entry| !entry.failure.nil? }
-      end
-
-      def size : Int32
-        @entries.size
       end
 
       # Drops every entry whose source is no longer one of `live`,

@@ -707,18 +707,6 @@ module Burl
     # `#sqlar_names` and `#sqlar_bytes?` are what it is built from.
     #
 
-    # The `EXISTS` is what keeps an **absent** handle from answering: a
-    # stripped `.burl` holds a `files` row for every hash it is missing,
-    # and a host that answered those with `#chunked_bytes` would raise
-    # `AbsentError` where it should simply have said no.
-    def chunked_bytes_for_hash?(hash : String) : Bytes?
-      blob = chunked_blob_for_hash?(hash)
-      return nil unless blob
-      out = IO::Memory.new(blob.size)
-      chunked_read(blob) { |slice| out.write(slice) }
-      out.to_slice
-    end
-
     # A tier-2 file whose bytes this database actually holds, named by
     # its content hash: what it takes to answer for it without reading
     # a byte of it (#345).

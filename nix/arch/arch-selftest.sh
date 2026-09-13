@@ -1,0 +1,845 @@
+#!/usr/bin/env bash
+# `checks.burl-arch-selftest`: the phase-0 architecture checks run against
+# inputs whose answers are known, in both directions (#518 item 4).
+#
+# **This file is the reason the other two are allowed to exist.** #518's
+# fourth A item asks that every phase-0 check be run red on a mutated
+# copy before it is wired, and that its header say which way it fails
+# confident. #528 is what that line bought elsewhere: two checks whose
+# interesting branch had never executed with a subject in it, in a test
+# or in a real run, and a selftest whose fixture writer made the case
+# unconstructible.
+#
+# So the fixtures here are written to **make the failing case
+# constructible**, which is the property #528's selftest lacked. Each
+# rule is driven twice: once over input that must produce a violation,
+# and once over input where the correct answer is silence. A rule that
+# only ever sees its own tree has been shown nothing.
+#
+# The three refusals are asserted too, because each is a way a check can
+# be unable to fail and none of them is visible from a green run:
+# an empty population, a producer that exited non-zero, and a frozen rule
+# with no baseline.
+#
+# Usage: bash arch-selftest.sh
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./layering-rules.sh
+. "$here/layering-rules.sh"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+failures=0
+checked=0
+
+# `expect <want-lines> <name> -- <fn> <args...>`: run a rule function and
+# assert how many violations it produced.
+expect() {
+  local want="$1" name="$2"
+  shift 2
+  [ "$1" = "--" ] && shift
+
+  : >"$work/out"
+  "$@" >/dev/null 2>&1
+  local got
+  got=$(wc -l <"$work/out")
+  checked=$((checked + 1))
+
+  if [ "$got" != "$want" ]; then
+    echo "arch-selftest: FAIL -- $name: expected $want violation(s), got $got" >&2
+    sed 's/^/    /' "$work/out" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+# `expect_exit <want> <name> -- cmd...`
+expect_exit() {
+  local want="$1" name="$2"
+  shift 2
+  [ "$1" = "--" ] && shift
+
+  "$@" >/dev/null 2>&1
+  local got=$?
+  checked=$((checked + 1))
+
+  if [ "$got" != "$want" ]; then
+    echo "arch-selftest: FAIL -- $name: expected exit $want, got $got" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+# --- rule 1, both directions ---------------------------------------------
+#
+# A graph with neither layer in it. The correct answer is silence, and
+# asserting it is what stops the two cases below from passing for the
+# wrong reason -- a rule that fires on everything is as useless as one
+# that fires on nothing.
+cat >"$work/graph-clean" <<'EOF'
+src/burl/version.cr
+src/burl/notes.cr
+lib/db/src/db.cr
+lib/sqlite3/src/sqlite3.cr
+EOF
+expect 0 "rule 1 is silent on a graph that reaches neither layer" -- \
+  layering_rule1_violations "$work/graph-clean" "$work/out"
+
+cat >"$work/graph-ui" <<'EOF'
+src/burl/version.cr
+ui/src/burl_ui/layout.cr
+EOF
+expect 1 "rule 1 goes red on a graph reaching ui" -- \
+  layering_rule1_violations "$work/graph-ui" "$work/out"
+
+cat >"$work/graph-raylib" <<'EOF'
+src/burl/version.cr
+lib/raylib-cr/src/raylib-cr.cr
+EOF
+expect 1 "rule 1 goes red on a graph reaching raylib" -- \
+  layering_rule1_violations "$work/graph-raylib" "$work/out"
+
+# Both layers at once, so the count is not satisfied by a rule that stops
+# at the first hit.
+cat >"$work/graph-both" <<'EOF'
+ui/src/burl_ui/layout.cr
+lib/raylib-cr/src/raylib-cr.cr
+EOF
+expect 2 "rule 1 reports every violating file, not the first" -- \
+  layering_rule1_violations "$work/graph-both" "$work/out"
+
+# --- rule 2, both directions ---------------------------------------------
+cat >"$work/req-clean" <<'EOF'
+src/raylib-widgets/text_editor.cr:1:require "./word_boundary"
+src/raylib-widgets/tree_view.cr:3:require "./scrollbar"
+EOF
+expect 0 "rule 2 is silent on requires that name no burl" -- \
+  layering_rule2_violations "$work/req-clean" "$work/out"
+
+# Arm A only: the shard named with no path after it. `burl/` and the
+# other neighbours the first version of this rule carried would not
+# catch this one, which is what makes it a test OF arm A rather than
+# a test that happens to pass while arm A exists.
+cat >"$work/req-shard" <<'EOF'
+src/raylib-widgets/tree_view.cr:2:require "burl-backend"
+EOF
+expect 1 "rule 2 arm A: goes red on the backend shard named bare" -- \
+  layering_rule2_violations "$work/req-shard" "$work/out"
+
+# Arm B only: a relative path into the backend tree, naming no shard.
+cat >"$work/req-rel" <<'EOF'
+src/raylib-widgets/tree_view.cr:2:require "../../backend/src/burl"
+EOF
+expect 1 "rule 2 arm B: goes red on a relative path into the backend" -- \
+  layering_rule2_violations "$work/req-rel" "$work/out"
+
+cat >"$work/req-lookalike" <<'EOF'
+src/raylib-widgets/tree_view.cr:2:require "./burlap_widget"
+EOF
+expect 0 "rule 2 does not fire on a filename that merely looks like burl" -- \
+  layering_rule2_violations "$work/req-lookalike" "$work/out"
+
+# --- the three refusals --------------------------------------------------
+#
+# Each is asserted through a throwaway script that sources the library,
+# because each must exit rather than return -- a refusal that a caller
+# can ignore is a warning, and #205's whole point is that it must not be.
+export ARCH_STORE="$work/store"
+
+cat >"$work/empty.sh" <<'EOF'
+set -uo pipefail
+. "$LIB/arch-lib.sh"
+arch_init
+: >"$WORK/nothing"
+arch_population "a population that is empty" "$WORK/nothing"
+EOF
+expect_exit 2 "an empty population is refused, not passed" -- \
+  env LIB="$here" WORK="$work" bash "$work/empty.sh"
+
+cat >"$work/truncated.sh" <<'EOF'
+set -uo pipefail
+. "$LIB/arch-lib.sh"
+arch_init
+# A producer that prints part of an answer and then fails -- exactly what
+# `crystal tool dependencies` does on a missing shard.
+arch_capture "$WORK/partial" "a producer that dies partway" -- \
+  bash -c 'echo one; echo two; exit 1'
+EOF
+expect_exit 2 "a producer that exits non-zero is refused, not read" -- \
+  env LIB="$here" WORK="$work" bash "$work/truncated.sh"
+
+cat >"$work/nobaseline.sh" <<'EOF'
+set -uo pipefail
+. "$LIB/arch-lib.sh"
+arch_init
+: >"$WORK/none"
+arch_rule "a rule nobody has frozen" "$WORK/none"
+exit "$arch_rc"
+EOF
+expect_exit 1 "a frozen rule with no baseline is red, not green" -- \
+  env LIB="$here" WORK="$work" bash "$work/nobaseline.sh"
+
+# ...and the same rule passes once its baseline exists, so the refusal
+# above is about the missing file and not about the rule always failing.
+expect_exit 0 "...and passes once the baseline has been created" -- \
+  env LIB="$here" WORK="$work" ARCH_STORE_CREATE=1 bash "$work/nobaseline.sh"
+
+
+# --- the unreachable rule, both directions -------------------------------
+#
+# The pairing that matters here is different from the layering one. For
+# layering, an empty population means the instrument is blind. Here zero
+# findings is a legitimate clean tree, so the case below asserts that a
+# tallies file with rows and no zeroes yields **no violations and a
+# non-empty population** -- the two facts that together say "looked, and
+# found nothing" rather than "did not look".
+. "$here/unreachable-rules.sh"
+
+cat >"$work/tallies-mixed" <<'EOF'
+count,name,file,line,column,length,annotations
+1,Widget#used,widget.cr,2,3,3,
+0,Widget#never_called,widget.cr,6,3,3,
+0,Widget#also_dead,widget.cr,10,11,3,
+EOF
+expect 3 "unreachable: the population is every def examined, not the dead ones" -- \
+  unreachable_population "$work/tallies-mixed" "$work/out"
+expect 2 "unreachable: the violations are the defs with no callers" -- \
+  unreachable_violations "$work/tallies-mixed" "$work/out"
+
+cat >"$work/tallies-clean" <<'EOF'
+count,name,file,line,column,length,annotations
+1,Widget#used,widget.cr,2,3,3,
+4,Widget#also_used,widget.cr,6,3,3,
+EOF
+expect 2 "unreachable: a clean tree still has a population" -- \
+  unreachable_population "$work/tallies-clean" "$work/out"
+expect 0 "...and no violations, which is a real answer rather than a blind one" -- \
+  unreachable_violations "$work/tallies-clean" "$work/out"
+
+# A def that moved down its file is the same violation. If the key ever
+# starts carrying the line, this case goes red -- which is the point of
+# having it, since a churning baseline looks like activity rather than
+# like a bug.
+cat >"$work/tallies-moved" <<'EOF'
+count,name,file,line,column,length,annotations
+0,Widget#never_called,widget.cr,99,3,3,
+EOF
+: >"$work/v1"; : >"$work/v2"
+unreachable_violations "$work/tallies-mixed" "$work/v1" >/dev/null 2>&1
+unreachable_violations "$work/tallies-moved" "$work/v2" >/dev/null 2>&1
+checked=$((checked + 1))
+if ! grep -qxF "$(head -1 "$work/v2")" "$work/v1"; then
+  echo "arch-selftest: FAIL -- unreachable: a def that moved lines is not the same violation" >&2
+  failures=$((failures + 1))
+fi
+
+# --- the decision join, all three answers --------------------------------
+printf '%s\n' \
+  '# verb	key	reason' \
+  'keep	widget.cr Widget#never_called	called through the action table' \
+  'delete	widget.cr Widget#gone_already	agreed removal' \
+  >"$work/decisions"
+
+unreachable_violations "$work/tallies-mixed" "$work/found" >/dev/null 2>&1
+unreachable_decide "$work/found" "$work/decisions" \
+  "$work/undecided" "$work/stale" "$work/pending" >/dev/null 2>&1
+
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/undecided")" != "1" ]; then
+  echo "arch-selftest: FAIL -- decision join: expected 1 undecided, got $(wc -l <"$work/undecided")" >&2
+  sed 's/^/    /' "$work/undecided" >&2
+  failures=$((failures + 1))
+fi
+
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/stale")" != "1" ]; then
+  echo "arch-selftest: FAIL -- decision join: expected 1 stale decision, got $(wc -l <"$work/stale")" >&2
+  failures=$((failures + 1))
+fi
+
+# `keep` is not pending and `delete` for a def that is no longer
+# unreachable is not pending either -- pending is the intersection, and
+# asserting it is zero here is what stops the two cases above from
+# passing over a join that simply returns everything.
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/pending")" != "0" ]; then
+  echo "arch-selftest: FAIL -- decision join: expected 0 pending, got $(wc -l <"$work/pending")" >&2
+  failures=$((failures + 1))
+fi
+
+# A decisions file that is all header and no decisions. This is the real
+# shipped state of `unreachable-decisions.tsv`, and the first version of
+# the check tested it with `[ -s ]` -- which answers "has content", not
+# "has decisions", and the file has a header explaining its own format.
+# The refusal would never have fired.
+checked=$((checked + 1))
+printf '%s\n' '# only a header' '# and another comment line' >"$work/dec-empty"
+if [ "$(unreachable_decision_count "$work/dec-empty")" != "0" ]; then
+  echo "arch-selftest: FAIL -- a comments-only decisions file must count zero decisions" >&2
+  failures=$((failures + 1))
+fi
+
+checked=$((checked + 1))
+if [ "$(unreachable_decision_count "$work/decisions")" != "2" ]; then
+  echo "arch-selftest: FAIL -- a decisions file with two rulings must count two" >&2
+  failures=$((failures + 1))
+fi
+
+# --- the seam rules, both directions -------------------------------------
+. "$here/seam-rules.sh"
+
+mkdir -p "$work/seam"
+cat >"$work/seam/one.cr" <<'EOF'
+class App
+  def go
+    @mode = :tree
+    @count += 1
+    @cache ||= build
+    return if @readonly == :locked
+    puts @readonly
+  end
+end
+EOF
+cat >"$work/seam/two.cr" <<'EOF'
+class App
+  def stop
+    @mode = :body
+    # @commented = :out
+    puts @readonly
+  end
+end
+EOF
+printf '%s\n' "$work/seam/one.cr" "$work/seam/two.cr" >"$work/seam/files"
+
+seam_writes "$work/seam/files" "$work/seam/writes" >/dev/null 2>&1
+
+# `@mode` in both, `@count` and `@cache` in one. `@readonly` is read and
+# never written, and `@commented` is on a full comment line. Four writes
+# in the first file and one in the second.
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/seam/writes")" != "4" ]; then
+  echo "arch-selftest: FAIL -- seam writes: expected 4 pairs, got $(wc -l <"$work/seam/writes")" >&2
+  sed 's/^/    /' "$work/seam/writes" >&2
+  failures=$((failures + 1))
+fi
+
+# The one that matters most: `@mode == :body` is a comparison, and if it
+# were counted the multi-writer list would be nearly every ivar and the
+# whole instrument would be noise.
+checked=$((checked + 1))
+if grep -q '@readonly' "$work/seam/writes"; then
+  echo "arch-selftest: FAIL -- seam writes: a read-only ivar was counted as written" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if grep -q '@commented' "$work/seam/writes"; then
+  echo "arch-selftest: FAIL -- seam writes: a full-line comment was counted as a write" >&2
+  failures=$((failures + 1))
+fi
+
+seam_multi_writers "$work/seam/writes" "$work/seam/multi" >/dev/null 2>&1
+
+# One line per writing file, never one line per ivar with a count -- a
+# count in the key would make this a count baseline wearing a violation's
+# clothes, which is the correction note 115 made to this ticket's first
+# draft.
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/seam/multi")" != "2" ]; then
+  echo "arch-selftest: FAIL -- multi-writers: expected 2 lines for one shared ivar, got $(wc -l <"$work/seam/multi")" >&2
+  sed 's/^/    /' "$work/seam/multi" >&2
+  failures=$((failures + 1))
+fi
+
+# Silence when nothing is shared, so the case above is not passing over a
+# function that simply returns its input.
+cat >"$work/seam/solo.cr" <<'EOF'
+class App
+  def alone
+    @only_here = 1
+  end
+end
+EOF
+printf '%s\n' "$work/seam/solo.cr" >"$work/seam/solofiles"
+seam_writes "$work/seam/solofiles" "$work/seam/solowrites" >/dev/null 2>&1
+expect 0 "multi-writers: silent when every ivar has exactly one writer" -- \
+  seam_multi_writers "$work/seam/solowrites" "$work/out"
+
+# **The over-inclusion, as a fixture rather than as a sentence.** The
+# population is ivars in the files that reopen App, so a nested type's
+# ivar is counted as App's. That is harmless while no name is shared
+# across two files' nested types -- measured true on this tree today --
+# and this case is what will fail if it ever stops being true, because it
+# demonstrates that the rule cannot tell the two apart.
+cat >"$work/seam/nestA.cr" <<'EOF'
+class App
+  struct Key
+    def set
+      @name = "a"
+    end
+  end
+end
+EOF
+cat >"$work/seam/nestB.cr" <<'EOF'
+class App
+  struct OtherKey
+    def set
+      @name = "b"
+    end
+  end
+end
+EOF
+printf '%s\n' "$work/seam/nestA.cr" "$work/seam/nestB.cr" >"$work/seam/nestfiles"
+seam_writes "$work/seam/nestfiles" "$work/seam/nestwrites" >/dev/null 2>&1
+seam_multi_writers "$work/seam/nestwrites" "$work/seam/nestmulti" >/dev/null 2>&1
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/seam/nestmulti")" != "2" ]; then
+  echo "arch-selftest: FAIL -- the nested-type over-inclusion case no longer behaves as documented" >&2
+  failures=$((failures + 1))
+fi
+
+# --- shape, both directions ----------------------------------------------
+. "$here/shape-rules.sh"
+
+mkdir -p "$work/shape"
+cat >"$work/shape/defs.cr" <<'EOF'
+class Thing
+  def branching(x)
+    if x > 1
+      1
+    else
+      2
+    end
+  end
+
+  def table
+    {
+      "a" => 1,
+      "b" => 2,
+    }
+  end
+
+  def ternary(x)
+    x > 1 ? 1 : 2
+  end
+end
+EOF
+printf '%s\n' "$work/shape/defs.cr" >"$work/shape/files"
+shape_defs "$work/shape/files" "$work/shape/defs" >/dev/null 2>&1
+
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/shape/defs")" != "3" ]; then
+  echo "arch-selftest: FAIL -- shape: expected 3 defs, got $(wc -l <"$work/shape/defs")" >&2
+  sed 's/^/    /' "$work/shape/defs" >&2
+  failures=$((failures + 1))
+fi
+
+# The exemption's own classification. `table` has no branch and must be
+# excused; `ternary` has no if/case at all and must still be branching,
+# because `?` is a branch and a rule that missed it would excuse every
+# conditional written the short way.
+checked=$((checked + 1))
+if ! grep -q 'branching .*:2 branching$' "$work/shape/defs" && ! awk '$4 == "branching" && $2 == "branching"' "$work/shape/defs" | grep -q .; then
+  echo "arch-selftest: FAIL -- shape: the if/else def was not classified branching" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if ! awk '$4 == "table" && $2 == "table"' "$work/shape/defs" | grep -q .; then
+  echo "arch-selftest: FAIL -- shape: the branchless def was not classified a table" >&2
+  sed 's/^/    /' "$work/shape/defs" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if ! awk '$4 == "ternary" && $2 == "branching"' "$work/shape/defs" | grep -q .; then
+  echo "arch-selftest: FAIL -- shape: a ternary is a branch and was not counted as one" >&2
+  failures=$((failures + 1))
+fi
+
+# The exemption applied: with the limit at 1, the table is over it and
+# must still not be a violation, while the branching defs must be.
+shape_big_defs "$work/shape/defs" "$work/shape/big" 0 >/dev/null 2>&1
+checked=$((checked + 1))
+if grep -q ' table ' "$work/shape/big"; then
+  echo "arch-selftest: FAIL -- shape: a table was reported as an oversized def" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/shape/big")" != "2" ]; then
+  echo "arch-selftest: FAIL -- shape: expected 2 oversized branching defs at limit 0, got $(wc -l <"$work/shape/big")" >&2
+  failures=$((failures + 1))
+fi
+
+# **The key carries no count**, so a file that grows while staying over
+# the limit produces the identical violation line rather than a new one
+# and a resolved one. That is the difference between a named-violation
+# baseline and a count baseline with extra steps.
+printf '%s\n' "600 a.cr" >"$work/shape/lines1"
+printf '%s\n' "900 a.cr" >"$work/shape/lines2"
+shape_big_files "$work/shape/lines1" "$work/shape/b1" 500 >/dev/null 2>&1
+shape_big_files "$work/shape/lines2" "$work/shape/b2" 500 >/dev/null 2>&1
+checked=$((checked + 1))
+if ! cmp -s "$work/shape/b1" "$work/shape/b2"; then
+  echo "arch-selftest: FAIL -- shape: a file growing while still over the limit changed its violation key" >&2
+  failures=$((failures + 1))
+fi
+
+# ...and silence under the limit, so the case above is not passing over a
+# function that reports everything.
+printf '%s\n' "10 a.cr" >"$work/shape/lines3"
+expect 0 "shape: a file under the limit is not a violation" -- \
+  shape_big_files "$work/shape/lines3" "$work/out" 500
+
+# --- the intersection across binaries ------------------------------------
+#
+# Three fixtures standing for three binaries. `shared.cr` is compiled by
+# all of them; `uionly.cr` by one, the way `ui/src` is compiled only by
+# burl-ui.
+mkdir -p "$work/inter"
+cat >"$work/inter/ui.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+0,Thing#dead_everywhere,shared.cr,1,1,3,
+0,Thing#live_in_mcp,shared.cr,5,1,3,
+0,Widget#ui_only_dead,uionly.cr,1,1,3,
+2,Widget#ui_only_live,uionly.cr,5,1,3,
+EOF
+cat >"$work/inter/backend.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+0,Thing#dead_everywhere,shared.cr,1,1,3,
+0,Thing#live_in_mcp,shared.cr,5,1,3,
+EOF
+cat >"$work/inter/mcp.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+0,Thing#dead_everywhere,shared.cr,1,1,3,
+7,Thing#live_in_mcp,shared.cr,5,1,3,
+EOF
+printf '%s\n' "ui $work/inter/ui.csv" "backend $work/inter/backend.csv" "mcp $work/inter/mcp.csv" >"$work/inter/specs"
+
+unreachable_intersection "$work/inter/specs" "$work/inter/dead" "$work/inter/live" >/dev/null 2>&1
+
+# Two rows and exactly two: the def dead in all three, and the UI-only
+# def dead in the only binary that compiles it.
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/inter/dead")" != "2" ]; then
+  echo "arch-selftest: FAIL -- intersection: expected 2 dead defs, got $(wc -l <"$work/inter/dead")" >&2
+  sed 's/^/    /' "$work/inter/dead" >&2
+  failures=$((failures + 1))
+fi
+
+# **The whole reason this is an intersection.** Live in one binary means
+# not dead, however many others never call it.
+checked=$((checked + 1))
+if grep -q 'live_in_mcp' "$work/inter/dead"; then
+  echo "arch-selftest: FAIL -- intersection: a def live in one binary was listed as dead" >&2
+  failures=$((failures + 1))
+fi
+
+# **And the reason it is not a naive intersection.** A def only one
+# binary compiles must still be dead when that binary does not call it --
+# a naive set intersection would require it to be unreachable in binaries
+# that have never heard of it, and every UI def would fall out.
+checked=$((checked + 1))
+if ! grep -q 'ui_only_dead' "$work/inter/dead"; then
+  echo "arch-selftest: FAIL -- intersection: a def compiled by one binary and dead there was dropped" >&2
+  sed 's/^/    /' "$work/inter/dead" >&2
+  failures=$((failures + 1))
+fi
+
+checked=$((checked + 1))
+if grep -q 'ui_only_live' "$work/inter/dead"; then
+  echo "arch-selftest: FAIL -- intersection: a called def was listed as dead" >&2
+  failures=$((failures + 1))
+fi
+
+# The context a row carries: which binaries compile it. "unreachable in
+# ui and backend, live in mcp" is a layering observation, so the names
+# have to survive into the row rather than being collapsed to a count.
+checked=$((checked + 1))
+if ! grep -q 'dead_everywhere unreachable-in backend mcp ui' "$work/inter/dead"; then
+  echo "arch-selftest: FAIL -- intersection: a row lost the names of the binaries that compile it" >&2
+  sed 's/^/    /' "$work/inter/dead" >&2
+  failures=$((failures + 1))
+fi
+
+# Entrypoint discovery, so a fourth binary cannot silently narrow the
+# intersection into false positives.
+cat >"$work/inter/shard.yml" <<'EOF'
+name: thing
+targets:
+  alpha:
+    main: src/alpha.cr
+  beta:
+    main: src/beta.cr
+dependencies:
+  db:
+    github: x/y
+EOF
+checked=$((checked + 1))
+if [ "$(shard_targets "$work/inter/shard.yml" | wc -l)" != "2" ]; then
+  echo "arch-selftest: FAIL -- shard_targets: expected 2 binaries, got $(shard_targets "$work/inter/shard.yml" | wc -l)" >&2
+  shard_targets "$work/inter/shard.yml" | sed 's/^/    /' >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if ! shard_targets "$work/inter/shard.yml" | grep -qx 'beta src/beta.cr'; then
+  echo "arch-selftest: FAIL -- shard_targets: did not read the second target correctly" >&2
+  failures=$((failures + 1))
+fi
+
+# The `-i lib` consequences: path normalisation and third-party exclusion.
+# Without the first, a backend def named two ways is two keys and the
+# join silently fails; without the second, a raylib def nothing calls
+# becomes a deletion candidate for code burl does not own.
+cat >"$work/inter/ui2.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+3,Thing#used_only_by_ui,lib/burl-backend/src/burl/notes.cr,1,1,3,
+0,Raylib#never,lib/raylib-cr/src/raylib.cr,1,1,3,
+EOF
+cat >"$work/inter/backend2.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+0,Thing#used_only_by_ui,src/burl/notes.cr,1,1,3,
+EOF
+printf '%s\n' "ui $work/inter/ui2.csv" "backend $work/inter/backend2.csv" >"$work/inter/specs2"
+unreachable_intersection "$work/inter/specs2" "$work/inter/dead2" "$work/inter/live2" >/dev/null 2>&1
+
+# **The measured failure, as a case.** The UI calls this def and the
+# backend does not. Unnormalised the two names never join, the def looks
+# unreachable in the only binary that reported it by that name, and it
+# goes in front of a reviewer as a deletion candidate. 186 of 331 rows
+# were this, measured 2026-09-12.
+checked=$((checked + 1))
+if grep -q 'used_only_by_ui' "$work/inter/dead2"; then
+  echo "arch-selftest: FAIL -- a def the UI calls under its shard path was listed dead" >&2
+  sed 's/^/    /' "$work/inter/dead2" >&2
+  failures=$((failures + 1))
+fi
+
+# ...and a third-party def nothing calls is still not ours to delete.
+checked=$((checked + 1))
+if grep -q 'raylib' "$work/inter/dead2"; then
+  echo "arch-selftest: FAIL -- a third-party shard def was listed as a deletion candidate" >&2
+  failures=$((failures + 1))
+fi
+
+# A generic type's name carries commas and the CSV quotes it. Split on
+# every comma and the file column shifts, the row is attributed to a path
+# that does not exist, and it lands in the findings garbled. Four such
+# rows reached a list before this was fixed.
+#
+# **This case is also the guard on the awk.** The parse needs FPAT; an
+# awk without it fails here loudly rather than misparsing in the check.
+cat >"$work/inter/generic.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+0,"Memo(T, K)#forget!",widgets.cr,1,1,3,
+0,Plain#dead,widgets.cr,5,1,3,
+EOF
+printf '%s\n' "solo $work/inter/generic.csv" >"$work/inter/specs3"
+unreachable_intersection "$work/inter/specs3" "$work/inter/dead3" "$work/inter/live3" >/dev/null 2>&1
+
+checked=$((checked + 1))
+if ! grep -qx 'widgets.cr Memo(T, K)#forget! unreachable-in solo' "$work/inter/dead3"; then
+  echo "arch-selftest: FAIL -- a generic def's quoted name was misparsed; the file column shifted" >&2
+  sed 's/^/    /' "$work/inter/dead3" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/inter/dead3")" != "2" ]; then
+  echo "arch-selftest: FAIL -- quoted-name CSV: expected 2 rows, got $(wc -l <"$work/inter/dead3")" >&2
+  failures=$((failures + 1))
+fi
+
+# A def appearing twice in one binary's tallies -- overloads share the
+# key, which is file plus name and carries no signature. The context must
+# name each binary once; without the de-duplication it read
+# "unreachable-in burl-ui burl-ui", noise that looks like a bug in the
+# analysis rather than in the string.
+cat >"$work/inter/dup.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+0,Thing#over,shared.cr,1,1,3,
+0,Thing#over,shared.cr,9,1,3,
+EOF
+printf '%s\n' "solo $work/inter/dup.csv" >"$work/inter/specs4"
+unreachable_intersection "$work/inter/specs4" "$work/inter/dead4" "$work/inter/live4" >/dev/null 2>&1
+checked=$((checked + 1))
+if ! grep -qx 'shared.cr Thing#over unreachable-in solo' "$work/inter/dead4"; then
+  echo "arch-selftest: FAIL -- a binary was named more than once in a row's context" >&2
+  sed 's/^/    /' "$work/inter/dead4" >&2
+  failures=$((failures + 1))
+fi
+
+# ...and the overload direction: if either copy is called, the row is
+# live. Errs toward keeping code rather than listing a live overload as
+# dead, which is the right way round for a list somebody deletes from.
+cat >"$work/inter/dup2.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+0,Thing#over,shared.cr,1,1,3,
+4,Thing#over,shared.cr,9,1,3,
+EOF
+printf '%s\n' "solo $work/inter/dup2.csv" >"$work/inter/specs5"
+unreachable_intersection "$work/inter/specs5" "$work/inter/dead5" "$work/inter/live5" >/dev/null 2>&1
+checked=$((checked + 1))
+if [ -s "$work/inter/dead5" ]; then
+  echo "arch-selftest: FAIL -- an overload with a live sibling was listed dead" >&2
+  failures=$((failures + 1))
+fi
+
+# **`?` is not a decision, and this is the case that stops a
+# pre-populated file from silently opening the gate.** The decisions file
+# ships with one row per dead def so the pass is an edit rather than a
+# transcription. If an unruled row counted as a ruling, committing that
+# file would turn the check green with nothing actually decided -- the
+# exact shape of a baseline recorded by a machine and read as a set of
+# decisions.
+printf '%s\n' \
+  '# header' \
+  '?	a.cr Thing#unruled	' \
+  'keep	b.cr Thing#kept	reason here' \
+  >"$work/dec-mixed"
+checked=$((checked + 1))
+if [ "$(unreachable_decision_count "$work/dec-mixed")" != "1" ]; then
+  echo "arch-selftest: FAIL -- an unruled '?' row was counted as a decision" >&2
+  failures=$((failures + 1))
+fi
+
+printf '%s\n' 'a.cr Thing#unruled unreachable-in x' 'b.cr Thing#kept unreachable-in x' >"$work/found-mixed"
+unreachable_decide "$work/found-mixed" "$work/dec-mixed" \
+  "$work/und-mixed" "$work/stale-mixed" "$work/pend-mixed" >/dev/null 2>&1
+checked=$((checked + 1))
+if ! grep -qx 'a.cr Thing#unruled' "$work/und-mixed"; then
+  echo "arch-selftest: FAIL -- a '?' row did not leave its def undecided" >&2
+  sed 's/^/    /' "$work/und-mixed" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/und-mixed")" != "1" ]; then
+  echo "arch-selftest: FAIL -- expected exactly the unruled def undecided, got $(wc -l <"$work/und-mixed")" >&2
+  failures=$((failures + 1))
+fi
+
+# **A generic type's name carries a space, and the key must survive it.**
+# `LruBudget(K, V)#size` and `LruBudget(K, V)#includes?` differ only
+# after the space, so extracting the key with `cut -d" " -f1,2` truncates
+# both to `lru_budget.cr Burl::UI::LruBudget(K,` and collapses them into
+# one row. Measured on the real tree: it turned 145 unruled defs into 144
+# and silently merged two distinct methods.
+printf '%s\n' \
+  'lru.cr Burl::LruBudget(K, V)#size unreachable-in ui' \
+  'lru.cr Burl::LruBudget(K, V)#includes? unreachable-in ui' \
+  >"$work/found-generic"
+printf '%s\n' '# header' >"$work/dec-generic"
+unreachable_decide "$work/found-generic" "$work/dec-generic" \
+  "$work/und-g" "$work/stale-g" "$work/pend-g" >/dev/null 2>&1
+checked=$((checked + 1))
+if [ "$(wc -l <"$work/und-g")" != "2" ]; then
+  echo "arch-selftest: FAIL -- two generic methods collapsed into one key; got $(wc -l <"$work/und-g")" >&2
+  sed 's/^/    /' "$work/und-g" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if ! grep -qx 'lru.cr Burl::LruBudget(K, V)#includes?' "$work/und-g"; then
+  echo "arch-selftest: FAIL -- a key with a space in the def name was truncated" >&2
+  failures=$((failures + 1))
+fi
+
+# --- spec-only versus residue, both directions ---------------------------
+#
+# The classification decides which defs a person is ever asked about, so
+# it needs a case each way: reachable only from a spec must be kept and
+# not asked about, reachable from nothing must be the question.
+cat >"$work/inter/spectally.csv" <<'EOF'
+count,name,file,line,column,length,annotations
+3,Thing#used_by_spec,shared.cr,1,1,3,
+0,Thing#used_by_nothing,shared.cr,5,1,3,
+EOF
+printf '%s\n' 'shared.cr Thing#used_by_spec unreachable-in be' 'shared.cr Thing#used_by_nothing unreachable-in be' >"$work/inter/dead6"
+printf '%s\n' "$work/inter/spectally.csv" >"$work/inter/spectallies"
+unreachable_classify "$work/inter/dead6" "$work/inter/spectallies" \
+  "$work/inter/so" "$work/inter/res" >/dev/null 2>&1
+
+checked=$((checked + 1))
+if ! grep -qx 'shared.cr Thing#used_by_spec' "$work/inter/so"; then
+  echo "arch-selftest: FAIL -- a def reached only by a spec was not classified spec-only" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if ! grep -qx 'shared.cr Thing#used_by_nothing' "$work/inter/res"; then
+  echo "arch-selftest: FAIL -- a def reached by nothing was not left in the residue" >&2
+  failures=$((failures + 1))
+fi
+# ...and neither bucket may hold the other's row, which is what stops a
+# classifier that simply copies its input into both from passing.
+checked=$((checked + 1))
+if grep -q 'used_by_spec' "$work/inter/res" || grep -q 'used_by_nothing' "$work/inter/so"; then
+  echo "arch-selftest: FAIL -- the two buckets are not disjoint" >&2
+  failures=$((failures + 1))
+fi
+
+# The aggregator refusal. It is load-bearing rather than tidy: a partial
+# aggregator files genuinely dead code as spec-only, where it stops being
+# asked about, silently and for good.
+mkdir -p "$work/probe/spec"
+checked=$((checked + 1))
+if spec_probe_write "$work/probe" "$work/probe/p.cr" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- an empty spec directory did not refuse" >&2
+  failures=$((failures + 1))
+fi
+: >"$work/probe/spec/a_spec.cr"; : >"$work/probe/spec/b_spec.cr"; : >"$work/probe/spec/helper.cr"
+checked=$((checked + 1))
+if ! spec_probe_write "$work/probe" "$work/probe/p.cr" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- a populated spec directory refused" >&2
+  failures=$((failures + 1))
+fi
+# One require per *_spec.cr and nothing else -- a helper is not a spec.
+checked=$((checked + 1))
+if [ "$(grep -c '^require ' "$work/probe/p.cr")" != "2" ]; then
+  echo "arch-selftest: FAIL -- aggregator wrote $(grep -c '^require ' "$work/probe/p.cr") requires for 2 spec files" >&2
+  sed 's/^/    /' "$work/probe/p.cr" >&2
+  failures=$((failures + 1))
+fi
+
+# A vendored shard resolving outside the tree. Measured consequence: a
+# worktree whose `ui/lib/burl-backend` points at another checkout
+# analysed that checkout's backend, so 38 defs deleted here still read as
+# present and the dead count went UP after a deletion.
+mkdir -p "$work/link/inside/lib" "$work/link/outside"
+ln -sfn "$work/link/inside/real" "$work/link/inside/lib/ok"
+mkdir -p "$work/link/inside/real"
+checked=$((checked + 1))
+if ! shards_are_local "$work/link/inside" . >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- a shard resolving inside the tree was refused" >&2
+  failures=$((failures + 1))
+fi
+ln -sfn "$work/link/outside" "$work/link/inside/lib/escapes"
+checked=$((checked + 1))
+if shards_are_local "$work/link/inside" . >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- a shard resolving OUTSIDE the tree was not refused" >&2
+  failures=$((failures + 1))
+fi
+
+# The vendored backend must be the backend being analysed. A symlink test
+# cannot see the sandbox's form of this -- nix *copies* the backend into
+# `ui/lib/burl-backend`, and a stale copy is a real directory inside the
+# tree that passes every check a link test can make. So the bytes are
+# compared.
+mkdir -p "$work/vb/backend/src" "$work/vb/ui/lib/burl-backend/src"
+printf 'def a; end\n' >"$work/vb/backend/src/x.cr"
+printf 'def a; end\n' >"$work/vb/ui/lib/burl-backend/src/x.cr"
+checked=$((checked + 1))
+if ! vendored_backend_matches "$work/vb" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- identical backend copies were refused" >&2
+  failures=$((failures + 1))
+fi
+printf 'def a; end\ndef b; end\n' >"$work/vb/ui/lib/burl-backend/src/x.cr"
+checked=$((checked + 1))
+if vendored_backend_matches "$work/vb" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- a DIFFERENT vendored backend was not refused" >&2
+  failures=$((failures + 1))
+fi
+# No vendored copy at all is not a failure -- the backend's own passes do
+# not go through one.
+rm -rf "$work/vb/ui/lib/burl-backend"
+checked=$((checked + 1))
+if ! vendored_backend_matches "$work/vb" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- an absent vendored backend was treated as a mismatch" >&2
+  failures=$((failures + 1))
+fi
+echo "arch-selftest: $checked case(s), $failures failure(s)"
+[ "$failures" -eq 0 ] || exit 1

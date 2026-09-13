@@ -302,10 +302,6 @@ module Burl
         @body_conflict_hover
       end
 
-      def line_conflict_rows : Array(Burl::WriteConflicts::Pending)
-        @line_conflict_rows
-      end
-
       # The versions this frame is **showing**, whichever surface is
       # showing them: the resolver's line when it is open, the hovered
       # line when only the popup is up, and nothing when the gutter is

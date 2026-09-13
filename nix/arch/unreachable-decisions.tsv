@@ -1,0 +1,50 @@
+# One line per def that nothing reaches -- not the binaries, and not the
+# spec suites either. Tab separated:
+#
+#   <verb>	<file> <Type#method>	<reason>
+#
+# The verb is one of three:
+#
+#   ?       nobody has ruled on it yet. THIS IS NOT A DECISION -- the
+#           check counts it as undecided and stays red.
+#   delete  agreed to go. Reported every run until it does, and NOT red:
+#           making agreed deletions red would paint the tree red the
+#           moment the decisions were made.
+#   keep    staying, and it needs a reason a later reader can check.
+#
+# The key carries no line or column. A def that moves down its file is
+# the same def.
+#
+# ## What reaches this file, and what deliberately does not
+#
+# **Only the residue.** `unreachable-check.sh` walks the three binaries,
+# intersects them, then walks the spec suites and splits what is left in
+# two:
+#
+#   - **spec-only**: unreachable from every binary but reached by a spec.
+#     Deleting one breaks a test rather than a build. That is a question
+#     about whether the test still means anything, and it is not this
+#     check's. It is **computed on every run and never written here** --
+#     a ruling would freeze a number that should move when a def gains a
+#     caller or loses its last spec, and a machine writing a hundred
+#     keep-with-reason rows into a file built to refuse machine-written
+#     baselines is that refusal defeated by its own author.
+#   - **residue**: reached by nothing at all. Those are the rows here.
+#
+# The classification fails toward **keeping** code, and that direction is
+# chosen rather than lucky: a def wrongly called spec-only is kept and
+# stops being asked about, while one wrongly left here is asked about
+# again. Every inaccuracy costs a question rather than a deletion.
+#
+# The one thing that could make it wrong in bulk is a spec aggregator
+# that does not cover the suite, so `spec_probe_write` generates the
+# aggregator from the same glob `crystal spec` uses and refuses if the
+# counts disagree. A drifted aggregator is loud rather than a quiet
+# reclassification.
+#
+# ## Empty, and that is the good state
+#
+# 2026-09-12: the 38 rows that were here were deleted, ruled by Paul on
+# the measurement -- unreachable to the binaries and to the specs, and
+# the type-check confirms it. The file is empty because the residue is,
+# not because nobody has looked.

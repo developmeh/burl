@@ -1268,3 +1268,88 @@ release version notes:
     echo
     echo "not pushed. When you mean to publish it:"
     echo "  git push origin $tag"
+
+# The #518 phase-0 layering rules, locally.
+#
+# **A worktree run is not a verdict, and this recipe says so rather than
+# quietly producing a weaker answer.** Two measured facts make a local
+# run of these particular rules untrustworthy: `backend/lib` is untracked
+# (a fresh worktree has none, and `crystal tool dependencies` dies on the
+# missing shard *after* printing a partial graph), and two of the three
+# vendored shard symlinks are absolute into the main checkout, so a
+# worktree's analysis can resolve sources from master rather than from
+# the branch under test.
+#
+# `checks.burl-layering` has neither problem -- git's tracked set and
+# `vendorShards` -- so that is the answer to quote. This one is the fast
+# loop.
+layering:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    if [ ! -e backend/lib ]; then
+      echo "refusing to run: backend/lib does not exist in this worktree." >&2
+      echo >&2
+      echo "It is a symlink to ../ui/lib and it is NOT tracked, so a fresh" >&2
+      echo "worktree has none.  Without it 'crystal tool dependencies' dies on" >&2
+      echo "a missing shard -- and it dies AFTER printing a partial graph, so" >&2
+      echo "the failure would reach you as a smaller population rather than as" >&2
+      echo "an error.  Create it and vendor the shards:" >&2
+      echo >&2
+      echo "    cp -a ../burl/ui/lib ui/lib   # or 'shards install' in ui/" >&2
+      echo "    ln -s ../ui/lib backend/lib" >&2
+      exit 2
+    fi
+
+    bash nix/arch/layering-check.sh "$PWD"
+    rc=$?
+    echo
+    echo "NOTE: this ran against the working tree, resolving shards through" 
+    echo "symlinks that point at the main checkout.  It is the fast loop, not" 
+    echo "the verdict.  Quote 'nix build .#checks.x86_64-linux.burl-layering'." 
+    exit $rc
+
+# The phase-0 checks run against inputs whose answers are known, both
+# directions, no crystal and no shards -- about a second, and the one
+# gate here that can fail at edit time.
+arch-selftest:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    bash nix/arch/arch-selftest.sh
+
+# The seam map: for every piece of App's state, how many files write it
+# and how many read it, sorted by writers.
+#
+# Reading, not gating. `checks.burl-seams` is the gate, and it ratchets
+# on the ivars more than one file writes. This prints the whole map so a
+# person can see where the state actually clusters -- which is the
+# measurement note 116's extraction question wants and which no count of
+# type mentions would have produced.
+seams:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    bash nix/arch/seam-check.sh "$PWD" --map
+
+# The shape numbers: the largest files, the largest branching defs, and
+# which tables the no-branch exemption is excusing.
+shape:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    bash nix/arch/shape-check.sh "$PWD"
+
+# Defs nothing reaches: not the three binaries, and not the spec suites
+# either. Five whole-program type-checks, about twenty seconds cold.
+#
+# `checks.burl-unreachable` is the gate. This is the same script, for
+# when you want the numbers without a full check -- and it refuses if
+# this worktree's vendored backend is not this worktree's backend, which
+# is the failure that made the dead count rise after a deletion.
+unreachable:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    bash nix/arch/unreachable-check.sh "$PWD"

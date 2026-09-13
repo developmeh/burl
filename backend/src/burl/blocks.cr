@@ -161,21 +161,6 @@ module Burl
       rows(session, "#{SELECT_BLOCK} WHERE note_id = :note_id ORDER BY ordinal", note_id)
     end
 
-    # Every block of every note in `note_ids`, grouped -- one query rather
-    # than one per note, for `Merkle#compute`, which hashes the whole tree
-    # and would otherwise ask this question once per note.
-    def by_note : Hash(Int64, Array(Block))
-      grouped = Hash(Int64, Array(Block)).new { |h, k| h[k] = [] of Block }
-      # Globally ordered by `(note_id, ordinal)`, which leaves each note's
-      # group in its own order once grouped -- the same trick
-      # `Merkle#all_rows` plays with `sort_key`, and the same index does
-      # the work.
-      @db.query("#{SELECT_BLOCK} ORDER BY note_id, ordinal") do |rs|
-        rs.each { block = read(rs); grouped[block.note_id] << block }
-      end
-      grouped
-    end
-
     def find(stable_id : String) : Block?
       rows("#{SELECT_BLOCK} WHERE stable_id = :stable_id", stable_id).first?
     end

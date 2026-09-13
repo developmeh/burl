@@ -57,10 +57,6 @@ module Burl
         def reordered? : Bool
           fields.includes?("sort_key")
         end
-
-        def content_changed? : Bool
-          fields.any? { |f| f == "body" || f == "rich_spans" || f == "title" || f == "format" }
-        end
       end
 
       # One side's unmatched objects, and what has already been walked, so
