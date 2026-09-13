@@ -2055,14 +2055,55 @@ module Burl
       #
       # ## There are TWO thresholds, and 25 crosses the one that matters
       #
-      # Bracketed through a live client against this same note, which is
-      # the first actual measurement of this cap anybody here has:
+      # Bracketed on **2026-09-13** through a live MCP client, against
+      # this same note, at three `limit` values with `done: false`:
       #
-      # | limit | characters | what the caller got |
-      # |---|---|---|
-      # | 50 | 77,688 | **nothing** — "exceeds maximum allowed tokens" |
-      # | 25 | ~57,600 | persisted: a preview plus a file path |
-      # | 15 | — | delivered inline, complete |
+      # | limit | reported size | what the caller got | reported by |
+      # |---|---|---|---|
+      # | 50 | 77,688 characters | **nothing** — "exceeds maximum allowed tokens" | the refusal itself |
+      # | 25 | `57.6KB`, i.e. bytes rounded to one decimal | persisted: a preview plus a file path | the persisted-output notice |
+      # | 15 | **not measured** | delivered inline, complete | — |
+      #
+      # ## Read the provenance before the numbers
+      #
+      # **These were taken against the PRE-#539 tool**, whose answer is a
+      # flat `{count, truncated, tasks}` with a tri-state `done` filter —
+      # not the two-list envelope this file now returns. An MCP client
+      # holds a `burl-mcp` binary at a store path its config named, so
+      # merging #539 did not change the server that produced these; the
+      # response *shape* was the only tell, and it is how the mixture was
+      # caught.
+      #
+      # Re-measuring on the shipped tool will not reproduce either
+      # figure, and the table above says why: the note is **live**, and
+      # its open count moved 242 -> 243 between two runs minutes apart.
+      # What was got, on 2026-09-13, at 243 open tasks, was **~59K** for
+      # the default. That it is larger than the ~57.6K row is
+      # **plausible and unverified** -- `open`-only rows plus the new
+      # envelope would account for it, and the two figures are in
+      # different units from different reporters, so nothing here can
+      # carry that explanation to within ±100. It is offered so the next
+      # reader does not read the difference as a regression, not as an
+      # account of it.
+      #
+      # **The column is not one instrument.** Row 1 is a character count
+      # the refusal reported. Row 2 is a *byte* figure from a different
+      # reporter, rounded to one decimal and converted to characters by
+      # hand. Row 3 has no number at all — it was never captured, and it
+      # is left blank rather than estimated. Presenting those three as
+      # one column is the normalising-filter trap this file argues
+      # against elsewhere: every convenience applied on the way to a
+      # measurement is a transformation of it, and the ones that feel
+      # like formatting are the ones nobody subtracts back out.
+      #
+      # **The conclusion survives all of that, and here is exactly why.**
+      # The two thresholds are properties of the *client*, not of this
+      # tool, and what the table establishes is an **ordering**: at 50 the
+      # answer was destroyed, at 25 it arrived degraded, at 15 it arrived
+      # whole. Nothing in the argument below depends on the middle number
+      # being precise, or on the three being in the same unit — only on
+      # 50 being above a line that 25 is below. Do not compute anything
+      # from these figures.
       #
       # Above the upper threshold the response is destroyed. Between the
       # two it is *degraded but delivered*. Below, it arrives inline.
