@@ -4479,6 +4479,17 @@ describe Burl::MCP::Tools do
       # Both answers to a conflict discard something a person wrote, and
       # a drain rewrites bodies across the whole tree. Neither is a thing
       # a model should be able to do while nobody is looking.
+      #
+      # **What the pattern's subject is, now that a writer has landed
+      # beside it (#540).** `burl_view_create` writes a note without a
+      # person at the screen and does not match this regex, which is
+      # correct rather than a gap: #149's subject is **decisions that
+      # discard somebody's text**. A drain rewrites bodies; either
+      # answer to a conflict throws one version away. Keeping a search
+      # adds a row and destroys nothing, and its own boundary is a
+      # different kind -- a reason, asserted as a sentence rather than
+      # enforced by a name. Read this regex as "no tool decides what to
+      # throw away", not as "no tool writes".
       names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
       names.should contain("burl_merge_report")
       names.should contain("burl_conflict_list")
@@ -5715,6 +5726,199 @@ describe Burl::MCP::Tools do
       # may understand it.
       run.description.should contain("Never rewrite the view")
       run.description.should contain("runnable false")
+    end
+  end
+
+  # Ticket #540's fourth tool, and the only one that writes. Two things
+  # are being asserted here and they are different in kind: that a view
+  # kept over this surface is **the same note** burl's own drawer makes,
+  # which is structural; and that the only-when-asked rule is still
+  # written where a client reads it, which is a sentence and can only
+  # ever be asserted as one.
+  describe "keeping a search as a view" do
+    it "makes the note burl's own drawer makes" do
+      with_search_notes do |tools, notes|
+        result = JSON.parse(tools.call("burl_view_create",
+          args(%({"tag":["+burl"],"prio":["(A)"]}))))
+
+        view = notes.find(result["id"].as_i64).not_nil!
+        view.format.should eq(Burl::Note::VIEW_FORMAT)
+        # Root, and it is not a choice the schema even offers: there is
+        # no parent_id property to pass.
+        view.parent_id.should be_nil
+        JSON.parse(Burl::MCP::Tools::DEFINITIONS
+          .find { |d| d.name == "burl_view_create" }.not_nil!.input_schema)["properties"]
+          .as_h.keys.should_not contain("parent_id")
+
+        # The same three values `app_search.cr`'s `#keep_search!` writes,
+        # taken from the one function both call rather than from a copy
+        # of what it does -- which is what makes "the same note" a fact
+        # about the code and not a coincidence this example noticed.
+        query = Burl::Search::Query.new(
+          tags: [
+            Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"),
+            Burl::Search::Priority.new(letter: 'A'),
+          ] of Burl::Search::Term)
+        view.body.should eq(Burl::SmartView.body(query))
+        view.title.should eq(Burl::SmartView.default_title(query))
+        view.title.should eq("SEARCH +burl (A)")
+
+        # And it runs: the note this made is a note the runner accepts,
+        # which is the round trip the two tools are for.
+        ran = JSON.parse(tools.call("burl_view_run", args(%({"id":#{view.id}}))))
+        ran["runnable"].as_bool.should be_true
+        ran["unsupported"].as_a.should be_empty
+        ran["tasks"].as_a.map(&.["line"].as_i).should eq([0])
+      end
+    end
+
+    it "takes the person's name for it, and refuses a blank one" do
+      with_search_notes do |tools, notes|
+        named = JSON.parse(tools.call("burl_view_create",
+          args(%({"find":"Ship","title":"Shipping work"}))))
+        notes.find(named["id"].as_i64).not_nil!.title.should eq("Shipping work")
+
+        # Omitted is how you ask for the default. An explicit empty
+        # string is a caller asking for an untitled row in a tree that
+        # lists notes by name, and the refusal says which of the two
+        # they meant.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /omit it entirely/) do
+          tools.call("burl_view_create", args(%({"find":"Ship","title":""})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /omit it entirely/) do
+          tools.call("burl_view_create", args(%({"find":"Ship","title":"   "})))
+        end
+      end
+    end
+
+    it "refuses to store a view that would answer nothing forever" do
+      with_search_notes do |tools, notes|
+        before = notes.all(including_views: true).size
+        expect_raises(Burl::MCP::Tools::ToolFailure, /needs something to look for/) do
+          tools.call("burl_view_create", args(%({"kind":["tasks"],"lines":0})))
+        end
+        # Refused means nothing written, which is the half a message
+        # cannot tell you.
+        notes.all(including_views: true).size.should eq(before)
+
+        # The control: one term is enough, and the same call with one
+        # stores a view rather than refusing.
+        tools.call("burl_view_create", args(%({"kind":["tasks"],"tag":["+burl"]})))
+        notes.all(including_views: true).size.should eq(before + 1)
+      end
+    end
+
+    it "keeps the clauses it can write, and says which those were" do
+      with_search_notes do |tools, notes|
+        # A group with no terms is a row nobody filled. It does not
+        # survive a save -- `SmartView.serialize` decided that, and the
+        # answer reports what was written rather than echoing what was
+        # asked for.
+        result = JSON.parse(tools.call("burl_view_create",
+          args(%({"find":"Ship","group":[{"join":"any"}]}))))
+        result["query"].as_a.map(&.as_s).should eq(["find:Ship"])
+        notes.find(result["id"].as_i64).not_nil!.body.should eq("find:Ship")
+
+        # Parsed back, it is the query that will run -- so the clauses
+        # reported are the clauses the view means, not a rendering of
+        # them.
+        parsed = Burl::SmartView.parse(notes.find(result["id"].as_i64).not_nil!.body)
+        parsed.refused.should be_empty
+        parsed.gaps.should be_empty
+        parsed.query.text.should eq("Ship")
+      end
+    end
+
+    it "adds a row the open app's own change detector cannot see" do
+      with_search_notes do |tools, notes|
+        before = notes.all.sort_by(&.id)
+        tools.call("burl_view_create", args(%({"tag":["+burl"]})))
+
+        # **This is the whole of it, and it is why the assertion is
+        # here rather than in `ui/`.** `App#reload_from_disk!` opens
+        # with `fresh = @notes.all` and returns false when
+        # `fresh.sort_by(&.id) == @tree.items.sort_by(&.id)`. Both
+        # sides of that comparison are view-free by construction --
+        # `Notes#all` filters `NOT_A_VIEW` and the tree cannot hold one
+        # -- so a write that adds only a view is, to that guard,
+        # indistinguishable from no write at all.
+        notes.all.sort_by(&.id).should eq(before)
+        # And the row is really there, which is what stops the line
+        # above being read as "nothing was written".
+        notes.all(including_views: true).size.should eq(before.size + 1)
+
+        # The precedent is in the same method, one concern over:
+        # `#detect_external_change!` hoists
+        # `refresh_shader_trust_if_changed!` OUT of `#reload_from_disk!`
+        # with a comment saying why -- "the write may have been to
+        # `shaders` rather than to `notes`, and `#reload_from_disk!`
+        # compares notes, so it would answer 'nothing differed'" (#129).
+        # A view is a row of the same kind: one `@notes.all` cannot see.
+        # `#seed_smart_views!` sits *inside* that method, past the guard,
+        # marked unconditional against the inner `@references` gate that
+        # is not the one that stops it.
+        #
+        # Reported rather than fixed here: the fix is `ui/`'s and is the
+        # same hoist #129 made. Filed as #543, which also carries the
+        # wider blast radius -- a view arriving by drain, or written by
+        # a second burl, meets the identical guard.
+      end
+    end
+
+    it "is a write, so the file owes a save" do
+      # A row in `notes` is a change to the `.burl` exactly as any other
+      # write is, which `#keep_search!` says from the other side when it
+      # tells the tail autosaver. A tool that wrote the row and skipped
+      # the save would leave committed pages in the `-wal` sidecar and
+      # the derived tail stale.
+      Burl::MCP::Tools::MUTATING.includes?("burl_view_create").should be_true
+      # And its two neighbours are not, which is what says this
+      # membership is about writing rather than about the family.
+      Burl::MCP::Tools::MUTATING.includes?("burl_view_run").should be_false
+      Burl::MCP::Tools::MUTATING.includes?("burl_search_query").should be_false
+    end
+
+    it "cannot mint a view through the format enum, and says so where it matters" do
+      # The boundary that IS a mechanism, asserted next to the one that
+      # is not. `burl_note_set_format` publishes `Note::FORMATS`;
+      # `VIEW_FORMAT` is deliberately outside it, and `formats_spec.cr`
+      # fails if the published enum stops equalling that list. So there
+      # is exactly one way to make a view and it is the tool above.
+      set_format = Burl::MCP::Tools::DEFINITIONS
+        .find { |d| d.name == "burl_note_set_format" }.not_nil!
+      JSON.parse(set_format.input_schema)["properties"]["format"]["enum"]
+        .as_a.map(&.as_s)
+        .should_not contain(Burl::Note::VIEW_FORMAT)
+
+      with_search_notes do |tools, _, task_id|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /format must be one of/) do
+          tools.call("burl_note_set_format",
+            args(%({"id":#{task_id},"format":"#{Burl::Note::VIEW_FORMAT}"})))
+        end
+      end
+    end
+
+    it "carries the only-when-asked rule in both places the ticket asks for" do
+      create = Burl::MCP::Tools::DEFINITIONS
+        .find { |d| d.name == "burl_view_create" }.not_nil!
+      # Paul's rule, and the reason it can only be asserted as a
+      # sentence: the arguments of a view somebody asked for and a view
+      # an assistant invented are identical, so nothing in a tool
+      # surface can tell them apart. This is weaker than a mechanism and
+      # it is the strongest thing available -- which is exactly why it
+      # is asserted rather than merely written.
+      create.description.should contain("ONLY WHEN A PERSON HAS ASKED FOR A SLICE TO BE KEPT")
+      # And the tool it is the exception to, named in the same breath,
+      # because a rule that says "not this one" without saying "that one
+      # instead" is a rule a model routes around.
+      create.description.should contain("burl_search_query")
+
+      # The server's own instructions say it too (#540 asks for both).
+      # A client that reads the instructions and never opens a schema
+      # still meets the rule.
+      Burl::MCP::Protocol::INSTRUCTIONS.should contain("burl_view_create")
+      Burl::MCP::Protocol::INSTRUCTIONS.should contain("person has asked")
+      Burl::MCP::Protocol::INSTRUCTIONS.should contain("burl_search_query")
     end
   end
 

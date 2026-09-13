@@ -286,6 +286,13 @@ module Burl
         # table rather than a note body, which is still the served
         # database changing, so they owe the same save.
         "burl_shader_set", "burl_shader_delete",
+        # Keeping a view is a `Notes#create` -- a row in `notes` exactly
+        # as `burl_note_create`'s is, and it owes the file the same
+        # save. `app_search.cr`'s `#keep_search!` says the same thing
+        # from the other side: "a row in `notes` is a change to the
+        # `.burl` exactly as any other write is; the tree does not see
+        # it, but the lean tail must."
+        "burl_view_create",
       }
 
       # A refused write, said in a way the model can act on (ticket
@@ -413,6 +420,7 @@ module Burl
         when "burl_task_edit"         then task_edit(arguments)
         when "burl_task_delete"       then task_delete(arguments)
         when "burl_task_move"         then task_move(arguments)
+        when "burl_view_create"       then view_create(arguments)
         when "burl_database_create"   then database_create(arguments)
         when "burl_shader_set"        then shader_set(arguments)
         when "burl_shader_delete"     then shader_delete(arguments)
@@ -1131,6 +1139,93 @@ module Burl
       end
 
       # --- writes ---
+
+      # Keep a search as a view (#540), and it is the only tool here
+      # that writes a note nobody can select.
+      #
+      # ## The boundary is a reason, and a reason cannot be enforced
+      #
+      # Paul: *"the mcp can create saved queries but its default should
+      # be just to execute queries it knows. making saved queries should
+      # be to support a user request when it needs a slice it can write
+      # its own query at execution time and its not stored."*
+      #
+      # So `burl_search_query` is the default and this is the exception,
+      # and the exception is about **why the call is made** rather than
+      # about what it can reach. Nothing in a tool surface can check
+      # that: the arguments of a view somebody asked for and a view an
+      # assistant invented for its own convenience are identical.
+      #
+      # What is here instead is a sentence -- in this tool's
+      # description and in the server `INSTRUCTIONS` -- and
+      # `mcp_spec.cr` asserting the sentence is still there. **That is
+      # weaker than a mechanism and it is the strongest thing
+      # available**, and the contrast is worth stating because the
+      # *other* boundary this tool sits beside has one: a view's format
+      # cannot be reached through `burl_note_set_format`, because
+      # `FORMAT_ENUM` is `Note::FORMATS`, `VIEW_FORMAT` is deliberately
+      # outside it, and `formats_spec.cr` fails if the published enum
+      # stops equalling that list. Format is enforced; reason is
+      # asserted. Do not read the second as the first.
+      #
+      # ## One function mints a view, and this is not it
+      #
+      # `SmartView.create!` is, and `app_search.cr`'s `#keep_search!`
+      # calls the same one. Root, `VIEW_FORMAT`, the query's clauses,
+      # the query's default title -- so an unnamed save through this
+      # tool and an unnamed save from the drawer produce the identical
+      # note rather than two that match today. #510 is what happens
+      # when two doors onto one thing disagree.
+      #
+      # What this adds over that call is the argument surface
+      # (`#build_query`, the same grammar `burl_search_query` takes) and
+      # the two refusals below.
+      private def view_create(args : JSON::Any) : String
+        title = arg_s?(args, "title")
+        # An explicit empty title is a caller asking for an untitled
+        # note, which is a row nobody can name in a tree that shows it
+        # by name. Omitting `title` is how you ask for the default, and
+        # saying so is cheaper than letting them find the blank row.
+        if title && title.blank?
+          raise ToolFailure.new(
+            "title must not be blank -- omit it entirely to use the search's own name, " \
+            "which is what burl does when somebody keeps a search from the drawer.")
+        end
+
+        query = build_query(args)
+        # `#keep_search!` refuses the same thing from the other side --
+        # "a query that has not run keeps nothing" -- and here it is the
+        # sharper refusal of the two: a stored view that asks nothing
+        # answers nothing every time it is opened, forever, and looks
+        # like a filter that stopped working rather than one that was
+        # never written.
+        unless query.runnable?
+          raise ToolFailure.new(
+            "A view needs something to look for: pass find, or at least one tag, pair, " \
+            "prio or group term. kind, in, case, match and lines narrow a search and are " \
+            "not one, so a view holding only those would answer nothing every time it is " \
+            "opened.")
+        end
+
+        note = SmartView.create!(@notes, query, title)
+
+        JSON.build do |json|
+          json.object do
+            json.field "id", note.id
+            json.field "title", note.title
+            json.field "parent_id", note.parent_id
+            json.field "format", note.format
+            # The clauses actually written, which is not always the
+            # clauses asked for: a group with no terms is a row nobody
+            # filled and does not survive a save (`SmartView.serialize`
+            # argues that at length). Reported rather than silently
+            # different.
+            json.field "query" do
+              json.array { SmartView.serialize(query).each { |line| json.string(line) } }
+            end
+          end
+        end
+      end
 
       private def note_create(args : JSON::Any) : String
         parent_id = arg_i64?(args, "parent_id")
@@ -5073,6 +5168,50 @@ module Burl
                "done":{"type":"boolean","description":"Filters the tasks listing only: true keeps completed tasks, false keeps open ones; omit for both"},
                "limit":{"type":"integer","description":"Maximum notes and maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. note_count and task_count are always the full totals"}},
              "required":["id"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_view_create",
+          title: "Keep a search as a view",
+          description: "Keep a query as a saved view: a note the person can open again, " \
+                       "which travels with the file and appears on their other machines. " \
+                       "ONLY WHEN A PERSON HAS ASKED FOR A SLICE TO BE KEPT. This is not " \
+                       "the tool for running a query -- burl_search_query is, it executes " \
+                       "and stores nothing, and it is what you use when you need a slice " \
+                       "for one answer. Saving a view puts a permanent note in somebody " \
+                       "else's notebook, so it is a thing you do because they asked, not " \
+                       "because it would be convenient to have it later. " \
+                       "It takes exactly burl_search_query's filter arguments, in the same " \
+                       "spelling, so a query you ran and they liked is kept by repeating " \
+                       "the same call here. " \
+                       "The view is created at the ROOT, which is not a choice -- where a " \
+                       "kept view lives is a property of the feature, and this is the same " \
+                       "note burl makes when somebody keeps a search from its own search " \
+                       "drawer. Pass title if the person named it; omit it and the view " \
+                       "gets the name burl would have given it, which is the word SEARCH " \
+                       "followed by the query's own subject. " \
+                       "A query that asks nothing is refused, because a stored view " \
+                       "holding only kind, in, case, match or lines answers nothing every " \
+                       "time it is opened. A group with no terms is not kept either -- it " \
+                       "is a row nobody filled. The query field in the answer is what was " \
+                       "actually written, so read it rather than assuming. " \
+                       "Run one with burl_view_run. There is no tool here that edits or " \
+                       "deletes a view: both are the person's to do in burl.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "title":{"type":"string","description":"What the person called it; omit for the name burl would give it. Must not be blank"},
+               "find":{"type":"string","description":"Text to look for; omit for a filters-only view"},
+               "match":{"type":"string","enum":#{MATCH_ENUM},"description":"How find is compared: text (default) is a plain substring, #{SmartView::MATCH_REGEX} compiles it as a regular expression"},
+               "case":{"type":"string","enum":#{CASE_ENUM},"description":"Whether find distinguishes case; defaults to #{SmartView::CASE_INSENSITIVE} for text and #{SmartView::CASE_SENSITIVE} for #{SmartView::MATCH_REGEX}"},
+               "kind":{"type":"array","items":{"type":"string","enum":#{KIND_ENUM}},"description":"Which kinds of line find is compared against; omit for all four"},
+               "in":{"type":"array","items":{"type":"string"},"description":"Scope entries: +<stable_id> searches that note and its subtree, -<stable_id> excludes one"},
+               "tag":{"type":"array","items":{"type":"string"},"description":"+project or @context tokens, a leading - to exclude"},
+               "pair":{"type":"array","items":{"type":"string"},"description":"key:value tokens, e.g. due:2026-09-13, a leading - to exclude"},
+               "prio":{"type":"array","items":{"type":"string"},"description":"Priority tokens written (A), a leading - to exclude"},
+               "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio"}},"required":["join"]}},
+               "lines":{"type":"integer","description":"Context lines the view reports around a hit, #{Search::MIN_CONTEXT_LINES}-#{Search::MAX_CONTEXT_LINES}, default #{Search::DEFAULT_CONTEXT_LINES}"}},
+             "required":[]}
             JSON
         ),
         Definition.new(
