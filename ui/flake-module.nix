@@ -330,6 +330,7 @@
         RENDER_RULES=${config.packages.burl-render-rules}/bin/render-rules \
         SCENARIOS=${./spec/render/scenarios.tsv} \
         EXPECT_DIR=${./spec/render/expect} \
+        EXTERNAL_DIR=${./spec/render/external} \
         IMAGE_FIXTURE=${./spec/render/fixtures/test-card.png} \
         WIDE_FIXTURE=${./spec/render/fixtures/wide-card.png} \
         REGION_DRAWN_CHECK=${./region-drawn-check.sh} \

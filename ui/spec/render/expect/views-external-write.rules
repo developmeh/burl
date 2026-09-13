@@ -1,0 +1,31 @@
+# #543: a write that adds ONLY a view reaches the saved-view band.
+#
+# The assertion this scenario exists for is `views` below. Everything
+# else is the control that makes it mean something.
+#
+# **`rows 2` is the control, not filler.** #543's own acceptance
+# criterion says whatever fires must fire *for a write that adds only a
+# view* -- a fixture where some other note also changed cannot witness
+# this, because `#reload_from_disk!` would then see a difference and run
+# the whole reload, seeding the views on its way past. Two rows is the
+# untouched tree (`collapsed.rules` states the same two for the same
+# `-` script), so this frame says: the tree did not move, and the band
+# did.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+# The band, drawn, with its chevron -- the thing that was invisible
+# until the seed was hoisted out of `#reload_from_disk!`.
+views > From another writer
+searches none
+filters none
+# And the sharper half of the same control, read off this frame's own
+# manifest rather than guessed: **six notes became seven and the tree
+# stayed at two rows.** `collapsed.rules` states `6 notes` for the same
+# `-` script and the same seed, so this pins that the external write
+# added exactly one note and that the note did not enter the tree --
+# which is what "a write that adds ONLY a view" means, stated as two
+# numbers that move independently instead of one that might not have
+# moved at all.
+footer_file scenario.burl - 274.1 KB - 7 notes

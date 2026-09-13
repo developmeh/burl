@@ -9,6 +9,7 @@ require "./burl_ui/layout"
 # `app.cr` requires it on its own account too, since `App` includes
 # `ClayRender::Target`.
 require "./burl_ui/clay_render"
+require "./burl_ui/external_write"
 require "./burl_ui/burl_url"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
@@ -614,6 +615,16 @@ until Raylib.close_window? || app.quit_requested?
   # this point. Before `app.update` so the frame it names is the frame
   # the report says it is.
   Burl::UI::CrashReport.inject_fault!("frame", app.frame)
+
+  # `BURL_UI_EXTERNAL_WRITE=frame:<n>:<sql>` (#543), beside the crash
+  # hook and for the same reason it sits here: before `app.update`, so
+  # the frame it names is the frame that sees the write. This is the
+  # only way anything in the project can make an *external* write happen
+  # to a running app -- `BURL_UI_SCRIPT` dispatches the app's own verbs,
+  # which refresh these surfaces themselves and so witness nothing. See
+  # `external_write.cr` for why it takes SQL rather than a verb, and why
+  # it must open its own connection.
+  Burl::UI::ExternalWrite.apply_if_due!(app.db.path, app.frame)
 
   # The third gate #324 built -- an `idle` verdict taken here and passed
   # into `app.update`, so that a frame `Composite` had decided not to
