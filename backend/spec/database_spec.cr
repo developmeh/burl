@@ -903,7 +903,7 @@ describe Burl::Database do
             File.read(dest).should eq(before)
 
             # And nothing is left lying beside it. The temp is
-            # `.<name>.publish-<pid>-<hex>`, so this matches on that
+            # `.<name>.publish-<device>-<pid>-<hex>`, so this matches on that
             # prefix rather than on `.publish-` alone: `#with_scratch_path`
             # hands out names in the shared temp directory, and a bare
             # infix match would be reading somebody else's leftovers.

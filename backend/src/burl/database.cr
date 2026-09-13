@@ -14,6 +14,7 @@ require "./merkle"
 require "./write_transaction"
 require "./migrate"
 require "./schema_knowledge"
+require "./device_id"
 
 module Burl
   # A `.burl` file, opened or freshly created (ADR-0011: SQLite database +
@@ -1557,10 +1558,18 @@ module Burl
     # (across filesystems it is a copy, and not atomic), and dot-prefixed
     # because the directory being published into is by assumption one
     # something else is watching.
+    #
+    # **That assumption is also why the name carries a device and not
+    # only a pid** (#83). A hard kill between the write and the rename
+    # leaves the temporary behind, and a directory something else is
+    # watching is a directory something else is *replicating* — so the
+    # leftover is not only this machine's problem, and neither is any
+    # sweep of it. `#sweep_stale_publish_temps` argues that at length.
     private def publish_atomically(path : String, mark_copy : String?,
                                    strip_attachments : Bool = false) : Strip::Report?
-      temp = File.join(File.dirname(path),
-        ".#{File.basename(path)}.publish-#{Process.pid}-#{Random::Secure.hex(6)}")
+      directory = File.dirname(path)
+      sweep_stale_publish_temps(directory)
+      temp = Database.publish_temp_path(path)
       begin
         report = write_polyglot_copy(temp, mark_copy: mark_copy,
           strip_attachments: strip_attachments)
@@ -1575,6 +1584,109 @@ module Burl
         File.delete(temp) if File.exists?(temp)
         raise ex
       end
+    end
+
+    # A fresh name for a publish temporary of `path`:
+    # `.<name>.publish-<device>-<pid>-<random>`, a sibling of `path`.
+    #
+    # **Public, and named, so that a spec can build the exact filename
+    # the writer builds** (#83). The sweep below recognises its leftovers
+    # by this shape, and a writer and a sweeper that disagree about the
+    # shape fail in the quietest way available: the sweep matches
+    # nothing, every file leaks, and every example asserting that a
+    # hand-typed leftover gets swept still passes. Generating the
+    # fixture from here is what makes that drift a red example instead.
+    #
+    # `pid` is a parameter for the same reason — a spec needs a leftover
+    # whose writer is *gone*, and the honest way to express that is the
+    # real namer with a pid nothing is using.
+    def self.publish_temp_path(path : String, pid : Int = Process.pid) : String
+      File.join(File.dirname(path),
+        ".#{File.basename(path)}.publish-#{publish_device_tag}-" \
+        "#{pid}-#{Random::Secure.hex(6)}")
+    end
+
+    # The device half of a publish temporary's name (#83): twelve hex
+    # characters standing for `Burl::DeviceId.current`.
+    #
+    # **Hashed rather than used raw, for the reason `SortKey.suffix_for`
+    # already states**: `DeviceId.current` returns `BURL_DEVICE_ID`
+    # verbatim when that is set, and the override exists so a spec can
+    # say `device-a` and have it "work exactly as well as a real one".
+    # Anything that assumed 32 hex characters would be putting an
+    # arbitrary string — a `/` included — into a filename.
+    #
+    # Not `SortKey.suffix_for` itself, though it would fit: that alphabet
+    # deliberately omits `MIN_DIGIT` so that no suffix is a prefix of
+    # another, which is an *ordering* constraint this has no stake in.
+    # Borrowing it would let a change in how sort keys compare silently
+    # rename every publish temporary.
+    #
+    # **Deliberately not memoised**, unlike `SortKey`'s table.
+    # `DeviceId.current` re-reads the environment on every call precisely
+    # so a spec can switch devices between examples, and a tag cached
+    # here would take that back — a two-device spec would quietly be
+    # measuring one device, which is the failure it exists to catch.
+    def self.publish_device_tag : String
+      Digest::SHA256.hexdigest(DeviceId.current)[0, 12]
+    end
+
+    # Delete publish temporaries **this device** left behind and whose
+    # writer is gone (#83).
+    #
+    # ## Why a pid alone is unsound here, which is the whole of this
+    #
+    # #83 proposed sweeping "only for pids that are gone". In this
+    # directory that is not a weak test, it is the wrong process table.
+    # ADR-0017 assumes the publish target is a directory something else
+    # watches, and #83's own report is of a sync client *replicating* the
+    # leftover — so a temporary found here may have been written on
+    # another machine, and the pid in its name indexes **that machine's**
+    # processes. Both answers are then wrong, in opposite directions:
+    #
+    # - this machine happens to have a live pid 12345 → a genuinely
+    #   stale file is skipped forever
+    # - this machine has no pid 12345 → we delete another machine's
+    #   publish *in flight*, and the watcher replicates the delete
+    #
+    # A cleanup that turns into a distributed delete is a worse bug than
+    # the leak it fixes. So the name carries a device tag and this only
+    # ever considers temporaries whose tag is ours, where the pid means
+    # what it says. Another device's leftovers are swept when that device
+    # next publishes here, and otherwise not at all: a residue accepted
+    # deliberately, in preference to the alternative.
+    #
+    # ## Which way it fails
+    #
+    # **Safe.** The single case it gets wrong is a pid recycled on this
+    # machine, and it errs toward *skipping*: `Process.exists?` answers
+    # true for a live process this user does not own — measured, pid 1 as
+    # uid 1000 — so a recycled pid reads as alive and its file is left
+    # alone. It can fail to delete a dead writer's temporary; it cannot
+    # delete a live one's.
+    #
+    # It is also not allowed to make publishing fail. An unreadable
+    # directory, or an entry that vanishes between the listing and the
+    # delete — another burl sweeping the same directory is exactly that —
+    # is a reason to sweep nothing further and carry on.
+    private def sweep_stale_publish_temps(directory : String) : Nil
+      marker = ".publish-#{Database.publish_device_tag}-"
+      Dir.children(directory).each do |name|
+        begin
+          next unless name.starts_with?('.')
+          next unless index = name.index(marker)
+          pid = name[(index + marker.size)..].split('-', 2).first.to_i?
+          next unless pid && pid > 0
+          next if Process.exists?(pid)
+          File.delete(File.join(directory, name))
+        rescue File::Error | IO::Error
+          # One entry we could not stat or delete is not a reason to
+          # abandon the others.
+        end
+      end
+    rescue File::Error | IO::Error
+      # No listing, no sweep. This is housekeeping and the caller came
+      # here to publish.
     end
 
     # One row of `published_copies` as a person would need to read it.
