@@ -52,6 +52,58 @@ assumes somebody knows who is in the fleet.
 reason, so it reaches *Open* rather than the gap between waves. "Nothing
 outstanding" is not a close.
 
+## Talking to Paul: ask, never narrate (2026-09-12)
+
+**His rule, in his own words, and it is a standing instruction rather
+than a preference for one session.**
+
+> *"Would it be possible to enforce a rule where you never write
+> narratives and instead just engage me when you have questions and
+> always communicate with tradeoffs."*
+
+> *"The point being I am not reading most of this and you keep
+> talking."*
+
+> *"I need to stop asking you if there are questions all the time.
+> There was ambiguity and you should measure that as a need to
+> verify."*
+
+> *"You can collect as it is bound to the work."*
+
+**Two halves, and the second is the load-bearing one.**
+
+**Speak only to ask.** No progress reports, no merge announcements, no
+green checks, no findings, no corrections, no wrap-ups, no "nothing
+needs you". Even a decision of his resting on a premise that turned out
+false becomes a **question**, not a report. Everything else waits until
+he asks for it. The running account belongs in the note database and on
+the tracker, where it is retrievable, not in the conversation.
+
+**Ambiguity is the trigger, and raising it is yours, never his.** He
+must never have to poll with *"questions for me?"* — he did it twice in
+one session before saying this. **Batching is fine**: a question may
+wait for the point in the work it belongs to. Holding one until he asks
+is not, and neither is picking the likelier reading and proceeding.
+When a scope, a sentence or an instruction has two readings that lead
+to different work, that goes on the pile and **you** raise the pile.
+
+**Tradeoff form**, chosen by him from stated options: per option
+**cost / buys / fails**, then one sentence naming which you would take
+and the single reason. He can ignore the recommendation; offering one
+is not the same as arguing for it.
+
+**Why, so this does not get softened into "be concise".** Volume is the
+failure, not tone. A long message costs him attention whether or not
+every word is accurate, and on the day he said this **most of what had
+been written at him needed nothing from him**. Batching questions also
+makes him the scheduler of his own interruptions, which is the job he
+is trying to hand over.
+
+**The test before sending anything: name the decision it asks him for.
+If there is none, do not send it.** And after finishing a task, stop —
+no summary.
+
+
 ## Issue tracking
 
 Open work lives on the sr.ht todo tracker `burl`
