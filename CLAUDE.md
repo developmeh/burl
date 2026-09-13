@@ -613,6 +613,22 @@ first and hit anyway:
   green here means what its name implies. They are deliberately not
   behind `burl-buildslot.sh`: a gate you ask permission for is a gate
   that gets skipped.
+
+  **The one exception is a lane that has announced a measurement — ask
+  the coordinator first (2026-09-13).** Both recipes *build
+  derivations*, and the rule above is about the **slot**, not about the
+  box. A lane held off "anything needing a slot", correctly by the
+  letter, and started a spec suite underneath a neighbour's timing
+  bench — because the sentence it had read named compiling work as
+  free. The physics is *does this compile*, not *does this take a
+  slot*: a concurrent `crystal` is the load that moves commit cost,
+  where CPU saturation alone does not.
+
+  It missed, and only because the bench had not started an arm. **The
+  slot files are not the instrument for "is the box free" either** — a
+  lane driving `crystal` directly takes no slot, so all four can read
+  empty while the disk is saturated. Ask `/proc/pressure/io`, and hand
+  the box over on that rather than on a claim.
 - **A new script in the harness fails as a GEOMETRY ERROR if it is not
   executable (2026-09-12).** `Write` creates at 644, nix copies the mode
   into the store, a direct invocation fails, the comparison returns
