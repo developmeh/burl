@@ -188,7 +188,110 @@ module Burl
 
     # What a body parsed to: the query, and the lines it could not
     # read, in body order.
-    record Parsed, query : Search::Query, refused : Array(String)
+    # **One body line, in body order, and every line has exactly one**
+    # (#531, ADR-0039).
+    #
+    # The shape test is why this exists. Four of burl's five grammars
+    # parse a body into something the same shape as the body -- a
+    # todo.txt line to a line, a block to a line, a PlantUML line to one
+    # element -- so writing is *carrying* and keeping a line you did not
+    # understand is free. This one parses a body into a `Search::Query`,
+    # a different shape, so writing is *regeneration* and regeneration
+    # can only emit what the writer knows how to spell. An unrecognised
+    # line had nowhere to live between the two, and #530 was the data
+    # loss that followed.
+    #
+    # `PlantUML::Unsupported` is the worked example this copies
+    # (`plantuml/src/plantuml.cr:465`): the element carries its own
+    # bytes and its own reason, so a caller can reproduce it, count it
+    # or name it without going back to the file.
+    enum ElementKind
+      # Read into the query -- or understood and deliberately dropped,
+      # which an empty `group:` line is. Either way `#serialize` owns
+      # whether it comes back, so this is the one kind `.rewrite` does
+      # not carry.
+      Clause
+      # A key this build does not know. ADR-0039's first population.
+      UnknownKey
+      # A key it knows whose value would not parse. The second, and the
+      # only one `Parsed#refused` ever held.
+      UnreadableValue
+      # Blank, or no `:` at all. Not a clause and not a gap: nothing
+      # promised to understand it, so there is nothing to report. It is
+      # still carried, because bytes and position are the ADR's claim
+      # about every line and not only about the interesting ones.
+      NotAClause
+    end
+
+    # `index` is the line's position in the body, and it is stored
+    # rather than taken from the array because **`#gaps` is filtered**:
+    # in the sequence, position and index agree; in anything selected
+    # out of it they do not, and the margin mark this exists for needs
+    # to say WHICH line. A caller reading array position off a filtered
+    # list would be right until the first body with two gaps in it.
+    record Element, index : Int32, source : String, kind : ElementKind do
+      # Whether `#serialize` owns this line. The question `.rewrite`
+      # asks, and the reason `#contributed?` -- which answered it by
+      # re-parsing the body and matching strings -- is gone.
+      def clause? : Bool
+        kind.clause?
+      end
+
+      # A line this build could not read, either way round. **ADR-0039's
+      # reporting half, and it has no asker yet.**
+      #
+      # Paul has decided an unsupported clause gets a mark in the
+      # margin; it is unscheduled rather than undecided, and #531
+      # deliberately does not draw it. So this method and `#gaps` below
+      # are reachable from specs alone today, which is the profile
+      # `checks.burl-unreachable` reports and the category #518's
+      # phase-0 pass deletes on. **Do not delete it on that evidence:**
+      # the mark cannot be built until something can be asked, and this
+      # is the something. When the mark lands, this gets its caller.
+      def gap? : Bool
+        kind.unknown_key? || kind.unreadable_value?
+      end
+    end
+
+    # A parsed body: the query it asks for, and **every line of it, in
+    # order, each represented exactly once** (#531).
+    #
+    # `#refused` is derived rather than stored, and keeps the name and
+    # the meaning it has always had -- a known key whose value would not
+    # parse. Its one production reader is `.rewrite` below... and since
+    # #531, not even that: it is kept because twenty examples spell it
+    # and because it is the narrower of the two questions a caller can
+    # ask. **The ticket said the drawer reads it for refusal reporting.
+    # It does not; nothing in `ui/` has ever read it.**
+    record Parsed, query : Search::Query, elements : Array(Element) do
+      # The lines this build could not read, whichever way round, in
+      # body order. ADR-0039's reporting half -- see `Element#gap?` for
+      # why it has no caller yet and must not be deleted for that.
+      def gaps : Array(Element)
+        elements.select(&.gap?)
+      end
+
+      # A known key whose value would not parse. The older, narrower
+      # half of `#gaps`, unchanged in meaning since before the element
+      # model existed.
+      def refused : Array(String)
+        elements.select(&.kind.unreadable_value?).map(&.source)
+      end
+
+      # A key this build does not know -- the half that could never be
+      # reported before #531, because `.parse` skipped such a line
+      # before anything recorded it.
+      #
+      # **`unknown_keys` rather than `unknown`, because `Parsed` is a
+      # name this codebase already uses twice.** `SearchDrawer::Parsed`
+      # has an `unknown` member meaning unresolved `in:` note titles,
+      # read in `app_search.cr`; this one would have meant unknown
+      # clause keys. Two records, one member name, two meanings, both
+      # reachable from `ui/`.
+      def unknown_keys : Array(String)
+        elements.select(&.kind.unknown_key?).map(&.source)
+      end
+    end
 
     # The word a kind is written as, and the kind a word names. The same
     # four words `Burl::UI::SearchDrawer.kind_label` draws, so the drawer
@@ -426,7 +529,8 @@ module Burl
     # it is a different piece of work, and ADR-0039 is still **Proposed**
     # rather than Accepted -- so whether this grammar adopts its element
     # model is a decision somebody takes, not a gap to fill quietly.
-    def self.rewrite(query : Search::Query, existing : Array(Blocks::Block)) : Array({String?, String})
+    def self.rewrite(parsed : Parsed, query : Search::Query,
+                     existing : Array(Blocks::Block)) : Array({String?, String})
       pool = {} of String => Array(String)
       existing.each { |block| (pool[block.text] ||= [] of String) << block.stable_id }
       take_id = ->(line : String) {
@@ -435,12 +539,12 @@ module Burl
       }
 
       # **`serialize` stays the backbone.** An earlier build of this
-      # walked `existing` instead and put carried lines back correctly,
-      # but it also imposed the note's order on the clauses the query
-      # owns -- so a group *edited* in place became a new string,
-      # counted as new, and moved below its neighbour. That broke
-      # "keeps every id when a group is edited beside its neighbours",
-      # which is the example guarding exactly that.
+      # walked the note's blocks instead and put carried lines back
+      # correctly, but it also imposed the note's order on the clauses
+      # the query owns -- so a group *edited* in place became a new
+      # string, counted as new, and moved below its neighbour. That
+      # broke "keeps every id when a group is edited beside its
+      # neighbours", which is the example guarding exactly that.
       #
       # Position for a clause is `serialize`'s business and always was.
       # Position for a carried line is this method's, and only this
@@ -450,16 +554,23 @@ module Burl
       # has no reason to touch.
       backbone = serialize(query)
 
-      # Each carried line with the number of query-owned clauses ahead of
-      # it, which is where it goes back.
-      refused = parse(Blocks.join(existing.map(&.text))).refused
-      carried = [] of {Int32, String, String}
+      # **Carried lines come from `parsed`, not from `existing` (#531).**
+      # That is the whole ticket. Before this they were recovered by
+      # re-parsing the note's own blocks inside this method and matching
+      # strings, so an unrecognised line survived a write because
+      # `.rewrite` happened to be handed the blocks -- a side channel,
+      # not a property of the grammar. Any future writer not given them
+      # reintroduced #530 exactly. Now the parse result represents the
+      # line, and `existing` is **only** the id pool: hand this an empty
+      # one and preservation still holds, which is the test that
+      # separates the grammar from the side channel.
+      carried = [] of {Int32, String}
       ahead = 0
-      existing.each do |block|
-        if contributed?(block.text, refused)
+      parsed.elements.each do |element|
+        if element.clause?
           ahead += 1
         else
-          carried << {ahead, block.stable_id, block.text}
+          carried << {ahead, element.source}
         end
       end
 
@@ -467,37 +578,38 @@ module Burl
       next_carried = 0
       flush = ->(upto : Int32) {
         while next_carried < carried.size && carried[next_carried][0] <= upto
-          _, id, text = carried[next_carried]
-          result << {id, text}
+          result << {nil, carried[next_carried][1]}
           next_carried += 1
         end
       }
       backbone.each_with_index do |line, i|
         flush.call(i)
-        result << {take_id.call(line), line}
+        result << {nil, line}
       end
       # Anything anchored past the last clause, including a note whose
       # clauses were all removed.
       flush.call(Int32::MAX)
-      result
+      # **Ids are drawn in output order, from text, exactly as before.**
+      # Keyed on the line's bytes rather than on its position, which is
+      # a decided question rather than an incidental one: three examples
+      # hold it -- "pairs the new clause forms by text like any other"
+      # names it, "hands two ids to two identical clauses rather than
+      # one id to both" pins the duplicate case, and "keeps the
+      # surviving clauses' ids when one is removed from the middle"
+      # states the alternative and rejects it in as many words, *"which
+      # is where a positional rewrite would re-mint them"*. #531 changes
+      # where the lines come from and deliberately not how they are
+      # identified.
+      result.map { |(_, line)| {take_id.call(line), line} }
     end
 
-    # Whether this line was read into the query -- the only question
-    # `.rewrite` needs in order to tell a clause somebody deleted from a
-    # line this build cannot spell. Blank lines and lines with no `:` are
-    # not clauses; a key outside `KEYS` was never read; a key inside it
-    # whose value was refused did not reach the query either.
-    private def self.contributed?(line : String, refused : Array(String)) : Bool
-      return false if line.blank?
-      key, sep, _ = line.partition(':')
-      return false if sep.empty?
-      return false unless KEYS.includes?(key.strip)
-      !refused.includes?(line)
-    end
-
-    # A body back into a query. Blank lines are nothing; an unknown key
-    # is ignored; a known key with a value that does not parse is
-    # refused and reported. No `kind:` line at all means every kind, so
+    # A body back into a query, and since #531 a body back into the
+    # SEQUENCE of its own lines as well -- every one represented once,
+    # in order, whether or not this build could read it.
+    #
+    # Blank lines and lines with no `:` are not clauses and are carried;
+    # an unknown key is carried and now reported; a known key with a
+    # value that does not parse is carried and was always reported. No `kind:` line at all means every kind, so
     # a view saved from a drawer with all four lit reads back the same.
     #
     # One pass, because no clause depends on another one. Loose terms
@@ -514,12 +626,38 @@ module Burl
       groups = [] of Search::Group
       context = Search::DEFAULT_CONTEXT_LINES
       refused = [] of String
-      Blocks.split(body).each do |line|
-        next if line.blank?
+      elements = [] of Element
+      # **Every branch below is untouched, and the element is decided
+      # from the outside.** A line that adds to `refused` on this pass
+      # is an unreadable value; one that does not is a clause. Reading
+      # the delta rather than threading a flag through fourteen `when`
+      # arms means a future arm gets its element for nothing -- and a
+      # new arm that forgets to would be the way this rots.
+      # **An empty body has no lines, and `Blocks.split` disagrees.**
+      # It answers `[""]` for `""`, which is its representation of
+      # emptiness rather than a line anybody typed -- and carrying it
+      # would put a blank line above the clauses of any view whose body
+      # was empty when it was rewritten. Found by a mutation aimed at
+      # something else: reverting the sequence source made an example
+      # fail with a leading `{nil, ""}` that had nothing to do with the
+      # mutation. A blank line INSIDE a body is still a line and is
+      # still carried; this is only the degenerate whole-body case.
+      (body.empty? ? [] of String : Blocks.split(body)).each_with_index do |line, index|
+        if line.blank?
+          elements << Element.new(index, line, ElementKind::NotAClause)
+          next
+        end
         key, sep, value = line.partition(':')
-        next if sep.empty?
+        if sep.empty?
+          elements << Element.new(index, line, ElementKind::NotAClause)
+          next
+        end
         key = key.strip
-        next unless KEYS.includes?(key)
+        unless KEYS.includes?(key)
+          elements << Element.new(index, line, ElementKind::UnknownKey)
+          next
+        end
+        was_refused = refused.size
         # **`find:` keeps its value verbatim; every other clause strips
         # its own.** `Query#text` is deliberately not normalised -- a
         # trailing space is a legitimate substring to search for, and
@@ -585,13 +723,15 @@ module Burl
             refused << line
           end
         end
+        elements << Element.new(index, line,
+          refused.size > was_refused ? ElementKind::UnreadableValue : ElementKind::Clause)
       end
       query = Search::Query.new(
         text: text,
         kinds: kinds.empty? ? Search::Query::ALL_KINDS : kinds,
         match: match, scope: scope, tags: terms, groups: groups,
         case_sensitive: case_flag, context_lines: context)
-      Parsed.new(query, refused)
+      Parsed.new(query, elements)
     end
 
     # `any` -> an empty group, `all:-+home -+work` -> that group. Nil

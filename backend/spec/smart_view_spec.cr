@@ -11,6 +11,16 @@ private alias Kind = Burl::Search::Kind
 private alias Match = Burl::Search::Match
 private alias Place = Burl::Search::Place
 
+# `.rewrite` the way `App#commit_view_query!` calls it since #531: parse
+# the note's blocks for the sequence, hand the same blocks back as the
+# id pool. Deliberately mirrors the production caller rather than being
+# tidier than it -- a helper more correct than the code it stands for is
+# a way to test something nobody ships.
+private def rewritten(notes, view_id, query)
+  blocks = notes.blocks.of(view_id)
+  SV.rewrite(SV.parse(Burl::Blocks.join(blocks.map(&.text))), query, blocks)
+end
+
 # Read off the type rather than off a hand-kept list, which is the whole
 # point of the tripwire below: a list cannot fall behind the type.
 #
@@ -157,7 +167,7 @@ describe Burl::SmartView do
         # `refused` never saw it.
         parsed.refused.should be_empty
 
-        notes.set_body_lines(view.id, SV.rewrite(parsed.query, notes.blocks.of(view.id)))
+        notes.set_body_lines(view.id, rewritten(notes, view.id, parsed.query))
 
         notes.blocks.of(view.id).map(&.text).should eq(["find:burl", "colour:red"])
       end
@@ -186,7 +196,7 @@ describe Burl::SmartView do
         parsed = SV.parse(notes.find(view.id).not_nil!.body)
         parsed.refused.should eq(["kind:bodies"])
 
-        notes.set_body_lines(view.id, SV.rewrite(parsed.query, notes.blocks.of(view.id)))
+        notes.set_body_lines(view.id, rewritten(notes, view.id, parsed.query))
 
         notes.blocks.of(view.id).map(&.text)
           .should eq(["find:burl", "kind:bodies", "lines:2", "colour:red"])
@@ -216,7 +226,7 @@ describe Burl::SmartView do
         after = Q.new(text: "burl",
           tags: [Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "home")],
           context_lines: 2)
-        notes.set_body_lines(view.id, SV.rewrite(after, notes.blocks.of(view.id)))
+        notes.set_body_lines(view.id, rewritten(notes, view.id, after))
 
         now = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
         now.keys.should eq(["find:burl", "tag:@home", "lines:2"])
@@ -234,7 +244,7 @@ describe Burl::SmartView do
         was = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
 
         added = Q.new(text: "burl", match: Burl::Search::Match::Regexp)
-        notes.set_body_lines(view.id, SV.rewrite(added, notes.blocks.of(view.id)))
+        notes.set_body_lines(view.id, rewritten(notes, view.id, added))
 
         now = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
         now.keys.should eq(["find:burl", "match:regex"])
@@ -253,8 +263,13 @@ describe Burl::SmartView do
         Burl::Blocks::Block.new(id: 2_i64, note_id: 1_i64, ordinal: "b",
           text: "find:burl", rich_spans: nil, stable_id: "b" * 32),
       ]
-      SV.rewrite(Q.new(text: "burl"), blocks).should eq([{"a" * 32, "find:burl"}])
-      SV.rewrite(Q.new(text: "burl"), [] of Burl::Blocks::Block)
+      seq = SV.parse(Burl::Blocks.join(blocks.map(&.text)))
+      SV.rewrite(seq, Q.new(text: "burl"), blocks).should eq([{"a" * 32, "find:burl"}])
+      # The same sequence with an EMPTY pool: the line still comes out,
+      # it simply has no id to inherit. Since #531 that is the whole
+      # difference `existing` makes -- it is the id pool and nothing
+      # else.
+      SV.rewrite(seq, Q.new(text: "burl"), [] of Burl::Blocks::Block)
         .should eq([{nil, "find:burl"}])
     end
 
@@ -309,7 +324,7 @@ describe Burl::SmartView do
         # Drop the pair from the middle: the clauses after it shift up a
         # line, which is where a positional rewrite would re-mint them.
         after = before.without_term(Burl::Search::Pair.new(key: "ike", value: "sched"))
-        notes.set_body_lines(view.id, SV.rewrite(after, notes.blocks.of(view.id)))
+        notes.set_body_lines(view.id, rewritten(notes, view.id, after))
 
         now = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
         now.keys.should eq(["find:burl", "match:regex", "case:insensitive", "prio:(B)"])
@@ -337,7 +352,7 @@ describe Burl::SmartView do
         # neighbour must not move -- which is the whole reason a group
         # is a line rather than a header its terms point at.
         after = before.with_join(0, Burl::Search::Join::All)
-        notes.set_body_lines(view.id, SV.rewrite(after, notes.blocks.of(view.id)))
+        notes.set_body_lines(view.id, rewritten(notes, view.id, after))
 
         now = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
         now.keys.should eq(["group:all:+burl @desk", "group:all:(B)"])
@@ -364,8 +379,8 @@ describe Burl::SmartView do
         was = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
 
         opened = before.with_group
-        SV.rewrite(opened, notes.blocks.of(view.id)).map(&.[](0)).should_not contain(nil)
-        notes.set_body_lines(view.id, SV.rewrite(opened, notes.blocks.of(view.id)))
+        rewritten(notes, view.id, opened).map(&.[](0)).should_not contain(nil)
+        notes.set_body_lines(view.id, rewritten(notes, view.id, opened))
 
         now = notes.blocks.of(view.id).to_h { |b| {b.text, b.stable_id} }
         now.should eq(was)
@@ -699,6 +714,113 @@ describe Burl::SmartView do
           s << "default, then update this list."
         }
       end
+    end
+  end
+end
+
+describe "Burl::SmartView, every line represented once (#531)" do
+  describe ".parse" do
+    it "answers one element per body line, in body order, covering all four kinds" do
+      body = Burl::Blocks.join([
+        "find:burl",       # read into the query
+        "colour:red",      # a key this build does not know
+        "kind:bodies",     # a key it knows, a value it cannot read
+        "",                # blank
+        "just some prose", # no `:` at all
+      ])
+      parsed = SV.parse(body)
+      parsed.elements.map(&.source).should eq(
+        ["find:burl", "colour:red", "kind:bodies", "", "just some prose"])
+      parsed.elements.map(&.index).should eq([0, 1, 2, 3, 4])
+      parsed.elements.map(&.kind).should eq([
+        SV::ElementKind::Clause,
+        SV::ElementKind::UnknownKey,
+        SV::ElementKind::UnreadableValue,
+        SV::ElementKind::NotAClause,
+        SV::ElementKind::NotAClause,
+      ])
+    end
+
+    it "reports both populations and tells them apart" do
+      # ADR-0039's reporting half. Before #531 `colour:red` reached
+      # nothing at all -- `.parse` skipped an unknown key before
+      # anything recorded it -- so only half of this was answerable.
+      parsed = SV.parse(Burl::Blocks.join(["find:burl", "colour:red", "kind:bodies"]))
+      parsed.unknown_keys.should eq(["colour:red"])
+      parsed.refused.should eq(["kind:bodies"])
+      parsed.gaps.map(&.source).should eq(["colour:red", "kind:bodies"])
+      # **`#gaps` is filtered, so its array positions are not line
+      # numbers.** `index` is, which is why the element stores one: a
+      # mark in the margin has to know which line to sit beside.
+      parsed.gaps.map(&.index).should eq([1, 2])
+    end
+
+    it "counts an empty group as a clause, because serialize owns whether it comes back" do
+      # The branch an element model gets wrong: `group:any` parses, is
+      # deliberately kept out of the query, and is never written back.
+      # Classing it as a carried line would preserve a row the grammar
+      # has decided says nothing -- and several of them arrive after a
+      # drain, which is the case #507 ruled on.
+      parsed = SV.parse(Burl::Blocks.join(["find:burl", "group:any"]))
+      parsed.elements.map(&.kind).should eq(
+        [SV::ElementKind::Clause, SV::ElementKind::Clause])
+      parsed.gaps.should be_empty
+    end
+  end
+
+  describe ".rewrite" do
+    it "reproduces an unsupported line from the parse result with no blocks at all" do
+      # **The acceptance criterion, and the one property that separates
+      # the grammar from the side channel.** Before #531 an unrecognised
+      # line survived a write because `.rewrite` happened to be handed
+      # the note's blocks and re-parsed them; any writer not given them
+      # reintroduced #530. Here `existing` is EMPTY -- there is no id
+      # pool and no second copy of the body -- and the line still comes
+      # back, at its position, byte for byte, because the parse result
+      # represents it.
+      parsed = SV.parse(Burl::Blocks.join(["find:burl", "colour:red"]))
+      SV.rewrite(parsed, parsed.query, [] of Burl::Blocks::Block)
+        .should eq([{nil, "find:burl"}, {nil, "colour:red"}])
+    end
+
+    it "keeps a carried line's position relative to the clauses around it, with no blocks" do
+      parsed = SV.parse(Burl::Blocks.join(["find:burl", "colour:red", "lines:2"]))
+      SV.rewrite(parsed, parsed.query, [] of Burl::Blocks::Block)
+        .map(&.[](1)).should eq(["find:burl", "colour:red", "lines:2"])
+    end
+
+    it "carries a blank line and a line that is not a clause at all" do
+      # Not gaps -- nothing promised to understand them -- but bytes and
+      # position are the ADR's claim about every line, not only the
+      # interesting ones.
+      parsed = SV.parse(Burl::Blocks.join(["find:burl", "", "just some prose"]))
+      SV.rewrite(parsed, parsed.query, [] of Burl::Blocks::Block)
+        .map(&.[](1)).should eq(["find:burl", "", "just some prose"])
+    end
+
+    it "writes no blank line for a view whose body was empty" do
+      # `Blocks.split("")` answers `[""]`, so a naive element per split
+      # line puts a blank above the clauses of any view rewritten from
+      # an empty body. The old `.rewrite` could not have this bug: it
+      # walked the note's blocks, and an empty note has none.
+      #
+      # **Found by a mutation aimed at something else.** Reverting the
+      # sequence source to the blocks made an unrelated example fail
+      # with a leading `{nil, ""}`, which was the mutation's artefact
+      # and this defect's signature at the same time.
+      parsed = SV.parse("")
+      parsed.elements.should be_empty
+      SV.rewrite(parsed, Q.new(text: "burl"), [] of Burl::Blocks::Block)
+        .should eq([{nil, "find:burl"}])
+    end
+
+    it "still carries a blank line that is inside a body" do
+      # The other side of the guard above: emptiness is not a line, a
+      # blank between two clauses is.
+      parsed = SV.parse(Burl::Blocks.join(["find:burl", "", "lines:2"]))
+      parsed.elements.map(&.kind).should eq([
+        SV::ElementKind::Clause, SV::ElementKind::NotAClause, SV::ElementKind::Clause,
+      ])
     end
   end
 end
