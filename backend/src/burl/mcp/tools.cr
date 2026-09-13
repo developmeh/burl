@@ -549,8 +549,10 @@ module Burl
       # saved view, and saving one is a different tool with a reason
       # attached to it.
       private def search_query(args : JSON::Any) : String
+        refuse_done_filter(args)
         limit = change_limit(args, DEFAULT_TASK_LIMIT)
-        done = arg_b?(args, "done")
+        offset = task_offset(args)
+        include_done = arg_b?(args, "include_done") || false
         query = build_query(args)
 
         # A query with no text and no terms is not a refusal in the
@@ -580,7 +582,10 @@ module Burl
         end
 
         JSON.build do |json|
-          json.object { write_search_result(json, document, search_query_tasks(document, done), limit) }
+          json.object do
+            write_search_result(json, document, search_query_tasks(document),
+              offset, limit, include_done)
+          end
         end
       end
 
@@ -594,10 +599,31 @@ module Burl
       # caller can add its own beside these -- the view runner's report
       # of the lines it could not read has no place in a search's
       # answer and every place in a view's.
+      #
+      # ## It answers in `burl_task_list`'s envelope since #539
+      #
+      # Both tools shipped in v1.47.0 with a flat `task_count` /
+      # `tasks_truncated` / `tasks` trio and a tri-state `done` filter,
+      # and #539's own decision is that "the same count / pagination /
+      # done-on-request contract is the one the search epic's query tool
+      # returns, so a caller learns one shape". Landing #539 without
+      # moving these two would have made that sentence false in the same
+      # tree it was written into, so they move in one commit.
+      #
+      # **`notes` is the query's answer and is deliberately NOT narrowed
+      # by `include_done`.** A note whose only task hits are completed
+      # lines still appears there, with no rows of its own in `open` —
+      # and `done.count` beside it is what explains that rather than
+      # leaving it to be discovered. Dropping such a note instead would
+      # make this tool's answer disagree with the drawer running the
+      # same query, which is a worse contradiction than the one it
+      # fixes: `include_done` is a listing option, not a clause.
       private def write_search_result(json : JSON::Builder,
                                       document : Search::Document,
                                       tasks : Array(Tasks::Task),
-                                      limit : Int32) : Nil
+                                      offset : Int32,
+                                      limit : Int32,
+                                      include_done : Bool) : Nil
         # What the query actually was, as the clause lines a saved view
         # carries. Serialised out of the `Query` rather than echoed back
         # from the arguments, so it says what the engine was given --
@@ -605,23 +631,36 @@ module Burl
         json.field "query" do
           json.array { SmartView.serialize(document.query).each { |line| json.string(line) } }
         end
-        json.field "note_count", document.sections.size
-        json.field "notes_truncated", document.sections.size > limit
+        sections = document.sections
+        page = sections[offset, limit]? || [] of Search::Section
         json.field "notes" do
-          json.array do
-            document.sections.first(limit).each do |section|
-              json.object do
-                json.field "id", section.note_id
-                json.field "title", section.title
+          json.object do
+            # The same four fields the task lists carry, for the same
+            # reason and with the same arithmetic: `count` is the whole
+            # match, `truncated` is "is there a page after this one".
+            # The inner key repeats the outer one because both are named
+            # for what they hold, which is this file's habit everywhere
+            # else.
+            json.field "count", sections.size
+            json.field "offset", offset
+            json.field "truncated", offset + page.size < sections.size
+            json.field "notes" do
+              json.array do
+                page.each do |section|
+                  json.object do
+                    json.field "id", section.note_id
+                    json.field "title", section.title
+                  end
+                end
               end
             end
           end
         end
-        json.field "task_count", tasks.size
-        json.field "tasks_truncated", tasks.size > limit
-        json.field "tasks" do
-          json.array { tasks.first(limit).each { |task| write_task(json, task) } }
-        end
+        write_task_lists(json, tasks, offset, limit, include_done)
+        # The same guard as `burl_task_list`'s, for the same hazard:
+        # these rows are paged by position too, and the note behind any
+        # of them can move between two calls.
+        json.field "fingerprint", task_fingerprint(tasks)
         # Facts about the run rather than about the hits: how many notes
         # the scope let this look at, out of how many the file holds. A
         # `searched` far below `total` with a scope nobody meant to set
@@ -716,8 +755,10 @@ module Burl
             "will refuse it, so no tool here can turn this note into one. To run a query " \
             "against this database without a view, use burl_search_query.")
         end
+        refuse_done_filter(args)
         limit = change_limit(args, DEFAULT_TASK_LIMIT)
-        done = arg_b?(args, "done")
+        offset = task_offset(args)
+        include_done = arg_b?(args, "include_done") || false
 
         parsed = SmartView.parse(note.body)
         document = Search.run(@notes, parsed.query)
@@ -732,10 +773,11 @@ module Burl
             json.field "title", note.title
             # Before the counts, deliberately: a view with no find text
             # and no terms answers zero of everything, and a reader that
-            # met `note_count: 0` first would have read it as "nothing
+            # met `notes.count: 0` first would have read it as "nothing
             # matches" rather than "this view asks nothing".
             json.field "runnable", parsed.query.runnable?
-            write_search_result(json, document, search_query_tasks(document, done), limit)
+            write_search_result(json, document, search_query_tasks(document),
+              offset, limit, include_done)
             json.field "unsupported" do
               json.array do
                 parsed.gaps.each do |element|
@@ -793,23 +835,23 @@ module Burl
       # per line and maps a miss to 0 -- the note's top, which is right
       # for a cursor to jump to and wrong for a task address.
       #
-      # `done` filters here rather than in the query for the reason it
-      # is not a `Search` concept at all: the grammar has no clause for
-      # it, so a saved view could not carry one. It is a listing option
-      # of `burl_task_list`'s, applied to a listing, and passing it
-      # through `of_body` is what keeps it exactly that tool's rule
-      # rather than a second opinion about what "done" means.
+      # This returns **every** matched task line, done ones included,
+      # and the split into two lists happens above it (#539). It used to
+      # take a `done` filter and apply it through `of_body`; a filter
+      # here and a split there would be two opinions about one word, and
+      # the split is the one a caller can read a count off.
       #
-      # **The asymmetry is forced rather than chosen**, and it is worth
-      # saying so because the next reader will meet it as an oversight:
-      # a `done` *clause* on the query would be a filter no saved view
-      # could ever round-trip. `SmartView` has no key to spell it, so a
-      # query holding one would serialise to a body that parses back
-      # without it -- the same query saved and reloaded answering a
-      # different question. The place to fix that is the grammar, the
-      # way #540's `archived` member does it, not this tool.
-      private def search_query_tasks(document : Search::Document,
-                                     done : Bool?) : Array(Tasks::Task)
+      # Done is not a `Search` concept at all, which is why it was never
+      # a clause and must not become one here. **The asymmetry is forced
+      # rather than chosen**, and it is worth saying so because the next
+      # reader will meet it as an oversight: a `done` *clause* on the
+      # query would be a filter no saved view could ever round-trip.
+      # `SmartView` has no key to spell it, so a query holding one would
+      # serialise to a body that parses back without it -- the same
+      # query saved and reloaded answering a different question. The
+      # place to fix that is the grammar, the way #540's `archived`
+      # member does it, not this tool.
+      private def search_query_tasks(document : Search::Document) : Array(Tasks::Task)
         rows = [] of Tasks::Task
         document.sections.each do |section|
           matched = section.hit_lines.select(&.reasons.any?(&.task_line?))
@@ -822,7 +864,7 @@ module Burl
               LineAddress.new(note_id: section.note_id, line: line.number, text: line.text))
           end.to_set
           next if wanted.empty?
-          Tasks.of_body(note.id, note.title, note.body, note.format, done: done)
+          Tasks.of_body(note.id, note.title, note.body, note.format)
             .each { |task| rows << task if wanted.includes?(task.line) }
         end
         rows
@@ -1979,42 +2021,319 @@ module Burl
       # a model. 200 of those rows is ~90KB: *larger* than the payload
       # that already failed.
       #
-      # 50 is ~23KB at that measured mean, about a third of what was
-      # refused, which leaves headroom for a row fatter than any on that
-      # note and for a client whose budget is smaller than the one that
-      # complained. It is also more tasks than a person acts on in one
-      # sitting, which is the other thing a default should be: the
-      # answer to "show me the tasks", not to "show me all of them".
+      # 50 was that number, and it was right for the question #298
+      # asked: ~23KB at note 39's measured mean, a third of what had been
+      # refused, more tasks than a person acts on in one sitting.
+      #
+      # ## It is 25 since #539, and the evidence #298 could not have had
+      #
+      # #298 measured a listing. What governs is a **client's** cap on
+      # the response, and the tool that made that measurable did not
+      # exist yet. Measured on 2026-09-13, driving `Protocol#handle_line`
+      # against a copy of this repo's own `burl.burl`, note 61 (*Open*,
+      # 349 tasks, 242 open, mean line 433 characters):
+      #
+      # | call | at 50 | at 25 |
+      # |---|---|---|
+      # | default | **81,024** | **59,218** |
+      # | the same with `include_done` | 139,290 | 96,282 |
+      # | second page | 34,738 | 22,142 |
+      # | every task, `limit: 2000` | 464,574 | 467,834 |
+      #
+      # And a refusal, verbatim, from a client reading this server the
+      # same day: `burl_note_read` on note 94 came back as *"result
+      # (75,214 characters across 1 line) exceeds maximum allowed
+      # tokens"*. **75,214 was refused; the default at 50 is 81,024.**
+      # So the post-#539 default at 50 is 16% smaller than the payload
+      # that prompted the epic and is still over the line on that
+      # client. At 25 it is 59,218, which is under it.
+      #
+      # (The two columns are minutes apart against a *live* file and the
+      # open count moved from 242 to 243 between them, which is the
+      # concurrency `fingerprint` exists for, arriving in the
+      # measurement of it.)
+      #
+      # ## There are TWO thresholds, and 25 crosses the one that matters
+      #
+      # Bracketed through a live client against this same note, which is
+      # the first actual measurement of this cap anybody here has:
+      #
+      # | limit | characters | what the caller got |
+      # |---|---|---|
+      # | 50 | 77,688 | **nothing** — "exceeds maximum allowed tokens" |
+      # | 25 | ~57,600 | persisted: a preview plus a file path |
+      # | 15 | — | delivered inline, complete |
+      #
+      # Above the upper threshold the response is destroyed. Between the
+      # two it is *degraded but delivered*. Below, it arrives inline.
+      #
+      # **25 is chosen to cross the refusal, not to reach inline
+      # delivery**, and those are different claims: at 50 the answer does
+      # not exist for the caller, at 25 it does. 15 would buy inline
+      # delivery for one pathological note — 61's entries are enormous
+      # and are not what a task list usually looks like — and charge
+      # every ordinary caller a second round trip for it.
+      #
+      # **This is margin, not a fit.** The refusal is expressed in
+      # *tokens* and reported in characters, so every figure here is in
+      # the wrong unit — a dense row of 32-hex ids tokenises far worse
+      # than prose. Do not compute a limit from these numbers; they
+      # bracket a boundary at one shape and say nothing sharper. And a
+      # row count is the wrong instrument for a byte cap at all: note
+      # 61's *first* page is its fattest, because its newest entries are
+      # its longest, which is the worst direction for the error since the
+      # first page is the one every caller gets.
+      #
+      # (The 59,218 in the table above was once a coordinator's
+      # arithmetic — "roughly 40K" — transcribed into this comment as
+      # though it had been measured. Re-running it, rather than
+      # re-reading it, is what separated the two.)
+      #
+      # **A default is the mitigation and `offset` is the fix.** The
+      # server cannot see the cap at all — that is #539's own framing:
+      # the refusal happens in the client, after this process has
+      # answered, so nothing here records that the answer never arrived.
+      # A smaller default makes the first call likelier to land; paging
+      # is what makes a 464,574-character note reachable.
       #
       # Withholding the rest is not silent — that is the whole point of
-      # keeping `count` the full total beside `truncated`. A caller that
-      # wanted all 159 can say `limit: 159`, or narrow with `done`,
-      # `project` and `context`, which is the same move the tool's own
-      # filters exist for.
-      DEFAULT_TASK_LIMIT = 50
+      # keeping each list's `count` beside its `truncated`. A caller that
+      # wants more says so with `limit`, walks with `offset`, or narrows
+      # with `project` and `context`.
+      DEFAULT_TASK_LIMIT = 25
 
-      # Tasks, addressed, filtered.
+      # Where a page starts (#539).
+      #
+      # `limit` on its own can only ever answer "the first N", which
+      # leaves everything past the first page of a long list reachable
+      # only by asking for a listing no client will accept. Measured on
+      # this repo's own `burl.burl` on 2026-09-13: note 61, *Open*, 334
+      # tasks of mean 433 characters, of which the default listing could
+      # reach the first fifty and nothing else. `offset` is the other
+      # half of that pair.
+      #
+      # It indexes the **matched tasks of one list**, not the lines of
+      # the note and not the two lists together: `open` and `done`
+      # paginate independently of one another and identically to one
+      # another, so `offset: 50` is the second page of each. An index
+      # into the note would be a second meaning for a number this tool
+      # already publishes as `line`, and `line` is an address that has
+      # to keep meaning exactly one thing — the header above is mostly
+      # about why.
+      #
+      # Refused below zero rather than clamped, on `#change_limit`'s
+      # argument: a caller that asked for -5 has a wrong model of what
+      # it is about to receive, and quietly handing it page one would
+      # leave that belief intact. There is deliberately **no upper
+      # bound** — an offset past the end is a caller that has finished
+      # paging, and it is answered with an empty page beside an honest
+      # `count` rather than with a failure.
+      private def task_offset(args : JSON::Any) : Int32
+        offset = arg_i32?(args, "offset") || 0
+        raise ToolFailure.new("offset must be 0 or greater, got #{offset}") if offset < 0
+        offset
+      end
+
+      # The argument #539 replaced, refused by name.
+      #
+      # Dropping it from the schema is not enough: an argument no tool
+      # reads is an argument silently ignored, so `done: true` would
+      # come back as the *open* list with nothing anywhere saying the
+      # question had changed under it. The whole of #539 is a caller
+      # being able to tell what it did not get, and a filter that stops
+      # filtering fails that on the first call.
+      private def refuse_done_filter(args : JSON::Any) : Nil
+        return unless args.as_h?.try(&.has_key?("done"))
+        raise ToolFailure.new(
+          "done is no longer a filter. This tool always answers with two lists, " \
+          "open and done, each carrying its own count: read done.count for how many " \
+          "completed tasks matched, and pass include_done true to have that list " \
+          "carry rows as well as a count.")
+      end
+
+      # The two lists, paged (#539).
+      #
+      # Kept as a method rather than inlined because it is a **contract**
+      # and not merely a shape: #540's ad hoc query answers in this same
+      # envelope, and two places building it by hand is how one contract
+      # becomes two for a caller to learn.
+      #
+      # The split is done here, over tasks `Tasks` was asked for with no
+      # `done` filter at all, rather than by making two filtered calls:
+      # one parse of the body, and `open.count + done.count` is then an
+      # arithmetic identity over that parse rather than two numbers that
+      # could disagree.
+      private def write_task_lists(json : JSON::Builder, tasks : Array(Tasks::Task),
+                                   offset : Int32, limit : Int32, include_done : Bool) : Nil
+        open_tasks, done_tasks = tasks.partition { |task| !task.done }
+        json.field "open" { write_task_page(json, open_tasks, offset, limit) }
+        json.field "done" do
+          write_task_page(json, done_tasks, offset, limit, requested: include_done)
+        end
+      end
+
+      # One list's page, and the three numbers that make it readable.
+      #
+      # ## `truncated` is mechanical, including about the withheld list
+      #
+      # `offset + tasks.size < count`, and nothing else. At `offset: 0`
+      # that is exactly what the word meant before #539, which is what
+      # keeps it honest for a caller that never pages. On the `done`
+      # list of a default call it is therefore **true** — completed
+      # tasks matched and none were sent — and `requested` beside it is
+      # what says *why*: not asked for, rather than cut by `limit`.
+      # Special-casing it to `false` there would make one field mean two
+      # different things depending on another field, which is worse than
+      # a word that reads a little oddly in one case.
+      #
+      # `requested` is emitted on `done` alone. `open` is served on
+      # every call, so the same field there would be a constant, and a
+      # constant in a payload is one more thing a reader has to keep
+      # checking is still constant.
+      private def write_task_page(json : JSON::Builder, tasks : Array(Tasks::Task),
+                                  offset : Int32, limit : Int32,
+                                  requested : Bool? = nil) : Nil
+        page =
+          if requested == false
+            [] of Tasks::Task
+          else
+            tasks[offset, limit]? || [] of Tasks::Task
+          end
+
+        json.object do
+          # The full matched total, above a page that may be shorter
+          # than it — the pair the other capped tools report, and the
+          # only thing that makes the cut honest.
+          json.field "count", tasks.size
+          json.field "offset", offset
+          json.field "truncated", offset + page.size < tasks.size
+          json.field "requested", requested unless requested.nil?
+          json.field "tasks" do
+            json.array { page.each { |task| write_task(json, task) } }
+          end
+        end
+      end
+
+      # What makes `offset` paging honest rather than merely convenient
+      # (#539).
+      #
+      # ## The defect offset has, stated rather than left unmeasured
+      #
+      # `offset` counts *positions*, so it is a partition of the matched
+      # tasks only while those tasks hold still. A second writer that
+      # inserts a line above the cursor between two pages pushes every
+      # later task down one position, and the next page silently repeats
+      # one; a deletion silently skips one. Neither shows up anywhere in
+      # the answer, and both are the realistic case rather than a
+      # contrived one — burl is explicitly meant to be open on this file
+      # while an assistant reads it, and the note this epic was filed
+      # about is edited by the person doing the reading.
+      #
+      # A cursor by block `stable_id` would not have that failure, and
+      # it is **not available at this layer**: `Tasks::Task` carries no
+      # stable id, and the single-note path — the path paging is for —
+      # is `Tasks.of_body`, a pure function over a body string with no
+      # database handle. Reaching the `blocks` table from there is a
+      # change to `Tasks`, not to this surface. It also trades the
+      # failure rather than removing it: a stable id is identity and not
+      # order, so a cursor whose line was deleted between pages cannot
+      # resolve at all.
+      #
+      # ## So the failure is made *detectable* instead
+      #
+      # `fingerprint` is a digest of **the population this call
+      # paginated** — every matched task's note, line and raw text, in
+      # the order they were listed, hashed out of the same read the page
+      # came from. Unchanged across two pages, the pages partition.
+      # Changed, the population moved underneath the paging and the
+      # caller restarts.
+      #
+      # ## It is deliberately not the note's stored hash
+      #
+      # The obvious cheaper answer is `Merkle#hash_of` — the string
+      # `burl_note_read` already publishes as `hash` and
+      # `burl_note_set_body` takes as `base` — and it was written that
+      # way first, on the reasoning that a caller should not have to
+      # learn a fifth identifier.
+      #
+      # **The two answer different questions**, and the difference is
+      # not academic in either direction:
+      #
+      # - A note hash moves when the *note* changes. `Notes#rename`,
+      #   `#set_format`, `#set_icon` and `#set_rich_spans` all move it
+      #   and move no task, because `Merkle.serialize_note` carries the
+      #   title, the format and the icon. A caller paging *Open* would
+      #   be sent back to page one because somebody renamed the note.
+      # - Under a filter it is noisier still: a listing narrowed by
+      #   `project` or `due_before` would restart on a change to a line
+      #   the filter excluded and the caller never saw.
+      # - And it is silent exactly where a guard matters most. A listing
+      #   over **every** note has no one note to hash, so the field
+      #   would be `null` there — and `null == null` reads as
+      #   *unchanged* to a caller doing exactly the comparison this
+      #   field asks for. Vacuous on the largest listing there is.
+      #
+      # A digest of the population is none of those things, because it
+      # is taken over what was actually paged.
+      #
+      # **It guards the PARTITION, not the CONTENT of rows already
+      # fetched.** `note_title` rides on every row (`Tasks::Task`), so a
+      # rename changes what a later page says while this value correctly
+      # reports that the pages still line up. That is the field doing
+      # its job and it is worth stating, because it reads like a bug to
+      # somebody who finds it rather than reads it. The population's
+      # *order* cannot drift under a rename either: `Tasks#all` is
+      # `ORDER BY id` (tasks.cr), and an id is immutable.
+      private def task_fingerprint(tasks : Array(Tasks::Task)) : String
+        Merkle.digest(String.build do |io|
+          tasks.each do |task|
+            # `\0` rather than a space: a separator a todo.txt line
+            # cannot contain, so no two populations can collide by one
+            # task's text ending where the next one's note id begins.
+            io << task.note_id << '\0' << task.line << '\0' << task.raw << '\0'
+          end
+        end)
+      end
+
+      # Tasks, addressed, filtered, and split in two.
       #
       # The filters go through to `Tasks`, which is where their semantics
       # are documented and argued for: `project` and `context` are the
-      # tag *without* its sigil, matching is exact including case, and
-      # `done: false` selects open tasks rather than meaning "no filter".
+      # tag *without* its sigil, and matching is exact including case.
       # `due_before` is the one argument that is reshaped on the way in —
       # a `YYYY-MM-DD` string over the wire, because JSON has no date and
       # the model is going to write one anyway, turned into a `Time` by
       # `Todotxt.parse_date` so that this file does not become a second
       # place with an opinion about whether a date token is a date.
       #
-      # `limit` bounds the *listing* and nothing else: the filters run
-      # first and `count` is what they matched, so a truncated answer
-      # still reports honestly how many tasks the caller's question has.
-      # `DEFAULT_TASK_LIMIT` argues the number.
+      # `limit` bounds one *page of one list* and nothing else: the
+      # filters run first, each list's `count` is what they matched for
+      # it, and a short page still reports honestly how many tasks the
+      # caller's question has. `DEFAULT_TASK_LIMIT` argues the number
+      # and `#task_offset` argues the other half of the pair.
+      #
+      # ## Two lists, and `done` is no longer one of the filters (#539)
+      #
+      # The answer is `open` and `done`, each with its own `count`,
+      # `offset`, `truncated` and `tasks`, and the `done` list carries
+      # rows only when `include_done` asks for them. That is a reshape of
+      # the *answer* rather than a filter on it, and the difference is
+      # the point: a listing that simply dropped completed tasks would
+      # leave a caller unable to tell "none are done" from "I asked for
+      # the open ones", where `done.count` answers that on every call
+      # including the default one.
+      #
+      # `#refuse_done_filter` says why the old boolean is refused rather
+      # than ignored.
       private def task_list(args : JSON::Any) : String
+        refuse_done_filter(args)
+
         project = arg_s?(args, "project")
         context = arg_s?(args, "context")
-        done = arg_b?(args, "done")
         due_before = arg_date?(args, "due_before")
         limit = change_limit(args, DEFAULT_TASK_LIMIT)
+        offset = task_offset(args)
+        include_done = arg_b?(args, "include_done") || false
 
         tasks =
           if note_id = arg_i64?(args, "note_id")
@@ -2028,21 +2347,15 @@ module Burl
             # `of_body` below is the same parse `#of` would have done.
             note = task_note(note_id)
             Tasks.of_body(note.id, note.title, note.body, note.format,
-              project: project, context: context, done: done, due_before: due_before)
+              project: project, context: context, done: nil, due_before: due_before)
           else
-            @tasks.all(project: project, context: context, done: done, due_before: due_before)
+            @tasks.all(project: project, context: context, done: nil, due_before: due_before)
           end
 
         JSON.build do |json|
           json.object do
-            # The full matched total, above a listing that may be
-            # shorter than it — the pair the other capped tools report,
-            # and the only thing that makes the cut honest.
-            json.field "count", tasks.size
-            json.field "truncated", tasks.size > limit
-            json.field "tasks" do
-              json.array { tasks.first(limit).each { |task| write_task(json, task) } }
-            end
+            write_task_lists(json, tasks, offset, limit, include_done)
+            json.field "fingerprint", task_fingerprint(tasks)
           end
         end
       end
@@ -5107,12 +5420,21 @@ module Burl
                        "names a scope entry whose note is gone -- the search ran on what " \
                        "was left. widenings appear only when nothing matched: each is a " \
                        "relaxation that WAS RUN, with the hits it would really find. " \
-                       "Both listings are capped independently: note_count and task_count " \
-                       "are the full totals matched, notes_truncated and tasks_truncated " \
-                       "say whether each was cut. The caps are on the listings and not on " \
-                       "the search, so a row in tasks can name a note the cut notes list " \
-                       "did not reach -- raise limit or narrow the query rather than " \
-                       "reading that as an inconsistency.",
+                       "THE LISTINGS ARE burl_task_list's, FIELD FOR FIELD: notes is an " \
+                       "object {count, offset, truncated, notes}, and the matched task " \
+                       "lines arrive as the same two lists that tool answers with -- open " \
+                       "and done, each {count, offset, truncated, tasks}, done carrying no " \
+                       "rows and a requested false unless you pass include_done true. " \
+                       "offset and limit page all three the same way, and fingerprint is " \
+                       "the same guard: a digest of the task lines this call matched, " \
+                       "comparable only between calls whose query arguments are identical. " \
+                       "notes is the QUERY's answer and include_done does not narrow it, so " \
+                       "a note whose only task hits are completed lines still appears there " \
+                       "with no rows in open -- done.count is what explains that, and the " \
+                       "drawer running the same query shows the same notes. The caps are on " \
+                       "the listings and not on the search, so a row in open can name a note " \
+                       "the cut notes list did not reach -- raise limit, page with offset, " \
+                       "or narrow the query rather than reading that as an inconsistency.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -5126,8 +5448,9 @@ module Burl
                "prio":{"type":"array","items":{"type":"string"},"description":"Priority tokens written (A), a leading - to exclude"},
                "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio"}},"required":["join"]}},
                "lines":{"type":"integer","description":"Context lines reported around a hit, #{Search::MIN_CONTEXT_LINES}-#{Search::MAX_CONTEXT_LINES}, default #{Search::DEFAULT_CONTEXT_LINES}"},
-               "done":{"type":"boolean","description":"Filters the tasks listing only: true keeps completed tasks, false keeps open ones; omit for both. Same rule as burl_task_list"},
-               "limit":{"type":"integer","description":"Maximum notes and maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. note_count and task_count are always the full totals"}},
+               "include_done":{"type":"boolean","description":"true makes the done list carry rows as well as its count; default false, which still reports done.count. Same rule as burl_task_list"},
+               "offset":{"type":"integer","description":"Where the page starts within each of notes, open and done, 0 or greater, default 0. Compare fingerprint across pages: it is a digest of the matched task lines, and a change means the population moved and the pages no longer partition"},
+               "limit":{"type":"integer","description":"Maximum notes and maximum tasks per page, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. Each listing's count is always the full total it matched"}},
              "required":[]}
             JSON
         ),
@@ -5165,8 +5488,9 @@ module Burl
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"The saved view's note id; a note of any other format is refused"},
-               "done":{"type":"boolean","description":"Filters the tasks listing only: true keeps completed tasks, false keeps open ones; omit for both"},
-               "limit":{"type":"integer","description":"Maximum notes and maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. note_count and task_count are always the full totals"}},
+               "include_done":{"type":"boolean","description":"true makes the done list carry rows as well as its count; default false, which still reports done.count. Same rule as burl_task_list"},
+               "offset":{"type":"integer","description":"Where the page starts within each of notes, open and done, 0 or greater, default 0. Compare fingerprint across pages: it is a digest of the matched task lines, and a change means the population moved and the pages no longer partition"},
+               "limit":{"type":"integer","description":"Maximum notes and maximum tasks per page, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. Each listing's count is always the full total it matched"}},
              "required":["id"]}
             JSON
         ),
@@ -5614,27 +5938,57 @@ module Burl
                        "#{Tasks::MARKDOWN_FORMAT} uses the list nesting the markdown parser " \
                        "found. " \
                        "Filters combine, and matching is exact including case: project and " \
-                       "context name the tag without its + or @ sigil, and done true keeps " \
-                       "completed tasks while done false keeps open ones. The project, context " \
+                       "context name the tag without its + or @ sigil. The project, context " \
                        "and due_before filters therefore match #{Tasks::FORMAT} tasks and " \
-                       "adopted #{Tasks::MARKDOWN_FORMAT} ones, never an unadopted item; done " \
-                       "filters every task. Filters never change the nesting fields: they are " \
+                       "adopted #{Tasks::MARKDOWN_FORMAT} ones, never an unadopted item. " \
+                       "Filters never change the nesting fields: they are " \
                        "read from the whole note, so parent_line can name a task a filter " \
                        "dropped and open_children can count one. " \
                        "line counts every line of the note, blank ones included, " \
                        "so it is not a position in this list; a markdown item that wraps over " \
-                       "several lines is addressed at the line carrying its checkbox. The " \
-                       "listing is capped: count is always the full number of tasks the filters " \
-                       "matched, tasks holds at most limit of them, and truncated says whether " \
-                       "anything was cut.",
+                       "several lines is addressed at the line carrying its checkbox. " \
+                       "THE ANSWER IS TWO LISTS: open and done, each an object with its own " \
+                       "count (every matching task, not just the ones sent), offset, tasks " \
+                       "and truncated (true when offset + tasks.size is less than count, so " \
+                       "there is more to page through). BY DEFAULT THE DONE LIST CARRIES NO " \
+                       "ROWS -- it reports done.count and requested false, so you always " \
+                       "learn how many completed tasks matched even when you did not ask for " \
+                       "them; pass include_done true to have it carry rows too. done is no " \
+                       "longer a filter and is refused if sent. Page with offset and limit: " \
+                       "they apply to each list separately and identically, so offset 50 is " \
+                       "the second page of each, and successive pages of one list partition " \
+                       "it -- no task twice, none missed -- FOR AS LONG AS fingerprint IS " \
+                       "UNCHANGED. fingerprint is a digest of the tasks this call matched, " \
+                       "taken from the same read the page came from: offset counts " \
+                       "positions, so a line " \
+                       "inserted or removed above your cursor by somebody else between two " \
+                       "pages shifts every later task and makes the pages repeat or skip " \
+                       "one. Compare fingerprint across pages and start over if it moved. " \
+                       "Every listing has one, including a listing over every note. " \
+                       "IT IS COMPARABLE ONLY BETWEEN CALLS WHOSE OTHER ARGUMENTS ARE " \
+                       "IDENTICAL: change note_id, a filter or include_done and you have " \
+                       "asked about a different population, so a different fingerprint is " \
+                       "correct and says nothing about whether anybody edited the file. " \
+                       "It is also " \
+                       "NOT the note hash burl_note_read returns: that one answers whether " \
+                       "the NOTE changed, so renaming the note or changing its icon moves " \
+                       "it while moving no task, and a listing over every note has no such " \
+                       "hash at all. It guards the PARTITION and not the CONTENT of rows " \
+                       "you already hold -- note_title rides on every row, so a rename " \
+                       "changes what a later page says while the fingerprint correctly " \
+                       "reports that the pages still line up. " \
+                       "Paging does not change what line " \
+                       "means: it is still the address burl_task_complete and the other task " \
+                       "tools take.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "note_id":{"type":"integer","description":"List only this note's tasks; omit for every task in the database"},
-               "limit":{"type":"integer","description":"Maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. count is always the full total matched and truncated says whether the listing was cut"},
+               "limit":{"type":"integer","description":"Maximum tasks per list per page, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. Each list's count is always the full total it matched and its truncated says whether more remain"},
+               "offset":{"type":"integer","description":"Where this page starts within each list, 0 or greater, default 0. Applies to open and done separately and identically, so offset #{DEFAULT_TASK_LIMIT} with the default limit is the second page of each. An offset past the end answers with an empty page and an honest count, not an error"},
+               "include_done":{"type":"boolean","description":"true makes the done list carry rows as well as its count; default false, which still reports done.count so you learn how many completed tasks matched"},
                "project":{"type":"string","description":"Keep tasks carrying this +project tag, named without the +; never matches an unadopted markdown item"},
                "context":{"type":"string","description":"Keep tasks carrying this @context tag, named without the @; never matches an unadopted markdown item"},
-               "done":{"type":"boolean","description":"true keeps completed tasks, false keeps open ones; omit for both"},
                "due_before":{"type":"string","description":"Keep tasks whose due: date falls strictly before this YYYY-MM-DD day; drops every task with no due date, so it never matches an unadopted markdown item"}},
              "required":[]}
             JSON

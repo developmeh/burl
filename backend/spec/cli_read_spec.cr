@@ -532,9 +532,17 @@ describe Burl::CLI do
 
         from_mcp = reading(path) do |db|
           tools = Burl::MCP::Tools.new(Burl::Notes.new(db.db), db)
-          answer = JSON.parse(tools.call("burl_task_list", JSON.parse("{}")))
-          answer["truncated"].as_bool.should be_false
-          answer["tasks"].as_a
+          # `include_done`, because the CLI verb caps and splits
+          # nothing: since #539 the tool's default withholds the done
+          # rows, and comparing a full listing against a partial one
+          # would report a difference in the rows rather than in the
+          # serialiser -- which is the one thing this example is for.
+          answer = JSON.parse(tools.call("burl_task_list",
+            JSON.parse(%({"include_done":true}))))
+          answer["open"]["truncated"].as_bool.should be_false
+          answer["done"]["truncated"].as_bool.should be_false
+          (answer["open"]["tasks"].as_a + answer["done"]["tasks"].as_a)
+            .sort_by { |task| {task["note_id"].as_i64, task["line"].as_i} }
         end
 
         from_cli.should eq(from_mcp)

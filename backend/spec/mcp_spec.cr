@@ -234,9 +234,41 @@ private def with_tasks(&)
   end
 end
 
-# `burl_task_list`'s rows, as an array.
-private def listed(tools : Burl::MCP::Tools, arguments : String) : Array(JSON::Any)
-  JSON.parse(tools.call("burl_task_list", args(arguments)))["tasks"].as_a
+# `burl_task_list`'s rows, as an array — from the `open` list unless
+# asked for the other one, since #539 split the answer in two.
+#
+# The default is `open` rather than the two concatenated because that is
+# what the tool's own default answers. A helper that quietly assembled a
+# third list would let every example below assert a shape no caller can
+# actually receive, which is the failure mode the split exists to end.
+private def listed(tools : Burl::MCP::Tools, arguments : String,
+                   list : String = "open") : Array(JSON::Any)
+  JSON.parse(tools.call("burl_task_list", args(arguments)))[list]["tasks"].as_a
+end
+
+# The `done` rows. The argument has to spell `include_done` itself:
+# forgetting it is not a silent pass, it is an empty array where the
+# example expects rows, which is #539's default doing exactly what it
+# was built to do to a caller that did not ask.
+private def listed_done(tools : Burl::MCP::Tools, arguments : String) : Array(JSON::Any)
+  listed(tools, arguments, "done")
+end
+
+# Both lists, re-assembled in the note's own line order — what `listed`
+# meant before #539 split the answer.
+#
+# For the examples that are about a *row* rather than about the split:
+# what `source`, `depth`, `parent_line` or `raw` says is the same
+# question it was, and rewriting those to walk two lists would be
+# rewriting them to be about something else. It spells `include_done`
+# rather than hiding it, and it is deliberately not what `listed`
+# defaults to, because the tool's default answers one list and an
+# example asserting a shape no caller receives is worth nothing.
+private def listed_all(tools : Burl::MCP::Tools, arguments : String) : Array(JSON::Any)
+  merged = arguments == "{}" ? %({"include_done":true}) : %(#{arguments.rchop},"include_done":true})
+  answer = JSON.parse(tools.call("burl_task_list", args(merged)))
+  (answer["open"]["tasks"].as_a + answer["done"]["tasks"].as_a)
+    .sort_by { |task| {task["note_id"].as_i64, task["line"].as_i} }
 end
 
 # `TASKS_BODY`'s markdown counterpart (#273), shaped around what makes
@@ -296,9 +328,20 @@ end
 # The `line` of every task `burl_search_query` returned, in order. The
 # number that addresses a task, which is what these examples are about
 # whenever they are about which tasks came back.
-private def search_task_lines(tools : Burl::MCP::Tools, arguments : String) : Array(Int32)
-  JSON.parse(tools.call("burl_search_query", args(arguments)))["tasks"]
+private def search_task_lines(tools : Burl::MCP::Tools, arguments : String,
+                              list : String = "open") : Array(Int32)
+  JSON.parse(tools.call("burl_search_query", args(arguments)))[list]["tasks"]
     .as_a.map(&.["line"].as_i)
+end
+
+# Both of a search's task lists, in line order — the pre-#539 `tasks`
+# array, for the examples that are about *which lines matched* rather
+# than about the split.
+private def search_task_lines_all(tools : Burl::MCP::Tools, arguments : String) : Array(Int32)
+  merged = arguments == "{}" ? %({"include_done":true}) : %(#{arguments.rchop},"include_done":true})
+  answer = JSON.parse(tools.call("burl_search_query", args(merged)))
+  (answer["open"]["tasks"].as_a + answer["done"]["tasks"].as_a)
+    .map(&.["line"].as_i).sort
 end
 
 # The note that produced #298, rebuilt at the size that produced it.
@@ -331,6 +374,56 @@ private def with_big_task_note(&)
     note = notes.create(nil, "Backlog", body: BIG_TASKS_BODY, format: Burl::Tasks::FORMAT)
     yield tools, note.id
   end
+end
+
+# #539's corpus: **both** lists longer than one page, and interleaved.
+#
+# Two properties, and neither is decoration.
+#
+# **Both lists exceed `DEFAULT_TASK_LIMIT`.** A pagination contract
+# asserted over a corpus that fits in one page returns the same answer
+# whether or not paging works at all — the positive control for "does
+# offset do anything" is a second page that exists.
+#
+# **The done lines are interleaved rather than trailing.** With every
+# completed task at the end of the note, a partition implemented as
+# "the first N rows" and a partition implemented correctly agree on
+# every assertion, so the fixture would be measuring nothing. Every
+# third line here is done, which is also why the *lines* of one list are
+# not contiguous — the thing that makes `line` an address rather than an
+# index worth re-asserting once paging exists.
+#
+# Shaped on the note that produced the epic: *Open*, note 61 of this
+# repo's own `burl.burl`, 334 tasks of mean 433 characters on
+# 2026-09-13. A row has to weigh what a real row weighs or an example
+# asserting bytes is asserting its own fixture.
+PAGED_TASKS      = 190
+PAGED_TASKS_DONE = PAGED_TASKS // 3
+PAGED_TASKS_OPEN = PAGED_TASKS - PAGED_TASKS_DONE
+PAGED_TASKS_BODY = String.build do |io|
+  PAGED_TASKS.times do |i|
+    done = i % 3 == 2
+    io << "x 2026-09-0#{i % 9 + 1} " if done
+    io << "(B) " if !done && i % 7 == 0
+    io << "2026-08-01 Open list entry #{i}: a paragraph-length line of the kind that makes "
+    io << "this note unreadable in one call, which is the whole reason the listing pages "
+    io << "at all +burl @mcp due:2026-09-#{"%02d" % (i % 28 + 1)} id:#{i}\n"
+  end
+end
+
+private def with_paged_task_note(&)
+  with_tools do |tools, notes|
+    note = notes.create(nil, "Open", body: PAGED_TASKS_BODY, format: Burl::Tasks::FORMAT)
+    yield tools, note.id, notes
+  end
+end
+
+# Every `line` of one list of one page, in order.
+private def page_lines(tools : Burl::MCP::Tools, id : Int64, list : String,
+                       offset : Int32, limit : Int32) : Array(Int32)
+  arguments = %({"note_id":#{id},"offset":#{offset},"limit":#{limit},"include_done":true})
+  JSON.parse(tools.call("burl_task_list", args(arguments)))[list]["tasks"]
+    .as_a.map(&.["line"].as_i)
 end
 
 # A published copy that has moved on without home — the state
@@ -649,6 +742,21 @@ describe Burl::MCP::Protocol do
       instructions.should contain(Burl::Tasks::FORMAT)
       instructions.should contain(Burl::Tasks::MARKDOWN_FORMAT)
       instructions.should contain("checkbox")
+    end
+
+    it "tells a client to page a long listing rather than raise the cap (#539)" do
+      # The failure #539 was filed about is invisible from in here: a
+      # listing too large for whatever is reading it is refused by the
+      # CLIENT, after this server has answered, so nothing server-side
+      # records that the answer never arrived. A tool description is
+      # read once the tool has been chosen; the preamble is read first,
+      # which is where a caller has to learn that the answer to a long
+      # note is another page and not a bigger limit.
+      instructions = Burl::MCP::Protocol::INSTRUCTIONS
+      instructions.should contain("offset")
+      instructions.should contain("include_done")
+      instructions.should contain("fingerprint")
+      instructions.should contain("never by raising the cap")
     end
 
     it "names no tool in the instructions that is not in the table" do
@@ -2564,8 +2672,13 @@ describe Burl::MCP::Tools do
   describe "tasks" do
     it "reports the line of the note, not the position in the list" do
       with_tasks do |tools, notes, id|
-        result = JSON.parse(tools.call("burl_task_list", args("{}")))
-        result["count"].as_i.should eq(3)
+        result = JSON.parse(tools.call("burl_task_list", args(%({"include_done":true}))))
+        # #539's arithmetic control, and it is free on every call: the
+        # two lists partition the note's tasks, so their counts sum to
+        # what the parser found. A split that dropped or doubled a task
+        # fails here without anybody having to enumerate which one.
+        result["open"]["count"].as_i.should eq(2)
+        result["done"]["count"].as_i.should eq(1)
 
         # The pair of tools' whole contract in one assertion. Element 1
         # of `Todotxt.parse` is line 3 of the body, and a listing that
@@ -2573,10 +2686,11 @@ describe Burl::MCP::Tools do
         # a blank line -- silently, since a blank line is a legal thing
         # to write `x ` onto and nothing would report a failure.
         Todotxt.parse(TASKS_BODY).size.should eq(3)
-        result["tasks"].as_a.map(&.["line"].as_i).should eq([0, 3, 5])
+        rows = result["open"]["tasks"].as_a + result["done"]["tasks"].as_a
+        rows.map(&.["line"].as_i).should eq([0, 3, 5])
 
         lines = Burl::Blocks.split(TASKS_BODY)
-        result["tasks"].as_a.each do |task|
+        rows.each do |task|
           task["note_id"].as_i64.should eq(id)
           task["note_title"].as_s.should eq("Chores")
           # `raw` is the line, byte for byte -- what lets a caller check
@@ -2586,18 +2700,74 @@ describe Burl::MCP::Tools do
       end
     end
 
-    it "filters by project, context and done without folding case" do
+    it "answers with two lists and withholds the done one until asked (#539)" do
       with_tasks do |tools|
-        listed(tools, %({"project":"Home"})).map(&.["line"].as_i).should eq([3, 5])
+        # The default: open rows, and a done list that reports its size
+        # and sends nothing. `count` beside an empty `tasks` is the
+        # whole point -- a caller learns there is one completed task
+        # here without having been handed it, where a listing that
+        # simply filtered them out would leave "none are done" and "I
+        # did not ask" indistinguishable.
+        default = JSON.parse(tools.call("burl_task_list", args("{}")))
+        default["open"]["tasks"].as_a.map(&.["line"].as_i).should eq([0, 3])
+        default["done"]["count"].as_i.should eq(1)
+        default["done"]["tasks"].as_a.should be_empty
+        default["done"]["requested"].as_bool.should be_false
+        # `truncated` stays mechanical -- one matched, none sent -- and
+        # `requested` beside it is what says the limit was not the
+        # reason. Special-casing this to false would make one field mean
+        # two things depending on the other.
+        default["done"]["truncated"].as_bool.should be_true
+        # `open` carries no `requested`: it is served on every call, and
+        # a field that is always true is one more thing to keep checking
+        # is still always true.
+        default["open"].as_h.has_key?("requested").should be_false
+
+        asked = JSON.parse(tools.call("burl_task_list", args(%({"include_done":true}))))
+        asked["done"]["tasks"].as_a.map(&.["line"].as_i).should eq([5])
+        asked["done"]["requested"].as_bool.should be_true
+        asked["done"]["truncated"].as_bool.should be_false
+        # And asking for the done list does not take the open one away.
+        asked["open"]["tasks"].as_a.map(&.["line"].as_i).should eq([0, 3])
+      end
+    end
+
+    it "refuses the done filter by name rather than ignoring it (#539)" do
+      with_tasks do |tools|
+        # The failure this prevents is the quiet one. An argument no
+        # tool reads is an argument silently dropped, so `done: true`
+        # would come back as the *open* list -- the opposite of what was
+        # asked -- with nothing in the payload saying the question had
+        # changed. Both spellings refuse, because both are a caller
+        # holding the pre-#539 contract.
+        [%({"done":true}), %({"done":false})].each do |arguments|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /done is no longer a filter/) do
+            tools.call("burl_task_list", args(arguments))
+          end
+        end
+        # And the refusal names what to send instead, which is the
+        # difference between a wall and a redirection.
+        message = begin
+          tools.call("burl_task_list", args(%({"done":true})))
+          ""
+        rescue error : Burl::MCP::Tools::ToolFailure
+          error.message.to_s
+        end
+        message.should contain("include_done")
+        message.should contain("done.count")
+      end
+    end
+
+    it "filters by project and context without folding case" do
+      with_tasks do |tools|
+        # Line 5 carries `+Home` and is done, so the filter keeps it and
+        # the split puts it in the other list. That is why this expects
+        # `[3]` where it expected `[3, 5]` before #539: the filter did
+        # not change, the envelope did.
+        listed(tools, %({"project":"Home"})).map(&.["line"].as_i).should eq([3])
+        listed_done(tools, %({"project":"Home","include_done":true}))
+          .map(&.["line"].as_i).should eq([5])
         listed(tools, %({"context":"Phone"})).map(&.["line"].as_i).should eq([0])
-        # `done: false` is a filter for open tasks and not an absent
-        # argument -- the distinction `#arg_b?` is written the long way
-        # round to preserve, since `as_bool? || raise` would reject it as
-        # missing and `as_bool? || true` would answer the opposite
-        # question.
-        listed(tools, %({"done":false})).map(&.["line"].as_i).should eq([0, 3])
-        listed(tools, %({"done":true})).map(&.["line"].as_i).should eq([5])
-        listed(tools, %({"project":"Home","done":false})).map(&.["line"].as_i).should eq([3])
         # Exact, including case: `Tasks` deliberately does not decide on
         # every caller's behalf that `+home` and `+Home` are one project.
         listed(tools, %({"project":"home"})).should be_empty
@@ -2614,23 +2784,23 @@ describe Burl::MCP::Tools do
         # fraction of it, which is the entire fix.
         whole = tools.call("burl_task_list", args(%({"note_id":#{id},"limit":#{BIG_TASKS}})))
         whole.bytesize.should be > 60_000
-        JSON.parse(whole)["truncated"].should be_false
-        JSON.parse(whole)["tasks"].as_a.size.should eq(BIG_TASKS)
+        JSON.parse(whole)["open"]["truncated"].should be_false
+        JSON.parse(whole)["open"]["tasks"].as_a.size.should eq(BIG_TASKS)
 
         capped = tools.call("burl_task_list", args(%({"note_id":#{id}})))
-        # 34_000 rather than #298's 30_000, in two steps and both of
-        # them recorded: #292 gave every row an `adopted` field, fifteen
-        # bytes fifty times over, and #291 gave it `depth`,
-        # `parent_line`, `children` and `open_children` -- sixty-three
-        # bytes a row, and the 33_354 this measured the moment they
-        # landed. A bound that moves when a field is added is the bound
-        # doing its job -- the *ratio* below is the assertion that
-        # carries #298's actual claim, and a row growing by a quarter
-        # would still trip this one.
-        capped.bytesize.should be < 34_000
+        # 18_000, and the history of this number is the history of the
+        # default. #298 wrote 30_000 for fifty rows; #292's `adopted`
+        # and #291's four nesting fields pushed it to 33_354 measured,
+        # so the bound became 34_000. #539 halved the default to 25 on a
+        # client refusal at 75,214 characters, which halves this too.
+        #
+        # A bound that moves when a field is added is the bound doing
+        # its job. The *ratio* below is the assertion carrying #298's
+        # actual claim, and it survives every one of those moves.
+        capped.bytesize.should be < 18_000
         capped.bytesize.should be < whole.bytesize // 2
 
-        listing = JSON.parse(capped)
+        listing = JSON.parse(capped)["open"]
         # The pair that makes a cut honest rather than silent: `count`
         # is everything the filters matched, `tasks` is what fitted, and
         # `truncated` says the two disagree. A model reading `count: 159`
@@ -2646,26 +2816,293 @@ describe Burl::MCP::Tools do
       end
     end
 
-    it "counts what the filters matched, not what the listing carried" do
+    it "counts what the filters matched, not what the page carried" do
       with_big_task_note do |tools, id|
-        # One completed line, so `done` is a filter with something to
-        # do here rather than a no-op over a uniform fixture.
+        # One completed line, so the split has something to do here
+        # rather than being a no-op over a uniform fixture.
         JSON.parse(tools.call("burl_task_complete", args(%({"note_id":#{id},"line":0}))))["changed"]
           .should be_true
 
         listing = JSON.parse(tools.call("burl_task_list",
-          args(%({"note_id":#{id},"done":false,"limit":10}))))
+          args(%({"note_id":#{id},"limit":10}))))
         # 158 open, ten of them listed. `count` answering "10" would be
         # a number a caller cannot use for anything -- it is already the
         # length of the array beside it.
-        listing["count"].should eq(BIG_TASKS - 1)
-        listing["tasks"].as_a.size.should eq(10)
-        listing["truncated"].should be_true
+        listing["open"]["count"].should eq(BIG_TASKS - 1)
+        listing["open"]["tasks"].as_a.size.should eq(10)
+        listing["open"]["truncated"].should be_true
 
-        # And a filter narrow enough to fit is not reported as cut.
-        fits = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id},"done":true}))))
+        # And a list narrow enough to fit is not reported as cut. The
+        # single completed line is that list since #539, where it used
+        # to be a `done: true` filter over the same note.
+        fits = JSON.parse(tools.call("burl_task_list",
+          args(%({"note_id":#{id},"include_done":true}))))["done"]
         fits["count"].should eq(1)
         fits["truncated"].should be_false
+        fits["tasks"].as_a.size.should eq(1)
+      end
+    end
+
+    it "pages a list into a partition -- no task twice, none missing (#539)" do
+      with_paged_task_note do |tools, id|
+        limit = 50
+        # The fixture is the control: both lists are longer than one
+        # page, so a tool that ignored `offset` entirely would hand back
+        # page one four times and fail on the very first duplicate.
+        PAGED_TASKS_OPEN.should be > limit
+        PAGED_TASKS_DONE.should be > limit
+
+        {"open" => PAGED_TASKS_OPEN, "done" => PAGED_TASKS_DONE}.each do |list, total|
+          walked = [] of Int32
+          offset = 0
+          # **The bound is not defensive tidiness; it is what converts a
+          # hang into a red.** Do not remove it as noise.
+          #
+          # A tool that ignored `offset` answers page one for ever, so
+          # `while page.size > 0` -- which is how this was first written
+          # -- cannot terminate against exactly the behaviour #539
+          # exists to remove. Measured: the suite stopped dead at 109
+          # examples, no failure, no output, no timeout. That is worse
+          # than a control that cannot fail, because a red at least
+          # prints, and silence is the one signal that reads as "still
+          # working".
+          #
+          # Two pages of slack over what the list needs, so a tool that
+          # overruns shows up in the assertions below -- `walked.size`
+          # against the list's own total -- rather than in a stall.
+          ((total // limit) + 2).times do
+            page = page_lines(tools, id, list, offset, limit)
+            break if page.empty?
+            walked.concat(page)
+            offset += limit
+          end
+
+          # Partition, both halves of the word asserted: every task
+          # exactly once (`uniq` cannot shrink it) and every task at all
+          # (the size is the list's own reported total).
+          walked.size.should eq(total)
+          walked.uniq.size.should eq(total)
+          # And in the note's own order across the page boundaries,
+          # which is what makes "page 2" mean the next fifty rather than
+          # fifty arbitrary ones.
+          walked.should eq(walked.sort)
+        end
+      end
+    end
+
+    it "partitions the note's tasks between the two lists, arithmetically (#539)" do
+      with_paged_task_note do |tools, id|
+        listing = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id}}))))
+        # The free control the split buys: the two counts against a
+        # direct count of the note's task lines, taken here off the
+        # fixture's own text rather than off either number being
+        # checked. A task counted twice or dropped between the lists
+        # cannot survive this, and nobody has to enumerate which one.
+        direct = PAGED_TASKS_BODY.lines.count { |line| !line.blank? }
+        direct.should eq(PAGED_TASKS)
+        (listing["open"]["count"].as_i + listing["done"]["count"].as_i).should eq(direct)
+        listing["open"]["count"].as_i.should eq(PAGED_TASKS_OPEN)
+        listing["done"]["count"].as_i.should eq(PAGED_TASKS_DONE)
+      end
+    end
+
+    it "keeps line an address across a page boundary (#539)" do
+      with_paged_task_note do |tools, id, notes|
+        # The third page, so this is not the un-paged path wearing an
+        # `offset` argument: nothing on it is reachable without one.
+        page = page_lines(tools, id, "open", 100, 50)
+        page.should_not be_empty
+        line = page.first
+
+        before = Burl::Blocks.split(notes.find(id).not_nil!.body)
+        before[line].should_not start_with("x ")
+
+        JSON.parse(tools.call("burl_task_complete",
+          args(%({"note_id":#{id},"line":#{line}}))))["changed"].as_bool.should be_true
+
+        after = Burl::Blocks.split(notes.find(id).not_nil!.body)
+        # That line and no other: `offset` moves which rows are sent and
+        # must not move what the number on a row means. A `line` that
+        # had become a position within the page would land this write
+        # 100 lines up the note, on a task nobody asked about, and every
+        # other assertion here would still pass.
+        after[line].should start_with("x ")
+        after.size.should eq(before.size)
+        before.each_with_index do |text, index|
+          after[index].should eq(text) unless index == line
+        end
+      end
+    end
+
+    it "refuses a negative offset, and answers an offset past the end (#539)" do
+      with_paged_task_note do |tools, id|
+        # Refused rather than clamped, on `limit`'s reasoning: a caller
+        # that asked for -5 has a wrong model of what it is receiving,
+        # and page one would leave that model intact.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /offset must be 0 or greater/) do
+          tools.call("burl_task_list", args(%({"note_id":#{id},"offset":-1})))
+        end
+
+        # Past the end is not an error, though: it is a caller that has
+        # finished paging, and the honest answer is an empty page beside
+        # the count it already knew.
+        past = JSON.parse(tools.call("burl_task_list",
+          args(%({"note_id":#{id},"offset":#{PAGED_TASKS * 2}}))))["open"]
+        past["tasks"].as_a.should be_empty
+        past["count"].as_i.should eq(PAGED_TASKS_OPEN)
+        # `truncated` is `offset + tasks.size < count`, so it is
+        # **false** here -- which is the useful reading rather than a
+        # surprising one. It answers "is there a page after this one",
+        # and past the end there is not. What tells a caller it
+        # overshot is `offset` beside `count`, and it has both.
+        past["truncated"].as_bool.should be_false
+        past["offset"].as_i.should eq(PAGED_TASKS * 2)
+      end
+    end
+
+    it "reports a fingerprint that changes when paging stops partitioning (#539)" do
+      with_paged_task_note do |tools, id|
+        limit = 50
+        first = JSON.parse(tools.call("burl_task_list",
+          args(%({"note_id":#{id},"limit":#{limit}}))))
+        fingerprint = first["fingerprint"].as_s
+        fingerprint.size.should eq(64)
+
+        # Identity is the fixture's own `id:` pair and emphatically NOT
+        # `line`. A write above the cursor moves every line number below
+        # it, so two pages compared by address agree on nothing whether
+        # or not a task was repeated -- the comparison would come back
+        # empty for the right reason and the wrong one at once, and the
+        # positive control below would silently be measuring nothing.
+        #
+        # It was written by line first, and **it failed safe**: red on a
+        # tree where the repeat was genuinely happening, rather than
+        # green. Worth recording which way it fell, because the same
+        # mistake pointing the other way is a control that passes
+        # forever and ships the defect it was built to catch.
+        ids = ->(rows : Array(JSON::Any)) { rows.map(&.["pairs"]["id"].as_s) }
+
+        # The negative control, and it has to come first: with nothing
+        # written in between, the fingerprint holds and the two pages
+        # share no task. Without this, everything below is satisfied by
+        # a fingerprint that simply changes on every call.
+        second = JSON.parse(tools.call("burl_task_list",
+          args(%({"note_id":#{id},"offset":#{limit},"limit":#{limit}}))))
+        second["fingerprint"].as_s.should eq(fingerprint)
+        page_one = ids.call(first["open"]["tasks"].as_a)
+        page_one.size.should eq(limit)
+        (page_one & ids.call(second["open"]["tasks"].as_a)).should be_empty
+
+        # Now the positive one: a second writer puts a line in front of
+        # everything, between the two pages. `offset` counts positions,
+        # so every open task shifts down one and page two hands back a
+        # task page one already carried.
+        tools.call("burl_task_create",
+          args(%({"note_id":#{id},"text":"Something somebody else added","before_line":0})))
+
+        after = JSON.parse(tools.call("burl_task_list",
+          args(%({"note_id":#{id},"offset":#{limit},"limit":#{limit}}))))
+        # The defect, asserted rather than left unmeasured: this is what
+        # `offset` does to a moving population, and it is the whole
+        # reason the field below exists. A cursor by identity would not
+        # do it; one is not available at this layer, and pretending the
+        # problem away is what this example refuses to do.
+        (page_one & ids.call(after["open"]["tasks"].as_a)).should_not be_empty
+
+        # And the thing that makes it detectable instead of silent. A
+        # caller comparing this against the fingerprint it paged from
+        # knows its partition is void and starts again; without it, the
+        # repeat above arrives looking exactly like data.
+        after["fingerprint"].as_s.should_not eq(fingerprint)
+        after["fingerprint"].as_s.size.should eq(64)
+      end
+    end
+
+    it "fingerprints the population rather than the note, so every listing has one (#539)" do
+      with_paged_task_note do |tools, id, notes|
+        # A second note, because with one the two listings below have
+        # the *same* population and would agree for a reason that has
+        # nothing to do with the fingerprint working. The first version
+        # of this example did not have it and passed nothing: the
+        # digests matched, correctly, and asserted only that the fixture
+        # held one note.
+        notes.create(nil, "Elsewhere", body: "2026-09-01 A task in another note\n",
+          format: Burl::Tasks::FORMAT)
+
+        # The listing over *every* note is the largest one there is and
+        # the one most likely to be paged, so it is the last place a
+        # guard may be vacuous. A stored note hash has nothing to read
+        # here and would have been emitted as null -- and `null == null`
+        # reads as "unchanged" to a caller doing exactly the comparison
+        # the description asks for.
+        every = JSON.parse(tools.call("burl_task_list", args("{}")))["fingerprint"].as_s
+        every.size.should eq(64)
+
+        one = JSON.parse(tools.call("burl_task_list",
+          args(%({"note_id":#{id}}))))["fingerprint"].as_s
+        one.size.should eq(64)
+        # Different populations, different fingerprints -- the note's
+        # tasks are a subset of every note's, so a digest that ignored
+        # its input would collide here.
+        one.should_not eq(every)
+
+        # And it is not the stored note hash wearing a new name.
+        stored = JSON.parse(tools.call("burl_note_read", args(%({"id":#{id}}))))["hash"].as_s
+        one.should_not eq(stored)
+      end
+    end
+
+    it "does not restart a caller's paging because the note was renamed (#539)" do
+      with_paged_task_note do |tools, id|
+        before = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id}}))))
+        was = JSON.parse(tools.call("burl_note_read", args(%({"id":#{id}}))))["hash"].as_s
+
+        # The positive control for choosing a digest of the population
+        # over `Merkle#hash_of`, and the only form that argument can
+        # take which is able to go red. A rename moves the note hash --
+        # `Merkle.serialize_note` carries the title -- and moves no
+        # task. Paging on the note hash would send a caller back to page
+        # one because somebody retitled the note.
+        tools.call("burl_note_rename", args(%({"id":#{id},"title":"Open, renamed"})))
+
+        now = JSON.parse(tools.call("burl_note_read", args(%({"id":#{id}}))))["hash"].as_s
+        now.should_not eq(was)
+
+        after = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id}}))))
+        after["fingerprint"].as_s.should eq(before["fingerprint"].as_s)
+        # Not vacuously equal: the rows really did come back, and the
+        # order they page in cannot drift under a rename either, since
+        # `Tasks#all` is `ORDER BY id` and an id is immutable.
+        after["open"]["tasks"].as_a.should_not be_empty
+        after["open"]["tasks"].as_a.map(&.["line"].as_i)
+          .should eq(before["open"]["tasks"].as_a.map(&.["line"].as_i))
+
+        # The limitation, asserted rather than left to be found: the
+        # fingerprint guards the PARTITION and not the CONTENT of rows
+        # already held. `note_title` rides on every row, so it changed
+        # under an unchanged fingerprint -- which is correct, and reads
+        # like a bug to anybody who meets it without this example.
+        before["open"]["tasks"].as_a.first["note_title"].as_s.should eq("Open")
+        after["open"]["tasks"].as_a.first["note_title"].as_s.should eq("Open, renamed")
+      end
+    end
+
+    it "moves the fingerprint when the text moves and the counts do not (#539)" do
+      with_paged_task_note do |tools, id|
+        before = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id}}))))
+        fingerprint = before["fingerprint"].as_s
+
+        # A rewrite in place: same line, same task, same number of open
+        # and done tasks. This is the population change that a guard
+        # built on counts -- the cheap alternative -- cannot see at all,
+        # and it is not exotic: it is somebody editing a line.
+        tools.call("burl_task_edit",
+          args(%({"note_id":#{id},"line":0,"text":"Rewritten by somebody else"})))
+
+        after = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id}}))))
+        after["open"]["count"].should eq(before["open"]["count"])
+        after["done"]["count"].should eq(before["done"]["count"])
+        after["fingerprint"].as_s.should_not eq(fingerprint)
       end
     end
 
@@ -2688,12 +3125,38 @@ describe Burl::MCP::Tools do
       # will ever send, which would leave the default as the only answer
       # this tool can give -- the half-fix #298 is most likely to get.
       list = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_list" }.not_nil!
-      limit = JSON.parse(list.input_schema)["properties"]["limit"]
+      properties = JSON.parse(list.input_schema)["properties"]
+      limit = properties["limit"]
       limit["type"].should eq("integer")
       limit["description"].as_s.should contain("#{Burl::MCP::Tools::DEFAULT_TASK_LIMIT}")
       limit["description"].as_s.should contain("#{Burl::MCP::Tools::MAX_CHANGE_LIMIT}")
       list.description.should contain("truncated")
       list.description.should contain("count")
+
+      # #539's two new arguments, on the same reasoning: `limit` without
+      # `offset` can only ever answer "the first N", and a done list
+      # nothing can ask for is a done list that does not exist.
+      properties["offset"]["type"].should eq("integer")
+      properties["include_done"]["type"].should eq("boolean")
+      # And the argument that is gone is gone from the schema too, so no
+      # client is told to send the thing the tool now refuses.
+      properties.as_h.has_key?("done").should be_false
+    end
+
+    it "tells a caller what paging cannot promise, rather than only how to page (#539)" do
+      # `offset` counts positions, so pages partition only while the
+      # population holds still. That limitation is a property of the
+      # design and not a bug to be fixed later, which means the only
+      # honest place for it is the tool's own description -- a caller
+      # that reads the schema and not this repo has to learn it there.
+      list = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_task_list" }.not_nil!
+      list.description.should contain("FOR AS LONG AS fingerprint IS UNCHANGED")
+      list.description.should contain("start over if it moved")
+      # And what `fingerprint` is, since the obvious guess is wrong and
+      # the wrong guess is the dangerous one: a caller that took it for
+      # the stored note hash would believe it could compare the two.
+      list.description.should contain("digest of the tasks this call matched")
+      list.description.should contain("NOT the note hash burl_note_read returns")
     end
 
     it "frames a capped task listing as one line, addresses and all" do
@@ -2755,8 +3218,12 @@ describe Burl::MCP::Tools do
         # would look like, and this prose has none. Completing still
         # refuses, per line, because no line here is a task.
         prose = notes.create(nil, "Prose", body: "Call Mom @Phone +Family")
-        JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{prose.id}}))))["count"].as_i
-          .should eq(0)
+        empty = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{prose.id}}))))
+        # Both lists, because an honest empty answer since #539 is two
+        # zeroes and not one: a caller that read `open.count: 0` alone
+        # could still wonder whether the note's tasks were all done.
+        empty["open"]["count"].as_i.should eq(0)
+        empty["done"]["count"].as_i.should eq(0)
         expect_raises(Burl::MCP::Tools::ToolFailure, /No task on line 0/) do
           tools.call("burl_task_complete", args(%({"note_id":#{prose.id},"line":0})))
         end
@@ -2877,12 +3344,12 @@ describe Burl::MCP::Tools do
         # The contract between the two tools exercised rather than
         # described: whatever the list reports is what complete takes,
         # for every row, with nothing in between to adjust it.
-        listed(tools, %({"done":false})).each do |task|
+        listed(tools, "{}").each do |task|
           tools.call("burl_task_complete",
             args(%({"note_id":#{task["note_id"]},"line":#{task["line"]}})))
         end
-        listed(tools, %({"done":false})).should be_empty
-        listed(tools, %({"done":true})).size.should eq(3)
+        listed(tools, "{}").should be_empty
+        listed_done(tools, %({"include_done":true})).size.should eq(3)
         # Still three tasks in a six-line note: nothing was added,
         # removed, joined or reflowed on the way through.
         Burl::Blocks.split(notes.find(id).not_nil!.body).size.should eq(6)
@@ -2891,18 +3358,24 @@ describe Burl::MCP::Tools do
 
     it "lists markdown checkboxes with the same addressing contract, sourced" do
       with_markdown_tasks do |tools, notes, id|
-        result = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id}}))))
-        result["count"].as_i.should eq(3)
+        result = JSON.parse(tools.call("burl_task_list", args(%({"note_id":#{id},"include_done":true}))))
+        # Two of three open, one `[X]` -- the split reads a markdown
+        # checkbox exactly as it reads a todotxt marker, which is the
+        # claim worth asserting on a grammar that has no `x ` to see.
+        result["open"]["count"].as_i.should eq(2)
+        result["done"]["count"].as_i.should eq(1)
 
         # Line 6 -- the fenced `- [ ]` -- is not here, and line 9 is the
         # wrapped item's *checkbox* line: the two facts that make this a
         # parse and not a grep.
-        result["tasks"].as_a.map(&.["line"].as_i).should eq([2, 3, 9])
+        rows = (result["open"]["tasks"].as_a + result["done"]["tasks"].as_a)
+          .sort_by(&.["line"].as_i)
+        rows.map(&.["line"].as_i).should eq([2, 3, 9])
         # `[X]` reads as done; nothing below ever writes a capital back.
-        result["tasks"].as_a.map(&.["done"].as_bool).should eq([false, true, false])
+        rows.map(&.["done"].as_bool).should eq([false, true, false])
 
         lines = Burl::Blocks.split(MD_TASKS_BODY)
-        result["tasks"].as_a.each do |task|
+        rows.each do |task|
           task["source"].as_s.should eq("markdown")
           task["raw"].as_s.should eq(lines[task["line"].as_i])
           # The todotxt-only fields are present and empty, not absent:
@@ -2920,7 +3393,7 @@ describe Burl::MCP::Tools do
 
         # And the pre-#273 rows now say where they came from too.
         with_tasks do |todo_tools|
-          listed(todo_tools, "{}").map(&.["source"].as_s).should eq(%w[todotxt todotxt todotxt])
+          listed_all(todo_tools, "{}").map(&.["source"].as_s).should eq(%w[todotxt todotxt todotxt])
         end
       end
     end
@@ -2934,12 +3407,12 @@ describe Burl::MCP::Tools do
         # it stays one. #292 narrowed the rule from "no markdown task"
         # to "no *unadopted* one" and this fixture is entirely
         # unadopted, so the answers are unchanged.
-        listed(tools, "{}").map(&.["line"].as_i).should eq([2, 3, 9])
+        listed_all(tools, "{}").map(&.["line"].as_i).should eq([2, 3, 9])
         listed(tools, %({"project":"NotATag"})).should be_empty
         listed(tools, %({"context":"NotATag"})).should be_empty
         listed(tools, %({"due_before":"2100-01-01"})).should be_empty
         # `done` is grammar-neutral and keeps working.
-        listed(tools, %({"done":true})).map(&.["line"].as_i).should eq([3])
+        listed_done(tools, %({"include_done":true})).map(&.["line"].as_i).should eq([3])
       end
     end
 
@@ -3301,7 +3774,7 @@ describe Burl::MCP::Tools do
         travel.first["line"].as_i.should eq(created)
         travel.first["pairs"]["estimate"].as_s.should eq("2h")
         tools.call("burl_task_complete", args(%({"note_id":#{id},"line":#{created}})))
-        listed(tools, %({"done":true})).map(&.["line"].as_i).should contain(created)
+        listed_done(tools, %({"include_done":true})).map(&.["line"].as_i).should contain(created)
       end
     end
 
@@ -3315,7 +3788,7 @@ describe Burl::MCP::Tools do
                 "        2026-09-01 Check passport\nx 2026-09-01 Buy milk\n",
           format: Burl::Tasks::FORMAT)
 
-        rows = listed(tools, %({"note_id":#{note.id}}))
+        rows = listed_all(tools, %({"note_id":#{note.id}}))
         rows.map(&.["depth"].as_i).should eq([0, 1, 2, 0])
         rows.map(&.["parent_line"].as_i?).should eq([nil, 0, 1, nil])
         rows.map(&.["children"].as_i).should eq([1, 1, 0, 0])
@@ -3768,7 +4241,7 @@ describe Burl::MCP::Tools do
         # and a caller replaying its old listing would tick the blank
         # line -- except that line 4 is blank, which is why the
         # refusal below matters as much as this.
-        listed(tools, %({"note_id":#{id}})).map { |task| task["line"].as_i }.should eq([0, 4])
+        listed_all(tools, %({"note_id":#{id}})).map { |task| task["line"].as_i }.should eq([0, 4])
       end
     end
 
@@ -3897,10 +4370,10 @@ describe Burl::MCP::Tools do
       # asserting the bug.
       with_tasks do |tools, notes, id|
         3.times do
-          line = listed(tools, %({"note_id":#{id}})).first["line"].as_i
+          line = listed_all(tools, %({"note_id":#{id}})).first["line"].as_i
           tools.call("burl_task_delete", args(%({"note_id":#{id},"line":#{line}})))
         end
-        listed(tools, %({"note_id":#{id}})).should be_empty
+        listed_all(tools, %({"note_id":#{id}})).should be_empty
         # The blank lines the tasks sat between are still there: this
         # removed three lines, not "everything that was not blank".
         notes.find(id).not_nil!.body.should eq("\n\n")
@@ -5090,7 +5563,7 @@ describe Burl::MCP::Tools do
         # The control: the same query with no pair reaches the task the
         # filter dropped, so the population it was filtering was not
         # empty.
-        search_task_lines(tools, %({"tag":["+burl"]})).should eq([0, 1, 2])
+        search_task_lines_all(tools, %({"tag":["+burl"]})).should eq([0, 1, 2])
       end
     end
 
@@ -5184,17 +5657,17 @@ describe Burl::MCP::Tools do
       with_search_notes do |tools, _, task_id, prose_id|
         result = JSON.parse(tools.call("burl_search_query", args(%({"tag":["+chores"]}))))
 
-        result["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
-        result["note_count"].as_i.should eq(1)
-        result["tasks"].as_a.map(&.["line"].as_i).should eq([4])
-        result["task_count"].as_i.should eq(1)
+        result["notes"]["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
+        result["notes"]["count"].as_i.should eq(1)
+        result["open"]["tasks"].as_a.map(&.["line"].as_i).should eq([4])
+        result["open"]["count"].as_i.should eq(1)
 
         # A note that matched by its *title* is a note hit with no task
         # row -- there is no line to address. Both lists are answers to
         # the query and neither is a subset of the other.
         title = JSON.parse(tools.call("burl_search_query", args(%({"find":"Shipping"}))))
-        title["notes"].as_a.map(&.["id"].as_i64).should eq([prose_id])
-        title["tasks"].as_a.should be_empty
+        title["notes"]["notes"].as_a.map(&.["id"].as_i64).should eq([prose_id])
+        title["open"]["tasks"].as_a.should be_empty
       end
     end
 
@@ -5203,8 +5676,11 @@ describe Burl::MCP::Tools do
         # The default kinds include `tasks`, so a word on a task line is
         # a task row and a note row at once.
         both = JSON.parse(tools.call("burl_search_query", args(%({"find":"Ship"}))))
-        both["notes"].as_a.map(&.["id"].as_i64).should contain(task_id)
-        both["tasks"].as_a.map(&.["line"].as_i).should eq([0, 1, 2])
+        both["notes"]["notes"].as_a.map(&.["id"].as_i64).should contain(task_id)
+        # Line 2 is a completed task, so the matched set is read across
+        # both lists: the question here is which lines matched AS tasks,
+        # and which list they land in is a different one.
+        search_task_lines_all(tools, %({"find":"Ship"})).should eq([0, 1, 2])
 
         # Narrowed to `body`, the *same lines* match and none of them is
         # a task row: the caller asked about lines, not about tasks. It
@@ -5213,9 +5689,9 @@ describe Burl::MCP::Tools do
         # task anyway.
         lines_only = JSON.parse(tools.call("burl_search_query",
           args(%({"find":"Ship","kind":["body"]}))))
-        lines_only["notes"].as_a.map(&.["id"].as_i64).should contain(task_id)
-        lines_only["tasks"].as_a.should be_empty
-        lines_only["task_count"].as_i.should eq(0)
+        lines_only["notes"]["notes"].as_a.map(&.["id"].as_i64).should contain(task_id)
+        lines_only["open"]["tasks"].as_a.should be_empty
+        lines_only["open"]["count"].as_i.should eq(0)
       end
     end
 
@@ -5227,7 +5703,7 @@ describe Burl::MCP::Tools do
         notes.peer_after_scan { notes.set_body(note.id, "Unpack the boxes\n#{SEARCH_BODY}") }
 
         rows = JSON.parse(tools.call("burl_search_query",
-          args(%({"prio":["(A)"]}))))["tasks"].as_a
+          args(%({"prio":["(A)"]}))))["open"]["tasks"].as_a
         rows.size.should eq(1)
         # The engine matched line 0; by the time the row is built that
         # task is line 1 and line 0 is somebody else's sentence -- which
@@ -5251,16 +5727,16 @@ describe Burl::MCP::Tools do
         end
 
         result = JSON.parse(tools.call("burl_search_query", args(%({"prio":["(A)"]}))))
-        result["tasks"].as_a.should be_empty
+        result["open"]["tasks"].as_a.should be_empty
         # And the note is still named, so the answer is "this matched,
         # the line moved" rather than a silent nothing.
-        result["notes"].as_a.map(&.["id"].as_i64).should eq([note.id])
+        result["notes"]["notes"].as_a.map(&.["id"].as_i64).should eq([note.id])
       end
     end
 
     it "hands back rows the task tools can address" do
       with_search_notes do |tools, notes, task_id|
-        rows = JSON.parse(tools.call("burl_search_query", args(%({"prio":["(A)"]}))))["tasks"].as_a
+        rows = JSON.parse(tools.call("burl_search_query", args(%({"prio":["(A)"]}))))["open"]["tasks"].as_a
         rows.size.should eq(1)
         row = rows[0]
         row["note_id"].as_i64.should eq(task_id)
@@ -5282,15 +5758,60 @@ describe Burl::MCP::Tools do
       end
     end
 
-    it "filters the tasks listing by done the way burl_task_list does" do
+    it "splits the tasks listing the way burl_task_list does (#539)" do
       with_search_notes do |tools|
-        # `done` is not a `Search` clause -- the grammar has none, so a
-        # saved view could not carry one. It is a listing option applied
-        # to the listing, and omitting it keeps both, which is exactly
-        # `burl_task_list`'s rule.
-        search_task_lines(tools, %({"tag":["+burl"]})).should eq([0, 1, 2])
-        search_task_lines(tools, %({"tag":["+burl"],"done":false})).should eq([0, 1])
-        search_task_lines(tools, %({"tag":["+burl"],"done":true})).should eq([2])
+        # Done is not a `Search` clause -- the grammar has none, so a
+        # saved view could not carry one. It is a property of the
+        # *listing*, which is why it is a split of the answer here
+        # exactly as it is there, rather than a filter on the query.
+        search_task_lines(tools, %({"tag":["+burl"]})).should eq([0, 1])
+        search_task_lines(tools, %({"tag":["+burl"],"include_done":true}), "done")
+          .should eq([2])
+        search_task_lines_all(tools, %({"tag":["+burl"]})).should eq([0, 1, 2])
+
+        # The count is reported whether or not the rows were asked for,
+        # which is the half that makes the default honest rather than
+        # merely smaller.
+        default = JSON.parse(tools.call("burl_search_query", args(%({"tag":["+burl"]}))))
+        default["done"]["count"].as_i.should eq(1)
+        default["done"]["tasks"].as_a.should be_empty
+        default["done"]["requested"].as_bool.should be_false
+
+        # And the old filter is refused by name here too, for the same
+        # reason: ignored, it would hand back the open list under a
+        # question nobody asked.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /done is no longer a filter/) do
+          tools.call("burl_search_query", args(%({"tag":["+burl"],"done":true})))
+        end
+      end
+    end
+
+    it "keeps the notes half and the tasks half of one answer consistent (#539)" do
+      with_search_notes do |tools, _, task_id|
+        # The defect this pins, which the two-list default would
+        # otherwise have created: `+burl` matches three task lines and
+        # one of them is done, so by default the note appears in `notes`
+        # while `open` carries rows that do not account for it. That is
+        # only honest because `done.count` is beside it -- and `notes`
+        # is deliberately NOT narrowed, because the drawer running this
+        # query shows the note too, and a tool that disagreed with the
+        # app about which notes match would be the worse contradiction.
+        answer = JSON.parse(tools.call("burl_search_query", args(%({"prio":["(B)"]}))))
+        answer["notes"]["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
+        answer["notes"]["count"].as_i.should eq(1)
+        # Every matching line is done, so the open list is empty and the
+        # note is in `notes` with nothing to show for it.
+        answer["open"]["count"].as_i.should eq(0)
+        answer["open"]["tasks"].as_a.should be_empty
+        # This is the field that stops that being a mystery.
+        answer["done"]["count"].as_i.should eq(1)
+
+        asked = JSON.parse(tools.call("burl_search_query",
+          args(%({"prio":["(B)"],"include_done":true}))))
+        asked["done"]["tasks"].as_a.map(&.["line"].as_i).should eq([2])
+        # And the notes half did not move when the task half did: it is
+        # the query's answer either way.
+        asked["notes"]["count"].as_i.should eq(1)
       end
     end
 
@@ -5298,11 +5819,11 @@ describe Burl::MCP::Tools do
       with_search_notes do |tools|
         # Same-kind OR'd, kinds AND'd: `+burl` and not-`@home` keeps the
         # two +burl tasks that are not at home.
-        search_task_lines(tools, %({"tag":["+burl","-@home"]})).should eq([0, 2])
+        search_task_lines_all(tools, %({"tag":["+burl","-@home"]})).should eq([0, 2])
         # And the explicit grouping reaches the same rows by saying it
         # out loud, which is the property that makes `group` an
         # alternative spelling rather than a second engine.
-        search_task_lines(tools,
+        search_task_lines_all(tools,
           %({"group":[{"join":"all","terms":["+burl","-@home"]}]})).should eq([0, 2])
       end
     end
@@ -5355,11 +5876,11 @@ describe Burl::MCP::Tools do
         stable = notes.find(prose_id).not_nil!.stable_id
         inside = JSON.parse(tools.call("burl_search_query",
           args(%({"find":"Ship","in":["+#{stable}"]}))))
-        inside["notes"].as_a.map(&.["id"].as_i64).should eq([prose_id])
+        inside["notes"]["notes"].as_a.map(&.["id"].as_i64).should eq([prose_id])
         # The control: unscoped, the same text reaches the other note
         # too -- so the scope narrowed something rather than the text
         # only ever matching one note.
-        JSON.parse(tools.call("burl_search_query", args(%({"find":"Ship"}))))["notes"]
+        JSON.parse(tools.call("burl_search_query", args(%({"find":"Ship"}))))["notes"]["notes"]
           .as_a.map(&.["id"].as_i64).sort.should eq([task_id, prose_id].sort)
       end
     end
@@ -5371,7 +5892,7 @@ describe Burl::MCP::Tools do
         # is the way out. The count beside it is measured by running it.
         narrow = JSON.parse(tools.call("burl_search_query",
           args(%({"find":"Ship","kind":["tags"]}))))
-        narrow["note_count"].as_i.should eq(0)
+        narrow["notes"]["count"].as_i.should eq(0)
         widening = narrow["widenings"].as_a.find { |w| w["kind"].as_s == "all_kinds" }.not_nil!
         widening["hit_count"].as_i.should be > 0
 
@@ -5388,12 +5909,16 @@ describe Burl::MCP::Tools do
       with_search_notes do |tools|
         capped = JSON.parse(tools.call("burl_search_query",
           args(%({"tag":["+burl"],"limit":1}))))
-        capped["task_count"].as_i.should eq(3)
-        capped["tasks"].as_a.size.should eq(1)
-        capped["tasks_truncated"].as_bool.should be_true
-        capped["note_count"].as_i.should eq(1)
-        capped["notes"].as_a.size.should eq(1)
-        capped["notes_truncated"].as_bool.should be_false
+        # Two of the three `+burl` lines are open and one is done, so
+        # the cap is doing its job on a list of two rather than three:
+        # the split happens first and `limit` pages what it produced.
+        capped["open"]["count"].as_i.should eq(2)
+        capped["open"]["tasks"].as_a.size.should eq(1)
+        capped["open"]["truncated"].as_bool.should be_true
+        capped["done"]["count"].as_i.should eq(1)
+        capped["notes"]["count"].as_i.should eq(1)
+        capped["notes"]["notes"].as_a.size.should eq(1)
+        capped["notes"]["truncated"].as_bool.should be_false
 
         expect_raises(Burl::MCP::Tools::ToolFailure, /limit must be between/) do
           tools.call("burl_search_query", args(%({"find":"Ship","limit":0})))
@@ -5431,7 +5956,7 @@ describe Burl::MCP::Tools do
         # The control: one term is enough, and the same call with one
         # answers rather than refusing.
         JSON.parse(tools.call("burl_search_query",
-          args(%({"kind":["tasks"],"tag":["+burl"]}))))["task_count"].as_i.should eq(3)
+          args(%({"kind":["tasks"],"tag":["+burl"]}))))["open"]["count"].as_i.should eq(2)
       end
     end
 
@@ -5558,11 +6083,11 @@ describe Burl::MCP::Tools do
         # so the two cannot drift into two shapes.
         direct = JSON.parse(tools.call("burl_search_query",
           args(%({"tag":["+burl"],"prio":["(A)"]}))))
-        {"query", "note_count", "notes", "task_count", "tasks",
+        {"query", "notes", "open", "done", "fingerprint",
          "searched", "total", "skipped", "widenings"}.each do |field|
           ran[field].should eq(direct[field])
         end
-        ran["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
+        ran["notes"]["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
       end
     end
 
@@ -5590,7 +6115,8 @@ describe Burl::MCP::Tools do
         clean = JSON.parse(tools.call("burl_search_query",
           args(%({"tag":["+burl"],"prio":["(A)"]}))))
         ran["query"].should eq(clean["query"])
-        ran["tasks"].should eq(clean["tasks"])
+        ran["open"].should eq(clean["open"])
+        ran["done"].should eq(clean["done"])
       end
     end
 
@@ -5605,17 +6131,17 @@ describe Burl::MCP::Tools do
         ran = JSON.parse(tools.call("burl_view_run", args(%({"id":#{empty.id}}))))
         ran["runnable"].as_bool.should be_false
         ran["unsupported"].as_a.should be_empty
-        ran["note_count"].as_i.should eq(0)
+        ran["notes"]["count"].as_i.should eq(0)
         ran["searched"].as_i.should eq(0)
 
         # And it is emitted BEFORE the counts, which is a claim about
         # the bytes and not about the parsed object -- so it is asserted
-        # against the text. A reader that met `note_count: 0` first
+        # against the text. A reader that met `notes.count: 0` first
         # would have read this as "nothing matched" and stopped; the
         # ordering is the whole reason the field earns its place rather
         # than living at the end with the other metadata.
         text = tools.call("burl_view_run", args(%({"id":#{empty.id}})))
-        text.index("\"runnable\"").not_nil!.should be < text.index("\"note_count\"").not_nil!
+        text.index("\"runnable\"").not_nil!.should be < text.index("\"notes\"").not_nil!
 
         # The other way to arrive at the same zero, and the reason both
         # fields are needed: here the view DID ask something and this
@@ -5634,7 +6160,10 @@ describe Burl::MCP::Tools do
           format: Burl::Note::VIEW_FORMAT)
         third = JSON.parse(tools.call("burl_view_run", args(%({"id":#{fixed.id}}))))
         third["runnable"].as_bool.should be_true
-        third["task_count"].as_i.should eq(3)
+        # Three +burl lines, two open and one done, which is where they
+        # land since #539.
+        third["open"]["count"].as_i.should eq(2)
+        third["done"]["count"].as_i.should eq(1)
       end
     end
 
@@ -5649,10 +6178,10 @@ describe Burl::MCP::Tools do
         # scans, so this is a property of the search rather than a
         # filter in the tool.
         ran = JSON.parse(tools.call("burl_view_run", args(%({"id":#{view.id}}))))
-        ran["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
+        ran["notes"]["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
         # And the ad hoc tool agrees, which is what says the rule is the
         # engine's and not this tool's.
-        JSON.parse(tools.call("burl_search_query", args(%({"find":"burl"}))))["notes"]
+        JSON.parse(tools.call("burl_search_query", args(%({"find":"burl"}))))["notes"]["notes"]
           .as_a.map(&.["id"].as_i64).should_not contain(view.id)
       end
     end
@@ -5679,23 +6208,40 @@ describe Burl::MCP::Tools do
       end
     end
 
-    it "filters the tasks listing by done and caps it, like every listing here" do
+    it "splits and pages the tasks listing, like every listing here (#539)" do
       with_search_notes do |tools, notes|
         view = notes.create(nil, "All burl", body: "tag:+burl",
           format: Burl::Note::VIEW_FORMAT)
-        rows = ->(extra : String) do
+        rows = ->(list : String, extra : String) do
           JSON.parse(tools.call("burl_view_run",
-            args(%({"id":#{view.id}#{extra}}))))["tasks"].as_a.map(&.["line"].as_i)
+            args(%({"id":#{view.id}#{extra}}))))[list]["tasks"].as_a.map(&.["line"].as_i)
         end
-        rows.call("").should eq([0, 1, 2])
-        rows.call(%(,"done":false)).should eq([0, 1])
-        rows.call(%(,"done":true)).should eq([2])
+        # A view is a saved query and nothing about the listing it
+        # answers with is its own: the default withholds the done row
+        # and reports it, exactly as the ad hoc tool and the task
+        # listing do.
+        rows.call("open", "").should eq([0, 1])
+        rows.call("done", "").should be_empty
+        rows.call("done", %(,"include_done":true)).should eq([2])
+
+        default = JSON.parse(tools.call("burl_view_run", args(%({"id":#{view.id}}))))
+        default["done"]["count"].as_i.should eq(1)
+        default["done"]["requested"].as_bool.should be_false
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /done is no longer a filter/) do
+          tools.call("burl_view_run", args(%({"id":#{view.id},"done":true})))
+        end
 
         capped = JSON.parse(tools.call("burl_view_run",
           args(%({"id":#{view.id},"limit":1}))))
-        capped["task_count"].as_i.should eq(3)
-        capped["tasks"].as_a.size.should eq(1)
-        capped["tasks_truncated"].as_bool.should be_true
+        capped["open"]["count"].as_i.should eq(2)
+        capped["open"]["tasks"].as_a.size.should eq(1)
+        capped["open"]["truncated"].as_bool.should be_true
+
+        # And the second page is the other one, which is the only thing
+        # that says `offset` reached this tool rather than being read
+        # off the schema and ignored.
+        rows.call("open", %(,"limit":1,"offset":1)).should eq([1])
       end
     end
 
@@ -5768,7 +6314,7 @@ describe Burl::MCP::Tools do
         ran = JSON.parse(tools.call("burl_view_run", args(%({"id":#{view.id}}))))
         ran["runnable"].as_bool.should be_true
         ran["unsupported"].as_a.should be_empty
-        ran["tasks"].as_a.map(&.["line"].as_i).should eq([0])
+        ran["open"]["tasks"].as_a.map(&.["line"].as_i).should eq([0])
       end
     end
 

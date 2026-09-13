@@ -304,6 +304,19 @@ module Burl
         belongs at the end of a line: pass it as `kv`, never inside the
         sentence.
 
+        A long list is read a page at a time, never by raising the cap.
+        `burl_task_list`, `burl_search_query` and `burl_view_run` all
+        answer with two task lists, `open` and `done`, each carrying the
+        full `count` of what matched and at most `limit` rows of it, and
+        the `done` list carries no rows unless you pass
+        `include_done`. Walk a long one with `offset` rather than asking
+        for all of it: a listing large enough to be refused by whatever
+        is reading this is refused *after* the server has answered, so
+        nothing here can tell you it happened. `fingerprint` is what
+        says the pages still line up — it is a digest of the tasks the
+        call matched, so if it changes between two pages somebody wrote
+        to the file and the paging has to start again.
+
         `burl_search_query` runs a structured search — tags, contexts,
         `key:value` pairs, priorities — and stores nothing. That is the
         one to reach for when you need a slice of this notebook for an
