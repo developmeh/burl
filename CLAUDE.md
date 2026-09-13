@@ -491,8 +491,23 @@ first and hit anyway:
   unstaged golden (#343) and from a regression nobody wrote a rule for.
   **One symptom, three causes** — ask which master they were recorded
   against, and check `git status` for an unstaged PNG, before suspecting
-  the third. A uniform bounding box across many scenarios means a
-  uniform cause; scattered or single-scenario diffs mean a real change.
+  the third. A uniform **non-empty** bounding box across many scenarios
+  means a uniform cause; scattered or single-scenario diffs mean a real
+  change. **A box is only evidence when it is a box (#547)**: the
+  harness printed `%@` of a threshold-0 difference, which trims a
+  uniform surround -- so a change that reaches and fills the frame's
+  edges reported the bounding box of the pixels that did NOT change
+  (measured: 359933 of 360000 changed, printed `179x248+431+8`), and a
+  change covering every pixel reported `0x0`. A uniform `0x0` satisfies
+  the sentence above and means nothing. `diff-pixels.sh --bbox` now
+  prints `(empty)` rather than `0x0` and takes the box off the same
+  mask the count comes from. **A box quoted without its count cannot be
+  checked at all — and not always with it**: the arithmetic that
+  separates a correct trim from an inverted one (`count <= box area`
+  against `count ≈ frame area − box area`) clears every box this
+  project has ever quoted, and a 1px frame border defeats it — 2496
+  pixels changed, printed `796x447+2+2`, the untouched interior, and it
+  satisfies both tests. Validating an old box needs the frames.
   The ordering also makes a branch's own green check *sufficient*: the
   goldens provably match the tree that will be merged, and
   `git diff <branch> master` being empty proves that tree is master's.

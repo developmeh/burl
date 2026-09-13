@@ -65,7 +65,7 @@ magick "$work/base.png" -fill 'srgb(235,245,245)' \
 expect() {
   local label=$1 want=$2 actual_img=$3
   local got
-  got=$(bash "$diff_pixels" "$work/base.png" "$actual_img" 1% "$work/mask.png")
+  got=$(bash "$diff_pixels" "$work/base.png" "$actual_img" 1%)
   if [ "$got" = "$want" ]; then
     echo "ok   $label -> $got"
   else
@@ -106,11 +106,220 @@ fi
 # tell those apart reports a clean frame for a missing one.
 echo "--- and a comparison that could not happen is not a zero ---"
 if bash "$diff_pixels" "$work/base.png" "$work/does-not-exist.png" 1% \
-     "$work/mask.png" >/dev/null 2>&1; then
+     >/dev/null 2>&1; then
   echo "FAIL unreadable input -> exited 0, must exit nonzero"
   failures=$((failures + 1))
 else
   echo "ok   unreadable input -> nonzero exit, no count printed"
+fi
+
+# ## The case #547 exists for: whose pixels is this count about?
+#
+# The count is read off a mask, so it is a property of whatever is in
+# that file when it is read. Before #547 the mask path came in as a
+# fourth argument and `harness.sh` passed one path for all 421
+# scenarios, defended on the grounds that the loop is sequential and
+# reads the file straight after writing it. Sequential is true and was
+# never the question.
+#
+# The trigger is reproduced here rather than waited for. Handed a mask
+# it cannot open, `magick compare` prints its metric anyway and exits 2 --
+#
+#     0 (0)compare: unable to open image 'mask.png': Permission denied
+#
+# -- so the "did it print a number" gate passes, `[ -s ]` finds the
+# file that was already there, and the *previous* pair's count is
+# reported under this pair's name. A read-only file makes that happen on
+# demand; in the run that produced #547 the write failed on its own,
+# which is why it took 421 scenarios and not a fixture to find.
+#
+# Both directions are asserted, because they cost the reader differently
+# and only one of them is loud. **A false FAIL sends somebody hunting a
+# regression that is not there; a false PASS ships.**
+echo "--- #547: a count must come from a mask THIS comparison wrote ---"
+
+# The pre-#547 script, reduced to the three lines that decided a
+# verdict. Run beside the current one for the same reason the `-metric
+# AE` case above runs the old expression: the difference between them is
+# then demonstrated rather than argued.
+old_shape() {
+  local expected=$1 actual=$2 fuzz=$3 mask=$4 ae
+  ae=$(magick compare -metric AE -fuzz "$fuzz" \
+    -highlight-color white -lowlight-color black \
+    "$expected" "$actual" "$mask" 2>&1)
+  case "$ae" in
+    [0-9]*) ;;
+    *) return 1 ;;
+  esac
+  [ -s "$mask" ] || return 1
+  magick "$mask" -colorspace Gray -threshold 50% \
+    -format '%[fx:int(mean*w*h+0.5)]' info: 2>/dev/null
+}
+
+# A mask left behind by a comparison that found 500 pixels, made
+# unwritable so the next comparison cannot replace it.
+stale=$work/stale
+mkdir -p "$stale"
+magick -size 200x100 xc:black -fill white -draw 'rectangle 20,20 69,29' \
+  "$stale/busy.png"
+chmod 0444 "$stale/busy.png"
+# And one left behind by a comparison that found nothing.
+magick -size 200x100 xc:black "$stale/quiet.png"
+chmod 0444 "$stale/quiet.png"
+
+got=$(old_shape "$work/base.png" "$work/base.png" 1% "$stale/busy.png")
+if [ "$got" = "500" ]; then
+  echo "ok   pre-#547 shape -> '$got' for an image compared with itself (the false FAIL)"
+else
+  echo "FAIL the #547 trigger no longer reproduces: pre-#547 shape gave" \
+       "'$got', expected 500. Either compare stopped printing a metric" \
+       "when it cannot write the mask, or it stopped exiting before the" \
+       "write -- in which case this file's #547 case is moot and" \
+       "somebody should be told rather than left with a dead fixture."
+  failures=$((failures + 1))
+fi
+
+got=$(old_shape "$work/base.png" "$work/above_fuzz.png" 1% "$stale/quiet.png")
+if [ "$got" = "0" ]; then
+  echo "ok   pre-#547 shape -> '$got' for 500 pixels that really moved (the false PASS)"
+else
+  echo "FAIL the #547 trigger no longer reproduces in the silent direction:" \
+       "pre-#547 shape gave '$got', expected 0"
+  failures=$((failures + 1))
+fi
+
+# The current script against the identical fixtures. There is no
+# argument to hand it a stale mask through, which is the fix: it writes
+# into a `mktemp -d` of its own, so `[ -s ]` on that file proves this
+# comparison wrote it rather than proving some file exists.
+got=$(bash "$diff_pixels" "$work/base.png" "$work/base.png" 1%)
+if [ "$got" = "0" ]; then
+  echo "ok   current -> '$got' for an image compared with itself"
+else
+  echo "FAIL current -> '$got' for an image compared with itself, expected 0"
+  failures=$((failures + 1))
+fi
+
+got=$(bash "$diff_pixels" "$work/base.png" "$work/above_fuzz.png" 1%)
+if [ "$got" = "500" ]; then
+  echo "ok   current -> '$got' for 500 pixels that really moved"
+else
+  echo "FAIL current -> '$got' for 500 pixels that really moved, expected 500"
+  failures=$((failures + 1))
+fi
+
+# Structural, and the reason the two rows above stay true: a call site
+# that still remembers the old signature must fail rather than quietly
+# comparing into a path this script does not read. Without this, the
+# fourth argument comes back the first time somebody copies an old call.
+if bash "$diff_pixels" "$work/base.png" "$work/base.png" 1% \
+     "$stale/busy.png" >/dev/null 2>&1; then
+  echo "FAIL a fourth argument was accepted -- the mask path is private (#547)"
+  failures=$((failures + 1))
+else
+  echo "ok   a fourth argument is refused, so no caller can supply a mask"
+fi
+
+# The guard has a second failure mode and it is invisible to every
+# assertion above: refusing where it has no standing. Three well-formed
+# calls, whose correct answer is a count and not a refusal -- if the
+# argument check or the `[ -s ]` proof ever starts firing on these, the
+# rows above still pass.
+for row in "base.png 0" "one.png 1" "above_fuzz.png 500"; do
+  set -- $row
+  if got=$(bash "$diff_pixels" "$work/base.png" "$work/$1" 1%) \
+     && [ "$got" = "$2" ]; then
+    echo "ok   no-standing: $1 still answered '$got', not refused"
+  else
+    echo "FAIL no-standing: $1 -> '$got' (exit $?), expected a plain $2"
+    failures=$((failures + 1))
+  fi
+done
+
+# ## `--bbox`: where, asked of the same mask as how many
+#
+# The harness prints a bounding box beside the count on a failure. It
+# used to take it from `-compose difference -composite -threshold 0
+# -format '%@'`, which prints `0x0` for a frame whose every pixel
+# changed -- `%@` trims a uniform surround, and a difference covering
+# every pixel leaves nothing to bound. `0x0` therefore meant both
+# "nothing differs" and "everything differs", and #547's report reads it
+# as the first.
+#
+# `whole_frame` is the row that separates them, and it is the reason
+# this section exists rather than the pretty three above it.
+echo "--- --bbox says where, off the mask the count came from ---"
+
+# Every pixel of the base, ten units darker on one channel: above FUZZ,
+# and uniform, so the old expression has no border to trim against.
+magick -size 200x100 xc:'srgb(235,245,245)' "$work/whole_frame.png"
+
+expect_bbox() {
+  local label=$1 want=$2 actual_img=$3
+  local got
+  got=$(bash "$diff_pixels" --bbox "$work/base.png" "$actual_img" 1%)
+  if [ "$got" = "$want" ]; then
+    echo "ok   $label -> $got"
+  else
+    echo "FAIL $label -> expected $want, got '$got'"
+    failures=$((failures + 1))
+  fi
+}
+
+expect_bbox identical    "(empty)"      "$work/base.png"
+expect_bbox one_pixel    "1x1+10+10"    "$work/one.png"
+expect_bbox above_fuzz   "50x10+20+20"  "$work/above_fuzz.png"
+expect_bbox whole_frame  "200x100+0+0"  "$work/whole_frame.png"
+
+# An empty box is a real answer and `0x0` is not a way to say it: the
+# string is what the broken expression said about the opposite case.
+got=$(bash "$diff_pixels" --bbox "$work/base.png" "$work/base.png" 1%)
+case "$got" in
+  *0x0*)
+    echo "FAIL an empty box printed '$got', which is the string that" \
+         "used to mean a whole-frame change (#547)"
+    failures=$((failures + 1))
+    ;;
+  *) echo "ok   an empty box does not print 0x0 ('$got')" ;;
+esac
+
+# The demonstration, rather than the claim -- the same shape this file
+# uses for `-metric AE` above. The expression the harness printed until
+# #547, on the fixture that breaks it: it must disagree with the row
+# above, or the reason for `--bbox` has gone away and somebody should be
+# told rather than left with a dead indirection.
+echo "--- and the old expression really did call a whole frame 0x0 ---"
+old_box=$(magick "$work/base.png" "$work/whole_frame.png" -compose difference \
+  -composite -threshold 0 -format '%@' info: 2>/dev/null)
+case "$old_box" in
+  0x0*)
+    echo "ok   pre-#547 bbox -> '$old_box' for 20000 pixels that all changed"
+    ;;
+  *)
+    echo "FAIL pre-#547 bbox -> '$old_box', expected a 0x0 box;" \
+         "ImageMagick may have changed what %@ trims against, in which" \
+         "case --bbox's border correction needs re-deriving"
+    failures=$((failures + 1))
+    ;;
+esac
+
+# And the blind spot that rules out the consistency check #547 asks for:
+# a count above zero beside a `0x0` box is not a signature of this bug,
+# because a legitimate alpha-only change produces it too. Asserted here
+# so that anyone tempted to add the refusal meets the counterexample.
+echo "--- and a count above zero beside a 0x0 box is not proof of anything ---"
+magick "$work/base.png" -alpha on -channel A -evaluate set 50% "$work/alpha.png"
+alpha_count=$(bash "$diff_pixels" "$work/base.png" "$work/alpha.png" 1%)
+alpha_old_box=$(magick "$work/base.png" "$work/alpha.png" -compose difference \
+  -composite -threshold 0 -format '%@' info: 2>/dev/null)
+if [ "$alpha_count" -gt 0 ] 2>/dev/null && [ "${alpha_old_box#0x0}" != "$alpha_old_box" ]; then
+  echo "ok   an alpha-only change counts $alpha_count and the old expression" \
+       "still says '$alpha_old_box' -- so refusing on that pair would refuse" \
+       "a real finding"
+else
+  echo "FAIL the alpha counterexample stopped reproducing: count" \
+       "'$alpha_count', old box '$alpha_old_box'"
+  failures=$((failures + 1))
 fi
 
 if [ "$failures" -ne 0 ]; then
