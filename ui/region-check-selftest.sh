@@ -97,6 +97,65 @@ write_regions() {
   } >"$out"
 }
 
+# A `regions.cr` whose RESERVED list is written in a chosen shape (#528).
+#
+# **The old writer hard-coded `RESERVED = [] of String` into every
+# fixture**, so no case could put a name in that list and branch 3 of
+# either check had never executed with a subject. That is the finding as
+# much as the awk was: a selftest whose fixture writer cannot express
+# the state under test is a selftest that reports clean about it
+# forever.
+#
+# The three shapes are the three `crystal tool format` preserves -- it
+# does not choose between them, so which one an author picks is not
+# something this tree controls. `unparsed` and `missing` are the two
+# states that must be refusals rather than empty passes.
+write_regions_shaped() {
+  local out="$1"
+  local shape="$2"
+  local promised="$3"
+  local reserved="$4"
+  {
+    echo "module Burl"
+    echo "  module UI"
+    echo "    module Regions"
+    echo "      PROMISED = %w["
+    for name in $promised; do echo "        $name"; done
+    echo "      ]"
+    case "$shape" in
+      multiline)
+        echo "      RESERVED = %w["
+        for name in $reserved; do echo "        $name"; done
+        echo "      ]"
+        ;;
+      oneline)
+        echo "      RESERVED = %w[$reserved]"
+        ;;
+      array)
+        local list="" sep=""
+        for name in $reserved; do list="$list$sep\"$name\""; sep=", "; done
+        echo "      RESERVED = [$list]"
+        ;;
+      empty)
+        echo "      RESERVED = [] of String"
+        ;;
+      unparsed)
+        echo "      RESERVED = SOME_OTHER_CONSTANT"
+        ;;
+      missing)
+        :
+        ;;
+      *)
+        echo "write_regions_shaped: unknown shape: $shape" >&2
+        exit 2
+        ;;
+    esac
+    echo "    end"
+    echo "  end"
+    echo "end"
+  } >"$out"
+}
+
 # A manifest directory holding one frame that drew exactly the names
 # given -- in the shape `App#write_manifest` produces, `overlay` and
 # `images` included, because those are what a naive read gets wrong.
@@ -190,6 +249,42 @@ expect() {
     failures=$((failures + 1))
     return
   fi
+  echo "region-check-selftest: ok ($want) $label"
+}
+
+# `expect` with a phrase the output has to contain (#528).
+#
+# **An exit code is not enough for branch 3 and that is the point.** A
+# reserved name that a frame draws is also a name that is drawn and not
+# promised, so branch 1 and branch 3 both exit 1 -- and a code-only case
+# passes whichever fired. Branch 3 has never executed with a subject in
+# it, so "the exit code is 1" is exactly the evidence that cannot tell
+# the new state from the old one.
+expect_saying() {
+  local want="$1"
+  local phrase="$2"
+  local label="$3"
+  shift 4
+  checked=$((checked + 1))
+  local out
+  out="$("$@" 2>&1)"
+  local got=$?
+  if [ "$got" -ne "$want" ]; then
+    echo "region-check-selftest: FAIL $label -- expected exit $want, got $got" >&2
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+    failures=$((failures + 1))
+    return
+  fi
+  case "$out" in
+    *"$phrase"*) ;;
+    *)
+      echo "region-check-selftest: FAIL $label -- exit $want as expected," \
+        "but nothing said \"$phrase\"" >&2
+      printf '%s\n' "$out" | sed 's/^/    /' >&2
+      failures=$((failures + 1))
+      return
+      ;;
+  esac
   echo "region-check-selftest: ok ($want) $label"
 }
 
@@ -387,6 +482,91 @@ expect 1 "a listed panel no frame draws is refused" -- \
 expect 0 "...and --partial holds that back, being the same absence" -- \
   env REGION_DRAWN_PANELS="$missing_list" \
   bash "$drawn_check" "$work/panel.cr" "$work/panel-named" --partial
+
+
+# --- #528: the reserved list, in every shape the formatter keeps -------
+#
+# Branch 3 of both checks -- *this name is reserved and a frame draws it
+# after all* -- had **never executed with a name in it**, in either
+# script, because the awk required `%w[` and the constant is declared
+# `RESERVED = [] of String`. It failed safe while the list was empty and
+# would have failed silent the moment somebody promoted the first name:
+# the one-line form made the old awk swallow 44 following lines of
+# comment and code as "names", which then matched nothing and reported
+# clean.
+#
+# Each shape gets its red *and* its green, and the red asserts the
+# sentence rather than the exit code -- see `expect_saying` for why an
+# exit code cannot tell branch 3 from branch 1 here.
+for shape in multiline oneline array; do
+  write_regions_shaped "$work/res-$shape.cr" "$shape" "alpha" "future_name"
+
+  write_manifest_dir "$work/res-$shape-drawn" alpha future_name
+  expect_saying 1 "is in RESERVED and a frame draws it" \
+    "a reserved name a frame draws is refused ($shape)" -- \
+    bash "$drawn_check" "$work/res-$shape.cr" "$work/res-$shape-drawn"
+
+  # ...and the green, which is the state the tree is actually in: the
+  # name is reserved, nothing draws it, and that is not a finding.
+  write_manifest_dir "$work/res-$shape-undrawn" alpha
+  expect 0 "a reserved name nothing draws is not a finding ($shape)" -- \
+    bash "$drawn_check" "$work/res-$shape.cr" "$work/res-$shape-undrawn"
+done
+
+# The two states that are not "empty" and must not be reported as it.
+write_regions_shaped "$work/res-unparsed.cr" unparsed "alpha" ""
+expect_saying 2 "could not read its shape" \
+  "a RESERVED whose opener is new is refused, not read as empty" -- \
+  bash "$drawn_check" "$work/res-unparsed.cr" "$work/res-multiline-undrawn"
+
+write_regions_shaped "$work/res-missing.cr" missing "alpha" ""
+expect_saying 2 "could not locate the RESERVED declaration" \
+  "a RESERVED that is not there is refused, not read as empty" -- \
+  bash "$drawn_check" "$work/res-missing.cr" "$work/res-multiline-undrawn"
+
+# And the state the real tree is in, which must stay a pass: located,
+# and holding nothing.
+write_regions_shaped "$work/res-empty.cr" empty "alpha" ""
+expect 0 "an empty RESERVED that IS located is a pass" -- \
+  bash "$drawn_check" "$work/res-empty.cr" "$work/res-multiline-undrawn"
+
+# The same three shapes through the other script, which shares the block.
+write_source "$work/res-src" literal:alpha
+for shape in multiline oneline array; do
+  expect 0 "the promise check reads a reserved name too ($shape)" -- \
+    bash "$promise_check" "$work/res-$shape.cr" "$work/res-src"
+done
+expect_saying 2 "could not locate the RESERVED declaration" \
+  "...and refuses a missing RESERVED as well" -- \
+  bash "$promise_check" "$work/res-missing.cr" "$work/res-src"
+
+# --- #533: a path whose relative form carries an `=` --------------------
+#
+# **An awk file operand that looks like `name=value` before its first
+# `/` is a variable assignment, not a filename**, so awk fell back to
+# reading stdin and extracted nothing -- while the message blamed the
+# manifest's shape and sent its reader to inspect well-formed JSON.
+#
+# The case has to use a **relative** path and that is not a detail: a
+# leading `/` disqualifies the operand from being an assignment, so an
+# absolute path containing an `=` reads correctly on the unfixed code
+# and the case cannot fail. Measured both ways before this was written.
+run_in() {
+  local dir="$1"
+  shift
+  (cd "$dir" && "$@")
+}
+
+# The script's own path has to be absolute here, because the point of
+# the case is that the *manifest directory* is relative -- `$drawn_check`
+# is built off a `$root` that may be relative too, and a `cd` would take
+# it with it. Only one path in this case is allowed to be relative.
+drawn_check_abs="$(cd "$(dirname "$drawn_check")" && pwd)/$(basename "$drawn_check")"
+
+mkdir -p "$work/out=/eq"
+cp "$work/res-multiline-undrawn"/*.json "$work/out=/eq/"
+expect 0 "a manifest dir whose relative path holds an = is read, not stdin" -- \
+  run_in "$work" bash "$drawn_check_abs" "$work/res-multiline.cr" "out=/eq"
 
 if [ "$failures" -ne 0 ]; then
   echo "region-check-selftest: $failures of $checked case(s) failed" >&2
