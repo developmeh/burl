@@ -86,6 +86,15 @@ module Burl
       # working, and the person's file is not damaged.
       UNREADABLE = "changed by another program - cannot read it yet"
 
+      # #545: this note's `rich_spans` column could not be parsed, so
+      # the formatting it describes cannot be drawn -- and the edit just
+      # saved did NOT overwrite it. Said at the moment of the save
+      # rather than on open, because that is the moment the column was
+      # at risk: before #545 the emptied parse was written straight back
+      # and every span in the note was gone, silently, with the note
+      # rendering as text that had never been styled.
+      SPANS_UNREADABLE = "this note's formatting could not be read - kept, not overwritten"
+
       # Mode chips. `NAV` is the tree, `SRC` the body editor; `MOVE`
       # replaces `NAV` while a tree drag is in progress. `FIND` is
       # declared but unused: find-as-you-type is a separate item, and

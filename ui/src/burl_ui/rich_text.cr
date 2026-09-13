@@ -73,18 +73,77 @@ module Burl
         end
       end
 
-      # Parses `notes.rich_spans`. Tolerant by design: this column is
-      # stored data, and a note whose spans are corrupt should render as
-      # unstyled text rather than take the whole app down mid-frame. The
-      # body itself is never at risk, since it lives in a different column.
+      # What `.parse` learned on the way to its answer (#545).
+      #
+      # `unreadable` is the distinction the flush needs and `.parse`
+      # alone cannot express: **"this column parsed to no spans" and
+      # "this column could not be parsed" are the same empty array.**
+      # Writing the first back is correct; writing the second back
+      # destroys every span in the note, because `Array(Span).from_json`
+      # is all-or-nothing and one bad element discards the rest.
+      record Reading, spans : Array(Span), unreadable : Bool do
+        def readable? : Bool
+          !unreadable
+        end
+      end
+
+      # Parses `notes.rich_spans` **and says whether it could**.
+      #
+      # Tolerant by design, and that has not changed: this column is
+      # stored data, a note whose spans are corrupt should render as
+      # unstyled text rather than take the app down mid-frame, and
+      # `rich_text_spec.cr` pins that `.parse` does not raise because it
+      # runs inside draw. What changed is that the caller can now tell
+      # the two empties apart.
+      def self.read(json : String) : Reading
+        return Reading.new([] of Span, false) if json.blank?
+        Reading.new(normalize(Array(Span).from_json(json)), false)
+      rescue JSON::Error
+        # `JSON::Error` covers both halves: `JSON::ParseException` for
+        # text that is not JSON at all, and `JSON::SerializableError` for
+        # JSON of the wrong shape -- a span missing the required `from`
+        # or `to`, which have no defaults.
+        Reading.new([] of Span, true)
+      end
+
+      # Parses `notes.rich_spans` for drawing. Never raises, and cannot
+      # distinguish an empty column from an unreadable one -- callers
+      # that write the result back must use `.read` instead, or they will
+      # persist the emptying (#545).
       def self.parse(json : String) : Array(Span)
-        return [] of Span if json.blank?
-        normalize(Array(Span).from_json(json))
-      rescue ex : JSON::Error
-        # `JSON::Error` covers both halves of what can go wrong here:
-        # `JSON::ParseException` for text that is not JSON at all, and
-        # `JSON::SerializableError` for JSON of the wrong shape.
-        [] of Span
+        read(json).spans
+      end
+
+      # What the flush writes into `notes.rich_spans` (#545).
+      #
+      # **A named decision rather than a branch inside `#flush_body!`,
+      # for two reasons.** `App` is in no spec binary's require graph, so
+      # logic left inline there cannot be asserted at all -- and the
+      # thing being decided here is exactly the thing that was wrong: a
+      # `rescue` that happened to return an empty array was doing the
+      # deciding, and nobody had written down that it was a decision.
+      #
+      # Readable column: this buffer's spans, as before.
+      #
+      # Unreadable column: **the stored bytes, remapped** --
+      # never this buffer's parse, which is empty precisely because the
+      # column could not be read. `Burl::RichSpans.remap` works
+      # element-wise, so elements carrying `from`/`to` are shifted
+      # against the edit while anything it cannot read passes through
+      # byte for byte.
+      #
+      # Not "leave it untouched", which was the first ruling and was
+      # wrong: unreadability is a property of `Array(Span).from_json`
+      # being all-or-nothing, not of the data, so the common case is good
+      # elements with one bad one among them. Unshifted, those good
+      # offsets go stale on the first edit and the first repair paints
+      # bold over the wrong characters -- the corruption deferred rather
+      # than avoided.
+      def self.write_back(stored : String?, unreadable : Bool,
+                          spans : Array(Span), before : String,
+                          after : String) : String?
+        return serialize(spans) unless unreadable
+        Burl::RichSpans.remap(stored, before, after)
       end
 
       def self.serialize(spans : Array(Span)) : String

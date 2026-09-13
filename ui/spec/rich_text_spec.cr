@@ -561,12 +561,42 @@ describe Burl::UI::RichText do
       Burl::UI::RichText.parse("   ").should be_empty
     end
 
-    it "reads a malformed column as no spans rather than raising" do
+    it "reads a malformed column as no spans rather than raising, and says it could not read it" do
       # This runs inside `#draw`, sixty times a second; a corrupt column
-      # must degrade to unstyled text, not take the window down.
+      # must degrade to unstyled text, not take the window down. **That
+      # half is unchanged and is why `.parse` still exists.**
+      #
+      # What #545 added is the second assertion on each line. `.parse`
+      # answers the same empty array for "no spans" and "unreadable",
+      # and the flush used to write that empty array back -- destroying
+      # every span in the note. `.read` is what lets a caller that
+      # WRITES tell the two apart; `.parse` is for callers that only
+      # draw.
       Burl::UI::RichText.parse("not json at all").should be_empty
+      Burl::UI::RichText.read("not json at all").unreadable.should be_true
+
       Burl::UI::RichText.parse(%({"from": 1})).should be_empty
+      Burl::UI::RichText.read(%({"from": 1})).unreadable.should be_true
+
       Burl::UI::RichText.parse(%([{"from": "x", "to": 2}])).should be_empty
+      Burl::UI::RichText.read(%([{"from": "x", "to": 2}])).unreadable.should be_true
+    end
+
+    it "tells an empty column from an unreadable one" do
+      # The distinction the whole of #545 turns on. Both of these are
+      # `[]` to `.parse`, and writing the first back is correct while
+      # writing the second back is data loss.
+      Burl::UI::RichText.read("").readable?.should be_true
+      Burl::UI::RichText.read("[]").readable?.should be_true
+      Burl::UI::RichText.read("   ").readable?.should be_true
+      Burl::UI::RichText.read(%([{"from":0,"to":3,"bold":true}])).readable?.should be_true
+
+      # One bad element among good ones -- the headline case, and the
+      # reason this is not a niche corruption: `Array(Span).from_json` is
+      # ALL-OR-NOTHING, so the good span here is discarded with the bad.
+      partial = %([{"from":0,"to":5,"bold":true},{"from":6}])
+      Burl::UI::RichText.parse(partial).should be_empty
+      Burl::UI::RichText.read(partial).unreadable.should be_true
     end
 
     it "tolerates spans written without the optional style fields" do
@@ -581,5 +611,96 @@ describe Burl::UI::RichText do
       offsets(Burl::UI::RichText.parse(messy)).should eq([{0, 9}])
       Burl::UI::RichText.serialize([span(3, 3, bold: true)]).should eq("[]")
     end
+  end
+
+  # #545. The whole ticket is this function choosing correctly, and it
+  # is a separate function precisely so it can be asserted: `App` is in
+  # no spec binary's require graph, so the same logic left inline in
+  # `#flush_body!` could not be tested at all.
+  describe ".write_back" do
+    it "serializes this buffer's spans when the column was readable" do
+      spans = [Burl::UI::RichText::Span.new(from: 0, to: 3, bold: true)]
+      Burl::UI::RichText.write_back(nil, false, spans, "abc", "abc")
+        .should eq(Burl::UI::RichText.serialize(spans))
+    end
+
+    it "keeps an unreadable column instead of overwriting it with an empty parse" do
+      # **The data-loss case, and the one that must go red on the old
+      # code.** Before #545 the flush wrote `RichText.serialize(parse(col))`,
+      # and for an unreadable column that is `"[]"` -- every span in the
+      # note gone, silently, on the first edit.
+      stored = "not json at all"
+      got = Burl::UI::RichText.write_back(stored, true, [] of Burl::UI::RichText::Span,
+        "hello", "hello")
+      got.should_not eq("[]")
+      got.should eq(stored)
+    end
+
+    it "shifts the elements the backend can read and leaves the rest byte for byte" do
+      # The headline shape: **one bad element among good ones.**
+      # `Array(Span).from_json` is all-or-nothing so the UI sees nothing
+      # readable here, while `Burl::RichSpans` reads element-wise. The
+      # good span must follow its characters; the bad one must survive.
+      #
+      # This is why "leave the column untouched" was the wrong ruling:
+      # unreadability is a property of the UI's parser, not of the data,
+      # so leaving it would strand a perfectly good offset and the first
+      # repair would paint bold over the wrong characters.
+      stored = %([{"from":0,"to":5,"bold":true},{"from":6}])
+      got = Burl::UI::RichText.write_back(stored, true, [] of Burl::UI::RichText::Span,
+        "hello world", "XXhello world").not_nil!
+
+      parsed = JSON.parse(got).as_a
+
+      # The readable element moved by the two inserted characters, so it
+      # still covers "hello".
+      parsed[0]["from"].as_i.should eq(2)
+      parsed[0]["to"].as_i.should eq(7)
+      parsed[0]["bold"].as_bool.should be_true
+
+      # ...and the element the backend could not read survives, with the
+      # field it does have untouched and no `to` invented for it.
+      parsed[1]["from"].as_i.should eq(6)
+      parsed[1].as_h.has_key?("to").should be_false
+    end
+
+    it "returns the column unchanged when the body did not move" do
+      stored = %([{"from":0,"to":5,"bold":true},{"from":6}])
+      Burl::UI::RichText.write_back(stored, true, [] of Burl::UI::RichText::Span,
+        "hello world", "hello world").should eq(stored)
+    end
+
+    it "composes across successive flushes, so an edit is not applied twice" do
+      # **The design this is pinning is `#flush_body!`'s state advance.**
+      # After each write the app sets `@rich_spans_stored` to the result
+      # and `@body_text_at_load` to the text just written, so the next
+      # flush remaps from where this one finished. Get that wrong --
+      # leave the stored bytes at their load-time value while the text
+      # moves on -- and every autosave re-applies the whole edit on top
+      # of itself, walking the offsets further out each time.
+      #
+      # A property that can be checked here even though the wiring that
+      # uses it cannot: two remaps across a split edit must land where
+      # one remap across the whole edit lands.
+      stored = %([{"from":0,"to":5,"bold":true},{"from":6}])
+      one_go = Burl::UI::RichText.write_back(stored, true, [] of Burl::UI::RichText::Span,
+        "hello world", "XXYYhello world")
+
+      first = Burl::UI::RichText.write_back(stored, true, [] of Burl::UI::RichText::Span,
+        "hello world", "XXhello world")
+      stepwise = Burl::UI::RichText.write_back(first, true, [] of Burl::UI::RichText::Span,
+        "XXhello world", "XXYYhello world")
+
+      stepwise.should eq(one_go)
+      JSON.parse(stepwise.not_nil!).as_a[0]["from"].as_i.should eq(4)
+    end
+
+    # **Not covered here, and it is the same gap #543 documented:** that
+    # `#flush_body!` calls this with the RIGHT arguments -- the stored
+    # bytes from the row this buffer came from, the body text as loaded,
+    # and the body text being written. `App` is in no spec binary's
+    # require graph, so the wiring is reasoned rather than asserted. What
+    # is asserted is every decision the wiring delegates to, which is
+    # where the bug was.
   end
 end

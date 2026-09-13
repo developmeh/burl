@@ -220,7 +220,7 @@ module Burl
       # wrongly. `Footer` argues the placement at length.
       private def footer_file_details : String
         drag_status_text || unreadable_text || serve_notice_text || serving_status_text || link_status_text ||
-          external_change_text || Footer.file_details(
+          spans_unreadable_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
           @queued_conflicts, @queued_write_conflicts)
       end
@@ -341,6 +341,66 @@ module Burl
         return nil unless text = @link_status
         return nil if @frame - @link_status_frame >= LINK_STATUS_FRAMES
         text
+      end
+
+      # --- ticket #545: a column that could not be read ----------------
+
+      @spans_unreadable_frame = -1_000_000
+
+      # `this note's formatting could not be read - kept, not
+      # overwritten`, for a short while after a flush that met an
+      # unreadable `rich_spans` column.
+      #
+      # **Said at the save, not at the open, because the save is where
+      # the loss used to happen.** A note whose column cannot be parsed
+      # renders as unstyled text, which is indistinguishable from a note
+      # that was never styled -- that is exactly how #545 survived. The
+      # flush is the moment there is something to report: the column was
+      # unreadable, an edit was written, and the column was remapped
+      # rather than replaced by this buffer's empty parse.
+      #
+      # Behind `link_status_text` in the chain on that method's own
+      # ordering rule -- a link the user just made is the result of their
+      # own gesture, this is a fact about the file they did not ask
+      # about -- and ahead of the external-change notice, which is
+      # somebody else's program rather than this note's data.
+      #
+      # Expires, unlike `unreadable_text`: that one describes a state
+      # that is true until it stops, this narrates an event that has
+      # finished. The same distinction, and the same frame count as its
+      # neighbour so the two read alike.
+      #
+      # **No scenario renders this, and it is not reachable today.**
+      # Written down rather than left as a surprise, because the whole
+      # of #545 is about a failure whose defining property is silence,
+      # and this notice is the part that fixes that — so it is the one
+      # part with no frame behind it.
+      #
+      # The sequence it needs is *malformed column present → the user
+      # edits → flush*, and the harness cannot produce it:
+      # `BURL_UI_SCRIPT` runs entirely **before the first frame** while
+      # `BURL_UI_EXTERNAL_WRITE` (#543) fires **at a named frame**, so
+      # the typing always precedes the corruption. Composing them the
+      # other way does not help either, and the reason is
+      # `#reload_from_disk!`: it flushes a dirty buffer FIRST — with the
+      # column still readable, so no notice — and then **skips the body
+      # reload precisely because it flushed**, so `@rich_spans_unreadable`
+      # never becomes true. Without a dirty buffer the reload does set
+      # it, and then nothing flushes.
+      #
+      # What would close it is a frame-indexed SCRIPT STEP, the natural
+      # completion of #543's frame-indexed write. That is harness work
+      # rather than this ticket's, and it is on *Open* beside the four
+      # external-change surfaces #543's hook could cover and does not.
+      private def spans_unreadable_text : String?
+        return nil if @frame - @spans_unreadable_frame >= LINK_STATUS_FRAMES
+        Footer::SPANS_UNREADABLE
+      end
+
+      # Raised by `#flush_body!` when it wrote a body whose note's spans
+      # column it could not read.
+      private def note_spans_unreadable! : Nil
+        @spans_unreadable_frame = @frame
       end
 
       # `changed by another program - reloaded`, for a short while after

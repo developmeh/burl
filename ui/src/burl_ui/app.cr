@@ -897,6 +897,13 @@ module Burl
         # at a different note than the pane is drawing.
         @body_view = nil.as(String?)
         @rich_spans = [] of RichText::Span
+        # #545: whether the column this buffer came from could be read at
+        # all, the bytes themselves when it could not, and the text its
+        # offsets describe. Reset together with the spans, because a
+        # stale one of these would describe a different note.
+        @rich_spans_unreadable = false
+        @rich_spans_stored = nil.as(String?)
+        @body_text_at_load = ""
         # An edit `RichText.diff` cannot describe, waiting for the next
         # `#sync_rich_spans!` to apply *instead* of the before/after
         # compare (#187): `{rows and their deltas, the body text they
@@ -1462,6 +1469,13 @@ module Burl
         @body_extension = nil
         @body_view = nil
         @rich_spans = [] of RichText::Span
+        # #545: whether the column this buffer came from could be read at
+        # all, the bytes themselves when it could not, and the text its
+        # offsets describe. Reset together with the spans, because a
+        # stale one of these would describe a different note.
+        @rich_spans_unreadable = false
+        @rich_spans_stored = nil.as(String?)
+        @body_text_at_load = ""
         @press_item_id = nil
         @drag_item_id = nil
         @drag_target = nil
@@ -2431,8 +2445,48 @@ module Burl
         # prevent -- the same reasoning `Conflicts#apply_scalars!` gives
         # for never applying spans across a text merge. The reload
         # below re-reads spans and text out of the same row together.
-        if !merge.diverged && (@body_format == "richtext" || !@rich_spans.empty?)
-          @notes.set_rich_spans(id, RichText.serialize(@rich_spans))
+        # ...and #545: a column this buffer could not READ is never
+        # written from this buffer's parse.
+        #
+        # `RichText.read` reports the distinction `.parse` cannot --
+        # "parsed to no spans" and "could not be parsed" are the same
+        # empty array -- and writing the second back is the data loss
+        # this branch exists to stop. `Array(Span).from_json` is
+        # all-or-nothing, so a single element missing its required `from`
+        # discards every readable span beside it, and the next flush
+        # persisted that.
+        #
+        # **The repair is the backend's, and it already existed.**
+        # `Burl::RichSpans.remap` reads the stored bytes element-wise:
+        # anything carrying `from`/`to` is shifted against the edit, and
+        # anything it cannot read is passed through byte for byte
+        # (`rich_spans_spec.cr` pins both). So the readable elements stay
+        # pointing at the same characters, the unreadable ones survive,
+        # and the person's typing is kept.
+        #
+        # **Leaving the column untouched would have been wrong**, and the
+        # reason is worth keeping: the argument for it was that a
+        # malformed column has no valid offsets to misalign. That is a
+        # property of `Array(Span).from_json` -- all-or-nothing -- and
+        # NOT a property of the data, which is usually good elements with
+        # one bad one among them. Left unshifted, those good offsets go
+        # stale on the first edit and the first repair restores bold over
+        # the wrong characters. The UI's body write is the one path that
+        # does not remap this column on its own (`remap_rich_spans!` runs
+        # only from `set_body`, `append_body` and the merge), so nothing
+        # else would have shifted them.
+        if !merge.diverged && @rich_spans_unreadable
+          after = @body_editor.text
+          remapped = RichText.write_back(@rich_spans_stored, true, @rich_spans, @body_text_at_load, after)
+          @notes.set_rich_spans(id, remapped)
+          # Advanced together, so the next flush remaps from where this
+          # one left off rather than re-applying this edit on top of
+          # itself.
+          @rich_spans_stored = remapped
+          @body_text_at_load = after
+          note_spans_unreadable!
+        elsif !merge.diverged && (@body_format == "richtext" || !@rich_spans.empty?)
+          @notes.set_rich_spans(id, RichText.write_back(nil, false, @rich_spans, "", ""))
         end
         @body_autosaver.saved
         @tail_autosaver.edited
@@ -2992,7 +3046,30 @@ module Burl
         @body_format = row.try(&.item.format)
         @body_extension = row.try(&.item.extension)
         @body_view = row.try(&.item.view)
-        @rich_spans = RichText.parse(row.try(&.item.rich_spans) || "")
+        # #545's three pieces of state, captured here because this is the
+        # only place a buffer is loaded and they must describe the same
+        # row as the spans beside them.
+        #
+        # `.read` rather than `.parse`: **"parsed to no spans" and "could
+        # not be parsed" are the same empty array**, and writing the
+        # second back on the next flush destroys every span in the note.
+        # `Array(Span).from_json` is all-or-nothing, so one bad element
+        # discards its readable neighbours too.
+        reading = RichText.read(row.try(&.item.rich_spans) || "")
+        @rich_spans = reading.spans
+        @rich_spans_unreadable = reading.unreadable
+        # The bytes as stored, kept only when they could not be read --
+        # they are what `Burl::RichSpans.remap` is given instead of this
+        # buffer's parse, so the elements the backend CAN read stay
+        # aligned and the ones it cannot survive byte for byte.
+        @rich_spans_stored = reading.unreadable ? row.try(&.item.rich_spans) : nil
+        # ...and the text those offsets describe, which is `remap`'s
+        # `before`. Taken from the editor rather than from `item.body`
+        # because the editor is what `BodyBlocks.load` actually built --
+        # from joined blocks when the note has them and from the body
+        # only when it does not, and an offset measured against the wrong
+        # one of those is an offset into a different string.
+        @body_text_at_load = @body_editor.text
         refresh_dangling_links!
       end
 
