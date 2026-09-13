@@ -366,6 +366,7 @@ module Burl
         when "burl_search"            then search(arguments)
         when "burl_search_vocabulary" then search_vocabulary(arguments)
         when "burl_search_query"      then search_query(arguments)
+        when "burl_view_run"          then view_run(arguments)
         when "burl_note_read"         then note_read(arguments)
         when "burl_tree"              then tree(arguments)
         when "burl_backlinks"         then backlinks(arguments)
@@ -644,6 +645,103 @@ module Burl
                 json.field "kind", widening.kind.to_s.underscore
                 json.field "label", widening.label
                 json.field "hit_count", widening.hit_count
+              end
+            end
+          end
+        end
+      end
+
+      # A saved view, run (#540).
+      #
+      # A view is a note whose body is one filter clause per line, so
+      # this is `SmartView.parse` and then the same `Search.run` the ad
+      # hoc tool makes -- answering in the same shape, through
+      # `#write_search_result`, so a client learns one response and not
+      # two. What it adds is the half a query built from arguments
+      # cannot have: **the lines this build could not read**.
+      #
+      # ## The report is the point, not a courtesy
+      #
+      # ADR-0039's rule is refuse-do-not-guess at *line* level: a clause
+      # that does not parse is kept in the body and reported, never
+      # dropped and never repaired, so a view written by a build with
+      # one more clause kind than this one still opens here and loses
+      # nothing on the way back. #530 is the data loss that followed
+      # from having nowhere to say it.
+      #
+      # `unsupported` is that report. Until this tool, `Parsed#gaps` and
+      # `Element#gap?` were **reachable from specs alone** -- the
+      # profile `checks.burl-unreachable` lists and #518's phase 0
+      # deletes on -- and `Element#gap?`'s own comment says not to
+      # delete them on that evidence, because Paul's margin mark cannot
+      # be built until something can be asked. This is the something.
+      #
+      # ## An unrunnable view is reported, not refused
+      #
+      # `#search_query` refuses a query with no text and no terms,
+      # because the caller wrote those arguments and can fix them. Here
+      # the input is somebody's note, and the useful answer to "run this
+      # view" when the view asks nothing is to say so **beside its own
+      # lines**, which is what `runnable` and `unsupported` do together.
+      # Raising would throw away the only explanation.
+      #
+      # A view never finds itself, and that is `Notes#all`'s doing
+      # rather than a filter here: the engine scans the notes a person
+      # can select, and `NOT_A_VIEW` is in that query.
+      private def view_run(args : JSON::Any) : String
+        note = fetch(arg_i64(args, "id"))
+        unless note.format == Burl::Note::VIEW_FORMAT
+          # Says **why** the obvious next move is closed, not only which
+          # tool to use instead. A caller told "use the other tool" and
+          # nothing else reaches for `burl_note_set_format` next, and
+          # that door is shut by a mechanism rather than a convention:
+          # `FORMAT_ENUM` is `Note::FORMATS`, `VIEW_FORMAT` is
+          # deliberately outside it, and `formats_spec.cr` asserts the
+          # published enum *equals* that list. So the refusal names the
+          # rule `note.cr:40` states -- a view is made by keeping a
+          # search -- rather than leaving it to be discovered as a
+          # second refusal.
+          raise ToolFailure.new(
+            "Note #{note.id} is a #{note.format} note, not a saved view. A view is made " \
+            "by keeping a search in burl, never by switching a note's format: " \
+            "burl_note_set_format does not offer #{Burl::Note::VIEW_FORMAT.inspect} and " \
+            "will refuse it, so no tool here can turn this note into one. To run a query " \
+            "against this database without a view, use burl_search_query.")
+        end
+        limit = change_limit(args, DEFAULT_TASK_LIMIT)
+        done = arg_b?(args, "done")
+
+        parsed = SmartView.parse(note.body)
+        document = Search.run(@notes, parsed.query)
+        if reason = document.error
+          raise ToolFailure.new(
+            "This view's find clause is not a valid regular expression: #{reason}")
+        end
+
+        JSON.build do |json|
+          json.object do
+            json.field "note_id", note.id
+            json.field "title", note.title
+            # Before the counts, deliberately: a view with no find text
+            # and no terms answers zero of everything, and a reader that
+            # met `note_count: 0` first would have read it as "nothing
+            # matches" rather than "this view asks nothing".
+            json.field "runnable", parsed.query.runnable?
+            write_search_result(json, document, search_query_tasks(document, done), limit)
+            json.field "unsupported" do
+              json.array do
+                parsed.gaps.each do |element|
+                  json.object do
+                    # The line's position in the body, which is what a
+                    # person is being pointed at. `Element` stores it
+                    # rather than taking it from the array for exactly
+                    # this reason: `#gaps` is filtered, so position and
+                    # index agree in the sequence and nowhere else.
+                    json.field "line", element.index
+                    json.field "source", element.source
+                    json.field "reason", element.kind.to_s.underscore
+                  end
+                end
               end
             end
           end
@@ -4936,6 +5034,45 @@ module Burl
                "done":{"type":"boolean","description":"Filters the tasks listing only: true keeps completed tasks, false keeps open ones; omit for both. Same rule as burl_task_list"},
                "limit":{"type":"integer","description":"Maximum notes and maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. note_count and task_count are always the full totals"}},
              "required":[]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_view_run",
+          title: "Run a saved view",
+          description: "Run a saved view -- a note the person kept a search as -- and " \
+                       "answer in burl_search_query's shape: notes as {id, title}, tasks " \
+                       "in burl_task_list's row shape, query as the clause lines the view " \
+                       "carries, plus searched, total, skipped and widenings. Everything " \
+                       "burl_search_query's description says about those fields is true " \
+                       "here; the difference is where the query came from. " \
+                       "A view is hidden from burl_tree and from every search, so a view " \
+                       "never appears in its own results and burl_search will not find " \
+                       "one. The person who made it is how you learn its id, or " \
+                       "burl_note_read on an id you already have. " \
+                       "READ unsupported BEFORE TRUSTING THE RESULT. It lists the lines " \
+                       "of this view that this build could not read, each with its line " \
+                       "number, its exact text and whether the key was unknown " \
+                       "(unknown_key) or the key was known and its value would not parse " \
+                       "(unreadable_value). Those lines are KEPT in the note and were NOT " \
+                       "applied, so a non-empty unsupported means the search that ran is " \
+                       "narrower or wider than the view asks for. Never rewrite the view " \
+                       "to remove them -- they are the person's text and may be a clause " \
+                       "a newer burl understands. " \
+                       "runnable false means the view has no find text and no tag, pair " \
+                       "or priority term, so nothing ran and every count is zero for that " \
+                       "reason rather than because nothing matched. Read it with " \
+                       "unsupported: a view whose only real clause failed to parse comes " \
+                       "back exactly that way. " \
+                       "This only reads. It does not edit the view, and the tasks it " \
+                       "returns are addressed the same way burl_task_list's are, so the " \
+                       "task tools act on them directly.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"The saved view's note id; a note of any other format is refused"},
+               "done":{"type":"boolean","description":"Filters the tasks listing only: true keeps completed tasks, false keeps open ones; omit for both"},
+               "limit":{"type":"integer","description":"Maximum notes and maximum tasks to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. note_count and task_count are always the full totals"}},
+             "required":["id"]}
             JSON
         ),
         Definition.new(
