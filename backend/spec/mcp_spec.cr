@@ -5523,6 +5523,201 @@ describe Burl::MCP::Tools do
     end
   end
 
+  # Ticket #540's third tool. A view is a note whose body is clauses, so
+  # this is `SmartView.parse` and then the same search -- and the half
+  # that is new is **the lines this build could not read**, which is the
+  # reporting ADR-0039 asks for and #530 is the data loss that followed
+  # from not having.
+  describe "running a saved view" do
+    it "answers in the same shape the ad hoc query does" do
+      with_search_notes do |tools, notes, task_id|
+        view = notes.create(nil, "Open burl work", body: "tag:+burl\nprio:(A)",
+          format: Burl::Note::VIEW_FORMAT)
+        ran = JSON.parse(tools.call("burl_view_run", args(%({"id":#{view.id}}))))
+
+        ran["note_id"].as_i64.should eq(view.id)
+        ran["title"].as_s.should eq("Open burl work")
+        ran["runnable"].as_bool.should be_true
+        ran["unsupported"].as_a.should be_empty
+
+        # Field for field what `burl_search_query` returns for the same
+        # query, which is the claim the description makes to a client --
+        # "everything that tool says about these fields is true here".
+        # Asserted against the other tool rather than against a literal,
+        # so the two cannot drift into two shapes.
+        direct = JSON.parse(tools.call("burl_search_query",
+          args(%({"tag":["+burl"],"prio":["(A)"]}))))
+        {"query", "note_count", "notes", "task_count", "tasks",
+         "searched", "total", "skipped", "widenings"}.each do |field|
+          ran[field].should eq(direct[field])
+        end
+        ran["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
+      end
+    end
+
+    it "reports the lines it could not read, and applies the ones it could" do
+      with_search_notes do |tools, notes|
+        # Three clauses this build reads and two it does not, in one
+        # body, with a gap between them so a reported line number cannot
+        # be a position in the filtered list and pass by coincidence.
+        view = notes.create(nil, "Mixed",
+          body: "tag:+burl\ncolour:red\nprio:(A)\nkind:everything\n",
+          format: Burl::Note::VIEW_FORMAT)
+        ran = JSON.parse(tools.call("burl_view_run", args(%({"id":#{view.id}}))))
+
+        unsupported = ran["unsupported"].as_a
+        unsupported.map(&.["line"].as_i).should eq([1, 3])
+        unsupported.map(&.["source"].as_s).should eq(["colour:red", "kind:everything"])
+        # An unknown key and a known key whose value will not parse are
+        # different failures and the client is told which: one may be a
+        # clause a newer burl understands, the other is a typo.
+        unsupported.map(&.["reason"].as_s).should eq(["unknown_key", "unreadable_value"])
+
+        # And the readable clauses still ran. The positive control is
+        # the same query without the two bad lines: identical rows, so
+        # "reported" means reported and not "quietly dropped the note".
+        clean = JSON.parse(tools.call("burl_search_query",
+          args(%({"tag":["+burl"],"prio":["(A)"]}))))
+        ran["query"].should eq(clean["query"])
+        ran["tasks"].should eq(clean["tasks"])
+      end
+    end
+
+    it "says a view asks nothing rather than answering it with zero" do
+      with_search_notes do |tools, notes|
+        # `kind:` narrows a search and is not one, so this parses
+        # perfectly and still asks no question. The counts are all zero
+        # and `runnable` is the only thing that separates that from
+        # "nothing matched".
+        empty = notes.create(nil, "Unfinished", body: "kind:titles",
+          format: Burl::Note::VIEW_FORMAT)
+        ran = JSON.parse(tools.call("burl_view_run", args(%({"id":#{empty.id}}))))
+        ran["runnable"].as_bool.should be_false
+        ran["unsupported"].as_a.should be_empty
+        ran["note_count"].as_i.should eq(0)
+        ran["searched"].as_i.should eq(0)
+
+        # And it is emitted BEFORE the counts, which is a claim about
+        # the bytes and not about the parsed object -- so it is asserted
+        # against the text. A reader that met `note_count: 0` first
+        # would have read this as "nothing matched" and stopped; the
+        # ordering is the whole reason the field earns its place rather
+        # than living at the end with the other metadata.
+        text = tools.call("burl_view_run", args(%({"id":#{empty.id}})))
+        text.index("\"runnable\"").not_nil!.should be < text.index("\"note_count\"").not_nil!
+
+        # The other way to arrive at the same zero, and the reason both
+        # fields are needed: here the view DID ask something and this
+        # build could not read it. `runnable` false plus a non-empty
+        # `unsupported` is a different story from `runnable` false
+        # alone, and a client that only had one of them could not tell.
+        broken = notes.create(nil, "Typo", body: "tag:burl",
+          format: Burl::Note::VIEW_FORMAT)
+        second = JSON.parse(tools.call("burl_view_run", args(%({"id":#{broken.id}}))))
+        second["runnable"].as_bool.should be_false
+        second["unsupported"].as_a.map(&.["source"].as_s).should eq(["tag:burl"])
+
+        # The control that makes both of those mean something: the
+        # sigil the typo is missing, and the view runs.
+        fixed = notes.create(nil, "Fixed", body: "tag:+burl",
+          format: Burl::Note::VIEW_FORMAT)
+        third = JSON.parse(tools.call("burl_view_run", args(%({"id":#{fixed.id}}))))
+        third["runnable"].as_bool.should be_true
+        third["task_count"].as_i.should eq(3)
+      end
+    end
+
+    it "never finds a view, its own or any other" do
+      with_search_notes do |tools, notes, task_id|
+        notes.create(nil, "Open burl work", body: "find:burl",
+          format: Burl::Note::VIEW_FORMAT)
+        view = notes.create(nil, "Second view", body: "find:burl",
+          format: Burl::Note::VIEW_FORMAT)
+        # Both view bodies spell `burl`, and neither is a note a person
+        # can select -- `Notes#all`'s `NOT_A_VIEW` is what the engine
+        # scans, so this is a property of the search rather than a
+        # filter in the tool.
+        ran = JSON.parse(tools.call("burl_view_run", args(%({"id":#{view.id}}))))
+        ran["notes"].as_a.map(&.["id"].as_i64).should eq([task_id])
+        # And the ad hoc tool agrees, which is what says the rule is the
+        # engine's and not this tool's.
+        JSON.parse(tools.call("burl_search_query", args(%({"find":"burl"}))))["notes"]
+          .as_a.map(&.["id"].as_i64).should_not contain(view.id)
+      end
+    end
+
+    it "refuses a note that is not a view, and says why the obvious fix is closed" do
+      with_search_notes do |tools, _, task_id|
+        message = expect_raises(Burl::MCP::Tools::ToolFailure, /not a saved view/) do
+          tools.call("burl_view_run", args(%({"id":#{task_id}})))
+        end.message.not_nil!
+
+        # Naming the alternative is what makes it a refusal rather than
+        # a wall; naming why the *instinctive* next move is shut is what
+        # stops a second refusal. `burl_note_set_format` publishes
+        # `Note::FORMATS` and `VIEW_FORMAT` is deliberately outside it,
+        # so reaching for the enum fails a check rather than a
+        # convention.
+        message.should contain("burl_search_query")
+        message.should contain("burl_note_set_format")
+        message.should contain(Burl::Note::VIEW_FORMAT)
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No note with id/) do
+          tools.call("burl_view_run", args(%({"id":404})))
+        end
+      end
+    end
+
+    it "filters the tasks listing by done and caps it, like every listing here" do
+      with_search_notes do |tools, notes|
+        view = notes.create(nil, "All burl", body: "tag:+burl",
+          format: Burl::Note::VIEW_FORMAT)
+        rows = ->(extra : String) do
+          JSON.parse(tools.call("burl_view_run",
+            args(%({"id":#{view.id}#{extra}}))))["tasks"].as_a.map(&.["line"].as_i)
+        end
+        rows.call("").should eq([0, 1, 2])
+        rows.call(%(,"done":false)).should eq([0, 1])
+        rows.call(%(,"done":true)).should eq([2])
+
+        capped = JSON.parse(tools.call("burl_view_run",
+          args(%({"id":#{view.id},"limit":1}))))
+        capped["task_count"].as_i.should eq(3)
+        capped["tasks"].as_a.size.should eq(1)
+        capped["tasks_truncated"].as_bool.should be_true
+      end
+    end
+
+    it "reads and writes nothing" do
+      with_search_notes do |tools, notes|
+        view = notes.create(nil, "All burl", body: "tag:+burl\ncolour:red",
+          format: Burl::Note::VIEW_FORMAT)
+        before = notes.all(including_views: true).map { |note| {note.id, note.body} }
+        tools.call("burl_view_run", args(%({"id":#{view.id}})))
+        # The unreadable line is KEPT. A tool that "cleaned up" a view
+        # it could not fully read would be #530 again, and the only way
+        # to see that it does not is to read the body back.
+        notes.all(including_views: true).map { |note| {note.id, note.body} }.should eq(before)
+        notes.find(view.id).not_nil!.body.should contain("colour:red")
+        Burl::MCP::Tools::MUTATING.includes?("burl_view_run").should be_false
+      end
+    end
+
+    it "tells a client to read the unsupported list before trusting the result" do
+      run = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_view_run" }.not_nil!
+      # The one rule a client cannot infer from the field's name: those
+      # lines were NOT applied, so a non-empty list means the search
+      # that ran is not the search the view asks for.
+      run.description.should contain("READ unsupported BEFORE TRUSTING THE RESULT")
+      run.description.should contain("NOT applied")
+      # And the rule that protects the person's text from a helpful
+      # client: ADR-0039 keeps an unreadable line because a newer burl
+      # may understand it.
+      run.description.should contain("Never rewrite the view")
+      run.description.should contain("runnable false")
+    end
+  end
+
   it "leaves the .burl complete and self-contained after every mutating call" do
     with_tools do |tools, notes, db|
       tools.call("burl_note_create", args(%({"title":"Written"})))
