@@ -24,8 +24,20 @@ module Burl
     # can do that**: no `x-scheme-handler` is registered on any
     # platform, `ui.cr` expands `ARGV[0]` into a filesystem path before
     # anything could parse a URL out of it, and there is no IPC at all.
-    # That is #482, filed rather than guessed at, and it is why nothing
-    # here calls `Platform.open_url`.
+    # That is #520, filed rather than guessed at, and it is why nothing
+    # here calls `Platform.open_url`. It was filed as #482; #520 absorbed
+    # that, and the pointer is updated here rather than left to send the
+    # next reader to a ticket the work has moved off.
+    #
+    # **Still true as of `e10dc0ea`, confirmed rather than assumed.**
+    # v1.46.1 landed the packaging half, which registers the .burl FILE
+    # TYPE and touches no scheme: `register-desktop.sh` is
+    # `application/x-burl` on every line, `assets/burl.desktop` carries
+    # `MimeType=` and no `x-scheme-handler`, and `assets/Info.plist`
+    # declares `UTExportedTypeDeclarations` only -- no `CFBundleURLTypes`,
+    # and `CFBundleDocumentTypes` deliberately absent per #111. Those
+    # four files are the whole population; there is no third platform
+    # and no dbus anywhere.
     #
     # **Never `Platform.open_url`, and not merely because it would
     # fail.** Its `URL_SCHEMES` allowlist is `{"http", "https"}` and its

@@ -9,6 +9,7 @@ require "./burl_ui/layout"
 # `app.cr` requires it on its own account too, since `App` includes
 # `ClayRender::Target`.
 require "./burl_ui/clay_render"
+require "./burl_ui/burl_url"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
 require "./burl_ui/note_ref"
@@ -203,7 +204,69 @@ end
 # every scenario a fresh nonexistent `.burl`, and the demo tree is the
 # fixture every committed golden was recorded against. `burl-ui
 # /tmp/anything.burl` is still the one-liner that gets it.
-path = ARGV[0]?.try { |p| File.expand_path(p) }
+# **`ARGV[0]` is a path, a `file://` URL, or a `burl://` URL (#520),**
+# and the second of those is not optional once the first exists.
+#
+# `assets/burl.desktop` registers `x-scheme-handler/burl` as of #520,
+# and a desktop entry that handles a scheme must use `%u` rather than
+# `%f`. `%u` is what changes this line: with `%f` a file manager hands
+# over a plain path, and with `%u` it hands over `file:///home/...`.
+# So adding the scheme to the entry that already had `MimeType=`
+# would have broken the file-type association v1.46.1 landed --
+# double-clicking a `.burl` would arrive here as a URL and be
+# `File.expand_path`ed into a directory called `file:`. Unwrapping it
+# is the other half of that change, not a nicety.
+#
+# `burl://open/<path>` resolves to the same thing a path argument
+# always did, which is the whole reason the verb is deliverable
+# without any IPC: by the time this line is done, the rest of the
+# program cannot tell how the path arrived.
+#
+# `burl://note/<id>` is a different shape -- it addresses a note
+# *inside* a database and names no file -- so it cannot answer "what
+# should I open". It is recognised here rather than silently expanded
+# into a nonsense path, and refused with a sentence. Making it work
+# from outside needs the delivery seam (#520's second slice): it has
+# to reach a burl that already has the right file open, and there is
+# no IPC to reach one with.
+argument = ARGV[0]?
+path = nil.as(String?)
+
+if argument
+  case request = Burl::UI::BurlUrl.parse(argument)
+  when Burl::UI::BurlUrl::OpenDatabase
+    candidate = File.expand_path(request.path.starts_with?('/') ? request.path : "/#{request.path}")
+    # Both conditions are the caller's, as `burl_url.cr` says: it
+    # answers what the URL asks for and never whether the answer is
+    # available. Refusing loudly on stderr and exiting non-zero,
+    # because a link that silently opened an empty untitled database
+    # would look exactly like a link that worked.
+    if !File.exists?(candidate)
+      STDERR.puts "burl: #{argument}"
+      STDERR.puts "  no such file: #{candidate}"
+      STDERR.puts "  burl://open/ opens a database that is already there; it never creates one."
+      exit 1
+    elsif !Burl::Database.database_file?(candidate)
+      STDERR.puts "burl: #{argument}"
+      STDERR.puts "  not a burl database: #{candidate}"
+      STDERR.puts "  Checked by reading its header, so the file has not been touched."
+      exit 1
+    end
+    path = candidate
+  when Burl::UI::BurlUrl::OpenNote
+    STDERR.puts "burl: #{argument}"
+    STDERR.puts "  a burl://note/ address names a note inside a database, not a file to open,"
+    STDERR.puts "  so there is nothing for a fresh burl to resolve it against. Delivering one"
+    STDERR.puts "  to a running burl is #520's second slice and needs IPC that does not exist."
+    exit 1
+  else
+    # Not one of ours. A `file://` URL is what a file manager hands a
+    # `%u` entry for an ordinary double-click, so it is unwrapped back
+    # into the path it always was; anything else is taken verbatim,
+    # exactly as before #520.
+    path = File.expand_path(Burl::UI::BurlUrl.strip_file_scheme(argument))
+  end
+end
 
 # Headless verification hook (ADR-0013). With BURL_UI_SCREENSHOT set to a
 # PNG path, render a few frames, write that PNG, and exit instead of

@@ -1106,3 +1106,67 @@ describe Burl::Database do
     end
   end
 end
+
+# #520: the gate `burl://open/<path>` asks before opening a path that
+# arrived from outside. The point of it is what it does NOT do -- see
+# the last example, which is the whole reason it is a read.
+describe "Burl::Database.database_file?" do
+  it "says yes to a real burl database" do
+    with_test_db do |db|
+      db.save
+      Burl::Database.database_file?(db.path).should be_true
+    end
+  end
+
+  it "says no to a file that is not one" do
+    path = File.tempname("not-a", ".burl")
+    File.write(path, "this is a text file someone renamed\n")
+    begin
+      Burl::Database.database_file?(path).should be_false
+    ensure
+      File.delete(path) if File.exists?(path)
+    end
+  end
+
+  it "says no to a file too short to hold the header" do
+    # The read has to cope with a file shorter than sixteen bytes
+    # rather than raising -- a truncated download is exactly the kind
+    # of path this gate meets.
+    path = File.tempname("short", ".burl")
+    File.write(path, "SQLite")
+    begin
+      Burl::Database.database_file?(path).should be_false
+    ensure
+      File.delete(path) if File.exists?(path)
+    end
+  end
+
+  it "says no to a path that does not exist, and to a directory" do
+    Burl::Database.database_file?(File.tempname("absent", ".burl")).should be_false
+    Burl::Database.database_file?(Dir.tempdir).should be_false
+  end
+
+  it "does not create, modify or touch the file it refuses" do
+    # **This is the constraint the gate exists for.** `.open` decides by
+    # opening -- it connects, migrates and saves -- so using it to ask
+    # the question would leave burl's fingerprints on a path a web page
+    # chose. Asserted on the bytes and the mtime rather than on the
+    # absence of an exception, because "it did not raise" is not the
+    # claim.
+    path = File.tempname("untouched", ".burl")
+    File.write(path, "definitely not a database")
+    begin
+      before_bytes = File.read(path)
+      before_mtime = File.info(path).modification_time
+
+      Burl::Database.database_file?(path).should be_false
+
+      File.read(path).should eq(before_bytes)
+      File.info(path).modification_time.should eq(before_mtime)
+      # And nothing beside it: no journal, no WAL, no lock file.
+      Dir.glob("#{path}*").should eq([path])
+    ensure
+      Dir.glob("#{path}*").each { |f| File.delete(f) if File.exists?(f) }
+    end
+  end
+end
