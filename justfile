@@ -44,6 +44,50 @@
 # all -- just runs a non-shebang recipe one line per shell.
 set shell := ["bash", "-uo", "pipefail", "-c"]
 
+# A Crystal cache of this worktree's own, because the shared one is not
+# safe to share (#541).
+#
+# `crystal spec` and `crystal run` link their executable to a SINGLE
+# filename -- `~/.cache/crystal/crystal-run-spec.tmp`,
+# `crystal-run-play.tmp` -- created and deleted per run, the same one
+# for every worktree on the machine. The *object* caches beside it are
+# per-worktree (`...-lane-517-clamp-backend-spec`), which is exactly why
+# this survived a fleet that runs several lanes at once by design: the
+# part anybody would think to check is the isolated part, and the
+# executable is not.
+#
+# Measured 2026-09-13, six concurrent pairs of two trivial projects each
+# naming itself in its one example. Three pairs went wrong:
+#
+#   - two died with `Text file busy (IO::Error)`, which Crystal wraps
+#     into "Error: you've found a bug in the Crystal compiler. Please
+#     open an issue" -- a message that sends you to GitHub rather than
+#     to your neighbour;
+#   - one was SILENT: project B compiled its own tree, executed A's
+#     binary, printed A's example name and reported `1 examples, 0
+#     failures`, exit 0. A green run measuring another worktree.
+#
+# Same test with this variable set per project: 0 of 8 pairs wrong. The
+# three-of-six is the positive control, so the zero is a result rather
+# than an absence.
+#
+# `nix develop -c` passes the environment through (measured, not
+# assumed), so exporting it here covers every shard of `just spec` and
+# both `crystal run` recipes without any of them mentioning it.
+#
+# **Outside the worktree on purpose.** A cache directory inside the tree
+# would be untracked, and `just check` refuses on untracked files by
+# design -- trading a collision for a permanently red gate is not a fix.
+# It is keyed on the full path rather than the basename because two
+# worktrees can share a basename under different parents, and it is
+# persistent rather than per-run so incremental compilation still works.
+#
+# **What it does not reach:** a bare `crystal spec` typed in a plain
+# shell, which is how #541 was found. Nothing the repo ships can set a
+# variable in a shell it was never asked about; `just spec` is the
+# covered loop and is the reason it exists.
+export CRYSTAL_CACHE_DIR := env_var_or_default("XDG_CACHE_HOME", home_directory() / ".cache") / "burl-crystal" / replace(justfile_directory(), "/", "%")
+
 # The environment the render entry points are given, rather than the one
 # they happen to inherit.
 #
