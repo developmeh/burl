@@ -141,6 +141,110 @@ describe Burl::Database do
     end
   end
 
+  # The schema bootstrap now runs inside one transaction (#546), which
+  # takes it from 172 fsyncs to 4 on a new file. These are the guards
+  # that the speed did not cost anything.
+  describe ".create's schema bootstrap (#546)" do
+    it "applies every object the untransacted script applied" do
+      # **The regression this exists for is a silent one.** The bootstrap
+      # is one `sqlite3_exec` of a 44-statement script; wrapping it in
+      # BEGIN/COMMIT changes when the work is durable, and a mistake in
+      # that wrapping -- a `COMMIT` swallowed by a trailing comment, a
+      # statement that quietly fails inside a transaction -- leaves a
+      # database that opens fine and is missing tables nobody queries
+      # until later. Counting `sqlite_master` is the cheapest thing that
+      # cannot be satisfied by a file that merely exists.
+      #
+      # #546 measured 62 objects for every pragma and journal-mode
+      # variant it tried, which is what makes the number a constant of
+      # the script rather than of the bootstrap's settings.
+      with_scratch_path do |path|
+        db = Burl::Database.create(path)
+        begin
+          objects = db.db.scalar("SELECT count(*) FROM sqlite_master").as(Int64)
+          objects.should eq(62)
+        ensure
+          db.close
+        end
+      end
+    end
+
+    it "commits the PRAGMA at the end of the script" do
+      # `PRAGMA user_version` is the last statement in `schema.sql` and
+      # the one most likely to behave differently inside a transaction --
+      # #546 flagged it as needing confirmation rather than assumption,
+      # because a pragma that silently did not commit would leave
+      # `Migrate` believing a fully-built file was at version 0 and due
+      # every migration in the table.
+      with_scratch_path do |path|
+        db = Burl::Database.create(path)
+        begin
+          db.db.scalar("PRAGMA user_version").as(Int64).should_not eq(0)
+        ensure
+          db.close
+        end
+      end
+    end
+
+    it "reports why it could not create, rather than an error from its own cleanup" do
+      # The `ensure` unlinks on failure, and `open_v2` carries `CREATE`
+      # -- so the failure path can be reached with NO file present. The
+      # raising `File.delete` would then throw `File::NotFoundError`
+      # **from inside the ensure**, replacing "could not create this
+      # database" with a confusing complaint about a missing file. That
+      # is why the cleanup uses the non-raising `delete?`, and this is
+      # the example that would go red if somebody changed it back.
+      directory = File.tempname("readonly546", "")
+      Dir.mkdir_p(directory)
+      begin
+        File.chmod(directory, 0o500)
+        # **Assert the fixture fired.** Running as a user who can write
+        # to it anyway -- root, or a permissive filesystem -- would make
+        # the creation below succeed and this example pass while testing
+        # nothing. Proving the directory is genuinely closed first turns
+        # that into a failure rather than a false green.
+        writable = begin
+          File.write(File.join(directory, ".probe"), "x")
+          true
+        rescue File::Error
+          false
+        end
+        #
+        # **This fails rather than skips, and that is a choice with a
+        # cost.** On a builder running as root, or a filesystem that
+        # ignores the mode, the write succeeds and this example goes
+        # RED -- a false red, blocking the build. That is the right
+        # direction and it is not free. Sandboxed nix builds run
+        # unprivileged so it holds here. **If it ever fails elsewhere,
+        # the answer is not to soften it to a skip**: a skip on a
+        # permissive filesystem is a silent pass, and a silent pass is
+        # exactly what this example exists to rule out.
+        writable.should be_false
+
+        expect_raises(SQLite3::Exception) do
+          Burl::Database.create(File.join(directory, "new.burl"))
+        end
+      ensure
+        File.chmod(directory, 0o700) rescue nil
+        FileUtils.rm_rf(directory)
+      end
+    end
+
+    # **What is still not asserted, stated rather than skipped:** that a
+    # failed bootstrap leaves no file *behind*. The example above covers
+    # the other half of the same `ensure` -- that its cleanup does not
+    # mask the real error -- because an `open_v2` failure is reachable.
+    # The file-absence half needs `sqlite3_exec` to fail **after**
+    # `open_v2` has created the file, which takes a full disk or an
+    # injected fault and this suite can produce neither.
+    #
+    # So it stays a reasoned guard: one caller, which has just proved the
+    # path absent, therefore the only file the unlink can reach is one
+    # this call made. An assertion written for it here could not fail,
+    # and one that cannot fail is worth less than the sentence saying
+    # why there isn't one.
+  end
+
   describe "#save" do
     it "refuses a database that has never been written" do
       path = File.tempname("burl-spec", ".burl")
