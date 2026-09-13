@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+#
+# Register burl's file type and launcher with this user's desktop
+# (ticket #520, the `nix profile` half).
+#
+# ## Why this exists at all, measured rather than argued
+#
+# `ui/flake-module.nix` installs `share/mime/packages/burl.xml` and
+# `share/applications/burl.desktop`, and the comment above them says
+# home-manager collects those "so nothing has to be configured on the
+# consumer's side". **That is true and it is not a statement about every
+# install path.** `nix profile` symlinks the output and runs no
+# activation hooks.
+#
+# `share/mime/packages/burl.xml` is a **source file, not a
+# registration**: the freedesktop database is *compiled* out of
+# `packages/` by `update-mime-database`, and nothing in the flake or in
+# `nix profile` runs it. Reproduced in an isolated profile
+# (`nix profile add --profile <tmpdir>`), with `XDG_DATA_HOME` empty:
+#
+#     plain nix-profile install    .burl -> application/vnd.sqlite3
+#     no burl installed at all     .burl -> application/vnd.sqlite3
+#     after update-mime-database   .burl -> application/x-burl
+#
+# The middle line is the control, and it is what makes the other two
+# mean anything: without it, "the type is wrong after installing burl"
+# is satisfied by a type that was always wrong.
+#
+# ## What is missing is the TYPE, not the association
+#
+# On the broken profile `xdg-mime query default application/x-burl`
+# already answers `burl.desktop`, with no `mimeinfo.cache` anywhere. The
+# launcher half works. The file simply never *becomes*
+# `application/x-burl`, so that association is never consulted.
+#
+# ## Why it writes to XDG_DATA_HOME rather than into the profile
+#
+# Three reasons and the first two are measurements:
+#
+#   * **A package cannot ship the compiled cache.** `shared-mime-info`
+#     ships `share/mime/mime.cache` itself, so a second provider
+#     collides in `buildEnv`.
+#   * **Installing `shared-mime-info` does not rescue it.** Measured:
+#     `packages/` merges both XMLs correctly, but the profile's
+#     `mime.cache` becomes a *symlink to shared-mime-info's prebuilt
+#     cache*, which knows nothing about burl. The profile's cache is
+#     stale with respect to its own `packages/` directory, by
+#     construction.
+#   * **`XDG_DATA_HOME` is searched unconditionally.** Whether
+#     `~/.nix-profile/share` is on `XDG_DATA_DIRS` depends on the
+#     machine, and that was **not** measured -- this project's box is
+#     NixOS, where it is on the path, and nix's own `nix.sh` does not
+#     set it. Registering here holds either way rather than depending on
+#     an answer nobody has.
+#
+# The launcher is copied here too, for that third reason alone. Its
+# `Exec=` is already an absolute store path (the flake substitutes it),
+# so copying adds no staleness the profile's own copy did not have --
+# and re-running this after an upgrade re-points both.
+#
+# ## It verifies rather than reports
+#
+# The last thing it does is ask the desktop what a `.burl` is. This
+# ticket is three tickets old because every previous claim in the area
+# has been about what is *declared*; a script that prints "registered"
+# without asking would be one more.
+set -uo pipefail
+
+prefix="${1:-@prefix@}"
+mime_db="@update_mime_database@"
+desktop_db="@update_desktop_database@"
+
+if [ ! -d "$prefix/share" ]; then
+  echo "burl-register-desktop: no such directory: $prefix/share" >&2
+  echo "  Pass the prefix holding burl's share/ as the first argument." >&2
+  exit 2
+fi
+
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+
+src_mime="$prefix/share/mime/packages/burl.xml"
+src_desktop="$prefix/share/applications/burl.desktop"
+for f in "$src_mime" "$src_desktop"; do
+  if [ ! -f "$f" ]; then
+    echo "burl-register-desktop: missing $f" >&2
+    echo "  This is a burl packaging problem rather than something you" >&2
+    echo "  can fix here; please report it with this message." >&2
+    exit 2
+  fi
+done
+
+install -Dm644 "$src_mime" "$data_home/mime/packages/burl.xml"
+install -Dm644 "$src_desktop" "$data_home/applications/burl.desktop"
+
+if ! "$mime_db" "$data_home/mime" >/dev/null 2>&1; then
+  echo "burl-register-desktop: update-mime-database failed on $data_home/mime." >&2
+  echo "  The type is NOT registered; nothing below is a claim that it is." >&2
+  exit 1
+fi
+
+# Not needed for the type to resolve -- measured -- but a file manager
+# reads `mimeinfo.cache` to build its "Open With" list, and a launcher
+# copied into a directory with no cache is a launcher some of them will
+# not offer. Non-fatal: the type is what this ticket is about, and it is
+# already registered by the time this runs.
+if ! "$desktop_db" "$data_home/applications" >/dev/null 2>&1; then
+  echo "burl-register-desktop: note -- update-desktop-database failed on" >&2
+  echo "  $data_home/applications. The file type IS registered; some file" >&2
+  echo "  managers may not list burl under 'Open With' until that runs." >&2
+fi
+
+# --- and now ask, rather than announce -----------------------------------
+probe="$(mktemp -d)"
+trap 'rm -rf "$probe"' EXIT
+printf 'SQLite format 3\000' >"$probe/probe.burl"
+
+got=""
+if command -v xdg-mime >/dev/null 2>&1; then
+  got="$(xdg-mime query filetype "$probe/probe.burl" 2>/dev/null)"
+fi
+
+if [ -z "$got" ]; then
+  echo "burl-register-desktop: registered into $data_home, and could not" >&2
+  echo "  verify it -- no xdg-mime on PATH. Everything above happened; this" >&2
+  echo "  script simply cannot tell you whether your desktop agrees." >&2
+  exit 0
+fi
+
+if [ "$got" != "application/x-burl" ]; then
+  echo "burl-register-desktop: registered into $data_home, and your desktop" >&2
+  echo "  still reads a .burl as '$got' rather than 'application/x-burl'." >&2
+  echo "  A running session may need to be logged out and back in before it" >&2
+  echo "  re-reads the database. If it persists, this is a bug worth" >&2
+  echo "  reporting with that type name in it." >&2
+  exit 1
+fi
+
+echo "burl-register-desktop: ok -- a .burl now reads as application/x-burl."
+echo "  registered in: $data_home"
+echo "  launcher:      $data_home/applications/burl.desktop"
+echo
+echo "  Run this again after upgrading burl. The launcher's Exec= is an"
+echo "  absolute store path -- the flake substitutes it so a file manager"
+echo "  does not need burl on PATH -- so an upgraded burl is launched by"
+echo "  the copy in the profile and not by this one until it is refreshed."

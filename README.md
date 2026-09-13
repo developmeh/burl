@@ -169,6 +169,25 @@ flakes` in `nix.conf`, or `--extra-experimental-features` per command).
     nix run git+https://git.sr.ht/~ninjapanzer/burl                  # try it
     nix profile install git+https://git.sr.ht/~ninjapanzer/burl      # install it
 
+**If you installed with `nix profile`, run this once** so your desktop
+knows what a `.burl` is:
+
+    burl-register-desktop
+
+`nix profile` symlinks the package and runs no activation hooks, so the
+type declaration burl ships (`share/mime/packages/burl.xml`) stays a
+*source file* — the freedesktop database is compiled out of it by
+`update-mime-database`, and nothing runs that. Until it does, a `.burl`
+reads as `application/vnd.sqlite3`, exactly as on a machine with burl
+not installed at all, and double-clicking one does not open burl
+(#520). The script compiles it into `$XDG_DATA_HOME`, then asks your
+desktop what a `.burl` is and tells you the answer rather than
+reporting success.
+
+**home-manager users do not need it** — it collects `share/mime` and
+compiles the database itself, which is why this was invisible here for
+three releases: the machine burl is developed on is the working path.
+
 `packages.default` is `burl-ui`. The other installable of interest is
 **`burl-mcp`** ([ADR-0015](docs/adr/0015-mcp-server-and-two-writer-burl.md)) — an MCP server
 giving an assistant real tools against a `.burl`, designed to be used while
