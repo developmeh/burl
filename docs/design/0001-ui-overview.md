@@ -1,6 +1,10 @@
 # Design overview: the UI, starting from myBase
 
-Status: draft — 2026-08-08
+Status: draft — 2026-08-08. **Two addenda at the end, dated
+2026-08-10 and 2026-08-11, narrow §4's "defer rich text" call**; §4
+carries a pointer at the sentence they supersede. Read them before
+citing §4 on rich text — the code stopped matching it a month before
+they were written.
 
 Burl is a successor to myBase, so the first question for the UI is what
 myBase's UI actually *was*. This document records that, separates the parts
@@ -209,6 +213,13 @@ hand-rollable line editor rather than a document engine, and it renders to
 HTML/PDF for export for free. Rich rendering can arrive later, or never, and
 the app is still the thing people wanted.
 
+> **Partly superseded — see the two addenda at the end of this
+> document.** Rich rendering arrived: structure became showable on
+> 2026-08-10 and rich text became a feature on 2026-08-11, one day
+> apart. "A research project, not a feature" no longer describes the
+> code. What survived is narrower than this section and is still held
+> exactly: **structure may be shown, only source may be edited.**
+
 A webview editor pane is explicitly not the escape hatch here: [ADR
 0003](../adr/0003-ui-crystal-raylib.md) chose native raylib over a webview
 deliberately, and burl is a single-toolchain Crystal application. If the
@@ -302,3 +313,154 @@ not part of it.
   rather than on principle. `app_file_menu.cr` deliberately has no greyed-
   out "Import myBase .nyf..." entry, and now permanently: a disabled row
   promising this would be a claim burl does not intend to keep.
+
+---
+
+## Addendum, 2026-08-10: structure may be shown, only source may be edited
+
+The reversal note `ui/src/burl_ui/app_body.cr` has cited by this date
+since the day it landed. It was promised in the commit that made the
+change and never written here, which is ticket
+[#79](https://todo.sr.ht/~ninjapanzer/burl/79); this is that note,
+written a month late and against the commit rather than from memory.
+
+> **Provenance, because these two addenda were written a month after the
+> decisions they record.** Everything in this addendum and the next is
+> **transcribed** from `cccc6237` and `a8693f68` — their own commit
+> messages, quoted where it matters. The closing section, *What this
+> addendum is a precedent for*, is **inferred**: a reading of #325's
+> matrix against the line these two decisions drew, which no commit
+> states. It is marked again where it begins. Do not let the two acquire
+> the same authority.
+
+**What changed.** `cccc6237`, 2026-08-10: a note that is *selected but
+not being edited* draws structurally. A `markdown` body draws with
+larger, darker headings, indented bullets and coloured emphasis; a
+`todotxt` body draws checkboxes, priority tags and `+project`/`@context`
+tokens. Editing anything falls through to the wrapped-source path
+untouched.
+
+**Why it is a scoped reversal rather than a drift**, in that commit's own
+words:
+
+> §4 argued rich text was a research project and the editor should stay
+> Markdown *source* … Both were right about the thing they were refusing,
+> and neither was an argument against showing a heading as a heading in a
+> pane nobody can type into.
+
+§4 refused a document engine — RTF, tables, embedded images, a text
+shaping stack. It did not refuse drawing what the parser already knows
+into a read-only pane. The two are separable, and separating them is the
+whole of this decision.
+
+**The line to hold, and it is the sentence the citation exists to
+supply: structure may be shown, only source may be edited.** There is
+exactly one editable representation of a note — its source, through
+`TextEditor` — and a structural view is drawn *from* that same buffer,
+never a second thing a caret can enter. Anything that would put a caret
+into a rendered representation is outside this addendum and needs its own
+decision.
+
+## Addendum, 2026-08-11: rich text is a feature, and the line above held
+
+One day later, `a8693f68` added burl's own minimal rich text: bold,
+italic and colour over a note's plain body, a toolbar, and a `richtext`
+entry in `Note::FORMATS`. So §4's "**rich text is a research project, not
+a feature**" stopped describing the code the day after the addendum above
+was earned, and this document said neither thing for a month.
+
+**It did not breach the line, and the mechanism is why.** The runs live
+in their own `notes.rich_spans` column as JSON character offsets, not as
+markers inside `body`:
+
+> Keeping `body` plain means search and export keep working untouched …
+> The price is that every edit has to re-map those offsets
+
+`body` stays the plain text the editor edits. The toolbar is "a strip
+that is part of the body pane while a richtext note is edited, **caret
+staying in the text**". So formatting is applied *to* the one editable
+representation rather than being a second one — which is exactly what the
+2026-08-10 line permits, and it is the reason that line is worth
+restating rather than replacing.
+
+**What is genuinely out of scope, still.** `.rtf` the file format, and
+the commit says so citing this section. Losing formatting on a plain-text
+export is an accepted v1 gap.
+
+**Widened since, in what is drawn and not in what is edited** --
+transcribed from the commits named, like the rest of this addendum. On
+2026-09-13, bold and emphasis became real font faces in every format
+rather than a recolouring (#95, #96), and a lit toolbar button became
+able to clear a run, with a press at an empty caret starting a sticky one
+(#101, #102). Each widens the *painting* of the single buffer. None of
+them adds a representation.
+
+### What this addendum is a precedent for, and what it is not
+
+**This section is inferred, not transcribed.** The two addenda above
+quote the commits that took the decisions. Nothing below quotes a
+decision about #325, because none was taken: it is a lane's reading of
+the code as it stands on 2026-09-13, written down so the next person
+argues with a stated position rather than re-deriving one. If it is
+wrong it costs a paragraph, where a wrong sentence above would cost a
+premise.
+
+Ticket #79 said two open tickets were waiting on this note. Both have
+since closed, and what happened to each is more useful than the waiting
+was:
+
+- **[#64](https://todo.sr.ht/~ninjapanzer/burl/64)** — a bold face for
+  headings — **shipped without the precedent existing**, as commit
+  `7532890`. It is squarely *inside* what both addenda permit: it changes
+  how the one buffer is painted. Its own comment had already noticed the
+  hole this note fills — "`docs/design/0001-ui-overview.md` has **no**
+  dated addendum about one font face — that citation is repo-wide drift,
+  filed separately."
+- **[#27](https://todo.sr.ht/~ninjapanzer/burl/27)** — a second edit mode
+  for todo.txt — was closed as superseded by
+  [#325](https://todo.sr.ht/~ninjapanzer/burl/325). Its comment named the
+  cost correctly and is the reason this document was wanted: *"this
+  reverses a stated invariant … That wants an ADR or a design-doc
+  addendum, not just a diff."*
+
+**The live case is #325's views, and they do not breach the line.** The
+Eisenhower matrix is drawn from the note and has no caret in it —
+`app_matrix.cr` says so outright, "there is no caret in a quadrant to
+chase" — and assignment happens caret-scoped in the CONTEXT column's TODO
+section, in the *source*. Its drag rewrites a todo.txt line.
+
+That forces a boundary neither addendum above had to state, so it is
+stated here rather than left for the next reader to derive:
+
+> **The line is about what the coordinate system is, not about where a
+> caret may go.** A gesture in a rendered view that rewrites the source —
+> a drag between quadrants, a checkbox click — is inside this precedent:
+> it produces an ordinary edit to the one buffer, and search, export and
+> `rich_spans`' offsets all see it as one edit.
+
+**Two things this section got wrong, corrected against the code rather
+than left standing.**
+
+An earlier draft said a caret inside a rendered representation is outside
+the precedent and that no decision supports it. **[#42](https://todo.sr.ht/~ninjapanzer/burl/42)
+is that decision**, and it shipped: link ids are in the file and never on
+screen, so the body is drawn from a **second `TextEditor`** holding the
+id-hidden lines, the caret's motions are computed against *that* editor,
+and `#display_pos`/`#buffer_pos` convert at the boundary. The rule it
+holds to is stated there in one sentence — *"the buffer is still the
+coordinate system"* — and that, not the absence of a caret, is what the
+line actually is. A caret may cross a projection; what may not happen is
+a second thing for offsets to count in.
+
+And that same draft said undo sees such an edit as one. **It does not,
+yet.** A checkbox toggle goes through `#replace_body_row!` as `move_to`,
+N `delete_backward`, one `insert_text`; `TextEditor` coalesces
+consecutive deletes into one snapshot and `insert_text` always pushes
+its own, so a toggle is **two** undo steps and the first leaves the row
+**empty** — the deletion runs to `source.size`, so it takes the whole
+line, not just a prefix. Measured, not read.
+
+That is a defect a person meets in three keystrokes, and it is
+[#79](https://todo.sr.ht/~ninjapanzer/burl/79)'s own requirement rather
+than somebody else's: it was found by checking this section's inferred
+sentence, and the ticket that produced it owns it.
