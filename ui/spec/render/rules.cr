@@ -1902,6 +1902,48 @@ class Rules
         else
           check "pane_gap_clear needs both the tree and body regions" { false }
         end
+      when "drawer_margin_clear"
+        # `drawer_margin_clear <margin>` -- **nothing in the search
+        # strip is drawn left of its own margin** (#517).
+        #
+        # The second rule in this file that asserts ink is *absent*,
+        # and for the same kind of bug `pane_gap_clear` exists for: a
+        # right-anchored element and a floored one, each placed without
+        # reference to the other, can be driven into each other by a
+        # narrow enough window, and the visible end of that is
+        # something walking off the left edge. Measured at 500x300
+        # before the fix, the status line was drawn from **x=7** with
+        # `TEXT_X` at 10, straight across the `in:` label and the whole
+        # `in:` field.
+        #
+        # Why this rather than a rectangle comparison: `Save as
+        # view...`, the `x` and the status have no manifest rectangles
+        # of their own, deliberately -- a region is a surface a shader
+        # binds to, not a test hook, and `app_regions.cr` says so where
+        # it declines to give them one. This asks the frame instead,
+        # which is the authority the source is not and needs nothing
+        # added to the manifest.
+        #
+        # **The band starts one pixel below the strip's top**, because
+        # `#draw_search_drawer` rules a full-width 1px line there and a
+        # margin test that included it could never pass. Same shape as
+        # the two-pixel inset `pane_gap_clear` documents above.
+        #
+        # It has no standing on a frame with no drawer and says so
+        # rather than passing: an absence measured over nothing is
+        # #205's shape.
+        drawer = @manifest.regions.find { |r| r.name == "drawer" }
+        if drawer
+          _, dy, _, dh = drawer.bbox
+          margin = parts[1].to_i
+          ratio = @frame.ink_ratio(0, dy + 1, margin, dh - 1, @manifest.background)
+          check "the drawer's left margin x=0..#{margin - 1} should be clear " \
+                "(ink ratio #{ratio.round(4)})" do
+            ratio == 0.0
+          end
+        else
+          check "drawer_margin_clear needs the drawer region" { false }
+        end
       when "body_right_margin"
         # `body_right_margin <max_gap>` -- **the body's text reaches its
         # pane's right edge**, to within `max_gap` pixels.

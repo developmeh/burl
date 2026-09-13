@@ -1,0 +1,17 @@
+# #517's boundary, upper half: 571 is the last width at which row 0's
+# `Find` field gets its floor *beside* the acts.
+#
+# The field is `max(W - 531, 40)` and the acts begin at `W - 147`, both
+# measured across 500..800 rather than derived from one width. At 571
+# the first of those is exactly 40 and the gap to the second is exactly
+# `SEARCH_GAP`. Its pair one pixel narrower is
+# `search-drawer-below-fit-boundary`, and the only difference between
+# the two frames is which side of this line they fall.
+mode Search
+search_open true
+search_status none
+drawer_margin_clear 10
+# Three rows, and the field at exactly its floor with `SEARCH_GAP` to
+# the acts. One pixel narrower is the pair below.
+region drawer 0 198 571 82
+region drawer.search 376 204 40 22

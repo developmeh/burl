@@ -1,0 +1,30 @@
+# #517: burl's own minimum window with the drawer open, and both fixed
+# rows split because neither fits.
+#
+# Row 0's acts and row 2's status are each right-anchored, and each
+# used to be placed without reference to the field beside it. At this
+# width that put `Save as view...` over the `Find` field and the
+# status over the `in:` field -- measured, before the fix: the acts
+# `[353, 462)` around a field floored to `[376, 416)`, and the status
+# drawn from x=7 against a 10px margin.
+mode Search
+search_open true
+search_text burl
+search_query burl
+search_case true
+# Stale, and that is the point of the script rather than a detail of
+# it: #529's marker is what takes this status past the width of its
+# own row, which is the case the left-elision exists for.
+search_status Searching 6 notes for "burl" - 2 hits in 1 note - query changed since this ran
+search_transient true
+# **The assertion the ticket is about.** Nothing in the strip is drawn
+# left of its margin. It fails on master's binary at this scenario --
+# the status starts at x=7 -- and it is the only rule here that does,
+# because every other one describes a model the layout never touched.
+drawer_margin_clear 10
+# The strip is five rows here rather than three: the acts took one and
+# the status took another. The field is 114 wide because it stopped
+# competing, where the floor used to hold it at 40 inside `Save as
+# view...`.
+region drawer 0 150 500 130
+region drawer.search 376 156 114 22

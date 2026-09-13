@@ -1,0 +1,17 @@
+# #517's boundary, lower half: 570, where row 0 stops fitting and the
+# acts take a row of their own.
+#
+# The strip is one row taller than its pair at 571 and the `Find`
+# field, no longer competing, takes the width instead of the 40px
+# floor. Before the fix this width drew the two on top of each other.
+mode Search
+search_open true
+search_status none
+drawer_margin_clear 10
+# Four rows, and 184 = 570 - TEXT_X - 376, the width the field takes
+# once it is no longer competing for it. `search_drawer_spec.cr`'s
+# `.row_split` example predicts that number from the constants and
+# this frame produces it by drawing; they are the same claim reached
+# two ways.
+region drawer 0 174 570 106
+region drawer.search 376 180 184 22

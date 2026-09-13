@@ -4497,6 +4497,47 @@ search-submitted	expand-all,down,down,down,down,down,search,type:burl,search-sub
 # because it needs no groups and no chips: the defect is a property of
 # every query edit, not of the group rows where it was found.
 search-status-stale-after-toggle	expand-all,down,down,down,down,down,search,type:burl,search-submit,search-case-next
+#
+# --- #517: the two fixed rows at widths where they do not fit --------
+#
+# **burl's own minimum window, with the drawer open, which the corpus
+# has never had.** #517 was filed off the source and the numbers below
+# are what the frames said instead: at 500x300 `Save as view...` was
+# `[353, 462)` and the `Find` field's floored rectangle `[376, 416)` --
+# the field entirely inside the acts, not the other way round -- and
+# the status line was drawn from x=7 against a 10px margin, across the
+# `in:` label and the whole `in:` field.
+#
+# One frame covers both contributors because both rows split here. The
+# query is submitted and then toggled so the status is *stale*: #529's
+# marker is about thirty characters and it is what takes this status
+# past its own row, which is the case `.elide_left` exists for. A
+# short status would leave row 2 alone and photograph half the ticket.
+search-drawer-at-minimum	expand-all,down,down,down,down,down,search,type:burl,search-submit,search-case-next	4	500x300
+# The `Find` field takes a click where the acts used to take it. 396
+# is the x the probe used on master, where it reached `Save as view...`
+# and left `search_focus` on `in` -- the press aimed at a text field
+# ran `search-keep`. The y is this layout's, not master's: the acts
+# moved to a row of their own, so the strip is a row taller and every
+# y in it moved. That is why this scenario is a guard against the
+# defect returning rather than a photograph of it: the red/green on one
+# set of coordinates is on the ticket, taken before the fix existed.
+search-find-clicked-at-minimum	search,search-focus-next,click:396:190	4	500x300
+# ...and the ticket's original claim, which was already true: `Save as
+# view...` is reachable at the minimum window. Kept rather than
+# dropped, because "we checked and it was fine" is a measurement.
+# `search-keep` closes the drawer and puts the view in the tree, so
+# `search_open false` and a name in `search_views` are what say the
+# press landed -- an assertion no coordinate inside the strip can fake.
+search-save-clicked-at-minimum	expand-all,down,down,down,down,down,search,type:burl,search-submit,click:400:214	4	500x300
+# The boundary, as a pair. 571 is the last width where row 0's field
+# gets its 40px floor beside the acts; 570 is the first where it does
+# not and they separate. Measured, not chosen: the field is
+# `max(W - 531, 40)` and the acts start at `W - 147`, both confirmed
+# across 500..800. Nothing else differs between these two frames, so a
+# change to any of those constants moves exactly one of them.
+search-drawer-at-fit-boundary	search	4	571x300
+search-drawer-below-fit-boundary	search	4	570x300
 # The kind toggles, and the one rule §14 Q3 hangs on them: with only
 # task kinds lit the `lines` control greys, and the number it held is
 # kept for when a document kind comes back.

@@ -18,3 +18,9 @@ search_query
 # reflow), at a window size that reflow was never written against.
 # `context-sections-at-default` is the same window without it.
 region context 1219 0 221 798
+
+# #517: the strip draws nothing left of its margin. Here the answer
+# is silence -- this is one of the widths where both rows fit, and a
+# rule that only ever appears on the frames it was written for cannot
+# show that it stays quiet where it has no finding to make.
+drawer_margin_clear 10

@@ -45,3 +45,9 @@ search_status Searching 6 notes for "burl" - 2 hits in 1 note
 region drawer.search 376 354 269 22
 body_drawn Searching 6 notes for\n"burl"\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl
 body_lines 6
+
+# #517: the strip draws nothing left of its margin. Here the answer
+# is silence -- this is one of the widths where both rows fit, and a
+# rule that only ever appears on the frames it was written for cannot
+# show that it stays quiet where it has no finding to make.
+drawer_margin_clear 10

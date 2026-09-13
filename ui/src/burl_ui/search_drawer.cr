@@ -391,6 +391,83 @@ module Burl
         placed.empty? ? 1 : placed.last[0] + 1
       end
 
+      # One row's two halves, laid out **against each other** rather
+      # than each against the window (#517).
+      #
+      # A strip row has a flexible element that starts at `left_x` --
+      # the `Find` field, the `in:` field -- and a right-anchored one
+      # `right_w` wide hanging off `window_w` less `margin`, with `gap`
+      # between them and `min_w` the flexible element's floor. Returns
+      # `{flex_w, right_x, wrapped}`.
+      #
+      # While both fit, the right-anchored element keeps the edge and
+      # the flexible one takes what is left. When they do not, the
+      # right-anchored element **moves to its own row** -- still at the
+      # edge, one row down -- and the flexible one takes the width it
+      # was competing for.
+      #
+      # **The clamp this replaces is the whole of #517.** Flooring the
+      # flexible element at `min_w` while the other stayed anchored to
+      # the window let the two occupy the same pixels: measured at
+      # 500x300, `Save as view...` was `[353, 462)` and the `Find`
+      # field's floored rectangle was `[376, 416)` -- entirely inside
+      # it -- and since row 0 hit-tests the acts before the field, a
+      # press aimed at the text field ran `search-keep`. The status
+      # line did the same to the `in:` field one row down, drawn from
+      # x=7 at a 10px margin.
+      #
+      # A floor and an anchor computed independently can always be
+      # driven into each other, and a third thing added to the row
+      # reproduces it a third time. One decision over both cannot: the
+      # comparison *is* the layout.
+      #
+      # **`wrapped` does not promise the right-anchored element fits on
+      # its own row either.** Below `margin * 2 + right_w` it hangs off
+      # the left instead, and nothing here can fix that -- there is no
+      # third row to give it. So that case is asserted from the frame
+      # rather than assumed: `drawer_margin_clear` fails on any ink
+      # left of the margin, which is what the overflow looks like and
+      # what a future control wide enough to cause it would draw.
+      def self.row_split(left_x : Int32, right_w : Int32, window_w : Int32,
+                         margin : Int32, gap : Int32,
+                         min_w : Int32) : {Int32, Int32, Bool}
+        right_x = window_w - margin - right_w
+        flex_w = right_x - gap - left_x
+        return {flex_w, right_x, false} if flex_w >= min_w
+        # The floor is kept on the wrapped row too. A window narrow
+        # enough to need it is narrower than `ui.cr`'s own minimum, and
+        # a field below its floor is not a field.
+        { {window_w - margin - left_x, min_w}.max, right_x, true }
+      end
+
+      ELLIPSIS = "..."
+
+      # `text` shortened from the **left** until `measure` says it is
+      # at most `width`, with a leading ellipsis marking what went.
+      #
+      # From the left because the tail is the part that changes: #529
+      # appends `query changed since this ran`, and a right-truncation
+      # would drop exactly that and leave a line reading as though it
+      # described the current query -- the defect #529 exists to make
+      # impossible, reintroduced by a layout decision.
+      #
+      # The measurement is a block so this stays pure: the app hands it
+      # raylib's, a spec hands it whatever it likes.
+      def self.elide_left(text : String, width : Int32, & : String -> Int32) : String
+        return text if yield(text) <= width
+        # Nothing fits: the ellipsis alone is the honest answer, and it
+        # is still narrower than the string it stands for.
+        return ELLIPSIS if yield(ELLIPSIS) > width
+        chars = text.chars
+        dropped = 0
+        while dropped < chars.size
+          dropped += 1
+          candidate = ELLIPSIS + chars[dropped..].join
+          return candidate if yield(candidate) <= width
+        end
+        ELLIPSIS
+      end
+
       # The drawer's one line of status: what the last run said, or
       # what stops the next one. Empty before anything has run.
       #
