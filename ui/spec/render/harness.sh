@@ -22,6 +22,7 @@
 #   DIFF_PIXELS      path to spec/render/diff-pixels.sh         (required)
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
+#   EXTERNAL_DIR     directory of per-scenario .write files    (optional)
 #   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
 #   WIDE_FIXTURE     the committed PNG `%WIDE%` stands for    (optional)
 #   UPDATE_GOLDEN    if "1", write goldens instead of comparing
@@ -152,6 +153,27 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # would make the isolation a property of the fixture rather than of
   # the harness.
   shader_trust="$(mktemp -d)/shader_trust.json"
+
+  # #543's external-write hook, per scenario and by name, the way
+  # `expect/<name>.rules` already is -- `external/<name>.write` holds one
+  # `frame:<n>:<sql>` line and the app runs it, once, through its own
+  # `Burl::Database`.
+  #
+  # This is the only way a scenario can witness `#detect_external_change!`
+  # at all. `BURL_UI_SCRIPT` dispatches the app's *own* verbs, and every
+  # in-app path refreshes these surfaces itself, so a scripted write
+  # proves nothing about the branch that four tickets depend on (#129,
+  # #338, #252, #507).
+  #
+  # **Absence fails closed**, which is why this is a plain `if` and not
+  # #205's refusal: a scenario whose file is missing or misnamed simply
+  # gets no external write, so the rule waiting on its effect goes red
+  # and names what it did not see. The hazard #205 exists for is the
+  # opposite one -- a missing file that makes a check *pass*.
+  external_write=""
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.write" ]; then
+    external_write="$(cat "$EXTERNAL_DIR/$name.write")"
+  fi
 
   # A file to attach, for the one scenario whose script has to name a
   # real path on disk (`attach:`, D5). Everything else the harness hands
@@ -312,6 +334,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_DEVICE_ID="burl-demo-fixture" \
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \
+       BURL_UI_EXTERNAL_WRITE="$external_write" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then

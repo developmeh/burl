@@ -54,6 +54,21 @@ awk -F'\t' '!/^#/ && $1 != "" { print $1 }' scenarios.tsv | sort > "$tmp/scenari
 ls expect | sed 's/\.rules$//' | sort > "$tmp/rules"
 ls golden | sed 's/\.png$//'   | sort > "$tmp/goldens"
 
+# #543 added a third per-scenario file type, so it gets the third orphan
+# check. `external/<name>.write` names a frame and a statement to run
+# through a second `Burl::Database`; one with no scenario line is a write
+# nothing will ever perform.
+#
+# Guarded on the directory existing, unlike its two neighbours: those are
+# load-bearing for every scenario and their absence is a broken checkout,
+# while a tree that legitimately holds no external writes at all is an
+# ordinary state this must not fail on.
+if [ -d external ]; then
+  ls external | sed 's/\.write$//' | sort > "$tmp/externals"
+else
+  : > "$tmp/externals"
+fi
+
 # Phrased to match the count grep in the root justfile's `check` recipe,
 # which reads each check's numbers back out of `nix log` rather than
 # trusting anybody's memory of them. Without the words "render
@@ -101,6 +116,12 @@ orphan_goldens="$(comm -13 "$tmp/scenarios" "$tmp/goldens")"
 if [ -n "$orphan_goldens" ]; then
   echo "  golden/*.png with no scenario -- nothing will ever compare these:" >&2
   printf '    %s\n' $orphan_goldens >&2
+  rc=1
+fi
+orphan_externals="$(comm -13 "$tmp/scenarios" "$tmp/externals")"
+if [ -n "$orphan_externals" ]; then
+  echo "  external/*.write with no scenario -- nothing will ever run these:" >&2
+  printf '    %s\n' $orphan_externals >&2
   rc=1
 fi
 exit "$rc"

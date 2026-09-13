@@ -5154,6 +5154,23 @@ search-picker-over-context	search,search-filter,type:+alphabet,search-filter-acc
 # starting to do something wrong. It is gone because a script step that
 # asserts nothing is the shape that silently stops testing, and every
 # scenario below inherits the prefix.
+# #543: the saved-view band after a write that adds ONLY a view, arriving
+# from outside this process.
+#
+# The script is `-` on purpose. Every `views-*` scenario above keeps its
+# view through the app's own verbs, and those paths call
+# `#seed_smart_views!` themselves -- so none of them can witness the
+# branch this scenario exists for. The view here arrives through
+# `external/views-external-write.write`, on a second `Burl::Database`,
+# which is what `burl-mcp`, a drain and a second burl all look like from
+# in here.
+#
+# Six frames rather than the default four: the write lands at frame 2 and
+# `#detect_external_change!` runs once per frame, so the capture needs to
+# be after the frame that saw it, with margin that does not depend on
+# counting exactly.
+views-external-write	-	6
+
 views-band	search,type:burl,search-submit,search-keep,escape
 # The chevron, at x=14 -- inside the marker cell and left of the title.
 # AC 6 is explicit that this shows the filters **without selecting**,

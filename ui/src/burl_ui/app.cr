@@ -2689,6 +2689,39 @@ module Burl
         # off the version bump instead, which is the fact that is
         # actually true: something wrote to this file.
         refresh_body_conflicts!
+        # ...and the saved-view band (#507), hoisted here for the reason
+        # the two lines above were, and #543 is what it cost to have it
+        # inside instead.
+        #
+        # **A view is a row `#reload_from_disk!` cannot see.** That
+        # method's early return compares `@notes.all` against
+        # `@tree.items`, and **both sides are view-free by
+        # construction** -- `Notes#all` filters `NOT_A_VIEW` and the tree
+        # deliberately cannot hold one. So a write that adds *only* a
+        # view is, to that comparison, indistinguishable from no write at
+        # all: it returns `false` before reaching anything, and the band
+        # never learns. Exactly #129's shape one table over, and exactly
+        # the sentence `#refresh_body_conflicts!` already carries above.
+        #
+        # **The comment this replaces was true about the wrong gate.** It
+        # said the call was unconditional "where the line above is
+        # gated", meaning `refresh_references! unless @references.empty?`
+        # -- and it really did beat that one. The gate that stopped it is
+        # the early return 120 lines earlier, which nothing in that
+        # paragraph was looking at.
+        #
+        # Three writers reach this and none of them can call the seed by
+        # hand: a view created over the MCP (#540's `burl_view_create`,
+        # which is how this surfaced), one arriving by drain, and one
+        # written by a second burl on the same file. The in-app paths
+        # call it themselves.
+        #
+        # Unconditional rather than gated on `notes_moved`, because the
+        # case that matters is precisely the one where nothing else
+        # moved. It is idempotent -- it opens a reference only for a view
+        # it is not already holding -- and this runs on a version bump
+        # rather than per frame.
+        seed_smart_views!
         # Both only once the read came back whole. `@reload_incomplete`
         # is cleared inside `#reload_from_disk!`, at the end of the run
         # that finished.
@@ -2872,15 +2905,6 @@ module Burl
         # showing a task as open that the assistant beside it has just
         # ticked off.
         refresh_references! unless @references.empty?
-        # ...and the saved-view band (#507), **unconditionally** where the
-        # line above is gated. A second writer is the one way the set of
-        # `format='view'` rows changes without a verb of ours running, and
-        # the gate above reads `@references`, which is empty precisely in
-        # the case that matters: a session that has opened no search and
-        # no task list, into which `burl-mcp` or a drain brings the first
-        # view. `#seed_smart_views!` is idempotent and this is an external
-        # change rather than a frame.
-        seed_smart_views!
         # ...and the word list (#252). The narrowest of the three and
         # still the same fact: a second burl on this file, or a person
         # at `sqlite3`, can add or remove a row while this panel is up,
