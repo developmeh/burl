@@ -2583,8 +2583,8 @@ module Burl
           FROM published_copies ORDER BY rowid
         SQL
         rs.each do
-          copies << {rs.read(String), rs.read(String), rs.read(Int64),
-                     rs.read(String?), rs.read(String?), rs.read(String)}
+          copies << {rs.read(String), hex_of(rs.read).not_nil!, rs.read(Int64),
+                     rs.read(String?), hex_of(rs.read), rs.read(String)}
         end
       end
       imports = [] of {String, String, String?, String, String, String, String?, String, String?}
@@ -2594,8 +2594,9 @@ module Burl
           FROM imports ORDER BY rowid
         SQL
         rs.each do
-          imports << {rs.read(String), rs.read(String), rs.read(String?), rs.read(String),
-                      rs.read(String), rs.read(String), rs.read(String?),
+          imports << {rs.read(String), rs.read(String), rs.read(String?),
+                      hex_of(rs.read).not_nil!, hex_of(rs.read).not_nil!,
+                      hex_of(rs.read).not_nil!, hex_of(rs.read),
                       rs.read(String), rs.read(String?)}
         end
       end
@@ -2715,6 +2716,25 @@ module Burl
           Merkle.bin?(merged_root), started_at, finished_at)
       end
       true
+    end
+
+    # A hash column read back as hex, whichever way round the column
+    # happens to be declared (#542).
+    #
+    # `#to_v21` reads `published_copies` and `imports` before it drops
+    # them, and it can meet either: a pre-21 file holds TEXT, and a file
+    # this step is re-entering -- because `#to_v3` recreated a store
+    # table as TEXT beside binary `objects` -- holds BLOB in the columns
+    # that were already converted. Typing the read `String` is right for
+    # exactly one of those and raises a `TypeCastError` on the other,
+    # which is a failure this step could only have in the repair case it
+    # exists to cover.
+    private def self.hex_of(value : DB::Any) : String?
+      case value
+      when Bytes  then value.hexstring
+      when String then value
+      else             nil
+      end
     end
 
     # Has 21 already run? Read off the declared column types rather than

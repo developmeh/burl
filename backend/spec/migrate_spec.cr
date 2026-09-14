@@ -2788,3 +2788,78 @@ describe "Burl::Migrate, sqlar.content_hash (ticket #60)" do
     end
   end
 end
+
+# ----------------------------------------------------------------- v21
+#
+# #542. The step is exercised end to end by every other example in this
+# file -- `with_test_db` creates a current database and everything under
+# it reads binary hashes -- so what is here is the part nothing else
+# asks: **the guard's two answers**, and the repair case that is the
+# only reason the guard is a seven-table question rather than a
+# one-table one.
+describe "to_v21" do
+  # The **already done** arm, and it is the one the guard could have
+  # lost. `#hash_columns_are_binary?` exempts an absent table from the
+  # vote ("a table that is absent does not vote"), and an exemption is
+  # how a guard quietly stops being able to say yes. A current file has
+  # all seven, all binary, and the honest answer is that there is
+  # nothing to do.
+  it "says already-done on a file it has already converted" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "Alpha", body: "one\ntwo")
+        db.save
+        # Not "Migrate.run returned false" alone -- that is satisfiable
+        # by a step that never runs. The columns are the fact.
+        %w[objects object_edges note_hashes merkle_roots
+          published_copies imports merge_conflicts].each do |table|
+          sql = db.db.scalar(
+            "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", table).as(String)
+          sql.should_not match(/(?:^|\W)(?:hash|parent_hash|child_hash|base_hash|mine_hash|theirs_hash|fork_root|theirs_root|pre_import_root|merged_root|consumed_root)\s+TEXT\b/i)
+        end
+        Burl::Migrate.run(db.db).should be_false
+      ensure
+        db.close
+      end
+    end
+  end
+
+  # The **not done** arm, in the shape that is reachable in the wild
+  # rather than the one that is not. Nobody can hand this build a
+  # genuine pre-21 file *in a spec* -- every database a spec makes is
+  # already v21 -- but `#to_v3` can recreate a store table that has gone
+  # missing, and before `#hash_type` it recreated it as TEXT beside
+  # binary `objects`. That mixture is what the seven-table guard is for:
+  # asking `objects` alone calls it converted and leaves the next write
+  # to raise "cannot store BLOB value in TEXT column".
+  it "converts a file whose store tables disagree with each other" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "Alpha", body: "one\ntwo")
+        db.save
+        db.db.exec "PRAGMA foreign_keys = OFF"
+        db.db.exec "DROP TABLE note_hashes"
+        db.db.exec <<-SQL
+          CREATE TABLE note_hashes (
+              note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+              hash    TEXT NOT NULL REFERENCES objects(hash)
+          ) STRICT
+          SQL
+        db.db.exec "PRAGMA foreign_keys = ON"
+
+        Burl::Migrate.run(db.db).should be_true
+
+        db.db.scalar("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'note_hashes'")
+          .as(String).should match(/hash\s+BLOB\b/i)
+        # And the file works afterwards, which is the half a schema
+        # assertion cannot cover: the tree is back and it is consistent.
+        db.merkle.consistent?.should be_true
+        db.db.scalar("SELECT typeof(hash) FROM note_hashes LIMIT 1").should eq("blob")
+      ensure
+        db.close
+      end
+    end
+  end
+end
