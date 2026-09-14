@@ -120,5 +120,108 @@ check "sites file with no stamp"             unstamped   "$(rev_check "$X/sites-
 check "sites file stamped at another tree"   stale       "$(rev_check "$X/sites-stale" "$T")"
 check "sites file stamped at this tree"      ok          "$(rev_check "$X/sites-good" "$T")"
 
+# --- mut_reap_or_refuse: the guard that had never been exercised ------
+#
+# **This is the first case in either selftest that needs a live PROCESS
+# rather than a file state**, and it is here because the guard it covers
+# had neither fired on a real occurrence nor been tested in any form.
+#
+# The fixture is the real shape rather than a stand-in: `crystal spec`
+# execs its worker from `$CRYSTAL_CACHE_DIR/crystal-run-<basename>.tmp`
+# -- measured, not read off a comment -- so the fixture is a live
+# process whose `exe` is exactly that path.
+#
+# **The assertion is that the process is GONE afterwards.** The function
+# is silent on success, so there is no string to compare; what proves
+# the sweep matched is that something got killed, and nothing else in
+# the test kills it.
+# **`bash` and not `sleep`, and the reason is a bug this case had.**
+# nixpkgs' coreutils is a multi-call binary that dispatches on argv[0],
+# so a copy named `crystal-run-spec.tmp` exits immediately with
+# `unknown program`. The fixture never started, `kill -0` found nothing,
+# and the case read that as *the guard reaped it* -- **a process that
+# never ran and a process that was killed produce the same
+# observation.** Caught by running the case against the unfixed guard
+# and getting a pass.
+CACHE="$X/cache"; mkdir -p "$CACHE"
+cp "$(command -v bash)" "$CACHE/crystal-run-spec.tmp"
+# Sets VICTIM rather than echoing it, and **redirects the child's
+# stdout**, both for measured reasons:
+#
+#   * `v="$(spawn ... &)"` HANGS. Command substitution waits for the
+#     pipe to close, and a background child inherits it -- so the
+#     substitution blocks until that child exits, which is never for a
+#     process started to be killed. Cost a five-minute timeout.
+#   * the loop `sleep`s rather than spinning. A `while :; do :; done`
+#     fixture is a truer model of the spinning Crystal worker and pegs
+#     a core for the length of the suite; the guard reads `/proc`, not
+#     CPU, so the cheap loop exercises exactly the same path.
+spawn_victim() {                   # spawn_victim <binary> -> sets VICTIM
+  "$1" -c 'while :; do sleep 1; done' >/dev/null 2>&1 &
+  VICTIM=$!
+  local i=0
+  while [ $i -lt 50 ]; do
+    kill -0 "$VICTIM" 2>/dev/null && return 0
+    sleep 0.1; i=$((i+1))
+  done
+  VICTIM=""; return 1
+}
+# **Asserted alive before the guard runs.** Without this the whole case
+# rests on an absence, and an absence is what a failed fixture also
+# produces.
+spawn_victim "$CACHE/crystal-run-spec.tmp" || fails=$((fails+1))
+victim="$VICTIM"
+check "fixture worker is running before the sweep" alive \
+  "$(kill -0 "$victim" 2>/dev/null && echo alive || echo never-started)"
+CRYSTAL_CACHE_DIR="$CACHE" mut_reap_or_refuse "$T" >/dev/null 2>&1
+sleep 0.3
+kill -0 "$victim" 2>/dev/null && alive=alive || alive=reaped
+check "live worker under the cache dir"      reaped      "$alive"
+kill -9 "$victim" 2>/dev/null; wait "$victim" 2>/dev/null
+
+# And the no-standing half: an unrelated process, outside both the
+# worktree and this run's cache, must be left alone.  A sweep that
+# killed it would be the `pgrep -f` failure this guard's own comment
+# refuses -- matching the neighbours on a shared box.
+spawn_victim "$(command -v bash)" || fails=$((fails+1))
+bystander="$VICTIM"
+sleep 0.2
+CRYSTAL_CACHE_DIR="$CACHE" mut_reap_or_refuse "$T" >/dev/null 2>&1
+sleep 0.3
+kill -0 "$bystander" 2>/dev/null && alive=alive || alive=reaped
+check "unrelated process elsewhere"          alive       "$alive"
+kill -9 "$bystander" 2>/dev/null; wait "$bystander" 2>/dev/null
+
+# --- mut_run_with_deadline -------------------------------------------
+#
+# A command that finishes returns its own status; one that does not gets
+# killed and returns 124, with the readings written BEFORE the kill.
+rc="$(mut_run_with_deadline 5 "$X/r-fast.tsv" "$T" -- "$(command -v true)")"
+check "deadline: command that finishes"      0           "$rc"
+rc="$(CRYSTAL_CACHE_DIR="$CACHE" mut_run_with_deadline 2 "$X/r-slow.tsv" "$T" -- "$CACHE/crystal-run-spec.tmp" -c 'while :; do sleep 1; done')"
+check "deadline: command that does not"      124         "$rc"
+
+# **The readings exist and name a pid, which is what separates the two
+# causes of a did-not-finish.** A file that is merely present proves
+# nothing -- 0005 needs cpu-per-second and a wchan to tell the mutation
+# from the machine -- so the case asserts a data row, not the header.
+rows=$(grep -v '^#' "$X/r-slow.tsv" 2>/dev/null | grep -c . )
+check "deadline: readings carry a sampled pid" yes \
+  "$([ "${rows:-0}" -ge 1 ] && echo yes || echo no)"
+check "deadline: readings name cpu_per_s"    yes \
+  "$(grep -q 'cpu_per_s' "$X/r-slow.tsv" && echo yes || echo no)"
+# And nothing it started is left behind -- the orphaned-worker failure
+# 0005 measured at 29 minutes.
+sleep 0.5
+check "deadline: nothing of ours survives"   none \
+  "$(CRYSTAL_CACHE_DIR="$CACHE" mut_own_pids "$T" | grep -c . | sed 's/^0$/none/')"
+
+# **The refusal branch is NOT tested and that is stated rather than
+# faked.** It fires only when a process survives both TERM and KILL,
+# which a selftest cannot arrange -- KILL is not deliverable-and-ignored
+# for any process this could start. Writing a case that passes without
+# reaching it would be exactly the vacuous assertion this file exists to
+# prevent, so the branch is ledgered here instead.
+
 [ "$fails" = 0 ] && echo "selftest: all cases ok" || echo "selftest: $fails case(s) FAILED"
 exit $((fails > 0))

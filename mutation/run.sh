@@ -21,6 +21,11 @@ here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/affine.sh"
 
 W="${1:?worktree}"; SITES="${2:?sites file}"; OUT="${3:?out dir}"; FULL_BUDGET="${4:-3}"
+# Per-mutant deadline, in seconds.  Generous by default: the point is to
+# bound a mutant that will NEVER finish, not to race a slow one -- and
+# 0005's second cause is a contended box, where a real run is merely
+# slow and scoring it `DID-NOT-FINISH` would be the wrong finding.
+DEADLINE="${MUT_DEADLINE:-1800}"
 mkdir -p "$OUT"
 
 # --- the sites file names the tree it was generated against ----------
@@ -93,14 +98,27 @@ spec_run() {                       # spec_run <shard> <target> <junit-dir>
   # The middle one is this harness's shape, and it is silent: the suite
   # runs, prints its examples, exits 0, and leaves no XML -- which an
   # oracle reading `new failures vs baseline` cannot tell from green.
+  #
+  # **Under a deadline, and 124 means it did not finish.** A mutant can
+  # put the program into a state no example terminates from -- 0005
+  # measured one, a cycle guard inverted at `notes.cr:1345`, spinning at
+  # 91.5% CPU and never recovering. One in a small sample; over ~4,523
+  # mutants across days, with no deadline, that stalls an unattended run
+  # silently. The readings taken at the kill go beside the run's log so
+  # the row can say WHICH of the two causes it was.
+  local rc
   if [ -n "$target" ]; then
-    ( cd "$W/$shard" && nix develop "$flake" -c crystal spec --no-color --junit_output "$jdir/output.xml" "$target" ) \
-      > "$jdir/stdout.log" 2>&1
+    rc=$(mut_run_with_deadline "$DEADLINE" "$jdir/readings.tsv" "$W" -- \
+      env -C "$W/$shard" nix develop "$flake" -c \
+        crystal spec --no-color --junit_output "$jdir/output.xml" "$target" \
+      > "$jdir/stdout.log" 2>&1)
   else
-    ( cd "$W/$shard" && nix develop "$flake" -c crystal spec --no-color --junit_output "$jdir/output.xml" ) \
-      > "$jdir/stdout.log" 2>&1
+    rc=$(mut_run_with_deadline "$DEADLINE" "$jdir/readings.tsv" "$W" -- \
+      env -C "$W/$shard" nix develop "$flake" -c \
+        crystal spec --no-color --junit_output "$jdir/output.xml" \
+      > "$jdir/stdout.log" 2>&1)
   fi
-  echo $?
+  echo "$rc"
 }
 identities() { cat "$1"/*.xml 2>/dev/null | awk -f "$here/junit.awk" | sort -u; }
 
@@ -180,6 +198,12 @@ affine_precheck "$OUT/affine-targets.txt"
 # (`help_text_spec.cr:23` wants a file only the nix buildPhase writes),
 # so a count-based oracle reports every ui mutant killed, including one
 # that killed nothing.
+# **The baselines are deliberately NOT given a `DID-NOT-FINISH` branch.**
+# They run the unmutated tree, so a deadline here means the box and never
+# the mutation -- and a baseline that did not finish must stop the run
+# rather than become a verdict, because every later comparison is against
+# it. `mut_assert_ran` refusing on the missing JUnit is the correct
+# behaviour and says so in its own message.
 for shard in backend ui; do
   rc=$(spec_run "$shard" "" "$OUT/baseline-$shard")
   mut_assert_ran "$OUT/baseline-$shard" "the $shard baseline" 100 || exit $?
@@ -236,6 +260,16 @@ while IFS=: read -r f ln op tok; do
       verdict=AFFINE-UNUSABLE      # mapping exists, file will not compile alone -- also a FLOOR term
     else
       rc=$(spec_run "$shard" "$affine_rel" "$OUT/affine-$n")
+      # **`DID-NOT-FINISH` before `assert_ran`, and the order matters.**
+      # A killed run leaves no JUnit, so `assert_ran` would refuse the
+      # whole loop for a single mutant that hangs -- turning one
+      # unscorable mutant into a dead unattended run. It is a verdict,
+      # not a refusal, which is why `chain.awk` subtracts it as its own
+      # term rather than folding it into survived.
+      if [ "$rc" = "124" ]; then
+        verdict=DID-NOT-FINISH
+        killers="readings:$OUT/affine-$n/readings.tsv"
+      else
       mut_assert_ran "$OUT/affine-$n" "mutant $n's affine run ($affine_rel)" 1 || exit $?
       killers="$(comm -13 "$OUT/baseline-$shard.ids" <(identities "$OUT/affine-$n") | tr '\n' ';')"
       if [ -n "$killers" ]; then verdict=KILLED-BY-AFFINE
@@ -244,10 +278,21 @@ while IFS=: read -r f ln op tok; do
         if [ "$full_left" -gt 0 ]; then
           full_left=$((full_left-1))
           rc=$(spec_run "$shard" "" "$OUT/full-$n")
-          mut_assert_ran "$OUT/full-$n" "mutant $n's full-suite run" 100 || exit $?
-          killers="$(comm -13 "$OUT/baseline-$shard.ids" <(identities "$OUT/full-$n") | tr '\n' ';')"
-          [ -n "$killers" ] && verdict=KILLED-BY-SUITE || verdict=SURVIVED
+          # The same deadline branch as the affine step above.  Omitting
+          # it here would leave the expensive path -- the one most likely
+          # to meet a non-terminating mutant, because it runs every
+          # example rather than one file's -- as the only way a hang can
+          # still kill the run.
+          if [ "$rc" = "124" ]; then
+            verdict=DID-NOT-FINISH
+            killers="readings:$OUT/full-$n/readings.tsv"
+          else
+            mut_assert_ran "$OUT/full-$n" "mutant $n's full-suite run" 100 || exit $?
+            killers="$(comm -13 "$OUT/baseline-$shard.ids" <(identities "$OUT/full-$n") | tr '\n' ';')"
+            [ -n "$killers" ] && verdict=KILLED-BY-SUITE || verdict=SURVIVED
+          fi
         fi
+      fi
       fi
     fi
   fi

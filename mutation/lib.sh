@@ -182,14 +182,40 @@ mut_assert_landed() {
 #
 # Matched by executable path, never by pattern: `pgrep -f` matches the
 # shell running it, and on a shared box it matches the neighbours too.
+#
+# ## The population is the CACHE, and sweeping only the worktree found nothing
+#
+# **This guard could not fire.** It swept for processes whose `exe` is
+# under the worktree, and no binary this runner executes ever is.
+# Measured on a real `crystal spec` with a deliberately spinning
+# example:
+#
+#     exe=/nix/store/…-crystal-1.19.1-bin/bin/.crystal-wrapped
+#     exe=$CRYSTAL_CACHE_DIR/crystal-run-spec.tmp        <- the worker
+#
+# The worker lives in the cache; the compiler wrapper lives in the
+# store. Everything the loop runs is `nix develop … crystal …`, so the
+# worktree holds source and never an executable.
+#
+# **The fact that refutes it was sixteen lines up this same file the
+# whole time** -- `mut_require_private_cache`'s own comment says the run
+# binary is `$CRYSTAL_CACHE_DIR/crystal-run-<basename>.tmp`. Neither
+# comment ever became false; they were contradictory when written and
+# the code followed the wrong one.
+#
+# **And a sweep that cannot match always reports zero survivors**, which
+# is the same answer as *nothing to find* -- silent, flattering, and
+# standing immediately in front of `mut_restore`, which `docs/design/0005`
+# §7 calls the one state not safe to continue from.
+#
+# The cache is a precise population rather than a widening:
+# `mut_require_private_cache` has already refused unless it is this
+# run's alone, so anything executing out of it belongs to this run by
+# construction. The worktree is kept as well -- it costs nothing and a
+# future step may put a binary there.
 mut_reap_or_refuse() {
-  local w="$1" pid exe alive=""
-  for pid in $(ls /proc 2>/dev/null | grep -E '^[0-9]+$'); do
-    exe="$(readlink "/proc/$pid/exe" 2>/dev/null)" || continue
-    case "$exe" in
-      "$w"/*) alive="$alive $pid" ;;
-    esac
-  done
+  local w="$1" pid alive=""
+  for pid in $(mut_own_pids "$w"); do alive="$alive $pid"; done
   if [ -n "$alive" ]; then
     kill -TERM $alive 2>/dev/null
     sleep 2
@@ -203,6 +229,89 @@ mut_reap_or_refuse() {
       return 4
     fi
   fi
+  return 0
+}
+
+# The pids this run owns: anything executing out of the worktree or out
+# of this run's private cache.  Shared by the reaper and the deadline's
+# sampler so they can never disagree about whose processes these are.
+mut_own_pids() {
+  local w="$1" pid exe cache="${CRYSTAL_CACHE_DIR:-}"
+  for pid in $(ls /proc 2>/dev/null | grep -E '^[0-9]+$'); do
+    exe="$(readlink "/proc/$pid/exe" 2>/dev/null)" || continue
+    case "$exe" in "$w"/*) echo "$pid"; continue ;; esac
+    [ -n "$cache" ] && case "$exe" in "$cache"/*) echo "$pid" ;; esac
+  done
+}
+
+# Run a command under a deadline, and **record why it did not finish
+# before killing it** (`docs/design/0005`, "a mutant that does not
+# finish is a third cost, with two causes").
+#
+#     mut_run_with_deadline <secs> <readings-file> <worktree> -- cmd...
+#
+# Echoes the command's exit status, or **124** when the deadline expired.
+#
+# ## The readings are taken BEFORE the kill, and that is the whole point
+#
+# `did-not-finish` has two causes and **the exit status cannot separate
+# them**: the mutation put the program in a state no example terminates
+# from, or the box was contended and the run was merely slow. 0005
+# measured one of each -- a cycle guard inverted at `notes.cr:1345`
+# spinning at **91.5% CPU**, and a second run stretched by another
+# lane's spec suite on the same ext4 journal at **13.2% iowait**.
+#
+# A killed process leaves no `/proc` entry to ask afterwards, and on a
+# five-day unattended run nobody is watching to tell the two apart in
+# the moment. So `utime`/`stime` against wall clock, the scheduler
+# state, and `wchan` are sampled for every pid this run owns, at the
+# deadline, into a file the row can point at. **High cpu-per-second is
+# the mutation; low with a kernel `wchan` is the machine.**
+#
+# ## And the kill is to the process GROUP
+#
+# 0005 again, measured: `kill -9` on the wrapper **orphans the spec
+# binary**, which kept running for 29 minutes underneath a later
+# measurement and cost it. `setsid` puts the command in its own group so
+# one signal reaches the whole tree; `mut_reap_or_refuse` afterwards is
+# the assertion that it did, because Crystal delivers signals through
+# its event loop and a tight loop never yields.
+mut_run_with_deadline() {
+  local secs="$1" readings="$2" w="$3"; shift 4     # the 4th is the literal --
+  setsid "$@" & local pid=$! pgid rc waited=0
+  pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
+  while [ "$waited" -lt "$secs" ]; do
+    kill -0 "$pid" 2>/dev/null || { wait "$pid"; echo $?; return 0; }
+    sleep 1; waited=$((waited+1))
+  done
+  {
+    printf '# deadline %ss expired; sampled before the kill\n' "$secs"
+    printf '# pid\tstate\tutime_s\tstime_s\telapsed_s\tcpu_per_s\twchan\n'
+    local p st ut kt start now hz elapsed cpu sampled=0
+    hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
+    now=$(awk '{print int($1)}' /proc/uptime)
+    for p in $(mut_own_pids "$w"); do
+      read -r st ut kt start < <(awk '{print $3, $14, $15, $22}' "/proc/$p/stat" 2>/dev/null) || continue
+      elapsed=$(( now - start / hz ))
+      cpu=$(awk -v u="$ut" -v k="$kt" -v h="$hz" -v e="$elapsed" \
+        'BEGIN{ printf "%.2f", (e>0) ? (u+k)/h/e : 0 }')
+      printf '%s\t%s\t%.2f\t%.2f\t%s\t%s\t%s\n' "$p" "$st" \
+        "$(awk -v v="$ut" -v h="$hz" 'BEGIN{print v/h}')" \
+        "$(awk -v v="$kt" -v h="$hz" 'BEGIN{print v/h}')" \
+        "$elapsed" "$cpu" "$(cat "/proc/$p/wchan" 2>/dev/null || echo '?')"
+      sampled=$((sampled+1))
+    done
+    # **An empty sample is stated, never left as an empty file.** A
+    # readings file with no rows and one with no sampler are the same
+    # artefact, and this whole function exists because two causes that
+    # produce the same observation cannot be told apart afterwards.
+    [ "$sampled" = 0 ] && printf '# NO PIDS SAMPLED -- the deadline expired with nothing owned by this run alive.\n# Either the work had already exited, or CRYSTAL_CACHE_DIR was not set when the sampler ran.\n'
+  } > "$readings" 2>/dev/null
+  [ -n "$pgid" ] && kill -TERM "-$pgid" 2>/dev/null
+  sleep 2
+  [ -n "$pgid" ] && kill -KILL "-$pgid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  echo 124
   return 0
 }
 
