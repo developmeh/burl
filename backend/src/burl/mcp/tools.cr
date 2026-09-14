@@ -976,154 +976,6 @@ module Burl
         rows
       end
 
-      # A `Search::Query` out of tool arguments, in the saved view's
-      # own grammar.
-      #
-      # **Every value here is a clause token**, read by the same
-      # `SmartView` functions `.parse` uses on a `format = 'view'`
-      # body: `+project`, `@context`, `key:value`, `(A)`, a leading
-      # `-` to exclude, and `+<stable_id>` / `-<stable_id>` for a scope
-      # entry. One grammar and one parser, so a query a model runs here
-      # and a view somebody keeps are the same query -- and a token
-      # this stops accepting stops being accepted in a `.burl` at the
-      # same moment, rather than drifting into a second dialect.
-      #
-      # The key says which member a token must be, exactly as it does
-      # in a body: `prio:+work` is refused rather than quietly becoming
-      # a tag. ADR-0039's "refuse, do not guess", at token level.
-      #
-      # Nothing is clamped. `Query` clamps `context_lines` because a
-      # slider cannot leave its range and a file written by a later
-      # build might; an argument out of range is a caller asking for
-      # something this cannot do, and the answer to that is a refusal
-      # it can read rather than a silently different search.
-      # One reader per clause, and the assembly here. Split that way
-      # because `checks.burl-shape` asked for it -- and the split it
-      # forced is the grammar's own, one method per `SmartView` key, so
-      # the thing to check against a clause's rule is a method named
-      # after that clause rather than a paragraph of a long one.
-      private def build_query(args : JSON::Any) : Search::Query
-        Search::Query.new(
-          text: arg_s?(args, SmartView::FIND) || "",
-          kinds: query_kinds(args),
-          match: query_match(args),
-          scope: query_scope(args),
-          tags: query_terms(args),
-          groups: query_groups(args),
-          case_sensitive: query_case(args),
-          context_lines: query_context_lines(args))
-      end
-
-      # "text" is this surface's name for the default because a view
-      # body spells it by *absence* -- see `MATCH_ENUM`.
-      private def query_match(args : JSON::Any) : Search::Match
-        case word = arg_s?(args, SmartView::MATCH)
-        when nil, "text"            then Search::Match::Text
-        when SmartView::MATCH_REGEX then Search::Match::Regexp
-        else
-          raise ToolFailure.new(
-            %(match must be "text" or "#{SmartView::MATCH_REGEX}", got #{word.inspect}))
-        end
-      end
-
-      # `nil` rather than a default, deliberately: `Query` welds the
-      # default to `match` -- insensitive for text, sensitive for a
-      # regex -- and that weld is a constraint from disk rather than a
-      # preference, so choosing a value here would quietly break it.
-      private def query_case(args : JSON::Any) : Bool?
-        case word = arg_s?(args, SmartView::CASE)
-        when nil                         then nil
-        when SmartView::CASE_SENSITIVE   then true
-        when SmartView::CASE_INSENSITIVE then false
-        else
-          raise ToolFailure.new(
-            %(case must be "#{SmartView::CASE_SENSITIVE}" or ) +
-            %("#{SmartView::CASE_INSENSITIVE}", got #{word.inspect}))
-        end
-      end
-
-      private def query_kinds(args : JSON::Any) : Array(Search::Kind)
-        words = arg_strings?(args, SmartView::KIND)
-        return Search::Query::ALL_KINDS unless words
-        # An empty array is refused rather than read as "all four".
-        # `Query` takes no kinds to mean no text hits anywhere, which is
-        # a state the drawer's toggles can reach and an argument cannot
-        # have been meant to ask for.
-        raise ToolFailure.new("kind must name at least one kind") if words.empty?
-        words.map do |token|
-          SmartView.kind_of(token) ||
-            raise ToolFailure.new(
-              "kind must be one of #{Search::Query::ALL_KINDS.map { |k| SmartView.kind_word(k) }.join(", ")}, " \
-              "got #{token.inspect}")
-        end
-      end
-
-      private def query_scope(args : JSON::Any) : Array(Search::Place)
-        (arg_strings?(args, SmartView::IN) || [] of String).map do |token|
-          SmartView.place_of(token) ||
-            raise ToolFailure.new(
-              "in entries are +<stable_id> to search a subtree or -<stable_id> " \
-              "to exclude one, got #{token.inspect}")
-        end
-      end
-
-      # The loose `tag:`, `pair:` and `prio:` clauses. The key says
-      # which member the token must be, so `prio:+work` refuses rather
-      # than quietly becoming a tag -- `.parse`'s own rule, and the
-      # reason this reads all three keys in one place rather than
-      # three.
-      private def query_terms(args : JSON::Any) : Array(Search::Term)
-        terms = [] of Search::Term
-        {SmartView::TAG, SmartView::PAIR, SmartView::PRIO}.each do |key|
-          next unless tokens = arg_strings?(args, key)
-          tokens.each do |token|
-            term = SmartView.term_of(token)
-            unless term && SmartView.term_key(term) == key
-              raise ToolFailure.new("#{key} entries look like #{term_example(key)}, " \
-                                    "optionally with a leading - to exclude; got #{token.inspect}")
-            end
-            terms << term
-          end
-        end
-        terms
-      end
-
-      private def query_groups(args : JSON::Any) : Array(Search::Group)
-        (arg_objects?(args, SmartView::GROUP) || [] of JSON::Any).map do |entry|
-          word = arg_s(entry, "join")
-          join = SmartView.join_of(word) ||
-                 raise ToolFailure.new(%(group join must be "any" or "all", got #{word.inspect}))
-          members = (arg_strings?(entry, "terms") || [] of String).map do |token|
-            SmartView.term_of(token) ||
-              raise ToolFailure.new("group terms look like +project, @context, key:value or (A), " \
-                                    "optionally with a leading - to exclude; got #{token.inspect}")
-          end
-          Search::Group.new(join: join, terms: members)
-        end
-      end
-
-      private def query_context_lines(args : JSON::Any) : Int32
-        lines = arg_i32?(args, SmartView::LINES) || Search::DEFAULT_CONTEXT_LINES
-        unless (Search::MIN_CONTEXT_LINES..Search::MAX_CONTEXT_LINES).includes?(lines)
-          raise ToolFailure.new(
-            "lines must be between #{Search::MIN_CONTEXT_LINES} and " \
-            "#{Search::MAX_CONTEXT_LINES}, got #{lines}")
-        end
-        lines
-      end
-
-      # What a refusal shows the caller a token of this key looks like.
-      # One sentence per key rather than one for all three, because the
-      # sigil *is* the key here and a message naming all four sigils
-      # would not say which one was wrong.
-      private def term_example(key : String) : String
-        case key
-        when SmartView::TAG  then "+project or @context"
-        when SmartView::PAIR then "key:value"
-        else                      "(A)"
-        end
-      end
-
       # The word a vocabulary family is written as, and the family a
       # word names. An exhaustive `case` rather than `#to_s.underscore`
       # so that a fifth family is a compile error at both ends instead
@@ -1746,12 +1598,6 @@ module Burl
         arg_given?(args, "extension")
       end
 
-      private def arg_given?(args : JSON::Any, key : String) : Bool
-        hash = args.as_h?
-        return false unless hash
-        hash.has_key?(key)
-      end
-
       private def note_delete(args : JSON::Any) : String
         id = arg_i64(args, "id")
         note = fetch(id)
@@ -2103,344 +1949,6 @@ module Burl
       # value is the whole point of an edit, and refusing it would make
       # every correction a two-call dance through `burl_note_set_body`.
       # Each method's comment carries its half of the argument.
-
-      # How many tasks one listing carries (#298).
-      #
-      # ## The shape is the reintegration tools'; the number cannot be
-      #
-      # `limit` here is `burl_merge_report`'s, `burl_conflict_list`'s and
-      # `burl_links_graph`'s: same name, same 1-`MAX_CHANGE_LIMIT` range,
-      # same refusal rather than a clamp, `count` staying the *full*
-      # matched total and `truncated` saying whether the listing was cut.
-      # A fourth spelling of one idea would cost a caller a second
-      # contract to learn for nothing.
-      #
-      # Their **default** of 200 is the one part that does not transfer,
-      # and copying it would have shipped the parameter without fixing
-      # the bug. A `burl_merge_report` row is a stable id, a title and a
-      # kind; a task row is `note_id`, `line`, `note_title`, `source`,
-      # `raw`, `text`, `pairs` and five fields that are emitted whether
-      # or not the line carries them. Measured on the note that produced
-      # #298 — note 39 of this repo's own `burl.burl`, 159 tasks — that
-      # is **72,018 bytes on one line, mean 452 per row, max 522**, and
-      # the client refused it outright rather than putting it in front of
-      # a model. 200 of those rows is ~90KB: *larger* than the payload
-      # that already failed.
-      #
-      # 50 was that number, and it was right for the question #298
-      # asked: ~23KB at note 39's measured mean, a third of what had been
-      # refused, more tasks than a person acts on in one sitting.
-      #
-      # ## It is 25 since #539, and the evidence #298 could not have had
-      #
-      # #298 measured a listing. What governs is a **client's** cap on
-      # the response, and the tool that made that measurable did not
-      # exist yet. Measured on 2026-09-13, driving `Protocol#handle_line`
-      # against a copy of this repo's own `burl.burl`, note 61 (*Open*,
-      # 349 tasks, 242 open, mean line 433 characters):
-      #
-      # | call | at 50 | at 25 |
-      # |---|---|---|
-      # | default | **81,024** | **59,218** |
-      # | the same with `include_done` | 139,290 | 96,282 |
-      # | second page | 34,738 | 22,142 |
-      # | every task, `limit: 2000` | 464,574 | 467,834 |
-      #
-      # And a refusal, verbatim, from a client reading this server the
-      # same day: `burl_note_read` on note 94 came back as *"result
-      # (75,214 characters across 1 line) exceeds maximum allowed
-      # tokens"*. **75,214 was refused; the default at 50 is 81,024.**
-      # So the post-#539 default at 50 is 16% smaller than the payload
-      # that prompted the epic and is still over the line on that
-      # client. At 25 it is 59,218, which is under it.
-      #
-      # (The two columns are minutes apart against a *live* file and the
-      # open count moved from 242 to 243 between them, which is the
-      # concurrency `fingerprint` exists for, arriving in the
-      # measurement of it.)
-      #
-      # ## There are TWO thresholds, and 25 crosses the one that matters
-      #
-      # Bracketed on **2026-09-13** through a live MCP client, against
-      # this same note, at three `limit` values with `done: false`:
-      #
-      # | limit | reported size | what the caller got | reported by |
-      # |---|---|---|---|
-      # | 50 | 77,688 characters | **nothing** — "exceeds maximum allowed tokens" | the refusal itself |
-      # | 25 | `57.6KB`, i.e. bytes rounded to one decimal | persisted: a preview plus a file path | the persisted-output notice |
-      # | 15 | **not measured** | delivered inline, complete | — |
-      #
-      # ## Read the provenance before the numbers
-      #
-      # **These were taken against the PRE-#539 tool**, whose answer is a
-      # flat `{count, truncated, tasks}` with a tri-state `done` filter —
-      # not the two-list envelope this file now returns. An MCP client
-      # holds a `burl-mcp` binary at a store path its config named, so
-      # merging #539 did not change the server that produced these; the
-      # response *shape* was the only tell, and it is how the mixture was
-      # caught.
-      #
-      # Re-measuring on the shipped tool will not reproduce either
-      # figure, and the table above says why: the note is **live**, and
-      # its open count moved 242 -> 243 between two runs minutes apart.
-      # What was got, on 2026-09-13, at 243 open tasks, was **~59K** for
-      # the default. That it is larger than the ~57.6K row is
-      # **plausible and unverified** -- `open`-only rows plus the new
-      # envelope would account for it, and the two figures are in
-      # different units from different reporters, so nothing here can
-      # carry that explanation to within ±100. It is offered so the next
-      # reader does not read the difference as a regression, not as an
-      # account of it.
-      #
-      # **The column is not one instrument.** Row 1 is a character count
-      # the refusal reported. Row 2 is a *byte* figure from a different
-      # reporter, rounded to one decimal and converted to characters by
-      # hand. Row 3 has no number at all — it was never captured, and it
-      # is left blank rather than estimated. Presenting those three as
-      # one column is the normalising-filter trap this file argues
-      # against elsewhere: every convenience applied on the way to a
-      # measurement is a transformation of it, and the ones that feel
-      # like formatting are the ones nobody subtracts back out.
-      #
-      # **The conclusion survives all of that, and here is exactly why.**
-      # The two thresholds are properties of the *client*, not of this
-      # tool, and what the table establishes is an **ordering**: at 50 the
-      # answer was destroyed, at 25 it arrived degraded, at 15 it arrived
-      # whole. Nothing in the argument below depends on the middle number
-      # being precise, or on the three being in the same unit — only on
-      # 50 being above a line that 25 is below. Do not compute anything
-      # from these figures.
-      #
-      # Above the upper threshold the response is destroyed. Between the
-      # two it is *degraded but delivered*. Below, it arrives inline.
-      #
-      # **25 is chosen to cross the refusal, not to reach inline
-      # delivery**, and those are different claims: at 50 the answer does
-      # not exist for the caller, at 25 it does. 15 would buy inline
-      # delivery for one pathological note — 61's entries are enormous
-      # and are not what a task list usually looks like — and charge
-      # every ordinary caller a second round trip for it.
-      #
-      # **This is margin, not a fit.** The refusal is expressed in
-      # *tokens* and reported in characters, so every figure here is in
-      # the wrong unit — a dense row of 32-hex ids tokenises far worse
-      # than prose. Do not compute a limit from these numbers; they
-      # bracket a boundary at one shape and say nothing sharper. And a
-      # row count is the wrong instrument for a byte cap at all: note
-      # 61's *first* page is its fattest, because its newest entries are
-      # its longest, which is the worst direction for the error since the
-      # first page is the one every caller gets.
-      #
-      # (The 59,218 in the table above was once a coordinator's
-      # arithmetic — "roughly 40K" — transcribed into this comment as
-      # though it had been measured. Re-running it, rather than
-      # re-reading it, is what separated the two.)
-      #
-      # **A default is the mitigation and `offset` is the fix.** The
-      # server cannot see the cap at all — that is #539's own framing:
-      # the refusal happens in the client, after this process has
-      # answered, so nothing here records that the answer never arrived.
-      # A smaller default makes the first call likelier to land; paging
-      # is what makes a 464,574-character note reachable.
-      #
-      # Withholding the rest is not silent — that is the whole point of
-      # keeping each list's `count` beside its `truncated`. A caller that
-      # wants more says so with `limit`, walks with `offset`, or narrows
-      # with `project` and `context`.
-      DEFAULT_TASK_LIMIT = 25
-
-      # Where a page starts (#539).
-      #
-      # `limit` on its own can only ever answer "the first N", which
-      # leaves everything past the first page of a long list reachable
-      # only by asking for a listing no client will accept. Measured on
-      # this repo's own `burl.burl` on 2026-09-13: note 61, *Open*, 334
-      # tasks of mean 433 characters, of which the default listing could
-      # reach the first fifty and nothing else. `offset` is the other
-      # half of that pair.
-      #
-      # It indexes the **matched tasks of one list**, not the lines of
-      # the note and not the two lists together: `open` and `done`
-      # paginate independently of one another and identically to one
-      # another, so `offset: 50` is the second page of each. An index
-      # into the note would be a second meaning for a number this tool
-      # already publishes as `line`, and `line` is an address that has
-      # to keep meaning exactly one thing — the header above is mostly
-      # about why.
-      #
-      # Refused below zero rather than clamped, on `#change_limit`'s
-      # argument: a caller that asked for -5 has a wrong model of what
-      # it is about to receive, and quietly handing it page one would
-      # leave that belief intact. There is deliberately **no upper
-      # bound** — an offset past the end is a caller that has finished
-      # paging, and it is answered with an empty page beside an honest
-      # `count` rather than with a failure.
-      private def task_offset(args : JSON::Any) : Int32
-        offset = arg_i32?(args, "offset") || 0
-        raise ToolFailure.new("offset must be 0 or greater, got #{offset}") if offset < 0
-        offset
-      end
-
-      # The argument #539 replaced, refused by name.
-      #
-      # Dropping it from the schema is not enough: an argument no tool
-      # reads is an argument silently ignored, so `done: true` would
-      # come back as the *open* list with nothing anywhere saying the
-      # question had changed under it. The whole of #539 is a caller
-      # being able to tell what it did not get, and a filter that stops
-      # filtering fails that on the first call.
-      private def refuse_done_filter(args : JSON::Any) : Nil
-        return unless args.as_h?.try(&.has_key?("done"))
-        raise ToolFailure.new(
-          "done is no longer a filter. This tool always answers with two lists, " \
-          "open and done, each carrying its own count: read done.count for how many " \
-          "completed tasks matched, and pass include_done true to have that list " \
-          "carry rows as well as a count.")
-      end
-
-      # The two lists, paged (#539).
-      #
-      # Kept as a method rather than inlined because it is a **contract**
-      # and not merely a shape: #540's ad hoc query answers in this same
-      # envelope, and two places building it by hand is how one contract
-      # becomes two for a caller to learn.
-      #
-      # The split is done here, over tasks `Tasks` was asked for with no
-      # `done` filter at all, rather than by making two filtered calls:
-      # one parse of the body, and `open.count + done.count` is then an
-      # arithmetic identity over that parse rather than two numbers that
-      # could disagree.
-      private def write_task_lists(json : JSON::Builder, tasks : Array(Tasks::Task),
-                                   offset : Int32, limit : Int32, include_done : Bool) : Nil
-        open_tasks, done_tasks = tasks.partition { |task| !task.done }
-        json.field "open" { write_task_page(json, open_tasks, offset, limit) }
-        json.field "done" do
-          write_task_page(json, done_tasks, offset, limit, requested: include_done)
-        end
-      end
-
-      # One list's page, and the three numbers that make it readable.
-      #
-      # ## `truncated` is mechanical, including about the withheld list
-      #
-      # `offset + tasks.size < count`, and nothing else. At `offset: 0`
-      # that is exactly what the word meant before #539, which is what
-      # keeps it honest for a caller that never pages. On the `done`
-      # list of a default call it is therefore **true** — completed
-      # tasks matched and none were sent — and `requested` beside it is
-      # what says *why*: not asked for, rather than cut by `limit`.
-      # Special-casing it to `false` there would make one field mean two
-      # different things depending on another field, which is worse than
-      # a word that reads a little oddly in one case.
-      #
-      # `requested` is emitted on `done` alone. `open` is served on
-      # every call, so the same field there would be a constant, and a
-      # constant in a payload is one more thing a reader has to keep
-      # checking is still constant.
-      private def write_task_page(json : JSON::Builder, tasks : Array(Tasks::Task),
-                                  offset : Int32, limit : Int32,
-                                  requested : Bool? = nil) : Nil
-        page =
-          if requested == false
-            [] of Tasks::Task
-          else
-            tasks[offset, limit]? || [] of Tasks::Task
-          end
-
-        json.object do
-          # The full matched total, above a page that may be shorter
-          # than it — the pair the other capped tools report, and the
-          # only thing that makes the cut honest.
-          json.field "count", tasks.size
-          json.field "offset", offset
-          json.field "truncated", offset + page.size < tasks.size
-          json.field "requested", requested unless requested.nil?
-          json.field "tasks" do
-            json.array { page.each { |task| write_task(json, task) } }
-          end
-        end
-      end
-
-      # What makes `offset` paging honest rather than merely convenient
-      # (#539).
-      #
-      # ## The defect offset has, stated rather than left unmeasured
-      #
-      # `offset` counts *positions*, so it is a partition of the matched
-      # tasks only while those tasks hold still. A second writer that
-      # inserts a line above the cursor between two pages pushes every
-      # later task down one position, and the next page silently repeats
-      # one; a deletion silently skips one. Neither shows up anywhere in
-      # the answer, and both are the realistic case rather than a
-      # contrived one — burl is explicitly meant to be open on this file
-      # while an assistant reads it, and the note this epic was filed
-      # about is edited by the person doing the reading.
-      #
-      # A cursor by block `stable_id` would not have that failure, and
-      # it is **not available at this layer**: `Tasks::Task` carries no
-      # stable id, and the single-note path — the path paging is for —
-      # is `Tasks.of_body`, a pure function over a body string with no
-      # database handle. Reaching the `blocks` table from there is a
-      # change to `Tasks`, not to this surface. It also trades the
-      # failure rather than removing it: a stable id is identity and not
-      # order, so a cursor whose line was deleted between pages cannot
-      # resolve at all.
-      #
-      # ## So the failure is made *detectable* instead
-      #
-      # `fingerprint` is a digest of **the population this call
-      # paginated** — every matched task's note, line and raw text, in
-      # the order they were listed, hashed out of the same read the page
-      # came from. Unchanged across two pages, the pages partition.
-      # Changed, the population moved underneath the paging and the
-      # caller restarts.
-      #
-      # ## It is deliberately not the note's stored hash
-      #
-      # The obvious cheaper answer is `Merkle#hash_of` — the string
-      # `burl_note_read` already publishes as `hash` and
-      # `burl_note_set_body` takes as `base` — and it was written that
-      # way first, on the reasoning that a caller should not have to
-      # learn a fifth identifier.
-      #
-      # **The two answer different questions**, and the difference is
-      # not academic in either direction:
-      #
-      # - A note hash moves when the *note* changes. `Notes#rename`,
-      #   `#set_format`, `#set_icon` and `#set_rich_spans` all move it
-      #   and move no task, because `Merkle.serialize_note` carries the
-      #   title, the format and the icon. A caller paging *Open* would
-      #   be sent back to page one because somebody renamed the note.
-      # - Under a filter it is noisier still: a listing narrowed by
-      #   `project` or `due_before` would restart on a change to a line
-      #   the filter excluded and the caller never saw.
-      # - And it is silent exactly where a guard matters most. A listing
-      #   over **every** note has no one note to hash, so the field
-      #   would be `null` there — and `null == null` reads as
-      #   *unchanged* to a caller doing exactly the comparison this
-      #   field asks for. Vacuous on the largest listing there is.
-      #
-      # A digest of the population is none of those things, because it
-      # is taken over what was actually paged.
-      #
-      # **It guards the PARTITION, not the CONTENT of rows already
-      # fetched.** `note_title` rides on every row (`Tasks::Task`), so a
-      # rename changes what a later page says while this value correctly
-      # reports that the pages still line up. That is the field doing
-      # its job and it is worth stating, because it reads like a bug to
-      # somebody who finds it rather than reads it. The population's
-      # *order* cannot drift under a rename either: `Tasks#all` is
-      # `ORDER BY id` (tasks.cr), and an id is immutable.
-      private def task_fingerprint(tasks : Array(Tasks::Task)) : String
-        Merkle.digest(String.build do |io|
-          tasks.each do |task|
-            # `\0` rather than a space: a separator a todo.txt line
-            # cannot contain, so no two populations can collide by one
-            # task's text ending where the next one's note id begins.
-            io << task.note_id << '\0' << task.line << '\0' << task.raw << '\0'
-          end
-        end)
-      end
 
       # Tasks, addressed, filtered, and split in two.
       #
@@ -4079,32 +3587,6 @@ module Burl
       # asterisk. Nothing an assistant can *observe* through this table
       # changes.
 
-      # How many changed notes or blocks one report lists, and how many
-      # conflicts one listing carries.
-      #
-      # A cap rather than the whole array, because the transport is one
-      # JSON object per line and a drain of a long-neglected copy is not
-      # bounded by anything. The failure that would cause is not a
-      # framing bug — the line stays a line — it is a megabyte of block
-      # previews arriving in a context window because a model asked what
-      # a merge would do.
-      #
-      # Truncation is never silent: `note_count`/`block_count` (and
-      # `count`) are the *full* sizes, and `truncated` says so outright,
-      # so a capped listing still answers "how big is this" honestly.
-      # That is the property that makes a cap safe here — a model that
-      # sees `truncated: true` knows to ask a person rather than to
-      # believe it has seen everything.
-      #
-      # `MAX_CHANGE_LIMIT` is the ceiling for every capped listing in
-      # this table, `burl_task_list` included (#298), so that one
-      # explicit `limit` means the same thing everywhere and one
-      # refusal message covers all of them. The *default* is per-tool,
-      # because a default is a guess about a row nobody measured and the
-      # rows are not the same size — see `DEFAULT_TASK_LIMIT`.
-      DEFAULT_CHANGE_LIMIT =  200
-      MAX_CHANGE_LIMIT     = 2000
-
       # What draining `path` would do, without doing it.
       #
       # `Database#import_report` is the whole of the work; this is
@@ -4442,25 +3924,6 @@ module Burl
         end
       end
 
-      # The shared cap. Validated rather than clamped: a caller that
-      # asked for 100000 rows has a wrong model of what it is about to
-      # receive, and quietly handing back 2000 of them would leave that
-      # belief intact.
-      #
-      # `fallback` is the only thing a caller of this may vary, and it
-      # is what `limit` means when the argument is absent. The range and
-      # the refusal are deliberately *not* varied: four tools spelling
-      # one idea four ways is the drift this file writes comments
-      # against, and a caller that has read one `limit` has read them
-      # all.
-      private def change_limit(args : JSON::Any, fallback : Int32 = DEFAULT_CHANGE_LIMIT) : Int32
-        limit = arg_i32?(args, "limit") || fallback
-        if limit < 1 || limit > MAX_CHANGE_LIMIT
-          raise ToolFailure.new("limit must be between 1 and #{MAX_CHANGE_LIMIT}, got #{limit}")
-        end
-        limit
-      end
-
       # --- databases ---
 
       # Creating a `.burl` that this server will never open.
@@ -4766,7 +4229,34 @@ module Burl
         json.field "source", shader.source if source
       end
 
-      # --- argument and row plumbing ---
+      # --- shared ---
+      #
+      # **Everything more than one section needs, and nothing else.**
+      #
+      # This was `argument and row plumbing` until #518, and the rename
+      # is the point rather than a tidy-up. *Plumbing* names a **kind**
+      # of code -- a small helper. *Shared* names a **relation** -- used
+      # by more than one section -- and the relation is what the layering
+      # rule actually turns on. A def lands here because two sections
+      # call it, whatever size it is.
+      #
+      # The distinction was not free. `build_query` and its seven clause
+      # readers are a 147-line grammar; under the old name they would
+      # have been a 147-line grammar filed under "argument plumbing",
+      # which is the name-stopped-describing-its-contents defect this
+      # repo has already paid for once (#507's `tags` field holding tags,
+      # pairs and priorities). A name that matches the rule's own
+      # predicate cannot rot that way: nothing is surprising in `shared`
+      # except something only one section uses.
+      #
+      # `ui/../layering-rules.sh` is the gate, and rule 3 is the row that
+      # matters: **every def or constant a section names that it does not
+      # define is here, or in the header above.** A section needing
+      # another section's def is a finding to move, never a reason to add
+      # a require -- the eight are reopenings of one class, so a require
+      # would not even be needed to make it compile. That is exactly why
+      # the rule is phrased as reach rather than as requires: a
+      # "does it require a sibling" check could never fail.
 
       private def fetch(id : Int64) : Note
         @notes.find(id) || raise ToolFailure.new("No note with id #{id}")
@@ -5653,6 +5143,543 @@ module Burl
         return nil unless value
         Todotxt.parse_date(value) ||
           raise ToolFailure.new("#{key} must be a YYYY-MM-DD date, got #{value.inspect}")
+      end
+
+      private def arg_given?(args : JSON::Any, key : String) : Bool
+        hash = args.as_h?
+        return false unless hash
+        hash.has_key?(key)
+      end
+
+      # How many changed notes or blocks one report lists, and how many
+      # conflicts one listing carries.
+      #
+      # A cap rather than the whole array, because the transport is one
+      # JSON object per line and a drain of a long-neglected copy is not
+      # bounded by anything. The failure that would cause is not a
+      # framing bug — the line stays a line — it is a megabyte of block
+      # previews arriving in a context window because a model asked what
+      # a merge would do.
+      #
+      # Truncation is never silent: `note_count`/`block_count` (and
+      # `count`) are the *full* sizes, and `truncated` says so outright,
+      # so a capped listing still answers "how big is this" honestly.
+      # That is the property that makes a cap safe here — a model that
+      # sees `truncated: true` knows to ask a person rather than to
+      # believe it has seen everything.
+      #
+      # `MAX_CHANGE_LIMIT` is the ceiling for every capped listing in
+      # this table, `burl_task_list` included (#298), so that one
+      # explicit `limit` means the same thing everywhere and one
+      # refusal message covers all of them. The *default* is per-tool,
+      # because a default is a guess about a row nobody measured and the
+      # rows are not the same size — see `DEFAULT_TASK_LIMIT`.
+      DEFAULT_CHANGE_LIMIT =  200
+      MAX_CHANGE_LIMIT     = 2000
+
+      # The shared cap. Validated rather than clamped: a caller that
+      # asked for 100000 rows has a wrong model of what it is about to
+      # receive, and quietly handing back 2000 of them would leave that
+      # belief intact.
+      #
+      # `fallback` is the only thing a caller of this may vary, and it
+      # is what `limit` means when the argument is absent. The range and
+      # the refusal are deliberately *not* varied: four tools spelling
+      # one idea four ways is the drift this file writes comments
+      # against, and a caller that has read one `limit` has read them
+      # all.
+      private def change_limit(args : JSON::Any, fallback : Int32 = DEFAULT_CHANGE_LIMIT) : Int32
+        limit = arg_i32?(args, "limit") || fallback
+        if limit < 1 || limit > MAX_CHANGE_LIMIT
+          raise ToolFailure.new("limit must be between 1 and #{MAX_CHANGE_LIMIT}, got #{limit}")
+        end
+        limit
+      end
+
+      # A `Search::Query` out of tool arguments, in the saved view's
+      # own grammar.
+      #
+      # **Every value here is a clause token**, read by the same
+      # `SmartView` functions `.parse` uses on a `format = 'view'`
+      # body: `+project`, `@context`, `key:value`, `(A)`, a leading
+      # `-` to exclude, and `+<stable_id>` / `-<stable_id>` for a scope
+      # entry. One grammar and one parser, so a query a model runs here
+      # and a view somebody keeps are the same query -- and a token
+      # this stops accepting stops being accepted in a `.burl` at the
+      # same moment, rather than drifting into a second dialect.
+      #
+      # The key says which member a token must be, exactly as it does
+      # in a body: `prio:+work` is refused rather than quietly becoming
+      # a tag. ADR-0039's "refuse, do not guess", at token level.
+      #
+      # Nothing is clamped. `Query` clamps `context_lines` because a
+      # slider cannot leave its range and a file written by a later
+      # build might; an argument out of range is a caller asking for
+      # something this cannot do, and the answer to that is a refusal
+      # it can read rather than a silently different search.
+      # One reader per clause, and the assembly here. Split that way
+      # because `checks.burl-shape` asked for it -- and the split it
+      # forced is the grammar's own, one method per `SmartView` key, so
+      # the thing to check against a clause's rule is a method named
+      # after that clause rather than a paragraph of a long one.
+      private def build_query(args : JSON::Any) : Search::Query
+        Search::Query.new(
+          text: arg_s?(args, SmartView::FIND) || "",
+          kinds: query_kinds(args),
+          match: query_match(args),
+          scope: query_scope(args),
+          tags: query_terms(args),
+          groups: query_groups(args),
+          case_sensitive: query_case(args),
+          context_lines: query_context_lines(args))
+      end
+
+      # "text" is this surface's name for the default because a view
+      # body spells it by *absence* -- see `MATCH_ENUM`.
+      private def query_match(args : JSON::Any) : Search::Match
+        case word = arg_s?(args, SmartView::MATCH)
+        when nil, "text"            then Search::Match::Text
+        when SmartView::MATCH_REGEX then Search::Match::Regexp
+        else
+          raise ToolFailure.new(
+            %(match must be "text" or "#{SmartView::MATCH_REGEX}", got #{word.inspect}))
+        end
+      end
+
+      # `nil` rather than a default, deliberately: `Query` welds the
+      # default to `match` -- insensitive for text, sensitive for a
+      # regex -- and that weld is a constraint from disk rather than a
+      # preference, so choosing a value here would quietly break it.
+      private def query_case(args : JSON::Any) : Bool?
+        case word = arg_s?(args, SmartView::CASE)
+        when nil                         then nil
+        when SmartView::CASE_SENSITIVE   then true
+        when SmartView::CASE_INSENSITIVE then false
+        else
+          raise ToolFailure.new(
+            %(case must be "#{SmartView::CASE_SENSITIVE}" or ) +
+            %("#{SmartView::CASE_INSENSITIVE}", got #{word.inspect}))
+        end
+      end
+
+      private def query_kinds(args : JSON::Any) : Array(Search::Kind)
+        words = arg_strings?(args, SmartView::KIND)
+        return Search::Query::ALL_KINDS unless words
+        # An empty array is refused rather than read as "all four".
+        # `Query` takes no kinds to mean no text hits anywhere, which is
+        # a state the drawer's toggles can reach and an argument cannot
+        # have been meant to ask for.
+        raise ToolFailure.new("kind must name at least one kind") if words.empty?
+        words.map do |token|
+          SmartView.kind_of(token) ||
+            raise ToolFailure.new(
+              "kind must be one of #{Search::Query::ALL_KINDS.map { |k| SmartView.kind_word(k) }.join(", ")}, " \
+              "got #{token.inspect}")
+        end
+      end
+
+      private def query_scope(args : JSON::Any) : Array(Search::Place)
+        (arg_strings?(args, SmartView::IN) || [] of String).map do |token|
+          SmartView.place_of(token) ||
+            raise ToolFailure.new(
+              "in entries are +<stable_id> to search a subtree or -<stable_id> " \
+              "to exclude one, got #{token.inspect}")
+        end
+      end
+
+      # The loose `tag:`, `pair:` and `prio:` clauses. The key says
+      # which member the token must be, so `prio:+work` refuses rather
+      # than quietly becoming a tag -- `.parse`'s own rule, and the
+      # reason this reads all three keys in one place rather than
+      # three.
+      private def query_terms(args : JSON::Any) : Array(Search::Term)
+        terms = [] of Search::Term
+        {SmartView::TAG, SmartView::PAIR, SmartView::PRIO}.each do |key|
+          next unless tokens = arg_strings?(args, key)
+          tokens.each do |token|
+            term = SmartView.term_of(token)
+            unless term && SmartView.term_key(term) == key
+              raise ToolFailure.new("#{key} entries look like #{term_example(key)}, " \
+                                    "optionally with a leading - to exclude; got #{token.inspect}")
+            end
+            terms << term
+          end
+        end
+        terms
+      end
+
+      private def query_groups(args : JSON::Any) : Array(Search::Group)
+        (arg_objects?(args, SmartView::GROUP) || [] of JSON::Any).map do |entry|
+          word = arg_s(entry, "join")
+          join = SmartView.join_of(word) ||
+                 raise ToolFailure.new(%(group join must be "any" or "all", got #{word.inspect}))
+          members = (arg_strings?(entry, "terms") || [] of String).map do |token|
+            SmartView.term_of(token) ||
+              raise ToolFailure.new("group terms look like +project, @context, key:value or (A), " \
+                                    "optionally with a leading - to exclude; got #{token.inspect}")
+          end
+          Search::Group.new(join: join, terms: members)
+        end
+      end
+
+      private def query_context_lines(args : JSON::Any) : Int32
+        lines = arg_i32?(args, SmartView::LINES) || Search::DEFAULT_CONTEXT_LINES
+        unless (Search::MIN_CONTEXT_LINES..Search::MAX_CONTEXT_LINES).includes?(lines)
+          raise ToolFailure.new(
+            "lines must be between #{Search::MIN_CONTEXT_LINES} and " \
+            "#{Search::MAX_CONTEXT_LINES}, got #{lines}")
+        end
+        lines
+      end
+
+      # What a refusal shows the caller a token of this key looks like.
+      # One sentence per key rather than one for all three, because the
+      # sigil *is* the key here and a message naming all four sigils
+      # would not say which one was wrong.
+      private def term_example(key : String) : String
+        case key
+        when SmartView::TAG  then "+project or @context"
+        when SmartView::PAIR then "key:value"
+        else                      "(A)"
+        end
+      end
+
+      # How many tasks one listing carries (#298).
+      #
+      # ## The shape is the reintegration tools'; the number cannot be
+      #
+      # `limit` here is `burl_merge_report`'s, `burl_conflict_list`'s and
+      # `burl_links_graph`'s: same name, same 1-`MAX_CHANGE_LIMIT` range,
+      # same refusal rather than a clamp, `count` staying the *full*
+      # matched total and `truncated` saying whether the listing was cut.
+      # A fourth spelling of one idea would cost a caller a second
+      # contract to learn for nothing.
+      #
+      # Their **default** of 200 is the one part that does not transfer,
+      # and copying it would have shipped the parameter without fixing
+      # the bug. A `burl_merge_report` row is a stable id, a title and a
+      # kind; a task row is `note_id`, `line`, `note_title`, `source`,
+      # `raw`, `text`, `pairs` and five fields that are emitted whether
+      # or not the line carries them. Measured on the note that produced
+      # #298 — note 39 of this repo's own `burl.burl`, 159 tasks — that
+      # is **72,018 bytes on one line, mean 452 per row, max 522**, and
+      # the client refused it outright rather than putting it in front of
+      # a model. 200 of those rows is ~90KB: *larger* than the payload
+      # that already failed.
+      #
+      # 50 was that number, and it was right for the question #298
+      # asked: ~23KB at note 39's measured mean, a third of what had been
+      # refused, more tasks than a person acts on in one sitting.
+      #
+      # ## It is 25 since #539, and the evidence #298 could not have had
+      #
+      # #298 measured a listing. What governs is a **client's** cap on
+      # the response, and the tool that made that measurable did not
+      # exist yet. Measured on 2026-09-13, driving `Protocol#handle_line`
+      # against a copy of this repo's own `burl.burl`, note 61 (*Open*,
+      # 349 tasks, 242 open, mean line 433 characters):
+      #
+      # | call | at 50 | at 25 |
+      # |---|---|---|
+      # | default | **81,024** | **59,218** |
+      # | the same with `include_done` | 139,290 | 96,282 |
+      # | second page | 34,738 | 22,142 |
+      # | every task, `limit: 2000` | 464,574 | 467,834 |
+      #
+      # And a refusal, verbatim, from a client reading this server the
+      # same day: `burl_note_read` on note 94 came back as *"result
+      # (75,214 characters across 1 line) exceeds maximum allowed
+      # tokens"*. **75,214 was refused; the default at 50 is 81,024.**
+      # So the post-#539 default at 50 is 16% smaller than the payload
+      # that prompted the epic and is still over the line on that
+      # client. At 25 it is 59,218, which is under it.
+      #
+      # (The two columns are minutes apart against a *live* file and the
+      # open count moved from 242 to 243 between them, which is the
+      # concurrency `fingerprint` exists for, arriving in the
+      # measurement of it.)
+      #
+      # ## There are TWO thresholds, and 25 crosses the one that matters
+      #
+      # Bracketed on **2026-09-13** through a live MCP client, against
+      # this same note, at three `limit` values with `done: false`:
+      #
+      # | limit | reported size | what the caller got | reported by |
+      # |---|---|---|---|
+      # | 50 | 77,688 characters | **nothing** — "exceeds maximum allowed tokens" | the refusal itself |
+      # | 25 | `57.6KB`, i.e. bytes rounded to one decimal | persisted: a preview plus a file path | the persisted-output notice |
+      # | 15 | **not measured** | delivered inline, complete | — |
+      #
+      # ## Read the provenance before the numbers
+      #
+      # **These were taken against the PRE-#539 tool**, whose answer is a
+      # flat `{count, truncated, tasks}` with a tri-state `done` filter —
+      # not the two-list envelope this file now returns. An MCP client
+      # holds a `burl-mcp` binary at a store path its config named, so
+      # merging #539 did not change the server that produced these; the
+      # response *shape* was the only tell, and it is how the mixture was
+      # caught.
+      #
+      # Re-measuring on the shipped tool will not reproduce either
+      # figure, and the table above says why: the note is **live**, and
+      # its open count moved 242 -> 243 between two runs minutes apart.
+      # What was got, on 2026-09-13, at 243 open tasks, was **~59K** for
+      # the default. That it is larger than the ~57.6K row is
+      # **plausible and unverified** -- `open`-only rows plus the new
+      # envelope would account for it, and the two figures are in
+      # different units from different reporters, so nothing here can
+      # carry that explanation to within ±100. It is offered so the next
+      # reader does not read the difference as a regression, not as an
+      # account of it.
+      #
+      # **The column is not one instrument.** Row 1 is a character count
+      # the refusal reported. Row 2 is a *byte* figure from a different
+      # reporter, rounded to one decimal and converted to characters by
+      # hand. Row 3 has no number at all — it was never captured, and it
+      # is left blank rather than estimated. Presenting those three as
+      # one column is the normalising-filter trap this file argues
+      # against elsewhere: every convenience applied on the way to a
+      # measurement is a transformation of it, and the ones that feel
+      # like formatting are the ones nobody subtracts back out.
+      #
+      # **The conclusion survives all of that, and here is exactly why.**
+      # The two thresholds are properties of the *client*, not of this
+      # tool, and what the table establishes is an **ordering**: at 50 the
+      # answer was destroyed, at 25 it arrived degraded, at 15 it arrived
+      # whole. Nothing in the argument below depends on the middle number
+      # being precise, or on the three being in the same unit — only on
+      # 50 being above a line that 25 is below. Do not compute anything
+      # from these figures.
+      #
+      # Above the upper threshold the response is destroyed. Between the
+      # two it is *degraded but delivered*. Below, it arrives inline.
+      #
+      # **25 is chosen to cross the refusal, not to reach inline
+      # delivery**, and those are different claims: at 50 the answer does
+      # not exist for the caller, at 25 it does. 15 would buy inline
+      # delivery for one pathological note — 61's entries are enormous
+      # and are not what a task list usually looks like — and charge
+      # every ordinary caller a second round trip for it.
+      #
+      # **This is margin, not a fit.** The refusal is expressed in
+      # *tokens* and reported in characters, so every figure here is in
+      # the wrong unit — a dense row of 32-hex ids tokenises far worse
+      # than prose. Do not compute a limit from these numbers; they
+      # bracket a boundary at one shape and say nothing sharper. And a
+      # row count is the wrong instrument for a byte cap at all: note
+      # 61's *first* page is its fattest, because its newest entries are
+      # its longest, which is the worst direction for the error since the
+      # first page is the one every caller gets.
+      #
+      # (The 59,218 in the table above was once a coordinator's
+      # arithmetic — "roughly 40K" — transcribed into this comment as
+      # though it had been measured. Re-running it, rather than
+      # re-reading it, is what separated the two.)
+      #
+      # **A default is the mitigation and `offset` is the fix.** The
+      # server cannot see the cap at all — that is #539's own framing:
+      # the refusal happens in the client, after this process has
+      # answered, so nothing here records that the answer never arrived.
+      # A smaller default makes the first call likelier to land; paging
+      # is what makes a 464,574-character note reachable.
+      #
+      # Withholding the rest is not silent — that is the whole point of
+      # keeping each list's `count` beside its `truncated`. A caller that
+      # wants more says so with `limit`, walks with `offset`, or narrows
+      # with `project` and `context`.
+      DEFAULT_TASK_LIMIT = 25
+
+      # Where a page starts (#539).
+      #
+      # `limit` on its own can only ever answer "the first N", which
+      # leaves everything past the first page of a long list reachable
+      # only by asking for a listing no client will accept. Measured on
+      # this repo's own `burl.burl` on 2026-09-13: note 61, *Open*, 334
+      # tasks of mean 433 characters, of which the default listing could
+      # reach the first fifty and nothing else. `offset` is the other
+      # half of that pair.
+      #
+      # It indexes the **matched tasks of one list**, not the lines of
+      # the note and not the two lists together: `open` and `done`
+      # paginate independently of one another and identically to one
+      # another, so `offset: 50` is the second page of each. An index
+      # into the note would be a second meaning for a number this tool
+      # already publishes as `line`, and `line` is an address that has
+      # to keep meaning exactly one thing — the header above is mostly
+      # about why.
+      #
+      # Refused below zero rather than clamped, on `#change_limit`'s
+      # argument: a caller that asked for -5 has a wrong model of what
+      # it is about to receive, and quietly handing it page one would
+      # leave that belief intact. There is deliberately **no upper
+      # bound** — an offset past the end is a caller that has finished
+      # paging, and it is answered with an empty page beside an honest
+      # `count` rather than with a failure.
+      private def task_offset(args : JSON::Any) : Int32
+        offset = arg_i32?(args, "offset") || 0
+        raise ToolFailure.new("offset must be 0 or greater, got #{offset}") if offset < 0
+        offset
+      end
+
+      # The argument #539 replaced, refused by name.
+      #
+      # Dropping it from the schema is not enough: an argument no tool
+      # reads is an argument silently ignored, so `done: true` would
+      # come back as the *open* list with nothing anywhere saying the
+      # question had changed under it. The whole of #539 is a caller
+      # being able to tell what it did not get, and a filter that stops
+      # filtering fails that on the first call.
+      private def refuse_done_filter(args : JSON::Any) : Nil
+        return unless args.as_h?.try(&.has_key?("done"))
+        raise ToolFailure.new(
+          "done is no longer a filter. This tool always answers with two lists, " \
+          "open and done, each carrying its own count: read done.count for how many " \
+          "completed tasks matched, and pass include_done true to have that list " \
+          "carry rows as well as a count.")
+      end
+
+      # The two lists, paged (#539).
+      #
+      # Kept as a method rather than inlined because it is a **contract**
+      # and not merely a shape: #540's ad hoc query answers in this same
+      # envelope, and two places building it by hand is how one contract
+      # becomes two for a caller to learn.
+      #
+      # The split is done here, over tasks `Tasks` was asked for with no
+      # `done` filter at all, rather than by making two filtered calls:
+      # one parse of the body, and `open.count + done.count` is then an
+      # arithmetic identity over that parse rather than two numbers that
+      # could disagree.
+      private def write_task_lists(json : JSON::Builder, tasks : Array(Tasks::Task),
+                                   offset : Int32, limit : Int32, include_done : Bool) : Nil
+        open_tasks, done_tasks = tasks.partition { |task| !task.done }
+        json.field "open" { write_task_page(json, open_tasks, offset, limit) }
+        json.field "done" do
+          write_task_page(json, done_tasks, offset, limit, requested: include_done)
+        end
+      end
+
+      # One list's page, and the three numbers that make it readable.
+      #
+      # ## `truncated` is mechanical, including about the withheld list
+      #
+      # `offset + tasks.size < count`, and nothing else. At `offset: 0`
+      # that is exactly what the word meant before #539, which is what
+      # keeps it honest for a caller that never pages. On the `done`
+      # list of a default call it is therefore **true** — completed
+      # tasks matched and none were sent — and `requested` beside it is
+      # what says *why*: not asked for, rather than cut by `limit`.
+      # Special-casing it to `false` there would make one field mean two
+      # different things depending on another field, which is worse than
+      # a word that reads a little oddly in one case.
+      #
+      # `requested` is emitted on `done` alone. `open` is served on
+      # every call, so the same field there would be a constant, and a
+      # constant in a payload is one more thing a reader has to keep
+      # checking is still constant.
+      private def write_task_page(json : JSON::Builder, tasks : Array(Tasks::Task),
+                                  offset : Int32, limit : Int32,
+                                  requested : Bool? = nil) : Nil
+        page =
+          if requested == false
+            [] of Tasks::Task
+          else
+            tasks[offset, limit]? || [] of Tasks::Task
+          end
+
+        json.object do
+          # The full matched total, above a page that may be shorter
+          # than it — the pair the other capped tools report, and the
+          # only thing that makes the cut honest.
+          json.field "count", tasks.size
+          json.field "offset", offset
+          json.field "truncated", offset + page.size < tasks.size
+          json.field "requested", requested unless requested.nil?
+          json.field "tasks" do
+            json.array { page.each { |task| write_task(json, task) } }
+          end
+        end
+      end
+
+      # What makes `offset` paging honest rather than merely convenient
+      # (#539).
+      #
+      # ## The defect offset has, stated rather than left unmeasured
+      #
+      # `offset` counts *positions*, so it is a partition of the matched
+      # tasks only while those tasks hold still. A second writer that
+      # inserts a line above the cursor between two pages pushes every
+      # later task down one position, and the next page silently repeats
+      # one; a deletion silently skips one. Neither shows up anywhere in
+      # the answer, and both are the realistic case rather than a
+      # contrived one — burl is explicitly meant to be open on this file
+      # while an assistant reads it, and the note this epic was filed
+      # about is edited by the person doing the reading.
+      #
+      # A cursor by block `stable_id` would not have that failure, and
+      # it is **not available at this layer**: `Tasks::Task` carries no
+      # stable id, and the single-note path — the path paging is for —
+      # is `Tasks.of_body`, a pure function over a body string with no
+      # database handle. Reaching the `blocks` table from there is a
+      # change to `Tasks`, not to this surface. It also trades the
+      # failure rather than removing it: a stable id is identity and not
+      # order, so a cursor whose line was deleted between pages cannot
+      # resolve at all.
+      #
+      # ## So the failure is made *detectable* instead
+      #
+      # `fingerprint` is a digest of **the population this call
+      # paginated** — every matched task's note, line and raw text, in
+      # the order they were listed, hashed out of the same read the page
+      # came from. Unchanged across two pages, the pages partition.
+      # Changed, the population moved underneath the paging and the
+      # caller restarts.
+      #
+      # ## It is deliberately not the note's stored hash
+      #
+      # The obvious cheaper answer is `Merkle#hash_of` — the string
+      # `burl_note_read` already publishes as `hash` and
+      # `burl_note_set_body` takes as `base` — and it was written that
+      # way first, on the reasoning that a caller should not have to
+      # learn a fifth identifier.
+      #
+      # **The two answer different questions**, and the difference is
+      # not academic in either direction:
+      #
+      # - A note hash moves when the *note* changes. `Notes#rename`,
+      #   `#set_format`, `#set_icon` and `#set_rich_spans` all move it
+      #   and move no task, because `Merkle.serialize_note` carries the
+      #   title, the format and the icon. A caller paging *Open* would
+      #   be sent back to page one because somebody renamed the note.
+      # - Under a filter it is noisier still: a listing narrowed by
+      #   `project` or `due_before` would restart on a change to a line
+      #   the filter excluded and the caller never saw.
+      # - And it is silent exactly where a guard matters most. A listing
+      #   over **every** note has no one note to hash, so the field
+      #   would be `null` there — and `null == null` reads as
+      #   *unchanged* to a caller doing exactly the comparison this
+      #   field asks for. Vacuous on the largest listing there is.
+      #
+      # A digest of the population is none of those things, because it
+      # is taken over what was actually paged.
+      #
+      # **It guards the PARTITION, not the CONTENT of rows already
+      # fetched.** `note_title` rides on every row (`Tasks::Task`), so a
+      # rename changes what a later page says while this value correctly
+      # reports that the pages still line up. That is the field doing
+      # its job and it is worth stating, because it reads like a bug to
+      # somebody who finds it rather than reads it. The population's
+      # *order* cannot drift under a rename either: `Tasks#all` is
+      # `ORDER BY id` (tasks.cr), and an id is immutable.
+      private def task_fingerprint(tasks : Array(Tasks::Task)) : String
+        Merkle.digest(String.build do |io|
+          tasks.each do |task|
+            # `\0` rather than a space: a separator a todo.txt line
+            # cannot contain, so no two populations can collide by one
+            # task's text ending where the next one's note id begins.
+            io << task.note_id << '\0' << task.line << '\0' << task.raw << '\0'
+          end
+        end)
       end
 
       # The table itself. A constant rather than a method because it is
