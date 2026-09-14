@@ -191,11 +191,23 @@ describe "the schema-aware write guard (ticket #108)" do
   # path that calls itself a write? `Burl::WriteAudit` is the only
   # instrument in this codebase that can answer honestly -- see this
   # file's header and `write_audit.cr`'s own for why a grep over
-  # `src/burl/*.cr` cannot. Unaffected by this guard's rebuild: the gap
-  # is about which writes go through `Burl::WriteTransaction.open` at
-  # all, not about what that window checks once a write reaches it.
-  describe "how far the guard actually reaches (ticket #341's known gap)" do
-    it "does NOT stop Notes#create's row insert, which is not inside a WriteTransaction window" do
+  # `src/burl/*.cr` cannot. Unaffected by this guard's rebuild: the
+  # question is about which writes go through
+  # `Burl::WriteTransaction.open` at all, not about what that window
+  # checks once a write reaches it.
+  #
+  # **#341's gap is closed, and this example is the version its own
+  # predecessor asked for.** It used to assert the row was there despite
+  # the refusal, and left an instruction: *"If this ever starts failing
+  # because `Notes#create`'s insert moved inside a window (ticket #341),
+  # that is progress: update this spec to assert the row is not there,
+  # and see whether any sibling bypass still leaves one."* The insert
+  # moved inside a window. Both halves of that instruction are carried
+  # out below -- `#create` and `#restore` were the two bare inserts, and
+  # both are asserted, because the sibling is the half an update aimed
+  # at the failing example alone would skip.
+  describe "how far the guard actually reaches (ticket #341)" do
+    it "stops Notes#create's row insert, now that it is inside a WriteTransaction window" do
       with_scratch_path do |path|
         seed = Burl::Database.create(path)
         add_unknown_table(seed)
@@ -205,11 +217,6 @@ describe "the schema-aware write guard (ticket #108)" do
           before = db.db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
 
           violations = Burl::WriteAudit.watching do
-            # The call still raises -- the *later* part of `#create`
-            # (`@blocks.deferring_hash`'s window, for the blocks/links
-            # write) does go through `WriteTransaction.open` and does
-            # meet this guard. What it does not do is undo the insert
-            # that already committed above it.
             expect_raises(Burl::UnknownSchemaRefused) do
               notes.create(nil, "written by an old binary into an unknown-schema file")
             end
@@ -217,18 +224,50 @@ describe "the schema-aware write guard (ticket #108)" do
 
           after = db.db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
 
-          # The row is really there despite the refusal -- this is the
-          # gap, demonstrated rather than described. If this ever starts
-          # failing because `Notes#create`'s insert moved inside a
-          # window (ticket #341), that is progress: update this spec to
-          # assert the row is *not* there, and see whether any sibling
-          # bypass still leaves one.
-          after.should eq(before + 1)
-          title = db.db.scalar(
-            "SELECT title FROM notes WHERE title LIKE 'written by an old binary%'").as(String)
-          title.should eq("written by an old binary into an unknown-schema file")
+          # **No row.** `#create`'s INSERT runs on the window's
+          # connection now, so the refusal that opens the window happens
+          # before the insert rather than after it, and there is nothing
+          # committed above the window to leave behind.
+          after.should eq(before)
+          db.db.scalar(
+            "SELECT COUNT(*) FROM notes WHERE title LIKE 'written by an old binary%'")
+            .as(Int64).should eq(0)
 
-          violations.map(&.table).should contain("notes")
+          # And the instrument the file's header argues for says the
+          # same thing from the other side: the refusal lands before any
+          # `notes` write is issued, so there is nothing to audit rather
+          # than a write that was audited and then survived.
+          violations.map(&.table).should_not contain("notes")
+        ensure
+          db.close
+        end
+      end
+    end
+
+    # The sibling the instruction above named. `#create` and `#restore`
+    # were the two methods that inserted a `notes` row outside any
+    # window -- the only two places `notes.body` is written directly --
+    # so a repair that fixed the failing example and stopped there would
+    # have left exactly one bypass standing and no test to say so.
+    it "stops Notes#restore's row insert for the same reason" do
+      with_scratch_path do |path|
+        seed = Burl::Database.create(path)
+        seeded = Burl::Notes.new(seed.db)
+        # Deleted first, so this is `#restore`'s real use -- undoing a
+        # delete -- rather than an insert racing a live primary key.
+        captured = seeded.create(nil, "a note to resurrect")
+        seeded.delete(captured.id)
+        add_unknown_table(seed)
+        db = Burl::Database.open(path)
+        begin
+          notes = Burl::Notes.new(db.db)
+          before = db.db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
+
+          expect_raises(Burl::UnknownSchemaRefused) do
+            notes.restore(captured)
+          end
+
+          db.db.scalar("SELECT COUNT(*) FROM notes").as(Int64).should eq(before)
         ensure
           db.close
         end
