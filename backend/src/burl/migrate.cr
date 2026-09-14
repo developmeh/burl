@@ -204,7 +204,15 @@ module Burl
     # below reads a note's tag and cannot see a root's, so the step
     # drops the live root and hands the rebuild to the branch that
     # already means *rebuild*.
-    CURRENT_VERSION = 20
+    #
+    # **21 is 'every hash becomes a 32-byte BLOB' and
+    # `burl-note-v5`/`burl-tree-v3`** (#542), migrated by clearing the
+    # object store and rebuilding the live tree from `notes`/`blocks`.
+    # It is above the rehash for `#to_v18`'s reason and one more of its
+    # own: it drops `merkle_roots` outright, so the guard below has no
+    # live root to read a tag off and the rebuild branch is what
+    # repopulates the store.
+    CURRENT_VERSION = 21
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -515,6 +523,11 @@ module Burl
             # it: the rehash reads that column, so the step that fills
             # it has to have run.
             migrated = true if to_v20(conn)
+            # v21 (#542): binary hashes everywhere and the v5/v3
+            # serialisation. Last before the rehash, because it empties
+            # the store the rehash refills -- and because it must run
+            # after every step that rewrites a row the hash covers.
+            migrated = true if to_v21(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -1159,7 +1172,7 @@ module Burl
       unless table?(conn, "objects")
         conn.exec <<-SQL
           CREATE TABLE objects (
-              hash TEXT PRIMARY KEY,
+              hash #{hash_type(conn)} PRIMARY KEY,
               kind TEXT NOT NULL CHECK (kind IN ('note', 'root')),
               size INTEGER NOT NULL,
               body TEXT NOT NULL
@@ -1174,9 +1187,9 @@ module Burl
       unless table?(conn, "object_edges")
         conn.exec <<-SQL
           CREATE TABLE object_edges (
-              parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+              parent_hash #{hash_type(conn)} NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
               seq         INTEGER NOT NULL,
-              child_hash  TEXT NOT NULL,
+              child_hash  #{hash_type(conn)} NOT NULL,
               PRIMARY KEY (parent_hash, seq)
           ) STRICT
           SQL
@@ -1186,7 +1199,7 @@ module Burl
         conn.exec <<-SQL
           CREATE TABLE note_hashes (
               note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
-              hash    TEXT NOT NULL REFERENCES objects(hash)
+              hash    #{hash_type(conn)} NOT NULL REFERENCES objects(hash)
           ) STRICT
           SQL
         changed = true
@@ -1195,7 +1208,7 @@ module Burl
         conn.exec <<-SQL
           CREATE TABLE merkle_roots (
               name       TEXT PRIMARY KEY,
-              hash       TEXT NOT NULL REFERENCES objects(hash),
+              hash       #{hash_type(conn)} NOT NULL REFERENCES objects(hash),
               created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
           ) STRICT
           SQL
@@ -1762,7 +1775,7 @@ module Burl
       admitted = kinds.map { |kind| "'#{kind}'" }.join(", ")
       conn.exec <<-SQL
         CREATE TABLE objects_new (
-            hash TEXT PRIMARY KEY,
+            hash #{hash_type(conn)} PRIMARY KEY,
             kind TEXT NOT NULL CHECK (kind IN (#{admitted})),
             size INTEGER NOT NULL,
             body TEXT NOT NULL
@@ -1807,7 +1820,7 @@ module Burl
       conn.exec <<-SQL
         CREATE TABLE merkle_roots_new (
             name       TEXT PRIMARY KEY,
-            hash       TEXT NOT NULL REFERENCES objects(hash),
+            hash       #{hash_type(conn)} NOT NULL REFERENCES objects(hash),
             kind       TEXT NOT NULL DEFAULT 'pin' CHECK (kind IN ('live', 'pin', 'history')),
             reason     TEXT,
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -1904,7 +1917,7 @@ module Burl
       conn.exec <<-SQL
         CREATE TABLE merkle_roots_new (
             name       TEXT PRIMARY KEY,
-            hash       TEXT NOT NULL REFERENCES objects(hash),
+            hash       #{hash_type(conn)} NOT NULL REFERENCES objects(hash),
             kind       TEXT NOT NULL DEFAULT 'pin'
                        CHECK (kind IN ('live', 'pin', 'history', 'checkpoint')),
             reason     TEXT,
@@ -2197,9 +2210,9 @@ module Burl
       return false if object_edges_without_rowid?(conn)
       conn.exec <<-SQL
         CREATE TABLE object_edges_new (
-            parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+            parent_hash #{hash_type(conn)} NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
             seq         INTEGER NOT NULL,
-            child_hash  TEXT NOT NULL,
+            child_hash  #{hash_type(conn)} NOT NULL,
             PRIMARY KEY (parent_hash, seq)
         ) STRICT, WITHOUT ROWID
         SQL
@@ -2516,6 +2529,318 @@ module Burl
       conn.exec "CREATE INDEX sqlar_note_id_idx ON sqlar (note_id)"
       conn.exec "CREATE INDEX sqlar_list_idx ON sqlar (note_id, filename, mime_type, sz, created_at)"
       true
+    end
+
+    # ## 21: every hash becomes 32 bytes, and the store is rebuilt rather
+    # than converted (#542)
+    #
+    # Two changes in one step because they are one change: **a 32-byte
+    # BLOB in every hash column**, and **`burl-note-v5`/`burl-tree-v3`,
+    # where an object's body no longer carries the hashes it names.**
+    # Measured on the author's own notebook before this ran: `objects`
+    # plus `object_edges` plus their indexes were **93.5 MiB of a
+    # 115.7 MiB file**, and a note object averaged **13,477 bytes of
+    # which 319 was the note.**
+    #
+    # ## Why rebuild rather than convert
+    #
+    # Paul's decision, in his words: *"this is essentially alpha
+    # software so cross version is meaningless"*, *"pick rebuild and
+    # drop"*. Converting would mean re-serialising every historical
+    # object under the new tag, which changes every hash, which changes
+    # every edge and every root that names it -- a whole-store rewrite
+    # that ends with the same live tree and a history nobody can verify
+    # against anything. The `notes` and `blocks` tables are the source
+    # of truth for live content; the rebuild at the end of `.run` builds
+    # the tree from them and hashes every object as it goes.
+    #
+    # **So this step is honest about what it destroys.** Every
+    # checkpoint, every retention snapshot and every fork pin is gone
+    # the moment it runs. A published copy not yet drained loses its
+    # merge base and must be re-published: a drain attempted across the
+    # boundary is refused with the existing *"no common root to merge
+    # from"*, which is the correct answer and is asserted in
+    # `import_spec` rather than tolerated.
+    #
+    # `imports` and `published_copies` are **kept**, hashes converted in
+    # Crystal rather than through SQLite's `unhex()`. They are a
+    # provenance log with no foreign key into `objects`, so their rows
+    # stay readable as a record of what happened even though the trees
+    # they name are gone -- and keeping them is what lets `Import`
+    # refuse a stale copy by name instead of by silence.
+    #
+    # `write_conflicts` is untouched by all of this and that asymmetry
+    # is deliberate (#338, #361): it stores `theirs_text` as TEXT and
+    # names no object, because the write that lost was never applied and
+    # there was no object to name.
+    # ## Split into three, because the limit was right (#542)
+    #
+    # `checks.burl-shape` refused this def at over sixty branching code
+    # lines, and **the answer was splitting rather than raising the
+    # baseline.** Raising it would have said "this def is allowed to be
+    # this big"; the split says what the three parts are, and two of
+    # them turn out to have no branches at all.
+    #
+    # - **this method** is the decision: has it run, what is destroyed,
+    #   in what order.
+    # - **`.carry_v21_provenance`/`.restore_v21_provenance!`** are one
+    #   concept read apart -- *provenance survives the rebuild* -- and
+    #   they have to be two calls because the rows must be in memory
+    #   across the `DROP`.
+    # - **`.create_v21_tables!`** is DDL and nothing else.
+    private def self.to_v21(conn : DB::Connection) : Bool
+      return false if hash_columns_are_binary?(conn)
+
+      # Read before the drop, while the old text columns still exist.
+      copies, imports = carry_v21_provenance(conn)
+
+      # `merge_conflicts` cannot come with them, and this is the one
+      # thing this migration destroys that somebody might have wanted.
+      # A queued row names its three sides by object hash (#361) and the
+      # store is about to be emptied, so the sides would name nothing;
+      # keeping the objects alive would only keep *unreadable* objects
+      # alive, because a v4 body is not readable after this step by
+      # rule 4. So the queue goes, and it goes **counted** rather than
+      # silently -- the number is what a person needs to know they are
+      # owed a decision they will now never be asked for.
+      discarded = conn.scalar("SELECT COUNT(*) FROM merge_conflicts WHERE resolved_at IS NULL").as(Int64)
+      if discarded > 0
+        STDERR.puts "burl: migration 21 discarded #{discarded} unresolved merge conflict(s): " \
+                    "their queued versions lived in the object store, which this migration rebuilds"
+      end
+
+      # Child before parent, so no foreign key is left pointing at a
+      # table that has gone.
+      conn.exec "DROP TABLE merge_conflicts"
+      conn.exec "DROP TABLE imports"
+      conn.exec "DROP TABLE published_copies"
+      conn.exec "DROP TABLE merkle_roots"
+      conn.exec "DROP TABLE note_hashes"
+      conn.exec "DROP TABLE object_edges"
+      conn.exec "DROP TABLE objects"
+
+      create_v21_tables!(conn)
+      restore_v21_provenance!(conn, copies, imports)
+      true
+    end
+
+    # One `published_copies` row, hashes as hex, carried across the
+    # rebuild. A record rather than a tuple because the two helpers'
+    # signatures are the readable half of the split above.
+    private record V21Copy,
+      copy_id : String,
+      fork_root : String,
+      is_copy : Int64,
+      consumed_at : String?,
+      consumed_root : String?,
+      created_at : String
+
+    private record V21Import,
+      import_id : String,
+      source_kind : String,
+      copy_id : String?,
+      fork_root : String,
+      theirs_root : String,
+      pre_import_root : String,
+      merged_root : String?,
+      started_at : String,
+      finished_at : String?
+
+    # The provenance log, read out before the drop. `imports` and
+    # `published_copies` are **kept** across migration 21: they have no
+    # foreign key into `objects`, so their rows stay readable as a
+    # record of what happened even though the trees they name are gone
+    # -- and keeping them is what lets `Import` refuse a stale copy by
+    # name instead of by silence.
+    private def self.carry_v21_provenance(conn : DB::Connection) : {Array(V21Copy), Array(V21Import)}
+      copies = [] of V21Copy
+      conn.query(<<-SQL) do |rs|
+        SELECT copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at
+          FROM published_copies ORDER BY rowid
+        SQL
+        rs.each do
+          copies << V21Copy.new(rs.read(String), hex_of(rs.read).not_nil!, rs.read(Int64),
+            rs.read(String?), hex_of(rs.read), rs.read(String))
+        end
+      end
+      imports = [] of V21Import
+      conn.query(<<-SQL) do |rs|
+        SELECT import_id, source_kind, copy_id, fork_root, theirs_root,
+               pre_import_root, merged_root, started_at, finished_at
+          FROM imports ORDER BY rowid
+        SQL
+        rs.each do
+          imports << V21Import.new(rs.read(String), rs.read(String), rs.read(String?),
+            hex_of(rs.read).not_nil!, hex_of(rs.read).not_nil!, hex_of(rs.read).not_nil!,
+            hex_of(rs.read), rs.read(String), rs.read(String?))
+        end
+      end
+      {copies, imports}
+    end
+
+    # The same rows back, hashes binary. Parents before children, for
+    # `imports.copy_id`'s foreign key.
+    private def self.restore_v21_provenance!(conn : DB::Connection,
+                                             copies : Array(V21Copy),
+                                             imports : Array(V21Import)) : Nil
+      copies.each do |row|
+        conn.exec(<<-SQL, row.copy_id, Merkle.bin(row.fork_root), row.is_copy, row.consumed_at, Merkle.bin?(row.consumed_root), row.created_at)
+          INSERT INTO published_copies
+              (copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          SQL
+      end
+      imports.each do |row|
+        conn.exec(<<-SQL, row.import_id, row.source_kind, row.copy_id, Merkle.bin(row.fork_root), Merkle.bin(row.theirs_root), Merkle.bin(row.pre_import_root), Merkle.bin?(row.merged_root), row.started_at, row.finished_at)
+          INSERT INTO imports
+              (import_id, source_kind, copy_id, fork_root, theirs_root,
+               pre_import_root, merged_root, started_at, finished_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          SQL
+      end
+    end
+
+    # The seven tables and their two indexes, spelled to match
+    # `schema.sql` exactly -- `migrate_spec`'s fresh-versus-migrated
+    # `sqlite_schema` comparison is what holds the two together, and it
+    # is the reason this is DDL and nothing else. No branches: this
+    # method is under the shape limit by construction rather than by
+    # counting.
+    private def self.create_v21_tables!(conn : DB::Connection) : Nil
+      conn.exec <<-SQL
+        CREATE TABLE objects (
+            hash BLOB PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block', 'settings')),
+            size INTEGER NOT NULL,
+            body TEXT NOT NULL
+        ) STRICT
+        SQL
+      conn.exec "CREATE INDEX objects_size_idx ON objects (size)"
+      conn.exec <<-SQL
+        CREATE TABLE object_edges (
+            parent_hash BLOB NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+            seq         INTEGER NOT NULL,
+            child_hash  BLOB NOT NULL,
+            PRIMARY KEY (parent_hash, seq)
+        ) STRICT, WITHOUT ROWID
+        SQL
+      conn.exec <<-SQL
+        CREATE TABLE note_hashes (
+            note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+            hash    BLOB NOT NULL REFERENCES objects(hash)
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TABLE merkle_roots (
+            name       TEXT PRIMARY KEY,
+            hash       BLOB NOT NULL REFERENCES objects(hash),
+            kind       TEXT NOT NULL DEFAULT 'pin'
+                       CHECK (kind IN ('live', 'pin', 'history', 'checkpoint')),
+            reason     TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      conn.exec "CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'live'"
+      conn.exec <<-SQL
+        CREATE TABLE published_copies (
+            copy_id       TEXT PRIMARY KEY,
+            fork_root     BLOB NOT NULL,
+            is_copy       INTEGER NOT NULL DEFAULT 0 CHECK (is_copy IN (0, 1)),
+            consumed_at   TEXT,
+            consumed_root BLOB,
+            created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TABLE imports (
+            import_id       TEXT PRIMARY KEY,
+            source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
+            copy_id         TEXT REFERENCES published_copies(copy_id),
+            fork_root       BLOB NOT NULL,
+            theirs_root     BLOB NOT NULL,
+            pre_import_root BLOB NOT NULL,
+            merged_root     BLOB,
+            started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            finished_at     TEXT
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TABLE merge_conflicts (
+            id              INTEGER PRIMARY KEY,
+            import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
+            note_stable_id  TEXT NOT NULL,
+            block_stable_id TEXT NOT NULL,
+            base_hash       BLOB,
+            mine_hash       BLOB,
+            theirs_hash     BLOB NOT NULL,
+            resolved_at     TEXT,
+            resolution      TEXT,
+            created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            UNIQUE (import_id, block_stable_id)
+        ) STRICT
+        SQL
+    end
+
+    # A hash column read back as hex, whichever way round the column
+    # happens to be declared (#542).
+    #
+    # `#to_v21` reads `published_copies` and `imports` before it drops
+    # them, and it can meet either: a pre-21 file holds TEXT, and a file
+    # this step is re-entering -- because `#to_v3` recreated a store
+    # table as TEXT beside binary `objects` -- holds BLOB in the columns
+    # that were already converted. Typing the read `String` is right for
+    # exactly one of those and raises a `TypeCastError` on the other,
+    # which is a failure this step could only have in the repair case it
+    # exists to cover.
+    private def self.hex_of(value : DB::Any) : String?
+      case value
+      when Bytes  then value.hexstring
+      when String then value
+      else             nil
+      end
+    end
+
+    # Has 21 already run? Read off the declared column types rather than
+    # off `user_version`, the same technique
+    # `#object_edges_without_rowid?` uses one step down and for the same
+    # reason: a file can arrive here having been rebuilt by something
+    # that did not stamp a number, and the column is the fact.
+    #
+    # **Every one of the seven, not just `objects`.** `#to_v3` recreates
+    # a missing store table, and it creates it with whatever
+    # `.hash_type` says -- so a file that lost `note_hashes` and got it
+    # back could hold binary `objects` beside a text `note_hashes`.
+    # Asking `objects` alone would call that migrated and leave the
+    # mismatch in place, where the next write raises
+    # "cannot store BLOB value in TEXT column". A table that is absent
+    # does not vote: `#to_v3` runs before this and will have created it.
+    HASH_TABLES = %w[objects object_edges note_hashes merkle_roots
+      published_copies imports merge_conflicts]
+
+    private def self.hash_columns_are_binary?(conn : DB::Connection) : Bool
+      HASH_TABLES.all? do |table|
+        sql = conn.query_one?(
+          "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = :n", table, as: String?)
+        sql.nil? || !sql.matches?(/(?:^|\W)(?:hash|parent_hash|child_hash|base_hash|mine_hash|theirs_hash|fork_root|theirs_root|pre_import_root|merged_root|consumed_root)\s+TEXT\b/i)
+      end
+    end
+
+    # The type a hash column should be declared with **in this file**,
+    # for the steps below that create or rebuild one (#542).
+    #
+    # A step older than 21 must not hard-code `TEXT`: it runs on a
+    # genuine pre-21 file, where TEXT is right, *and* on a file another
+    # lineage stamped low whose schema is already current, where it is
+    # not -- `#to_v11`'s own examples are exactly that shape, and the
+    # rebuild died copying a BLOB into the TEXT column it had just
+    # declared. Reading the type off `objects` answers for both
+    # populations with one line, and defaults to TEXT for a file with no
+    # store at all, which is the state `#to_v3` creates one from and
+    # which `#to_v21` then converts.
+    private def self.hash_type(conn : DB::Connection) : String
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'objects'", as: String?)
+      sql && sql.matches?(/\bhash\s+BLOB\b/i) ? "BLOB" : "TEXT"
     end
 
     # Does `notes.format`'s CHECK already admit `value`? Read off the

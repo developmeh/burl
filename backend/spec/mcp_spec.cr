@@ -5044,7 +5044,7 @@ describe Burl::MCP::Tools do
         report["base_root"].as_s.should_not be_empty
         base_name = report["base_name"].as_s
         Burl::Merkle.merge_base_pin?(base_name).should be_false
-        db.db.scalar("SELECT hash FROM merkle_roots WHERE name = :n", base_name)
+        hash_hex(db.db.scalar("SELECT hash FROM merkle_roots WHERE name = :n", base_name).as(Bytes))
           .should eq(report["base_root"].as_s)
         report["base_kind"].as_s.should eq(
           db.db.scalar("SELECT kind FROM merkle_roots WHERE name = :n", base_name))

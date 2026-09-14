@@ -50,7 +50,7 @@ private def roots_of(path : String) : Hash(String, String)
   db = DB.open("sqlite3://#{path}")
   begin
     db.query("SELECT name, hash FROM merkle_roots") do |rs|
-      rs.each { out[rs.read(String)] = rs.read(String) }
+      rs.each { out[rs.read(String)] = rs.read(Bytes).hexstring }
     end
   ensure
     db.close

@@ -339,7 +339,8 @@ module Burl
         SQL
         rs.each do
           rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String?),
-                   rs.read(String), rs.read(String?), rs.read(String?), rs.read(String),
+                   rs.read(String), Merkle.hex?(rs.read(Bytes?)), Merkle.hex?(rs.read(Bytes?)),
+                   Merkle.hex(rs.read(Bytes)),
                    rs.read(String?), rs.read(String), rs.read(String?)}
         end
       end
@@ -828,9 +829,11 @@ module Burl
       notes = Notes.new(db.db)
       note_id = notes.resolve_stable_id(row.note_stable_id) ||
                 raise Error.new("no note #{row.note_stable_id}")
-      base_hash, mine_hash, theirs_hash = db.db.query_one(
+      base_bin, mine_bin, theirs_bin = db.db.query_one(
         "SELECT base_hash, mine_hash, theirs_hash FROM merge_conflicts WHERE id = :id",
-        row.id, as: {String?, String?, String})
+        row.id, as: {Bytes?, Bytes?, Bytes})
+      base_hash, mine_hash, theirs_hash =
+        Merkle.hex?(base_bin), Merkle.hex?(mine_bin), Merkle.hex(theirs_bin)
       theirs = db.merkle.note_object(theirs_hash)
       fields = differing_fields(base_hash.try { |h| db.merkle.note_object(h) },
         mine_hash.try { |h| db.merkle.note_object(h) }, theirs)

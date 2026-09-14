@@ -164,7 +164,8 @@ private def queued_kinds(db : Burl::Database) : Array(Tuple(Bool, Array(String))
     rs.each do
       note_sid = rs.read(String)
       block_sid = rs.read(String)
-      hashes = [rs.read(String?), rs.read(String?), rs.read(String)].compact
+      hashes = [hash_hex?(rs.read(Bytes?)), hash_hex?(rs.read(Bytes?)),
+                hash_hex(rs.read(Bytes))].compact
       raw << {note_sid == block_sid, hashes}
     end
   end
@@ -213,7 +214,7 @@ describe "Burl::Import.assert_conflict_kinds!" do
       end.message.not_nil!
       message.should contain("theirs_hash")
       message.should contain("note object (#{Burl::Merkle::NOTE_TAG})")
-      message.should contain("root object (burl-tree-v2)")
+      message.should contain("root object (burl-tree-v3)")
       # Named in the words of the crash it prevents, so the two are
       # recognisable as one bug rather than as two.
       message.should contain("#358")
@@ -281,11 +282,11 @@ end
 describe "a wrong-kind row that reaches the table anyway" do
   it "raises at read time, which is what queue time now pre-empts" do
     with_kinds do |k|
-      k.db.db.exec(<<-SQL, k.root_hash, k.root_hash, k.root_hash)
+      k.db.db.exec(<<-SQL, hash_bin(k.root_hash), hash_bin(k.root_hash), hash_bin(k.root_hash))
         INSERT INTO imports (import_id, source_kind, fork_root, theirs_root, pre_import_root)
         VALUES ('forged', 'copy', :fork_root, :theirs_root, :pre_import_root)
         SQL
-      k.db.db.exec(<<-SQL, k.note_sid, k.note_sid, k.root_hash)
+      k.db.db.exec(<<-SQL, k.note_sid, k.note_sid, hash_bin(k.root_hash))
         INSERT INTO merge_conflicts (import_id, note_stable_id, block_stable_id, theirs_hash)
         VALUES ('forged', :note_sid, :block_sid, :theirs_hash)
         SQL

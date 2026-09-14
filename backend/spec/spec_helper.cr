@@ -152,100 +152,24 @@ def holding_a_read_mark(path : String, &)
   end
 end
 
-# The bytes a `burl-note-v2` note object was written with (#387): every
-# field `burl-note-v3` has except `extension`, the `opt` v3 inserted
-# after `format`.
+# `v2_note_body` and `plant_v2_note_tree` lived here (#387, #479) so two
+# suites could build a `burl-note-v2` object the current serialiser
+# cannot write: `merkle_spec` to prove the reader accepted it, and
+# `history_spec` to prove a revert to a tree containing one succeeded.
 #
-# Spelled out rather than derived from `Merkle.serialize_note`, and that
-# is the whole point of it. This build can no longer *write* a v2 body,
-# so a fixture that shared the current serialiser would silently stop
-# being a v2 fixture the day the tag moves again -- a check that tracks
-# the thing it is checking, which is the failure #387 is about. These
-# bytes are frozen because the format is.
+# **Both are gone with #542, and that is a disposition rather than a
+# tidy-up.** Migration 21 clears the object store and rebuilds the live
+# tree, so a migrated file holds no v2, v3 or v4 object, and
+# `.parse_note` reads exactly one tag again. A fixture that plants bytes
+# no reader accepts can only assert that they are refused -- which
+# `merkle_spec`'s "refuses every superseded note tag, v4 included" does
+# directly, off the current serialiser, without a frozen copy of a dead
+# format to maintain.
 #
-# Lives here rather than in `merkle_spec.cr` because two suites need the
-# same superseded object: `merkle_spec` to prove the reader accepts it,
-# and `history_spec` to prove a revert to a tree containing one now
-# succeeds (#479).
-def v2_note_body(stable_id : String = "a" * 32,
-                 parent_stable_id : String? = nil,
-                 sort_key : String = "V1a4kQ",
-                 title : String = "Title",
-                 format : String = "markdown",
-                 icon : String? = nil,
-                 rich_spans : String? = nil,
-                 blocks : Array(String) = [] of String,
-                 children : Array(String) = [] of String) : String
-  net = ->(value : String) { "#{value.bytesize}:#{value}," }
-  opt = ->(value : String?) { value ? "+#{net.call(value)}" : "-" }
-  String.build do |io|
-    io << net.call("burl-note-v2")
-    io << net.call(stable_id)
-    io << opt.call(parent_stable_id)
-    io << net.call(sort_key)
-    io << net.call(title)
-    io << net.call(format)
-    # No `extension` here. That absence is the entire fixture.
-    io << opt.call(icon)
-    io << opt.call(rich_spans)
-    io << net.call(blocks.size.to_s)
-    blocks.each { |hash| io << net.call(hash) }
-    io << net.call(children.size.to_s)
-    children.each { |hash| io << net.call(hash) }
-  end
-end
-
-# Reproduce, in a test database, the damage this repository's own
-# `burl.burl` actually carries (#387): a **top-level** note stored under
-# the superseded `burl-note-v2` tag, named by a root object that is
-# otherwise the tree at `root`. Returns the new root's hash.
-#
-# Top-level rather than nested because that is where the real one sits --
-# `f7c4e393...` is a direct child of the root object of all nine
-# `history:` roots that reach it, which is also the position
-# `Migrate.live_tree_current?` samples and misses (#439).
-#
-# The objects are written directly rather than through `Merkle`, because
-# `Merkle` cannot produce them: every writer here emits current tags, and
-# a fixture that could be built through the front door would not be
-# testing anything. `INSERT OR IGNORE` throughout, since a body that
-# happens to hash to something already present is the store working
-# correctly.
-def plant_v2_note_tree(db : Burl::Database, root : String) : String
-  store = db.merkle
-  children = store.root_children(root)
-  first = store.note_object(children.first)
-  # A v2 body has nowhere to put an extension, so planting one over a
-  # note that has an extension would silently change the note as well as
-  # its tag, and the caller's equality would fail for the wrong reason.
-  raise "plant_v2_note_tree needs a note with no extension" unless first.extension.nil?
-
-  v2 = v2_note_body(stable_id: first.stable_id, parent_stable_id: first.parent_stable_id,
-    sort_key: first.sort_key, title: first.title, format: first.format,
-    icon: first.icon, rich_spans: first.rich_spans,
-    blocks: first.blocks, children: first.children)
-  v2_hash = Burl::Merkle.digest(v2)
-  db.db.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
-    v2_hash, v2.bytesize, v2)
-  # The same blocks and the same child notes hang off the new object:
-  # only the spelling of the note itself has moved.
-  db.db.exec(<<-SQL, v2_hash, children.first)
-    INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash)
-    SELECT ?, seq, child_hash FROM object_edges WHERE parent_hash = ?
-    SQL
-
-  restated_children = [v2_hash] + children[1..]
-  root_text = Burl::Merkle.serialize_root(restated_children)
-  root_hash = Burl::Merkle.digest(root_text)
-  db.db.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'root', ?, ?)",
-    root_hash, root_text.bytesize, root_text)
-  restated_children.each_with_index do |child, seq|
-    db.db.exec(
-      "INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)",
-      root_hash, seq, child)
-  end
-  root_hash
-end
+# What went with them is named where it was asserted, not only here:
+# `Merkle#restated`'s non-identity arm and `history_spec`'s
+# "reverts to a tree recorded in a superseded serialisation". See
+# `Merkle#restated`'s header for why the method stays.
 
 # --- moved here from `database_spec.cr` (#532) -------------------------
 #
@@ -336,4 +260,30 @@ def spread_checkpoint_times(db) : Nil
                                  '-' || (10.0 - rowid * 0.01) || ' seconds')
      WHERE kind = 'checkpoint'
   SQL
+end
+
+# --- #542: hashes are 32-byte BLOBs in SQL and 64 hex characters in
+# Crystal -----------------------------------------------------------
+#
+# Every hash column in the seven tables decision 1 names is `BLOB` now,
+# so a spec that reaches past `Merkle` into SQL has to say which
+# representation it means. These two are the spec-side half of
+# `Merkle.bin`/`Merkle.hex`, and they exist so that a spec reads the
+# same way it did before rather than sprouting `.hexstring` at forty
+# call sites.
+#
+# **The direction that matters is `bin`.** A hash bound as a `String`
+# into a comparison against a BLOB column does not raise -- it matches
+# nothing, and reads exactly like an honest empty result. A spec that
+# looks something up by hash and gets nil is the shape to distrust.
+def hash_bin(hash : String) : Bytes
+  Burl::Merkle.bin(hash)
+end
+
+def hash_hex(bytes : Bytes) : String
+  Burl::Merkle.hex(bytes)
+end
+
+def hash_hex?(bytes : Bytes?) : String?
+  Burl::Merkle.hex?(bytes)
 end

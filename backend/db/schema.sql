@@ -819,16 +819,32 @@ CREATE TRIGGER shaders_set_updated_at
 -- chunked and deduped since ADR-0011 -- including its GC-by-reference
 -- triggers, which are the working precedent for the collector here.
 
--- Immutable, append-only, deduped by construction: `hash` is the SHA-256
--- of `body`, so two devices that write the same note write one row.
+-- Immutable, append-only, deduped by construction.
 --
--- `body` is TEXT rather than BLOB deliberately. Everything in it came out
--- of TEXT columns, the framing around it is ASCII, and ADR-0011's
--- recovery ladder is worth more than the type purity -- `SELECT body FROM
+-- **`hash` is the SHA-256 of the object's PREIMAGE, which since
+-- `burl-note-v5` is not the same thing as `body`** (#542). The preimage
+-- is `body`, then every object hash this object names, in `seq` order
+-- out of `object_edges`, each framed as a hex netstring. `Merkle::Blob.of`
+-- is the only thing that composes it. The hash still covers every block
+-- and every child, so two notes with different blocks still hash
+-- differently -- what changed is where those hashes are *kept*, not
+-- whether they are hashed.
+--
+-- `hash` is a 32-byte BLOB rather than 64 hex characters, here and in
+-- every other table that holds one (#542, decision 1). Hex is still the
+-- wire and display form; `Merkle.bin`/`Merkle.hex` are the boundary.
+--
+-- `body` is TEXT rather than BLOB deliberately, and v5 made that
+-- argument stronger rather than weaker. Everything in it came out of
+-- TEXT columns, the framing around it is ASCII, and ADR-0011's recovery
+-- ladder is worth more than the type purity -- `SELECT body FROM
 -- objects` in stock sqlite3 shows a readable note, where a BLOB would
--- show hex.
+-- show hex. **Putting 32-byte hashes inline would have forced this
+-- column to BLOB and destroyed that; taking them out entirely leaves
+-- the body as prose.** It is also what lets `Merkle#tag_mismatches`
+-- read the tag with `substr`/`instr` in SQL.
 CREATE TABLE objects (
-    hash TEXT PRIMARY KEY,
+    hash BLOB PRIMARY KEY,
     -- `'block'` joined the set with `burl-note-v2` (ADR-0016 part 3,
     -- ticket #40). A note object stops carrying its body and carries its
     -- blocks' hashes instead, so the *text* has to live somewhere in the
@@ -872,9 +888,19 @@ CREATE INDEX objects_size_idx ON objects (size);
 -- is reachable, so one flat ordered list serves both and the note object
 -- itself is what keeps the two apart when something needs to read them.
 --
--- Redundant with `objects.body`, which already names its children, and
--- that redundancy is the point: **garbage collection must never have to
--- parse an object**. A collector that understood `burl-note-v1` in order
+-- **Since `burl-note-v5` this is the ONLY copy, and that is #542** --
+-- the note object used to carry the same list inline as hex netstrings,
+-- which was 97.6% of its bytes. What the body keeps is the two counts
+-- that partition this list: the first N edges are blocks, the next M
+-- are child notes. The body is the schema for this table; `objects.kind`
+-- is an index and deliberately not the schema, because `Import.apply!`
+-- copies `kind` verbatim out of a received file while the body is
+-- covered by the hash the object is stored under.
+--
+-- The property that made the list live here in the first place is
+-- untouched and is the reason the copy that survived is this one:
+-- **garbage collection must never have to parse an object**. A collector
+-- that understood `burl-note-v1` in order
 -- to free a `burl-note-v1` object would stop working the day the
 -- serialisation gained a version 2, with the old objects still in the
 -- file. Reachability is one recursive CTE over this table instead.
@@ -887,7 +913,10 @@ CREATE INDEX objects_size_idx ON objects (size);
 -- It arrived a second time with ticket #169 (`extension` joins the hash,
 -- v2 becomes `burl-note-v3`), and held again without a line of the
 -- collector changing. A property that survives one version bump might be
--- luck; the second one is the argument.
+-- luck; the second one is the argument. It arrived a third time with
+-- #542, where the serialisation change was precisely "the collector's
+-- copy becomes the only copy" -- and `REACHABLE_CTE` did not change by
+-- a character.
 --
 -- No foreign key on `child_hash`, unlike `parent_hash`. The collector
 -- deletes the whole unreachable set in one statement, and an FK on the
@@ -908,9 +937,9 @@ CREATE INDEX objects_size_idx ON objects (size);
 -- rowid, which a `WITHOUT ROWID` table does not have. `migrate.cr`'s
 -- `#to_v17` carries this same clause into every existing `.burl`.
 CREATE TABLE object_edges (
-    parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+    parent_hash BLOB NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
     seq         INTEGER NOT NULL,
-    child_hash  TEXT NOT NULL,
+    child_hash  BLOB NOT NULL,
     PRIMARY KEY (parent_hash, seq)
 ) STRICT, WITHOUT ROWID;
 
@@ -925,7 +954,7 @@ CREATE TABLE object_edges (
 -- UI passes around.
 CREATE TABLE note_hashes (
     note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
-    hash    TEXT NOT NULL REFERENCES objects(hash)
+    hash    BLOB NOT NULL REFERENCES objects(hash)
 ) STRICT;
 
 -- The GC root set, and the only thing that keeps an object alive.
@@ -978,7 +1007,7 @@ CREATE TABLE note_hashes (
 -- `CHECKPOINT_*` constants for the bounds.
 CREATE TABLE merkle_roots (
     name       TEXT PRIMARY KEY,
-    hash       TEXT NOT NULL REFERENCES objects(hash),
+    hash       BLOB NOT NULL REFERENCES objects(hash),
     kind       TEXT NOT NULL DEFAULT 'pin'
                CHECK (kind IN ('live', 'pin', 'history', 'checkpoint')),
     reason     TEXT,
@@ -1006,10 +1035,10 @@ CREATE UNIQUE INDEX merkle_roots_one_live ON merkle_roots (kind) WHERE kind = 'l
 -- consumed root is refused.
 CREATE TABLE published_copies (
     copy_id       TEXT PRIMARY KEY,
-    fork_root     TEXT NOT NULL,
+    fork_root     BLOB NOT NULL,
     is_copy       INTEGER NOT NULL DEFAULT 0 CHECK (is_copy IN (0, 1)),
     consumed_at   TEXT,
-    consumed_root TEXT,
+    consumed_root BLOB,
     created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 ) STRICT;
 
@@ -1029,10 +1058,10 @@ CREATE TABLE imports (
     import_id       TEXT PRIMARY KEY,
     source_kind     TEXT NOT NULL CHECK (source_kind IN ('copy', 'git')),
     copy_id         TEXT REFERENCES published_copies(copy_id),
-    fork_root       TEXT NOT NULL,
-    theirs_root     TEXT NOT NULL,
-    pre_import_root TEXT NOT NULL,
-    merged_root     TEXT,
+    fork_root       BLOB NOT NULL,
+    theirs_root     BLOB NOT NULL,
+    pre_import_root BLOB NOT NULL,
+    merged_root     BLOB,
     started_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     finished_at     TEXT
 ) STRICT;
@@ -1057,9 +1086,9 @@ CREATE TABLE merge_conflicts (
     import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
     note_stable_id  TEXT NOT NULL,
     block_stable_id TEXT NOT NULL,
-    base_hash       TEXT,
-    mine_hash       TEXT,
-    theirs_hash     TEXT NOT NULL,
+    base_hash       BLOB,
+    mine_hash       BLOB,
+    theirs_hash     BLOB NOT NULL,
     resolved_at     TEXT,
     resolution      TEXT,
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -1383,4 +1412,16 @@ CREATE TABLE file_settings (
 -- file grows and its ZIP end-of-central-directory stops being where the
 -- tail says. Eight examples failed that way here, in five different
 -- spec files, and only three of them were about a version number.
-PRAGMA user_version = 20;
+--
+-- **21 is #542**: every hash column becomes a 32-byte BLOB and a note
+-- object stops carrying its blocks' and children's hashes inline
+-- (`burl-note-v5`, `burl-tree-v3`). `Migrate.to_v21` clears the object
+-- store and the rebuild at the end of `Migrate.run` refills it from
+-- `notes`/`blocks`, so every checkpoint, retention snapshot and fork
+-- pin in every existing file is gone the once.
+--
+-- The paragraph above earned itself again: this bump forgot this line
+-- and **eleven examples across seven spec files** went red, three of
+-- them about a version number and the other eight about file sizes,
+-- schema stamps and a WAL mode.
+PRAGMA user_version = 21;

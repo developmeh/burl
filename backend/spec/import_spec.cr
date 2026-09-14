@@ -213,7 +213,7 @@ describe Burl::Import do
           SQL
           rs.read(String).should eq(alpha_sid)
           rs.read(String).should eq(sid)
-          {rs.read(String?), rs.read(String?), rs.read(String?)}.each do |hash|
+          {rs.read(Bytes?), rs.read(Bytes?), rs.read(Bytes?)}.each do |hash|
             hash.should_not be_nil
             home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :hash", hash.not_nil!)
               .should eq(1)
@@ -524,11 +524,13 @@ describe Burl::Import do
         note_titled(home, "Beta").parent_id.should eq(alpha.id)
         note_titled(home, "Alpha").parent_id.should be_nil
 
-        note_sid, key_sid, base_h, mine_h, theirs_h =
-          home.db.query_one(<<-SQL, result.import_id, as: {String, String, String?, String?, String})
+        note_sid, key_sid, base_bin, mine_bin, theirs_bin =
+          home.db.query_one(<<-SQL, result.import_id, as: {String, String, Bytes?, Bytes?, Bytes})
             SELECT note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash
             FROM merge_conflicts WHERE import_id = :id
             SQL
+        base_h, mine_h, theirs_h =
+          hash_hex?(base_bin), hash_hex?(mine_bin), hash_hex(theirs_bin)
         # The note-scalar shape: the note's own id in both columns.
         note_sid.should eq(alpha.stable_id)
         key_sid.should eq(alpha.stable_id)
@@ -539,7 +541,7 @@ describe Burl::Import do
         theirs.stable_id.should eq(alpha.stable_id)
         theirs.parent_stable_id.should eq(beta.stable_id)
         theirs_h.should_not eq(home.db.scalar(
-          "SELECT theirs_root FROM imports WHERE import_id = :id", result.import_id).as(String))
+          "SELECT theirs_root FROM imports WHERE import_id = :id", result.import_id).as(Bytes).hexstring)
 
         # Base and mine both name Alpha at the root, from the two sides
         # the row is a disagreement between.
@@ -555,6 +557,94 @@ describe Burl::Import do
         row.theirs_text.should eq("parent: #{beta.stable_id}")
         row.mine_text.should eq("parent: (unset)")
         expect_coherent(home)
+      end
+    end
+
+    # #542, and **the tag-arm deletion in `Merkle.parse_note` is
+    # conditional on this example.** With migration 21, `.parse_note`
+    # reads exactly one tag: a v2, v3 or v4 body raises. The one route
+    # by which this build can still meet such bytes is a published copy
+    # made before somebody upgraded, handed back afterwards -- so the
+    # question the deletion rests on is *which refusal fires first*.
+    #
+    # **It is refused before any object is parsed**, and the evidence is
+    # the sentence rather than an absence: the two outcomes are mutually
+    # exclusive and one of them names the parser. A drain that reached
+    # `.parse_note` would say "is not a burl-note-v5 object"; this one
+    # says the base is not here.
+    #
+    # The positive control is the second half and it is what makes the
+    # first half mean anything: **the same bytes, handed to
+    # `.parse_note` directly, do raise the tag error.** Without it,
+    # "no tag error" is satisfied by a build whose parser accepts
+    # everything, which is the opposite of what is being asserted.
+    it "refuses a copy published before migration 21, before parsing any object (#542)" do
+      with_fork do |home, copy_path, copy_id|
+        with_copy(copy_path) do |_, notes, _|
+          notes.create(nil, "Written on the copy", body: "after the fork")
+        end
+
+        # The migration boundary, done exactly as `Migrate.to_v21` does
+        # it: every root but the rebuild's own goes, the store is
+        # emptied, and the live tree is rebuilt from `notes`/`blocks`.
+        #
+        # **Home is edited first, and that is the fixture being faithful
+        # rather than convenient.** A real migration changes every hash
+        # in the file, because the tag moved -- which a spec whose home
+        # is already v5 cannot reproduce by clearing the store, since
+        # the rebuild puts the identical objects back under the
+        # identical hashes. Moving home's live tree first is what makes
+        # the fork root a *past* state, which is the half migration 21
+        # actually destroys: every non-live root, and with it every
+        # object only those roots reached.
+        fork_root = home.merkle.root_hash_named("fork:#{copy_id}").not_nil!
+        Burl::Notes.new(home.db).create(nil, "Written at home", body: "home moved on")
+        home.save
+        home.merkle.root_hash.should_not eq(fork_root)
+        home.db.exec "PRAGMA foreign_keys = OFF"
+        home.db.exec "DELETE FROM merkle_roots"
+        home.db.exec "DELETE FROM note_hashes"
+        home.db.exec "DELETE FROM object_edges"
+        home.db.exec "DELETE FROM objects"
+        home.db.exec "PRAGMA foreign_keys = ON"
+        home.merkle.rebuild!
+        home.db.scalar("SELECT count(*) FROM objects WHERE hash = ?",
+          hash_bin(fork_root)).as(Int64).should eq(0)
+
+        refusal = expect_raises(Burl::Import::Refused) { home.import_from!(copy_path) }
+        # Named, not matched loosely: the whole point is *which* refusal.
+        refusal.message.not_nil!.should_not match(/burl-note-v5 object/)
+        refusal.message.not_nil!.should contain("fork:#{copy_id}")
+
+        # The control. These are the bytes a pre-migration copy's store
+        # holds, and `.parse_note` does refuse them -- so the absence of
+        # that message above is a fact about the ordering rather than a
+        # fact about the parser.
+        sid = "a" * 32
+        stale = "12:burl-note-v4,#{sid.bytesize}:#{sid},"
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v5 object/) do
+          Burl::Merkle.parse_note("x", stale, [] of String)
+        end
+
+        # **The copy's objects DID land, and that is stated rather than
+        # asserted away.** `Import.read_source` adopts theirs' store
+        # before `.prepare` reaches the fork pin, so a same-lineage copy
+        # refused here has already been copied in -- unlike the foreign
+        # lineage two examples down, which is refused before adoption
+        # and whose example asserts the object count did not move.
+        #
+        # The property that matters is not that nothing was written but
+        # that nothing is *reachable*: no root names any of it, so it is
+        # garbage by definition and `compact!` takes it. Asserted both
+        # ways, because "it landed" and "it is collectable" are two
+        # facts and only the second is a guarantee.
+        adopted = home.db.scalar(
+          "SELECT count(*) FROM objects WHERE body LIKE '%after the fork%'").as(Int64)
+        adopted.should eq(1)
+        home.compact!(history_keep: 0, history_max_age_days: 0)
+        home.db.scalar(
+          "SELECT count(*) FROM objects WHERE body LIKE '%after the fork%'")
+          .as(Int64).should eq(0)
       end
     end
 
@@ -891,7 +981,7 @@ describe Burl::Import do
           end
           home.import_from!(sibling_path).nothing_to_do.should be_false
           consumed = home.db.scalar(
-            "SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id)
+            "SELECT consumed_root FROM published_copies WHERE copy_id = :id", child_id).as(Bytes?)
           consumed.should_not be_nil
 
           with_copy(child_path) do |child, _, blocks|
@@ -1101,7 +1191,7 @@ describe Burl::Import do
             "import:#{import_id}:base", "import:#{import_id}:theirs").should eq(0)
           home.merkle.root_hash_named("import:#{import_id}:consumed")
             .should eq(home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-              import_id).as(String))
+              import_id).as(Bytes).hexstring)
           expect_coherent(home)
         end
       end
@@ -1169,7 +1259,7 @@ describe Burl::Import do
               3.times do |round|
                 result = drain_round(home, raw_path, sid, round)
                 theirs = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-                  result.import_id.not_nil!).as(String)
+                  result.import_id.not_nil!).as(Bytes).hexstring
 
                 # The whole ticket in one assertion: the count does not
                 # depend on the round.
@@ -1203,10 +1293,10 @@ describe Burl::Import do
 
             first = drain_round(home, raw_path, sid, 0)
             first_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-              first.import_id.not_nil!).as(String)
+              first.import_id.not_nil!).as(Bytes).hexstring
             second = drain_round(home, raw_path, sid, 1)
             second_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-              second.import_id.not_nil!).as(String)
+              second.import_id.not_nil!).as(Bytes).hexstring
             first_root.should_not eq(second_root)
 
             # Superseded: no row names it any more, and the object is
@@ -1214,20 +1304,20 @@ describe Burl::Import do
             # own. Both halves stated, because the second is what makes
             # the compact below the thing under test.
             home.db.scalar("SELECT COUNT(*) FROM merkle_roots WHERE hash = :h",
-              first_root).should eq(0)
+              hash_bin(first_root)).should eq(0)
             home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h",
-              first_root).should eq(1)
+              hash_bin(first_root)).should eq(1)
 
             home.compact!(history_keep: 0, history_max_age_days: 0)
 
             home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h",
-              first_root).should eq(0)
+              hash_bin(first_root)).should eq(0)
             # The control that makes that absence mean something: the
             # record that was *not* superseded came through the same
             # compaction holding its tree, so what was collected was the
             # supersession and not the collector's appetite.
             home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h",
-              second_root).should eq(1)
+              hash_bin(second_root)).should eq(1)
             home.merkle.root_hash_named("import:#{second.import_id}:consumed")
               .should eq(second_root)
             expect_coherent(home)
@@ -1251,7 +1341,7 @@ describe Burl::Import do
 
             first = drain_round(home, raw_path, sid, 0)
             first_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-              first.import_id.not_nil!).as(String)
+              first.import_id.not_nil!).as(Bytes).hexstring
             second = drain_round(home, raw_path, sid, 1)
             second_id = second.import_id.not_nil!
 
@@ -1340,7 +1430,7 @@ describe Burl::Import do
           # the whole of #430.
           name = preview.base_name.not_nil!
           Burl::Merkle.merge_base_pin?(name).should be_false
-          home.db.scalar("SELECT hash FROM merkle_roots WHERE name = :n", name)
+          hash_hex(home.db.scalar("SELECT hash FROM merkle_roots WHERE name = :n", name).as(Bytes))
             .should eq(t1)
           preview.base_kind.should eq(
             home.db.scalar("SELECT kind FROM merkle_roots WHERE name = :n", name))

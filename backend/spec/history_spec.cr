@@ -291,41 +291,25 @@ describe "history retention (ADR-0026)" do
       end
     end
 
-    # Ticket #479, and this is the failure that was actually observed on
-    # real data: `db.revert_to!("history:2a831322...")` against a copy of
-    # this repository's own `burl.burl`. Nine `history:` roots there name
-    # a `burl-note-v2` object, and reverting to one rebuilds that note
-    # under the current tag -- a different hash, and a different root
-    # hash -- so `rebuilt == target` refused a checkout that had applied
-    # perfectly. #387 made the object *readable*; this makes the tree it
-    # sits in *revertable*.
-    it "reverts to a tree recorded in a superseded serialisation" do
-      with_test_db do |db|
-        notes = Burl::Notes.new(db.db)
-        note = notes.create(nil, "Only", body: "first")
-
-        # Retain the current tree, then re-record that retention against
-        # a root whose top-level note is stored as `burl-note-v2` -- the
-        # shape `burl.burl` carries. The words are identical; only the
-        # spelling of the note object has moved.
-        checkpoint = db.merkle.retain!("before edit")
-        stale_root = plant_v2_note_tree(db, db.merkle.root_hash_named(checkpoint).not_nil!)
-        db.db.exec("UPDATE merkle_roots SET hash = ? WHERE name = ?", stale_root, checkpoint)
-
-        notes.set_body(note.id, "second")
-        Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("second")
-
-        # Before #479 this raised `rebuilt to X, not Y — rolled back`.
-        db.revert_to!(checkpoint)
-
-        # The revert did what a revert is for, and the tree it left is
-        # spelled in current tags rather than the target's.
-        Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("first")
-        db.merkle.consistent?.should be_true
-        db.db.scalar("SELECT count(*) FROM objects WHERE body LIKE '12:burl-note-v2,%'")
-          .as(Int64).should eq(1)
-      end
-    end
+    # **Ticket #479's example lived here and #542 removed its subject,
+    # which is a disposition and not a deletion of coverage.**
+    #
+    # It asserted that `db.revert_to!` reaches a `history:` root whose
+    # top-level note is stored as `burl-note-v2` -- the shape this
+    # repository's own `burl.burl` carried, where nine such roots made
+    # `rebuilt == target` refuse a checkout that had applied perfectly.
+    # #387 made the object readable and #479 made the tree revertable.
+    #
+    # Migration 21 clears the object store and rebuilds the live tree, so
+    # a migrated file has no root of any kind older than the migration
+    # and no object written in a superseded tag. `.parse_note` reads one
+    # tag again, so the fixture that planted such a tree
+    # (`plant_v2_note_tree`) could no longer be read back by the thing it
+    # existed to exercise. **Nothing about `#restated` changed; its
+    # non-identity population is empty.** `Merkle#restated`'s header
+    # carries that ledger, and the example below -- the one that proves a
+    # checkout which genuinely does not reproduce its target still rolls
+    # back -- is untouched and is what stops the equality being vacuous.
 
     # The other half, and the one that would make this fix worthless if
     # it failed: a checkout that genuinely does not reproduce its target
@@ -347,14 +331,24 @@ describe "history retention (ADR-0026)" do
         # spells the target's two. A real disagreement, and the kind the
         # comparison exists to catch.
         kept = db.merkle.root_children(db.merkle.root_hash_named(checkpoint).not_nil!).first
-        text = Burl::Merkle.serialize_root([kept, kept])
-        doubled = Burl::Merkle.digest(text)
+        # **BOTH edges are written now (#542).** The body carries the
+        # child count and the edges carry the hashes, so a root saying
+        # "two children" with one edge row is not a well-formed root
+        # naming a note twice -- it is an object `.parse_root_object`
+        # refuses outright, which would make this example raise for the
+        # wrong reason. Two rows, same child, `seq` 0 and 1: the
+        # well-formed-but-unreproducible target this example needs.
+        blob = Burl::Merkle::Blob.of("root",
+          Burl::Merkle.serialize_root(2, false), [kept, kept])
+        doubled = blob.hash
         db.db.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'root', ?, ?)",
-          doubled, text.bytesize, text)
-        db.db.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, 0, ?)",
-          doubled, kept)
+          hash_bin(doubled), blob.text.bytesize, blob.text)
+        2.times do |seq|
+          db.db.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)",
+            hash_bin(doubled), seq, hash_bin(kept))
+        end
         db.db.exec("INSERT INTO merkle_roots (name, hash, kind) VALUES ('history:mismatch', ?, 'history')",
-          doubled)
+          hash_bin(doubled))
 
         expect_raises(Burl::Checkout::Error, /rolled back/) do
           db.revert_to!("history:mismatch")
@@ -404,8 +398,8 @@ describe "history retention (ADR-0026)" do
         # `Merkle#root_children` before it has written anything. The
         # foreign key on `merkle_roots.hash` is satisfied, so the
         # fixture tests the verb rather than the schema.
-        block = db.db.scalar("SELECT hash FROM objects WHERE kind = 'block' LIMIT 1").as(String)
-        db.db.exec(<<-SQL, block)
+        block = db.db.scalar("SELECT hash FROM objects WHERE kind = 'block' LIMIT 1").as(Bytes).hexstring
+        db.db.exec(<<-SQL, hash_bin(block))
           INSERT INTO merkle_roots (name, hash, kind)
           VALUES ('history:unresolvable', :hash, 'history')
           SQL

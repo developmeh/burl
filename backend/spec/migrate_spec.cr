@@ -291,7 +291,7 @@ private def with_pre_checkpoint_db(version : Int32, &)
       raw.exec <<-SQL
         CREATE TABLE merkle_roots_old (
             name       TEXT PRIMARY KEY,
-            hash       TEXT NOT NULL REFERENCES objects(hash),
+            hash       BLOB NOT NULL REFERENCES objects(hash),
             kind       TEXT NOT NULL DEFAULT 'pin' CHECK (kind IN ('live', 'pin', 'history')),
             reason     TEXT,
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -416,22 +416,30 @@ private def wind_tree_back_to_v2(db : DB::Database, stale : Set(String)? = nil) 
         hash
       end
       parent_sid = row.parent_id.try { |pid| stable_ids[pid]? }
-      text =
+      # The two halves hash differently now (#542) and that is the
+      # fixture being honest rather than a special case: a v2 object is
+      # self-contained, so its hash is the digest of its own bytes; a v5
+      # object names its blocks and children as edges, so its hash is
+      # over the preimage and only `Blob.of` composes it.
+      text, hash =
         if stale.nil? || stale.includes?(row.stable_id)
-          serialize_note_v2(row.stable_id, parent_sid,
+          v2 = serialize_note_v2(row.stable_id, parent_sid,
             row.sort_key, row.title, row.format, row.icon, row.rich_spans, block_hashes, kids)
+          {v2, Burl::Merkle.digest(v2)}
         else
-          # The real current serialiser, not a copy: a hand-written v3
+          # The real current serialiser, not a copy: a hand-written v5
           # here would rot the day the tag moves, and the whole point of
           # a mixed tree is that the current half is genuinely current.
-          Burl::Merkle.serialize_note(
-            Burl::Merkle::Row.new(id: row.id, parent_id: row.parent_id,
-              stable_id: row.stable_id, sort_key: row.sort_key, title: row.title,
-              format: row.format, extension: row.extension, icon: row.icon,
-              rich_spans: row.rich_spans),
-            parent_sid, block_hashes, kids)
+          blob = Burl::Merkle::Blob.of("note",
+            Burl::Merkle.serialize_note(
+              Burl::Merkle::Row.new(id: row.id, parent_id: row.parent_id,
+                stable_id: row.stable_id, sort_key: row.sort_key, title: row.title,
+                format: row.format, extension: row.extension, icon: row.icon,
+                rich_spans: row.rich_spans),
+              parent_sid, block_hashes.size, kids.size),
+            block_hashes + kids)
+          {blob.text, blob.hash}
         end
-      hash = Burl::Merkle.digest(text)
       objects << {hash, "note", text, block_hashes + kids}
       note_hashes[row.id] = hash
       hash
@@ -439,9 +447,9 @@ private def wind_tree_back_to_v2(db : DB::Database, stale : Set(String)? = nil) 
   end
 
   top = hash_children.call(nil)
-  root_text = Burl::Merkle.serialize_root(top)
-  root_hash = Burl::Merkle.digest(root_text)
-  objects << {root_hash, "root", root_text, top}
+  root = Burl::Merkle::Blob.of("root", Burl::Merkle.serialize_root(top.size, false), top)
+  root_hash = root.hash
+  objects << {root_hash, "root", root.text, top}
 
   db.exec "DELETE FROM merkle_roots"
   db.exec "DELETE FROM note_hashes"
@@ -449,16 +457,16 @@ private def wind_tree_back_to_v2(db : DB::Database, stale : Set(String)? = nil) 
   db.exec "DELETE FROM objects"
   objects.each do |(hash, kind, body, children)|
     db.exec "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, ?, ?, ?)",
-      hash, kind, body.bytesize.to_i64, body
+      hash_bin(hash), kind, body.bytesize.to_i64, body
     children.each_with_index do |child, seq|
       db.exec "INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)",
-        hash, seq.to_i64, child
+        hash_bin(hash), seq.to_i64, hash_bin(child)
     end
   end
   note_hashes.each do |note_id, hash|
-    db.exec "INSERT INTO note_hashes (note_id, hash) VALUES (?, ?)", note_id, hash
+    db.exec "INSERT INTO note_hashes (note_id, hash) VALUES (?, ?)", note_id, hash_bin(hash)
   end
-  db.exec "INSERT INTO merkle_roots (name, hash) VALUES (?, ?)", Burl::Merkle::LIVE_ROOT, root_hash
+  db.exec "INSERT INTO merkle_roots (name, hash) VALUES (?, ?)", Burl::Merkle::LIVE_ROOT, hash_bin(root_hash)
   root_hash
 end
 
@@ -1465,7 +1473,7 @@ describe Burl::Migrate do
       before = [] of {String, String, String, String?}
       with_raw_db(path) do |raw|
         raw.query("SELECT name, hash, kind, reason FROM merkle_roots ORDER BY name") do |rs|
-          rs.each { before << {rs.read(String), rs.read(String), rs.read(String), rs.read(String?)} }
+          rs.each { before << {rs.read(String), hash_hex(rs.read(Bytes)), rs.read(String), rs.read(String?)} }
         end
       end
       before.should_not be_empty
@@ -1474,7 +1482,7 @@ describe Burl::Migrate do
       begin
         after = [] of {String, String, String, String?}
         db.db.query("SELECT name, hash, kind, reason FROM merkle_roots ORDER BY name") do |rs|
-          rs.each { after << {rs.read(String), rs.read(String), rs.read(String), rs.read(String?)} }
+          rs.each { after << {rs.read(String), hash_hex(rs.read(Bytes)), rs.read(String), rs.read(String?)} }
         end
         after.should eq(before)
       ensure
@@ -1492,7 +1500,7 @@ describe Burl::Migrate do
       raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
       begin
         live_note_tags(raw).should eq(Set{"12:burl-note-v2,"})
-        raw.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").should eq(v2_root)
+        hash_hex(raw.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").as(Bytes)).should eq(v2_root)
         # And the extension really is there and really is outside those
         # hashes -- which is ticket #169 in one line. The v2 bytes for
         # this note are the bytes the same note without an extension
@@ -1517,8 +1525,16 @@ describe Burl::Migrate do
         # And the one the old guard sampled -- its query, verbatim -- is
         # the current one, so it answered "current" and skipped the
         # rehash on a tree four fifths stale.
-        sampled = raw.scalar(<<-SQL, Burl::Merkle::LIVE_ROOT).as(String)
-          SELECT o.body
+        # **The hash comes back from the query rather than from
+        # `Merkle.digest(body)` (#542).** Since `burl-note-v5` an
+        # object is stored under the digest of its *preimage* -- its
+        # body followed by its edges -- so hashing the body alone names
+        # nothing, and `note_hashes WHERE hash = ...` came back empty
+        # rather than wrong. The edge already carries the hash this is
+        # about; taking it from there is both correct and one query
+        # shorter.
+        sampled_hash, sampled = raw.query_one(<<-SQL, Burl::Merkle::LIVE_ROOT, as: {Bytes, String})
+          SELECT o.hash, o.body
             FROM merkle_roots r
             JOIN object_edges e ON e.parent_hash = r.hash
             JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
@@ -1528,8 +1544,8 @@ describe Burl::Migrate do
           SQL
         sampled[0, 16].should eq(current_note_tag)
         raw.scalar("SELECT stable_id FROM notes WHERE id = (SELECT note_id FROM note_hashes WHERE hash = ?)",
-          Burl::Merkle.digest(sampled)).should eq(kept)
-        raw.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").should eq(mixed_root)
+          sampled_hash).should eq(kept)
+        hash_hex(raw.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").as(Bytes)).should eq(mixed_root)
 
         # Every note but the sampled one, and one of them two levels down -- a depth no
         # query over the live root's *direct* children reaches, which is
@@ -1565,7 +1581,7 @@ describe Burl::Migrate do
         # The root moved too. A step that wrote new objects and left
         # `merkle_roots` pointing at the old ones would satisfy the
         # line above on its own.
-        db.db.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").should_not eq(mixed_root)
+        hash_hex(db.db.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").as(Bytes)).should_not eq(mixed_root)
         db.merkle.consistent?.should be_true
         # And the notes are all still there, which is what says the
         # rehash rebuilt the tree rather than truncating it.
@@ -1606,7 +1622,7 @@ describe Burl::Migrate do
       db = Burl::Database.open(path)
       begin
         live_note_tags(db.db).should eq(Set{current_note_tag})
-        db.db.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").should_not eq(mixed_root)
+        hash_hex(db.db.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").as(Bytes)).should_not eq(mixed_root)
         db.merkle.consistent?.should be_true
       ensure
         db.close
@@ -2768,6 +2784,81 @@ describe "Burl::Migrate, sqlar.content_hash (ticket #60)" do
         sql["sqlar_list_idx"].should contain("(note_id, filename, mime_type, sz, created_at)")
       ensure
         reopened.close
+      end
+    end
+  end
+end
+
+# ----------------------------------------------------------------- v21
+#
+# #542. The step is exercised end to end by every other example in this
+# file -- `with_test_db` creates a current database and everything under
+# it reads binary hashes -- so what is here is the part nothing else
+# asks: **the guard's two answers**, and the repair case that is the
+# only reason the guard is a seven-table question rather than a
+# one-table one.
+describe "to_v21" do
+  # The **already done** arm, and it is the one the guard could have
+  # lost. `#hash_columns_are_binary?` exempts an absent table from the
+  # vote ("a table that is absent does not vote"), and an exemption is
+  # how a guard quietly stops being able to say yes. A current file has
+  # all seven, all binary, and the honest answer is that there is
+  # nothing to do.
+  it "says already-done on a file it has already converted" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "Alpha", body: "one\ntwo")
+        db.save
+        # Not "Migrate.run returned false" alone -- that is satisfiable
+        # by a step that never runs. The columns are the fact.
+        %w[objects object_edges note_hashes merkle_roots
+          published_copies imports merge_conflicts].each do |table|
+          sql = db.db.scalar(
+            "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", table).as(String)
+          sql.should_not match(/(?:^|\W)(?:hash|parent_hash|child_hash|base_hash|mine_hash|theirs_hash|fork_root|theirs_root|pre_import_root|merged_root|consumed_root)\s+TEXT\b/i)
+        end
+        Burl::Migrate.run(db.db).should be_false
+      ensure
+        db.close
+      end
+    end
+  end
+
+  # The **not done** arm, in the shape that is reachable in the wild
+  # rather than the one that is not. Nobody can hand this build a
+  # genuine pre-21 file *in a spec* -- every database a spec makes is
+  # already v21 -- but `#to_v3` can recreate a store table that has gone
+  # missing, and before `#hash_type` it recreated it as TEXT beside
+  # binary `objects`. That mixture is what the seven-table guard is for:
+  # asking `objects` alone calls it converted and leaves the next write
+  # to raise "cannot store BLOB value in TEXT column".
+  it "converts a file whose store tables disagree with each other" do
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      begin
+        Burl::Notes.new(db.db).create(nil, "Alpha", body: "one\ntwo")
+        db.save
+        db.db.exec "PRAGMA foreign_keys = OFF"
+        db.db.exec "DROP TABLE note_hashes"
+        db.db.exec <<-SQL
+          CREATE TABLE note_hashes (
+              note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+              hash    TEXT NOT NULL REFERENCES objects(hash)
+          ) STRICT
+          SQL
+        db.db.exec "PRAGMA foreign_keys = ON"
+
+        Burl::Migrate.run(db.db).should be_true
+
+        db.db.scalar("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'note_hashes'")
+          .as(String).should match(/hash\s+BLOB\b/i)
+        # And the file works afterwards, which is the half a schema
+        # assertion cannot cover: the tree is back and it is consistent.
+        db.merkle.consistent?.should be_true
+        db.db.scalar("SELECT typeof(hash) FROM note_hashes LIMIT 1").should eq("blob")
+      ensure
+        db.close
       end
     end
   end

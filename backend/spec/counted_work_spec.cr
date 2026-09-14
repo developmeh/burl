@@ -294,12 +294,24 @@ describe "counted work" do
       end
     end
 
-    # A note object is a list of hashes now, one per line, and this is
-    # what that costs in bytes. Sixty-four hex characters plus a length
-    # prefix per line is the floor; the assertion is deliberately a floor
-    # rather than the exact byte count, which also carries the note's
-    # title and format.
-    it "grows the note object by at least a hash per line" do
+    # **#542 inverted this example, and its going red is the finding
+    # rather than churn.**
+    #
+    # It read "grows the note object by at least a hash per line", with
+    # `(268 - 10) * 64` as the floor -- sixty-four hex characters plus a
+    # length prefix per line. That was true for four serialisation
+    # versions and it is the exact cost #542 removed: a note object no
+    # longer carries its blocks' hashes at all, so **the floor became a
+    # ceiling and the constant became a statement about a format that
+    # is gone.**
+    #
+    # What a note object costs per line now is the *decimal width of a
+    # count* -- `net(block_count)` -- so 258 extra lines buy single
+    # digits, not sixteen kilobytes. The bytes moved to `object_edges`,
+    # one row per block, which is the control below: the saving is a
+    # change of *where*, not a claim that the tree stopped naming its
+    # blocks.
+    it "no longer grows the note object by a hash per line, and the edges carry it instead" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         small = notes.create(nil, "Small", body: line_body.call(10))
@@ -308,12 +320,29 @@ describe "counted work" do
         small_size = Burl::Support::Counted.note_object_size(db.db, notes.merkle, small.id)
         large_size = Burl::Support::Counted.note_object_size(db.db, notes.merkle, large.id)
 
-        (large_size - small_size).should be >= (268 - 10) * 64
-        # And it is bigger than the body it replaced, which is the trade
-        # `blocks_perf_bench.cr` section 4 describes: a v1 object carried
-        # the text, a v2 object carries a hash per line, and a hash is
-        # longer than most lines people write.
-        large_size.should be > notes.find(large.id).not_nil!.body.bytesize
+        # The old floor is now an impossibility: 258 lines used to add at
+        # least 16,512 bytes to the object and now add fewer than ten.
+        (large_size - small_size).should be < 10
+        # Stated the other way too, because "under ten" would also be
+        # satisfied by a note object that had stopped describing its
+        # blocks at all: the body still says how many there are.
+        notes.merkle.note_object(notes.merkle.hash_of(large.id).not_nil!)
+          .blocks.size.should eq(268)
+
+        # And the control -- the cost is in the edges, one per block,
+        # which is the only copy since v5.
+        edges = ->(id : Int64) do
+          db.db.scalar("SELECT COUNT(*) FROM object_edges WHERE parent_hash = ?",
+            hash_bin(notes.merkle.hash_of(id).not_nil!)).as(Int64)
+        end
+        (edges.call(large.id) - edges.call(small.id)).should eq(268 - 10)
+
+        # The trade `blocks_perf_bench.cr` section 4 describes is the
+        # half that reversed. A v1 object carried the text; v2 through v4
+        # carried a hash per line, which was *longer* than most lines
+        # people write; v5 carries neither, so a note object is now
+        # comfortably smaller than the body it stands for.
+        large_size.should be < notes.find(large.id).not_nil!.body.bytesize
       end
     end
   end
