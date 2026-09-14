@@ -1112,6 +1112,188 @@ describe Burl::MCP::Tools do
     # what a client refused: measured on this repo's own notes, a 27 KB
     # body read back as 75 KB and was refused, where the cap sits
     # between 57.6K delivered and 63.2K refused.
+    # #511 option D. Paging is the DEFAULT because the acceptance
+    # criterion says "with default arguments" and Paul read that as no
+    # arguments at all: an opt-in cursor leaves a fresh session asking
+    # for the whole note and being refused.
+    # #511's own acceptance criterion, and it is about the transport
+    # rather than the size: ADR-0015 gives stdout to the protocol, one
+    # compact JSON object per line, and a response carrying a raw
+    # newline makes the client hang with no error on either side. A
+    # paged body is the most newline-heavy payload this server sends,
+    # so it is the one worth asserting.
+    it "511: a paged response is one line, however many newlines the page holds" do
+      with_tools do |tools, notes|
+        body = (0...600).map { |i| "Line #{i}: #{"prose " * 16}" }.join('\n')
+        note = notes.create(nil, "Long", body: body)
+        protocol = Burl::MCP::Protocol.new(tools)
+
+        arguments = %({"id":#{note.id}})
+        pages = 0
+        20.times do
+          request = %({"jsonrpc":"2.0","id":1,"method":"tools/call","params":) +
+                    %({"name":"burl_note_read","arguments":#{arguments}}})
+          line = protocol.handle_line(request).not_nil!
+          pages += 1
+
+          line.should_not contain('\n')
+          page = JSON.parse(JSON.parse(line)["result"]["content"][0]["text"].as_s)
+          # The page really does carry newlines -- otherwise this would
+          # be asserting the transport over a payload with nothing to
+          # escape, which is the shape that passes without testing.
+          page["body"].as_s.should contain('\n')
+
+          break unless nxt = page["next"].as_s?
+          arguments = %({"id":#{note.id},"after":#{nxt.to_json}})
+        end
+        pages.should be > 1
+      end
+    end
+
+    it "511: a note that fits comes back whole, with next present and null" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Small", body: "alpha\nbeta\ngamma")
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+
+        read["body"].as_s.should eq("alpha\nbeta\ngamma")
+        read["from"].as_i.should eq(0)
+        read["line_count"].as_i.should eq(3)
+        # **Present and null, not absent.** A key that only appeared on
+        # a truncated read would make "you have it all" and "this build
+        # does not page" one observation, and the caller that suffers is
+        # the one that never learns it is holding half a note. This is
+        # the example that stops somebody tidying the field away when it
+        # is empty.
+        read.as_h.has_key?("next").should be_true
+        read["next"].raw.should be_nil
+      end
+    end
+
+    it "511: a note too large for one response pages, and the pages rebuild it exactly" do
+      with_tools do |tools, notes|
+        # Past `MAX_PAGE_CHARS` on purpose: 600 lines of ~100 characters
+        # is ~60,000, so this takes more than one page and fewer than
+        # the line cap -- which is what says the BYTE budget bounded it
+        # rather than the count.
+        body = (0...600).map { |i| "Line #{i}: #{"prose " * 16}" }.join('\n')
+        note = notes.create(nil, "Long", body: body)
+
+        pages = [] of JSON::Any
+        arguments = %({"id":#{note.id}})
+        # Bounded, and the bound is what turns a non-terminating cursor
+        # into a red rather than a hang -- #539's own control, one layer
+        # over.
+        20.times do
+          page = JSON.parse(tools.call("burl_note_read", args(arguments)))
+          pages << page
+          break unless nxt = page["next"].as_s?
+          arguments = %({"id":#{note.id},"after":#{nxt.to_json}})
+        end
+
+        pages.size.should be > 1
+        pages.last["next"].raw.should be_nil
+        # Every page's own claim about where it starts, and the whole
+        # note rebuilt from the parts: no line twice, none missing, in
+        # order.
+        pages.first["from"].as_i.should eq(0)
+        pages.map(&.["body"].as_s).join('\n').should eq(body)
+        pages.each { |page| page["line_count"].as_i.should eq(600) }
+      end
+    end
+
+    it "511: blocks carries this page's ids, not the whole note's" do
+      with_tools do |tools, notes|
+        body = (0...600).map { |i| "Line #{i}: #{"prose " * 16}" }.join('\n')
+        note = notes.create(nil, "Long", body: body)
+
+        first = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        ids = first["blocks"].as_a.map(&.as_s)
+        ids.size.should eq(first["body"].as_s.split('\n').size)
+        ids.size.should be < 600
+        # And the cursor is this page's last line, so `after` resumes
+        # immediately past it.
+        first["next"].as_s.should eq(ids.last)
+      end
+    end
+
+    it "511: hash is the whole note's version, so base still works from a page" do
+      with_tools do |tools, notes|
+        body = (0...600).map { |i| "Line #{i}: #{"prose " * 16}" }.join('\n')
+        note = notes.create(nil, "Long", body: body)
+
+        paged = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        # The same hash a read with no blocks at all reports: a page is
+        # a slice of the answer, never of the version.
+        whole = JSON.parse(tools.call("burl_note_read",
+          args(%({"id":#{note.id},"blocks":false}))))
+        paged["hash"].as_s.should eq(whole["hash"].as_s)
+      end
+    end
+
+    it "511: refuses a cursor whose line is gone rather than returning a plausible page" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
+        ids = JSON.parse(tools.call("burl_note_read",
+          args(%({"id":#{note.id}}))))["blocks"].as_a.map(&.as_s)
+
+        # This is the property `after` has and an offset does not: a
+        # position would have returned *a* page, silently the wrong one.
+        expect_raises(Burl::MCP::Tools::ToolFailure, /after names no line/) do
+          tools.call("burl_note_read",
+            args(%({"id":#{note.id},"after":#{("0" * 32).to_json}})))
+        end
+
+        # And a live id still resolves, so the refusal is about the
+        # line being gone rather than about cursors being refused.
+        resumed = JSON.parse(tools.call("burl_note_read",
+          args(%({"id":#{note.id},"after":#{ids[0].to_json}}))))
+        resumed["body"].as_s.should eq("beta\ngamma")
+        resumed["from"].as_i.should eq(1)
+      end
+    end
+
+    it "511: a line longer than the whole budget is sent alone, so paging terminates" do
+      with_tools do |tools, notes|
+        # The failure this rules out is an empty page whose `next` names
+        # the cursor it was given -- a caller looping for ever, which is
+        # #539's hang seen from the other side.
+        giant = "x" * (Burl::MCP::Tools::MAX_PAGE_CHARS + 5_000)
+        note = notes.create(nil, "Giant", body: "#{giant}\nafterwards")
+
+        first = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        first["body"].as_s.should eq(giant)
+        first["blocks"].as_a.size.should eq(1)
+        nxt = first["next"].as_s
+        nxt.should_not be_nil
+
+        second = JSON.parse(tools.call("burl_note_read",
+          args(%({"id":#{note.id},"after":#{nxt.to_json}}))))
+        second["body"].as_s.should eq("afterwards")
+        second["next"].raw.should be_nil
+      end
+    end
+
+    it "511: limit caps a page, and the byte budget can cut it shorter" do
+      with_tools do |tools, notes|
+        body = (0...600).map { |i| "Line #{i}: #{"prose " * 16}" }.join('\n')
+        note = notes.create(nil, "Long", body: body)
+
+        # Asked for 5, gets 5: the cap is honoured when the budget is
+        # not the binding constraint.
+        small = JSON.parse(tools.call("burl_note_read",
+          args(%({"id":#{note.id},"limit":5}))))
+        small["blocks"].as_a.size.should eq(5)
+
+        # Asked for all 600, gets fewer: `limit` means AT MOST here as
+        # it does everywhere else in this server, and the budget is what
+        # actually bounds a page.
+        asked_all = JSON.parse(tools.call("burl_note_read",
+          args(%({"id":#{note.id},"limit":600}))))
+        asked_all["blocks"].as_a.size.should be < 600
+        asked_all["next"].raw.should_not be_nil
+      end
+    end
+
     it "511: returns the line ids alone by default, which is what a write needs" do
       with_tools do |tools, notes|
         note = notes.create(nil, "Log", body: "alpha\nbeta\ngamma")

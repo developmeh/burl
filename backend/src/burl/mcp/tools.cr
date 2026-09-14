@@ -1162,7 +1162,7 @@ module Burl
         # `burl_note_set_body` hands back as its `base` (#297). A read
         # that did not report it would leave the merge with no way to be
         # asked for.
-        read_result(note, block_projection(args))
+        read_result(note, block_projection(args), page_of(note.id, args))
       end
 
       private def tree(args : JSON::Any) : String
@@ -5134,17 +5134,132 @@ module Burl
       # field. It is the largest answer this server can produce and #511
       # does not touch it: an undo payload is not a note somebody is
       # reading, and shrinking it would be deleting the undo.
+      # How much of a note one read answers with (#511 option D).
+      #
+      # ## Paging is the DEFAULT, and that is the decision
+      #
+      # #511's acceptance criterion is *"a fresh session reads notes 89
+      # and 61 **with default arguments** without a refusal"*, and Paul
+      # read "default arguments" as **no arguments at all**. An opt-in
+      # cursor cannot satisfy that: a caller passing nothing still asks
+      # for the whole note, and note 89 is 96,951 characters with ids —
+      # past the cap, refused by the client, no answer at all.
+      #
+      # So a read that does not fit comes back as a **first page plus a
+      # cursor**, and one that fits comes back whole with a null cursor.
+      # A small note is unaffected in every observable way.
+      #
+      # **The cost, stated because it was chosen rather than missed:
+      # there is no longer any way to ask for a whole large note in one
+      # response.** An escape hatch was proposed — the argument being
+      # that a default which cannot be overridden makes the tool unable
+      # to answer a question it used to answer — and was deliberately
+      # declined. Somebody who wants it back will find this paragraph
+      # and know it was considered rather than forgotten.
+      #
+      # ## `next` is always present, and null when there is no more
+      #
+      # This is the only thing standing between the default and a caller
+      # silently reading a prefix, and it is `done`'s rule from #539 for
+      # the third time: **a fact a caller must branch on is a field, not
+      # an absence.** A key that appeared only on a truncated read would
+      # make "you have it all" and "this build does not page" one
+      # observation, and the caller that suffers is the one that never
+      # learns it is holding half a note.
+      #
+      # ## Why there is no `fingerprint` here, when #539 has one
+      #
+      # A reader who knows `burl_task_list` will look for one. `offset`
+      # counts **positions**, so it cannot tell a moved population from
+      # a still one and needs a digest beside it to say. `after` names a
+      # **line**: lines inserted before the cursor do not disturb the
+      # page, because it resolves by identity rather than by position,
+      # and a cursor whose line was deleted **cannot resolve at all** —
+      # the read refuses and names the id. Where `offset` could not
+      # tell, this cannot help but tell. The note's `hash` stays and
+      # does the other job: saying the note moved at all.
+      #
+      # ## The budget is bytes; the argument is lines
+      #
+      # A refusal is about size, but `lines: n` is not a predictable
+      # size: the ids' overhead runs 1.09x on note 61's long lines to
+      # 1.78x on note 89's short ones. So the caller asks in lines and
+      # the server may return fewer because `MAX_PAGE_CHARS` cut the
+      # page shorter — which is exactly what `limit` already means
+      # everywhere in this server. A `bytes:` argument would be a caller
+      # tuning a number whose effect on the answer it cannot predict.
+      #
+      # **A line longer than the budget is still sent, alone.** A page
+      # must never come back empty with `next` naming the cursor it was
+      # given: that is a caller looping for ever, which is #539's own
+      # hang arriving from the other side. Progress is guaranteed by
+      # taking at least one line always.
+      MAX_PAGE_CHARS = 40_000
+
+      # Lines per page when the caller does not say. Large enough that
+      # `MAX_PAGE_CHARS` is what actually bounds an ordinary note, so
+      # the byte budget is the rule and the line count is the cap.
+      DEFAULT_PAGE_LINES = 2_000
+
+      private record Page,
+        lines : Array(Blocks::Block),
+        from : Int32,
+        total : Int32,
+        next_id : String?
+
+      # The slice this read answers with, cut from the note's blocks.
+      private def page_of(note_id : Int64, args : JSON::Any) : Page
+        blocks = @notes.blocks.of(note_id)
+        wanted = change_limit(args, DEFAULT_PAGE_LINES)
+
+        start = 0
+        if after = arg_s?(args, "after")
+          index = blocks.index { |block| block.stable_id == after }
+          unless index
+            raise ToolFailure.new(
+              "after names no line of note #{note_id}: #{after.inspect}. A cursor is a " \
+              "line id and the line it named is gone, so there is no place to resume " \
+              "from -- read the note again from the start. (It is a line id rather than " \
+              "a position precisely so that this is a refusal and not a wrong page.)")
+          end
+          start = index + 1
+        end
+
+        taken = [] of Blocks::Block
+        chars = 0
+        blocks[start..]?.try &.each do |block|
+          # At least one, whatever it costs: an empty page with a cursor
+          # pointing at its own input is an infinite loop.
+          cost = block.text.size + block.stable_id.size + 8
+          break if !taken.empty? && chars + cost > MAX_PAGE_CHARS
+          break if taken.size >= wanted
+          taken << block
+          chars += cost
+        end
+
+        last = start + taken.size
+        Page.new(lines: taken, from: start, total: blocks.size,
+          next_id: last < blocks.size ? taken.last?.try(&.stable_id) : nil)
+      end
+
       private def read_result(note : Note,
-                              projection : BlockProjection = BlockProjection::Ids) : String
+                              projection : BlockProjection = BlockProjection::Ids,
+                              page : Page? = nil) : String
         note, hash, conflicts = note_snapshot(note)
 
         JSON.build do |json|
           json.object do
-            write_note_fields(json, note, body: true)
+            write_note_fields(json, note, body: true,
+              body_text: page.try { |p| Blocks.join(p.lines.map(&.text)) })
             json.field "hash", hash
             json.field "write_conflicts", conflicts
             write_merge_field(json, nil, nil)
-            write_blocks(json, note.id, projection)
+            write_blocks(json, note.id, projection, page)
+            if page
+              json.field "from", page.from
+              json.field "line_count", page.total
+              json.field "next", page.next_id
+            end
           end
         end
       end
@@ -5310,7 +5425,8 @@ module Burl
       end
 
       private def write_blocks(json : JSON::Builder, note_id : Int64,
-                               projection : BlockProjection) : Nil
+                               projection : BlockProjection,
+                               page : Page? = nil) : Nil
         if projection.none?
           # Null rather than absent: a key that comes and goes teaches a
           # reader that its absence means something, and here it would
@@ -5322,7 +5438,7 @@ module Burl
 
         json.field "blocks" do
           json.array do
-            @notes.blocks.of(note_id).each do |block|
+            (page.try(&.lines) || @notes.blocks.of(note_id)).each do |block|
               if projection.ids?
                 json.string(block.stable_id)
               else
@@ -5377,7 +5493,8 @@ module Burl
         end
       end
 
-      private def write_note_fields(json : JSON::Builder, note : Note, body : Bool) : Nil
+      private def write_note_fields(json : JSON::Builder, note : Note, body : Bool,
+                                    body_text : String? = nil) : Nil
         json.field "id", note.id
         json.field "parent_id", note.parent_id
         # The portable half of the note's identity, beside the local
@@ -5400,7 +5517,7 @@ module Burl
         json.field "created_at", note.created_at
         json.field "updated_at", note.updated_at
         if body
-          json.field "body", note.body
+          json.field "body", body_text || note.body
           json.field "icon", note.icon
           json.field "rich_spans", note.rich_spans
         end
@@ -5799,12 +5916,25 @@ module Burl
                        "write_conflicts counts the lines of this note already waiting " \
                        "on the owner's decision; a non-zero count means somebody is " \
                        "owed an answer about text in it, so say so rather than writing " \
-                       "the note again.",
+                       "the note again. " \
+                       "A BIG NOTE COMES BACK ONE PAGE AT A TIME AND YOU MUST CHECK next. " \
+                       "body is this page's text, blocks is this page's ids, from is the " \
+                       "0-based line the page starts at, and line_count is how many lines " \
+                       "the whole note has. next is ALWAYS PRESENT: null means you have " \
+                       "the whole note, and any other value is a line id to pass back as " \
+                       "after for the following page. A note that fits comes back whole " \
+                       "with next null, so a small note behaves exactly as it always " \
+                       "did. Reading body and ignoring next on a large note gives you a " \
+                       "PREFIX that looks like a whole note. hash is the whole note's " \
+                       "version either way, so it is still what burl_note_set_body takes " \
+                       "as base.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
                "id":{"type":"integer","description":"Note id"},
-               "blocks":{"type":["string","boolean"],"enum":["full","ids",false],"description":"How much of blocks to return: \\"ids\\" (the default) is the line ids in order, \\"full\\" repeats each line's text beside its id, false omits the field. Ids alone are enough to address a line for writing"}},
+               "blocks":{"type":["string","boolean"],"enum":["full","ids",false],"description":"How much of blocks to return: \\"ids\\" (the default) is the line ids in order, \\"full\\" repeats each line's text beside its id, false omits the field. Ids alone are enough to address a line for writing"},
+               "after":{"type":"string","description":"Resume after this line id, which is what next gave you. Omit for the first page. A line id rather than a position, so a line inserted above it does not move the page -- and if that line has been deleted this refuses rather than returning a plausible wrong one"},
+               "limit":{"type":"integer","description":"At most this many lines in the page, 1-#{MAX_CHANGE_LIMIT}. Fewer come back when the page would otherwise be too large to send, which is the usual case on a big note: the byte budget is what bounds a page and this is only a cap"}},
              "required":["id"]}
             JSON
         ),
