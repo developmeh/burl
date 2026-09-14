@@ -119,6 +119,24 @@ I pick up". Read it through the `burl-burl` MCP server. Open work is
 still the sr.ht tracker; that list carries what is owed *next*,
 including the decisions that are nobody's ticket.
 
+**And the coordinator protocol lives there too, in note 89,
+*PROTOCOL -- how a coordinator runs parallel lanes here*.** It is the
+document for running several sessions at once -- briefing a lane,
+verification, merging, what to ask every time, escalation -- and it is
+longer and more operational than this file's summary of the same
+ground.
+
+*It was unreachable until 2026-09-13, and that is why this paragraph
+exists.* Nothing on disk named it: not this file, not `HANDOFF.md`, not
+the README, not `AGENTS.md`. A session following this file's own
+instructions -- read `HANDOFF.md` first, then this -- never learned it
+was there, so it could only be found by somebody who already knew its
+id. **A record that exists is not a record that arrives**, and that is
+the same failure as a list too large to read and a decision buried in a
+closed ticket's comment. If you write something every future session
+needs, the last step is checking that a session following the written
+path actually reaches it.
+
 Conventions:
 
 - **A ticket is an epic, or a bug large enough to be worth its own
