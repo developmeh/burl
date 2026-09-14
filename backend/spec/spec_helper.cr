@@ -246,3 +246,62 @@ def plant_v2_note_tree(db : Burl::Database, root : String) : String
   end
   root_hash
 end
+
+# --- moved here from `database_spec.cr` (#532) -------------------------
+#
+# `crystal spec` compiles the whole directory into one program, so a
+# non-private top-level `def` in one spec file is visible from every
+# other -- and three of them used this one. That is fine for the suite
+# and fatal for anything that compiles a single spec file ALONE, which is
+# what the mutation runner's affine-first step does:
+# `crystal build spec/serve_spec.cr` could not see it and failed with
+# `undefined method 'with_file_size_limit' for top-level`.
+#
+# The `lib LibC` reopening has to come with it, and that is the part the
+# helper's name does not advertise: `with_file_size_limit` needs
+# `setrlimit`, which Crystal binds nowhere although it binds `getrlimit`
+# immediately beside it. Moving "two helpers" is moving a `lib` binding
+# into the file every backend spec compiles.
+# `setrlimit(2)`, which Crystal's `LibC` does not bind although it binds
+# `getrlimit` immediately next to it. Used by exactly one spec below; see
+# `#with_file_size_limit` for why the failure it injects is a kernel
+# limit rather than a stub.
+lib LibC
+  RLIMIT_FSIZE = 1
+
+  fun setrlimit(resource : Int, rlim : Rlimit*) : Int
+end
+
+# Run the block with any write past `bytes` failing as `EFBIG`, then put
+# the limit back.
+#
+# This is how #223's spec produces a `.burl` write that fails *after* the
+# `VACUUM INTO` has already created the file. Both alternatives were
+# worse. Filling a real filesystem needs a mount and therefore root. And
+# stubbing the three statements between the vacuum and the return would
+# assert that the rescue runs while assuming the thing the ticket was
+# actually unsure of -- that a failure there is reachable at all.
+# `RLIMIT_FSIZE` is the errno a full disk and an exceeded quota both
+# deliver, from the kernel, to the unmodified code path.
+#
+# `SIGXFSZ` has to be ignored for the duration or the process is killed
+# instead of the write failing, and both the signal and the limit are
+# restored on the way out -- a spec that leaked either would take the
+# rest of the suite with it.
+def with_file_size_limit(bytes : Int, &)
+  saved = LibC::Rlimit.new
+  raise "getrlimit failed" unless LibC.getrlimit(LibC::RLIMIT_FSIZE, pointerof(saved)) == 0
+
+  limited = LibC::Rlimit.new
+  limited.rlim_cur = bytes.to_u64
+  limited.rlim_max = saved.rlim_max
+  raise "setrlimit failed" unless LibC.setrlimit(LibC::RLIMIT_FSIZE, pointerof(limited)) == 0
+
+  Signal::XFSZ.ignore
+  begin
+    yield
+  ensure
+    LibC.setrlimit(LibC::RLIMIT_FSIZE, pointerof(saved))
+    Signal::XFSZ.reset
+  end
+end
