@@ -1320,6 +1320,31 @@ release version notes:
       exit 1
     fi
 
+
+    # #532's gate. A tag is the moment the mutation run is supposed to
+    # have happened, and it is the only moment: Paul ruled the run a
+    # PRE-RELEASE check rather than a per-lane one, so there is
+    # deliberately no `just` recipe to start one -- a lane-facing entry
+    # point invites it into the loop it was ruled out of.
+    #
+    # Those two are one decision with two halves and each is why the
+    # other is safe. No recipe, so it never runs on a lane's loop; a
+    # refusal here, so its absence is not silence. Paul's stated risk is
+    # that *the slow one stops being run and nobody notices*, and a
+    # number that silently stops updating is worse than no number
+    # because it keeps being quoted.
+    #
+    # Not in `just check`: that reds every lane for a run no lane is
+    # allowed to do, and the fix everybody reaches for is bumping the
+    # threshold.
+    if ! mutation/ratchet.sh fresh mutation/survivors.tsv .; then
+      echo >&2
+      echo "  Refusing to tag. Record a run against this commit, or decide" >&2
+      echo "  deliberately that this release goes out unmeasured -- and if that" >&2
+      echo "  is the decision, it belongs in the release notes rather than in a" >&2
+      echo "  flag on this recipe." >&2
+      exit 1
+    fi
     if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
       echo "$tag already exists. Moving a published tag is a forced push; delete it deliberately if that is what you mean." >&2
       exit 1

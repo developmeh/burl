@@ -1,0 +1,8 @@
+v1
+COND_INVERT	if <-> unless, statement or modifier
+EARLY_EXIT	delete a line opening return/next/break
+BOOL_CONNECTOR	&& <-> ||
+CMP_BOUNDARY	< <= > >= shifted one step
+CMP_NEGATE	== <-> !=
+BOOL_LITERAL	true <-> false
+NUM_LITERAL	CONST = <int>  ->  n + 1
