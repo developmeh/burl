@@ -54,3 +54,164 @@ layering_rule2_violations() {
       echo "$path ${text##*require } requires-burl"
     done | sort -u >"$out"
 }
+
+
+# Whether rule 3 has anything to rule ON, as a function so it can be
+# driven by a fixture (#518).
+#
+# **This is the half of a guard that no test aimed at its finding can
+# see.** Every fixture for `layering_rule3_violations` asks "does it fire
+# when it should"; none of them can ask "does it stay silent where it has
+# no standing", because a rule with no subject and a rule with a clean
+# subject produce the identical empty answer. So the standing check is
+# its own function with its own fixtures, including the one that matters
+# in a sandbox: a **missing** directory refuses rather than passes.
+#
+# `want` is 8 because that is what the split produced, and it is a
+# decision rather than a discovery -- a ninth section is added by
+# changing the caller's argument on purpose, which is a diff somebody
+# reviews.
+#
+# Returns 0 when the rule has standing, 2 with a reason on stderr when it
+# does not. Never 1: this is the instrument breaking, not a violation,
+# and `arch-lib.sh` reserves that distinction.
+layering_rule3_standing() {
+  local sections_dir="$1" lines="$2" want="${3:-8}"
+
+  local n
+  n=$(find "$sections_dir" -maxdepth 1 -name '*.cr' 2>/dev/null | wc -l)
+  if [ "$n" -ne "$want" ]; then
+    echo "layering-check: refusing -- expected $want file(s) under" \
+      "$sections_dir, found $n. This rule compares sections against each" \
+      "other, so with the sections gone it reports green over a population" \
+      "its violation cannot appear in. If a section was added or removed on" \
+      "purpose, that number is the decision -- change it at the call site." >&2
+    return 2
+  fi
+
+  # The other half of the same question. A scan that resolved no defs at
+  # all has an empty symbol table, and an empty symbol table cannot match
+  # a name, so every green it reports afterwards is worthless.
+  if ! grep -qE ':[0-9]+: +(private )?def ' "$lines"; then
+    echo "layering-check: refusing -- no def lines matched in the mcp tool" \
+      "sections, so the symbol table this rule resolves names against is" \
+      "empty and it could not report a crossing if one existed." >&2
+    return 2
+  fi
+
+  return 0
+}
+
+# A section of `Burl::MCP::Tools` naming a def or constant that a
+# *different* section defines (#518).
+#
+# Input is `grep -Hn ''` over `backend/src/burl/mcp/tools.cr` and
+# `backend/src/burl/mcp/tools/*.cr`: `<path>:<line>:<text>`. Output is
+# `<path> <name> reaches-<section>`, with no line number, so a crossing
+# that merely moved does not read as a new one.
+#
+# ## Why this rule is about REACH and not about requires
+#
+# The eight sections are reopenings of one `class Tools`, so none of them
+# would ever *need* to require a sibling in order to compile. "Does a
+# section require another section" is therefore a rule that could never
+# fail, and this file's whole argument is that an arm nobody can falsify
+# is a hole with no run to show it. What a reader actually has to hold is
+# which private helpers are everybody's -- so the rule is which names a
+# section reaches for, and the remedy is always to move the def into
+# `tools/shared.cr`, never to add a require.
+#
+# `tools.cr` and `tools/shared.cr` are the two files whose names any
+# section may reach: the first holds the dispatch table and the header
+# constants, the second is defined as "what more than one section needs".
+#
+# ## It reads interpolations, and that is the whole of its accuracy
+#
+# **Crystal puts code inside strings.** The first scan written for this
+# split blanked string literals wholesale, so `"#{term_example(key)}"`
+# was invisible to it and its answer came back one def short; the only
+# tell was that the result was tidier than the codebase deserved. So each
+# line is read twice -- once with string bodies blanked and any comment
+# cut, once as the contents of every `#{...}` -- and the two are unioned.
+#
+# **Both halves are load-bearing and the selftest has a fixture for
+# each.** Blanking the prose is what stops the word `call` in *"on the
+# second call"* being read as a call to `#call`; reading the
+# interpolations is what keeps a real one. A version with either half
+# missing passes the other half's fixture.
+#
+# ## Which way it fails
+#
+# **Confident, and this is the honest label.** It is a lexical scan, not
+# the compiler: a name reached through `send`, a macro, or a method whose
+# definition it did not match is invisible, so it can report green over a
+# tree that crosses. It cannot go red wrongly on prose -- that is what
+# the blanking is for -- so a red here is always real and a green is
+# weaker than it looks. Phase 2's syntax importer is what closes it.
+layering_rule3_violations() {
+  local lines="$1" out="$2" strip="${3:-}"
+  awk -v STRIP="$strip" '
+    function names(text, arr,   i, n, rest, code) {
+      # The contents of every #{...}: code, wherever it sits.
+      code = ""
+      rest = text
+      while ((i = index(rest, "#{")) > 0) {
+        rest = substr(rest, i + 2)
+        n = index(rest, "}")
+        if (n == 0) break
+        code = code " " substr(rest, 1, n - 1)
+        rest = substr(rest, n + 1)
+      }
+      # The line with string bodies blanked and any comment cut.
+      gsub(/"[^"]*"/, "\"\"", text)
+      sub(/#.*$/, "", text)
+      gsub(/[^A-Za-z0-9_?!]/, " ", text)
+      gsub(/[^A-Za-z0-9_?!]/, " ", code)
+      return split(text " " code, arr, " ")
+    }
+    {
+      path = $0
+      sub(/:.*/, "", path)
+      rest = substr($0, length(path) + 2)
+      text = rest
+      sub(/^[0-9]+:/, "", text)
+      section = path
+      sub(/.*\//, "", section)
+      sub(/\.cr$/, "", section)
+
+      order[++N] = N
+      p[N] = path; s[N] = section; t[N] = text
+
+      if (text ~ /^ +(private )?def /) {
+        d = text
+        sub(/^ +(private )?def (self\.)?/, "", d)
+        sub(/[^a-z0-9_?!].*$/, "", d)
+        if (d != "" && !(d in owner)) owner[d] = section
+        isdef[N] = 1
+      }
+      if (text ~ /^      [A-Z][A-Z0-9_]* +=/) {
+        c = text
+        sub(/^      /, "", c)
+        sub(/ .*$/, "", c)
+        if (!(c in owner)) owner[c] = section
+        isdef[N] = 1
+      }
+    }
+    END {
+      for (i = 1; i <= N; i++) {
+        if (s[i] == "tools" || s[i] == "shared") continue
+        if (isdef[i]) continue
+        n = names(t[i], w)
+        for (j = 1; j <= n; j++) {
+          nm = w[j]
+          if (!(nm in owner)) continue
+          o = owner[nm]
+          if (o == s[i] || o == "shared" || o == "tools") continue
+          path = p[i]
+          if (STRIP != "") sub("^" STRIP "/", "", path)
+          print path " " nm " reaches-" o
+        }
+      }
+    }
+  ' "$lines" | sort -u >"$out"
+}

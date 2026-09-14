@@ -3,11 +3,11 @@ backend/src/burl/cli.cr self.render_stats def-lines over-60
 backend/src/burl/import.cr self.apply! def-lines over-60
 backend/src/burl/import.cr self.read_source def-lines over-60
 backend/src/burl/import.cr self.report_on def-lines over-60
-backend/src/burl/mcp/tools.cr merge_report def-lines over-60
-backend/src/burl/mcp/tools.cr task_complete def-lines over-60
-backend/src/burl/mcp/tools.cr task_create def-lines over-60
-backend/src/burl/mcp/tools.cr task_edit def-lines over-60
-backend/src/burl/mcp/tools.cr task_move def-lines over-60
+backend/src/burl/mcp/tools/reintegration.cr merge_report def-lines over-60
+backend/src/burl/mcp/tools/tasks.cr task_complete def-lines over-60
+backend/src/burl/mcp/tools/tasks.cr task_create def-lines over-60
+backend/src/burl/mcp/tools/tasks.cr task_edit def-lines over-60
+backend/src/burl/mcp/tools/tasks.cr task_move def-lines over-60
 backend/src/burl/migrate.cr self.run def-lines over-60
 backend/src/burl/migrate.cr self.to_v10 def-lines over-60
 backend/src/burl/migrate.cr self.to_v19 def-lines over-60

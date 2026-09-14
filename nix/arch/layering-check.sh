@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# `checks.burl-layering`: the two layering rules #518 phase 0 names, over
+# `checks.burl-layering`: the layering rules #518 phase 0 names, over
 # named-violation baselines rather than counts.
 #
 #   1. backend never requires ui or raylib
 #   2. raylib-widgets never requires burl
+#   3. no mcp tool section reaches into another section
 #
-# The third rule on the backlog -- "burl_ui only via app.cr" -- is
-# deliberately absent. All three readings of that sentence are false on
-# this tree, and which rule was meant is a decision its author owns, not
-# one a check should settle by picking the reading it can implement.
+# Rule 3 arrived with the `tools.cr` split, and it is the rule that makes
+# that split a layering rather than a filing system: the eight sections
+# are reopenings of one class, so nothing stops one of them calling
+# another's private def, and nothing but this would notice.
+#
+# The rule on the backlog that is still deliberately absent is "burl_ui
+# only via app.cr". All three readings of that sentence are false on this
+# tree, and which rule was meant is a decision its author owns, not one a
+# check should settle by picking the reading it can implement.
 #
 # Usage: bash layering-check.sh <repo-root>
 #
-# ## Which way each rule fails, because the two are not equally strong
+# ## Which way each rule fails, because the three are not equally strong
 #
 # **Rule 1 fails safe.** Its producer is `crystal tool dependencies`,
 # which resolves requires the way the compiler does, so it sees a require
@@ -31,6 +37,15 @@
 # the admission note 121 makes for the syntax importer, and phase 2 is
 # what closes it. Rule 2's green is not as strong as rule 1's.
 #
+#
+# **Rule 3 fails confident too, and for a third reason: it is lexical.**
+# It reads the eight section files as text, so a name reached through a
+# macro, or through a method whose definition it did not match, is
+# invisible and it reports green over a tree that crosses. What it cannot
+# do is go red on prose -- `layering-rules.sh` blanks string bodies and
+# reads `#{...}` separately, and `arch-selftest.sh` carries a fixture for
+# each half that only that half can pass. So a red here is always real
+# and a green is weaker than it looks.
 # ## The trap this check is built around, measured on this tree
 #
 # `crystal tool dependencies` **does not traverse `lib` for output unless
@@ -109,5 +124,30 @@ arch_population "require statements in raylib-widgets/src" "$work/rw-requires"
 
 layering_rule2_violations "$work/rw-requires" "$work/rule2" "$root"
 arch_rule "raylib-widgets never requires burl" "$work/rule2"
+
+
+# --- rule 3: no mcp tool section reaches into another section ------------
+#
+# #518 split `backend/src/burl/mcp/tools.cr` along its eight markers.
+# The cut is worth nothing on its own -- eight files that reach into each
+# other are one file with more entries in the build graph -- so this is
+# the rule that makes it a layering rather than a filing system.
+echo "rule: no mcp tool section reaches into another section"
+
+mcp_root="$root/backend/src/burl/mcp"
+grep -Hn '' "$mcp_root/tools.cr" "$mcp_root"/tools/*.cr >"$work/mcp-lines" || true
+
+arch_population "lines in the mcp tool sections" "$work/mcp-lines"
+
+# The instrument's own standing, the same assertion rule 1 makes about
+# `lib/` in its graph. The function and its argument live in
+# `layering-rules.sh` so that `arch-selftest.sh` can drive them with
+# fixtures -- including a MISSING directory, which is the shape a nix
+# fileset produces and which no test aimed at the rule's finding can see.
+layering_rule3_standing "$mcp_root/tools" "$work/mcp-lines" 8 || exit 2
+
+
+layering_rule3_violations "$work/mcp-lines" "$work/rule3" "$root"
+arch_rule "no mcp tool section reaches into another section" "$work/rule3"
 
 exit "$arch_rc"
