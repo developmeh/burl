@@ -16,52 +16,8 @@ require "./spec_helper"
 # counter, anything periodic -- lands in the file at a fraction of its
 # nominal size and measures nothing. Seeded, so a size assertion here
 # cannot fail once in a hundred runs.
-def incompressible_bytes(size : Int32) : Bytes
+private def incompressible_bytes(size : Int32) : Bytes
   Random.new(1337).random_bytes(size)
-end
-
-# `setrlimit(2)`, which Crystal's `LibC` does not bind although it binds
-# `getrlimit` immediately next to it. Used by exactly one spec below; see
-# `#with_file_size_limit` for why the failure it injects is a kernel
-# limit rather than a stub.
-lib LibC
-  RLIMIT_FSIZE = 1
-
-  fun setrlimit(resource : Int, rlim : Rlimit*) : Int
-end
-
-# Run the block with any write past `bytes` failing as `EFBIG`, then put
-# the limit back.
-#
-# This is how #223's spec produces a `.burl` write that fails *after* the
-# `VACUUM INTO` has already created the file. Both alternatives were
-# worse. Filling a real filesystem needs a mount and therefore root. And
-# stubbing the three statements between the vacuum and the return would
-# assert that the rescue runs while assuming the thing the ticket was
-# actually unsure of -- that a failure there is reachable at all.
-# `RLIMIT_FSIZE` is the errno a full disk and an exceeded quota both
-# deliver, from the kernel, to the unmodified code path.
-#
-# `SIGXFSZ` has to be ignored for the duration or the process is killed
-# instead of the write failing, and both the signal and the limit are
-# restored on the way out -- a spec that leaked either would take the
-# rest of the suite with it.
-def with_file_size_limit(bytes : Int, &)
-  saved = LibC::Rlimit.new
-  raise "getrlimit failed" unless LibC.getrlimit(LibC::RLIMIT_FSIZE, pointerof(saved)) == 0
-
-  limited = LibC::Rlimit.new
-  limited.rlim_cur = bytes.to_u64
-  limited.rlim_max = saved.rlim_max
-  raise "setrlimit failed" unless LibC.setrlimit(LibC::RLIMIT_FSIZE, pointerof(limited)) == 0
-
-  Signal::XFSZ.ignore
-  begin
-    yield
-  ensure
-    LibC.setrlimit(LibC::RLIMIT_FSIZE, pointerof(saved))
-    Signal::XFSZ.reset
-  end
 end
 
 # Where the SQLite half of a `.burl` ends, read out of the file's own
