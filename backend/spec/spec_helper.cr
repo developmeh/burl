@@ -305,3 +305,35 @@ def with_file_size_limit(bytes : Int, &)
     Signal::XFSZ.reset
   end
 end
+
+# Give every checkpoint a distinct `created_at`, in insertion order (#544).
+#
+# `#prune_checkpoints!` keeps the **newest** row per bucket, and
+# `created_at` is millisecond-resolution. Two saves inside one
+# millisecond tie, and a tie is settled by `name` -- which is
+# `"checkpoint:#{UUID.random.hexstring}"`. So which tree survives is a
+# coin flip, and an example that needs *"the newest checkpoint survives"*
+# to mean anything is asserting a timing accident.
+#
+# Measured on 2026-09-14, three examples, 40 runs each: **0 failures in
+# 120 example-runs** normally, **31** with `synchronous=normal`, and
+# **11** once the pruning window functions gained the `, name DESC`
+# tiebreak the file's other orderings already had. The residue is this:
+# the tiebreak makes the choice deterministic *given the rows*, and the
+# rows carry random names.
+#
+# So the example states the ordering rather than inheriting it from how
+# long a commit happens to take. Ten seconds back with 10 ms between
+# rows: comfortably inside any `dense_hours` cutoff of 0, and distinct.
+#
+# **Not a slowdown.** #544's whole point is that these examples assert a
+# timing accident; restoring the accident -- a sleep, a coarser clock --
+# would be the same defect with a new date on it.
+def spread_checkpoint_times(db) : Nil
+  db.db.exec(<<-SQL)
+    UPDATE merkle_roots
+       SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now',
+                                 '-' || (10.0 - rowid * 0.01) || ' seconds')
+     WHERE kind = 'checkpoint'
+  SQL
+end

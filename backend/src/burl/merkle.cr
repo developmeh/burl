@@ -1692,7 +1692,7 @@ module Burl
           AND name NOT IN (
             SELECT name FROM (
               SELECT name, ROW_NUMBER() OVER (
-                       PARTITION BY date(created_at) ORDER BY created_at DESC) rn
+                       PARTITION BY date(created_at) ORDER BY created_at DESC, name DESC) rn
               FROM merkle_roots
               WHERE kind = 'checkpoint'
                 AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :hours || ' hours')
@@ -1706,7 +1706,7 @@ module Burl
           AND name NOT IN (
             SELECT name FROM (
               SELECT name, ROW_NUMBER() OVER (
-                       PARTITION BY strftime('%Y-%m', created_at) ORDER BY created_at DESC) rn
+                       PARTITION BY strftime('%Y-%m', created_at) ORDER BY created_at DESC, name DESC) rn
               FROM merkle_roots
               WHERE kind = 'checkpoint'
                 AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || :days || ' days')

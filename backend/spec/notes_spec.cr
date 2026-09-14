@@ -507,6 +507,10 @@ describe Burl::Notes do
         before = notes.merkle.hash_of(note.id).not_nil!
 
         notes.set_body(note.id, "beta")
+        # #544: without this the two checkpoints can share a millisecond,
+        # and which one survives -- and therefore whether `before`'s tree
+        # is still reachable -- is a coin flip. See `spread_checkpoint_times`.
+        spread_checkpoint_times(db)
         notes.merkle.prune_checkpoints!(0, 0, 0)
         notes.merkle.gc!
 
