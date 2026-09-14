@@ -8,9 +8,22 @@ here — every guard in `lib.sh` exists because of a paragraph in it.
 
     mutation/run.sh <worktree> <sites-file> <out-dir> [full-run-budget]
 
-`<sites-file>` is `path:line:OPERATOR:token`, as `sites.awk` emits it.
+`<sites-file>` is `path:line:OPERATOR:token`, as `sites.awk` emits it,
+**under a first line naming the commit its line numbers describe**:
+
+    { echo "#rev $(git -C <worktree> rev-parse HEAD)"
+      grep -Hn '' <files...> | awk -f mutation/sites.awk
+    } > sites.txt
+
 **Feed it a sample.** A rate does not need the population, and the whole
 population is days.
+
+The stamp is not bookkeeping. A sites file is a list of line numbers and
+a line number is a fact about a tree; the runner takes the two as
+independent arguments, so a commit landing in between moves every site
+below its edits. `run.sh` refuses an unstamped or stale file outright,
+and `lib.sh`'s `mut_assert_landed` checks that each edit reached the line
+its site named — see both for the run that made this necessary.
 
 ## The pieces
 
@@ -23,6 +36,36 @@ population is days.
 | `junit.awk` | failing example **identities** out of `--junit_output` XML |
 | `lib.sh` | the guards — every one refuses rather than warning |
 | `run.sh` | the loop |
+| `selftest-runner.sh` | a positive control for every branch of those guards |
+| `survivors.sh` | the results of a run → the survivors file |
+| `ratchet.sh` | freshness, audit and delta over that file |
+| `selftest-gate.sh` | every gate refusal, watched failing |
+| `selftest-mutations.sh` | each gate guard neutered, exactly one case red |
+| `chain.awk` | the stage counts, computed two ways so a wrong denominator shows |
+| `OPERATOR_SET` | the operator-set version the freshness gate reads |
+| `decisions.tsv` | hand-written verdicts on survivors, one of four verbs |
+| `fixtures` | the 40-mutant bracket's results and survivors, as recorded |
+
+**The table is every file in `mutation/` except this one**, which is the
+point of it: an enumeration that lists *some* of a directory is the
+shape this project keeps finding underneath a wrong count. Check it with
+
+    for f in mutation/*; do grep -q "\`$(basename "$f")\`" mutation/README.md \
+      || echo "missing: $f"; done
+
+`bash mutation/selftest-runner.sh` builds a throwaway git repo and
+asserts each guard **fires**, not merely that it exists: fourteen cases,
+one per outcome plus the ones that must come back green. It was written
+because the 40-mutant bracket exercised **one of `mut_assert_landed`'s
+four** outcomes — four as it stood then, six now — and a verdict path
+that has never run is a verdict nobody should trust.
+
+Each guard is also **neutered** and the suite re-run, not only deleted:
+a guard can be present and compare a thing to itself, and a removal test
+passes that. And because every such mutation *weakens* a guard, none of
+them can produce a false refusal — so there are cases that must answer
+**yes**, including a file of `@@x = 1` lines, since `@@` begins a
+Crystal class variable as well as a `git diff` hunk header.
 
 ## Which way it fails, which is the thing to know before trusting it
 
@@ -73,9 +116,19 @@ loop mutates tracked files in place and restores with
 
 ## What has and has not been exercised
 
-**No mutant has completed end to end.** Not one has gone
-apply → build → affine → restore and come out the other side with a
-verdict. What *is* exercised, live:
+**This section described the runner before the 40-mutant bracket ran,
+and the bracket has since run.** It is corrected rather than deleted,
+because what it was right about — which paths are exercised and which
+are not — is still the question, and the answer moved rather than
+disappearing.
+
+**40 mutants have completed end to end**, at `122a8889`, and the results
+are in `fixtures/results-40-at-122a8889.tsv`. The affine-survivor rate
+is **40.6%** — 13 of 32 that reached an affine run — with a ~24–58%
+interval on a sample of that size.
+
+What that leaves genuinely unexercised is narrower and is listed below.
+What *is* exercised, live:
 
 - **both baselines**, verified in both directions — `backend 1709
   testcases / 0 non-passing identities`, `ui 1291 / 1`, that one being
@@ -89,10 +142,32 @@ verdict. What *is* exercised, live:
   compile, `assert_clean` on a ceiling-killed run and on its own author
   editing the worktree mid-run, and `require_private_cache` on every
   start
+- **and `assert_landed` again, in the bracket, for a different reason:**
+  a **stale sites file**. Row 16 named `smart_view.cr:748`; #519 had
+  moved that site to 767, line 748 was by then a comment, and nothing
+  changed. It was caught because the drifted-to line carried no `if` —
+  had it carried one, the mutant would have been applied to the wrong
+  line, scored, and recorded under the right one. That is what the line
+  check and the `#rev` stamp are for, and it is the one occurrence
+  where the guard reported a refusal it did not itself establish
 
-The loop past the affine step — full-suite fallback, killing sets,
-`AFFINE-SURVIVOR` and `SURVIVED` — has **never run**. The
-affine-survivor rate this phase exists to produce does not exist yet.
+**Three verdict paths have still never fired**, measured over the
+bracket's own rows rather than remembered:
+
+- **`NO-AFFINE`** — no mutant in the sample lacked a mapping.
+- **`AFFINE-UNUSABLE`** — and it *could not have* fired. Six mutants
+  targeted `serve_spec.cr`, the file this runner was written to treat as
+  unusable; `lane-532-specfix` moved `with_file_size_limit` into
+  `spec_helper.cr` and merged **before** the run's own commit, so
+  nothing was unusable. Any surviving prose here quoting *"22 compile
+  standalone, 1 does not… 25.4 h"* describes the tree before that fix.
+- **`KILLED-BY-SUITE`** — all three full-suite fallbacks returned
+  `SURVIVED`.
+
+And within `mut_assert_landed`, **one branch of four fired** — the
+sites-file drift below. The rest are covered by `selftest-runner.sh`
+rather than by a live occurrence, which is a weaker claim and is why
+that file exists.
 
 ## The gate: the survivors file, the ratchet, and the tag
 

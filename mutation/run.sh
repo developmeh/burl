@@ -23,6 +23,55 @@ here="$(cd "$(dirname "$0")" && pwd)"
 W="${1:?worktree}"; SITES="${2:?sites file}"; OUT="${3:?out dir}"; FULL_BUDGET="${4:-3}"
 mkdir -p "$OUT"
 
+# --- the sites file names the tree it was generated against ----------
+#
+# **A sites file is a list of line numbers, and a line number is a fact
+# about a tree.**  This runner takes the two as independent arguments,
+# and before this check nothing compared them: a commit landing between
+# generating the one and running against the other moves every site
+# below its edits, silently.
+#
+# Measured, in the 40-mutant bracket at `122a8889`: one row named
+# `smart_view.cr:748` for a site #519 had moved to 767.  It was caught
+# only because the line it drifted onto was a comment -- see
+# `mut_assert_landed`, which now checks the line and not only the shape.
+# This refuses the whole run instead, because one drifted site means the
+# file is stale and the other 4,522 are unexamined.
+#
+# Generate one with the stamp:
+#
+#     { echo "#rev $(git -C <worktree> rev-parse HEAD)"
+#       grep -Hn '' <files...> | awk -f mutation/sites.awk
+#     } > sites.txt
+#
+# Refusing a file with no stamp rather than accepting it is deliberate
+# and is this file's standing polarity: an unstamped sites file is one
+# whose provenance nobody can check, and every failure mode of a stale
+# one pushes the survivors file in the FLATTERING direction.
+mut_sites_rev_or_refuse() {
+  local sites="$1" w="$2" stamped head
+  stamped="$(head -1 "$sites" | sed -n 's/^#rev  *//p')"
+  head="$(git -C "$w" rev-parse HEAD)"
+  if [ -z "$stamped" ]; then
+    echo "mutation: REFUSING -- $sites carries no '#rev <sha>' first line, so" \
+         "nothing can say which tree its line numbers describe.  See run.sh" \
+         "for how to generate one." >&2
+    return 7
+  fi
+  if [ "$stamped" != "$head" ]; then
+    echo "mutation: REFUSING -- $sites was generated at $stamped and $w is at" \
+         "$head.  Every site below a changed line has moved; regenerate the" \
+         "sites file against this tree." >&2
+    return 7
+  fi
+  return 0
+}
+mut_sites_rev_or_refuse "$SITES" "$W" || exit $?
+# Everything downstream reads the stamped file through this one, so the
+# header is stripped in exactly one place rather than in each consumer.
+SITES_BODY="$OUT/sites-body.txt"
+grep -v '^#' "$SITES" > "$SITES_BODY"
+
 # The runner owns its own entry files: written here, removed on the way
 # out, and gitignored so no check compiles them and `just check` has
 # nothing untracked to refuse on.
@@ -122,7 +171,7 @@ affine_precheck() {
 # above `affine_precheck() {` is a `command not found` that `set -uo`
 # does not stop -- leaving AFFINE_USABLE empty and every target reading
 # UNUSABLE.  Plausible, wrong, and in the floor-inflating direction.
-while IFS=: read -r _f _l _o _t; do mut_affine_for "$W" "$_f" || true; done < "$SITES" | sort -u > "$OUT/affine-targets.txt"
+while IFS=: read -r _f _l _o _t; do mut_affine_for "$W" "$_f" || true; done < "$SITES_BODY" | sort -u > "$OUT/affine-targets.txt"
 affine_precheck "$OUT/affine-targets.txt"
 [ "${#AFFINE_USABLE[@]}" -gt 0 ] || { echo "mutation: REFUSING -- the affine precheck resolved no targets at all, so every mutant would read AFFINE-UNUSABLE." >&2; exit 6; }
 
@@ -165,7 +214,7 @@ while IFS=: read -r f ln op tok; do
   awk -v OP="$op" -v TOK="$tok" -v LN="$ln" -f "$here/mutate.awk" "$W/$f" \
     > "$OUT/.mut" 2>"$OUT/.muterr"
   mv "$OUT/.mut" "$W/$f"
-  landed="$(mut_assert_landed "$W" "$f" "$op" "$OUT/.muterr")"
+  landed="$(mut_assert_landed "$W" "$f" "$op" "$OUT/.muterr" "$ln")"
 
   verdict=""; killers=""; build=""; start=$(date +%s)
   if [ "$landed" != "yes" ]; then
@@ -210,5 +259,5 @@ while IFS=: read -r f ln op tok; do
   mut_reap_or_refuse "$W" || exit $?
   mut_restore "$W"
   mut_assert_clean "$W" "after restoring mutant $n" || exit $?
-done < "$SITES"
+done < "$SITES_BODY"
 echo "mutation: $n mutants, results in $OUT/results.tsv"
