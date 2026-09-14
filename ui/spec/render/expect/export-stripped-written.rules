@@ -37,4 +37,15 @@ footer_chip nav
 # should not be: a shortcut has no bytes here to leave behind
 # (ADR-0037's "a shortcut is Present"), so a count of 2 would mean the
 # strip had started claiming work it did not do.
+#
+# **And since #542 the size pair on this line is vacuous, which is
+# ledgered rather than repaired.** It read `274.1 KB -> 262.1 KB`
+# until the object store shrank and now reads `262.1 KB -> 262.1 KB`:
+# the 1.2 KB left behind no longer crosses a 0.1 KB rounding boundary
+# at this fixture size. **`1 attachment left behind (1.2 KB)` is the
+# half of this line that can still go red**; the two sizes carry
+# nothing and a reader should not take their equality as evidence the
+# strip preserved the file. Nothing stronger was invented in its
+# place -- these are the app's own numbers, and an assertion that
+# cannot fail is worse than one that is honest about being quiet.
 footer_file wrote scenario-light.burl - 1 attachment left behind (1.2 KB) - 262.1 KB -> 262.1 KB

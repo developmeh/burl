@@ -426,12 +426,22 @@ describe Burl::CLI do
       row["kind"].as_s.should eq("note")
       row["tag"].as_s.should eq("burl-note-v2")
       row["expected"].as_s.should eq(Burl::Merkle::NOTE_TAG)
-      # #387's own object: unreadable the day it was found, *stale* since
-      # `parse_note` learned to read `burl-note-v2` forward -- and still
-      # reported, which is the point of the split (ADR-0040 §5).
-      row["status"].as_s.should eq("stale")
-      section["unreadable"].as_i.should eq(0)
-      section["stale"].as_i.should eq(1)
+      # #387's own object: unreadable the day it was found, *stale* once
+      # `parse_note` learned to read `burl-note-v2` forward -- and
+      # **unreadable again since #542**, which is rule 4 rather than a
+      # change to this instrument. `.parse_note` reads exactly one tag
+      # now, so a v2 body is a defect and not a rehash pending.
+      #
+      # The split itself is untouched and both categories stay:
+      # `TagMismatch::Status` keeps `Stale` for the next bump that does
+      # not carry a rebuild-and-drop, and `Merkle.accepted_tags`' header
+      # ledgers that its population is empty today. **This example is
+      # what would notice if that ever stopped being true**, which is
+      # why it asserts the counts on both sides rather than only the
+      # one that moved.
+      row["status"].as_s.should eq("unreadable")
+      section["unreadable"].as_i.should eq(1)
+      section["stale"].as_i.should eq(0)
     end
 
     it "does not invent kinds the database has no rows for" do

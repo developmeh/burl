@@ -1172,7 +1172,7 @@ module Burl
       unless table?(conn, "objects")
         conn.exec <<-SQL
           CREATE TABLE objects (
-              hash TEXT PRIMARY KEY,
+              hash #{hash_type(conn)} PRIMARY KEY,
               kind TEXT NOT NULL CHECK (kind IN ('note', 'root')),
               size INTEGER NOT NULL,
               body TEXT NOT NULL
@@ -1187,9 +1187,9 @@ module Burl
       unless table?(conn, "object_edges")
         conn.exec <<-SQL
           CREATE TABLE object_edges (
-              parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+              parent_hash #{hash_type(conn)} NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
               seq         INTEGER NOT NULL,
-              child_hash  TEXT NOT NULL,
+              child_hash  #{hash_type(conn)} NOT NULL,
               PRIMARY KEY (parent_hash, seq)
           ) STRICT
           SQL
@@ -1199,7 +1199,7 @@ module Burl
         conn.exec <<-SQL
           CREATE TABLE note_hashes (
               note_id INTEGER PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
-              hash    TEXT NOT NULL REFERENCES objects(hash)
+              hash    #{hash_type(conn)} NOT NULL REFERENCES objects(hash)
           ) STRICT
           SQL
         changed = true
@@ -1208,7 +1208,7 @@ module Burl
         conn.exec <<-SQL
           CREATE TABLE merkle_roots (
               name       TEXT PRIMARY KEY,
-              hash       TEXT NOT NULL REFERENCES objects(hash),
+              hash       #{hash_type(conn)} NOT NULL REFERENCES objects(hash),
               created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
           ) STRICT
           SQL
@@ -1775,7 +1775,7 @@ module Burl
       admitted = kinds.map { |kind| "'#{kind}'" }.join(", ")
       conn.exec <<-SQL
         CREATE TABLE objects_new (
-            hash TEXT PRIMARY KEY,
+            hash #{hash_type(conn)} PRIMARY KEY,
             kind TEXT NOT NULL CHECK (kind IN (#{admitted})),
             size INTEGER NOT NULL,
             body TEXT NOT NULL
@@ -1820,7 +1820,7 @@ module Burl
       conn.exec <<-SQL
         CREATE TABLE merkle_roots_new (
             name       TEXT PRIMARY KEY,
-            hash       TEXT NOT NULL REFERENCES objects(hash),
+            hash       #{hash_type(conn)} NOT NULL REFERENCES objects(hash),
             kind       TEXT NOT NULL DEFAULT 'pin' CHECK (kind IN ('live', 'pin', 'history')),
             reason     TEXT,
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -1917,7 +1917,7 @@ module Burl
       conn.exec <<-SQL
         CREATE TABLE merkle_roots_new (
             name       TEXT PRIMARY KEY,
-            hash       TEXT NOT NULL REFERENCES objects(hash),
+            hash       #{hash_type(conn)} NOT NULL REFERENCES objects(hash),
             kind       TEXT NOT NULL DEFAULT 'pin'
                        CHECK (kind IN ('live', 'pin', 'history', 'checkpoint')),
             reason     TEXT,
@@ -2210,9 +2210,9 @@ module Burl
       return false if object_edges_without_rowid?(conn)
       conn.exec <<-SQL
         CREATE TABLE object_edges_new (
-            parent_hash TEXT NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+            parent_hash #{hash_type(conn)} NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
             seq         INTEGER NOT NULL,
-            child_hash  TEXT NOT NULL,
+            child_hash  #{hash_type(conn)} NOT NULL,
             PRIMARY KEY (parent_hash, seq)
         ) STRICT, WITHOUT ROWID
         SQL
@@ -2704,8 +2704,7 @@ module Burl
           SQL
           Merkle.bin?(consumed_root), created_at)
       end
-      imports.each do |(import_id, source_kind, copy_id, fork_root, theirs_root,
-                        pre_import_root, merged_root, started_at, finished_at)|
+      imports.each do |(import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root, merged_root, started_at, finished_at)|
         conn.exec(<<-SQL, import_id, source_kind, copy_id, Merkle.bin(fork_root),
           INSERT INTO imports
               (import_id, source_kind, copy_id, fork_root, theirs_root,
@@ -2718,16 +2717,47 @@ module Burl
       true
     end
 
-    # Has 21 already run? Read off `objects.hash`'s declared type rather
-    # than off `user_version`, the same technique
+    # Has 21 already run? Read off the declared column types rather than
+    # off `user_version`, the same technique
     # `#object_edges_without_rowid?` uses one step down and for the same
     # reason: a file can arrive here having been rebuilt by something
     # that did not stamp a number, and the column is the fact.
+    #
+    # **Every one of the seven, not just `objects`.** `#to_v3` recreates
+    # a missing store table, and it creates it with whatever
+    # `.hash_type` says -- so a file that lost `note_hashes` and got it
+    # back could hold binary `objects` beside a text `note_hashes`.
+    # Asking `objects` alone would call that migrated and leave the
+    # mismatch in place, where the next write raises
+    # "cannot store BLOB value in TEXT column". A table that is absent
+    # does not vote: `#to_v3` runs before this and will have created it.
+    HASH_TABLES = %w[objects object_edges note_hashes merkle_roots
+      published_copies imports merge_conflicts]
+
     private def self.hash_columns_are_binary?(conn : DB::Connection) : Bool
+      HASH_TABLES.all? do |table|
+        sql = conn.query_one?(
+          "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = :n", table, as: String?)
+        sql.nil? || !sql.matches?(/(?:^|\W)(?:hash|parent_hash|child_hash|base_hash|mine_hash|theirs_hash|fork_root|theirs_root|pre_import_root|merged_root|consumed_root)\s+TEXT\b/i)
+      end
+    end
+
+    # The type a hash column should be declared with **in this file**,
+    # for the steps below that create or rebuild one (#542).
+    #
+    # A step older than 21 must not hard-code `TEXT`: it runs on a
+    # genuine pre-21 file, where TEXT is right, *and* on a file another
+    # lineage stamped low whose schema is already current, where it is
+    # not -- `#to_v11`'s own examples are exactly that shape, and the
+    # rebuild died copying a BLOB into the TEXT column it had just
+    # declared. Reading the type off `objects` answers for both
+    # populations with one line, and defaults to TEXT for a file with no
+    # store at all, which is the state `#to_v3` creates one from and
+    # which `#to_v21` then converts.
+    private def self.hash_type(conn : DB::Connection) : String
       sql = conn.query_one?(
         "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'objects'", as: String?)
-      return false unless sql
-      sql.matches?(/\bhash\s+BLOB\b/i)
+      sql && sql.matches?(/\bhash\s+BLOB\b/i) ? "BLOB" : "TEXT"
     end
 
     # Does `notes.format`'s CHECK already admit `value`? Read off the

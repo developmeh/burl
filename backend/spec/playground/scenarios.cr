@@ -468,7 +468,7 @@ module Burl::Playground
         result.nothing_to_do
       consumed = db.db.scalar(
         "SELECT consumed_root FROM published_copies WHERE copy_id = :id AND is_copy = 0",
-        child_id).as(String)
+        child_id).as(Bytes).hexstring
       run.coherent(db)
     end
 
@@ -485,7 +485,7 @@ module Burl::Playground
       run.not "the copy still drains too", result.nothing_to_do
       run.eq "and it did not read the record it could not stand behind",
         db.db.scalar("SELECT consumed_root FROM published_copies WHERE copy_id = :id AND is_copy = 0",
-          child_id), consumed
+          child_id).as(Bytes).hexstring, consumed
       run.coherent(db)
     end
 

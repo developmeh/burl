@@ -1444,7 +1444,6 @@ describe Burl::Merkle do
       end
     end
 
-
     # The `ELSE ''` arm, and it is a **behavioural** gate rather than a
     # reading of the SQL: without it a kind none of the four `WHEN`s
     # names yields NULL, `x <> NULL` is NULL rather than true, and the
@@ -1489,6 +1488,46 @@ describe Burl::Merkle do
         # `accepted_tags` answers nothing for a kind it does not know,
         # so an unknown kind is a defect rather than a rehash pending.
         found["e" * 64].status.should eq(Burl::Merkle::TagMismatch::Status::Unreadable)
+      end
+    end
+
+    # **The other failure mode, and every test above is built around the
+    # first one.** `ELSE ''` widens what this method reports; the
+    # question those examples cannot ask is whether it now fires where
+    # it has no standing. So: a corpus with no violation in it at all,
+    # where the correct behaviour is silence -- and a fifth kind present
+    # and **correctly tagged**, which is the case `ELSE ''` is most
+    # likely to have broken, since its whole job is to make an unknown
+    # kind compare unequal.
+    #
+    # It is a clean read rather than a finding, and it is written down
+    # as one: a guard that only ever reports is indistinguishable from
+    # a guard that finds something in everything.
+    it "stays silent on a corpus it has no standing over" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        parent = notes.create(nil, "Parent", body: "one\ntwo")
+        notes.create(parent.id, "Child", body: "leaf")
+        db.save
+        db.merkle.tag_mismatches.should be_empty
+
+        # A fifth kind whose body IS current for a note. Before `ELSE
+        # ''` this was invisible; after it, it is reported -- and that is
+        # correct, because no reader of kind `stranger` exists, so its
+        # bytes are unreadable whatever they spell. The point of the
+        # example is the LINE BELOW it: every object burl itself wrote
+        # stays unreported beside it.
+        db.db.exec "PRAGMA ignore_check_constraints = ON"
+        db.db.exec(<<-SQL, hash_bin("1" * 64), Burl::Merkle.serialize_note(sample_row, nil, 0, 0))
+          INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'stranger', :b, length(:b))
+          SQL
+        db.db.exec "PRAGMA ignore_check_constraints = OFF"
+
+        reported = db.merkle.tag_mismatches.map(&.hash)
+        reported.should eq(["1" * 64])
+        # The population that had to stay silent, stated as a number so
+        # a fixture that planted nothing cannot pass this.
+        db.db.scalar("SELECT COUNT(*) FROM objects").as(Int64).should be > 5
       end
     end
     # It measures and does not refuse, which is a property of the *file*

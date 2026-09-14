@@ -587,9 +587,20 @@ describe Burl::Import do
         # The migration boundary, done exactly as `Migrate.to_v21` does
         # it: every root but the rebuild's own goes, the store is
         # emptied, and the live tree is rebuilt from `notes`/`blocks`.
-        # The copy still names the fork root it was published from;
-        # home no longer holds a single object of it.
+        #
+        # **Home is edited first, and that is the fixture being faithful
+        # rather than convenient.** A real migration changes every hash
+        # in the file, because the tag moved -- which a spec whose home
+        # is already v5 cannot reproduce by clearing the store, since
+        # the rebuild puts the identical objects back under the
+        # identical hashes. Moving home's live tree first is what makes
+        # the fork root a *past* state, which is the half migration 21
+        # actually destroys: every non-live root, and with it every
+        # object only those roots reached.
         fork_root = home.merkle.root_hash_named("fork:#{copy_id}").not_nil!
+        Burl::Notes.new(home.db).create(nil, "Written at home", body: "home moved on")
+        home.save
+        home.merkle.root_hash.should_not eq(fork_root)
         home.db.exec "PRAGMA foreign_keys = OFF"
         home.db.exec "DELETE FROM merkle_roots"
         home.db.exec "DELETE FROM note_hashes"
@@ -615,9 +626,22 @@ describe Burl::Import do
           Burl::Merkle.parse_note("x", stale, [] of String)
         end
 
-        # And nothing of the copy's was adopted on the way to the
-        # refusal, which is the property the neighbouring examples
-        # assert for a foreign lineage.
+        # **The copy's objects DID land, and that is stated rather than
+        # asserted away.** `Import.read_source` adopts theirs' store
+        # before `.prepare` reaches the fork pin, so a same-lineage copy
+        # refused here has already been copied in -- unlike the foreign
+        # lineage two examples down, which is refused before adoption
+        # and whose example asserts the object count did not move.
+        #
+        # The property that matters is not that nothing was written but
+        # that nothing is *reachable*: no root names any of it, so it is
+        # garbage by definition and `compact!` takes it. Asserted both
+        # ways, because "it landed" and "it is collectable" are two
+        # facts and only the second is a guarantee.
+        adopted = home.db.scalar(
+          "SELECT count(*) FROM objects WHERE body LIKE '%after the fork%'").as(Int64)
+        adopted.should eq(1)
+        home.compact!(history_keep: 0, history_max_age_days: 0)
         home.db.scalar(
           "SELECT count(*) FROM objects WHERE body LIKE '%after the fork%'")
           .as(Int64).should eq(0)
@@ -1235,7 +1259,7 @@ describe Burl::Import do
               3.times do |round|
                 result = drain_round(home, raw_path, sid, round)
                 theirs = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-                  result.import_id.not_nil!).as(String)
+                  result.import_id.not_nil!).as(Bytes).hexstring
 
                 # The whole ticket in one assertion: the count does not
                 # depend on the round.
@@ -1269,10 +1293,10 @@ describe Burl::Import do
 
             first = drain_round(home, raw_path, sid, 0)
             first_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-              first.import_id.not_nil!).as(String)
+              first.import_id.not_nil!).as(Bytes).hexstring
             second = drain_round(home, raw_path, sid, 1)
             second_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-              second.import_id.not_nil!).as(String)
+              second.import_id.not_nil!).as(Bytes).hexstring
             first_root.should_not eq(second_root)
 
             # Superseded: no row names it any more, and the object is
@@ -1317,7 +1341,7 @@ describe Burl::Import do
 
             first = drain_round(home, raw_path, sid, 0)
             first_root = home.db.scalar("SELECT theirs_root FROM imports WHERE import_id = :id",
-              first.import_id.not_nil!).as(String)
+              first.import_id.not_nil!).as(Bytes).hexstring
             second = drain_round(home, raw_path, sid, 1)
             second_id = second.import_id.not_nil!
 

@@ -1525,8 +1525,16 @@ describe Burl::Migrate do
         # And the one the old guard sampled -- its query, verbatim -- is
         # the current one, so it answered "current" and skipped the
         # rehash on a tree four fifths stale.
-        sampled = raw.scalar(<<-SQL, Burl::Merkle::LIVE_ROOT).as(String)
-          SELECT o.body
+        # **The hash comes back from the query rather than from
+        # `Merkle.digest(body)` (#542).** Since `burl-note-v5` an
+        # object is stored under the digest of its *preimage* -- its
+        # body followed by its edges -- so hashing the body alone names
+        # nothing, and `note_hashes WHERE hash = ...` came back empty
+        # rather than wrong. The edge already carries the hash this is
+        # about; taking it from there is both correct and one query
+        # shorter.
+        sampled_hash, sampled = raw.query_one(<<-SQL, Burl::Merkle::LIVE_ROOT, as: {Bytes, String})
+          SELECT o.hash, o.body
             FROM merkle_roots r
             JOIN object_edges e ON e.parent_hash = r.hash
             JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
@@ -1536,7 +1544,7 @@ describe Burl::Migrate do
           SQL
         sampled[0, 16].should eq(current_note_tag)
         raw.scalar("SELECT stable_id FROM notes WHERE id = (SELECT note_id FROM note_hashes WHERE hash = ?)",
-          hash_bin(Burl::Merkle.digest(sampled))).should eq(kept)
+          sampled_hash).should eq(kept)
         hash_hex(raw.scalar("SELECT hash FROM merkle_roots WHERE name = 'live'").as(Bytes)).should eq(mixed_root)
 
         # Every note but the sampled one, and one of them two levels down -- a depth no
