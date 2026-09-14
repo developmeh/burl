@@ -57,6 +57,21 @@ module Burl
       end
     end
 
+    # A node's text with markup stripped: its literals in document
+    # order, softbreaks as spaces so a wrapped construct reads as the
+    # one sentence it is, linebreaks kept.
+    #
+    # **This is why a label is the parser's answer and not the raw
+    # line.** A heading inside a block quote has `> ` in front of it and
+    # a heading inside a list has the bullet; stripping those at the
+    # source would be a second markup rule, then a third, in a module
+    # whose whole argument is that only the parser knows. `MarkdownTasks`
+    # reached the same conclusion for an item's text before this moved
+    # here.
+    def self.text_of(p : Cmark::LibCmark::CmarkNode*) : String
+      String.build { |io| append_text(io, p) }
+    end
+
     def self.append_text(io : IO, p : Cmark::LibCmark::CmarkNode*) : Nil
       case core_type(p)
       when .text?, .code?, .code_block?

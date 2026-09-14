@@ -5856,6 +5856,145 @@ describe Burl::MCP::Tools do
       end
     end
 
+    # #511's hit-lines projection. `Search.run` already builds these --
+    # every matching line plus `effective_context_lines` either side --
+    # and this tool used to discard all of it and answer `{id, title}`.
+    it "511: reports how many lines matched, and sends none of them unless asked" do
+      with_search_notes do |tools|
+        default = JSON.parse(tools.call("burl_search_query", args(%({"find":"Ship"}))))
+
+        # The count is the cheap half and is always on: a caller learns
+        # the lines exist without paying for them. `done`'s rule from
+        # #539, deliberately the same shape.
+        default["lines"]["count"].as_i.should be > 0
+        default["lines"]["lines"].as_a.should be_empty
+        default["lines"]["requested"].as_bool.should be_false
+        default["lines"]["offset"].as_i.should eq(0)
+
+        asked = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","include_lines":true}))))
+        asked["lines"]["requested"].as_bool.should be_true
+        asked["lines"]["lines"].as_a.size.should eq(asked["lines"]["count"].as_i)
+
+        row = asked["lines"]["lines"].as_a.first
+        # The address is the one every task tool already takes, so this
+        # needs no new vocabulary: `{note_id, line}` into
+        # `Blocks.split(body)`.
+        row["note_id"].as_i64.should be > 0
+        row["line"].as_i.should be >= 0
+        row["text"].as_s.should contain("Ship")
+        row["reasons"].as_a.should_not be_empty
+      end
+    end
+
+    it "511: labels a line with the markdown heading it sits under, from cmark" do
+      with_tools do |tools, notes|
+        # A `#` inside a fence is a comment and not a heading, and only
+        # the parser knows which -- so the fixture carries one, and the
+        # hit below sits under the *second* heading rather than under it.
+        notes.create(nil, "Guide", format: "markdown", body: <<-MD)
+          # Overview
+
+          nothing here
+
+          ```crystal
+          # Merging is not a heading here
+          ```
+
+          ## Merging
+
+          drain the copy before the pins are checked
+          MD
+
+        answer = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"drain","include_lines":true}))))
+        row = answer["lines"]["lines"].as_a.first
+        row["heading"].as_s.should eq("Merging")
+        row["heading_level"].as_i.should eq(2)
+      end
+    end
+
+    it "511: heading is null rather than absent when there is none to name" do
+      with_search_notes do |tools|
+        # `Errands` is a todotxt note: no headings, and a key that came
+        # and went would make "this note has none" and "this build
+        # cannot label them" one observation.
+        answer = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","include_lines":true}))))
+        row = answer["lines"]["lines"].as_a.find { |r| r["text"].as_s.includes?("drawer") }.not_nil!
+        row.as_h.has_key?("heading").should be_true
+        row["heading"].raw.should be_nil
+        row["heading_level"].raw.should be_nil
+      end
+    end
+
+    it "511: carries the context lines the engine already computed, marked as such" do
+      with_search_notes do |tools|
+        # `lines` is the drawer's own control, clamped 0-2, and it is
+        # deliberately reused rather than given an MCP twin: inventing a
+        # second context knob would be two opinions about one number.
+        answer = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Sweep","lines":1,"include_lines":true}))))
+        rows = answer["lines"]["lines"].as_a
+
+        # More rows than hits, and the extra ones carry no reasons --
+        # which is what says a row is here for its neighbour rather than
+        # for itself.
+        rows.size.should be > 1
+        rows.count { |r| r["reasons"].as_a.empty? }.should be > 0
+        rows.count { |r| !r["reasons"].as_a.empty? }.should eq(1)
+      end
+    end
+
+    it "511: is one flat list across notes, not a list per note" do
+      with_search_notes do |tools|
+        answer = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","include_lines":true}))))
+        rows = answer["lines"]["lines"].as_a
+
+        # Two notes' lines in one array, each naming its own note.
+        # Nesting was refused: it would be pagination inside
+        # pagination, and a caller cannot hold two offsets at once.
+        rows.map(&.["note_id"].as_i64).uniq.size.should eq(2)
+        answer["lines"].as_h.keys.sort
+          .should eq(["count", "lines", "offset", "requested", "truncated"])
+      end
+    end
+
+    it "511: pages on the same offset and limit as every other list here" do
+      with_search_notes do |tools|
+        whole = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","include_lines":true}))))["lines"]
+        total = whole["count"].as_i
+        total.should be > 1
+
+        first = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","include_lines":true,"limit":1}))))["lines"]
+        first["lines"].as_a.size.should eq(1)
+        first["count"].as_i.should eq(total)
+        first["truncated"].as_bool.should be_true
+
+        second = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","include_lines":true,"limit":1,"offset":1}))))["lines"]
+        second["offset"].as_i.should eq(1)
+        (first["lines"].as_a.map(&.["line"]) & second["lines"].as_a.map(&.["line"]))
+          .should be_empty
+      end
+    end
+
+    it "511: a saved view answers with the same list, because the three must not diverge" do
+      with_search_notes do |tools, notes|
+        view = notes.create(nil, "Shipping work", body: "find:Ship",
+          format: Burl::Note::VIEW_FORMAT)
+
+        ran = JSON.parse(tools.call("burl_view_run",
+          args(%({"id":#{view.id},"include_lines":true}))))
+        direct = JSON.parse(tools.call("burl_search_query",
+          args(%({"find":"Ship","include_lines":true}))))
+        ran["lines"].should eq(direct["lines"])
+      end
+    end
+
     it "splits the tasks listing the way burl_task_list does (#539)" do
       with_search_notes do |tools|
         # Done is not a `Search` clause -- the grammar has none, so a

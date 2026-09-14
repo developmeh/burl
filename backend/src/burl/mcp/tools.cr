@@ -1,6 +1,7 @@
 require "json"
 require "../notes"
 require "../links_graph"
+require "../markdown_headings"
 require "../shaders"
 require "../attachments"
 require "../tasks"
@@ -553,6 +554,7 @@ module Burl
         limit = change_limit(args, DEFAULT_TASK_LIMIT)
         offset = task_offset(args)
         include_done = arg_b?(args, "include_done") || false
+        include_lines = arg_b?(args, "include_lines") || false
         query = build_query(args)
 
         # A query with no text and no terms is not a refusal in the
@@ -584,7 +586,7 @@ module Burl
         JSON.build do |json|
           json.object do
             write_search_result(json, document, search_query_tasks(document),
-              offset, limit, include_done)
+              offset, limit, include_done, include_lines)
           end
         end
       end
@@ -618,12 +620,114 @@ module Burl
       # make this tool's answer disagree with the drawer running the
       # same query, which is a worse contradiction than the one it
       # fixes: `include_done` is a listing option, not a clause.
+      # The matched lines themselves, which the engine already has and
+      # this tool used to throw away (#511).
+      #
+      # `Search.run` builds `Section#lines` through `document_lines` --
+      # every hit, plus `effective_context_lines` either side, with
+      # overlapping spans already merged. Before this, `notes` reported
+      # `{id, title}` and all of it was discarded, so a caller that
+      # wanted to know *where* in a note its answer was had to read the
+      # whole note back. That is the case #511 is about, answered
+      # without a new address: a line is `{note_id, line}`, which every
+      # task tool already takes.
+      #
+      # ## Flat rather than nested under each note
+      #
+      # Nesting looks more structured and was refused. It means
+      # **pagination inside pagination** -- a per-note list with its own
+      # count, offset and truncated -- which no other list in this
+      # server has and which asks a caller to hold two offsets at once.
+      # A row names its note, which is the same thing the nesting would
+      # have said, in a shape that pages like everything else here.
+      #
+      # ## The count is always reported; the rows are not
+      #
+      # #539's `done` rule, for the same reason and deliberately the
+      # same shape: counts are cheap and rows are not. A caller learns
+      # that eleven lines matched, and what they say only if it asks.
+      # Emitting them by default would grow a shipped answer on exactly
+      # the large notes option C just shrank, which is the mistake the
+      # v1.47.0 pair made; omitting the count would make the feature
+      # discoverable only by reading a schema, which is the objection
+      # that argued for emitting them.
+      #
+      # ## `heading` is cmark's or nothing
+      #
+      # Only the parser knows which `#` is a heading -- a `#` inside a
+      # fence is a comment, and a setext heading has no `#` at all. So
+      # the label comes from `MarkdownHeadings`, and it is `null` for a
+      # line before the first heading and for a note that is not
+      # markdown. **Null rather than an omitted key**: a caller that
+      # branches on presence would read "this note has no headings" and
+      # "this build cannot label them" as one observation.
+      #
+      # The body is fetched once per note and only when rows are asked
+      # for, so the default path does no read at all -- a count is
+      # `section.lines.size` and needs nothing.
+      private def write_hit_lines(json : JSON::Builder, document : Search::Document,
+                                  offset : Int32, limit : Int32,
+                                  requested : Bool) : Nil
+        rows = document.sections.flat_map do |section|
+          section.lines.map { |line| {section, line} }
+        end
+        page = requested ? (rows[offset, limit]? || [] of {Search::Section, Search::Line}) : rows[0, 0]
+
+        headings = {} of Int64 => Array(MarkdownHeadings::Heading)
+        if requested
+          page.each do |(section, _)|
+            next if headings.has_key?(section.note_id)
+            note = @notes.find(section.note_id)
+            headings[section.note_id] =
+              if note && note.format == Tasks::MARKDOWN_FORMAT
+                MarkdownHeadings.scan(note.body)
+              else
+                [] of MarkdownHeadings::Heading
+              end
+          end
+        end
+
+        json.field "lines" do
+          json.object do
+            json.field "count", rows.size
+            json.field "offset", offset
+            json.field "truncated", offset + page.size < rows.size
+            json.field "requested", requested
+            json.field "lines" do
+              json.array do
+                page.each do |(section, line)|
+                  heading = MarkdownHeadings.enclosing(headings[section.note_id]? ||
+                                                       [] of MarkdownHeadings::Heading, line.number)
+                  json.object do
+                    json.field "note_id", section.note_id
+                    json.field "note_title", section.title
+                    # The same `line` every task tool takes: an index
+                    # into `Blocks.split(body)`, blank lines counted.
+                    json.field "line", line.number
+                    json.field "text", line.text
+                    # Empty for a context line, which is what says this
+                    # row is here for its neighbour rather than for
+                    # itself.
+                    json.field "reasons" do
+                      json.array { line.reasons.each { |kind| json.string(kind.to_s.underscore) } }
+                    end
+                    json.field "heading", heading.try(&.text)
+                    json.field "heading_level", heading.try(&.level)
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
       private def write_search_result(json : JSON::Builder,
                                       document : Search::Document,
                                       tasks : Array(Tasks::Task),
                                       offset : Int32,
                                       limit : Int32,
-                                      include_done : Bool) : Nil
+                                      include_done : Bool,
+                                      include_lines : Bool) : Nil
         # What the query actually was, as the clause lines a saved view
         # carries. Serialised out of the `Query` rather than echoed back
         # from the arguments, so it says what the engine was given --
@@ -665,6 +769,7 @@ module Burl
         # the scope let this look at, out of how many the file holds. A
         # `searched` far below `total` with a scope nobody meant to set
         # is the one thing that explains an answer that looks too small.
+        write_hit_lines(json, document, offset, limit, include_lines)
         json.field "searched", document.searched
         json.field "total", document.total
         # A scope entry that named no note -- a subtree deleted since
@@ -759,6 +864,7 @@ module Burl
         limit = change_limit(args, DEFAULT_TASK_LIMIT)
         offset = task_offset(args)
         include_done = arg_b?(args, "include_done") || false
+        include_lines = arg_b?(args, "include_lines") || false
 
         parsed = SmartView.parse(note.body)
         document = Search.run(@notes, parsed.query)
@@ -777,7 +883,7 @@ module Burl
             # matches" rather than "this view asks nothing".
             json.field "runnable", parsed.query.runnable?
             write_search_result(json, document, search_query_tasks(document),
-              offset, limit, include_done)
+              offset, limit, include_done, include_lines)
             json.field "unsupported" do
               json.array do
                 parsed.gaps.each do |element|
@@ -5554,7 +5660,18 @@ module Burl
                        "drawer running the same query shows the same notes. The caps are on " \
                        "the listings and not on the search, so a row in open can name a note " \
                        "the cut notes list did not reach -- raise limit, page with offset, " \
-                       "or narrow the query rather than reading that as an inconsistency.",
+                       "or narrow the query rather than reading that as an inconsistency. " \
+                       "AND lines IS THE MATCHING TEXT ITSELF: the same envelope again, " \
+                       "reporting how many body lines matched and carrying none of them " \
+                       "until you pass include_lines true. A row is {note_id, line, text, " \
+                       "reasons, heading, heading_level}, addressed by the same note_id and " \
+                       "line every task tool takes, so a hit can be read and then edited " \
+                       "with no second lookup. reasons is empty on a context line -- the " \
+                       "lines argument decides how many of those sit either side of a hit. " \
+                       "heading is the markdown heading the line sits under, from the " \
+                       "parser rather than from a search for #, and it is null when there " \
+                       "is none to name: before the first heading, or in a note that is " \
+                       "not markdown.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -5569,6 +5686,7 @@ module Burl
                "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio"}},"required":["join"]}},
                "lines":{"type":"integer","description":"Context lines reported around a hit, #{Search::MIN_CONTEXT_LINES}-#{Search::MAX_CONTEXT_LINES}, default #{Search::DEFAULT_CONTEXT_LINES}"},
                "include_done":{"type":"boolean","description":"true makes the done list carry rows as well as its count; default false, which still reports done.count. Same rule as burl_task_list"},
+               "include_lines":{"type":"boolean","description":"true makes the lines list carry rows as well as its count; default false, which still reports lines.count. A row is {note_id, line, text, reasons, heading, heading_level} -- the matching body lines themselves, plus the context lines the lines argument asks for"},
                "offset":{"type":"integer","description":"Where the page starts within each of notes, open and done, 0 or greater, default 0. Compare fingerprint across pages: it is a digest of the matched task lines, and a change means the population moved and the pages no longer partition"},
                "limit":{"type":"integer","description":"Maximum notes and maximum tasks per page, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. Each listing's count is always the full total it matched"}},
              "required":[]}
@@ -5609,6 +5727,7 @@ module Burl
              "properties":{
                "id":{"type":"integer","description":"The saved view's note id; a note of any other format is refused"},
                "include_done":{"type":"boolean","description":"true makes the done list carry rows as well as its count; default false, which still reports done.count. Same rule as burl_task_list"},
+               "include_lines":{"type":"boolean","description":"true makes the lines list carry rows as well as its count; default false, which still reports lines.count. A row is {note_id, line, text, reasons, heading, heading_level} -- the matching body lines themselves, plus the context lines the lines argument asks for"},
                "offset":{"type":"integer","description":"Where the page starts within each of notes, open and done, 0 or greater, default 0. Compare fingerprint across pages: it is a digest of the matched task lines, and a change means the population moved and the pages no longer partition"},
                "limit":{"type":"integer","description":"Maximum notes and maximum tasks per page, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_TASK_LIMIT}. Each listing's count is always the full total it matched"}},
              "required":["id"]}
