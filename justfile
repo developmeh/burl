@@ -223,9 +223,52 @@ check:
     status=$?
 
     if [ "$status" -ne 0 ]; then
-      echo "--- every check that failed (--keep-going, so this is all of them) ---"
-      grep -oE "builder for ./nix/store/[a-z0-9]+-[^']+\.drv. failed" "$log" \
-        | sed -E "s|.*/nix/store/[a-z0-9]+-||; s|\.drv.* failed||; s|^|    |" | sort -u
+      # Both phrasings, anchored to the start of a line (#524).
+      #
+      # nix 2.31.5 says `error: Cannot build '<drv>'.`; this used to read
+      # only `builder for '<drv>' failed`, and against a real 2.31.5
+      # failure log that pattern matched **zero** times -- so the heading
+      # below printed over an empty list while asserting the list was
+      # complete. The drv path is what the two messages share, so this
+      # anchors on that rather than on a trailing word. `error: ` is
+      # optional because no log of the old form survives on this box to
+      # read the prefix off, and covering both costs nothing.
+      #
+      # **The `^` is load-bearing rather than tidiness.**
+      # `--print-build-logs` interleaves every check's own output, and nix
+      # quotes a failing builder's last lines back at you under
+      # `Last N log lines:` -- so a check whose output contains this
+      # phrase makes an unanchored grep name a derivation that never ran.
+      # HANDOFF.md holds the phrase verbatim, and its own note on this
+      # asks for the anchor and predates this recipe. Measured: a builder
+      # printing `error: Cannot build '<fabricated drv>'` yields two names
+      # unanchored and one anchored.
+      failed="$(grep -oE "^(error: )?(builder for|Cannot build) ./nix/store/[a-z0-9]+-[^']+\.drv" "$log" \
+        | sed -E "s|.*/nix/store/[a-z0-9]+-||; s|\.drv$||; s|^|    |" | sort -u)"
+
+      if [ -n "$failed" ]; then
+        echo "--- every check that failed (--keep-going, so this is all of them) ---"
+        printf '%s\n' "$failed"
+      else
+        # A red run with an empty enumeration is a contradiction, and this
+        # recipe is the only thing positioned to notice it. Printing the
+        # heading over nothing is worse than printing no heading at all:
+        # it asserts the empty list is exhaustive, and a reader takes it
+        # as "the check failed and no derivation did", which is not a
+        # state that exists.
+        #
+        # Widening the pattern above fixes today's wording. This is the
+        # half that survives nix changing it again.  #524 is what that
+        # costs: HANDOFF.md recorded nix saying `Cannot build` on 2026-09-06,
+        # which is the same day this pattern landed saying `builder for`.
+        echo "--- WHICH checks failed could NOT be determined ---"
+        echo "    nix exited $status and no failing derivation matched the"
+        echo "    pattern this recipe greps for.  Read that as the pattern"
+        echo "    having gone stale against $(nix --version 2>/dev/null)"
+        echo "    -- never as 'nothing failed'.  The names are in the log:"
+        echo
+        echo "        grep -n '^error:' $log"
+      fi
       echo
       echo "--- last 40 lines of $log ---"
       tail -n 40 "$log"
