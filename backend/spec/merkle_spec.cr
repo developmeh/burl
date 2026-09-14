@@ -739,9 +739,9 @@ describe Burl::Merkle do
         notes.create(nil, "Root", body: "shared")
         checkpoint_hash = notes.merkle.roots("checkpoint").first.hash
 
-        found = db.db.query_one?(
+        found = hash_hex?(db.db.query_one?(
           "SELECT hash FROM merkle_roots WHERE hash = :hash AND kind = 'checkpoint'",
-          checkpoint_hash, as: String)
+          hash_bin(checkpoint_hash), as: Bytes?))
         found.should eq(checkpoint_hash)
       end
     end
@@ -774,7 +774,7 @@ describe Burl::Merkle do
               "2024-03-01T#{time}.000Z", rows[i])
           end
           newest_hash = db.db.scalar(
-            "SELECT hash FROM merkle_roots WHERE name = :name", rows[2]).as(String)
+            "SELECT hash FROM merkle_roots WHERE name = :name", rows[2]).as(Bytes).hexstring
 
           dropped = notes.merkle.prune_checkpoints!(0, 365, 3650)
 
@@ -805,7 +805,7 @@ describe Burl::Merkle do
               "#{day}T00:00:00.000Z", rows[i])
           end
           newest_hash = db.db.scalar(
-            "SELECT hash FROM merkle_roots WHERE name = :name", rows[2]).as(String)
+            "SELECT hash FROM merkle_roots WHERE name = :name", rows[2]).as(Bytes).hexstring
 
           # dense_hours: 0 so every row is past the dense window, and the
           # first pass alone would leave three (one per distinct day).
@@ -910,7 +910,7 @@ describe Burl::Merkle do
                 end
               end
               newest_pre_fork_hash = home.db.scalar(
-                "SELECT hash FROM merkle_roots WHERE name = :name", pre_fork_names[2]).as(String)
+                "SELECT hash FROM merkle_roots WHERE name = :name", pre_fork_names[2]).as(Bytes).hexstring
 
               # Diverge: different notes, different edits, no
               # coordination -- disjoint content on purpose, so nothing
@@ -938,11 +938,11 @@ describe Burl::Merkle do
               # specifically that the checkpoint tier converges.
               home_hashes = Set(String).new
               home.db.query("SELECT hash FROM merkle_roots WHERE kind = 'checkpoint'") do |rs|
-                rs.each { home_hashes << rs.read(String) }
+                rs.each { home_hashes << hash_hex(rs.read(Bytes)) }
               end
               copy_hashes = Set(String).new
               copy.db.query("SELECT hash FROM merkle_roots WHERE kind = 'checkpoint'") do |rs|
-                rs.each { copy_hashes << rs.read(String) }
+                rs.each { copy_hashes << hash_hex(rs.read(Bytes)) }
               end
 
               shared_hashes = home_hashes & copy_hashes
@@ -1119,7 +1119,7 @@ describe Burl::Merkle do
 
         dangling_object_refs(db).should be_empty
 
-        db.db.exec("DELETE FROM objects WHERE hash = :hash", orphaned)
+        db.db.exec("DELETE FROM objects WHERE hash = :hash", hash_bin(orphaned))
 
         dangling = dangling_object_refs(db)
         dangling.size.should eq(1)
@@ -1373,7 +1373,7 @@ describe Burl::Merkle do
         expect_raises(Burl::Merkle::Error, /no object/) do
           db.merkle.restated("f" * 64)
         end
-        block = db.db.scalar("SELECT hash FROM objects WHERE kind = 'block' LIMIT 1").as(String)
+        block = db.db.scalar("SELECT hash FROM objects WHERE kind = 'block' LIMIT 1").as(Bytes).hexstring
         db.merkle.restated(block).should eq(block)
       end
     end
@@ -1420,16 +1420,16 @@ describe Burl::Merkle do
         db.save
 
         # A v2 note body: #387's own shape, the tag one version back.
-        db.db.exec(<<-SQL, "#{"a" * 64}", "12:burl-note-v2,0:,", 18)
+        db.db.exec(<<-SQL, hash_bin("a" * 64), "12:burl-note-v2,0:,", 18)
           INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'note', :b, :n)
           SQL
         # A root carrying a note's tag: the mismatch pointing the other
         # way, which a check written only for #387's direction misses.
-        db.db.exec(<<-SQL, "#{"b" * 64}", "12:burl-note-v3,0:,", 18)
+        db.db.exec(<<-SQL, hash_bin("b" * 64), "12:burl-note-v3,0:,", 18)
           INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'root', :b, :n)
           SQL
         # No netstring at all -- the shape that has no tag to quote.
-        db.db.exec(<<-SQL, "#{"c" * 64}", "not a netstring", 15)
+        db.db.exec(<<-SQL, hash_bin("c" * 64), "not a netstring", 15)
           INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'block', :b, :n)
           SQL
 
@@ -1456,7 +1456,7 @@ describe Burl::Merkle do
         begin
           Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
           db.save
-          db.db.exec(<<-SQL, "#{"d" * 64}", "12:burl-note-v2,0:,", 18)
+          db.db.exec(<<-SQL, hash_bin("d" * 64), "12:burl-note-v2,0:,", 18)
             INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'note', :b, :n)
             SQL
           db.save
@@ -1531,12 +1531,12 @@ describe Burl::Merkle do
         db.save
         db.merkle.body_mismatches.should be_empty
 
-        before_hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        before_hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
         db.db.exec "UPDATE blocks SET text = 'after' WHERE note_id = ?", note.id
         # The trigger keeps `notes.body` with the rows, which is the
         # half that moved; the hash is the half that did not.
         db.db.scalar("SELECT body FROM notes WHERE id = ?", note.id).should eq("after")
-        db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).should eq(before_hash)
+        db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring.should eq(before_hash)
 
         found = db.merkle.body_mismatches
         found.size.should eq(1)
@@ -1581,10 +1581,10 @@ describe Burl::Merkle do
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Orphaned", body: "text")
         db.save
-        hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
         db.db.exec "PRAGMA foreign_keys = OFF"
-        db.db.exec "DELETE FROM object_edges WHERE parent_hash = ?", hash
-        db.db.exec "DELETE FROM objects WHERE hash = ?", hash
+        db.db.exec "DELETE FROM object_edges WHERE parent_hash = ?", hash_bin(hash)
+        db.db.exec "DELETE FROM objects WHERE hash = ?", hash_bin(hash)
         db.db.exec "PRAGMA foreign_keys = ON"
 
         found = db.merkle.body_mismatches
@@ -1606,12 +1606,21 @@ describe Burl::Merkle do
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Gapped", body: "one\ntwo")
         db.save
-        hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        hash = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
         block_hash = db.db.scalar(
-          "SELECT child_hash FROM object_edges WHERE parent_hash = ? ORDER BY seq LIMIT 1", hash).as(String)
+          "SELECT child_hash FROM object_edges WHERE parent_hash = ? ORDER BY seq LIMIT 1", hash_bin(hash)).as(Bytes).hexstring
+        # **The edge STAYS and only the object goes (#542).** Before v5
+        # the note object carried its block hashes inline, so deleting
+        # the edge as well left the note readable and the block absent.
+        # Now the edges ARE the block list, so removing one changes what
+        # the note names -- the body's count stops matching and
+        # `.parse_note` raises, which is `Missing`-shaped corruption
+        # rather than `Incomplete`-shaped. Deleting the object alone is
+        # the fixture that still builds the state this example is
+        # about: a note object that reads perfectly and names a block
+        # whose bytes are gone.
         db.db.exec "PRAGMA foreign_keys = OFF"
-        db.db.exec "DELETE FROM object_edges WHERE child_hash = ?", block_hash
-        db.db.exec "DELETE FROM objects WHERE hash = ?", block_hash
+        db.db.exec "DELETE FROM objects WHERE hash = ?", hash_bin(block_hash)
         db.db.exec "PRAGMA foreign_keys = ON"
 
         found = db.merkle.body_mismatches

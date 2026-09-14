@@ -2511,7 +2511,7 @@ module Burl
         # unnamed INSERT takes the column DEFAULT and publishes the live
         # tree as a `'pin'`. `migrate_spec.cr`'s fresh-vs-migrated
         # comparison is what caught it.
-        @db.exec(<<-SQL, LIVE_ROOT, computed.root_hash)
+        @db.exec(<<-SQL, LIVE_ROOT, Merkle.bin(computed.root_hash))
           INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
           ON CONFLICT(name) DO UPDATE
             SET hash = excluded.hash,
@@ -2634,8 +2634,8 @@ module Burl
       )
       SQL
 
-    # Storage a single `object_edges` row occupies: two 64-character hex
-    # hashes and a small integer, in a fixed-width record.
+    # Storage a single `object_edges` row occupies: two 32-byte hashes
+    # and a small integer, in a fixed-width record.
     #
     # **One number now, not table-plus-index** (#447). Before
     # `WITHOUT ROWID`, a row cost 146.4-ish bytes of table plus 88.9-ish
@@ -2645,22 +2645,44 @@ module Burl
     # two added together.
     #
     # A constant rather than a measurement because the row genuinely is
-    # fixed width -- there is no body in it, and a hash is 64 bytes
-    # whatever it hashes. Measured via `dbstat` on two independently
-    # built tables (5,000 rows and 13,000 rows, different content):
-    # 159.744 bytes/row both times, exactly. Rounded *down* to 155 on
-    # purpose; see `#garbage_bytes` for why underestimating is the safe
-    # direction here.
-    EDGE_ROW_BYTES = 155_i64
+    # fixed width -- there is no body in it, and a hash is 32 bytes
+    # whatever it hashes.
+    #
+    # ## RE-DERIVED FOR #542, AND THE OLD VALUE POINTED THE EXPENSIVE WAY
+    #
+    # The hex value was **155**, rounded down from 159.744 measured on
+    # two synthetic tables and confirmed at **159.0** on the author's
+    # real notebook the day #542 was written. With 32-byte hashes the
+    # same measurement over **five real `.burl` files**, each migrated on
+    # a copy and `VACUUM`ed, reads **73.37, 73.98, 76.92, 80.84,
+    # 82.56**. Rounded *down* under the smallest.
+    #
+    # **Leaving 155 in place would not have been conservative, it would
+    # have been the opposite**, and that is worth a sentence because the
+    # instinct is backwards: an over-estimate of garbage makes
+    # `Database#needs_compaction?` fire **early**, and this method's own
+    # docstring is explicit that a gate firing early *"spends a whole-
+    # database rewrite"* where one firing late costs nothing.
+    # `merkle_spec`'s "under-promises rather than over-promises against a
+    # real compact!" is what caught it, which is the example doing
+    # exactly the job it was written for.
+    EDGE_ROW_BYTES = 70_i64
 
     # Storage an `objects` row occupies beyond the body that `size`
-    # already counts: the 64-character hash in the row, again in the
+    # already counts: the 32-byte hash in the row, again in the
     # primary-key autoindex, and again in `objects_size_idx`.
     #
     # Less stable than `EDGE_ROW_BYTES` above, because how well bodies
-    # pack into pages depends on how big they are -- the same two files
-    # measure 220.9 and 270.5. Rounded down to under the smaller.
-    OBJECT_ROW_OVERHEAD = 210_i64
+    # pack into pages depends on how big they are. Re-derived for #542
+    # over the same five migrated files -- **106.83, 107.52, 122.22,
+    # 133.65, 140.83** -- and rounded down under the smallest, the way
+    # the hex-era pair (220.9 and 270.5, rounded to 210) was.
+    #
+    # The spread is wider than it looks and it is the body size doing
+    # it: the two lowest are the two large notebooks, whose stores are
+    # ~24k and ~10k block objects averaging 127 bytes, and the three
+    # highest are small files with fewer, fatter rows per page.
+    OBJECT_ROW_OVERHEAD = 100_i64
 
     # Bytes the collector would hand back: the serialisations of every
     # object no root reaches, **plus the rows that go with them**.

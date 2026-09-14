@@ -261,3 +261,29 @@ def spread_checkpoint_times(db) : Nil
      WHERE kind = 'checkpoint'
   SQL
 end
+
+# --- #542: hashes are 32-byte BLOBs in SQL and 64 hex characters in
+# Crystal -----------------------------------------------------------
+#
+# Every hash column in the seven tables decision 1 names is `BLOB` now,
+# so a spec that reaches past `Merkle` into SQL has to say which
+# representation it means. These two are the spec-side half of
+# `Merkle.bin`/`Merkle.hex`, and they exist so that a spec reads the
+# same way it did before rather than sprouting `.hexstring` at forty
+# call sites.
+#
+# **The direction that matters is `bin`.** A hash bound as a `String`
+# into a comparison against a BLOB column does not raise -- it matches
+# nothing, and reads exactly like an honest empty result. A spec that
+# looks something up by hash and gets nil is the shape to distrust.
+def hash_bin(hash : String) : Bytes
+  Burl::Merkle.bin(hash)
+end
+
+def hash_hex(bytes : Bytes) : String
+  Burl::Merkle.hex(bytes)
+end
+
+def hash_hex?(bytes : Bytes?) : String?
+  Burl::Merkle.hex?(bytes)
+end

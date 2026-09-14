@@ -62,12 +62,18 @@ module Burl::Support
   def self.dangling_object_refs(db : Burl::Database) : Array(String)
     dangling = [] of String
     db.db.query(<<-SQL) do |rs|
-      SELECT 'object_edges.child_hash ' || e.child_hash ||
-             ' (parent ' || e.parent_hash || ' seq ' || e.seq || ')'
+      -- `lower(hex(...))` rather than the column (#542): a hash is a
+      -- 32-byte BLOB now, and `||` against one coerces the raw bytes to
+      -- text -- embedded NULs and all -- so a report built by
+      -- concatenation would name the right row in an unreadable and
+      -- unsearchable way. The comparisons stay on the columns, where
+      -- BLOB meets BLOB.
+      SELECT 'object_edges.child_hash ' || lower(hex(e.child_hash)) ||
+             ' (parent ' || lower(hex(e.parent_hash)) || ' seq ' || e.seq || ')'
         FROM object_edges e
        WHERE e.child_hash NOT IN (SELECT hash FROM objects)
       UNION ALL
-      SELECT 'note_hashes.hash ' || h.hash || ' (note ' || h.note_id || ')'
+      SELECT 'note_hashes.hash ' || lower(hex(h.hash)) || ' (note ' || h.note_id || ')'
         FROM note_hashes h
        WHERE h.hash NOT IN (SELECT hash FROM objects)
       SQL
