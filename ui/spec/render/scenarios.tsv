@@ -5297,3 +5297,71 @@ richtext-pending-bold	expand-all,down,down,down,down,edit-body,click:555:128,ric
 # asserted on `rich_spans`, which is what the database would receive,
 # rather than on the picture of it.
 richtext-pending-typed	expand-all,down,down,down,down,edit-body,click:555:128,rich-bold,type:XY
+
+# --- #97: a dangling richtext link, and the pointer over it.
+
+# The cursor half, checked rather than assumed.
+#
+# #97 says `#body_link_cursor`'s hand-vs-arrow "should just work for
+# richtext once the link is recorded -- it is worth *checking* rather
+# than assuming, since #77 was the change that first made richtext links
+# reach `@drawn_body_links` at all". This is that check, and it is the
+# SECOND user of `body_link_cursor` in the corpus: the only other one
+# asserts `false` behind an overlay, so the rule had one witness and was
+# one deletion away from being unasserted.
+#
+# `body-link-hover:0` pins the pointer on the first drawn body link by
+# INDEX (#514), which is why this scenario needs no coordinate -- a
+# script cannot move a real pointer, and `BURL_UI_SCRIPT` never touches
+# raylib's mouse pipeline.
+#
+# `escape` first: the hand is blocked in EditBody by design
+# (`#update_body_link_cursor`'s `blocked`), so the question only exists
+# in the read-only view.
+#
+# The expected answer is `false` -- an ARROW. A hand promises a follow
+# that will not happen, and this link resolves to no note. That is the
+# only pre-click discoverability the feature has, and a golden cannot
+# photograph a cursor because the X server draws it.
+richtext-dangling-link-cursor	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],escape,body-link-hover:0
+
+# The live twin, and the positive control the arrow assertion was missing.
+#
+# `richtext-dangling-link-cursor` next door asserts `body_link_cursor
+# false`, and on its own **three different things satisfy that**: a
+# dangling link (intended), a pin that never landed -- `body-link-hover:N`
+# out of range falls through to the real pointer at `app_body.cr:1174`
+# with no complaint -- and, until this branch tightened the reader, the
+# field being absent. No scenario in the corpus asserted `true`, so
+# nothing proved the pin works at all and the rule had never been shown
+# able to say "hand".
+#
+# Same fixture, same gesture, one character of difference in the link:
+# `[[Getting started]]` resolves to note 2, so the pointer is offered a
+# hand. If the pin stops landing, THIS goes red while its twin stays
+# green, which is what makes the pair informative rather than two frames
+# agreeing.
+richtext-live-link-cursor	expand-all,down,down,down,down,edit-body,type:see [[Getting started]],escape,body-link-hover:0
+
+# A richtext link that was live when it was drawn and is dead by the
+# time you read it (#97).
+#
+# `link-picker-created` and `link-picker-create-undone` above do exactly
+# this on markdown, and the verbs are the same: `link-picker-accept`
+# creates the note the picker could not find, `undo` deletes it again.
+# On the row-4 richtext fixture that is the live-to-dangling transition
+# I said could not be written -- it can, with verbs already in the
+# corpus, and the seat found them by reading the file I had not.
+#
+# **It is the sharpest test this feature has, and it FAILS.** After the
+# `undo` the note is gone and `links_out` says so, but `@dangling_links`
+# has not refreshed -- no flush, no selection change -- so the rule under
+# the link is still SOLID. A link to a deleted note, drawn as live.
+#
+# That is the staleness this branch documents, at its worst rather than
+# at its most flattering: not an indicator that is late to warn, but one
+# that actively says the wrong thing in the direction the feature exists
+# to prevent. Asserted here rather than described, so the day somebody
+# moves the refresh onto the edit clock this goes red and tells them
+# what they just fixed.
+richtext-link-gone-under-it	expand-all,down,down,down,down,edit-body,type:see [[Brand new note,link-picker-accept,escape,undo

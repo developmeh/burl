@@ -28,3 +28,23 @@ body_links Getting started, Getting started
 links_out none
 format markdown
 footer_chip src
+
+# **And the editing view is LATE, in markdown, and always has been.**
+#
+# Both links here point at a dead id, and neither is reported dangling:
+# `@dangling_links` is refreshed on selection change and body flush, not
+# per keystroke (`#update_body_link_cursor` explains why -- a cache on
+# that clock would be invalidated by every edit, undo, format switch,
+# resize and font-size change). The link was typed in this session and
+# nothing has flushed yet.
+#
+# Asserted rather than described, because #97 gives richtext the same
+# indicator and therefore inherits the same lateness. A reader meeting
+# "the indicator is late" would otherwise read it as something #97
+# introduced. It fails safe: it under-reports a dangling link, never
+# over-reports a live one.
+#
+# If somebody later moves the refresh onto the edit clock, this line
+# goes red -- correctly, and it is the place to come and read why the
+# clock was what it was.
+body_links_dangling none

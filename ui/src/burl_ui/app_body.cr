@@ -309,7 +309,18 @@ module Burl
       # the hit test reads: a script replays its steps before the first
       # frame, so a hit test against a previous draw's record would
       # have nothing to read (see `#place_structured`).
-      record DrawnLink, target : String, x : Int32, y : Int32, w : Int32, h : Int32
+      # `dangling` is #97: the manifest is the only instrument that can
+      # say a link was drawn as pointing nowhere. A golden sees a broken
+      # rule and cannot name the link it belongs to, and in the editing
+      # view it cannot see a colour change at all. Recorded for EVERY
+      # link in every format, not only richtext, so the same rule can
+      # assert that markdown is late in exactly the same way.
+      #
+      # An added field cannot disturb the seventy scenarios already
+      # asserting `body_links`: that rule maps `&.target` and reads
+      # nothing else.
+      record DrawnLink, target : String, x : Int32, y : Int32, w : Int32, h : Int32,
+        dangling : Bool = false
 
       # `body-link-hover:N` -- put the pointer on the Nth drawn body
       # link, without a pointer (#514).
@@ -1205,6 +1216,23 @@ module Burl
         @dangling_links.any? do |(id, target)|
           id == ref.id && target.compare(ref.target, case_insensitive: true).zero?
         end
+      end
+
+      # The guard and the question together, because they travelled as a
+      # pair to five call sites and a pair copied five times is not one
+      # rule asked five times (#97).
+      #
+      # `#dangling_link?` above is the rule; `ref.is_a?(...)` is the
+      # part that decides WHO MAY BE ASKED, and it is just as much a
+      # decision -- "resolves to no note in this database" is not a
+      # question a URL or an attachment reference has an answer to. Two
+      # of the five copies were a draw and its own recorder computing it
+      # independently, which is the shape that produced this branch's one
+      # real defect: a recorder deriving a property from a channel only
+      # one format populates. Held together by construction now rather
+      # than by five people copying correctly.
+      private def dangling_ref?(ref) : Bool
+        ref.is_a?(Burl::WikiLinks::Ref) && dangling_link?(ref)
       end
 
       # Ctrl+click's half of multi-cursor: drop an additional caret
@@ -2998,7 +3026,7 @@ module Burl
             # a URL cannot be asked. A URL burl would refuse to open is
             # *not* drawn in this colour either -- see
             # `#followable_link?` for why the pointer says that instead.
-            color = Palette.link_dangling if ref.is_a?(Burl::WikiLinks::Ref) && !rich && dangling_link?(ref)
+            color = Palette.link_dangling if !rich && dangling_ref?(ref)
             # `#prefix_width`, not a bare `measure_text` of the slice: a
             # bold run on this row is wider than the regular atlas would
             # measure it, and the caret, the selection band and this
@@ -3027,14 +3055,45 @@ module Burl
             # than two answers that have to be kept in step.
             draw_text(run_text, run_x, y, @settings.font_size, color, face)
             # What says "link" in a richtext body instead of the colour
-            # the plain path uses: the same 1px rule the structural view
+            # the plain path uses: the same rule the structural view
             # draws under one (`#draw_structured`), in the run's own
             # colour. `draw_rectangle` rather than `draw_line`, which
             # HANDOFF records as rasterising differently between
             # hardware GL and llvmpipe and would cost the goldens.
+            #
+            # **Solid or broken, on `dangling_link?` (#97)**, through
+            # `LinkRule` so this and `#draw_structured` cannot disagree
+            # about what a dangling link looks like. The colour is still
+            # left alone, which is #77's constraint and is not relaxed
+            # here -- the second bit rides in the rule, not in the ink.
+            #
+            # **A stale read, and it does NOT fail safe** -- the first
+            # version of this comment said it did, and a scenario now
+            # proves otherwise. `@dangling_links` is refreshed on
+            # selection change and body flush, not per keystroke (see
+            # `#update_body_link_cursor`), so it is wrong in both
+            # directions: a link typed in this session reads as live
+            # until a flush, and a link whose note was deleted by an
+            # `undo` reads as live too, because neither is a refresh.
+            # `richtext-link-gone-under-it` asserts the second -- a link
+            # to a deleted note, drawn solid. **That is the failure this
+            # indicator exists to prevent.**
+            #
+            # Markdown is late in exactly the same way and always has
+            # been -- `bound-link-id-hidden` draws a dead-id link in
+            # `Palette.link` for this reason -- so it is a limit #97
+            # could not have known rather than one it introduced. Fixing
+            # it means a database query on a clock
+            # `#update_body_link_cursor` refuses in writing, which is a
+            # decision about the refresh clock and not about an
+            # indicator.
             if rich && ref
-              Raylib.draw_rectangle(run_x, y + {@settings.font_size, ROW_HEIGHT - 2}.min,
-                measure_text(run_text, @settings.font_size, face), 1, color)
+              rule_broken = dangling_ref?(ref)
+              LinkRule.segments(run_x, measure_text(run_text, @settings.font_size, face),
+                rule_broken).each do |(rx, rw)|
+                Raylib.draw_rectangle(rx, y + {@settings.font_size, ROW_HEIGHT - 2}.min,
+                  rw, 1, color)
+              end
             end
             next unless ref
             # #93: an attachment reference is reported by `body_chips`
@@ -3044,6 +3103,7 @@ module Burl
             next if ref.is_a?(AttachmentRefs::Ref)
             @drawn_body_links << DrawnLink.new(
               target: link_manifest_target(ref), x: run_x, y: y,
+              dangling: dangling_ref?(ref),
               w: measure_text(run_text, @settings.font_size, face), h: ROW_HEIGHT)
           end
 

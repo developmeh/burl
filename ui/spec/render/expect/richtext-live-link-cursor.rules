@@ -1,0 +1,18 @@
+# The pointer over a LIVE richtext link (#97).
+#
+# The positive control for `richtext-dangling-link-cursor`: that one
+# asserts an arrow, and an arrow is also what a pin that never landed
+# produces. This asserts the hand, on the same fixture and the same
+# gesture, so the pair separates "the link resolves to nothing" from
+# "the pointer is not where the scenario thinks it is".
+rows 6
+selected 4
+mode Tree
+format richtext
+body_links Getting started
+# Resolves to note 2, so it is not dangling and the rule under it is
+# solid -- the same assertion as its twin with the opposite answer.
+body_links_dangling none
+# **A hand.** The one thing in this corpus that asserts the cursor is
+# ever offered at all.
+body_link_cursor true

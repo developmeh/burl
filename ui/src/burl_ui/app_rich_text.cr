@@ -1029,8 +1029,25 @@ module Burl
           # `StyledSpan` has taken a face since #64 and a richtext body
           # had never asked for one -- ticket #95 is that sentence
           # stopping being true.
+          # **The rule's second bit** (#97). `#dangling_link?` is keyed
+          # on `{id, target}` (#42), which is what makes
+          # `[[Text::<dead id>]]` dangling while a plain `[[Text]]`
+          # beside it is live -- the two read identically and point at
+          # different things.
+          #
+          # Only a wikilink can be asked: "resolves to no note in this
+          # database" is not a question a URL has an answer to, which is
+          # the same `is_a?` the editing view's colour makes for the same
+          # reason.
+          kind = if ref.nil?
+                   LinkRule::Kind::None
+                 elsif dangling_ref?(ref)
+                   LinkRule::Kind::Broken
+                 else
+                   LinkRule::Kind::Solid
+                 end
           spans << StyledSpan.new(line[piece_from...piece_to], color, size, ref,
-            underline: !ref.nil?, face: face)
+            underline: kind, face: face)
         end
       end
 

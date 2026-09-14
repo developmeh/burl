@@ -183,7 +183,10 @@ record Row,
 
 # One `[[link]]` the body pane drew, as the manifest reports it
 # (ticket #17): what it points at, and where its glyphs went.
-record BodyLink, target : String, bbox : Array(Int32)
+# `dangling` is #97: whether burl drew it as pointing at no note.
+# Every format records it, not only richtext, so a rule can assert that
+# the editing view is late in markdown the same way it is in richtext.
+record BodyLink, target : String, bbox : Array(Int32), dangling : Bool = false
 
 # One inline image the body pane drew, as the manifest reports it (#87):
 # which attachment, what became of it, and where the rectangle went.
@@ -706,7 +709,14 @@ class Manifest
     @write_conflicts_queued = write_conflicts.try(&.["queued"].as_i) || 0
     @write_conflicts_marked = write_conflicts.try(&.["marked"].as_i) || 0
     @write_conflict_hover = write_conflicts.try(&.["hover"]?.try(&.as_bool)) || false
-    @body_link_cursor = j["body_link_cursor"]?.try(&.as_bool?) || false
+    # **Required, not defaulted**, for the reason `body_links`' `dangling`
+    # is (#97). `j["body_link_cursor"]?.try(&.as_bool?) || false` makes a
+    # manifest that never emitted the field indistinguishable from a frame
+    # offering no hand -- and EVERY scenario asserting this rule asserts
+    # `false`, so the collapsed case is the one they all sit in. The field
+    # is emitted unconditionally (`app_manifest.cr`), so its absence is a
+    # schema problem and should say so.
+    @body_link_cursor = j["body_link_cursor"].as_bool
     versions = write_conflicts.try(&.["versions"]?.try(&.as_a)) || [] of JSON::Any
     @write_conflict_versions = versions.map do |v|
       "#{v["n"].as_i} #{v["origin"].as_s} #{v["theirs"].as_s}"
@@ -757,7 +767,16 @@ class Manifest
     @file_browser_selected = browser.try(&.["selected"].as_s) || ""
     @file_browser_rows = browser.try(&.["rows"].as_a.map(&.as_s)) || [] of String
     @body_links = j["body_links"]?.try(&.as_a.map { |l|
-      BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i))
+      BodyLink.new(target: l["target"].as_s, bbox: l["bbox"].as_a.map(&.as_i),
+        # **Required, not defaulted.** `l["dangling"]? || false` would
+        # make a manifest that never emitted the field indistinguishable
+        # from a frame whose links all resolve -- both give an empty
+        # list, and the rule below would fail identically for "the field
+        # is gone" and "nothing is dangling". Those are different
+        # failures. The field is emitted unconditionally for every link
+        # in every format, so its absence is a schema problem and should
+        # say so (#97).
+        dangling: l["dangling"].as_bool)
     }) || [] of BodyLink
     @body_images = j["body_images"]?.try(&.as_a.map { |i|
       BodyImage.new(name: i["name"].as_s, state: i["state"].as_s,
@@ -1629,6 +1648,7 @@ class Rules
   #   menu Open database..., Quit
   #   hint Double-click, Enter or Open to choose, Esc to cancel
   #   body_links Getting started
+  #   body_links_dangling Getting started
   #   body_link_covers 512 76 Getting started
   #   body_images test-card.png:drawn, nowhere.png:not attached
   #   body_chips notes.pdf:openable
@@ -2534,6 +2554,36 @@ class Rules
         got_links = @manifest.body_links.map(&.target)
         check "expected body links #{expected_links.inspect}, got #{got_links.inspect}" do
           got_links == expected_links
+        end
+      when "body_links_dangling"
+        # `body_links_dangling Getting started` -- of the links this
+        # frame drew, which ones burl drew as pointing at no note.
+        # `body_links_dangling none` for a frame whose links all
+        # resolve (#97).
+        #
+        # Separate from `body_links` above rather than folded into its
+        # syntax, for the reason `body_chips` is separate from
+        # `body_links`: `body_links Getting started` is a claim about
+        # what was drawn, and making that line also carry resolution
+        # would change what seventy scenarios are asserting without one
+        # of them being edited.
+        #
+        # **The assertion a golden cannot make.** A golden sees a broken
+        # rule; it cannot name the link the rule belongs to, and in the
+        # editing view a richtext link's colour never changes at all --
+        # #77's whole point is that this view may not spend a colour.
+        #
+        # `none` is deliberately not "no links": a frame with no links
+        # and a frame whose links all resolve both satisfy it, and the
+        # `body_links` line above is what distinguishes those. This one
+        # answers only "which of them are dead".
+        want_dangling = line.split(' ', 2)[1]? || ""
+        want_dangling = "" if want_dangling == "none"
+        expected_dangling = want_dangling.split(',').map(&.strip).reject(&.empty?)
+        got_dangling = @manifest.body_links.select(&.dangling).map(&.target)
+        check "expected dangling body links #{expected_dangling.inspect}, " \
+              "got #{got_dangling.inspect}" do
+          got_dangling == expected_dangling
         end
       when "body_images"
         # The inline images the body pane drew, comma-separated, in draw
