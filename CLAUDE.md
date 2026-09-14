@@ -1084,6 +1084,52 @@ not there.
 **A tool that fails safe can be trusted while it is still wrong. One
 that fails confident cannot be trusted even while it is right.**
 
+#### And a failure can fail FLATTERINGLY, which is worse than either
+
+The confident/safe pair above is about direction. There is a third
+case, and it is the one nobody interrogates: **a measurement taken off
+a response you did not read.**
+
+Measured 2026-09-13, probing `burl-mcp` for #511's acceptance criterion
+"a one-line edit costs under 1 KB each way". The first probe reported
+**76 bytes in** — a spectacular result, comfortably inside the AC, and
+about to be quoted. It was the byte count of `Invalid JSON`, from a
+missing brace in the probe's own request. The real figures were **418
+in, 457 out**.
+
+**A length is computable from a failure, and a failure is usually
+SHORTER than a success.** So an error does not merely evade a size
+check — it **flatters** it. Every other instrument error that day was
+wrong in a *plausible* direction, which is what let a reader doubt it.
+This one was wrong in the *impressive* direction.
+
+**And it generalises past bytes: a refused call is also FAST.** The same
+shape will bite the next person timing anything over a protocol, where
+an error is the quickest possible round trip and reads as a win.
+
+**The defence, and it is a habit rather than care: measure the response
+you have read, never the response you assumed you got.** Print it, or
+assert something only a success can satisfy, *before* taking its length.
+
+**It is the same rule as reading a verdict off a file rather than a
+pipe, and the pair is worth keeping together: in neither case did the
+arithmetic fail.** `$?` really was `tail`'s status; 76 really was that
+response's length. Both are **attribution errors wearing a
+measurement's clothes** — a number correctly computed from the wrong
+object — which is why neither looks wrong on inspection. There is no
+digit to re-check.
+
+**And the polarity is what tells you how long one survives.** The pipe
+case fails *both* ways — a green `tail` over a red `nix` flatters, a
+SIGPIPE 141 over a success alarms — which is why it was found twice,
+from two directions, within an afternoon. A length taken off an error
+can only ever flatter, because a failure is shorter and faster than a
+success. **The alarming half gets found; the flattering half gets
+quoted.** So the question is not only *which way does this instrument
+fail* but *what is this number a number OF* — and a measurement that
+can only err in the pleasing direction has no natural discovery path at
+all.
+
 ### The thread through all of it (2026-09-12)
 
 **Having the information written down is not the same as it being in
