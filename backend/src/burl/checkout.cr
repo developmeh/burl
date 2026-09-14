@@ -321,7 +321,7 @@ module Burl
           rs.each do
             id = rs.read(Int64)
             stable_id = rs.read(String)
-            hash = rs.read(String?)
+            hash = Merkle.hex?(rs.read(Bytes?))
             @ids[stable_id] = id
             @hashes[id] = hash if hash
           end

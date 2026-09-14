@@ -78,7 +78,30 @@ row 1 marker none
 # what removing its index actually saves once real edge rows exist),
 # and the first ticket to make that mistake would be the first
 # committed number in this file that was inferred rather than measured.
-footer_file scenario.burl - 274.1 KB - 6 notes
+#
+# 274.1 -> 262.1 KB with ticket #542, the second *shrink* in this list
+# and the first that changes what an object IS rather than how a table
+# is indexed. Every hash column becomes a 32-byte BLOB instead of 64
+# hex characters, and a note object stops carrying its blocks' and
+# children's hashes inline -- `object_edges` is the one copy, and the
+# body keeps only the two counts that partition it (`burl-note-v5`,
+# `burl-tree-v3`).
+#
+# Three pages, and the two numbers are kept apart the way #447's are,
+# because they answer different questions and the fixture's is NOT the
+# bare schema's scaled up. A fresh `sqlite3` database built from
+# schema.sql is **61 pages before and 61 after**, page_size 4096 both
+# times -- **zero**, because an empty B-tree costs the same whatever
+# its column types are. The twelve kilobytes are entirely the fixture's
+# own rows: every version this demo tree's notes were saved at, each
+# note object shedding its inline hash list and every edge row halving.
+#
+# Measured by building the seeded demo through `seed_demo` on both
+# trees, minutes apart on one machine, rather than inferred from the
+# footer this line is asserting: **280,724 bytes at b4eb0dd6 and
+# 268,436 here.** The same probe file compiled against each worktree,
+# for the same reason the AC's two arms share one rig.
+footer_file scenario.burl - 262.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

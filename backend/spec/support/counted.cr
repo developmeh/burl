@@ -159,6 +159,6 @@ module Burl::Support::Counted
   # `burl.burl` grow 10.6 MB to 18.8 MB in a single session.
   def self.note_object_size(db : DB::Database, merkle : Burl::Merkle, note_id : Int64) : Int64
     hash = merkle.hash_of(note_id) || raise "note #{note_id} has no hash"
-    db.scalar("SELECT size FROM objects WHERE hash = :hash", hash).as(Int64)
+    db.scalar("SELECT size FROM objects WHERE hash = :hash", Burl::Merkle.bin(hash)).as(Int64)
   end
 end

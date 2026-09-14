@@ -549,7 +549,7 @@ describe Burl::Database do
         stamps.each_with_index do |stamp, i|
           db.db.exec("INSERT INTO merkle_roots (name, hash, kind, created_at) " \
                      "VALUES (:name, :hash, 'checkpoint', :ts)",
-            "checkpoint:spec#{i}", hash,
+            "checkpoint:spec#{i}", hash_bin(hash),
             (stamp + i.minutes).to_s("%Y-%m-%dT%H:%M:%S.000Z"))
         end
 
@@ -630,8 +630,8 @@ describe Burl::Database do
         # needs is for nothing else to be holding the tree.
         db.compact!(history_keep: 0, history_max_age_days: 0,
           checkpoint_dense_hours: 0)
-        db.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", stale_tree).should eq(0)
-        db.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", live_tree).should eq(1)
+        db.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", hash_bin(stale_tree)).should eq(0)
+        db.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", hash_bin(live_tree)).should eq(1)
       end
     end
   end
@@ -1036,7 +1036,7 @@ describe Burl::Database do
           db.compact!(history_keep: 0, history_max_age_days: 0)
 
           db.merkle.root_hash_named("fork:#{copy_id}").should eq(fork_root)
-          db.db.query_one?("SELECT 1 FROM objects WHERE hash = :h", fork_root, as: Int64)
+          db.db.query_one?("SELECT 1 FROM objects WHERE hash = :h", hash_bin(fork_root), as: Int64)
             .should_not be_nil
         end
       end

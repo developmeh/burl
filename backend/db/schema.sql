@@ -1412,4 +1412,16 @@ CREATE TABLE file_settings (
 -- file grows and its ZIP end-of-central-directory stops being where the
 -- tail says. Eight examples failed that way here, in five different
 -- spec files, and only three of them were about a version number.
-PRAGMA user_version = 20;
+--
+-- **21 is #542**: every hash column becomes a 32-byte BLOB and a note
+-- object stops carrying its blocks' and children's hashes inline
+-- (`burl-note-v5`, `burl-tree-v3`). `Migrate.to_v21` clears the object
+-- store and the rebuild at the end of `Migrate.run` refills it from
+-- `notes`/`blocks`, so every checkpoint, retention snapshot and fork
+-- pin in every existing file is gone the once.
+--
+-- The paragraph above earned itself again: this bump forgot this line
+-- and **eleven examples across seven spec files** went red, three of
+-- them about a version number and the other eight about file sizes,
+-- schema stamps and a WAL mode.
+PRAGMA user_version = 21;

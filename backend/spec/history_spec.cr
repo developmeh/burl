@@ -331,14 +331,24 @@ describe "history retention (ADR-0026)" do
         # spells the target's two. A real disagreement, and the kind the
         # comparison exists to catch.
         kept = db.merkle.root_children(db.merkle.root_hash_named(checkpoint).not_nil!).first
-        text = Burl::Merkle.serialize_root([kept, kept])
-        doubled = Burl::Merkle.digest(text)
+        # **BOTH edges are written now (#542).** The body carries the
+        # child count and the edges carry the hashes, so a root saying
+        # "two children" with one edge row is not a well-formed root
+        # naming a note twice -- it is an object `.parse_root_object`
+        # refuses outright, which would make this example raise for the
+        # wrong reason. Two rows, same child, `seq` 0 and 1: the
+        # well-formed-but-unreproducible target this example needs.
+        blob = Burl::Merkle::Blob.of("root",
+          Burl::Merkle.serialize_root(2, false), [kept, kept])
+        doubled = blob.hash
         db.db.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'root', ?, ?)",
-          doubled, text.bytesize, text)
-        db.db.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, 0, ?)",
-          doubled, kept)
+          hash_bin(doubled), blob.text.bytesize, blob.text)
+        2.times do |seq|
+          db.db.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)",
+            hash_bin(doubled), seq, hash_bin(kept))
+        end
         db.db.exec("INSERT INTO merkle_roots (name, hash, kind) VALUES ('history:mismatch', ?, 'history')",
-          doubled)
+          hash_bin(doubled))
 
         expect_raises(Burl::Checkout::Error, /rolled back/) do
           db.revert_to!("history:mismatch")
@@ -388,8 +398,8 @@ describe "history retention (ADR-0026)" do
         # `Merkle#root_children` before it has written anything. The
         # foreign key on `merkle_roots.hash` is satisfied, so the
         # fixture tests the verb rather than the schema.
-        block = db.db.scalar("SELECT hash FROM objects WHERE kind = 'block' LIMIT 1").as(String)
-        db.db.exec(<<-SQL, block)
+        block = db.db.scalar("SELECT hash FROM objects WHERE kind = 'block' LIMIT 1").as(Bytes).hexstring
+        db.db.exec(<<-SQL, hash_bin(block))
           INSERT INTO merkle_roots (name, hash, kind)
           VALUES ('history:unresolvable', :hash, 'history')
           SQL

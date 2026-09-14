@@ -1444,6 +1444,53 @@ describe Burl::Merkle do
       end
     end
 
+
+    # The `ELSE ''` arm, and it is a **behavioural** gate rather than a
+    # reading of the SQL: without it a kind none of the four `WHEN`s
+    # names yields NULL, `x <> NULL` is NULL rather than true, and the
+    # object is invisible to this method however it is written. Found
+    # by `burl-a1` while adding a fifth `objects.kind` on its own
+    # branch; its mutation left all three examples above green, which
+    # is why this one exists rather than a comment.
+    #
+    # **The `CHECK` has to be got round to plant the fixture**, and that
+    # is the point rather than a hack: burl cannot write a fifth kind,
+    # and the population this method exists for is *a file something
+    # else wrote or repaired* -- the same route `Reason::Missing`
+    # documents for a foreign key one describe up.
+    # `ignore_check_constraints` is the shortest honest way to be that
+    # something else, and it is turned back on immediately.
+    #
+    # The control is the second half: a row of a **known** kind planted
+    # the same way is still reported, so a green first half cannot be
+    # the fixture failing to land.
+    it "reports an object whose kind no arm names, which NULL would hide" do
+      with_test_db do |db|
+        Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+        db.save
+        db.merkle.tag_mismatches.should be_empty
+
+        db.db.exec "PRAGMA ignore_check_constraints = ON"
+        db.db.exec(<<-SQL, hash_bin("e" * 64), "12:burl-note-v4,0:,", 18)
+          INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'stranger', :b, :n)
+          SQL
+        db.db.exec(<<-SQL, hash_bin("f" * 64), "12:burl-note-v4,0:,", 18)
+          INSERT INTO objects (hash, kind, body, size) VALUES (:h, 'note', :b, :n)
+          SQL
+        db.db.exec "PRAGMA ignore_check_constraints = OFF"
+
+        found = db.merkle.tag_mismatches.to_h { |row| {row.hash, row} }
+        # The control first: the known kind is reported, so the fixture
+        # really did plant two rows this method can reach.
+        found["f" * 64].kind.should eq("note")
+        # And the member `ELSE ''` exists for.
+        found["e" * 64].kind.should eq("stranger")
+        found["e" * 64].tag.should eq("burl-note-v4")
+        # `accepted_tags` answers nothing for a kind it does not know,
+        # so an unknown kind is a defect rather than a rehash pending.
+        found["e" * 64].status.should eq(Burl::Merkle::TagMismatch::Status::Unreadable)
+      end
+    end
     # It measures and does not refuse, which is a property of the *file*
     # rather than of this method: a database holding one still opens,
     # still reads, and still saves. That is deliberate -- the one

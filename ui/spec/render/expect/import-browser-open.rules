@@ -25,7 +25,7 @@ conflicts_queued 0
 conflict_index -1
 # The tree and footer are untouched: nothing has been written, so the
 # file is the same size it was and still holds its six notes.
-footer_file scenario.burl - 274.1 KB - 6 notes
+footer_file scenario.burl - 262.1 KB - 6 notes
 footer_chip nav
 
 # The hint, before it is wrapped (#200) -- the ordinary one-line case,

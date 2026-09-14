@@ -32,14 +32,20 @@ private def plant_v1_root!(db : Burl::Database) : String
     io << count.bytesize << ':' << count << ','
     children.each { |child| io << child.bytesize << ':' << child << ',' }
   end
+  # A `burl-tree-v1` body is self-contained, so its hash is still the
+  # digest of its own bytes (#542) -- the preimage and the body are the
+  # same thing for an object written before edges were the only copy.
+  # The edges are written anyway, because the guard this fixture is for
+  # reads the live root's TAG and the collector reads its edges, and a
+  # planted root with no edges would be a different defect.
   hash = Burl::Merkle.digest(text)
   db.db.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (:hash, 'root', :size, :body)",
-    hash, text.bytesize, text)
+    hash_bin(hash), text.bytesize, text)
   children.each_with_index do |child, seq|
     db.db.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (:p, :s, :c)",
-      hash, seq.to_i64, child)
+      hash_bin(hash), seq.to_i64, hash_bin(child))
   end
-  db.db.exec("UPDATE merkle_roots SET hash = :hash WHERE name = 'live'", hash)
+  db.db.exec("UPDATE merkle_roots SET hash = :hash WHERE name = 'live'", hash_bin(hash))
   hash
 end
 
@@ -174,7 +180,7 @@ describe Burl::FileSettings do
     it "a file with no pins carries an empty settings field and no settings object" do
       with_test_db do |db|
         Burl::Notes.new(db.db).create(nil, "A note")
-        root_body(db).should start_with("12:burl-tree-v2,-")
+        root_body(db).should start_with("12:burl-tree-v3,-")
         db.merkle.root_settings(db.merkle.root_hash).should be_nil
         db.merkle.root_object(db.merkle.root_hash).settings.should be_nil
         db.db.scalar("SELECT COUNT(*) FROM objects WHERE kind = 'settings'").should eq(0)
@@ -188,7 +194,7 @@ describe Burl::FileSettings do
         notes.create(nil, "Two")
         settings_for(db).set!("font_size", "14")
         root = db.merkle.root_hash
-        root_body(db).should start_with("12:burl-tree-v2,+")
+        root_body(db).should start_with("12:burl-tree-v3,+")
         children = db.merkle.root_children(root)
         children.size.should eq(2)
         children.each { |child| db.merkle.object_kind(child).should eq("note") }
@@ -226,31 +232,18 @@ describe Burl::FileSettings do
       end
     end
 
-    it "reads a burl-tree-v1 root as a forest with no pins, so an older pin or checkpoint is still a base" do
-      with_test_db do |db|
-        notes = Burl::Notes.new(db.db)
-        notes.create(nil, "Kept")
-        current = db.merkle.root_hash
-        v1 = plant_v1_root!(db)
-        db.merkle.root_children(v1).should eq(db.merkle.root_children(current))
-        db.merkle.root_settings(v1).should be_nil
-        db.merkle.root_object(v1).settings.should be_nil
-        # Stale, not unreadable: a v1 root the parser reads is reported
-        # -- the measurement is of what is written -- under the number
-        # that means "rehash pending", not the one that means defect.
-        rows = db.merkle.tag_mismatches
-        rows.map(&.hash).should eq([v1])
-        rows.first.status.should eq(Burl::Merkle::TagMismatch::Status::Stale)
-        rows.count(&.unreadable?).should eq(0)
-        Burl::Merkle.accepted_tags("root").should eq(["burl-tree-v2", "burl-tree-v1"])
-        # Current first, then every superseded tag a reader still
-        # accepts -- v4 (#60) added itself to the front and pushed v3
-        # into the list rather than replacing v2.
-        Burl::Merkle.accepted_tags("note")
-          .should eq(["burl-note-v4", "burl-note-v3", "burl-note-v2"])
-        Burl::Merkle.accepted_tags("nonsense").should be_empty
-      end
-    end
+    # **"reads a burl-tree-v1 root as a forest with no pins" lived here,
+    # and #542 removed its subject.** `.parse_root_object` reads exactly
+    # one tag now: migration 21 clears the object store and rebuilds the
+    # live tree, so a migrated file holds no `burl-tree-v1` or
+    # `burl-tree-v2` root to read forward, and keeping an arm for bytes
+    # that cannot be there would be #542 rule 4 with an exception in it.
+    #
+    # It also asserted `accepted_tags` listing the superseded tags.
+    # `accepted_tags` still exists and still answers one tag per kind --
+    # `merkle_spec`'s "refuses every superseded note tag, v4 included"
+    # and "refuses every superseded tree tag" are the direct form of
+    # what this was checking sideways.
   end
 
   # §6 -- the drain, per key. Written once `Import.read_source` (#388)
@@ -295,27 +288,13 @@ describe Burl::FileSettings do
     # root is the first case that check meets in every existing file's
     # retained history, since `to_v18` is the first serialisation bump
     # after the equality was written.
-    it "reverts to a burl-tree-v1 root: the rebuilt v2 root is the restated target" do
-      with_test_db do |db|
-        notes = Burl::Notes.new(db.db)
-        notes.create(nil, "Kept", body: "under the old root")
-        v1 = plant_v1_root!(db)
-        old = db.merkle.retain!("recorded before v18", v1)
-        # Diverge: a new note and a pin, both to be undone.
-        notes.create(nil, "Later")
-        settings_for(db).set!("font_size", "14")
-        db.merkle.root_hash.should_not eq(v1)
-
-        Burl::Checkout.revert!(db, old, device: "dev-revert")
-        notes.all.map(&.title).should eq(["Kept"])
-        settings_for(db).size.should eq(0)
-        live = db.merkle.stored_root_hash.not_nil!
-        live.should_not eq(v1)
-        db.merkle.object(live).not_nil!.should start_with("12:burl-tree-v2,-")
-        db.merkle.restated(v1).should eq(live)
-        db.merkle.consistent?.should be_true
-      end
-    end
+    # **"reverts to a burl-tree-v1 root" lived here, and it is the same
+    # disposition as the example above plus `Merkle#restated`'s.** A
+    # revert to a root in a superseded tag is a revert to a root that
+    # cannot be in a migrated file; `#restated`'s header carries the
+    # ledger, and the example below -- current objects restating to
+    # themselves, pins included -- is what still holds the settings arm
+    # of `#restated` up.
 
     it "restated keeps a v2 root's settings field, so a stale target with pins still compares equal" do
       with_test_db do |db|
@@ -346,7 +325,7 @@ describe Burl::FileSettings do
         # Nothing else is stale: no table missing, the notes current.
         # Only the root's own bytes say this file needs work.
         Burl::Migrate.run(db.db).should be_true
-        root_body(db).should start_with("12:burl-tree-v2,")
+        root_body(db).should start_with("12:burl-tree-v3,")
         db.merkle.consistent?.should be_true
         # And now current, so the open is idempotent.
         Burl::Migrate.run(db.db).should be_false

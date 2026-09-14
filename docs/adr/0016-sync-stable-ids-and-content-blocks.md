@@ -956,6 +956,146 @@ path at all — the drain writes rows with plain SQL and the link pass
 runs after commit (0040 §6). The ordering is real and is enforced
 elsewhere.
 
+## Amendment, 2026-09-14: an object hash never appears in an object's body, and every hash column is 32 bytes
+
+Ticket [#542](https://todo.sr.ht/~ninjapanzer/burl/542). Two changes
+that are one change, and the sentence that carries both:
+
+> **An object hash never appears in an object's body; it is an edge. A
+> hash that names no object appears as hex.**
+
+`burl-note-v5` and `burl-tree-v3`. Where a note object carried
+`<block count> <block hash>... <child count> <child hash>...`, it now
+carries `<block count> <child count>` and nothing else — `object_edges`,
+ordered by `seq`, is the one copy. A root keeps a bare `+`/`-` marker
+where its settings hash was. The field list in the 2026-08-23 addendum
+above is two versions stale again and is left as written, for the reason
+that one gives.
+
+The second half of the rule is what keeps `file.content_hash` and
+`link.content_hash` inline. Those name rows in `files`/`sqlar`, not in
+`objects`, so there is no edge for them to be, and they stay 64 hex
+characters — on the wire (`GET /file/<sha256>`, [0034](0034-a-burl-is-served-over-http-to-a-burl.md),
+[0038](0038-re-hydration-is-a-fetch-by-content-hash.md)) and in their
+own columns.
+
+### What was measured, because the premise in #542's own title was wrong
+
+The ticket is titled *"the object store spends its bytes on note
+versions, not roots"* and that is right. On the author's notebook the
+day this landed, 117,450,478 bytes:
+
+| | |
+|---|---|
+| `objects` + `object_edges` + their two indexes | **93.5 MiB — 84.7% of the file** |
+| a note object's stored body, average | **13,477 bytes, of which 319 is the note** |
+| edges per note object, average | 193.5 |
+
+**The hashes were 97.6% of a note object.** A root costs about 1 KB and
+fourteen edges; the premise that roots are the cost is true and was
+never the binding one.
+
+### The invariant moved, and it is the load-bearing consequence
+
+**An object is no longer stored under the SHA-256 of its `body`.** It is
+stored under the SHA-256 of its *preimage*: the body, then every object
+hash it names, in edge order, each framed as a hex netstring exactly as
+it used to be. `Merkle::Blob.of` is the only thing that composes it, so
+the two cannot drift, and `merkle_spec`'s "stores every object under the
+hash of its own preimage" is the restated form of the example that used
+to say *bytes*.
+
+**The hash still covers every block hash and every child hash.** A
+scheme where it did not would hash two notes with different blocks
+identically, and the Merkle tree's whole claim — descend only where the
+hashes differ — would be false. For an object with no edges (a block, a
+settings object) the preimage *is* the body, so the older sentence is
+still exactly true of them.
+
+The injectivity argument in "Why it is injective" above is unchanged:
+every variable-length field is still preceded by its exact byte length,
+the field count is still fixed by the tag, and the two counts that
+replaced the two lists are themselves netstrings.
+
+### `object_edges` becomes the only copy, and its original reason is why
+
+The 2026-08-15 addendum argues that `object_edges` duplicates what
+`objects.body` already says, and that **the redundancy is the point:
+garbage collection must never have to parse an object.** That property
+is untouched, and it is precisely why the surviving copy is this one.
+`REACHABLE_CTE` did not change by a character.
+
+What did change is which artefact answers *where do the blocks end and
+the children begin*. The answer is **the body's two counts**, and this
+is not a new convention — it is the one `#root_edges` and
+`.parse_root_object` have followed since [0040](0040-a-pinned-setting-is-document-data-and-a-field-of-the-root.md),
+where a root's settings hash and its child notes already shared one
+flat ordered list with no kind column.
+
+**`objects.kind` is deliberately not that schema.** It is an index and a
+good one — `Migrate.live_tree_current?` selects the note subset with it
+— but `Import.apply!` copies it verbatim out of a received file, and
+`.tag_for_kind` says outright that kind and tag are two records of one
+fact that can disagree. The body is covered by the hash the object is
+stored under; the kind column is not. **A partition read off the body
+cannot be lied about without changing the hash.**
+
+### Hashes are 32-byte BLOBs in the seven tables that hold one
+
+`objects`, `object_edges`, `merkle_roots`, `merge_conflicts`,
+`note_hashes`, `published_copies`, `imports`. Hex stays the in-process
+type and the wire type; `Merkle.bin`/`Merkle.hex` are the only boundary.
+
+**`objects.body` stays TEXT, and this change made that argument stronger
+rather than weaker.** The schema's own comment says `body` is TEXT so
+that `SELECT body FROM objects` in stock `sqlite3` shows a readable note
+— [0011](0011-sqlite-lean-tail-polyglot.md)'s recovery ladder, worth
+more than type purity. Binary hashes *inline* would have forced the
+column to BLOB and destroyed that. Taking them out entirely leaves the
+body as prose. It is also what keeps `Merkle#tag_mismatches` able to
+read an object's tag with `substr`/`instr` in SQL.
+
+### Migration 21: rebuild from the live tree, drop everything else
+
+Paul's decision, 2026-09-13, in his words: *"this is essentially alpha
+software so cross version is meaningless"*, and *"pick rebuild and
+drop"*. `notes` and `blocks` are the source of truth for live content,
+so `Migrate.to_v21` clears `objects`, `object_edges`, `note_hashes` and
+`merkle_roots` and the rebuild at the end of `Migrate.run` refills them.
+
+**Every checkpoint, retention snapshot and fork pin in every existing
+file is gone the once**, and a published copy not yet drained loses its
+merge base and must be re-published. A drain attempted across the
+boundary is refused — before any object is parsed — and `import_spec`
+asserts that ordering rather than assuming it.
+
+**One thing it destroys that the ticket did not enumerate**: an
+unresolved `merge_conflicts` row names its three sides by object hash,
+those objects are about to go, and keeping them alive would keep
+*unreadable* objects alive, since rule 4 is that no old-tag object is
+readable afterwards. The queue is cleared and the count is **announced
+on stderr** rather than dropped silently. Measured on the only real
+notebook anybody has: zero rows. That is an argument for the choice
+being cheap, not an argument that the case does not exist.
+`write_conflicts` is untouched by any of it, and the asymmetry is
+#338/#361's: it stores `theirs_text` as TEXT and names no object,
+because the write that lost was never applied.
+
+### Rule 4: no cross-version read path
+
+`.parse_note` and `.parse_root_object` read exactly one tag each. The
+read-forward arms for `burl-note-v2`/`v3` ([#387](https://todo.sr.ht/~ninjapanzer/burl/387))
+and `burl-tree-v1` are gone, **and `burl-note-v4` with them** — keeping
+two while dropping the newest would be an inconsistency nobody could
+explain later, and after migration 21 the population of all three is the
+same: zero.
+
+`Merkle#restated` (#479), which repairs `Checkout.revert!`'s
+`rebuilt == target` equality across a tag bump, is **kept and its
+non-identity population is empty**. The next bump may not carry a
+rebuild-and-drop, and deleting it would mean rediscovering #479 the hard
+way.
+
 ## Consequences
 
 **What this buys.** Rename stops breaking links, and `resolve_title`'s

@@ -624,7 +624,7 @@ describe Burl::Conflicts do
       home.save
 
       mine_hash = home.db.scalar(
-        "SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL").as(String)
+        "SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL").as(Bytes).hexstring
       home.merkle.block_object(mine_hash).text.should eq("MINE at the desk")
 
       home.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
@@ -659,7 +659,7 @@ describe Burl::Conflicts do
   # because the queue holds nothing there to look at.
   it "stops holding a resolved row's objects, so a later compact! frees them" do
     with_queued_conflict do |home, _, note_id|
-      mine_hash = home.db.scalar("SELECT mine_hash FROM merge_conflicts").as(String)
+      mine_hash = home.db.scalar("SELECT mine_hash FROM merge_conflicts").as(Bytes).hexstring
       blocks = Burl::Blocks.new(home.db)
       blocks.set_text(blocks.of(note_id)[0].stable_id,
         "Later edit while conflict pending")
@@ -671,7 +671,7 @@ describe Burl::Conflicts do
       home.db.exec("UPDATE merkle_roots SET created_at = '2000-01-01T00:00:00.000Z' " \
                    "WHERE kind IN ('history', 'checkpoint')")
       home.compact!
-      home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", mine_hash)
+      home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", hash_bin(mine_hash))
         .as(Int64).should eq(1)
 
       row = home.pending_conflicts.first
@@ -681,7 +681,7 @@ describe Burl::Conflicts do
                    "WHERE kind IN ('history', 'checkpoint')")
       home.compact!
 
-      home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", mine_hash)
+      home.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = :h", hash_bin(mine_hash))
         .as(Int64).should eq(0)
       home.merkle.roots.map(&.name).count { |n| n.starts_with?("import:") }.should eq(0)
       home.merkle.consistent?.should be_true
@@ -1267,7 +1267,7 @@ describe Burl::Conflicts do
   it "keeps parent contested on a cycle row, where base and mine agree about it" do
     with_queued_cycle_conflict do |home, _, alpha, beta|
       base_hash, mine_hash = home.db.query_one(
-        "SELECT base_hash, mine_hash FROM merge_conflicts", as: {String?, String?})
+        "SELECT base_hash, mine_hash FROM merge_conflicts", as: {Bytes?, Bytes?}).map { |b| hash_hex?(b) }
       base = home.merkle.note_object(base_hash.not_nil!)
       mine = home.merkle.note_object(mine_hash.not_nil!)
       base.parent_stable_id.should eq(mine.parent_stable_id)

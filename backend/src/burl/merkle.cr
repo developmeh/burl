@@ -947,19 +947,32 @@ module Burl
     # is decided against this list, and the distinction it draws is the
     # whole of what `burl stats`' two numbers mean.
     #
-    # A root recorded before `burl-tree-v2` -- every fork pin, checkpoint
-    # and history root in every file older than #49 -- is a
-    # `burl-tree-v1` object, and `.parse_root_object` reads it. It is
-    # *stale*, not unreadable: the store says `root`, the bytes say a
-    # root, and a reader gets a root. Reported under the same number as
-    # a defect, it would make `burl stats` print the size of a file's
-    # retained history as one, and a detector whose normal reading is a
-    # large number has stopped detecting. Reported under no number, the
-    # object #387 found in `burl.burl` -- visible only because a count
-    # showed something the parser refused -- would have been hidden the
-    # day `.parse_note` learned to read `burl-note-v2` forward, which it
-    # now does; that object is *stale* today and still counted. So it is
-    # two numbers out of one scan, and neither hides the other.
+    # ## THE LIST IS ONE TAG PER KIND NOW, AND `Status::Stale` HAS AN
+    # EMPTY POPULATION (#542)
+    #
+    # It used to hold the superseded tags a reader still accepted --
+    # `burl-tree-v1` for every fork pin and history root older than #49,
+    # `burl-note-v2` and `burl-note-v3` for the objects #387 found. That
+    # was the *stale* category: the store says `root`, the bytes say a
+    # root, and a reader gets a root, so reporting it under the same
+    # number as a defect would make `burl stats` print the size of a
+    # file's retained history as one, and a detector whose normal
+    # reading is a large number has stopped detecting.
+    #
+    # Migration 21 empties the object store and rebuilds the live tree,
+    # and `.parse_note`/`.parse_root_object` read exactly one tag each.
+    # **So every mismatch a migrated file can hold is `Unreadable`, and
+    # `Stale` cannot be produced.**
+    #
+    # `Status` keeps both members rather than collapsing to one, and
+    # that is a decision rather than an oversight. The two numbers exist
+    # because a tag bump *without* a rebuild-and-drop makes the stale
+    # population large overnight -- which is exactly the shape of the
+    # next bump if it does not carry a migration -- and `#tag_mismatches`
+    # is the instrument that would then be reporting a file's whole
+    # history as defects. **What is not written is an example asserting
+    # `Stale`**: it could only be built by admitting a tag no parser
+    # reads, which is the opposite of the sentence below.
     #
     # Adding a tag here is a claim that a parser reads it, and
     # `merkle_spec` holds the two together.
@@ -1109,6 +1122,25 @@ module Burl
       # means; the query does not know about `.accepted_tags` on purpose,
       # so that the count of what is written stays one scan and one
       # answer whatever the reader learns to accept later.
+      #
+      # **`ELSE ''` is not decoration, and it is a defect fix that rode
+      # in with #542 rather than part of the encoding change.** Found by
+      # `burl-a1` while adding a fifth `objects.kind` on its own branch:
+      # without an `ELSE`, a kind none of the four arms names yields
+      # NULL, `x <> NULL` is NULL rather than true, and **an object of
+      # that kind can never be reported here however it is written**.
+      # Its mutation is the evidence -- making an arm never match left
+      # all three pre-existing `tag_mismatches` examples green, three
+      # examples that could not see the hole they were written beside.
+      #
+      # The population is exactly the one this method exists for. The
+      # `CHECK` on `objects.kind` admits four values, so burl cannot
+      # write a fifth -- but a file repaired by something that did not
+      # enforce it can hold one, which is the same route
+      # `BodyMismatch::Reason::Missing` documents for a foreign key.
+      # `''` is never a body prefix, so an unknown kind is always
+      # reported; the `instr(body, ',') = 0` arm below still covers a
+      # body with no netstring at all.
       @db.query(<<-SQL, NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG) do |rs|
         SELECT hash, kind, substr(body, 1, instr(body, ',')) AS head
         FROM objects
@@ -1118,6 +1150,7 @@ module Burl
             WHEN 'root'     THEN length(:root)     || ':' || :root
             WHEN 'block'    THEN length(:block)    || ':' || :block
             WHEN 'settings' THEN length(:settings) || ':' || :settings
+            ELSE ''
           END)
           OR instr(body, ',') = 0
         SQL

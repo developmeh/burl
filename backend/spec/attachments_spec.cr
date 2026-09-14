@@ -617,12 +617,12 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Has files", body: "one")
-        before_note = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        before_note = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
         before_root = db.merkle.stored_root_hash
 
         Burl::Attachments.new(db.db).add_sqlar(note.id, "plan.txt", "hello".to_slice, "text/plain")
 
-        db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
           .should_not eq(before_note)
         # The root moved too, which is what makes the difference visible
         # to a comparison between two files rather than only locally.
@@ -641,7 +641,7 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
         notes = Burl::Notes.new(db.db)
         attachments = Burl::Attachments.new(db.db)
         note = notes.create(nil, "Has files", body: "one")
-        empty = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+        empty = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
 
         [
           -> { attachments.add_sqlar(note.id, "a.txt", "hello".to_slice, "text/plain") },
@@ -649,10 +649,10 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
           -> { attachments.add_shortcut(note.id, "/tmp/elsewhere/c.pdf", "c.pdf") },
         ].each_with_index do |attach, i|
           made = attach.call
-          after = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+          after = db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
           after.should_not eq(empty), "kind #{i} did not move the note hash"
           attachments.remove(made)
-          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
             .should eq(empty), "kind #{i} did not put the note hash back"
         end
       end
@@ -681,7 +681,7 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
         attachments = Burl::Attachments.new(db.db)
         note = notes.create(nil, "Same shape", body: "same")
         hash_now = -> {
-          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
         }
 
         first = attachments.add_sqlar(note.id, "plan.txt", "alpha".to_slice, "text/plain")
@@ -703,7 +703,7 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
         attachments = Burl::Attachments.new(db.db)
         note = notes.create(nil, "Same shape", body: "same")
         hash_now = -> {
-          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String)
+          db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring
         }
 
         first = attachments.add_chunked(note.id, "b.bin", "alpha".to_slice, nil)
@@ -731,7 +731,7 @@ describe "Burl::Attachments, seeking inside a tier-2 file" do
       with_test_db do |db|
         note = Burl::Notes.new(db.db).create(nil, "Same note", body: "one")
         attachments = Burl::Attachments.new(db.db)
-        note_hash = -> { db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(String) }
+        note_hash = -> { db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", note.id).as(Bytes).hexstring }
 
         first = attachments.add_shortcut(note.id, "/home/me/doc.pdf", "doc.pdf")
         linux = note_hash.call

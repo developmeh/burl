@@ -1627,9 +1627,9 @@ module Burl
             discovered = discover_base(conn, theirs_root)
           end
 
-          pin = copy_id ? conn.query_one?(
+          pin = copy_id ? Merkle.hex?(conn.query_one?(
             "SELECT hash FROM theirs.merkle_roots WHERE name = :name",
-            "fork:#{copy_id}", as: String) : nil
+            "fork:#{copy_id}", as: Bytes?)) : nil
 
           # Adoption: the whole reason the rest of the engine runs in
           # one store. Content-addressed, so OR IGNORE is exact; objects
@@ -1743,7 +1743,7 @@ module Burl
     private def self.names_root?(conn : DB::Connection, hash : String) : Bool
       !conn.query_one?(
         "SELECT 1 FROM theirs.merkle_roots WHERE hash = :hash LIMIT 1",
-        hash, as: Int64).nil?
+        Merkle.bin(hash), as: Int64).nil?
     end
 
     # The base for a source burl never stamped: the newest tree this
@@ -1820,7 +1820,7 @@ module Burl
     private def self.discover_base(conn : DB::Connection, theirs_root : String) : String
       named = Set(String).new
       conn.query("SELECT hash FROM theirs.merkle_roots") do |rs|
-        rs.each { named << rs.read(String) }
+        rs.each { named << Merkle.hex(rs.read(Bytes)) }
       end
       store = Merkle.new(conn)
       shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) }
