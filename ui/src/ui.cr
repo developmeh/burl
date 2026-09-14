@@ -1,6 +1,11 @@
 require "raylib-cr"
 require "raylib-cr/raygui"
 require "burl-backend/burl"
+# #520 only, and NOT from `burl-backend/burl`: it is the one thing in
+# that tree that pulls in `socket`, and `burl-mcp` performs no handoff.
+# `serve` and `discovery` are kept out of the base graph for the same
+# reason, asserted in their specs rather than assumed.
+require "burl-backend/burl/instance"
 require "./burl_ui/version"
 require "./burl_ui/layout"
 # Beside `layout.cr` rather than beside the surfaces, and for the same
@@ -269,6 +274,113 @@ if argument
   end
 end
 
+# #520's second slice: hand off to a burl that already has this file
+# open, rather than opening a second window on it.
+#
+# `63209d89` enumerated the four outcomes of a click and named this the
+# **only defective one** -- the data layer tolerates two windows on one
+# `.burl` (the lock is off the file and `concurrency_spec.cr` specs two
+# writers waiting), so it was untidy rather than dangerous. It is still
+# the wrong answer to "open this", which is a request to *see* it.
+#
+# ## Only for a file that is already there
+#
+# `Burl::Instance` keys its socket off `Database.lock_path_for`, which
+# calls `File.realpath` -- so there is nothing to key on until the file
+# exists. That is not a limitation worth working around: the three other
+# cases all end with this process owning a window anyway. A path burl is
+# about to *create* has no running holder by definition.
+#
+# ## A harness run must never hand off, and the guard is DERIVED
+#
+# A handoff exits this process. A run that was asked for a *screenshot*
+# and handed off instead would leave the harness **no PNG and a green
+# exit** -- #205's shape and #233's shape, and the one failure class this
+# repo has decided it will not tolerate.
+#
+# **The first draft of this guard was an opt-out (`BURL_UI_NO_HANDOFF`)
+# that `harness.sh` would have had to set, and it did not set it** --
+# measured, not supposed: that invocation exports twelve `BURL_UI_*`
+# variables and this was not among them, because it did not exist until
+# today. So as first written, every render scenario was one path
+# collision away from a silent green.
+#
+# An opt-out a harness must remember is the escape hatch #205 spent a
+# ticket removing: the next scenario inherits it by copying its
+# neighbour, and the failure mode is silence. **So the predicate reads
+# what MAKES a run a harness run rather than what somebody remembered to
+# add.** `BURL_UI_SCREENSHOT` and `BURL_UI_SCRIPT` are set on every
+# scenario and on no real launch; a scenario author cannot omit them,
+# because omitting them is not writing a scenario.
+#
+# `BURL_UI_NO_HANDOFF` survives as a belt for a human driving the binary
+# by hand. It is not the braces.
+#
+# ## And the absence is loud rather than green
+#
+# Skipping the handoff is not enough on its own: it makes the *common*
+# case right and says nothing about the case where a harness run really
+# does meet a live holder. That one exits **1** with a sentence, because
+# a scenario that quietly screenshotted a second window while another
+# burl held the file would be a frame nobody could explain later.
+#
+# `.holder?` is a ping that is acked and never queued, so asking cannot
+# raise the very window this is refusing to raise.
+harness_run = ENV["BURL_UI_SCREENSHOT"]?.presence || ENV["BURL_UI_SCRIPT"]?.presence
+
+if path && File.exists?(path) && !ENV["BURL_UI_NO_HANDOFF"]?.presence
+  # The socket path is capped at 107 bytes by the kernel and sits under
+  # a cache directory the person controls, so on a deep enough
+  # `XDG_CACHE_HOME` there is nowhere to put it. Everything below then
+  # degrades to burl's behaviour before the handoff existed -- correct,
+  # and **not silent**.
+  #
+  # One line, once per launch, naming the path and the limit. A feature
+  # that is quietly unavailable is how this project loses days: #205's
+  # scenario with no `.rules` reported `ok` forever, #233's probe
+  # announced the opposite of what it found, and this branch's own first
+  # harness guard would have exited 0 with no screenshot. Each was a
+  # correct state that said nothing.
+  # **`addressable?` stays the one predicate.** Recomputing the length
+  # test here to decide whether to print would be two notions of "can
+  # this be addressed" -- the defect this file's `Instance.identity`
+  # exists to have fixed, reintroduced in the message about it. The path
+  # is fetched only to *name* it, and best-effort: `socket_path_for`
+  # resolves the file, which can fail for the same reasons
+  # `addressable?` answers false.
+  unless Burl::Instance.addressable?(path)
+    socket = begin
+      Burl::Instance.socket_path_for(path)
+    rescue File::Error
+      nil
+    end
+    STDERR.puts "burl: no handoff for this file. A burl:// link will open a second window"
+    STDERR.puts "  rather than raising this one; everything else works normally."
+    if socket
+      STDERR.puts "  Its socket path is #{socket.bytesize} bytes and the kernel's limit is " \
+                  "#{Burl::Instance::SOCKET_PATH_MAX}:"
+      STDERR.puts "    #{socket}"
+      STDERR.puts "  A shorter XDG_CACHE_HOME restores it."
+    end
+  end
+
+  if harness_run
+    if Burl::Instance.holder?(path)
+      STDERR.puts "burl: #{path}"
+      STDERR.puts "  another burl is holding this file, and this is a harness run"
+      STDERR.puts "  (BURL_UI_SCREENSHOT/BURL_UI_SCRIPT). Refusing rather than handing off:"
+      STDERR.puts "  a handoff here would exit 0 having written no screenshot."
+      exit 1
+    end
+  elsif Burl::Instance.deliver(path, "open #{Burl::Instance.identity(path)}")
+    # Nothing printed on success. A link that worked should look like a
+    # window coming forward, not like a command that had something to
+    # say -- and stdout here is a browser's child process, which nobody
+    # reads.
+    exit 0
+  end
+end
+
 # Headless verification hook (ADR-0013). With BURL_UI_SCREENSHOT set to a
 # PNG path, render a few frames, write that PNG, and exit instead of
 # waiting for a human to close the window. This is what lets the render
@@ -312,6 +424,29 @@ initial_db = if path.nil?
 app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
 # What the `at_exit` above reports state from, from this line onward.
 crash_app = app
+
+# The other end of the handoff above (#520). Bound after the database is
+# open, because until then this process is not yet the holder and a
+# socket claiming it would be a lie a racing click could act on.
+#
+# `nil` when somebody bound between our `.deliver` and this line -- two
+# clicks racing to open one file, which is an ordinary thing for two
+# clicks to do. This process carries on with its own window; the outcome
+# is the duplicate window that existed before this slice, for a race
+# rather than for every click. **Not retried into a handoff**: this
+# process has the file open by now, and exiting would close a database
+# it has already opened.
+#
+# The listener is dropped, not stored: nothing takes a second reference
+# and `#close` runs from the shutdown below.
+instance_listener = path ? Burl::Instance.listen(path) : nil
+# Resolved once, here, rather than per request in the frame loop: it is
+# a syscall, it cannot change for a file this process holds open, and
+# the comparison it feeds runs inside the loop. **It is the sender's own
+# spelling** -- `Burl::Instance.identity` is the one function either end
+# uses -- so a `.burl` reached through a symlink is one name on both
+# sides rather than two that agree only when nothing is symlinked.
+instance_identity = path.try { |p| Burl::Instance.identity(p) }
 
 # `BURL_UI_CRASH_TEST=startup` (ticket #312's harness hook). Here rather
 # than in the frame loop because this point needs no display: the
@@ -630,6 +765,38 @@ until Raylib.close_window? || app.quit_requested?
   # the report says it is.
   Burl::UI::CrashReport.inject_fault!("frame", app.frame)
 
+  # #520's handoff, acted on here rather than in the fiber that received
+  # it: **raylib is not reentrant**, and raising a window from a fiber
+  # mid-frame is a different bug for somebody else to find. The listener
+  # queues; this drains once a frame, which is the same discipline every
+  # other out-of-band input in this loop follows.
+  #
+  # `restore_window` before `set_window_focused` and both unconditionally:
+  # a minimised window that is focused is still not on screen, and asking
+  # whether it is minimised first would be a read of state the window
+  # manager owns and can change between the question and the answer.
+  # Neither call does anything visible when the window is already up.
+  #
+  # **What this deliberately does NOT do is open anything.** The only
+  # request the verb can carry is for the file this process already has
+  # open -- the socket is keyed by that file -- so "open" here means
+  # *show me the one you have*. A mismatched path is a key collision and
+  # is ignored rather than acted on: opening a database because a hash
+  # collided is the failure that would justify all of this being wrong.
+  if (listener = instance_listener) && (held = instance_identity)
+    # `line` rather than `request`, which shadows the parsed-URL local
+    # of the same name a few hundred lines up. Two different things --
+    # a `BurlUrl::Request` and a handoff line -- and ameba caught the
+    # collision before a reader had to.
+    listener.take.each do |line|
+      verb, _, wanted = line.partition(' ')
+      next unless verb == "open"
+      next unless wanted == held
+      Raylib.restore_window
+      Raylib.set_window_focused
+    end
+  end
+
   # `BURL_UI_EXTERNAL_WRITE=frame:<n>:<sql>` (#543), beside the crash
   # hook and for the same reason it sits here: before `app.update`, so
   # the frame it names is the frame that sees the write. This is the
@@ -743,6 +910,16 @@ app.unload_shader_cache!
 # already dies (#324).
 composite.shutdown!
 Raylib.close_window
+
+# #520. Unlinks the socket so the next start binds rather than clearing
+# debris first.
+#
+# **Best-effort on purpose, and the code does not depend on it running.**
+# A kill -9 never reaches this line, so `Instance.deliver` treats a
+# refused connect as debris and replaces it -- which means an orderly
+# close is a tidiness, not a correctness requirement. A seam that needed
+# its own cleanup to have run would be broken by the first crash.
+instance_listener.try(&.close)
 
 # Written after the loop, from the records captured on the frame that was
 # actually photographed, so the manifest and the PNG describe the same

@@ -1,6 +1,40 @@
 # `packages.burl-docs`: the three shards' generated API docs under one
 # root, plus the check that keeps them building.
 #
+# ## It is named for what it PRODUCES, not for what it consumes
+#
+# **`burl-docs` reads nothing under `docs/`.** It is `crystal docs`
+# output from `backend/`, `ui/` and `raylib-widgets/`, so it moves when
+# **Crystal source** moves and for no other reason. Somebody has already
+# seen it in a moved-derivation set after a code change and inferred
+# that `docs/` must therefore be a directory fileset. It is not, and the
+# inference is the `burl-format`/`burl-unreachable` shape one directory
+# over: a name read as its input when it names its output.
+#
+# What actually consumes `docs/`, exhaustively (measured 2026-09-14,
+# #520):
+#
+#     docs/adr       -> checks.burl-adr-status        (src = ../../docs/adr)
+#     docs/diagrams  -> checks.burl-diagrams-manifest (src = ../../docs/diagrams)
+#     docs/handoff   -> checks.burl-handoff-order     (copied, not a src=)
+#
+# **Three subdirectories and never `docs/` itself**, and nothing anywhere
+# takes the repo root -- no `src = ../..`, no `src = ./.`, no
+# `inputs.self`.
+#
+# So a new file under `docs/release/` moves no derivation. Measured with
+# `nix eval` over two revisions differing by **exactly that one file**:
+# `burl-docs`, `burl-adr-status`, `burl-handoff-order`,
+# `burl-diagrams-manifest`, `burl-backend-spec`, `burl-ui-render` and
+# `burl-format` all identical.
+#
+# **The first attempt at that measurement was confounded and said the
+# opposite.** It compared two commits differing in five files, four of
+# them Crystal, and reported `burl-docs` MOVED -- true, and caused by the
+# Crystal rather than by the doc. A derivation-identity question needs
+# two revisions differing by the one thing being asked about; anything
+# else answers a question nobody asked.
+#
 # Its own module rather than a fourth derivation inside one of the
 # shards, because it is the only thing here that spans all three and so
 # belongs to none of them. The *generation* deliberately stays where the
