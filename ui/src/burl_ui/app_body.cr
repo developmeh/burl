@@ -1386,6 +1386,28 @@ module Burl
       # final `]` is already outside, and `pos.col == ref.start` is
       # excluded here because the first character is one of the two
       # places the caret is allowed to be.
+      #
+      # **An image anchor deliberately does not come through here, and
+      # the reason is the paragraph above** (#91). The atomicity this
+      # method provides exists because a bound link has a HIDDEN RUN: a
+      # caret inside it has no column on screen to name, so no call site
+      # may ever hold one. An image span occupies exactly ONE character
+      # -- forced by `RichText#normalize` rejecting an empty span, not
+      # chosen -- and a single character has no interior. The caret can
+      # be at the anchor or one past it and nowhere between, so there is
+      # no position to protect it from.
+      #
+      # #91 names "#42's atomic-token work" as the precedent for its
+      # anchor, and it is the precedent for the SHAPE rather than a
+      # mechanism to import: the property comes out of the encoding, and
+      # importing this machinery would be a guard over a state that
+      # cannot arise. The same reasoning this method already makes about
+      # an unbound `[[Ideas]]` -- no hidden run, nothing to protect.
+      #
+      # What an image DOES still need is in the layout piece, not here:
+      # the image is wider than the glyph of the character it anchors, so
+      # a pixel hit test measuring that character will not land where the
+      # picture is.
       private def atomic_link_at(pos : RaylibWidgets::TextEditor::Pos) : Burl::WikiLinks::Ref?
         line = @body_editor.line(pos.row)
         return nil unless line.includes?(Burl::WikiLinks::OPEN)
