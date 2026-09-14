@@ -44,7 +44,17 @@ module Burl
                     0x2194, 0x2195,
                     0x21D0, 0x21D1, 0x21D2, 0x21D3,
                     0x21D4, 0x21D5,
-                    0x2212, 0x221E])
+                    0x2212, 0x221E,
+                    # U+FFFC OBJECT REPLACEMENT CHARACTER -- the anchor a richtext
+                    # image occupies (#91). Unicode's own "an object is here",
+                    # and chosen because it is the one thing in this list a person
+                    # CANNOT type: a marker somebody can retype invites them to,
+                    # after an accidental delete, and retyping it produces no image
+                    # because nothing parses the body for image syntax. DejaVuSans
+                    # covers it -- `fc-query` reports the range `fff9-fffd` on the
+                    # exact font this flake references -- so it draws rather than
+                    # baking the tofu box this comment warns about above.
+                    0xFFFC])
         cps.sort!
         cps
       end

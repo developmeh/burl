@@ -1,0 +1,35 @@
+# A richtext image drawn from a span (#91).
+#
+# `rich-image:test-card.png` put a U+FFFC anchor at the caret and an
+# image span over it; `attach:%IMAGE%` makes that name resolve. The
+# frame is the read-only view, because burl does not render while you
+# type in any format.
+rows 6
+selected 4
+mode Tree
+format richtext
+# **The anchor is in the body and the path is not.** Nothing in this
+# text says "image" -- a person reading the note sees one character they
+# cannot type, and the source lives in the span. The anchor lands at
+# offset 0 because `edit-body` puts the caret at the start.
+body_text ￼Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+# **What the VIEW laid out, which is the instrument that caught this
+# scenario's first defect** (#91).
+#
+# The anchor is absent: the picture occupies its position and the
+# character is never drawn. `Bold,` is complete and follows the image on
+# its first row.
+#
+# The eight blank rows are the image's height expressed in text rows --
+# the picture is 176px tall against a 22px row, and the layout reserves
+# the rows it covers. A change to the fit, the scale or the row height
+# moves that count, which is the point of pinning it.
+#
+# **This line was not here when the golden was first recorded, and the
+# golden was wrong.** The frame was rules-green at 37 assertions while
+# drawing the anchor as text and eating the `B` of `Bold` -- a span
+# shifted twice. Nothing in the manifest was consulted about it because
+# nothing asserted `body_drawn`; the defect was found by looking at the
+# picture. 54 of the corpus's scenarios already use this directive, and
+# these two did not.
+body_drawn Bold,\n\n\n\n\n\n\n\nitalic, and coloured\nruns\n\nlive beside the plain\ntext, not inside it.

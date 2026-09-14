@@ -214,8 +214,28 @@ module Burl
       # `ImageFailure`.
       private def append_image(spans : Array(StyledSpan), node : Markdown::Node,
                                size : Int32, face : Fonts::Face, strike : Bool) : Nil
-        url = node.url
-        alt = image_alt(node, size)
+        append_image_source(spans, node.url, image_alt(node, size),
+          size, face, strike)
+      end
+
+      # The same thing for a caller that has a source and a label rather
+      # than a markdown node (#91).
+      #
+      # **Extracted rather than copied**, and that is #91's own
+      # instruction: *"use whatever layout model #84 landed rather than
+      # inventing a second"*. Everything below the first two lines of
+      # `#append_image` was already format-agnostic -- resolution,
+      # absence, the texture cache, the fit, and all four failure
+      # labels -- and a richtext image span differs from a markdown one
+      # only in where the source string came from.
+      #
+      # A second implementation would be a second set of failure states
+      # to keep in step, and `body_images`' manifest contract would then
+      # have two producers that have to agree about `state` rather than
+      # one that cannot disagree with itself.
+      private def append_image_source(spans : Array(StyledSpan), url : String?,
+                                      alt : String, size : Int32,
+                                      face : Fonts::Face, strike : Bool) : Nil
         attachment = AttachmentRefs.resolve(@attachments, url)
         unless attachment
           spans << unavailable_image_span(alt, url.presence || "(no source)",

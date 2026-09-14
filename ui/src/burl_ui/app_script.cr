@@ -464,6 +464,38 @@ module Burl
         # remote write arrives; a scenario that typed and did not save
         # would take the ordinary "only the buffer moved" arm and queue
         # nothing.
+        # `"rich-image:src"` -- put an image span at the caret in a
+        # richtext body, with `src` as its source (#91).
+        #
+        # **This seeds a span. It is not a gesture, and it must not be
+        # mistaken for one.** #91 names two real affordances -- drag an
+        # image in, and repoint an existing one at a different
+        # attachment or path -- and neither exists yet. When drag-in
+        # lands it needs **its own scenario exercising the real drop**;
+        # this verb does not cover it and must not be cited as covering
+        # it. Two scenarios testing two different things is fine; one
+        # standing in for the other is the shape this project has
+        # already written down, where a scripted dispatch stood in for a
+        # gesture nobody had tested.
+        #
+        # It exists on `"remote-write:"`'s standing, one branch below:
+        # **the corpus needs a state the UI cannot yet produce.** The
+        # subject of the scenarios that use it is the DRAW -- what a
+        # richtext image looks like when its source resolves and when it
+        # does not -- and how the note came to have the span is not what
+        # they assert.
+        #
+        # The alternative was seeding the fixture, and the cost that
+        # ruled it out is recurring rather than one-time: an image in the
+        # shared demo note puts a marker into **24** frames that have no
+        # interest in images -- measured off the manifests, not guessed --
+        # and every later change to the anchor, the failure label or the
+        # scale re-records all 24 again, each re-record a chance for a
+        # real mover to hide among them.
+        if step.starts_with?("rich-image:")
+          rich_insert_image!(step[11..])
+          return
+        end
         if step.starts_with?("remote-write:")
           row_s, _, text = step[13..].partition(':')
           script_remote_write!(row_s.to_i, text.gsub("\\n", "\n"))
