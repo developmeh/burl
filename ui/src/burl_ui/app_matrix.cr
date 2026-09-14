@@ -1355,7 +1355,7 @@ module Burl
         return if moved == source
 
         before = body_text
-        replace_body_row!(row, source, moved)
+        replace_body_row!(row, moved)
         sync_rich_spans!(before, body_text)
         @body_autosaver.edited
         flush_body!

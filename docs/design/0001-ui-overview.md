@@ -452,15 +452,20 @@ coordinate system"* — and that, not the absence of a caret, is what the
 line actually is. A caret may cross a projection; what may not happen is
 a second thing for offsets to count in.
 
-And that same draft said undo sees such an edit as one. **It does not,
-yet.** A checkbox toggle goes through `#replace_body_row!` as `move_to`,
-N `delete_backward`, one `insert_text`; `TextEditor` coalesces
-consecutive deletes into one snapshot and `insert_text` always pushes
-its own, so a toggle is **two** undo steps and the first leaves the row
-**empty** — the deletion runs to `source.size`, so it takes the whole
-line, not just a prefix. Measured, not read.
+And that same draft said undo sees such an edit as one. **It did not,
+and saying so is what fixed it.** A checkbox toggle went through
+`#replace_body_row!` as `move_to`, N `delete_backward`, one
+`insert_text`; `TextEditor` coalesces consecutive deletes into one
+snapshot and `insert_text` always pushes its own, so a toggle was **two**
+undo steps and the first left the row **empty** — the deletion ran to
+the old line's length, so it took the whole line rather than a prefix.
+Three keystrokes reached it: tick in the structural view, `E` into the
+editor, Ctrl-Z.
 
-That is a defect a person meets in three keystrokes, and it is
-[#79](https://todo.sr.ht/~ninjapanzer/burl/79)'s own requirement rather
-than somebody else's: it was found by checking this section's inferred
-sentence, and the ticket that produced it owns it.
+It is one step now. `TextEditor#replace_line` writes the row inside a
+single snapshot, both grammars reach it through the same
+`#replace_body_row!`, and the depth is asserted rather than the text.
+That was [#79](https://todo.sr.ht/~ninjapanzer/burl/79)'s own
+requirement rather than somebody else's: **the defect was found by
+checking this section's inferred sentence**, so the ticket that produced
+it owns it.

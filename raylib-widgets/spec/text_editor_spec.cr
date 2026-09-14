@@ -2104,4 +2104,146 @@ describe RaylibWidgets::TextEditor do
       end
     end
   end
+
+  describe "#replace_line" do
+    # Ticket #79. The loop this replaces -- `move_to`, N `delete_backward`,
+    # `insert_text` -- is TWO undo entries, and the first undo lands on the
+    # row with its whole line gone. These examples are the depth, not the
+    # text: asserting only that one undo restores the line passes on a
+    # build that coalesces for an unrelated reason, which is what the
+    # acceptance criterion asks to rule out.
+    #
+    # `#can_undo?` is the depth instrument and it is already public, so
+    # nothing here widens the API in order to measure it. From a fresh
+    # editor: true after the replace, and FALSE after one undo, is "the
+    # stack held exactly one entry".
+    it "79: replaces a row in exactly one undo entry, and one undo restores it" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta\ngamma")
+      ed.can_undo?.should be_false
+
+      ed.replace_line(1, "beta rewritten").should be_true
+      ed.text.should eq("alpha\nbeta rewritten\ngamma")
+      ed.can_undo?.should be_true
+
+      ed.undo
+      ed.text.should eq("alpha\nbeta\ngamma")
+      # The depth assertion. On the old loop this is `true` -- a second
+      # entry is still there and a second undo would land on "alpha\n\ngamma".
+      ed.can_undo?.should be_false
+    end
+
+    # Both grammars, per the criterion, by the two line SHAPES they
+    # produce rather than by driving the app: `#replace_body_row!` is the
+    # single funnel and both `app_todotxt.cr` and `app_markdown_tasks.cr`
+    # reach this through it. A todo.txt tick makes the line LONGER (an
+    # `x ` and a completion date go on the front); a markdown tick is the
+    # SAME length (one character in the checkbox cell). Length is the axis
+    # that could plausibly separate them here, so it is the axis varied.
+    it "79: one entry whether the replacement is longer or the same length" do
+      todo = RaylibWidgets::TextEditor.new("(A) Pay rent +Home")
+      todo.replace_line(0, "x 2026-09-13 (A) Pay rent +Home").should be_true
+      todo.can_undo?.should be_true
+      todo.undo
+      todo.text.should eq("(A) Pay rent +Home")
+      todo.can_undo?.should be_false
+
+      markdown = RaylibWidgets::TextEditor.new("- [ ] Ship the drawer")
+      markdown.replace_line(0, "- [x] Ship the drawer").should be_true
+      markdown.undo
+      markdown.text.should eq("- [ ] Ship the drawer")
+      markdown.can_undo?.should be_false
+    end
+
+    # The row is rewritten in place and never destroyed, which is what
+    # keeps `BodyBlocks`' per-block flush pointed at the block it knew --
+    # the property that makes this safe to use from a task toggle at all.
+    it "79: keeps the line's identity, because the row is written rather than remade" do
+      ed = ided("alpha\nbeta\ngamma")
+      ed.replace_line(1, "beta rewritten")
+      ed.line_ids.should eq(["id0", "id1", "id2"])
+    end
+
+    # Nothing pushed when nothing changed: a caller can tell, and an undo
+    # stack does not grow an entry that would undo to the state it is
+    # already in. `#indent_lines` answers the same way for the same reason.
+    it "79: refuses a row that is out of range or already says this, pushing nothing" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.replace_line(1, "beta").should be_false
+      ed.replace_line(7, "nowhere").should be_false
+      ed.replace_line(-1, "nowhere").should be_false
+      ed.can_undo?.should be_false
+      ed.text.should eq("alpha\nbeta")
+    end
+
+    # A deletion on either side of a replace keeps its own entry, so
+    # three gestures are three entries.
+    #
+    # **This example is named for what it measures, after two goes at
+    # naming it for something else.** It was first "does not coalesce
+    # into an unrelated preceding deletion", with the delete only
+    # *before* the replace -- which cannot see coalescing at all, since
+    # that is observable from the next `#delete_backward`. Adding a
+    # delete after fixed the shape and not the name: mutating
+    # `@last_action = nil` out of `#replace_line` left this green,
+    # because `#move_to` clears it first through `#set_cursor`. The
+    # clear was never this method's, and the claimed second path never
+    # existed.
+    #
+    # What is left is true and worth pinning: the entries either side
+    # survive, which is what makes an undo after a task toggle land on
+    # the toggle rather than on somebody's earlier typing. It reds under
+    # the loop mutation, for the push.
+    it "79: a deletion either side of a replace keeps its own entry" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.move_to(Pos.new(0, 5))
+      ed.delete_backward
+      ed.text.should eq("alph\nbeta")
+
+      ed.replace_line(1, "beta rewritten").should be_true
+
+      ed.move_to(Pos.new(0, 4))
+      ed.delete_backward
+      ed.text.should eq("alp\nbeta rewritten")
+
+      # Three gestures, three entries. The first undo is the one that
+      # separates them: without the clear it lands on "alph\nbeta",
+      # because the second delete joined the first and took the replace's
+      # entry with it.
+      ed.undo
+      ed.text.should eq("alph\nbeta rewritten")
+      ed.undo
+      ed.text.should eq("alph\nbeta")
+      ed.undo
+      ed.text.should eq("alpha\nbeta")
+      ed.can_undo?.should be_false
+    end
+
+    # The omission rather than the reads (#79's cold read): `#write_line`
+    # assigns the slot and does not split on newlines, where
+    # `#insert_text` does. A replacement carrying one would leave `#text`
+    # reporting a line `@lines` does not have.
+    it "79: refuses a replacement carrying a newline rather than corrupting the slot" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.replace_line(0, "one\ntwo").should be_false
+      ed.text.should eq("alpha\nbeta")
+      ed.text.split('\n').size.should eq(2)
+      ed.can_undo?.should be_false
+    end
+
+    # `#move_to` collapses every cursor to one and clears the selection.
+    # That is what the loop did too -- but it was visible at the call
+    # site and is now behind a primitive, and behaviour that moves into a
+    # primitive stops being obvious without changing.
+    it "79: collapses multiple cursors and clears a selection, as the loop did" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta\ngamma")
+      ed.move_to(Pos.new(0, 0))
+      ed.add_cursor_at(Pos.new(2, 0))
+      ed.cursors.size.should eq(2)
+
+      ed.replace_line(1, "beta rewritten").should be_true
+      ed.cursors.size.should eq(1)
+      ed.cursor.should eq(Pos.new(1, "beta rewritten".size))
+      ed.cursors.first.anchor.should be_nil
+    end
+  end
 end

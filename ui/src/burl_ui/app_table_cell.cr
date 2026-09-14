@@ -308,16 +308,21 @@ module Burl
         return if replaced == source
 
         before = body_text
-        # `TextEditor` has no line-replace, so this is the idiom
-        # `#toggle_todo!`, `#replace_word!` and `#insert_link_at_caret!`
-        # already use: park every cursor at the end of the run, delete
-        # backwards over it, insert. Exactly `source.size` deletions
-        # from column `source.size`, so the loop stops at column zero
-        # and can never eat the newline above -- which would join this
-        # table row onto the one before it and take the table apart.
-        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, source.size))
-        source.size.times { @body_editor.delete_backward }
-        @body_editor.insert_text(replaced)
+        # `TextEditor` has a line-replace since #79, and this is why it
+        # wanted one. The idiom here was `move_to`, `source.size`
+        # deletions, `insert_text` -- **two** undo entries, so a
+        # committed cell followed by Ctrl-Z left the row empty rather
+        # than as it was. That is one keystroke away from a person and
+        # it happens inside `EditBody`, where the body editor's undo is
+        # what Ctrl-Z reaches.
+        #
+        # `#replace_line` also refuses a replacement carrying a newline,
+        # which is the invariant the old comment was keeping by hand:
+        # "the loop stops at column zero and can never eat the newline
+        # above -- which would join this table row onto the one before
+        # it and take the table apart." The primitive states it once
+        # instead of every caller arguing it.
+        @body_editor.replace_line(row, replaced)
         after = body_text
         # A markdown note has no rich spans of its own, but one switched
         # here from `richtext` keeps them (`#set_selected_format!`), and

@@ -326,6 +326,13 @@ module Burl
 
         before = body_text
         @body_editor.move_to(to)
+        # **Still two undo entries, and it is #79's defect at range
+        # granularity.** The deletions coalesce into one snapshot and
+        # `#insert_text` pushes its own, so one gesture undoes to the
+        # state between them. `TextEditor#replace_line` fixed the
+        # whole-row callers; this is a *range*, and the primitive for it
+        # would be a range replace of which `#replace_line` is the
+        # whole-row instance. Named on #79 rather than left here.
         (to.col - from.col).times { @body_editor.delete_backward }
         @body_editor.insert_text(replacement)
         after = body_text
