@@ -22,3 +22,12 @@ mode Tree
 row 3 title A nested note
 row 3 depth 2
 body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\nIt also points at [[Getting started]], which is what gives D7 a link to\ndraw, to list and to follow.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```
+# ...and this is the rendering, which is the other half of the sentence
+# directly above. `# A nested note` drew as `A nested note`, `**bold**`
+# as `bold`, the fence as its code alone -- and the paragraph wrapped,
+# so the line breaks here are the pane's and not the file's.
+#
+# Read the two together and the read-only claim becomes checkable
+# rather than asserted: the buffer is untouched, and everything the
+# structural view does to it is in the difference.
+body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\nputs "hello"

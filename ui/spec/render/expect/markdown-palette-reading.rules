@@ -30,3 +30,8 @@ mode Tree
 row 2 title Examples
 row 2 depth 1
 body_text # Heading\n\nPlain with **strong** and *emphasis*.\n\n- a list item\n- another one\n\n---\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```
+# `---` drew as `- - - - -`, which is the one transformation on this
+# frame that is neither a strip nor a wrap: the rule is *rendered*,
+# from four characters into a spaced run the pane draws as a divider.
+# Nothing else in this file could have caught that changing.
+body_drawn Heading\n\nPlain with strong and\nemphasis.\n\n- a list item\n- another one\n\n- - - - -\n\n# a comment\ndef greet\n  puts "hi"\nend

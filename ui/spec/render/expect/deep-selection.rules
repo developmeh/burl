@@ -19,6 +19,18 @@ row 4 title Another one
 row 4 depth 2
 mode Tree
 body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+# The body this frame draws while its subject is the tree selection,
+# asserted for the reason the census that found this scenario gives:
+# its directives are byte-identical to `markdown-view`'s, so there is
+# nothing in the file that distinguishes "a richtext body that is not
+# the subject" from "a richtext body that is". A distinction only a
+# reader can make is one the next scenario inherits by copying this
+# one, and the cost of making it checkable is this line.
+#
+# It draws the same note as `richtext-view-after-bold` with a
+# different bold extent and lays it out identically -- same text, same
+# wraps, different picture.
+body_drawn Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.
 
 # The deepest row's icon cell (ADR-0023 §4, tickets #120 and #134): two
 # levels of indent, then the chevron cell, which is the furthest right

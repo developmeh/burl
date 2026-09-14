@@ -23,3 +23,13 @@ mode Tree
 row 2 title Examples
 row 2 depth 1
 body_text Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six
+# The six `#` runs are gone and each heading gained a blank line after
+# it. That spacing is the layout's, not the file's, and it is half of
+# why this frame reads as six headings rather than six lines.
+#
+# **The weights stay the golden's claim** -- this file already says
+# that all six being bold is what only the picture can show, and that
+# is still true. This line says which text was laid out and where it
+# broke; the picture says how it was painted. Neither subsumes the
+# other, which is why both are here.
+body_drawn Body text for\ncontrast.\n\nHeading one\n\nHeading two\n\nHeading three\n\nHeading four\n\nHeading five\n\nHeading six

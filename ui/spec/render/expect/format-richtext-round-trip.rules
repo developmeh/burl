@@ -13,3 +13,10 @@ format richtext
 row 4 title Another one
 row 4 depth 2
 body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+# The round trip's real claim, and the one a format change is most
+# likely to break quietly: after markdown -> richtext -> markdown the
+# pane lays the note out in exactly the lines it laid out before.
+# `body_text` says the characters survived; this says the rendering
+# did, and a converter that dropped a paragraph break would keep the
+# first true while making the second false.
+body_drawn Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.

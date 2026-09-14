@@ -15,3 +15,10 @@ mode Tree
 row 2 title Examples
 row 2 depth 1
 body_text ```sql\n-- a comment\nSELECT id # a hash\n```\n\n```\n-- a comment\nSELECT id # a hash\n```
+# Two blocks, one tagged `sql` and one bare, drawing identical text.
+# That identity is the point and only this line can state it: the
+# buffer tells them apart by the info string, and the rendering is
+# supposed not to, differing in colour alone. A highlighter that
+# started tokenising the untagged block would move the golden and
+# leave `body_text` unmoved.
+body_drawn -- a comment\nSELECT id # a hash\n\n-- a comment\nSELECT id # a hash
