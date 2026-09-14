@@ -1107,12 +1107,107 @@ describe Burl::MCP::Tools do
     # through unchanged is what stops a one-line edit re-minting the
     # note, and a re-mint is invisible in the body and fatal to every
     # `base` a caller is holding.
+    # #511 option C. `blocks` repeated the body a second time with a
+    # 32-character id on every line, and that -- not the prose -- is
+    # what a client refused: measured on this repo's own notes, a 27 KB
+    # body read back as 75 KB and was refused, where the cap sits
+    # between 57.6K delivered and 63.2K refused.
+    it "511: returns the line ids alone by default, which is what a write needs" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Log", body: "alpha\nbeta\ngamma")
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+
+        ids = read["blocks"].as_a.map(&.as_s)
+        ids.size.should eq(3)
+        ids.each { |id| id.should match(/\A[0-9a-f]{32}\z/) }
+
+        # The property the default rests on: the ids line up with the
+        # body split on newlines, because that split is how the note is
+        # stored. A caller zips them and needs no text.
+        read["body"].as_s.split('\n').size.should eq(ids.size)
+
+        # And they really are addresses -- the write half works from
+        # this read alone, which is the whole claim of the default.
+        JSON.parse(tools.call("burl_note_set_line",
+          args(%({"id":#{note.id},"stable_id":#{ids[1].to_json},"text":"beta edited","force":true}))))
+        notes.find(note.id).not_nil!.body.should eq("alpha\nbeta edited\ngamma")
+      end
+    end
+
+    it "511: full repeats each line's text, and false leaves the field out" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Log", body: "alpha\nbeta")
+
+        full = JSON.parse(tools.call("burl_note_read",
+          args(%({"id":#{note.id},"blocks":"full"}))))["blocks"].as_a
+        full.map(&.["text"].as_s).should eq(["alpha", "beta"])
+        full.map(&.["stable_id"].as_s).each { |id| id.should match(/\A[0-9a-f]{32}\z/) }
+
+        # Null rather than absent: a key that comes and goes makes "you
+        # asked me not to" and "this build has no blocks" one
+        # observation.
+        none = JSON.parse(tools.call("burl_note_read",
+          args(%({"id":#{note.id},"blocks":false}))))
+        none.as_h.has_key?("blocks").should be_true
+        none["blocks"].raw.should be_nil
+        # The body is still there -- `false` thins the repetition, not
+        # the note.
+        none["body"].as_s.should eq("alpha\nbeta")
+      end
+    end
+
+    it "511: each projection is smaller than the one above it, measured" do
+      with_tools do |tools, notes|
+        # Forty lines of realistic prose rather than three words: the
+        # claim is about the ratio between a body and its repetition,
+        # and three-character lines make the id scaffolding dominate in
+        # a way no real note does.
+        body = (0...40).map { |i| "Line #{i}: a sentence of ordinary prose about the note." }.join('\n')
+        note = notes.create(nil, "Long", body: body)
+
+        full = tools.call("burl_note_read", args(%({"id":#{note.id},"blocks":"full"}))).bytesize
+        ids = tools.call("burl_note_read", args(%({"id":#{note.id}}))).bytesize
+        none = tools.call("burl_note_read", args(%({"id":#{note.id},"blocks":false}))).bytesize
+
+        ids.should be < full
+        none.should be < ids
+        # The default is the one that has to earn its place: it must be
+        # nearer the body than to a second copy of it.
+        (ids - none).should be < (full - ids)
+      end
+    end
+
+    it "511: refuses a projection it does not know rather than choosing the nearest" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Log", body: "alpha")
+        # `true` and `"text"` are both things a caller could plausibly
+        # mean, which is exactly why neither is guessed (ADR-0039 at
+        # argument level).
+        [%("text"), "true", "0"].each do |bad|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /blocks must be/) do
+            tools.call("burl_note_read", args(%({"id":#{note.id},"blocks":#{bad}})))
+          end
+        end
+      end
+    end
+
+    it "511: says in its own description that ids are enough to write with" do
+      # The sentence a caller reads before it ever sees a payload. If
+      # this goes, the next model asks for "full" on every read and the
+      # default buys nothing.
+      read = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_note_read" }.not_nil!
+      read.description.should contain("You do NOT need blocks:\"full\" to write a line")
+      read.description.should contain("zip the ids with body's lines")
+      JSON.parse(read.input_schema)["properties"]["blocks"]["enum"].as_a
+        .map(&.to_s).should eq(["full", "ids", "false"])
+    end
+
     describe "replacing one line" do
       it "changes the named line, and leaves every other line's text and identity alone" do
         with_tools do |tools, notes|
           note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
-          before = read["blocks"].as_a.map(&.["stable_id"].as_s)
+          before = read["blocks"].as_a.map(&.as_s)
 
           tools.call("burl_note_set_line", args(
             %({"id":#{note.id},"stable_id":#{before[1].to_json},"text":"BETA","base":#{read["hash"].as_s.to_json}})))
@@ -1120,7 +1215,7 @@ describe Burl::MCP::Tools do
           notes.find(note.id).not_nil!.body.should eq("alpha\nBETA\ngamma")
 
           after = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
-          after["blocks"].as_a.map(&.["stable_id"].as_s).should eq(before)
+          after["blocks"].as_a.map(&.as_s).should eq(before)
         end
       end
 
@@ -1129,7 +1224,7 @@ describe Burl::MCP::Tools do
           note = notes.create(nil, "Doc", body: "alpha\nbeta\ngamma")
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
           base = read["hash"].as_s
-          target = read["blocks"].as_a[0]["stable_id"].as_s
+          target = read["blocks"].as_a[0].as_s
 
           # Somebody else — the owner's app, another assistant — changes
           # a different line, durably, after this caller's read.
@@ -1152,7 +1247,7 @@ describe Burl::MCP::Tools do
           other = notes.create(nil, "Other", body: "elsewhere")
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
           stranger = JSON.parse(tools.call("burl_note_read",
-            args(%({"id":#{other.id}}))))["blocks"].as_a[0]["stable_id"].as_s
+            args(%({"id":#{other.id}}))))["blocks"].as_a[0].as_s
 
           # Ids are globally unique, so one from another note's read
           # arrives here looking perfectly well-formed.
@@ -1170,7 +1265,7 @@ describe Burl::MCP::Tools do
           note = notes.create(nil, "Doc", body: "alpha")
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
           base = read["hash"].as_s
-          target = read["blocks"].as_a[0]["stable_id"].as_s
+          target = read["blocks"].as_a[0].as_s
 
           expect_raises(Burl::MCP::Tools::ToolFailure, /must be one line/) do
             tools.call("burl_note_set_line", args(
@@ -1201,7 +1296,7 @@ describe Burl::MCP::Tools do
           note = notes.create(nil, "Long", body: (1..200).map { |i| "line #{i}" }.join("\n"))
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
           base = read["hash"].as_s
-          target = read["blocks"].as_a[7]["stable_id"].as_s
+          target = read["blocks"].as_a[7].as_s
 
           line_args = %({"id":#{note.id},"stable_id":#{target.to_json},"text":"line eight","base":#{base.to_json}})
           answer = tools.call("burl_note_set_line", args(line_args))
@@ -1554,7 +1649,10 @@ describe Burl::MCP::Tools do
       it "returns each line's own id, and lines survives an insertion by id" do
         with_tools do |tools, notes|
           note = notes.create(nil, "Log", body: "alpha\nbeta\ngamma")
-          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          # `blocks:"full"` because this example is about the text
+          # beside each id; the default since #511 is the ids alone.
+          read = JSON.parse(tools.call("burl_note_read",
+            args(%({"id":#{note.id},"blocks":"full"}))))
           blocks = read["blocks"].as_a
           blocks.map(&.["text"].as_s).should eq(["alpha", "beta", "gamma"])
           ids = blocks.map(&.["stable_id"].as_s)
@@ -1605,7 +1703,7 @@ describe Burl::MCP::Tools do
         with_tools do |tools, notes|
           note = notes.create(nil, "Log", body: "same\nsame")
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
-          ids = read["blocks"].as_a.map(&.["stable_id"].as_s)
+          ids = read["blocks"].as_a.map(&.as_s)
 
           # Both lines read "same". The first is rewritten by id; the
           # second is sent with no id at all. A text-matching rule would

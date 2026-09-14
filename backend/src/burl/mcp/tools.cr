@@ -1056,7 +1056,7 @@ module Burl
         # `burl_note_set_body` hands back as its `base` (#297). A read
         # that did not report it would leave the merge with no way to be
         # asked for.
-        read_result(note)
+        read_result(note, block_projection(args))
       end
 
       private def tree(args : JSON::Any) : String
@@ -5028,7 +5028,8 @@ module Burl
       # field. It is the largest answer this server can produce and #511
       # does not touch it: an undo payload is not a note somebody is
       # reading, and shrinking it would be deleting the undo.
-      private def read_result(note : Note) : String
+      private def read_result(note : Note,
+                              projection : BlockProjection = BlockProjection::Ids) : String
         note, hash, conflicts = note_snapshot(note)
 
         JSON.build do |json|
@@ -5037,7 +5038,7 @@ module Burl
             json.field "hash", hash
             json.field "write_conflicts", conflicts
             write_merge_field(json, nil, nil)
-            write_blocks(json, note.id)
+            write_blocks(json, note.id, projection)
           end
         end
       end
@@ -5138,13 +5139,91 @@ module Burl
       # are built separately, from `Notes#subtree_blocks`, and carry a
       # `note_id` per row because the payload spans a subtree rather than
       # one note. Undo, not reading.
-      private def write_blocks(json : JSON::Builder, note_id : Int64) : Nil
+      # How much of `blocks` a read asks for (#511 option C).
+      #
+      # ## The measurement that chose the default
+      #
+      # `blocks` repeats the body a second time, split per line, with a
+      # 32-character `stable_id` and its JSON scaffolding on every one.
+      # Measured on this repo's own notes, 2026-09-13:
+      #
+      # | note | body | the read | ratio |
+      # |---|---|---|---|
+      # | 94 | 27,008 B | 75,214 | 2.8x |
+      # | 117 | 22,761 B | 63,160 | 2.8x |
+      # | 89 | 44,036 B | 139,511 | 3.2x |
+      #
+      # All three were **refused by the client** -- the cap sits between
+      # 57.6K delivered and 63.2K refused -- so it was `blocks` that got
+      # them refused and not the prose. Three readers that day fell back
+      # to `sqlite3 ... select body from notes` instead, which is data
+      # about the tool rather than about the notes.
+      #
+      # ## Why ids remain the default rather than being dropped
+      #
+      # The ids are what make `burl_note_set_body`'s `lines` usable: a
+      # caller says which line each of its lines *is* instead of
+      # replacing the whole body. Dropping them by default would push
+      # every writer back onto whole-body writes, which is the habit
+      # #511's own measurements call the expensive one.
+      #
+      # And they lose nothing without the text, because the two are the
+      # same split: `body` already carries the text and
+      # `Blocks.split(body)` is exactly the stored division, so ids in
+      # order zip with the body's lines. That is why `"ids"` is an array
+      # of bare strings rather than objects with one field -- the object
+      # wrapper is ~18 characters a line for a fact the position already
+      # states.
+      #
+      # `false` is here because ids alone are not always enough: note 89
+      # is ~83K with them and only fits without. A projection that could
+      # only *thin* the field would leave the largest note unreadable,
+      # which is the case this option exists for.
+      enum BlockProjection
+        Full
+        Ids
+        None
+      end
+
+      # Refused rather than guessed, ADR-0039's rule at argument level: a
+      # caller that sent `"text"` or `true` meant something, and picking
+      # the nearest value would answer a question it did not ask.
+      private def block_projection(args : JSON::Any) : BlockProjection
+        raw = args.as_h?.try(&.[]?("blocks"))
+        return BlockProjection::Ids unless raw
+        return BlockProjection::None if raw.as_bool? == false
+        case raw.as_s?
+        when "full" then BlockProjection::Full
+        when "ids"  then BlockProjection::Ids
+        else
+          raise ToolFailure.new(
+            "blocks must be \"full\", \"ids\" or false -- \"full\" repeats every line " \
+            "with its text, \"ids\" (the default) lists the line ids in order to zip " \
+            "against body, and false omits them. Got #{raw.to_json}.")
+        end
+      end
+
+      private def write_blocks(json : JSON::Builder, note_id : Int64,
+                               projection : BlockProjection) : Nil
+        if projection.none?
+          # Null rather than absent: a key that comes and goes teaches a
+          # reader that its absence means something, and here it would
+          # be indistinguishable from a build that has no `blocks` at
+          # all.
+          json.field "blocks", nil
+          return
+        end
+
         json.field "blocks" do
           json.array do
             @notes.blocks.of(note_id).each do |block|
-              json.object do
-                json.field "stable_id", block.stable_id
-                json.field "text", block.text
+              if projection.ids?
+                json.string(block.stable_id)
+              else
+                json.object do
+                  json.field "stable_id", block.stable_id
+                  json.field "text", block.text
+                end
               end
             end
           end
@@ -5586,17 +5665,27 @@ module Burl
                        "returns names the exact version you read: pass it back as " \
                        "burl_note_set_body's base and your rewrite is merged with " \
                        "anything written in between instead of replacing it. " \
-                       "blocks lists this body's own lines as {stable_id, text}, in " \
-                       "order -- pass these ids back in burl_note_set_body's lines " \
-                       "argument to say exactly which line each of your lines is, " \
-                       "rather than replacing the whole body as one string. " \
+                       "blocks lists this body's line ids IN ORDER, and by default it " \
+                       "is those ids and nothing else -- an array of strings that " \
+                       "lines up one-for-one with body split on newlines, because " \
+                       "that split is exactly how the note is stored. Pass an id back " \
+                       "in burl_note_set_body's lines argument, or to " \
+                       "burl_note_set_line, to say which line you mean instead of " \
+                       "replacing the whole body. You do NOT need blocks:\"full\" to " \
+                       "write a line: zip the ids with body's lines. " \
+                       "Ask for \"full\" only when you want each line's text repeated " \
+                       "beside its id, and pass false to leave blocks out entirely -- " \
+                       "on a large note that is the difference between an answer and " \
+                       "a result your client refuses for being too big. " \
                        "write_conflicts counts the lines of this note already waiting " \
                        "on the owner's decision; a non-zero count means somebody is " \
                        "owed an answer about text in it, so say so rather than writing " \
                        "the note again.",
           input_schema: <<-JSON
             {"type":"object",
-             "properties":{"id":{"type":"integer","description":"Note id"}},
+             "properties":{
+               "id":{"type":"integer","description":"Note id"},
+               "blocks":{"type":["string","boolean"],"enum":["full","ids",false],"description":"How much of blocks to return: \\"ids\\" (the default) is the line ids in order, \\"full\\" repeats each line's text beside its id, false omits the field. Ids alone are enough to address a line for writing"}},
              "required":["id"]}
             JSON
         ),
