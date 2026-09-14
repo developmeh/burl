@@ -335,9 +335,19 @@ module Burl
     end
 
     # The key a loose clause writes a term under.
+    #
+    # **A `PairKey` writes under `pair:` too, and gains no clause key
+    # of its own.** The token carries the distinction already -- a
+    # trailing colon with nothing after it -- so `pair:ike:` and
+    # `pair:ike:high` are told apart by `.term_of` rather than by the
+    # key. A fifth key would have been a second way to say the same
+    # thing, and `.parse`'s `term_key(term) == key` guard would then
+    # have to refuse the crossed pairings, which is work a grammar
+    # does not need to invent for itself.
     def self.term_key(term : Search::Term) : String
       case term
       in Search::Tag      then TAG
+      in Search::PairKey  then PAIR
       in Search::Pair     then PAIR
       in Search::Priority then PRIO
       end
@@ -354,8 +364,9 @@ module Burl
     end
 
     # A token back into a term, or nil. Self-describing by sigil: `+`
-    # a project, `@` a context, `(X)` a priority, and a remaining
-    # `key:value` a pair.
+    # a project, `@` a context, `(X)` a priority, a remaining
+    # `key:value` a pair, and a bare `key:` the wildcard over that
+    # key (#519).
     def self.term_of(token : String) : Search::Term?
       exclude = token.starts_with?('-')
       bare = exclude ? token[1..] : token
@@ -373,7 +384,15 @@ module Burl
         Search::Priority.new(letter: bare[1], exclude: exclude)
       else
         key, sep, value = bare.partition(':')
-        return nil if sep.empty? || key.empty? || value.empty?
+        return nil if sep.empty? || key.empty?
+        # **An empty value half is the wildcard, and this line is why
+        # it needed no new spelling** (#519). Before it, `ike:` was
+        # refused here -- so the token was already unusable for
+        # anything else, and giving it a meaning could not collide
+        # with a view anybody had saved. A key with no colon at all
+        # is still refused, because `ike` on its own is a word and
+        # not a filter.
+        return Search::PairKey.new(key: key, exclude: exclude) if value.empty?
         Search::Pair.new(key: key, value: value, exclude: exclude)
       end
     end

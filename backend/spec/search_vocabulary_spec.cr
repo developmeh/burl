@@ -38,6 +38,35 @@ describe Burl::Search::Vocabulary do
     end
   end
 
+  # #519's vocabulary half. `.of` counted `todo.pairs.each_key` and
+  # nothing anywhere distinguished `ike:high` from `ike:low`, so "the
+  # autocomplete covers both" had nothing to complete over.
+  it "counts a pair's value as its own word, beside the key" do
+    with_vocabulary do |entries|
+      entry(entries, Family::PairValue, "due:2026-09-12").count.should eq(1)
+      entry(entries, Family::PairValue, "ike:high").count.should eq(1)
+      # The whole `key:value` is the name, because the value alone
+      # names no filter: two keys can carry `high` and mean different
+      # things.
+      entry(entries, Family::PairValue, "ike:high").label.should eq("ike:high")
+      entries.none? { |e| e.family == Family::PairValue && e.name == "high" }.should be_true
+    end
+  end
+
+  # Two values under one key, which is the case the key's own count
+  # exists to be different from -- and the case a single `each_key`
+  # walk could not see at all.
+  it "counts one key once per task and each of its values separately" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "K", "a ike:high\nb ike:high\nc ike:low", format: "todotxt")
+      entries = Vocabulary.of(db.db)
+      entry(entries, Family::PairKey, "ike").count.should eq(3)
+      entry(entries, Family::PairValue, "ike:high").count.should eq(2)
+      entry(entries, Family::PairValue, "ike:low").count.should eq(1)
+    end
+  end
+
   it "counts done tasks, and nothing that is not a task" do
     with_vocabulary do |entries|
       # `x 2026-09-01 Mow lawn +Home @garden` is done and still a word.
@@ -57,36 +86,39 @@ describe Burl::Search::Vocabulary do
     end
   end
 
-  # #521. Paul: "priority and kv k are grayed out. they count but are
-  # grayed". Priority was greyed because this method still answered nil
-  # for it, long after `Search::Term` was widened to hold one -- the
-  # comment above it described the widening as pending, so it read as
-  # not done.
+  # #521, then #519. Paul: "priority and kv k are grayed out. they
+  # count but are grayed". Priority was greyed because this method
+  # answered nil for it long after `Search::Term` was widened to hold
+  # one; the pair key was greyed because the comment saying a key is
+  # half a filter outlived the decision it described. Both are terms
+  # now.
   #
-  # **The pair key staying nil is a positive control, not an omission.**
-  # Without that line this example passes for a change that made every
-  # family acceptable, which is the wrong fix: `Search::Pair` is a key
-  # *and* a value, so `due:` alone is half a term. The split is asserted
-  # so it cannot be closed by accident.
+  # ## The control this example is, and how it moved
   #
-  # ## #519 step 2 is expected to make that line false
+  # It asserted that a `PairKey` has **no** term, and that line was a
+  # positive control rather than an omission: without something in the
+  # unacceptable column, a change making *every* family acceptable
+  # would pass here, and "make it all acceptable" is the careless
+  # version of this fix.
   #
-  # Paul's design is that `ike:` becomes a filter in its own right --
-  # *any task carrying an `ike` key* -- and also the gateway to its
-  # values. When that lands, a `PairKey` **will** have a term and this
-  # assertion goes red. **That is the work succeeding, so change it
-  # rather than working around it.**
+  # #519 made that line false on purpose -- the ticket said so before
+  # the work started -- so the control moved rather than being deleted,
+  # which is what the instruction on the ticket asked for: keep the
+  # *shape*, find another separating condition.
   #
-  # What to preserve is the *shape* and not the value: this line is here
-  # to separate a deliberate widening from a careless one. If every
-  # family becomes acceptable, find another separating condition — do
-  # not delete the control and leave the example unable to fail.
+  # **The condition it moved to is malformation, not family.** A
+  # `PairValue` names a whole `key:value`, so one whose name carries no
+  # colon is not a pair and `#term` refuses it instead of minting
+  # `Pair.new(key: name, value: "")`. `.of` never builds such an entry;
+  # `Entry` is a public record and this spec, the MCP surface and any
+  # future caller can. That is the column a careless widening -- one
+  # that returned a term for anything with a name -- would empty, and
+  # it is why this example can still fail.
   #
-  # Said here as well as on #519 because the person who turns this red
-  # is reading the example, not the ticket. A red assertion reads as a
-  # regression unless somebody already knows it was meant to go red, and
-  # the one who knows wrote it and will not be here.
-  it "makes a chip of a project, a context or a priority, and none of a pair key" do
+  # Said at length here as well as on the ticket because the person who
+  # turns an assertion like this red is reading the example, not the
+  # tracker.
+  it "makes a chip of every family, and refuses a pair value that is not a pair" do
     with_vocabulary do |entries|
       entry(entries, Family::Project, "burl").term.should eq(
         Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"))
@@ -94,8 +126,17 @@ describe Burl::Search::Vocabulary do
         Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "desk"))
       entry(entries, Family::Priority, "A").term.should eq(
         Burl::Search::Priority.new(letter: 'A'))
-      entry(entries, Family::PairKey, "due").term.should be_nil
+      entry(entries, Family::PairKey, "due").term.should eq(
+        Burl::Search::PairKey.new(key: "due"))
       entry(entries, Family::PairKey, "due").label.should eq("due:")
+      entry(entries, Family::PairValue, "due:2026-09-12").term.should eq(
+        Burl::Search::Pair.new(key: "due", value: "2026-09-12"))
+      entry(entries, Family::PairValue, "due:2026-09-12").label.should eq("due:2026-09-12")
+
+      # The separating condition, and the only nil left. Constructed
+      # rather than found, because `.of` cannot produce one -- which is
+      # the point: it is reachable by anybody holding the type.
+      Vocabulary::Entry.new(Family::PairValue, "nocolon", 1).term.should be_nil
     end
   end
 
@@ -103,23 +144,32 @@ describe Burl::Search::Vocabulary do
   # `filter_picker.cr`, so "has a term" and "the row can be accepted"
   # are one fact -- and putting the result into a query is what says the
   # chip survives the trip rather than merely being constructed.
-  it "puts an accepted priority into the query, and a pair key has no term to put" do
+  it "puts an accepted priority, pair key and pair value into the query" do
     with_vocabulary do |entries|
       priority = entry(entries, Family::Priority, "A").term
       priority.should_not be_nil
       query = Burl::Search::Query.new.with_term(priority.not_nil!)
       query.terms.map(&.label).should eq(["(A)"])
 
-      # The control beside it rather than in its own example: the same
-      # call on a pair key has nothing to pass. A fix that made `due:`
-      # acceptable would produce a term here and fail this line.
-      #
-      # **#519 step 2 is that fix, and is expected to turn this red** —
-      # see the example above for what to keep when it does. The two
-      # lines go together: this one and the one up there are the same
-      # control asserted at two depths, so a change should move both or
-      # neither.
-      entry(entries, Family::PairKey, "due").term.should be_nil
+      # The two #519 added, at the same depth: constructed by `#term`
+      # **and** carried by a query, because a record that merely
+      # compiles is not the same claim as a chip that survives the
+      # trip. `#label` rather than the record, so a change to how a
+      # wildcard is written for a person fails here too.
+      key = entry(entries, Family::PairKey, "ike").term
+      key.should_not be_nil
+      Burl::Search::Query.new.with_term(key.not_nil!).terms.map(&.label).should eq(["ike:"])
+
+      value = entry(entries, Family::PairValue, "ike:high").term
+      value.should_not be_nil
+      Burl::Search::Query.new.with_term(value.not_nil!).terms.map(&.label).should eq(["ike:high"])
+
+      # And together, which is the pair the wildcard exists beside:
+      # they are two terms rather than one absorbing the other.
+      both = Burl::Search::Query.new.with_term(key.not_nil!).with_term(value.not_nil!)
+      both.terms.map(&.label).should eq(["ike:", "ike:high"])
+      both.pair_keys.map(&.key).should eq(["ike"])
+      both.pairs.map(&.value).should eq(["high"])
     end
   end
 
@@ -128,10 +178,30 @@ describe Burl::Search::Vocabulary do
       with_vocabulary do |entries|
         Vocabulary.matching(entries, "+").map(&.label).should eq(["+Home", "+burl", "+Family"])
         Vocabulary.matching(entries, "@d").map(&.label).should eq(["@desk"])
-        Vocabulary.matching(entries, "d").map(&.label).should eq(["@desk", "due:"])
+        Vocabulary.matching(entries, "d").map(&.label).should eq(["@desk", "due:", "due:2026-09-12"])
         Vocabulary.matching(entries, "(").map(&.label).should eq(["(A)"])
         Vocabulary.matching(entries, "(a)").map(&.label).should eq(["(A)"])
         Vocabulary.matching(entries, "").size.should eq(entries.size)
+      end
+    end
+
+    # Paul's sentence for #519, asserted as one: *"So I can get all
+    # `ike:` or `ike:do` and the autocomplete covers both."*
+    #
+    # Both halves matter and the second is the one with a mechanism
+    # behind it. Typing the key offers the key **and** its values;
+    # typing the colon drops the key and leaves the values, because a
+    # `PairKey` is named `ike` and a `PairValue` `ike:high`, so only
+    # the values carry a colon to match. No case in `.split_typed`
+    # answers this -- the existing prefix rule does.
+    it "offers a key and its values together, and only the values once the colon is typed" do
+      with_vocabulary do |entries|
+        Vocabulary.matching(entries, "ike").map(&.label).should eq(["ike:", "ike:high"])
+        Vocabulary.matching(entries, "ike:").map(&.label).should eq(["ike:high"])
+        # And the negative control: the key's own row is gone rather
+        # than merely re-sorted, so this cannot pass by ordering.
+        Vocabulary.matching(entries, "ike:").map(&.family)
+          .should eq([Family::PairValue])
       end
     end
 

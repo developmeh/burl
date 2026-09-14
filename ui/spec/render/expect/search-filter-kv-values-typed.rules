@@ -1,0 +1,22 @@
+# #519's value half, photographed: the offer after the colon is typed.
+#
+# `ike:` in the field leaves the four `ike` VALUES and drops the key's
+# own row, because a `PairKey` is named `ike` with no colon in it and
+# only the values can prefix-match `ike:`. No case in `.split_typed`
+# does this -- the existing prefix rule does, which is exactly why it
+# is worth a frame rather than a unit example alone.
+#
+# The key row being ABSENT is the assertion. A regression that made
+# the colon a no-op would draw `ike:` at the top with the same four
+# values under it, which is a row set this line cannot match.
+#
+# `search_filter_text` is what was typed, so a frame where the
+# characters never reached the field fails here rather than passing
+# with an unfiltered list.
+mode Search
+search_open true
+search_filter_open true
+search_filter_text ike:
+search_focus filter
+search_picker_selected 0
+search_picker ike:delegate 1 | ike:do 1 | ike:drop 1 | ike:schedule 1

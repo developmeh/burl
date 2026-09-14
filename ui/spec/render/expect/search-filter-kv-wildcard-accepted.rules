@@ -1,0 +1,23 @@
+# #519, the outcome rather than the paint. Typing `ike` and pressing
+# Enter produces the WILDCARD chip.
+#
+# `search_tags ike:` is the whole assertion and every part of it
+# matters. It says the top row of that offer was the bare key rather
+# than one of its four values -- the ordering is `{-count, ...}` and
+# the key is on four tasks where each value is on one -- and it says
+# `FilterPicker.accept` turned that row into a term, which is the step
+# a live-looking row does not prove. It also says the chip is spelled
+# `ike:` and not `ike`: the trailing colon is `PairKey#label`, and it
+# is what tells a person a wildcard from a tag at a glance.
+#
+# `search_query none` says accepting a filter builds the query and
+# does not run it, which is `search-filter-accepted`'s standing claim
+# one row over and is untouched by this ticket.
+mode Search
+search_open true
+search_filter_open false
+search_focus find
+search_tags ike:
+search_transient false
+search_query none
+search_picker none

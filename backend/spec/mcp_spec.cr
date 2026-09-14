@@ -5865,9 +5865,27 @@ describe Burl::MCP::Tools do
         # makes the three of them add up to the lettered tasks.
         {"(A)", "(B)", "(C)"}.each { |label| counts[label].should eq(1) }
         # The words this file uses and no others: four tasks produce
-        # exactly these eight, so a ninth appearing is a count landing
-        # in the wrong family rather than a harmless extra row.
-        counts.keys.sort.should eq(["(A)", "(B)", "(C)", "+burl", "+chores", "@desk", "@home", "due:"].sort)
+        # exactly these ten, so an eleventh appearing is a count
+        # landing in the wrong family rather than a harmless extra row.
+        #
+        # The last two are #519's pair values, and they are the reason
+        # this line is worth keeping exhaustive rather than relaxing to
+        # a subset: the change that added them is exactly the kind that
+        # an `includes?` assertion would have waved through.
+        counts.keys.sort.should eq(["(A)", "(B)", "(C)", "+burl", "+chores", "@desk", "@home",
+                                    "due:", "due:2026-08-01", "due:2026-09-20"].sort)
+
+        # And a second free arithmetic control, of the same kind as the
+        # `+burl` one above: a task carries at most one value per key,
+        # so a key's count is the sum of its values' counts. Counted
+        # two ways off one answer, which is what catches a value
+        # counted per *occurrence* rather than per task.
+        value_total = result["terms"].as_a
+          .select { |term| term["family"].as_s == "pair_value" }
+          .select { |term| term["name"].as_s.starts_with?("due:") }
+          .sum { |term| term["count"].as_i }
+        value_total.should eq(counts["due:"])
+        value_total.should eq(2)
       end
     end
 
@@ -5884,27 +5902,40 @@ describe Burl::MCP::Tools do
       end
     end
 
-    it "offers a filter token for three families and null for a pair key" do
+    it "offers a filter token for every family, a wildcard for a bare key" do
       with_search_notes do |tools|
         result = JSON.parse(tools.call("burl_search_vocabulary", args("{}")))
         by_label = {} of String => JSON::Any
         result["terms"].as_a.each { |term| by_label[term["label"].as_s] = term }
 
-        # The distinction the description tells a client to read, and
-        # the reason it is `filter` rather than `label`: a pair is a key
-        # *and* a value, and this vocabulary does not enumerate values
-        # (#519). Everything else is a token you can paste straight
-        # into `burl_search_query`.
+        # This example is what #519 moved rather than what it added:
+        # it asserted `due:` came back with a **null** filter, on the
+        # reasoning that a key is half a pair and values were not
+        # enumerated. Both halves of that are what the ticket changed,
+        # so the assertion inverts. `filter` is still the field to
+        # read rather than `label` -- the two now agree for every
+        # entry this tool builds, and the field stays nilable because
+        # `Entry#term` still refuses a malformed pair value.
         by_label["+burl"]["filter"].as_s.should eq("+burl")
         by_label["@home"]["filter"].as_s.should eq("@home")
         by_label["(A)"]["filter"].as_s.should eq("(A)")
-        by_label["due:"]["filter"].raw.should be_nil
+        by_label["due:"]["filter"].as_s.should eq("due:")
         by_label["due:"]["family"].as_s.should eq("pair_key")
 
-        # And `name` is the bare word under all four spellings, which is
-        # what a client building its own label needs.
+        # And `name` is the bare word under every spelling except a
+        # pair value, where the value alone names no filter and the
+        # name is the whole pair.
         by_label["+burl"]["name"].as_s.should eq("burl")
         by_label["due:"]["name"].as_s.should eq("due")
+
+        # The value family, which did not exist before #519. Found by
+        # family rather than by a label this spec's fixture has to
+        # know, so the example says "there is one" and then reads it.
+        value = result["terms"].as_a.find { |t| t["family"].as_s == "pair_value" }.not_nil!
+        value["name"].as_s.should eq(value["label"].as_s)
+        value["filter"].as_s.should eq(value["label"].as_s)
+        value["label"].as_s.should contain(':')
+        value["label"].as_s.split(':').last.should_not be_empty
       end
     end
 
@@ -6470,11 +6501,21 @@ describe Burl::MCP::Tools do
 
       vocabulary = Burl::MCP::Tools::DEFINITIONS
         .find { |d| d.name == "burl_search_vocabulary" }.not_nil!
-      # Why a pair key comes back with a null filter, named as a ticket
-      # rather than as a shortfall -- the client that reads this is the
-      # one that would otherwise report it as a bug.
-      vocabulary.description.should contain("#519")
+      # This asserted the description contained `"#519"`, because it
+      # named that ticket while explaining why a pair key came back
+      # with a null filter. **An assertion pinned to a ticket number
+      # expires when the ticket closes**, and this one had to move
+      # with the behaviour rather than merely lose a string.
+      #
+      # What replaces it is the fact a client actually acts on, and it
+      # can fail: a bare key is a **wildcard** and not half a filter,
+      # which is the one thing a model could get wrong in a way that
+      # silently returns the wrong tasks. `pair_value` is the family
+      # that did not exist before, so a description written against
+      # the old four fails here too.
       vocabulary.description.should contain("filter")
+      vocabulary.description.should contain("WILDCARD")
+      vocabulary.description.should contain("pair_value")
     end
   end
 

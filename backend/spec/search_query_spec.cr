@@ -19,6 +19,7 @@ private alias Priority = Burl::Search::Priority
 private alias Group = Burl::Search::Group
 private alias Join = Burl::Search::Join
 private alias Term = Burl::Search::Term
+private alias PairKey = Burl::Search::PairKey
 
 # The members of `Search::Term`, read off the union itself. In a method
 # because a macro at top-level scope runs before types are resolved, the
@@ -209,6 +210,7 @@ describe Burl::Search::Query do
     project = Tag.new(kind: TagKind::Project, name: "burl")
     context = Tag.new(kind: TagKind::Context, name: "desk")
     pair = Pair.new(key: "ike", value: "sched")
+    pair_key = PairKey.new(key: "due")
     priority = Priority.new(letter: 'B')
     grouped = Q.new(text: "x", tags: [project, pair, priority] of Term)
 
@@ -293,8 +295,15 @@ describe Burl::Search::Query do
       # points of coverage sitting in specs about other subjects, so
       # either one is a deletion away from going silently uncovered --
       # which is the shape the lane reported, one level further in.
-      [project, pair, priority].each do |term|
-        flipped = grouped.with_exclusion(term, true)
+      # Its own query rather than `grouped`, which holds three of the
+      # four: a `with_exclusion` naming a term the query does not hold
+      # is a **no-op** by the example directly above, so running this
+      # against `grouped` would have reported the `PairKey` arm green
+      # while never reaching it. The failure mode of the fixture is the
+      # same one this example exists to catch.
+      every = Q.new(text: "x", tags: [project, pair, pair_key, priority] of Term)
+      [project, pair, pair_key, priority].each do |term|
+        flipped = every.with_exclusion(term, true)
         flipped.terms.find { |held| Q.term_key(held) == Q.term_key(term) }
           .should_not be_nil
         held = flipped.terms.find! { |t| Q.term_key(t) == Q.term_key(term) }
@@ -308,12 +317,12 @@ describe Burl::Search::Query do
     end
 
     it "flips every member inside a named group, keeping the group" do
-      one = Q.new(groups: [Group.new(join: Join::All, terms: [pair, priority, context] of Term)])
-      [pair, priority, context].each do |term|
+      one = Q.new(groups: [Group.new(join: Join::All, terms: [pair, pair_key, priority, context] of Term)])
+      [pair, pair_key, priority, context].each do |term|
         flipped = one.with_exclusion(0, term, true)
         flipped.groups.size.should eq(1)
         flipped.groups.first.join.should eq(Join::All)
-        flipped.groups.first.terms.size.should eq(3)
+        flipped.groups.first.terms.size.should eq(4)
         flipped.groups.first.terms.find! { |t| Q.term_key(t) == Q.term_key(term) }
           .exclude.should be_true
         # The other two are untouched, which is what "in place" means.
@@ -328,7 +337,8 @@ describe Burl::Search::Query do
       # tomorrow is flipped by nothing and nobody notices. I hit this
       # shape twice in one lane and was caught the second time by
       # somebody else's habit rather than by a guard.
-      flipped = ["Burl::Search::Tag", "Burl::Search::Pair", "Burl::Search::Priority"]
+      flipped = ["Burl::Search::Tag", "Burl::Search::Pair",
+                 "Burl::Search::PairKey", "Burl::Search::Priority"]
       grew = term_member_names - flipped
       lost = flipped - term_member_names
       unless grew.empty? && lost.empty?

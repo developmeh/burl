@@ -673,11 +673,21 @@ module Burl
     # nothing, which is what makes an include fail and an exclude pass
     # for it, matching what `Burl::Tasks#all` answers for the same
     # input.
+    #
+    # **`PairKey` asks `has_key?` and not a comparison, and that is
+    # the arm #519's model decision was made against.** The rejected
+    # shape was a nilable `value` on `Pair`, which would have spelled
+    # the wildcard as `todo.pairs[term.key]? == nil` -- true for every
+    # task that does *not* carry the key, so a filter meaning "has an
+    # `ike`" would have returned the tasks without one. Two records
+    # make that unwritable rather than merely wrong.
     private def self.bears?(vocabulary : Todotxt::TodoLine?, term : Term) : Bool
       return false unless todo = vocabulary
       case term
       in Tag
         term.kind.project? ? todo.projects.includes?(term.name) : todo.contexts.includes?(term.name)
+      in PairKey
+        todo.pairs.has_key?(term.key)
       in Pair
         todo.pairs[term.key]? == term.value
       in Priority

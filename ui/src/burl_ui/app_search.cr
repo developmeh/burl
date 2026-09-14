@@ -857,15 +857,19 @@ module Burl
       end
 
       # Enter, or a click on a row: the term becomes a chip and the
-      # field goes. A row that cannot become a chip on its own -- only a
-      # **pair key** now (#519) -- or typed text that spells no term,
-      # accepts nothing and leaves the field as it is.
-      # `FilterPicker.accept` says which.
+      # field goes. Typed text that spells no term accepts nothing and
+      # leaves the field as it is; `FilterPicker.accept` says which.
+      #
+      # **Every row on offer can become a chip now** (#519). The
+      # sentence here used to name the pair key as the one that could
+      # not, which stopped being true when a bare `ike:` became a
+      # wildcard in its own right.
       #
       # `term` rather than `tag`: this has been a `Search::Term` since
-      # #521, which is `Tag | Pair | Priority`. The old name read as a
-      # claim that only a tag could arrive here, which is how the
-      # priority gap stayed invisible from this side.
+      # #521, and the union has grown twice since -- it is
+      # `Tag | Pair | PairKey | Priority`. The old name read as a claim
+      # that only a tag could arrive here, which is how the priority
+      # gap stayed invisible from this side.
       def accept_search_filter! : Nil
         return unless @search_filter_open
         sync_search_picker!

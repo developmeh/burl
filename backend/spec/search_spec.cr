@@ -296,6 +296,52 @@ describe Burl::Search do
       end
     end
 
+    # #519. The wildcard's whole claim is "any value", so the example
+    # has to carry **two different values** -- one value would pass
+    # identically for a `Pair` hard-coded to it, and the assertion
+    # would be measuring nothing about the wildcard.
+    it "matches every value of a key, and only lines that carry the key" do
+      with_notes do |notes|
+        notes.create(nil, "A", format: "todotxt",
+          body: "mow ike:sched\nchase ike:done\nrest +home")
+        document = Search.run(notes, Q.new(
+          tags: [Burl::Search::PairKey.new(key: "ike")] of Burl::Search::Term))
+        document.hit_count.should eq(2)
+        document.sections.first.hit_lines.map(&.number).should eq([0, 1])
+
+        # **The line the rejected model would have returned.** A
+        # nilable `value` on `Pair` spells this as
+        # `todo.pairs["ike"]? == nil`, which is true for `rest +home`
+        # -- so the wildcard would have answered with the one task
+        # that does *not* carry the key. Line 2 being absent above is
+        # the assertion; this is the same fact stated so a reader
+        # meets the reason next to it.
+        document.sections.first.hit_lines.map(&.number).should_not contain(2)
+
+        # The box is on the key and its colon, which is what `#label`
+        # spells: the wildcard is not claiming the value it found.
+        line = "mow ike:sched"
+        spans = document.sections.first.hit_lines.first.spans
+        spans.map { |s| line[s.start, s.size] }.should eq(["ike:"])
+      end
+    end
+
+    it "excludes every value of a key when the wildcard is crossed out" do
+      with_notes do |notes|
+        notes.create(nil, "A", format: "todotxt",
+          body: "mow ike:sched\nchase ike:done\nrest +home")
+        # With a `+home` beside it so the query has something to match
+        # on: an exclusion alone would make every line without the key
+        # a hit, which is a different question and a much weaker one.
+        document = Search.run(notes, Q.new(tags: [
+          Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "home"),
+          Burl::Search::PairKey.new(key: "ike", exclude: true),
+        ] of Burl::Search::Term))
+        document.hit_count.should eq(1)
+        document.sections.first.hit_lines.map(&.number).should eq([2])
+      end
+    end
+
     it "records both reasons when two kinds hit one line" do
       with_notes do |notes|
         notes.create(nil, "Todo", format: "todotxt", body: "fix the gutter +home")

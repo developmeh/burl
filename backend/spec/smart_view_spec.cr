@@ -590,11 +590,16 @@ describe Burl::SmartView do
       q = Q.new(tags: [
         Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "home"),
         Burl::Search::Pair.new(key: "due", value: "7d"),
+        Burl::Search::PairKey.new(key: "ike"),
         Burl::Search::Priority.new(letter: 'A'),
       ] of Burl::Search::Term)
       q.text?.should be_false
       q.runnable?.should be_true
-      SV.serialize(q).should eq(["tag:+home", "pair:due:7d", "prio:(A)"])
+      # `ike:` under `pair:` and before `due:7d`: a wildcard writes no
+      # clause key of its own, and `.term_order` gives it its own
+      # bucket ahead of the whole pairs, so the ordering here is the
+      # canonical one rather than the order they were passed in.
+      SV.serialize(q).should eq(["tag:+home", "pair:ike:", "pair:due:7d", "prio:(A)"])
       parsed = SV.parse(SV.body(q))
       parsed.refused.should be_empty
       parsed.query.should eq(q)
@@ -654,6 +659,13 @@ describe Burl::SmartView do
             Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl"),
             Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: "desk,"),
             Burl::Search::Pair.new(key: "ike", value: "sched"),
+            # #519's wildcard, in the fixture rather than in an example
+            # of its own: the acceptance criterion is that it survives
+            # a saved view, and this is the round trip that says so.
+            # Its token is `due:` -- a key with an empty value half,
+            # the one spelling `.term_of` used to refuse outright,
+            # which is why it needed no new clause key.
+            Burl::Search::PairKey.new(key: "due"),
             Burl::Search::Priority.new(letter: 'B'),
           ] of Burl::Search::Term),
           Burl::Search::Group.new(join: Burl::Search::Join::Any, terms: [
@@ -675,6 +687,12 @@ describe Burl::SmartView do
       parsed.query.groups.map(&.join).should eq(
         [Burl::Search::Join::All, Burl::Search::Join::Any])
       parsed.query.context_lines.should eq(0)
+      # The wildcard by name as well as by the equality above, and as
+      # a `PairKey` rather than as a `Pair` that happens to compare
+      # equal: a parser that read `due:` back as `Pair(key: "due",
+      # value: "")` would satisfy `#label` and nothing else.
+      parsed.query.pair_keys.map(&.key).should eq(["due"])
+      parsed.query.pairs.map(&.key).should eq(["ike"])
       SV.body(parsed.query).should eq(SV.body(every))
 
       # **An empty group is the one thing deliberately not carried**,
