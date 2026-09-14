@@ -139,6 +139,125 @@ EOF
 expect 0 "rule 2 does not fire on a filename that merely looks like burl" -- \
   layering_rule2_violations "$work/req-lookalike" "$work/out"
 
+# --- rule 3: no MCP section reaches into another section (#518) ----------
+#
+# Every fixture below is `grep -Hn ''` output over the split files:
+# `<path>:<line>:<text>`, with the source indentation kept, because that
+# is what the def and constant patterns key off.
+#
+# The shared shape: `tasks.cr` defines `task_offset`, and what varies is
+# how `reads.cr` names it.
+
+mcp_defs() {
+  cat <<'EOF'
+backend/src/burl/mcp/tools/tasks.cr:10:      private def task_offset(args : JSON::Any) : Int32
+backend/src/burl/mcp/tools/tasks.cr:11:        arg_i32?(args, "offset") || 0
+backend/src/burl/mcp/tools/tasks.cr:12:      end
+backend/src/burl/mcp/tools/shared.cr:20:      private def fetch(id : Int64) : Note
+backend/src/burl/mcp/tools/shared.cr:21:        @notes.find(id)
+backend/src/burl/mcp/tools/shared.cr:22:      end
+backend/src/burl/mcp/tools.cr:30:      UNBOUNDED_DEPTH = -1
+EOF
+}
+
+{ mcp_defs; cat <<'EOF'
+backend/src/burl/mcp/tools/reads.cr:40:        note = fetch(id)
+backend/src/burl/mcp/tools/reads.cr:41:        depth = UNBOUNDED_DEPTH
+EOF
+} >"$work/mcp-clean"
+expect 0 "rule 3 is silent on a section naming only shared.cr and tools.cr" -- \
+  layering_rule3_violations "$work/mcp-clean" "$work/out"
+
+{ mcp_defs; cat <<'EOF'
+backend/src/burl/mcp/tools/reads.cr:40:        offset = task_offset(args)
+EOF
+} >"$work/mcp-plain"
+expect 1 "rule 3 goes red on a plain call into another section" -- \
+  layering_rule3_violations "$work/mcp-plain" "$work/out"
+
+# The interpolation half, on its own. A version of this rule that blanks
+# string literals and stops there passes every other fixture here and
+# fails only this one -- which is the whole reason it exists. The scan
+# written first for #518 did exactly that and came back one def short.
+{ mcp_defs; cat <<'EOF'
+backend/src/burl/mcp/tools/reads.cr:40:        raise ToolFailure.new("offset #{task_offset(args)} is past the end")
+EOF
+} >"$work/mcp-interp"
+expect 1 "rule 3 arm: a call that exists ONLY inside a #{} interpolation" -- \
+  layering_rule3_violations "$work/mcp-interp" "$work/out"
+
+# The blanking half, on its own, and it is the same name on the same
+# kind of line. A rule that scans raw text without blanking prose passes
+# every other fixture here and fails only this one.
+{ mcp_defs; cat <<'EOF'
+backend/src/burl/mcp/tools/reads.cr:40:        raise ToolFailure.new("call task_offset yourself, then search again")
+EOF
+} >"$work/mcp-prose"
+expect 0 "rule 3 arm: the same name as PROSE inside a string is not a call" -- \
+  layering_rule3_violations "$work/mcp-prose" "$work/out"
+
+# A def line is not a use of itself: the section that defines a name may
+# obviously write it down. Without this the rule would report every
+# section as reaching into whichever section it is.
+{ mcp_defs; cat <<'EOF'
+backend/src/burl/mcp/tools/tasks.cr:50:      private def task_offset(args : JSON::Any) : Int32
+EOF
+} >"$work/mcp-own-def"
+expect 0 "rule 3 does not read a def line as a call to itself" -- \
+  layering_rule3_violations "$work/mcp-own-def" "$work/out"
+
+{ mcp_defs; cat <<'EOF'
+backend/src/burl/mcp/tools/reads.cr:40:        offset = task_offset(args)
+backend/src/burl/mcp/tools/writes.cr:60:        offset = task_offset(args)
+EOF
+} >"$work/mcp-two"
+expect 2 "rule 3 reports every crossing, not the first" -- \
+  layering_rule3_violations "$work/mcp-two" "$work/out"
+
+
+# --- rule 3's STANDING, which is the half no finding-fixture can see ----
+#
+# `layering_rule3_violations` returning nothing means the sections are
+# clean **or** the sections are gone, and those are the same empty file.
+# Every case above asks the first question; these ask the second.
+#
+# The missing-directory case is the one that matters in the sandbox: a
+# fileset that stops carrying `tools/` must refuse, not pass.
+
+mkdir -p "$work/sections"
+i=1
+while [ "$i" -le 8 ]; do : >"$work/sections/s$i.cr"; i=$((i + 1)); done
+cat >"$work/stand-lines" <<'EOF'
+backend/src/burl/mcp/tools/tasks.cr:10:      private def task_offset(args : JSON::Any) : Int32
+EOF
+
+expect_exit 0 "rule 3 standing: eight sections and a def is standing" -- \
+  layering_rule3_standing "$work/sections" "$work/stand-lines" 8
+
+rm -f "$work/sections/s8.cr"
+expect_exit 2 "rule 3 standing: seven sections refuses" -- \
+  layering_rule3_standing "$work/sections" "$work/stand-lines" 8
+
+: >"$work/sections/s8.cr"
+: >"$work/sections/s9.cr"
+expect_exit 2 "rule 3 standing: nine sections refuses -- a section added by accident" -- \
+  layering_rule3_standing "$work/sections" "$work/stand-lines" 8
+rm -f "$work/sections/s9.cr"
+
+# The sandbox shape. `find` on a path that is not there prints nothing
+# and exits non-zero, so without the guard this reads as zero sections
+# and the rule would go on to report a clean green over no files at all.
+expect_exit 2 "rule 3 standing: a MISSING sections directory refuses, it does not pass" -- \
+  layering_rule3_standing "$work/no-such-dir" "$work/stand-lines" 8
+
+# Eight files present and not one of them carrying a def: the symbol
+# table is empty, so no name can resolve and no crossing can be found.
+cat >"$work/stand-nodefs" <<'EOF'
+backend/src/burl/mcp/tools/tasks.cr:10:        offset = task_offset(args)
+EOF
+expect_exit 2 "rule 3 standing: sections with no def lines refuses" -- \
+  layering_rule3_standing "$work/sections" "$work/stand-nodefs" 8
+
 # --- the three refusals --------------------------------------------------
 #
 # Each is asserted through a throwaway script that sources the library,
