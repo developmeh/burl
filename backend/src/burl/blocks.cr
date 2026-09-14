@@ -1088,12 +1088,46 @@ module Burl
       # outside for exactly that reason, as it always did one level down
       # in `#reconcile`.
       #
-      # **And the lock is not taken more often than before.** Every
-      # `App#flush_body!` call site is gated on `@body_autosaver.dirty?`,
-      # and the other caller is a whole-body write arriving over the
-      # wire, so nothing reaches here with no work to do -- which is the
-      # case `#replace_all`'s stale pre-read exists to keep out of the
-      # lock, and it has no equivalent here to keep out.
+      # **The lock is taken with nothing to do at exactly two sites, and
+      # the claim that used to stand here was false when written (#104).**
+      # It said "every `App#flush_body!` call site is gated on
+      # `@body_autosaver.dirty?`, so nothing reaches here with no work to
+      # do".
+      #
+      # Counted mechanically on 2026-09-13 -- **23 call sites**:
+      #
+      # - **13** gated on `@body_autosaver.dirty?`.
+      # - **2** gated on something that reduces to it: `flushed`
+      #   (app.cr:2928) is `dirty?`, and `body_due` (app.cr:4622) is
+      #   false unless the buffer is dirty.
+      # - **1** gated on `@mode == Mode::EditBody` (app_actions.cr:1040),
+      #   which is a *mode* gate and not a dirty gate at all.
+      # - **7** bare.
+      #
+      # **But "bare" is not the same as "can flush with nothing to do",
+      # and that is the correction the first correction missed.** Five of
+      # the seven sit on the line *after* the code that dirtied the
+      # buffer -- `@body_autosaver.edited` at app_table_cell.cr:328,
+      # app_todotxt.cr:635, app_matrix.cr:1361 and
+      # app_markdown_tasks.cr:302, and `insert_text` at
+      # app_attachments.cr:1075. A dirty guard there is a tautology.
+      #
+      # So the population that reaches here with no work to do is **two**:
+      # `#leave_body_editor!` (app_body.cr:840), which flushes on the way
+      # out of the editor whether or not a key was pressed, and
+      # `#script_remote_write!` (app_write_conflicts.cr:728), which is a
+      # scenario hook.
+      #
+      # The behaviour is right and the reason was wrong, which is the
+      # worse way round: an idle flush merges to a no-op rather than
+      # clobbering, and `buffer_merge_spec.cr`'s "104:" example is that
+      # case asserted. **The cost is unmeasured** -- nobody has counted
+      # how often either site fires or what the lock is worth there -- and
+      # this comment should not acquire a second unmeasured claim in
+      # place of the first. If it matters, measure it; do not gate those
+      # two on the strength of this paragraph, because
+      # `#leave_body_editor!` flushing unconditionally is a decision
+      # (`app_body.cr:820-822` states it) and not an oversight.
       ids = [] of String
       merged_body = ""
       diverged = false
