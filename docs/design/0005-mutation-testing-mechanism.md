@@ -461,6 +461,17 @@ than continue when a process is still alive against it.**
   `timeout -k` escalation, then a sweep by executable path, then **assert
   zero survivors**. A sweep whose result nobody reads is state 6 with
   extra steps.
+
+  **And "by executable path" means the CACHE, not the worktree — the
+  first implementation swept the wrong one and could never match.**
+  Measured on a real `crystal spec`: the worker's `exe` is
+  `$CRYSTAL_CACHE_DIR/crystal-run-<basename>.tmp` and the compiler's is
+  in the nix store. Everything the loop runs is `nix develop … crystal
+  …`, so **the worktree holds source and never an executable**, and a
+  sweep of it returns zero on every run — the same answer as *nothing
+  alive*, immediately in front of the restore. The cache is the right
+  population and a precise one, because `require_private_cache` has
+  already refused unless it belongs to this run alone.
 - **Restore is not conditional on the verdict**, because the verdict is
   exactly what you cannot trust when the loop has gone wrong.
 

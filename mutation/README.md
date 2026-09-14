@@ -95,7 +95,13 @@ That is why the guards refuse instead of warning, and why they test for a
 - `mut_assert_ran` — a floor on **testcases recorded**, because a green
   suite and a suite that did not run produce the same artefact.
 - `mut_reap_or_refuse` — by executable path, never by pattern; `pgrep -f`
-  matches the shell running it and the neighbours too.
+  matches the shell running it and the neighbours too. **The path is the
+  cache**: the worker runs out of `$CRYSTAL_CACHE_DIR`, never out of the
+  worktree, so sweeping the worktree matched nothing on every run.
+- `mut_run_with_deadline` — a per-mutant deadline producing
+  `DID-NOT-FINISH` rather than stalling, with `utime`/state/`wchan`
+  sampled **before** the kill, because *did not finish* has two causes
+  and the exit status cannot separate the mutation from the machine.
 
 ## Two traps that cost an afternoon
 
