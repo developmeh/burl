@@ -5365,3 +5365,41 @@ richtext-live-link-cursor	expand-all,down,down,down,down,edit-body,type:see [[Ge
 # moves the refresh onto the edit clock this goes red and tells them
 # what they just fixed.
 richtext-link-gone-under-it	expand-all,down,down,down,down,edit-body,type:see [[Brand new note,link-picker-accept,escape,undo
+
+# --- #91: a richtext image, drawn and not drawn ----------------------
+#
+# **Seeded by `rich-image:`, not by the fixture, and the reason is a
+# recurring cost rather than a one-time one.** An image in the shared
+# demo note puts a marker into 24 frames that have no interest in
+# images -- measured off the manifests -- and every later change to the
+# anchor, the failure label or the scale would re-record all 24 again,
+# each re-record a chance for a real mover to hide among them. Here it
+# is two.
+#
+# `rich-image:` seeds a span; it is NOT the drag-in gesture #91 names,
+# and when that lands it needs its own scenario. See the verb's comment.
+
+# The picture, in the read-only view, from a span rather than syntax.
+#
+# `attach:%IMAGE%` puts `test-card.png` on the note; `rich-image:` makes
+# the span that names it. The `escape` is load-bearing: **burl does not
+# render while you type, in any format**, so the picture exists only in
+# the read-only view -- the rule `drop-image-inline.rules` states for
+# markdown in its own words, now with a second format obeying it.
+#
+# The anchor is U+FFFC and is never drawn; the image occupies its
+# position, `StyledSpan#box` declaring the width. Nothing in the body
+# says "image": the path is a property of the span.
+richtext-image-drawn	expand-all,down,down,down,down,attach:%IMAGE%,edit-body,rich-image:test-card.png,escape
+
+# The same gesture with nothing attached.
+#
+# One step apart from its twin, and that is what makes the pair assert
+# that RESOLUTION happened rather than that something was drawn: a
+# single scenario showing a picture cannot tell you the picture came
+# from this note's attachments. Here `test-card.png` resolves to
+# nothing, so the span reports `not attached` through the identical
+# resolver markdown uses.
+#
+# **If these two ever agree, the attach stopped mattering.**
+richtext-image-not-attached	expand-all,down,down,down,down,edit-body,rich-image:test-card.png,escape

@@ -196,6 +196,11 @@ module Burl
       # characters were typed into it. Nil whenever nothing is queued.
       @rich_pending_at : Int32? = nil
 
+      # An image whose anchor has been typed and whose span has not been
+      # written yet (#91). Consumed by `#sync_rich_spans!` once the edit
+      # that inserted the anchor has shifted everything else.
+      @rich_image_queued : {Int32, String}? = nil
+
       @rich_toolbar = RaylibWidgets::ButtonRow.new(
         [
           RaylibWidgets::Button.new("B", "rich-bold", width: RICH_TOOLBAR_BTN_W),
@@ -320,6 +325,50 @@ module Burl
       # `bold=off` is a real value and not the absence of one: pressing
       # B twice at a caret inside a bold run queues an explicit false, so
       # that the next character is NOT bold. Empty means nothing queued.
+      # Insert an image at the caret: the anchor character into the
+      # body, and the span that says what it is (#91).
+      #
+      # **Both halves, because either alone is wrong.** An anchor with
+      # no span is a character nobody can type and nothing explains; a
+      # span with no anchor points at whatever character happens to sit
+      # at that offset. They are one operation and this is the only
+      # place that knows it.
+      #
+      # Called from `#run_script`'s `"rich-image:"` today and from the
+      # drag-in gesture when #91's later piece builds one -- which is why
+      # it lives here beside the other span writers rather than in
+      # `app_script.cr` beside its caller.
+      def rich_insert_image!(src : String) : Nil
+        return unless @body_format == "richtext"
+        at = rich_caret_offset
+        before = body_text
+        @body_editor.insert_text(RichText::IMAGE_ANCHOR.to_s)
+        return if body_text == before
+        # **Queued, not written here, and the first version wrote it
+        # here** (#91). Inserting the anchor is an edit, so the frame's
+        # own before/after compare shifts every span by it a moment
+        # later -- including any this method had just added. Writing the
+        # span now and letting that run too shifts it TWICE: the image
+        # lands one character past its anchor, the anchor itself is left
+        # as ordinary text, and the character that should follow the
+        # picture is swallowed by the span.
+        #
+        # Reproduced rather than reasoned about, on the same fixture:
+        #
+        #     one shift   [0,1) IMAGE "￼"  [1,5) styled "Bold"
+        #     two shifts  [0,1) plain "￼"  [1,2) IMAGE "B"  [2,6) styled "old,"
+        #
+        # and the golden showed the second, character for character.
+        #
+        # So the span is written where the characters LAND, by
+        # `#sync_rich_spans!` after its shift -- the same shape
+        # `@rich_pending` uses for a queued style, and for the same
+        # reason: an edit's bookkeeping belongs at the point the edit
+        # settles, not at the point it is requested.
+        @rich_image_queued = {at, src}
+        @body_autosaver.edited
+      end
+
       def rich_pending_manifest : String
         parts = [] of String
         case @rich_pending.bold
@@ -544,6 +593,19 @@ module Burl
         # exists for was the one case that returned before reaching it.
         # The two shifts above are now guarded individually instead,
         # which is what that line was really for.
+        # The queued image, written where its anchor actually landed
+        # (#91). After the shift above, never before it -- see
+        # `#rich_insert_image!` for the two-shift defect that produced.
+        #
+        # Outside the `consume_pending` gate below on purpose: an image
+        # is inserted by a gesture that edits the buffer, and every
+        # caller of this method that carries such an edit must write the
+        # span, not only the keyboard one.
+        if queued = @rich_image_queued
+          @rich_image_queued = nil
+          @rich_spans = RichText.normalize(@rich_spans + [RichText.image(queued[0], queued[1])])
+        end
+
         return unless consume_pending
         # **Only when the text actually changed.** `#update_edit_body`
         # calls this behind an `if text_after != text_before`; the
@@ -932,6 +994,35 @@ module Burl
             links = rich_link_ranges(raw, hidden[row]? || BodyDisplay::NONE)
             spans = [] of StyledSpan
             RichText.runs(line_spans, line.size).each do |(from, to, span)|
+              # **An image span draws a picture in place of its anchor**
+              # (#91). The run is exactly the anchor character, so
+              # emitting the image here and not the text is the whole of
+              # it: the character is never drawn, the picture occupies
+              # its position, and `StyledSpan#box` declares the width the
+              # way #84's placement already expects.
+              #
+              # `#append_image_source` is markdown's own path with the
+              # markdown removed -- resolution, absence, the texture
+              # cache, the fit and all four failure labels -- so a
+              # richtext image that is missing, absent or undecodable
+              # reports the identical `state` through `body_images` as a
+              # markdown one. Two producers of that contract could
+              # disagree; one cannot.
+              #
+              # No alt text: richtext has no syntax, so there is nowhere
+              # for a person to have written one. The failure marker
+              # falls back to `[image <label>: <name>]`, which names the
+              # file.
+              #
+              # **Read-only path only.** The editing view shows the
+              # anchor rather than the picture -- burl does not render
+              # while you type, in any format, and
+              # `drop-image-inline.rules` states that rule for markdown
+              # in its own words.
+              if src = span.try(&.image_src)
+                append_image_source(spans, src, "", size, rich_face(span), false)
+                next
+              end
               append_rich_run(spans, line, from, to, rich_color(span), size, links, rich_face(span))
             end
             append_wrapped(lines, spans, 0)

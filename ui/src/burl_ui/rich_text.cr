@@ -84,6 +84,27 @@ module Burl
       # answer piece 1 established is "carry it and say nothing".
       IMAGE_KIND = "image"
 
+      # The character an image span anchors on (#91).
+      #
+      # U+FFFC OBJECT REPLACEMENT CHARACTER, ruled by Paul: *"an object
+      # with properties so I can't really type it"*. Un-typability is
+      # the property being bought, and it is bought against a specific
+      # failure -- a marker a person can retype invites them to after an
+      # accidental delete, and retyping produces no image, because
+      # nothing parses the body for image syntax and #91's founding
+      # principle is that richtext has none. A legible marker would have
+      # looked authoritative and been a shadow.
+      #
+      # It is one character because `#normalize` rejects an empty span,
+      # and it is in `Fonts::CODEPOINTS` because an unbaked codepoint
+      # draws as tofu. DejaVuSans covers it (`fff9-fffd`, measured).
+      #
+      # **The path lives in the span and the body carries only the
+      # anchor** -- the same decision seen from two sides. Nobody can
+      # forge an image by typing, and the source is a property that a
+      # future gesture can repoint without touching a character.
+      IMAGE_ANCHOR = '\uFFFC'
+
       record Span,
         from : Int32,
         to : Int32,
