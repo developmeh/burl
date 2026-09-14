@@ -1228,6 +1228,93 @@ module RaylibWidgets
       @last_action = nil
     end
 
+    # One row's whole text, replaced in **one** undo step (#79).
+    #
+    # ## Why this is a primitive and not a caller's loop
+    #
+    # The loop it replaces is `move_to`, `n.times { delete_backward }`,
+    # `insert_text` -- and that is **two** undo entries, not one. The
+    # first `delete_backward` finds `@last_action` set to something else
+    # and pushes a snapshot, the rest coalesce into it, and
+    # `insert_text` pushes its own unconditionally. So one gesture
+    # undoes to the state *between* the deletion and the insertion,
+    # which is the row **emptied** -- the loop deletes as many
+    # characters as the old line had.
+    #
+    # Nothing public could fix that at the call site: `#edit_all` is
+    # private and `#insert_text` hard-codes a snapshot. The choice was a
+    # general `grouped { }` bracket or this, and this is the one an
+    # editor should own anyway -- burl's three whole-row callers
+    # (`#toggle_todo!`, `#stamp_new_todos!`, `#commit_table_cell!`) all
+    # want exactly "this row now says that".
+    #
+    # **Whole-row only, and that is a boundary rather than an
+    # oversight.** Two more burl sites run the same loop over a *range*
+    # -- a spelling correction and a link completion -- and still have
+    # the two-entry defect. The primitive for those is a range replace
+    # of which this is the whole-row instance: a wider API, and not what
+    # #79 scoped. Both are named in place and on the ticket.
+    #
+    # ## A second path was claimed here, and it does not exist
+    #
+    # An earlier version of this comment said `#move_to` does not touch
+    # `@last_action`, so the loop's first delete could coalesce with an
+    # *unrelated preceding* deletion. **It does touch it.**
+    # `#set_cursor` ends with `@last_action = nil` and every movement
+    # goes through it, so the loop could not swallow a preceding
+    # gesture, and an explicit clear here would be dead code -- the
+    # `#move_to` below has already done it.
+    #
+    # Caught by mutating the clear out and watching the example named
+    # for it stay green. The claim had been read off `#move_to`'s three
+    # lines without following them into `#set_cursor`. What a following
+    # deletion actually relies on is that movement, which is worth
+    # knowing before somebody reorders this method.
+    #
+    # ## Shape
+    #
+    # `#indent_lines`' exactly -- snapshot, `#write_line`, push, clear
+    # the redo stack -- because it is the same kind of operation: whole
+    # lines rewritten in place, the row never destroyed, so **the line's
+    # identity survives** and `BodyBlocks`' per-block flush still sees
+    # the block it knew.
+    #
+    # The caret lands at the end of the new text and every other cursor
+    # is collapsed into it, which is what the loop did and what the one
+    # gesture means. `false` when the row is out of range or already
+    # says this, and nothing is pushed in either case -- a caller can
+    # tell, the way `#indent_lines` lets one tell.
+    #
+    # ## It does one thing LESS than the loop, and that is the guard
+    #
+    # `#write_line` assigns `@lines[row]` and **does not split on
+    # newlines**, where `#insert_text` does. So a `text` carrying a
+    # `\n` would land as one corrupt slot: `#text` would report one more
+    # line than `@lines` holds, and every row-addressed reader from
+    # there is off by one -- `#line_ids`, the wrap, the caret, a block
+    # flush.
+    #
+    # No caller can produce one today (a toggled task line, a stamped
+    # date, a committed table cell are all single lines), which is
+    # exactly why the primitive needs the guard rather than the callers:
+    # the next one will not know. Refused like the other two rather than
+    # raised, for the same reason -- the answer to "could this happen"
+    # is a `false` the caller can read, and this class has no raise
+    # anywhere else.
+    def replace_line(row : Int32, text : String) : Bool
+      return false unless 0 <= row < @lines.size
+      return false if text.includes?('\n')
+      return false if @lines[row] == text
+      before = current_snapshot
+      write_line(row, text)
+      @undo << before
+      @redo.clear
+      # Clears `@last_action` on the way through `#set_cursor`, which
+      # is what makes a following deletion start its own entry.
+      move_to(Pos.new(row, text.size))
+      true
+    end
+
     # ------------------------------------------------ line indentation
     #
     # Tab and Shift+Tab over a selection (burl #187). These are the one

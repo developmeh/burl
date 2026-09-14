@@ -624,7 +624,7 @@ module Burl
         return if toggled == source
 
         before = body_text
-        replace_body_row!(row, source, toggled)
+        replace_body_row!(row, toggled)
         after = body_text
         # A todotxt note has no rich spans of its own, but one switched
         # here from `richtext` keeps them (`#set_selected_format!`), and
@@ -686,10 +686,17 @@ module Burl
       # and pushes no undo snapshot, so there is no way back to the
       # carets it dissolved -- which is exactly why this must not become
       # something callable while somebody is typing.
-      private def replace_body_row!(row : Int32, source : String, replacement : String) : Nil
-        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row, source.size))
-        source.size.times { @body_editor.delete_backward }
-        @body_editor.insert_text(replacement)
+      #
+      # **One undo entry, since #79.** This was `move_to`, `source.size`
+      # deletions and an `insert_text`, which is *two* entries -- the
+      # deletions coalesce into one snapshot and `insert_text` always
+      # pushes its own -- so a single ticked checkbox undid to the state
+      # between them, which is the row with its whole line gone. Three
+      # keystrokes reached it: tick in the structural view, `E` into the
+      # editor, Ctrl-Z. `TextEditor#replace_line` is the primitive that
+      # does it in one snapshot, and its comment carries the rest.
+      private def replace_body_row!(row : Int32, replacement : String) : Nil
+        @body_editor.replace_line(row, replacement)
       end
 
       # How many leading characters *a* and *b* share -- the column at
@@ -797,7 +804,7 @@ module Burl
           next if source.blank?
           stamped = TaskDates.stamp(Todotxt.parse_line(source), today).to_line
           next if stamped == source
-          replace_body_row!(row, source, stamped)
+          replace_body_row!(row, stamped)
           # Only when the date went in *ahead* of the caret. The common
           # prefix is where the two lines part company, which is where
           # `#to_line` put the date -- after the indent, after a leading

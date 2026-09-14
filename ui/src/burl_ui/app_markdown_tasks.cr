@@ -169,7 +169,7 @@ module Burl
                       MarkdownFlush.flush(source, item.checked,
                         todo_creation_date(row, today), adopt: written)
           next unless rewritten
-          replace_body_row!(row, source, rewritten)
+          replace_body_row!(row, rewritten)
           if row == caret.row && caret.col >= common_prefix_size(source, rewritten)
             shift = rewritten.size - source.size
           end
@@ -292,7 +292,7 @@ module Burl
                       todo_creation_date(row, today))
         return unless rewritten
 
-        replace_body_row!(row, source, rewritten)
+        replace_body_row!(row, rewritten)
         # A markdown note has no rich spans of its own, and one switched
         # here from `richtext` keeps them (`#set_selected_format!`) --
         # `#flush_markdown_tasks!` above and `#toggle_todo!` next door
