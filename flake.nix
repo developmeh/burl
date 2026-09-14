@@ -39,6 +39,7 @@
         ./nix/adr/flake-module.nix
         ./nix/handoff/flake-module.nix
         ./nix/arch/flake-module.nix
+        ./nix/mutation/flake-module.nix
         ./nix/coverage/flake-module.nix
         ./nix/format/flake-module.nix
         ./nix/lint/flake-module.nix
