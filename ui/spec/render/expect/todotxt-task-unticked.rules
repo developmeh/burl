@@ -18,3 +18,9 @@ row 5 title Second root note
 # asserted, and this is where "burl's own buffer got the line the
 # writer produced" is.
 body_text (A) Call Mom @phone +family\nBuy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl
+# The unticked half of `todotxt-task-ticked`'s claim, and it is not
+# the same claim: here every box is `[ ]` and the buffer carries no
+# `x` and no dates at all, so the marker is drawn from the *absence*
+# of a completion rather than stripped from its presence. The two
+# frames fail for different causes and neither covers the other.
+body_drawn [ ] (A) Call Mom\n@phone +family\n[ ] Buy milk @errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl

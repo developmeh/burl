@@ -20,3 +20,9 @@ mode Tree
 row 2 title Examples
 row 2 depth 1
 body_text Above.\n\n    def greet\n    end\n\n- an item\n    hanging indent
+# The four-space block above became two undecorated lines, and the
+# hanging indent of `- an item` became a wrap rather than a second
+# item. Both are decisions `#markdown_lines` makes and neither is
+# visible in the buffer: `body_text` holds the leading spaces that
+# distinguish them, and this line holds what the reader was shown.
+body_drawn Above.\n\ndef greet\nend\n\n- an item hanging\nindent

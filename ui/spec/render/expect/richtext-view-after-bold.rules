@@ -10,3 +10,15 @@ selected 4
 mode Tree
 row 4 title Another one
 body_text Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
+# The rich text as the view laid it out, which for a richtext note is
+# a wrap and nothing else: the styling lives out-of-band in
+# `rich_spans` and never touches the characters, so this line and
+# `body_text` differ only where the pane broke a line.
+#
+# **That is exactly why it is worth asserting here.** This frame's
+# subject is bold having been applied to the first run, and neither
+# the buffer nor the spans can say the text still laid out the same
+# way afterwards. Compare `deep-selection`, which draws this same note
+# with a *different* bold extent and lays it out identically -- same
+# `body_drawn`, different golden.
+body_drawn Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.

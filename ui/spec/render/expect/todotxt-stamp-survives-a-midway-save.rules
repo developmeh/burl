@@ -35,6 +35,16 @@ row 5 title Second root note
 # committed expectation would expire at midnight, which is what that
 # override exists for.
 body_text Call Mom @phone\n2026-08-23 Buy milk @errands
+# **The complementary half of this scenario's own subject.** The stamp
+# is `2026-08-23` on the second task, and `body_text` above is the
+# assertion that it survived the save -- it is in the file. This line
+# is the assertion that it is *not shown to the reader*: the pane drew
+# `[ ] Buy milk @errands`, with no date anywhere.
+#
+# One frame, two claims that can fail independently. A build that
+# stopped stamping fails the line above; a build that started drawing
+# the stamp fails this one, and today would fail nothing.
+body_drawn [ ] Call Mom @phone\n[ ] Buy milk @errands
 
 # Nothing is completed, so nothing carries a second date -- rule 1 asks
 # for both dates on a line burl *completes*, and this scenario completes

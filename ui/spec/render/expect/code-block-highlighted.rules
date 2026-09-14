@@ -17,3 +17,12 @@ mode Tree
 row 2 title Examples
 row 2 depth 1
 body_text ```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```\n\n```\nend // plain\n```\n\n```wombat\nreturn "tagged"\n```
+# And what the fences became, which `body_text` above cannot say: the
+# buffer holds three ``` blocks with `crystal`, nothing and `wombat` as
+# their info strings, and the pane draws the code alone. So the whole
+# of the fence handling -- opened, closed, info string consumed, the
+# blank line between blocks kept -- lives in the gap between these two
+# lines and in no other assertion on this frame.
+#
+# The colours are the golden's claim and stay there. This is the text.
+body_drawn # a comment\ndef greet\n  puts "hi"\nend\n\nend // plain\n\nreturn "tagged"

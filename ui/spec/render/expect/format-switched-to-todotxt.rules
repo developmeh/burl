@@ -12,3 +12,9 @@ mode Tree
 format todotxt
 row 0 title Welcome
 body_text Start here.
+# **The cleanest illustration of the gap in the whole corpus.** The
+# buffer is `Start here.` and the pane drew `[ ] Start here.` -- the
+# checkbox exists only in the rendering, so a build that stopped
+# drawing it would leave `body_text` above green, unchanged, and
+# telling the next reader that the format switch still works.
+body_drawn [ ] Start here.
