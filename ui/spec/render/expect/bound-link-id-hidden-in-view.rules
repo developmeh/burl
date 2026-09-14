@@ -25,3 +25,10 @@ links_out Getting started (new)
 format markdown
 footer_save unsaved - autosave in 5s
 footer_chip nav
+
+# Markdown's read-only view has always said this in `Palette.link_dangling`
+# (#42). Asserted here so #97's new field is pinned on the format that
+# already had the behaviour, not only on the one gaining it -- if the
+# field ever stopped being computed, this goes red beside the richtext
+# one rather than leaving richtext as its only witness.
+body_links_dangling Getting started

@@ -35,3 +35,13 @@ rich_spans [{"from":57,"to":61,"bold":true,"italic":false},{"from":63,"to":69,"b
 # this note -- the red `Bold`, the purple `italic`, the blue `beside` --
 # is still exactly the colour they chose.
 body_links Getting started
+# **The bit #77 could not spend a colour on, and #97 puts in the rule**
+# (#97). This link's id matches no note -- the CONTEXT column says so
+# too, `-> Getting started (new)` -- so it is drawn with a broken rule
+# instead of a solid one. Nothing else changes: the colour is still the
+# user's, which is #77's constraint and the reason the second bit had to
+# ride in the rule rather than in the ink.
+#
+# The golden carries the pixels; this names the link they belong to,
+# which a golden cannot do.
+body_links_dangling Getting started

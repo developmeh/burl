@@ -1,0 +1,15 @@
+# The pointer over a dangling richtext link (#97).
+#
+# Same frame as `richtext-bound-link-hidden-in-view` with the pointer
+# pinned on the link, so the golden here is that one's picture: what
+# this scenario adds is the cursor, which no golden can carry.
+rows 6
+selected 4
+mode Tree
+format richtext
+body_links Getting started
+body_links_dangling Getting started
+# **An arrow, not a hand.** The hand is offered only for a link that
+# resolves; this one resolves to no note, so the pointer says so before
+# the click rather than after it.
+body_link_cursor false

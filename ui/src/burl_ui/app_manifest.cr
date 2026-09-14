@@ -1144,6 +1144,12 @@ module Burl
                 @drawn_body_links.each do |l|
                   j.object do
                     j.field "target", l.target
+                    # #97: whether the link was drawn as pointing
+                    # nowhere. The only instrument that can say so -- a
+                    # golden sees a broken rule and cannot name the link
+                    # it belongs to, and in the editing view it cannot
+                    # see the colour at all.
+                    j.field "dangling", l.dangling
                     j.field "bbox" { j.array { [l.x, l.y, l.w, l.h].each { |v| j.number v } } }
                   end
                 end

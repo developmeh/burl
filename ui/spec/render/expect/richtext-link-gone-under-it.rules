@@ -1,0 +1,55 @@
+# A richtext link whose note was deleted under it (#97).
+#
+# The transition the rest of this corpus cannot show: every other link
+# fixture is dangling from birth or live from birth. Here the note is
+# created by the picker and removed by `undo`, so the link goes from
+# resolving to not resolving without the body text changing at all.
+rows 6
+selected 4
+mode Tree
+format richtext
+# Twice, because the link wraps: the body pane is 160px wide and
+# `see [[Brand new note]]` does not fit on one visual row. `body_links`
+# records a link once per row it occupies -- 94px on row 1 at x=425 and
+# 43px on row 2 at x=400, read off this run's own manifest. A repeat
+# here is a link crossing a line, not a duplicate; the rule says so at
+# its own declaration.
+body_links Brand new note, Brand new note
+# **The bug, asserted.** The note is gone. `@dangling_links` refreshes
+# on selection change and body flush, and `undo` is neither, so this
+# frame still believes the link resolves and draws a solid rule under
+# it.
+#
+# This is the direction that matters. An indicator that is late to say
+# "dangling" is a warning you do not get; this is a frame that tells you
+# the link is fine when it is not, which is the failure the feature
+# exists to prevent. The branch's own commit called the staleness
+# "fails safe" -- it does not, and this scenario is why that sentence
+# was withdrawn.
+#
+# When somebody moves the refresh onto the edit clock, this line goes
+# red. That is the intended outcome and the comment above is the
+# explanation they should find when it does.
+# **MEASURED, not predicted.** Both wrapped halves report
+# `"dangling": false` in this run's manifest, for a link whose note was
+# created by the picker and deleted by the `undo` two steps later. The
+# id is bound -- `[[Brand new note::01a09d48...]]` -- so it matches no
+# row at all, and the frame still draws it solid.
+body_links_dangling none
+# **The other half of the contradiction, and what makes the line above a
+# BUG rather than a state.**
+#
+# `sync_links!` drops the `links` row when the note goes, so the CONTEXT
+# column already knows: it lists nothing out. `link-picker-create-undone`
+# asserts the same `links_out none` after the same `undo` on markdown.
+#
+# So this one frame holds both the truth and the lie. The CONTEXT column
+# says there is no link out of this note; the body draws that link solid,
+# as though it resolves. Two instruments in one photograph, disagreeing.
+#
+# And it is what makes the pair diagnostic when somebody fixes the
+# refresh clock: **only the `body_links_dangling` line above flips.**
+# This one is already correct and stays correct, so a future red is
+# unambiguously the indicator catching up rather than the link table
+# changing underneath it.
+links_out none

@@ -1,3 +1,4 @@
+require "./link_rule"
 require "./app"
 
 module Burl
@@ -282,7 +283,7 @@ module Burl
         face : Fonts::Face = Fonts::Face::Regular,
         strike : Bool = false,
         hard_break : Bool = false,
-        underline : Bool = false,
+        underline : LinkRule::Kind = LinkRule::Kind::None,
         action : String? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
@@ -409,9 +410,20 @@ module Burl
             # `ROW_HEIGHT` for a heading, and a rule a pixel past the
             # band is the same class of escape the harness caught an
             # oversized heading making.
-            if span.underline
-              Raylib.draw_rectangle(placed.x, placed.y + {span.size, ROW_HEIGHT - 2}.min,
-                span_width(span), 1, span.color)
+            #
+            # **Solid for a link that resolves, broken for one that does
+            # not** (#97). The pattern is `LinkRule`'s and not this
+            # file's, because `#draw_body_pane` draws the identical rule
+            # from different code and the property that matters is that
+            # the two agree -- a link reading dangling in one view and
+            # live in the other would be worse than the bug #97 fixes.
+            # The solid case is one rectangle, byte-for-byte what stood
+            # here, so only the dangling frames can move.
+            unless span.underline.none?
+              LinkRule.segments(placed.x, span_width(span), span.underline.broken?).each do |(rx, rw)|
+                Raylib.draw_rectangle(rx, placed.y + {span.size, ROW_HEIGHT - 2}.min,
+                  rw, 1, span.color)
+              end
             end
           end
           # An inline image (#87), recorded on exactly the terms the
@@ -466,6 +478,17 @@ module Burl
           # already treats it as opaque text.
           @drawn_body_links << DrawnLink.new(
             target: link_manifest_target(ref), x: placed.x, y: placed.y,
+            # **Asked of the ref, not of the underline** (#97). Inferring
+            # it from `span.underline.broken?` looked natural and was
+            # wrong: only a RICHTEXT span carries an underline at all --
+            # markdown says dangling in `Palette.link_dangling`, a
+            # colour -- so this view would have reported every markdown
+            # link as live while drawing half of them grey. Caught by the
+            # assertion added to `bound-link-id-hidden-in-view` to
+            # document markdown's behaviour, which found a bug in mine
+            # instead. One predicate at both recorders, which is the same
+            # "one rule asked twice" the comment above is about.
+            dangling: dangling_ref?(ref),
             w: span_width(span), h: ROW_HEIGHT)
         end
       end
