@@ -9,6 +9,14 @@ to him and discarded the axis both were built on. Design pass only:
 nothing here is built, and the numbers below are measurements taken on
 one machine rather than a budget anybody has committed to.
 
+Amended on 2026-09-14, while still Proposed and by the lane doing the
+design pass, on three counts: the population table now comes from the
+compiler's require closure rather than a path glob and names ten more
+files nothing links; the backend suite figure was stale by 1.68x and is
+re-measured; and the figures beside it that were not re-measured say so.
+No decision changed -- every correction is to a measurement this document
+quotes, and Paul's ruling is untouched.
+
 ## Context
 
 Paul asked for *"some kind of reverse coverage tool. While normal
@@ -76,20 +84,49 @@ as a statement about burl and is a statement about the half of burl that
 is linkable — this project's own rule that a tool reporting only its
 findings hands you the numerator and lets you call it the population.
 
-**And the excluded region is the larger half of the interface.**
-Non-blank non-comment lines, counted:
+**And the excluded region is the larger half of the interface.** The
+population is a **require closure**, not a directory: it was recomputed
+on 2026-09-14 by asking the compiler
+(`crystal tool dependencies -f flat`, fed a `require "./**"` entry
+through `--stdin-filename` so nothing was written into the tree) which
+files each spec binary actually links. Non-blank non-comment lines:
 
-| region | lines | in scope? |
-|---|---|---|
-| `backend/src` | 14,498 | yes |
-| `ui/src` excluding `app*.cr` | 5,657 | yes |
-| `ui/src/app*.cr` | **14,030** | **no** — nothing links it |
+| region | files | lines | in scope? |
+|---|---|---|---|
+| `backend/src`, linked | 79 | 15,458 | yes |
+| `backend/src`, **not linked** — `backend.cr`, `mcp.cr` | 2 | 26 | **no** |
+| `ui/src` non-`app*`, linked | 56 | 5,188 | yes |
+| `ui/src` non-`app*`, **not linked** | 8 | **802** | **no** |
+| `ui/src/app*.cr` | 53 | **14,344** | **no** — nothing links it |
 
-So the standing number describes about **59%** of this source, and the
-41% it omits is **larger than the whole in-scope `ui` population** and is
+So the standing number describes about **58%** of this source, and the
+42% it omits is **larger than the whole in-scope `ui` population** and is
 the surface a person reporting a bug is looking at. That is why the label
 is not a formality: unlabelled, this number would be read as a statement
 about burl.
+
+**Ten of those files are a correction to this table's first version,
+which read the population off a path glob.** It had `backend/src` and
+`ui/src` minus `app*.cr` wholly in scope. Two backend files
+(`backend.cr`, `mcp.cr` — the entry points) and eight `ui/src` files
+(`ui.cr`, and `burl_ui/{clipboard,composite,fonts,pacer,palette,shader_cache,texture_cache}.cr`)
+are reached by **no** spec binary, so every mutant in them survives for
+the same reason `app*.cr` does. That is 802 `ui` lines this table used to
+count as in scope, and the labelled denominator the section above insists
+on was itself carrying them.
+
+**The closure is also the third independent measurement of the empty
+region, by a third method.** `ui/spec/spec_helper.cr` never requiring
+`app.cr`; zero `ui/spec` files reaching `App`; and now zero `app*.cr`
+files anywhere in the compiler's own require closure for the ui spec
+binary. Three methods, three answers, one conclusion.
+
+**The row figures moved as well, and not only because of the closure.**
+The first version's rows were `backend/src` 14,498, `ui/src` non-`app*`
+5,657 and `app*.cr` 14,030, taken on 2026-09-13. Recounted the same way
+on 2026-09-14, the *directory* totals are 15,484, 5,990 and 14,344 — all
+larger, which is a day of merges rather than a disagreement about method.
+Both effects are in the table above; neither alone explains it.
 
 ### Named survivors, never a score
 
@@ -161,16 +198,35 @@ note; the headline is:
 
 | | full suite | affine spec file first |
 |---|---|---|
-| **backend** (1603 examples) | **≈ 490 s** — 8.2 min | **≈ 11 s** |
-| **ui** (1195 examples) | **≈ 50 s** | **≈ 4.4 s** |
+| **backend** (1704 examples) | **≈ 292 s** — 4.9 min | ≈ 11 s, **not re-measured** |
+| **ui** (1195 examples) | ≈ 50 s, **not re-measured** | ≈ 4.4 s, **not re-measured** |
+
+**The backend full-suite figure here was 490 s and it was stale by
+1.68x, downward.** Measured twice on 2026-09-14 on a box doing other
+work: `Finished in 4:51` and `4:54`, **1,704** examples, 0 failures. The
+suite gained 101 examples and got faster, which #546 accounts for almost
+exactly — it took the suite 34.9%, and 490 × 0.651 = 319 against the 292
+measured. A budget built on 490 s is wrong in the **pessimistic**
+direction, which is the safer half and is still wrong.
+
+**The three other figures on this table have not been re-measured and
+are probably stale in the same direction**, since #546's saving is
+per-database and applies to one spec file as much as to the aggregate.
+They are carried here as the best available number and labelled rather
+than quietly inherited. Whoever needs them for a schedule should
+re-take them at the moment of use — which is what this paragraph exists
+to make unavoidable.
 
 **The two suites are shaped oppositely.** `ui` is compile-bound — ~9 s
 of every mutant is Crystal rebuilding the aggregate. `backend` is
-run-bound overwhelmingly: 21–33 s of compile against a **~8 minute**
-run, where run-to-run variance on identical work (7:47 against 8:16) is
-larger than the whole compile. A single intuition does not serve both,
-and the `ui` one is the misleading half because it is the one a person
-iterates on.
+run-bound overwhelmingly: 21–33 s of compile against a run of minutes,
+where run-to-run variance on identical work is larger than the whole
+compile. The pair behind that last clause, 7:47 against 8:16, was taken
+before #546 alongside the 490 s above; the shape of the claim survives
+the correction and the two numbers do not, so they are dated here rather
+than quoted as current. A single intuition does not serve both, and the
+`ui` one is the misleading half because it is the one a person iterates
+on.
 
 **Ordering is available where narrowing is not.** Running the
 name-affine spec file before the whole aggregate is **45x cheaper on the
