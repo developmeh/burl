@@ -76,6 +76,14 @@ module Burl
       # union spelled out at each is a union somebody narrows by accident.
       alias ColorArg = Tuple(UInt8, UInt8, UInt8) | ColorOp | Nil
 
+      # The one span kind burl understands beyond styling (#91).
+      #
+      # A string rather than an enum, because it is matched against data
+      # this parser is required to survive not understanding: an enum
+      # would have to decide what an unrecognised value means, and the
+      # answer piece 1 established is "carry it and say nothing".
+      IMAGE_KIND = "image"
+
       record Span,
         from : Int32,
         to : Int32,
@@ -84,21 +92,135 @@ module Burl
         color : Tuple(UInt8, UInt8, UInt8)? = nil do
         include JSON::Serializable
 
+        # **Keys this parser does not understand are kept, not dropped**
+        # (#91).
+        #
+        # `JSON::Serializable` ignores an unrecognised key silently, so a
+        # column carrying `{"from":6,"to":11,"kind":"image","src":"cat.png"}`
+        # parsed to a `Span` with no styling on it -- and `#plain?` below
+        # then called it worthless and `#normalize` dropped it. The column
+        # parses CLEANLY, which is exactly why it took the destructive
+        # branch of `RichText.write_back`: preservation there is gated on
+        # `unreadable`, and an unknown key does not make a column
+        # unreadable.
+        #
+        # Measured before this line was written, on a stored column
+        # carrying one bold span and one image span, one character typed:
+        #
+        #     RichText.read     unreadable? false   spans 1
+        #     write_back        [{"from":1,"to":6,"bold":true,"italic":false}]
+        #     RichSpans.remap   [{"from":1,"to":6,...},{"from":7,"to":12,"kind":"image",...}]
+        #
+        # `backend/`'s remap had it right all along -- it moved the
+        # unknown span's offsets from 6,11 to 7,12 -- so the offsets were
+        # never the problem. **This mixin generalises the OTHER half**:
+        # `serialize(spans)` is the branch that handles a styling edit,
+        # and it can now carry data it does not understand while doing it.
+        include JSON::Serializable::Unmapped
+
         def empty? : Bool
           to <= from
         end
 
         # Whether two runs carry the same styling (so a normalise pass may
         # fuse them). Deliberately not `==`, which also compares offsets.
+        #
+        # `json_unmapped` counts (#91). Two runs that differ only in a key
+        # this parser cannot read are not the same run, and fusing them
+        # would merge one span's unknown payload into its neighbour's
+        # extent -- silently, since neither side can be inspected here.
         def same_style?(other : Span) : Bool
-          bold == other.bold && italic == other.italic && color == other.color
+          bold == other.bold && italic == other.italic && color == other.color &&
+            json_unmapped == other.json_unmapped
         end
 
         # True when this run carries no styling at all — the result of
         # applying a style and then applying its opposite, and not worth
         # storing or drawing.
+        #
+        # **An unknown key makes a run worth keeping** (#91). Without
+        # that clause a span whose only content is unrecognised is
+        # indistinguishable from one whose styling was just removed, and
+        # `#normalize` drops both.
         def plain? : Bool
-          !bold && !italic && color.nil?
+          !bold && !italic && color.nil? && json_unmapped.empty?
+        end
+
+        # This run at new offsets, carrying everything about it --
+        # including the keys this parser cannot read.
+        #
+        # Every reconstruction in this file goes through here or
+        # `#restyled`, because there are nine of them and a `Span.new`
+        # written by hand silently drops `json_unmapped`. That is the
+        # defect this ticket is fixing, so reintroducing it one line at a
+        # time is the obvious way to fail.
+        #
+        # **Not `.tap`**, and this is measured rather than feared: `Span`
+        # is a struct, `Object#tap` yields a COPY and returns the
+        # original, so `Span.new(...).tap { |s| s.json_unmapped = ... }`
+        # compiles, reads naturally, and produces an empty
+        # `json_unmapped`. Measured side by side, same source span, one
+        # carrying `{"kind":"image"}`:
+        #
+        #     via tap:   {}
+        #     via local: {"kind" => JSON::Any("image")}
+        #
+        # A local is what makes the assignment stick.
+        def at(new_from : Int32, new_to : Int32) : Span
+          moved = Span.new(new_from, new_to, bold, italic, color)
+          moved.json_unmapped = json_unmapped
+          moved
+        end
+
+        # This run at new offsets with new styling, carrying the same
+        # unreadable payload. `#apply`'s overlap case: the person changed
+        # the bold on a run that may also be an image anchor.
+        def restyled(new_from : Int32, new_to : Int32,
+                     new_bold : Bool, new_italic : Bool,
+                     new_color : Tuple(UInt8, UInt8, UInt8)?) : Span
+          moved = Span.new(new_from, new_to, new_bold, new_italic, new_color)
+          moved.json_unmapped = json_unmapped
+          moved
+        end
+
+        # The image this span anchors, or nil for every other span
+        # (#91).
+        #
+        # **Read out of `json_unmapped`, not declared as a field**, and
+        # that is the whole design. A `kind : String?` field would make
+        # burl's own parser the definition of what a span may be -- and a
+        # span of some future kind would stop being unreadable data that
+        # travels and start being a field with an unexpected value. The
+        # forward-compatibility piece 1 bought is spent the moment the
+        # known kinds are privileged in the type.
+        #
+        # So `image` is a *view* over data the parser still does not
+        # understand. burl reads the one kind it knows and carries every
+        # other kind untouched, by the same mechanism, with no branch
+        # between them.
+        #
+        # **Styling on an image anchor is allowed and is inert**, and
+        # that is a fact about the code rather than a rule being made.
+        # `.apply` carries the payload across a restyle, so bolding a
+        # run that contains an anchor keeps the image -- and the anchor
+        # character is not drawn, the image is drawn in its place, so
+        # bold on a glyph nobody paints has no visible effect. No guard
+        # forbids it: a branch refusing a legal state would need its own
+        # no-standing case and would be silent on every frame in the
+        # corpus.
+        #
+        # **Handed forward to the layout piece:** a MEASUREMENT path may
+        # still consult that character's face -- width, wrap, hit test --
+        # even though its glyph is never painted. That is #95/#96's third
+        # consequence in a new place, where richtext measured every row
+        # on the regular atlas and was exact until it was not.
+        def image_src : String?
+          return nil unless json_unmapped["kind"]?.try(&.as_s?) == IMAGE_KIND
+          json_unmapped["src"]?.try(&.as_s?)
+        end
+
+        def image? : Bool
+          !image_src.nil?
         end
       end
 
@@ -175,6 +297,30 @@ module Burl
         Burl::RichSpans.remap(stored, before, after)
       end
 
+      # An image anchored at the character at `at` (#91).
+      #
+      # **One character wide, and that is forced rather than chosen.**
+      # `#normalize` opens with `spans.reject(&.empty?)`, and `#empty?`
+      # is `to <= from` -- so a zero-width span is discarded by the first
+      # pass that touches it. An image therefore cannot be an insertion
+      # point between two characters; it has to OCCUPY one. That
+      # constraint comes out of code that shipped long before this
+      # ticket, and it is the reason #91 asks for "an anchor character in
+      # the body" rather than an anchor position.
+      #
+      # **Which character that is, this method does not decide.** It
+      # says the character at `at` is an image; what that character is in
+      # the body text -- an existing one, or a sentinel burl inserts --
+      # is the anchor model, and the anchor model is open (#523).
+      def self.image(at : Int32, src : String) : Span
+        span = Span.new(at, at + 1)
+        span.json_unmapped = {
+          "kind" => JSON::Any.new(IMAGE_KIND),
+          "src"  => JSON::Any.new(src),
+        }
+        span
+      end
+
       def self.serialize(spans : Array(Span)) : String
         normalize(spans).to_json
       end
@@ -237,7 +383,7 @@ module Burl
                else
                  edit_start
                end
-          result << Span.new(from, to, s.bold, s.italic, s.color) if to > from
+          result << s.at(from, to) if to > from
         end
         result
       end
@@ -389,7 +535,7 @@ module Burl
         cursor = from
         base.each do |s|
           # The part of `s` left of the selection keeps its own styling.
-          pieces << Span.new(s.from, {s.to, from}.min, s.bold, s.italic, s.color) if s.from < from
+          pieces << s.at(s.from, {s.to, from}.min) if s.from < from
           lo = {s.from, from}.max
           hi = {s.to, to}.min
           if lo < hi
@@ -397,13 +543,18 @@ module Burl
             # has to receive the new style, or bolding a selection that
             # straddles a plain gap would come out striped.
             pieces << Span.new(cursor, lo, bold || false, italic || false, fresh) if cursor < lo
-            pieces << Span.new(lo, hi,
+            # `#restyled`, not `Span.new`: this is the run the selection
+            # OVERLAPS, so it keeps whatever this parser could not read
+            # about it while taking the styling the person just asked for
+            # (#91). Bolding a word must not delete an image anchored in
+            # it.
+            pieces << s.restyled(lo, hi,
               bold.nil? ? s.bold : bold,
               italic.nil? ? s.italic : italic,
               merge_color(color, s.color))
             cursor = hi
           end
-          pieces << Span.new({s.from, to}.max, s.to, s.bold, s.italic, s.color) if s.to > to
+          pieces << s.at({s.from, to}.max, s.to) if s.to > to
         end
         pieces << Span.new(cursor, to, bold || false, italic || false, fresh) if cursor < to
         normalize(pieces)
@@ -455,10 +606,10 @@ module Burl
           end
           next unless winner
           next if winner.plain?
-          piece = Span.new(lo, hi, winner.bold, winner.italic, winner.color)
+          piece = winner.at(lo, hi)
           last = out.last?
           if last && last.to == lo && last.same_style?(piece)
-            out[-1] = Span.new(last.from, hi, last.bold, last.italic, last.color)
+            out[-1] = last.at(last.from, hi)
           else
             out << piece
           end
@@ -485,7 +636,7 @@ module Burl
           lo = {s.from, from}.max
           hi = {s.to, to}.min
           next if hi <= lo
-          result << Span.new(lo - from, hi - from, s.bold, s.italic, s.color)
+          result << s.at(lo - from, hi - from)
         end
         result
       end

@@ -784,3 +784,170 @@ describe Burl::UI::RichText do
     end
   end
 end
+
+# --- #91: a span kind this parser does not understand ----------------
+#
+# The measurement this section was written from, taken before any of it
+# existed, on a stored column carrying one bold span and one image span
+# with one character typed at offset 0:
+#
+#     RichText.read     unreadable? false   spans 1
+#     write_back        [{"from":1,"to":6,"bold":true,"italic":false}]
+#     RichSpans.remap   [{"from":1,"to":6,...},{"from":7,"to":12,"kind":"image",...}]
+#
+# `unreadable? false` is the whole mechanism: the column parses CLEANLY,
+# so `#write_back` took its `serialize(spans)` branch -- and preservation
+# there was gated on `unreadable`, which an unknown key does not cause.
+# `backend/`'s `RichSpans.remap` had it right, moving the unknown span
+# from 6,11 to 7,12, so the offsets were never the problem.
+describe Burl::UI::RichText do
+  describe "a span carrying keys this parser cannot read" do
+    image = %({"from":6,"to":11,"kind":"image","src":"cat.png"})
+    both = %([{"from":0,"to":5,"bold":true},#{image}])
+
+    it "keeps it through a parse" do
+      spans = Burl::UI::RichText.parse(both)
+      spans.size.should eq 2
+      spans[1].json_unmapped["kind"].should eq "image"
+      spans[1].json_unmapped["src"].should eq "cat.png"
+    end
+
+    # The clause `#plain?` was missing. Without it the span is
+    # indistinguishable from one whose styling was just removed.
+    it "does not call it plain, so normalize keeps it" do
+      spans = Burl::UI::RichText.parse(both)
+      spans[1].plain?.should be_false
+      Burl::UI::RichText.normalize(spans).size.should eq 2
+    end
+
+    it "round-trips it through serialize" do
+      out = Burl::UI::RichText.serialize(Burl::UI::RichText.parse(both))
+      out.should contain %("kind":"image")
+      out.should contain %("src":"cat.png")
+    end
+
+    # The case the measurement above actually caught.
+    it "carries it through a write_back after an edit" do
+      reading = Burl::UI::RichText.read(both)
+      reading.unreadable.should be_false
+      shifted = Burl::UI::RichText.shift(reading.spans, 0, 0, 1)
+      out = Burl::UI::RichText.write_back(both, reading.unreadable, shifted,
+        "hello world", "Xhello world")
+      out.should_not be_nil
+      out.not_nil!.should contain %("kind":"image")
+      # And the offsets moved with the edit, the way the backend's remap
+      # already moved them: 6,11 -> 7,12.
+      out.not_nil!.should contain %("from":7)
+      out.not_nil!.should contain %("to":12)
+    end
+
+    it "carries it through a slice" do
+      spans = Burl::UI::RichText.parse(both)
+      Burl::UI::RichText.slice(spans, 6, 11)[0].json_unmapped["kind"].should eq "image"
+    end
+
+    # Bolding a word must not delete an image anchored in it.
+    it "carries it through a restyle of the run it sits on" do
+      spans = Burl::UI::RichText.parse(both)
+      out = Burl::UI::RichText.apply(spans, 6, 11, bold: true)
+      out.size.should eq 2
+      out[1].bold.should be_true
+      out[1].json_unmapped["kind"].should eq "image"
+    end
+
+    # Two runs differing ONLY in a key this parser cannot read are not
+    # the same run. They are adjacent and identical in styling, so
+    # without `json_unmapped` in `#same_style?` `#normalize` fuses them --
+    # merging one span's unknown payload into the other's extent,
+    # silently, since neither side can be inspected from here.
+    it "does not fuse it with an adjacent neighbour of identical styling" do
+      spans = Burl::UI::RichText.parse(
+        %([{"from":0,"to":5,"bold":true},{"from":5,"to":10,"bold":true,"kind":"image"}]))
+      out = Burl::UI::RichText.normalize(spans)
+      out.size.should eq 2
+      out[0].json_unmapped.should be_empty
+      out[1].json_unmapped["kind"].should eq "image"
+    end
+  end
+end
+
+# --- #91 piece 2: the image encoding ---------------------------------
+#
+# The carrier was ruled by Paul on #523: an image rides in `rich_spans`,
+# which is in `Merkle.serialize_note`, so it is hashed and it travels.
+# The accepted cost is that it goes to anybody handed the file, with no
+# way to hold one back -- burl cannot distinguish "my other device" from
+# "a copy I gave somebody", so "sync to me but not to them" was never on
+# the table and a per-image private flag would be a promise the format
+# cannot keep.
+describe Burl::UI::RichText do
+  describe ".image" do
+    # Forced by `#normalize`'s opening `reject(&.empty?)`, not chosen:
+    # a zero-width span is discarded by the first pass that touches it.
+    it "occupies exactly one character, because a zero-width span cannot survive" do
+      span = Burl::UI::RichText.image(4, "cat.png")
+      span.from.should eq 4
+      span.to.should eq 5
+      span.empty?.should be_false
+      Burl::UI::RichText.normalize([span]).size.should eq 1
+    end
+
+    it "reads back as an image" do
+      Burl::UI::RichText.image(4, "cat.png").image?.should be_true
+      Burl::UI::RichText.image(4, "cat.png").image_src.should eq "cat.png"
+    end
+
+    it "is not plain, so nothing drops it" do
+      Burl::UI::RichText.image(4, "cat.png").plain?.should be_false
+    end
+
+    it "round-trips through the column" do
+      json = Burl::UI::RichText.serialize([Burl::UI::RichText.image(4, "cat.png")])
+      json.should contain %("kind":"image")
+      back = Burl::UI::RichText.parse(json)
+      back.size.should eq 1
+      back[0].image_src.should eq "cat.png"
+    end
+
+    # A styling span is not an image, and a span of some OTHER kind is
+    # not an image either -- it is carried, and `#image?` says no.
+    it "says no to a styling span and to a kind it does not know" do
+      Burl::UI::RichText::Span.new(0, 4, bold: true).image?.should be_false
+      # **Carries a `src` of its own**, deliberately: a kind chosen
+      # without one would pass this example even if `#image_src` never
+      # checked the kind at all, which is what the first version did.
+      other = Burl::UI::RichText.parse(%([{"from":0,"to":4,"kind":"video","src":"clip.mp4"}]))[0]
+      other.image?.should be_false
+      other.image_src.should be_nil
+      # ...and it still survives, which is the whole point of reading the
+      # kind out of `json_unmapped` rather than declaring it as a field.
+      Burl::UI::RichText.serialize([other]).should contain %("kind":"video")
+    end
+
+    it "keeps the anchor when text is typed before it" do
+      moved = Burl::UI::RichText.shift([Burl::UI::RichText.image(4, "cat.png")], 0, 0, 3)
+      moved[0].from.should eq 7
+      moved[0].image_src.should eq "cat.png"
+    end
+
+    it "survives a style applied over the run it anchors" do
+      out = Burl::UI::RichText.apply([Burl::UI::RichText.image(4, "cat.png")], 4, 5, bold: true)
+      out.size.should eq 1
+      out[0].bold.should be_true
+      out[0].image_src.should eq "cat.png"
+    end
+
+    # **Recorded, not decided.** #91's "what happens when the anchored
+    # text is deleted outright" is open and belongs with #523's anchor
+    # model. This asserts what `#shift` does TODAY, inherited rather than
+    # chosen: the anchor character goes, the span collapses to `to <=
+    # from`, and `#shift`'s `if to > from` drops it. Deleting the
+    # character deletes the image.
+    #
+    # If that is later ruled wrong, this example goes red and is the
+    # place to come and read that it was never a decision.
+    it "loses the image when the anchor character is deleted (inherited behaviour)" do
+      Burl::UI::RichText.shift([Burl::UI::RichText.image(4, "cat.png")], 4, 1, 0).should be_empty
+    end
+  end
+end
