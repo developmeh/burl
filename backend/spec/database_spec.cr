@@ -604,6 +604,11 @@ describe Burl::Database do
 
         db.retirable_consumed_records.should eq(1)
 
+        # #544: the checkpoints these writes left can share a millisecond,
+        # and the survivor decides whether `stale_tree` is still held.
+        # Stated here rather than inherited from commit speed.
+        spread_checkpoint_times(db)
+
         db.save
 
         db.merkle.root_hash_named("import:stale:consumed").should be_nil
