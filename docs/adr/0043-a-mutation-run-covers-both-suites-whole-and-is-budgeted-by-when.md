@@ -236,6 +236,40 @@ get cheaper. That ratio is far outside the ~2x noise this contended box
 produces, which is why it is reported as a finding where `--fail-fast`'s
 1.2x is not.
 
+**This was read as "an ordering that can only be wrong about speed", and
+that reading is what needs correcting (2026-09-14).** The ordering's
+*correctness* is not in question; its **cost** is conditional on
+preconditions that were never enumerated, and building the thing found
+three of them:
+
+| precondition | when it fails | measured cost |
+|---|---|---|
+| **a mapping exists** | no `<name>_spec.cr` for the source file | under a basename-only rule, **870 mutants (19.2%)** paying the full suite — a **73.3 h** floor. An ancestor-directory fallback takes it to 105 (2.3%) and 16.8 h. |
+| **the mapping is right** | it resolves to a spec that does not test that code | not separately quantified; the fallback makes it likelier, and nothing detects it |
+| **the mapping is usable** | the spec file will not compile **alone** | **342 mutants (7.6%)**, 27.7 h — measured by compiling all 114 backend and ui spec files standalone: 111 pass, 3 fail, all on one non-private helper |
+
+**Each is a term in the FLOOR rather than in the slope**, because a
+mutant that cannot use the affine step pays the whole suite whatever the
+survivor rate turns out to be. The published floor of 10.8 h assumed all
+three held silently.
+
+**All three were found by execution rather than by reading**, which is
+the part that should govern how the sentence is read next. The first
+surfaced from a `find` over the population; the second from reading the
+mapping the first produced; the third from a run refusing on mutant 2.
+None was visible in the ordering's own description, and none contradicted
+it.
+
+**And the enumeration is not closed.** Three preconditions is where
+looking stopped, not where the list ends, and there is no argument here
+that a fourth does not exist. The original sentence's damage was not that
+it was wrong — it is true that the ordering cannot change a verdict — but
+that *"can only be wrong about speed"* reads as a **bound**, and three
+readers took it as one.
+
+**Also: the 45x is itself a figure about a population.** It was measured
+on a mutant that *had* a usable affine file, which is 97.7% of them under
+the current rule and was 80.8% under the rule in force when it was taken.
 **A mutant can also fail to finish, and *did not finish* is a fourth
 verdict rather than a default.** Two `notes.cr` mutants did not complete
 and they did not fail for the same reason, which is the point because
