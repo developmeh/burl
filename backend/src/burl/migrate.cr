@@ -2573,33 +2573,26 @@ module Burl
     # is deliberate (#338, #361): it stores `theirs_text` as TEXT and
     # names no object, because the write that lost was never applied and
     # there was no object to name.
+    # ## Split into three, because the limit was right (#542)
+    #
+    # `checks.burl-shape` refused this def at over sixty branching code
+    # lines, and **the answer was splitting rather than raising the
+    # baseline.** Raising it would have said "this def is allowed to be
+    # this big"; the split says what the three parts are, and two of
+    # them turn out to have no branches at all.
+    #
+    # - **this method** is the decision: has it run, what is destroyed,
+    #   in what order.
+    # - **`.carry_v21_provenance`/`.restore_v21_provenance!`** are one
+    #   concept read apart -- *provenance survives the rebuild* -- and
+    #   they have to be two calls because the rows must be in memory
+    #   across the `DROP`.
+    # - **`.create_v21_tables!`** is DDL and nothing else.
     private def self.to_v21(conn : DB::Connection) : Bool
       return false if hash_columns_are_binary?(conn)
 
-      # Read first, in Crystal, while the old text columns still exist.
-      copies = [] of {String, String, Int64, String?, String?, String}
-      conn.query(<<-SQL) do |rs|
-        SELECT copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at
-          FROM published_copies ORDER BY rowid
-        SQL
-        rs.each do
-          copies << {rs.read(String), hex_of(rs.read).not_nil!, rs.read(Int64),
-                     rs.read(String?), hex_of(rs.read), rs.read(String)}
-        end
-      end
-      imports = [] of {String, String, String?, String, String, String, String?, String, String?}
-      conn.query(<<-SQL) do |rs|
-        SELECT import_id, source_kind, copy_id, fork_root, theirs_root,
-               pre_import_root, merged_root, started_at, finished_at
-          FROM imports ORDER BY rowid
-        SQL
-        rs.each do
-          imports << {rs.read(String), rs.read(String), rs.read(String?),
-                      hex_of(rs.read).not_nil!, hex_of(rs.read).not_nil!,
-                      hex_of(rs.read).not_nil!, hex_of(rs.read),
-                      rs.read(String), rs.read(String?)}
-        end
-      end
+      # Read before the drop, while the old text columns still exist.
+      copies, imports = carry_v21_provenance(conn)
 
       # `merge_conflicts` cannot come with them, and this is the one
       # thing this migration destroys that somebody might have wanted.
@@ -2616,6 +2609,8 @@ module Burl
                     "their queued versions lived in the object store, which this migration rebuilds"
       end
 
+      # Child before parent, so no foreign key is left pointing at a
+      # table that has gone.
       conn.exec "DROP TABLE merge_conflicts"
       conn.exec "DROP TABLE imports"
       conn.exec "DROP TABLE published_copies"
@@ -2624,6 +2619,94 @@ module Burl
       conn.exec "DROP TABLE object_edges"
       conn.exec "DROP TABLE objects"
 
+      create_v21_tables!(conn)
+      restore_v21_provenance!(conn, copies, imports)
+      true
+    end
+
+    # One `published_copies` row, hashes as hex, carried across the
+    # rebuild. A record rather than a tuple because the two helpers'
+    # signatures are the readable half of the split above.
+    private record V21Copy,
+      copy_id : String,
+      fork_root : String,
+      is_copy : Int64,
+      consumed_at : String?,
+      consumed_root : String?,
+      created_at : String
+
+    private record V21Import,
+      import_id : String,
+      source_kind : String,
+      copy_id : String?,
+      fork_root : String,
+      theirs_root : String,
+      pre_import_root : String,
+      merged_root : String?,
+      started_at : String,
+      finished_at : String?
+
+    # The provenance log, read out before the drop. `imports` and
+    # `published_copies` are **kept** across migration 21: they have no
+    # foreign key into `objects`, so their rows stay readable as a
+    # record of what happened even though the trees they name are gone
+    # -- and keeping them is what lets `Import` refuse a stale copy by
+    # name instead of by silence.
+    private def self.carry_v21_provenance(conn : DB::Connection) : {Array(V21Copy), Array(V21Import)}
+      copies = [] of V21Copy
+      conn.query(<<-SQL) do |rs|
+        SELECT copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at
+          FROM published_copies ORDER BY rowid
+        SQL
+        rs.each do
+          copies << V21Copy.new(rs.read(String), hex_of(rs.read).not_nil!, rs.read(Int64),
+            rs.read(String?), hex_of(rs.read), rs.read(String))
+        end
+      end
+      imports = [] of V21Import
+      conn.query(<<-SQL) do |rs|
+        SELECT import_id, source_kind, copy_id, fork_root, theirs_root,
+               pre_import_root, merged_root, started_at, finished_at
+          FROM imports ORDER BY rowid
+        SQL
+        rs.each do
+          imports << V21Import.new(rs.read(String), rs.read(String), rs.read(String?),
+            hex_of(rs.read).not_nil!, hex_of(rs.read).not_nil!, hex_of(rs.read).not_nil!,
+            hex_of(rs.read), rs.read(String), rs.read(String?))
+        end
+      end
+      {copies, imports}
+    end
+
+    # The same rows back, hashes binary. Parents before children, for
+    # `imports.copy_id`'s foreign key.
+    private def self.restore_v21_provenance!(conn : DB::Connection,
+                                             copies : Array(V21Copy),
+                                             imports : Array(V21Import)) : Nil
+      copies.each do |row|
+        conn.exec(<<-SQL, row.copy_id, Merkle.bin(row.fork_root), row.is_copy, row.consumed_at, Merkle.bin?(row.consumed_root), row.created_at)
+          INSERT INTO published_copies
+              (copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          SQL
+      end
+      imports.each do |row|
+        conn.exec(<<-SQL, row.import_id, row.source_kind, row.copy_id, Merkle.bin(row.fork_root), Merkle.bin(row.theirs_root), Merkle.bin(row.pre_import_root), Merkle.bin?(row.merged_root), row.started_at, row.finished_at)
+          INSERT INTO imports
+              (import_id, source_kind, copy_id, fork_root, theirs_root,
+               pre_import_root, merged_root, started_at, finished_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          SQL
+      end
+    end
+
+    # The seven tables and their two indexes, spelled to match
+    # `schema.sql` exactly -- `migrate_spec`'s fresh-versus-migrated
+    # `sqlite_schema` comparison is what holds the two together, and it
+    # is the reason this is DDL and nothing else. No branches: this
+    # method is under the shape limit by construction rather than by
+    # counting.
+    private def self.create_v21_tables!(conn : DB::Connection) : Nil
       conn.exec <<-SQL
         CREATE TABLE objects (
             hash BLOB PRIMARY KEY,
@@ -2696,26 +2779,6 @@ module Burl
             UNIQUE (import_id, block_stable_id)
         ) STRICT
         SQL
-
-      copies.each do |(copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at)|
-        conn.exec(<<-SQL, copy_id, Merkle.bin(fork_root), is_copy, consumed_at,
-          INSERT INTO published_copies
-              (copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at)
-          VALUES (?, ?, ?, ?, ?, ?)
-          SQL
-          Merkle.bin?(consumed_root), created_at)
-      end
-      imports.each do |(import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root, merged_root, started_at, finished_at)|
-        conn.exec(<<-SQL, import_id, source_kind, copy_id, Merkle.bin(fork_root),
-          INSERT INTO imports
-              (import_id, source_kind, copy_id, fork_root, theirs_root,
-               pre_import_root, merged_root, started_at, finished_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          SQL
-          Merkle.bin(theirs_root), Merkle.bin(pre_import_root),
-          Merkle.bin?(merged_root), started_at, finished_at)
-      end
-      true
     end
 
     # A hash column read back as hex, whichever way round the column

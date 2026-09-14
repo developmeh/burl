@@ -354,20 +354,26 @@ module Burl
     # three lists travel together and cannot be passed in the wrong
     # order.
     #
-    # `#empty?` is what every pre-v4 note object reads back as, and what
-    # a note with nothing attached serialises from -- the two are the
-    # same bytes, which is what makes the tag bump cost exactly one
-    # rehash rather than a difference on every note.
+    # **`#empty?` was deleted by #542 and that is the finding rather
+    # than tidying.** It read *"what every pre-v4 note object reads back
+    # as"*, and it had exactly one caller in the whole tree, ever: the
+    # `merkle_spec` example asserting that a `burl-note-v2` body reads
+    # back with no attachments. Rule 4 deleted that example with the
+    # read-forward path it tested, which left the method reached by
+    # nothing -- **`checks.burl-unreachable` found it, not a reader.**
+    #
+    # Deleted rather than kept-with-reason because its premise went with
+    # its caller: there is no pre-v4 note object to read back. Its own
+    # comment said so and would have been a stale premise sitting on a
+    # live method. Established with `git log -S` rather than by
+    # recognising the name -- defined in `7654f3ac` (`burl-note-v4`,
+    # #60/ADR-0042), so it was never mine to begin with.
     record Attached,
       files : Array(FileEntry),
       linked : Array(LinkedEntry),
       shortcuts : Array(ShortcutEntry) do
       def self.none : Attached
         new([] of FileEntry, [] of LinkedEntry, [] of ShortcutEntry)
-      end
-
-      def empty? : Bool
-        files.empty? && linked.empty? && shortcuts.empty?
       end
     end
     record NoteObject,
