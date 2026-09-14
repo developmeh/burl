@@ -351,6 +351,7 @@
         IMAGE_FIXTURE=${./spec/render/fixtures/test-card.png} \
         WIDE_FIXTURE=${./spec/render/fixtures/wide-card.png} \
         REGION_DRAWN_CHECK=${./region-drawn-check.sh} \
+        TEMPDIR_CHECK=${./spec/render/tempdir-check.sh} \
         REGIONS_CR=${./src/burl_ui/regions.cr} \
         DIFF_PIXELS=${./spec/render/diff-pixels.sh} \
         ${lib.optionalString (!goldenFromArg) "GOLDEN_DIR=${./spec/render/golden}"} \
@@ -1554,6 +1555,26 @@
         # awk and sed over fixtures this derivation writes itself --
         # milliseconds beside `burl-ui-render`, and it fails at edit time
         # rather than after a three-minute render.
+        # #107's gate, checked the way `burl-region-check-selftest`
+        # below argues for: a check that has only ever been run against
+        # cases it passes is not known to be able to fail, and this one
+        # exists because a silent failure accumulated for three weeks.
+        #
+        # It caught two real defects in the gate before the gate ever
+        # reached a render: `$OUT_DIR` being itself under `$TMPDIR`
+        # outside a sandbox, which made the first version refuse all 428
+        # artefacts locally while passing in the check; and a second
+        # `grep` in the pipeline with no `--binary-files=text`, so the
+        # binary case its own comment claimed to cover was not covered.
+        #
+        # No display, no Crystal, no render: it writes its own fixtures.
+        burl-tempdir-check-selftest =
+          pkgs.runCommand "burl-tempdir-check-selftest" { } ''
+            bash ${./spec/render/tempdir-check-selftest.sh} \
+              ${./spec/render/tempdir-check.sh}
+            touch $out
+          '';
+
         burl-region-check-selftest = pkgs.runCommand "burl-region-check-selftest" { } ''
           mkdir -p ui
           cp ${./region-promise-check.sh} ui/region-promise-check.sh

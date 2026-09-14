@@ -595,3 +595,79 @@ describe Burl::Notes do
     end
   end
 end
+
+# Runs the block with `BURL_STABLE_ID_SEED` set (or unset, for `nil`),
+# the stream rewound first, and the previous value put back afterwards.
+# The rewind is what makes "the same seed gives the same pair" a claim
+# about the seed rather than about how many ids an earlier example
+# happened to mint.
+private def with_seed(seed : String?, &)
+  previous = ENV["BURL_STABLE_ID_SEED"]?
+  seed ? (ENV["BURL_STABLE_ID_SEED"] = seed) : ENV.delete("BURL_STABLE_ID_SEED")
+  Burl::Notes.reset_stable_id_stream!
+  begin
+    yield
+  ensure
+    previous ? (ENV["BURL_STABLE_ID_SEED"] = previous) : ENV.delete("BURL_STABLE_ID_SEED")
+    Burl::Notes.reset_stable_id_stream!
+  end
+end
+
+describe Burl::Notes do
+  describe ".new_stable_id under BURL_STABLE_ID_SEED" do
+    # #107. The render check ships a manifest carrying a note's buffer
+    # text, and a minted `stable_id` inside a `[[Text::id]]` link made
+    # three of them differ between two builds of one derivation -- which
+    # is what `nix build --rebuild` reports as "may not be
+    # deterministic". The harness already pins four run-varying sources;
+    # this is the fifth, on `BURL_DEVICE_ID`'s pattern.
+    #
+    # **A sequence, not a constant, and that is the whole risk.** A
+    # scenario can mint two notes. A seam returning a fixed value would
+    # make two notes claim one identity -- the thing ADR-0016 part 1
+    # exists to prevent -- and would pass any assertion that only
+    # checked reproducibility. So both halves are asserted here, and the
+    # first example is the one a constant passes silently.
+    it "mints a different id each time, so two notes never collide" do
+      with_seed("scenario") do
+        first = Burl::Notes.new_stable_id
+        second = Burl::Notes.new_stable_id
+        first.should_not eq(second)
+        [first, second].each do |id|
+          id.size.should eq(32)
+          id.should match(/\A[0-9a-f]{32}\z/)
+        end
+      end
+    end
+
+    it "gives the same sequence to the same seed, which is the reproducibility" do
+      first_run = with_seed("scenario") do
+        [Burl::Notes.new_stable_id, Burl::Notes.new_stable_id]
+      end
+      second_run = with_seed("scenario") do
+        [Burl::Notes.new_stable_id, Burl::Notes.new_stable_id]
+      end
+      second_run.should eq(first_run)
+    end
+
+    it "gives a different sequence to a different seed" do
+      one = with_seed("a") { Burl::Notes.new_stable_id }
+      two = with_seed("b") { Burl::Notes.new_stable_id }
+      one.should_not eq(two)
+    end
+
+    # The seam is off unless asked for: an empty value is not a seed, on
+    # `DeviceId.current`'s own rule for an empty override.
+    it "falls through to a real UUIDv7 with no seed, or an empty one" do
+      plain = with_seed(nil) { Burl::Notes.new_stable_id }
+      blank = with_seed("  ") { Burl::Notes.new_stable_id }
+      [plain, blank].each do |id|
+        id.should match(/\A[0-9a-f]{32}\z/)
+      end
+      # Version nibble 7, which is what says this came from `UUID.v7`
+      # rather than from the digest above.
+      plain[12].should eq('7')
+      blank[12].should eq('7')
+    end
+  end
+end

@@ -131,6 +131,20 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # writes leak into a later one's render.
   demo="$(mktemp -d)/scenario.burl"
 
+  # #107: the two temp-path shapes that reach a shipped artefact, taken
+  # out as they are written rather than left for `nix build --rebuild`
+  # to find. One is this scenario's own `mktemp -d` above, which the
+  # file browser records as its `"directory"` in eleven manifests; the
+  # other is `File.tempname`'s attachment directory, quoted by the
+  # xdg-open failure that `attachment-opened` exists to photograph.
+  #
+  # The first is scrubbed by its literal value -- this script created
+  # it, so there is nothing to pattern-match and nothing to miss. Only
+  # the second needs a shape, and `tempdir-check.sh` at the bottom is
+  # what stops a third shape being found by somebody else.
+  demo_tmp="$(dirname "$demo")"
+  demo_tmp_re="$(printf '%s' "$demo_tmp" | sed 's/[.[\*^$\/]/\\&/g')"
+
   # Likewise a fresh (nonexistent) settings file per scenario -- without
   # this, `Burl::UI::Settings` falls back to whatever real XDG config the
   # machine running the harness happens to have (Settings.default_path
@@ -329,9 +343,20 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # has been caught. A scenario photographing something new can
   # expose another, and the symptom is a diff that reproduces
   # nowhere but the machine that recorded it.
+  # `BURL_STABLE_ID_SEED` is the fifth pinned source and the newest
+  # (#107). A note minted during a scenario gets a `stable_id` from
+  # `UUID.v7`, which is time-ordered by design -- and three scenarios
+  # create one through the link picker, so three manifests carried a
+  # different id on every build and `nix build --rebuild` reported the
+  # derivation as non-deterministic. The id is never drawn (#42 hides
+  # it), so no golden ever moved and nothing but `--rebuild` complained.
+  #
+  # Seeded with `$name`, so the stream is distinct per scenario and
+  # identical between two runs of the same one.
   if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
+       BURL_STABLE_ID_SEED="$name" \
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \
        BURL_UI_EXTERNAL_WRITE="$external_write" \
@@ -343,6 +368,16 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     failed=$((failed + 1))
     continue
   fi
+
+  # Before the manifest is read or the log is tailed, so nothing
+  # downstream ever sees the unscrubbed text and there is one place to
+  # look when a placeholder turns up somewhere surprising.
+  for scrubbed in "$OUT_DIR/$name.log" "$OUT_DIR/$name.json"; do
+    [ -f "$scrubbed" ] || continue
+    sed -i -e "s#${demo_tmp_re}#<scenario-tmpdir>#g" \
+           -e 's#[^ "]*burl-attachment-[^ "/]*#<attachment-tmpdir>#g' \
+           "$scrubbed"
+  done
 
   if [ ! -s "$actual" ]; then
     echo "FAIL $name: no screenshot produced"
@@ -577,6 +612,16 @@ fi
 # Deliberately not gated on the variables being set. A caller that
 # forgets them gets a refusal here rather than a render suite that
 # quietly stopped asking -- #205's shape, one file over.
+# #107's gate, named here for `REGION_DRAWN_CHECK`'s reason: a caller
+# that forgets it would ship a check that passes while proving nothing,
+# and this one's whole job is to fail.
+if [ -z "${TEMPDIR_CHECK:-}" ]; then
+  echo "FAIL: TEMPDIR_CHECK is required -- it is what stops a temp path" \
+       "reaching a shipped artefact and making this derivation" \
+       "non-reproducible (#107)" >&2
+  exit 2
+fi
+
 if [ -z "${REGION_DRAWN_CHECK:-}" ] || [ -z "${REGIONS_CR:-}" ]; then
   echo "FAIL: REGION_DRAWN_CHECK and REGIONS_CR are required -- the region" \
     "sweep is not optional, and a harness that skips it reports ok forever"
@@ -603,6 +648,16 @@ fi
 
 if ! bash "$REGION_DRAWN_CHECK" "$REGIONS_CR" "$OUT_DIR"; then
   echo "FAIL: the region sweep over $ran manifest(s) found drift -- see above"
+  exit 1
+fi
+
+# Last, and after the region sweep, because it is about the *bytes being
+# shipped* rather than about any scenario: everything that writes into
+# `$OUT_DIR` has finished by here, including the diff images a failing
+# run leaves behind. `${TMPDIR:-/tmp}` is where `mktemp` above put every
+# scenario's database, so it is the right thing to refuse paths under.
+if ! bash "$TEMPDIR_CHECK" "$OUT_DIR" "${TMPDIR:-/tmp}"; then
+  echo "FAIL: the output is not bit-reproducible -- see above (#107)"
   exit 1
 fi
 

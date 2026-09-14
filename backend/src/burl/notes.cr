@@ -1,4 +1,5 @@
 require "uuid"
+require "digest/sha256"
 require "./note"
 require "./wiki_links"
 require "./link_identity"
@@ -229,7 +230,63 @@ module Burl
     # form in any one of those three would be a different identifier for
     # the same note.
     def self.new_stable_id : String
+      if seeded = seeded_stable_id
+        return seeded
+      end
       UUID.v7.hexstring
+    end
+
+    # The testability override, and it is `BURL_DEVICE_ID`'s pattern
+    # rather than a new one (#107).
+    #
+    # `DeviceId::ENV_VAR` exists for the same reason and answers the same
+    # shape -- "32 lowercase hex characters, the same rendering
+    # `notes.stable_id` uses", in its own words. The render harness
+    # already pins four run-varying sources for reproducibility
+    # (`BURL_UI_CLOCK`, `BURL_UI_TODAY`, `BURL_UI_FRAME_TIME`,
+    # `BURL_DEVICE_ID`); a minted id is the fifth, and it is the same
+    # decision rather than a new kind of one.
+    #
+    # ## It must be a SEQUENCE, which is where this differs from a device id
+    #
+    # `DeviceId.current` may return a constant: one machine, one id. This
+    # may not. A scenario can mint two notes, and three do mint one each
+    # -- so a fixed value would trade non-reproducibility for **id
+    # collisions**, which is worse and quieter: two notes claiming one
+    # identity is the thing ADR-0016 part 1 exists to prevent, and
+    # nothing would say so out loud.
+    #
+    # So the seed names a *stream*: `<seed>` plus a per-process counter,
+    # digested to the same 32 hex characters a UUIDv7 renders as. Two
+    # mints in one process differ; two processes with the same seed
+    # produce the same pair. `notes_spec.cr` asserts both halves, because
+    # a constant passes the first assertion silently.
+    #
+    # ## What it does not touch
+    #
+    # Only the mint point. `demo_seed.cr`'s ids are written literally and
+    # never come through here, so the nine `.rules` files that assert a
+    # seeded `0de0…` id keep asserting exactly what they assert -- which
+    # is *why* there is nothing to find, rather than the result of having
+    # looked.
+    ENV_VAR_STABLE_ID_SEED = "BURL_STABLE_ID_SEED"
+
+    @@seeded_minted = 0
+
+    private def self.seeded_stable_id : String?
+      seed = ENV[ENV_VAR_STABLE_ID_SEED]?
+      return nil unless seed
+      seed = seed.strip
+      return nil if seed.empty?
+      @@seeded_minted += 1
+      Digest::SHA256.hexdigest("#{seed}/#{@@seeded_minted}")[0, 32]
+    end
+
+    # Puts the seeded stream back to its start. For specs that mint under
+    # one seed and then want the same ids again; nothing in the app calls
+    # it, and it is a no-op when no seed is set.
+    def self.reset_stable_id_stream! : Nil
+      @@seeded_minted = 0
     end
 
     # `RETURNING`'s columns, in `notes`' own physical order, which
