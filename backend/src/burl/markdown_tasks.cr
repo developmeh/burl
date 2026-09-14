@@ -1,5 +1,6 @@
 require "cmark"
 require "./blocks"
+require "./cmark_doc"
 
 module Burl
   # GFM task-list items read out of a markdown body (ticket #273): the
@@ -34,13 +35,6 @@ module Burl
   # the UI wrapper, which duplicated them first) are the price, and
   # everything called is the shard's public API.
   module MarkdownTasks
-    # Every GFM extension, matching `Burl::UI::Markdown::EXTENSIONS`:
-    # this scan and the renderer must be reading the same document, or a
-    # line the screen shows as a table cell could be listed here as a
-    # task. Only `tasklist` is *used*, but which nodes exist depends on
-    # the whole set.
-    EXTENSIONS = Cmark::Extension::All
-
     # One task item: the 0-based body line carrying its checkbox (for a
     # wrapped item, the first line — continuation lines have no checkbox
     # to address), whether cmark read the box as checked (`[x]` and
@@ -138,7 +132,7 @@ module Burl
     def self.scan(body : String) : Array(Item)
       lines = Blocks.split(body)
       found = [] of Item
-      root = parse_to_c(body)
+      root = CmarkDoc.parse(body)
       begin
         walk(root, lines, found)
       ensure
@@ -236,33 +230,6 @@ module Burl
       {line[0, cut], line[cut..]}
     end
 
-    # `Cmark.parse_document`'s body with no `Cmark::Node` constructed —
-    # the same inlining `ui/src/burl_ui/markdown.cr` performs, verbatim,
-    # for the #37 reason the module comment carries.
-    private def self.parse_to_c(source : String) : Cmark::LibCmark::CmarkNode*
-      allocator = Cmark::LibCmark.cmark_get_default_mem_allocator
-      parser = Cmark::LibCmark.cmark_parser_new_with_mem(Cmark::Option::None.value, allocator)
-      raise Cmark::Error.new("cmark_parser_new_with_mem returned NULL") if parser.null?
-      begin
-        EXTENSIONS.each do |extension|
-          name = extension.to_s.downcase
-          extension_p = Cmark::LibCmark.cmark_find_syntax_extension(name)
-          raise Cmark::Error.new("Invalid syntax extension `#{name}`.") if extension_p.null?
-          if Cmark::LibCmark.cmark_parser_attach_syntax_extension(parser, extension_p).zero?
-            raise Cmark::Error.new("Could not attach syntax extension `#{name}`.")
-          end
-        end
-        Cmark::LibCmark.cmark_parser_feed(parser, source, LibC::SizeT.new(source.bytesize))
-        root = Cmark::LibCmark.cmark_parser_finish(parser)
-        raise Cmark::Error.new("cmark_parser_finish returned NULL") if root.null?
-        root
-      ensure
-        # Freeing the parser does not free the document it produced;
-        # `cmark_parser_finish` hands ownership of that to the caller.
-        Cmark::LibCmark.cmark_parser_free(parser)
-      end
-    end
-
     # Depth-first pre-order over the whole tree, which is document
     # order — the same order `Tasks` promises for todotxt lines and the
     # same walk the renderer makes. Recursing *through* a matched item
@@ -309,7 +276,7 @@ module Burl
     # extension — GFM adds no node type for it. The same test, spelled
     # the same way, as the UI wrapper's snapshot.
     private def self.tasklist_item?(p : Cmark::LibCmark::CmarkNode*) : Bool
-      return false unless core_type(p).item?
+      return false unless CmarkDoc.core_type(p).item?
       extension_p = Cmark::LibCmark.cmark_node_get_syntax_extension(p)
       !extension_p.null? && String.new(extension_p.value.name) == "tasklist"
     end
@@ -322,7 +289,7 @@ module Burl
       String.build do |io|
         child_p = Cmark::LibCmark.cmark_node_first_child(item_p)
         until child_p.null?
-          append_text(io, child_p) unless core_type(child_p).list?
+          CmarkDoc.append_text(io, child_p) unless CmarkDoc.core_type(child_p).list?
           child_p = Cmark::LibCmark.cmark_node_next(child_p)
         end
       end
@@ -331,30 +298,6 @@ module Burl
     # `Burl::UI::Markdown.text`'s conventions, over C nodes instead of
     # snapshots: literals for text and code, a space for a softbreak, a
     # newline for a hard break, everything else transparent.
-    private def self.append_text(io : IO, p : Cmark::LibCmark::CmarkNode*) : Nil
-      case core_type(p)
-      when .text?, .code?, .code_block?
-        literal = Cmark::LibCmark.cmark_node_get_literal(p)
-        io << String.new(literal) unless literal.null?
-      when .softbreak?
-        io << ' '
-      when .linebreak?
-        io << '\n'
-      end
-      child_p = Cmark::LibCmark.cmark_node_first_child(p)
-      until child_p.null?
-        append_text(io, child_p)
-        child_p = Cmark::LibCmark.cmark_node_next(child_p)
-      end
-    end
 
-    # Core node types only — the GFM extension types are registered at
-    # runtime and fall to `None` here, which is the right answer for
-    # every question this module asks (an extension node is not an
-    # `Item`, not a `List`, and carries no literal worth collecting
-    # beyond its children's).
-    private def self.core_type(p : Cmark::LibCmark::CmarkNode*) : Cmark::NodeType
-      Cmark::NodeType.from_value?(Cmark::LibCmark.cmark_node_get_type(p).value) || Cmark::NodeType::None
-    end
   end
 end
