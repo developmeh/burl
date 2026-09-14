@@ -93,3 +93,119 @@ verdict. What *is* exercised, live:
 The loop past the affine step — full-suite fallback, killing sets,
 `AFFINE-SURVIVOR` and `SURVIVED` — has **never run**. The
 affine-survivor rate this phase exists to produce does not exist yet.
+
+## The gate: the survivors file, the ratchet, and the tag
+
+    mutation/survivors.sh <results.tsv> <worktree> <commit>  > mutation/survivors.tsv
+    mutation/ratchet.sh   fresh   <survivors> <worktree>     # the tag recipe calls this
+    mutation/ratchet.sh   audit   <survivors> <decisions>    # every survivor ruled?
+    mutation/ratchet.sh   compare <old> <new>                # what moved
+    mutation/selftest-gate.sh                                     # every refusal, watched failing
+
+**`just release` refuses without a survivors file recorded against the
+commit being tagged**, and there is deliberately **no `just` recipe to
+start a run**. Those are one decision with two halves and each is why the
+other is safe: no lane-facing entry point, so it never creeps into the
+loop Paul ruled it out of; a refusal at the tag, so its absence is not
+silence. Paul's stated risk is that *the slow one stops being run and
+nobody notices*, and a number that silently stops updating is worse than
+no number because it keeps being quoted.
+
+Not in `just check`: that reds every lane for a run no lane is allowed to
+do, and the fix everybody reaches for is bumping the threshold.
+
+### What the chain prints, and why the labels are the hard part
+
+Every stage is a population statement, and **`attempted / survived` alone
+hides five of them.** Two labels earn their wording:
+
+- **`affine only` is NOT a survivor.** It is a mutant the cheap pass did
+  not kill and the expensive pass was never asked about. In the first
+  real run that was **10 of 13** so-called survivors, and calling them
+  survivors overstates what was measured. The rows carry which in a
+  `stage` column.
+- **`by exception ONLY`.** 8 of 19 kills in that run died of a crash
+  rather than an assertion. **Never quote a kill count without the
+  split**: a criterion observing only *"an exception was raised"* cannot
+  kill a mutant where both versions raise, and `merkle.cr:606` is the
+  worked instance sitting in `decisions.tsv`.
+
+**`judged` is computed twice and compared** — once by subtracting the
+drops from `applied`, once by adding the verdicts that constitute it. A
+verdict the writer does not enumerate appears in exactly one, and the
+writer refuses. *Every stage summing correctly is what a wrong
+denominator looks like*, so the check has to be between two derivations
+rather than within one.
+
+### The key is not a line number, and the file is not the decisions
+
+`survivors.tsv` is machine-written: `file|operator|token|def|line-hash`.
+No line number, because a survivor keyed by line vanishes when a line is
+inserted above it (reads as progress) and reappears one line down (reads
+as a finding).
+
+`decisions.tsv` is hand-written and carries **four verbs** —
+`equivalent`, `accepted`, `owed`, and `killable-only-by-message`. The
+fourth is not one of the other three: both programs accept and reject
+identically and raise the same class, only the message differs. It is a
+fact about the **oracle** rather than about the code, which is why it
+needed its own word.
+
+A survivor absent from `decisions.tsv` is `?` — undecided — and `audit`
+stays red. **`audit` does not gate the tag today**; whether it should is
+a decision nobody has made, and making it one would block the first
+release after any run that finds something.
+
+### Three levels, and only one of them gates the tag
+
+The next person will reach for *"refuse if there are survivors"*. It is
+the wrong shape, and these are three different questions:
+
+| level | question | gates |
+|---|---|---|
+| **freshness** | does a file exist, name **this** tree, and carry the operator-set version? | **the tag** |
+| **presence** | are there survivors at all? | **nothing, ever** |
+| **delta** | are there **more** than the recorded baseline? | the ratchet, once a baseline exists |
+
+**Survivors are the expected output.** A tool whose artefact is a list of
+findings cannot treat having findings as a failure, or it gets deleted
+within a month. The ratchet gates on the **delta**, never the level.
+
+**Until a first whole-tree run exists there is no baseline, so there is
+no ratchet — only the freshness gate.** The tag refusing today is that
+gate working, not the gate being unfinished.
+
+`audit` — is every survivor ruled in `decisions.tsv`? — is a person's
+tool and gates nothing.
+
+### And freshness is about the ROWS, not only the run
+
+A survivors file whose sites drifted is internally consistent, sums
+correctly, and sends every reader to the wrong line. **Drift corrupts
+identity, not membership**: a rate over strata survives it, because a
+mutant on a different line of the same file with the same operator is
+still a member of that stratum. A survivors file does not survive it,
+because every row is an **address**.
+
+So the file names the two guarantees it rests on in its own header — the
+runner's identity assertion, and this writer's token check at record
+time — and says which is the backstop.
+
+### And the guards are mutation-tested, because the gate is all refusals
+
+    mutation/selftest-mutations.sh
+
+`selftest-gate.sh` shows every guard refusing. **That is not enough for a tool
+made entirely of refusals**: a case that would pass with its guard deleted
+is indistinguishable from a case that works, and this project's rule is
+that an assertion which cannot fail should not be written.
+
+So each guard is neutered in turn and **exactly one named case must go
+red** — not zero (the case is vacuous) and not several (a neighbour is
+covering it). Ten guards, ten for ten.
+
+It is the tool's own thesis pointed at the tool: *coverage says a line
+ran, mutation says it was asserted.* It runs in a throwaway worktree of
+HEAD, because editing guards in place would clobber uncommitted work and
+be invisible if the script died between the edit and the restore — the
+unrestored-tree failure §7 is built around.

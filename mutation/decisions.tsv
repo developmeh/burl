@@ -1,0 +1,57 @@
+# One line per surviving mutant somebody has ruled on (#532). Tab
+# separated:
+#
+#   <verb>	<key>	<reason>
+#
+# The key is `mutation/survivors.sh`'s: file|operator|token|def|line-hash.
+# It carries no line number on purpose -- a survivor that moves down its
+# file is the same survivor, and keying by line churns the standing
+# number on every edit above it.
+#
+# ## The verbs. FOUR, and the fourth is not one of the other three.
+#
+#   ?                          nobody has ruled. NOT A DECISION -- the
+#                              audit counts it undecided and stays red.
+#                              Rows are never written with `?`; a
+#                              survivor absent from this file IS `?`.
+#
+#   equivalent                 the two programs are the same program, so
+#                              surviving is CORRECT and no test can kill
+#                              it. Needs an argument a later reader can
+#                              check, not an assertion that it is so.
+#
+#   accepted                   a real gap, deliberately not closed.
+#                              Needs the reason and, ideally, what would
+#                              change the decision.
+#
+#   owed                       a real gap that should be closed, with
+#                              nobody on it yet. The honest state for a
+#                              finding nobody has had time for.
+#
+#   killable-only-by-message   BOTH versions accept and reject the same
+#                              inputs and raise the same class -- only
+#                              the message differs. Not equivalent (the
+#                              programs differ observably), not accepted
+#                              (nobody chose it), not owed (the test is
+#                              named and one line). Its own verb because
+#                              a kill criterion that observes only "an
+#                              exception was raised" CANNOT kill it, and
+#                              that is a fact about the ORACLE rather
+#                              than about the code.
+#
+# ## Why this file exists at all
+#
+# Equivalent mutants are PERMANENT survivors. Without a ruled file the
+# named list grows a fixed residue that nobody can distinguish from new
+# findings, and a list with live code on it is a list nobody reads --
+# `nix/arch/unreachable-check.sh`'s own header makes the same argument
+# for the same reason, and `unreachable-decisions.tsv` is the precedent
+# this file follows.
+#
+# ## What does NOT go here
+#
+# A survivor that has been KILLED. It leaves the survivors file on the
+# next run, and a ruling about a mutant nobody can reproduce is a
+# ruling nobody can check.
+
+killable-only-by-message	backend/src/burl/merkle.cr|CMP_BOUNDARY|>|net|59001941	`> @bytes.size` -> `>=`. At the boundary the original's guard passes and the NEXT statement's guard raises "object ended early"; the mutant raises "netstring runs past the end of the object". Both accept and reject identically and raise the same class -- only the message differs, and neither message is asserted anywhere in backend/ or ui/. Read by burl-a1 on 2026-09-14; coordinator ruled `a refusal message is behaviour`, so this is a real gap rather than equivalent, killable by asserting the message. Deliberately not written: the ruling is reversible and a test would outlive it.
