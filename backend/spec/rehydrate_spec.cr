@@ -748,6 +748,65 @@ describe "a resumable by-hash fetch" do
       end
     end
 
+    # #532's mutation run, `blobs.cr:155`. The placement loop writes a
+    # slice only `if stop >= first`, and nothing in this file made that
+    # `>=` load-bearing: every range above starts strictly inside a
+    # slice, so `>` would have served them all identically.
+    #
+    # **The corpus avoided this case deliberately and for a good
+    # reason** -- the open-range example above says its offsets are
+    # "chosen to land inside a chunk rather than on a boundary", because
+    # a reader that trimmed to whole chunks would pass a
+    # boundary-aligned example. That is right, and it left the opposite
+    # boundary unwatched: a range whose FIRST byte is the LAST byte of a
+    # slice.
+    #
+    # There `stop == first`, the branch writes exactly one byte -- the
+    # slice's last -- and `offset` then moves past it, so a version that
+    # skipped the branch drops that byte and no later iteration can
+    # recover it. The response is one byte short of the `Content-Range`
+    # it just promised.
+    #
+    # **Two examples rather than one, because the two tiers reach the
+    # equality by different routes and an example that stopped at the
+    # first would leave the second unproven.** Tier 1 has a single slice
+    # and gets there only at the very end of the blob; tier 2 gets there
+    # at every chunk boundary in the file. Written as one example, the
+    # tier-1 assertion fails first and the tier-2 half is never run --
+    # which is indistinguishable from a tier-2 half that asserts
+    # nothing.
+    it "answers a one-byte range on the last byte of a single-slice blob" do
+      with_large_rehydration do |world|
+        tier1 = world[:tier1]
+        hash = Digest::SHA256.hexdigest(tier1)
+        size = tier1.size
+        response = blob_get(world, hash, {"Range" => "bytes=#{size - 1}-#{size - 1}"})
+        response.status_code.should eq(206)
+        response.headers["Content-Range"].should eq("bytes #{size - 1}-#{size - 1}/#{size}")
+        response.body.bytesize.should eq(1)
+        response.body.to_slice.should eq(tier1[size - 1, 1])
+      end
+    end
+
+    # The same equality one chunk in, where it is a boundary rather than
+    # an end. The range runs on into chunk 1, so a dropped first byte
+    # shortens a body that is otherwise correct -- the failure a length
+    # assertion catches and a "does it answer 206" assertion does not.
+    it "answers a range beginning on a chunk's last byte and running into the next" do
+      with_large_rehydration do |world|
+        tier2 = world[:tier2]
+        hash = Digest::SHA256.hexdigest(tier2)
+        size = tier2.size
+        first = Burl::Attachments::CHUNK_BYTES - 1
+        last = Burl::Attachments::CHUNK_BYTES + 7
+        response = blob_get(world, hash, {"Range" => "bytes=#{first}-#{last}"})
+        response.status_code.should eq(206)
+        response.headers["Content-Range"].should eq("bytes #{first}-#{last}/#{size}")
+        response.body.bytesize.should eq(last - first + 1)
+        response.body.to_slice.should eq(tier2[first, last - first + 1])
+      end
+    end
+
     it "refuses a range past the end with 416, and says how long the blob is" do
       with_large_rehydration do |world|
         hash = Digest::SHA256.hexdigest(world[:tier1])
