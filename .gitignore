@@ -84,3 +84,9 @@ burl-testdrive.burl
 /burl-*.burl
 /burl-*.burl-shm
 /burl-*.burl-wal
+
+# The mutation runner writes these to type-check a whole spec aggregate
+# and removes them again (#532). Ignored rather than tracked: a
+# `require "./**"` file inside spec/ would enter `checks.burl-backend-spec`
+# for no benefit, and `just check` refuses on untracked files.
+__mut_entry.cr

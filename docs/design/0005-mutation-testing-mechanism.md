@@ -311,7 +311,6 @@ gives:
 - **It must print what it excluded.** A denominator arrived at by three
   silent subtractions is a number whose name nobody can check.
 
-
 **Measured over three real release ranges, 2026-09-14.** Added lines in
 the population, classified, then run through operator set v1:
 
@@ -398,7 +397,6 @@ reports full marks is not making that claim.
   that surface and is a later phase with its own ticket.
 - **A score.** See ADR 0043.
 - **Any carve-out or mutant cap.** Ruled out; the budget is *when*.
-
 
 ## 7. The verdict set and the restoration assertion are one decision
 
@@ -549,6 +547,70 @@ by-assertion or by-exception. A killing set that does not separate them
 reads as evidence about the suite and is partly evidence about one
 `before_each`.
 
+### This instrument's errors are not symmetric, and all three known ones flatter
+
+**Added 2026-09-14, after building phase 1 and finding two of the three
+in the runner itself within an hour.**
+
+| mechanism | what it does | direction |
+|---|---|---|
+| a mutation left on disk | every later mutant is a **double** mutant, and two break more than one | **fewer survivors** |
+| a baseline whose run never happened | every mutant compares against an empty failure set, so all read KILLED | **fewer survivors** |
+| a baseline missing a failure it should hold | that failure looks **new** under every mutant, so all read KILLED | **fewer survivors** |
+
+**Three independent mechanisms, one direction.** The artefact is a
+survivors file, a survivors file is read as a to-do list, and a to-do
+list that is too short has no natural discovery path — nobody goes
+looking for the item that is not on it. Compare the unrestored tree's
+own self-concealment: the next baseline absorbs the mutation and it stops
+being wrong, it becomes invisible.
+
+**So there is no known failure mode that INVENTS a survivor**, and that
+has an operational consequence worth more than the three cautions
+separately: **a short survivors file is never self-evidently good news.**
+Nothing in the output distinguishes *few survivors because the tests are
+strong* from *few survivors because the harness broke*, and the second is
+the tool's best-looking output.
+
+**A run that comes back with suspiciously few survivors is a suspect
+run.** Re-read its `assert_ran` counts and its baseline before quoting
+it, the same way a red check gets its enumeration checked. The reverse —
+a run with **more** survivors than expected — needs no such suspicion,
+because nothing here is known to produce one.
+
+**So the design owes a positive test at every step where an absence could
+be read as a clean result**, which is the same rule as *a stillborn is
+the compiler's own non-zero exit and not a missing JUnit file*, applied
+to the run rather than to the build.
+
+**And the thing nobody reaches for is the right one. Every single one of
+these had exit status 0:**
+
+- the fabricated baseline: `crystal spec` exited 0 and printed its
+  examples; `--junit_output` had been handed a directory that already
+  existed, which is a **silent no-op** — measured three ways, same
+  command, only the state of the target directory differing: absent
+  writes `<dir>/output.xml`, **existing writes nothing**, explicit
+  `<dir>/file.xml` always writes. The flag looks as though it takes a
+  directory because it *creates* one when absent.
+- the missing baseline failure: the XML was present and correct and held
+  exactly one `<failure>`; the parser was line-oriented and Crystal
+  writes `<testcase …>` and its `<failure …/>` on **separate lines**, so
+  it found every testcase and never a failure.
+
+The guard that catches both is a **floor on testcases recorded** —
+`mut_assert_ran` — not a check on exit status and not a check that a file
+exists. *A green suite and a suite that did not run produce the same
+artefact*, and only counting what the run actually recorded separates
+them.
+
+**Both were caught by assertions written for a different reason**, which
+is the argument for those assertions being hard rather than logged: the
+landed-assertion caught the heredoc over-count, and `assert_ran` caught
+the fabricated baseline and then exposed the parser defect underneath it
+— the ui baseline could only *look* wrong once its XML was finally there
+to be counted.
+
 ### Where the run happens, which dissolves most of this
 
 Run every mutant in **one dedicated scratch worktree** rather than in
@@ -608,7 +670,6 @@ The chain, whole, because each drop is a population statement and
 
 Backend 2,898, ui 1,625.
 
-
 #### The count is 4,523 and its first version was 4,639, which two instruments disagreeing is how anybody found out
 
 The counter blanks string literals and lifts `#{...}` interiors out
@@ -654,7 +715,6 @@ right of a comparison is *not* a `NUM_LITERAL` site, because `x < 2` is
 already a `CMP_BOUNDARY` site: mutating the bound and mutating the
 operator are the same defect class, and counting both would double the
 population for one question.
-
 
 #### The stillborn rate is 20%, and it is concentrated in exactly the operators that move control flow
 
@@ -703,7 +763,6 @@ precise**: `BOOL_CONNECTOR`'s 5 of 9 spans about 24–88%, `COND_INVERT`'s
 5 of 21 about 6–42%. The ordering — control-flow operators stillborn,
 value operators not — is the finding; the individual percentages are not.
 
-
 **Dropping a stillborn-heavy operator would cost the wrong half, and
 that is worth stating because it is the obvious lever and it is
 backwards.** A stillborn pays a build and no suite run, so **the
@@ -751,6 +810,49 @@ which is **23.7 h at 5%, 36.6 h at 10%, 75.2 h at 25%.** The
 affine-survivor rate is the one term nobody has measured and it moves the
 answer fourfold, so the honest form is the floor and the slope rather
 than a row off that table.
+
+#### The floor is 16.8 h, not 10.8, because a fifth of the population had no affine file
+
+**Measured 2026-09-14 with a `find` over the population — no box time at
+all — and it is the largest correction in this document.**
+
+Affine-first's saving is conditional on **a mapping existing**, and
+nobody had counted how often it does. **A mutant with no name-affine spec
+file pays the full suite every time**, whatever the affine-survivor rate
+turns out to be, so that population is a term in the **floor** rather
+than in the slope.
+
+| rule | files unmatched | mutants | floor |
+|---|---|---|---|
+| basename only (`notes.cr` → `notes_spec.cr`) | 39 | **870 (19.2%)** | **73.3 h** |
+| + ancestor-directory fallback | 19 | **105 (2.3%)** | **16.8 h** |
+
+So the floor published above as 10.8 h assumed every mutant pays only an
+affine pass. **It is 16.8 h**, 6.2 h of that being the 105 alone, and 10%
+affine-survivors is **42.6 h** rather than 37.8. The slope is unchanged.
+
+**Most of the 870 were an artefact of one refactor.**
+`mcp/tools/shared.cr` is the biggest affine-less file at 134 mutants
+because **#518 split `tools.cr` into eight section files whose specs all
+still live in `mcp_spec.cr`** — a basename rule stopped finding them the
+day that landed, and nothing anywhere reported it. `serve/` (223 mutants)
+and `discovery/` (151) are the same shape and were never per-file. The
+fallback — try each ancestor directory name, outermost-last — takes
+`serve/client.cr` to `serve_spec.cr` and `mcp/tools/shared.cr` to
+`mcp_spec.cr`.
+
+**Two things generalise past the rule.**
+
+- **A refactor that moves files out from under the one spec file testing
+  them breaks a basename mapping the day it lands**, silently, and the
+  only symptom is wall clock. That is #518 and #532 interacting as a live
+  dependency rather than as the analogy their tickets describe.
+- **"An ordering that can only be wrong about speed" was silently wrong
+  about speed for a fifth of the population**, because its precondition
+  was treated as a constant and never counted. It also makes the **45x
+  itself suspect as a population figure**: it was measured on a mutant
+  that *had* an affine file, which is 97.7% of them under the new rule
+  and was 80.8% under the old one.
 
 ### The crossover, which decides what is worth optimising
 
