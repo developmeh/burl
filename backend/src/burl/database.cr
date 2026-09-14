@@ -1352,7 +1352,7 @@ module Burl
       copy_id = UUID.random.hexstring
       fork_root = @merkle.root_hash
       WriteTransaction.open(@db) do |conn|
-        conn.exec(<<-SQL, copy_id, fork_root)
+        conn.exec(<<-SQL, copy_id, Merkle.bin(fork_root))
           INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
           SQL
         @merkle.on_connection(conn) { @merkle.pin!("fork:#{copy_id}", fork_root) }
@@ -1710,7 +1710,7 @@ module Burl
         ORDER BY created_at DESC
         SQL
         rs.each do
-          rows << PublishedCopy.new(rs.read(String), rs.read(String),
+          rows << PublishedCopy.new(rs.read(String), Merkle.hex(rs.read(Bytes)),
             rs.read(String?), rs.read(String))
         end
       end

@@ -186,82 +186,98 @@ module Burl
     # root's, so the bump fires nothing on its own. `Migrate.to_v18`
     # drops the live root (ADR-0025, rule 4), which is what makes the
     # rehash happen; see `Migrate.live_root_tag_current?`.
-    NOTE_TAG     = "burl-note-v4"
-    ROOT_TAG     = "burl-tree-v2"
-    ROOT_TAG_V1  = "burl-tree-v1"
+    # ## v5 and v3: no object hash is written inside an object (#542)
+    #
+    # A note object used to carry its blocks' hashes inline, as 64-char
+    # hex netstrings, **and** `object_edges` carried the same list again
+    # as one row per block. Measured on this repo's own notebook: a note
+    # object averaged 13,477 bytes of which **319 was the note** -- the
+    # hashes were 97.6% of it -- and `objects` plus `object_edges` plus
+    # their indexes were 84.7% of a 117 MB file.
+    #
+    # So the rule, and it is one sentence: **an object hash never
+    # appears in an object's body; it is an edge. A hash that names no
+    # object appears as hex.** The second half is what keeps
+    # `file.content_hash`/`link.content_hash` inline -- they name rows
+    # in `files`/`sqlar`, not in `objects`, so there is no edge for them
+    # to be.
+    #
+    # What the body keeps is the *structure*: `net(blocks.size)` and
+    # `net(children.size)` stand exactly where the two hash lists were,
+    # and `serialize_root` keeps its settings `opt` as a bare `+`/`-`
+    # marker. **The body is the schema that says what each edge position
+    # means** -- which is not a new convention, it is the one
+    # `#root_edges` and `.parse_root_object` have followed since
+    # ADR-0040, where a root's settings hash and its child notes already
+    # share one flat ordered list with no kind column.
+    #
+    # `objects.kind` is deliberately **not** that schema. It is an index
+    # and a fine one, but `Import.apply!` copies it verbatim out of a
+    # received file and `.tag_for_kind` says outright that kind and tag
+    # can disagree. The body is covered by the hash the object is stored
+    # under; the kind column is not. A partition read off the body
+    # cannot be lied about without changing the hash.
+    #
+    # **Removing the child-note hashes and the root's settings hash is
+    # more than #542 decided** -- Paul decided "the block list stored
+    # once". They are the same redundancy over the rest of the same
+    # population, `object_edges` already carried them, and leaving them
+    # behind would have been the rule applied to half its members.
+    #
+    # Two consequences, both load-bearing:
+    #
+    # - **The hash is no longer `SHA-256` of the stored body.** It is
+    #   `SHA-256` of the *preimage*: the body, then every object hash
+    #   the object names, in edge order, each framed as a hex netstring
+    #   exactly as it used to be. `Blob.of` is the only place that
+    #   composes it, so the invariant cannot drift. **The hash still
+    #   covers every block hash and every child hash** -- a scheme where
+    #   it did not would hash two notes with different blocks the same.
+    # - **`objects.body` gets *better* as a recovery ladder, not worse.**
+    #   The schema argues at length that `body` is TEXT on purpose so
+    #   `SELECT body FROM objects` in stock `sqlite3` shows a readable
+    #   note. Binary hashes *inline* would have forced it to BLOB and
+    #   destroyed that; taking them out entirely leaves the body as
+    #   prose. It is also what keeps `#tag_mismatches` able to read the
+    #   tag with `substr`/`instr` in SQL, which a BLOB body would break
+    #   silently.
+    #
+    # `BLOCK_TAG` and `SETTINGS_TAG` do not move: neither object names
+    # another object, so neither has a byte to lose.
+    NOTE_TAG     = "burl-note-v5"
+    ROOT_TAG     = "burl-tree-v3"
     BLOCK_TAG    = "burl-block-v1"
     SETTINGS_TAG = "burl-settings-v1"
 
-    # The one superseded note serialisation `.parse_note` still reads
-    # (#387), and the reason it reads it rather than refusing it.
+    # ## The superseded note tags are GONE, and that is a disposition
+    # rather than a leftover (#542)
     #
-    # ## What separates it from `NOTE_TAG`
+    # `NOTE_TAG_V2`, `NOTE_TAG_V3` and `ROOT_TAG_V1` lived here so
+    # `.parse_note`/`.parse_root_object` could read forward over objects
+    # an older binary had written, under #387's rule that *not current*
+    # is not *not understood*. **Migration 21 clears `objects` and
+    # `object_edges` outright and rebuilds the live tree**, so after it
+    # no v2, v3 **or v4** object survives in a migrated file -- and
+    # keeping two of those arms while dropping the third would be an
+    # inconsistency nobody could explain later. #542 rule 4 is exactly
+    # this: no cross-version read path, and no code pretending
+    # otherwise.
     #
-    # Exactly one field: `extension`, the `opt` v3 inserted after
-    # `format` and ahead of `icon` (#169). That is not an inference from
-    # the changelog, it is visible in the bytes -- a v2 note carries two
-    # nil-markers where a v3 note carries three:
+    # **The one case that could still meet old bytes is a drain from an
+    # un-migrated published copy, and it is refused before any parse
+    # runs.** `Import.require_base!` asks
+    # `SELECT 1 FROM objects WHERE hash = :hash` for the fork pin, and a
+    # migrated file's objects are all v5-hashed, so the copy's recorded
+    # base is absent and the drain stops at *"no common root to merge
+    # from"* -- which is the answer #542 decided is correct and which
+    # `import_spec` asserts rather than tolerates. `.parse_note` is
+    # never reached. That ordering is shown, not reasoned: see the
+    # example named "refuses a pre-migration copy before parsing any
+    # object".
     #
-    #     v2  ...,8:markdown,--3:223,64:58e365fd...
-    #     v3  ...,8:markdown,---2:94,64:647c9da9...
-    #
-    # So reading one forward is exact rather than best-effort: every
-    # other field is in the same place with the same meaning, and
-    # `extension` is `nil` because the column did not exist when these
-    # bytes were written. There is no v2 note whose extension was
-    # anything else, which is what makes this a widening rather than a
-    # guess.
-    #
-    # ## Why this is not a hole in the backstop
-    #
-    # The exact-tag check was doing two jobs and only one of them is
-    # safety. Refusing bytes this build **cannot interpret** -- a
-    # `burl-note-v4` from a newer binary, a truncated body, a hash naming
-    # a block -- is the backstop, and it is untouched: anything that is
-    # neither tag still raises the identical error. Refusing bytes it
-    # *can* interpret exactly was never protecting anybody; it was an
-    # unhandled known case wearing a guard's clothes. The check
-    # conflated "not current" with "not understood" and only the first
-    # is relaxed here.
-    #
-    # `#tag_mismatches` is what keeps that honest, and the division of
-    # labour is deliberate: it reads what is **written** rather than
-    # what a reader accepts, so this widening does not make a stale
-    # object stop being reported. A file holding one still says so in
-    # `burl stats`; it just stops taking history down with it.
-    #
-    # ## What this does *not* fix, and the trap that follows
-    #
-    # A reader is not the only thing that meets these bytes.
-    # `Checkout.revert!` round-trips the target tree through
-    # `#rebuild!`, which re-serialises from rows and therefore always
-    # writes `NOTE_TAG` -- so a tree containing one of these rebuilds to
-    # a *different* root hash and fails that verb's `rebuilt == target`
-    # equality. Reading forward moves that failure from
-    # `Merkle::Error` to `Checkout::Error`; it does not remove it. The
-    # equality is the separate defect and it is general -- it cannot
-    # survive any future tag bump either, in files with no v2 object at
-    # all. Do not read this constant as evidence that revert is safe.
-    NOTE_TAG_V2 = "burl-note-v2"
-
-    # The second superseded note serialisation `.parse_note` reads
-    # (#60, ADR-0042), on `NOTE_TAG_V2`'s argument one constant up.
-    #
-    # v4 appends three counted attachment lists after `rich_spans` and
-    # before the blocks. A v3 note carries none of them, and reading one
-    # forward as **no attachments** is exact rather than best-effort in
-    # the only sense a hash cares about: those bytes did not cover
-    # attachments, so there is no v3 note whose attachments were
-    # anything else *as far as its own hash was concerned*.
-    #
-    # That is a narrower claim than v2's and it is worth stating
-    # precisely, because the wider reading is false. A v3 file may hold
-    # attachments in `sqlar` right now -- 144 attachments across 16 of
-    # the 84 files on this machine when this was written. What is true
-    # is that its note objects never named them, which is the whole
-    # reason the tag moved and the whole reason every file rehashes
-    # once.
-    NOTE_TAG_V3 = "burl-note-v3"
+    # `#tag_mismatches` keeps its job unchanged. It reads what is
+    # *written* rather than what a reader accepts, so a file somebody
+    # repaired by hand still reports a stale object in `burl stats`.
 
     # Both a `DB::Database` and a bare `DB::Connection` are accepted, and
     # the connection case is not hypothetical: `Burl::Migrate` builds the
@@ -394,12 +410,28 @@ module Burl
       settings : String?,
       children : Array(String)
 
-    # An object ready to be written: hash, kind, the bytes, its children.
+    # An object ready to be written: its hash, its kind, the bytes that
+    # go in `objects.body`, and the object hashes that go in
+    # `object_edges`. Since v5 the third and the fourth are disjoint --
+    # `text` names no object -- and the hash covers both. Build one with
+    # `.of`, never with `.new`.
     record Blob,
       hash : String,
       kind : String,
       text : String,
-      children : Array(String)
+      children : Array(String) do
+      # **The only place an object's hash is composed** (#542).
+      #
+      # Since v5 the stored bytes and the hashed bytes are not the same
+      # bytes: `text` is what goes in `objects.body` and names no object,
+      # `children` is what goes in `object_edges`, and the hash covers
+      # both. Two functions could drift; one constructor cannot, which is
+      # why every `Blob` in this file is built through here rather than
+      # by handing `Blob.new` a digest somebody took separately.
+      def self.of(kind : String, text : String, children : Array(String)) : Blob
+        new(Merkle.digest(Merkle.preimage(text, children)), kind, text, children)
+      end
+    end
 
     # A whole tree hashed from the rows, in memory, having written
     # nothing. `blobs` is in **child-before-parent** order, so inserting
@@ -455,19 +487,25 @@ module Burl
       end
     end
 
-    # The bytes a note hashes to. `parent_stable_id` is the *parent's*
-    # stable id, never a rowid; `blocks` are block hashes in `ordinal`
-    # order and `children` are note hashes in `sort_key` order — which is
-    # why ticket #44 had to land first: two devices that disagree on
-    # sibling order would hash identical content differently, and the same
-    # argument now covers block order, which is why `blocks.ordinal` is
-    # the same fractional index rather than a counter.
+    # The bytes a note is **stored** as. `parent_stable_id` is the
+    # *parent's* stable id, never a rowid.
+    #
+    # Since v5 this is not the same thing as the bytes a note *hashes*
+    # to: `block_count` and `child_count` stand where the two hash lists
+    # used to be, and the hashes themselves are the object's edges. See
+    # `.preimage`, which is what the hash is taken over, and `NOTE_TAG`
+    # for the whole argument. **The order the hashes go in the edge list
+    # is still the thing #44 had to land first for** -- blocks in
+    # `ordinal` order, children in `sort_key` order -- because two
+    # devices that disagree on sibling order would hash identical
+    # content differently, and moving the list out of the body does not
+    # change that by a byte.
     #
     # Deliberately absent: every rowid, `created_at`, `updated_at`. A
     # wall-clock timestamp in the hash makes two devices diverge over
     # nothing at all, which is the whole failure this excludes.
     def self.serialize_note(row : Row, parent_stable_id : String?,
-                            blocks : Array(String), children : Array(String),
+                            block_count : Int32, child_count : Int32,
                             attached : Attached = Attached.none) : String
       String.build do |io|
         net(io, NOTE_TAG)
@@ -513,9 +551,36 @@ module Burl
         sorted_shortcuts = attached.shortcuts.map(&.filename).sort!
         net(io, sorted_shortcuts.size.to_s)
         sorted_shortcuts.each { |filename| net(io, filename) }
-        net(io, blocks.size.to_s)
-        blocks.each { |block| net(io, block) }
-        net(io, children.size.to_s)
+        # The two counts the hash lists used to precede, and now stand
+        # in for. **This is the schema for the edge list** -- the first
+        # `block_count` edges are blocks, the next `child_count` are
+        # child notes -- and it is inside the hash, where
+        # `objects.kind` is not.
+        net(io, block_count.to_s)
+        net(io, child_count.to_s)
+      end
+    end
+
+    # The bytes an object **hashes** to: what is stored, then every
+    # object hash it names, in edge order, each framed as a hex
+    # netstring (#542).
+    #
+    # Framed hex rather than raw bytes for one reason and it is not
+    # compactness -- the preimage is never stored, so its size buys
+    # nothing. It is that the framing is the injectivity argument
+    # ADR-0016's addendum already makes, unchanged: every
+    # variable-length field is preceded by its exact byte length, and a
+    # fixed-width field is fixed-width. Raw bytes here would mean a
+    # `String` holding arbitrary bytes, which is a footgun in every
+    # comparison, log line and error message downstream for a saving of
+    # thirty microseconds of SHA-256.
+    #
+    # An object with no edges -- a block, a settings object -- hashes
+    # its body and nothing else, which is exactly what it did before.
+    def self.preimage(text : String, children : Array(String)) : String
+      return text if children.empty?
+      String.build do |io|
+        io << text
         children.each { |child| net(io, child) }
       end
     end
@@ -539,24 +604,26 @@ module Burl
     end
 
     def self.block_blob(block : Blocks::Block) : Blob
-      text = serialize_block(block.stable_id, block.text, block.rich_spans)
-      Blob.new(digest(text), "block", text, [] of String)
+      Blob.of("block", serialize_block(block.stable_id, block.text, block.rich_spans),
+        [] of String)
     end
 
-    # The bytes the forest root hashes to. burl's notes are a forest (many
-    # `parent_id IS NULL` rows), so the root is a synthetic object over the
-    # top-level notes' hashes rather than any one note.
+    # The bytes the forest root is **stored** as. burl's notes are a
+    # forest (many `parent_id IS NULL` rows), so the root is a synthetic
+    # object over the top-level notes rather than any one note.
     #
-    # `settings` is the settings object's hash, or nil for a file with
-    # no pins -- an `opt` field between the tag and the child count
-    # (ADR-0040 §5), so a `burl-tree-v2` root over the same notes as a
-    # `burl-tree-v1` one differs from it by exactly the tag and a `-`.
-    def self.serialize_root(children : Array(String), settings : String? = nil) : String
+    # `has_settings` says whether the file has pins, as the bare `+`/`-`
+    # marker `opt` would have written (ADR-0040 §5) -- the settings
+    # object's *hash* is the root's first edge, ahead of the note
+    # children, which is where `#root_edges` has put it since v2. The
+    # marker is what lets `.parse_root_object` tell the two apart, and
+    # it is the oldest instance of the rule v5 now applies to notes:
+    # **the body is the schema for the edge list.**
+    def self.serialize_root(child_count : Int32, has_settings : Bool) : String
       String.build do |io|
         net(io, ROOT_TAG)
-        opt(io, settings)
-        net(io, children.size.to_s)
-        children.each { |child| net(io, child) }
+        io << (has_settings ? '+' : '-')
+        net(io, child_count.to_s)
       end
     end
 
@@ -576,6 +643,49 @@ module Burl
 
     def self.digest(text : String) : String
       Digest::SHA256.hexdigest(text)
+    end
+
+    # ------------------------------------------------------------------
+    # The SQL boundary for a hash (#542)
+    # ------------------------------------------------------------------
+    #
+    # **Crystal side: 64 hex characters, everywhere, unchanged. SQLite
+    # side: 32 raw bytes, everywhere.** Every hash column in the seven
+    # tables decision 1 names is `BLOB` now, and these two functions are
+    # the only place the two representations meet.
+    #
+    # Hex stays the in-process type deliberately. It is the wire
+    # contract (`INSTRUCTIONS`, every MCP result, ADR-0015), it is what
+    # a log line, an error message and a `Hash(String, _)` key want, and
+    # a `Bytes`-typed refactor would have rippled through 349 lines of
+    # `backend/src` and every `"#{hash}"` in them to buy nothing the
+    # column type does not already buy.
+    #
+    # **Which way this fails, because it does not fail one way.** A
+    # missed conversion on a *write* raises -- the tables are `STRICT`,
+    # so SQLite refuses a TEXT value in a BLOB column. A missed
+    # conversion on a *read* raises -- crystal-sqlite3 hands a BLOB back
+    # as `Bytes` and `read(String)` is a `TypeCastError`. A missed
+    # conversion in a **comparison** does neither: `WHERE hash = :hex`
+    # against a BLOB column simply matches nothing, and reads as *not
+    # found*. That third case is the one to look for first when
+    # something goes quietly empty, and it is why `#hashes_are_binary`
+    # in `merkle_spec` asserts over the columns rather than over a list
+    # somebody maintains.
+    def self.bin(hash : String) : Bytes
+      hash.hexbytes
+    end
+
+    def self.bin?(hash : String?) : Bytes?
+      hash.try { |h| h.hexbytes }
+    end
+
+    def self.hex(bytes : Bytes) : String
+      bytes.hexstring
+    end
+
+    def self.hex?(bytes : Bytes?) : String?
+      bytes.try(&.hexstring)
     end
 
     # Reads back what the two writers above produce. Strict on purpose:
@@ -618,6 +728,17 @@ module Burl
         end
       end
 
+      # `opt`'s marker with no payload behind it (#542). A root says
+      # whether it has a settings object this way; the hash itself is
+      # the root's first edge rather than a field.
+      def flag : Bool
+        case marker = take
+        when '+'.ord then true
+        when '-'.ord then false
+        else              raise Error.new("expected '+' or '-', got #{marker}")
+        end
+      end
+
       def done! : Nil
         raise Error.new("#{@bytes.size - @pos} bytes left over") unless @pos == @bytes.size
       end
@@ -630,13 +751,18 @@ module Burl
       end
     end
 
-    def self.parse_note(hash : String, text : String) : NoteObject
+    # `edges` is the object's `object_edges` row set, `child_hash` in
+    # `seq` order -- what `Merkle#note_object` reads beside the body
+    # (#542). This stopped being a pure function of the bytes when the
+    # hash lists left the body, and the failure mode of getting it wrong
+    # is the safe one: the body's two counts must consume `edges`
+    # exactly, so a missing or extra edge **raises** rather than
+    # returning a plausible wrong note.
+    def self.parse_note(hash : String, text : String,
+                        edges : Array(String)) : NoteObject
       reader = Reader.new(text)
       tag = reader.net
-      # `NOTE_TAG_V2` carries the whole argument for why a second tag is
-      # accepted here and why that is not a weaker backstop. Anything
-      # that is neither raises exactly as it always did.
-      unless tag == NOTE_TAG || tag == NOTE_TAG_V3 || tag == NOTE_TAG_V2
+      unless tag == NOTE_TAG
         raise Error.new("#{hash} is not a #{NOTE_TAG} object (tag #{tag.inspect})")
       end
       stable_id = reader.net
@@ -644,40 +770,40 @@ module Burl
       sort_key = reader.net
       title = reader.net
       format = reader.net
-      # Read positionally off the tag rather than by probing the reader:
-      # `opt` cannot tell a missing field from a present nil one, so a
-      # v2 body parsed as v4 would silently take `icon`'s marker for
-      # `extension` and shift every remaining field by one -- which
-      # parses, and is wrong. The same argument covers the attachment
-      # lists below, where a count read out of the blocks' count would
-      # be catastrophic rather than merely wrong.
-      extension = tag == NOTE_TAG_V2 ? nil : reader.opt
+      # Read positionally rather than by probing the reader: `opt`
+      # cannot tell a missing field from a present nil one, so a body
+      # one version out parsed as this one would silently take `icon`'s
+      # marker for `extension` and shift every remaining field by one --
+      # which parses, and is wrong. The same argument covers the
+      # attachment lists below, where a count read out of the wrong
+      # field would be catastrophic rather than merely wrong. It is why
+      # the tag check above is exact, and why v5 is the only tag this
+      # reads.
+      extension = reader.opt
       icon = reader.opt
       rich_spans = reader.opt
-      attached =
-        if tag == NOTE_TAG
-          files = Array(FileEntry).new
-          reader.net.to_i.times do
-            files << FileEntry.new(reader.net, reader.opt, reader.net)
-          end
-          linked = Array(LinkedEntry).new
-          reader.net.to_i.times do
-            linked << LinkedEntry.new(reader.net, reader.net, reader.opt)
-          end
-          shortcuts = Array(ShortcutEntry).new
-          reader.net.to_i.times { shortcuts << ShortcutEntry.new(reader.net) }
-          Attached.new(files, linked, shortcuts)
-        else
-          # v2 and v3 objects did not cover attachments, so they read
-          # back as none -- see `NOTE_TAG_V3` for why that is exact
-          # about the bytes and not a claim about the file.
-          Attached.none
-        end
-      blocks = read_children(reader)
-      children = read_children(reader)
+      files = Array(FileEntry).new
+      reader.net.to_i.times do
+        files << FileEntry.new(reader.net, reader.opt, reader.net)
+      end
+      linked = Array(LinkedEntry).new
+      reader.net.to_i.times do
+        linked << LinkedEntry.new(reader.net, reader.net, reader.opt)
+      end
+      shortcuts = Array(ShortcutEntry).new
+      reader.net.to_i.times { shortcuts << ShortcutEntry.new(reader.net) }
+      attached = Attached.new(files, linked, shortcuts)
+      block_count = reader.net.to_i? || raise Error.new("block count is not a number")
+      child_count = reader.net.to_i? || raise Error.new("child count is not a number")
       reader.done!
+      unless edges.size == block_count + child_count
+        raise Error.new(
+          "#{hash} names #{block_count} block(s) and #{child_count} child note(s) " \
+          "but has #{edges.size} edge(s)")
+      end
       NoteObject.new(hash, stable_id, parent_stable_id, sort_key, title,
-        format, extension, icon, rich_spans, blocks, children, attached)
+        format, extension, icon, rich_spans,
+        edges[0, block_count], edges[block_count, child_count], attached)
     end
 
     def self.parse_block(hash : String, text : String) : BlockObject
@@ -691,25 +817,25 @@ module Burl
       BlockObject.new(hash, stable_id, block_text, rich_spans)
     end
 
-    # Both root serialisations are read, and that is not leniency: a
-    # fork pin, a checkpoint or a history root written before
-    # `burl-tree-v2` is still in the store, still names a whole tree,
-    # and is still the merge base a drain resolves to. A v1 root has no
-    # settings field and reads as `settings: nil`, which is also what a
-    # v2 root over a file with no pins reads as -- the two are the same
-    # forest, and `Diff` treats them so.
-    def self.parse_root_object(text : String) : RootObject
+    # One tag only, and the older ones are gone with the objects they
+    # described -- see `NOTE_TAG`'s disposition. `edges` is `child_hash`
+    # in `seq` order: the settings object's hash first when the marker
+    # says there is one, then the note children, which is the order
+    # `#root_edges` writes and `RootObject` has always separated.
+    def self.parse_root_object(text : String, edges : Array(String)) : RootObject
       reader = Reader.new(text)
       tag = reader.net
-      settings = case tag
-                 when ROOT_TAG    then reader.opt
-                 when ROOT_TAG_V1 then nil
-                 else
-                   raise Error.new("not a #{ROOT_TAG} object (tag #{tag.inspect})")
-                 end
-      children = read_children(reader)
+      raise Error.new("not a #{ROOT_TAG} object (tag #{tag.inspect})") unless tag == ROOT_TAG
+      has_settings = reader.flag
+      child_count = reader.net.to_i? || raise Error.new("child count is not a number")
       reader.done!
-      RootObject.new(settings, children)
+      expected = child_count + (has_settings ? 1 : 0)
+      unless edges.size == expected
+        raise Error.new("a root naming #{child_count} child note(s) and " \
+                        "#{has_settings ? 1 : 0} settings object has #{edges.size} edge(s)")
+      end
+      settings = has_settings ? edges.first : nil
+      RootObject.new(settings, has_settings ? edges[1..] : edges)
     end
 
     def self.parse_settings(hash : String, text : String) : SettingsObject
@@ -725,10 +851,6 @@ module Burl
       SettingsObject.new(hash, pairs)
     end
 
-    private def self.read_children(reader : Reader) : Array(String)
-      count = reader.net.to_i? || raise Error.new("child count is not a number")
-      Array(String).new(count) { reader.net }
-    end
 
     # ------------------------------------------------------------------
     # Reading the store
@@ -737,7 +859,28 @@ module Burl
     # The bytes stored under `hash`, or nil.
     def object(hash : String) : String?
       @objects_read += 1
-      @db.query_one?("SELECT body FROM objects WHERE hash = :hash", hash, as: String)
+      @db.query_one?("SELECT body FROM objects WHERE hash = :hash",
+        Merkle.bin(hash), as: String)
+    end
+
+    # An object's edges, `child_hash` in `seq` order (#542). Since v5
+    # this is the other half of an object: the body says how many edges
+    # of each kind there are, these are the hashes.
+    #
+    # It does **not** touch `objects_read`. That counter exists to check
+    # the Merkle tree's one claim -- *descend only where the hashes
+    # differ* -- and `merkle_spec` bounds it across a thousand-note tree
+    # with one changed leaf. An edge read accompanies an object read
+    # rather than replacing or multiplying it, so counting it here would
+    # change the number without changing the claim.
+    def edges_of(hash : String) : Array(String)
+      out = [] of String
+      @db.query(
+        "SELECT child_hash FROM object_edges WHERE parent_hash = :hash ORDER BY seq",
+        Merkle.bin(hash)) do |rs|
+        rs.each { out << Merkle.hex(rs.read(Bytes)) }
+      end
+      out
     end
 
     # What the store has catalogued `hash` as -- `"note"`, `"root"` or
@@ -781,7 +924,7 @@ module Burl
     # an object -- counting it would move a number that is measuring
     # something else.
     def object_kind(hash : String) : String?
-      @db.query_one?("SELECT kind FROM objects WHERE hash = :hash", hash, as: String)
+      @db.query_one?("SELECT kind FROM objects WHERE hash = :hash", Merkle.bin(hash), as: String)
     end
 
     # The tag `#serialize_*` writes first inside an object of this
@@ -821,12 +964,7 @@ module Burl
     # Adding a tag here is a claim that a parser reads it, and
     # `merkle_spec` holds the two together.
     def self.accepted_tags(kind : String) : Array(String)
-      case kind
-      when "root" then [ROOT_TAG, ROOT_TAG_V1]
-      when "note" then [NOTE_TAG, NOTE_TAG_V3, NOTE_TAG_V2]
-      else
-        expected_tag(kind).try { |tag| [tag] } || [] of String
-      end
+      expected_tag(kind).try { |tag| [tag] } || [] of String
     end
 
     # The exact bytes an object of `kind` opens with -- the tag as the
@@ -984,7 +1122,7 @@ module Burl
           OR instr(body, ',') = 0
         SQL
         rs.each do
-          hash = rs.read(String)
+          hash = Merkle.hex(rs.read(Bytes))
           kind = rs.read(String)
           head = rs.read(String)
           # The netstring back to a bare tag, for a person reading the
@@ -1093,7 +1231,7 @@ module Burl
          ORDER BY n.id
         SQL
         rs.each do
-          rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String?)}
+          rows << {rs.read(Int64), rs.read(String), rs.read(String), Merkle.hex?(rs.read(Bytes?))}
         end
       end
 
@@ -1122,7 +1260,7 @@ module Burl
 
     def note_object(hash : String) : NoteObject
       text = object(hash) || raise Error.new("no object #{hash}")
-      Merkle.parse_note(hash, text)
+      Merkle.parse_note(hash, text, edges_of(hash))
     end
 
     # A note's text, back out of the store: what history and the merge
@@ -1153,7 +1291,7 @@ module Burl
     # would be the wrong advice.
     def note_object?(hash : String) : NoteObject?
       text = object(hash) || return nil
-      Merkle.parse_note(hash, text)
+      Merkle.parse_note(hash, text, edges_of(hash))
     end
 
     # `note`'s blocks, in ordinal order, or nil when any one of them has
@@ -1185,7 +1323,7 @@ module Burl
 
     def root_object(hash : String) : RootObject
       text = object(hash) || raise Error.new("no object #{hash}")
-      Merkle.parse_root_object(text)
+      Merkle.parse_root_object(text, edges_of(hash))
     end
 
     # The settings object a root names, or nil for a root with no pins
@@ -1243,6 +1381,31 @@ module Burl
     # the bytes we stored" with "not the tree we stored", and only the
     # first is being let go.
     #
+    # ## ITS NON-IDENTITY POPULATION IS EMPTY TODAY, AND THAT IS
+    # LEDGERED RATHER THAN ASSERTED (#542)
+    #
+    # Everything above describes a *stale* target -- a tree holding an
+    # object written in a superseded tag. **#542 removed that
+    # population.** Migration 21 clears the store and rebuilds the live
+    # tree, so a migrated file holds no v2, v3 or v4 object and no root
+    # older than the migration; and `.parse_note` reads exactly one tag
+    # again, so an object this build cannot write is one `#restated`
+    # cannot read. **For every tree that exists, `#restated(h) == h`.**
+    #
+    # It is kept rather than deleted, and the reason is not sentiment:
+    # `revert!`'s equality is the thing that cannot survive a tag bump,
+    # this is the repair for it, and the next bump (#525's guidance
+    # field, whenever it lands) may not come with a rebuild-and-drop.
+    # Deleting it would mean rediscovering #479 the hard way.
+    #
+    # **What is NOT written is an example asserting the non-identity
+    # arm.** One could only be built by planting bytes no reader
+    # accepts, so it would be asserting the refusal -- which
+    # `merkle_spec`'s "refuses every superseded note tag, v4 included"
+    # does directly. An assertion that cannot fail is not written here;
+    # it is ledgered, with its reason, in this paragraph.
+    # `history_spec` carries the same note where #479's example stood.
+    #
     # ## Cost
     #
     # One pass over the target tree's objects, parsing each. That is the
@@ -1261,10 +1424,13 @@ module Burl
         # as nil, which is what `#rebuild!` spells after
         # `Checkout.restore_settings` cleared the table for it.
         root = root_object(hash)
-        Merkle.digest(Merkle.serialize_root(root.children.map { |child| restated(child) },
-          root.settings.try { |settings| restated(settings) }))
+        settings = root.settings.try { |s| restated(s) }
+        kids = root.children.map { |child| restated(child) }
+        Blob.of("root", Merkle.serialize_root(kids.size, !settings.nil?),
+          root_edges(settings, kids)).hash
       when "settings"
-        Merkle.digest(Merkle.serialize_settings(settings_object(hash).pairs))
+        Blob.of("settings", Merkle.serialize_settings(settings_object(hash).pairs),
+          [] of String).hash
       when "note"
         note = note_object(hash)
         row = Row.new(id: 0_i64, parent_id: nil, stable_id: note.stable_id,
@@ -1277,13 +1443,17 @@ module Burl
         # The attachments come from the *parsed object* rather than
         # from the rows, because this restates what an object says
         # rather than what the file now holds -- see the method header.
-        Merkle.digest(Merkle.serialize_note(row, note.parent_stable_id,
-          note.blocks.map { |block| restated(block) },
-          note.children.map { |child| restated(child) },
-          note.attached))
+        blocks = note.blocks.map { |block| restated(block) }
+        kids = note.children.map { |child| restated(child) }
+        Blob.of("note",
+          Merkle.serialize_note(row, note.parent_stable_id, blocks.size, kids.size,
+            note.attached),
+          blocks + kids).hash
       when "block"
         block = block_object(hash)
-        Merkle.digest(Merkle.serialize_block(block.stable_id, block.text, block.rich_spans))
+        Blob.of("block",
+          Merkle.serialize_block(block.stable_id, block.text, block.rich_spans),
+          [] of String).hash
       when Nil
         raise Error.new("no object #{hash}")
       else
@@ -1303,7 +1473,7 @@ module Burl
     end
 
     def root_hash_named(name : String) : String?
-      @db.query_one?("SELECT hash FROM merkle_roots WHERE name = :name", name, as: String)
+      Merkle.hex?(@db.query_one?("SELECT hash FROM merkle_roots WHERE name = :name", name, as: Bytes?))
     end
 
     # `on` so a caller can ask this *inside* a read it has already
@@ -1316,7 +1486,7 @@ module Burl
     # its base and so treats that peer's lines as already known.
     # Defaulting to `@db` leaves every existing caller exactly as it was.
     def hash_of(note_id : Int64, on : Session = @db) : String?
-      on.query_one?("SELECT hash FROM note_hashes WHERE note_id = :id", note_id, as: String)
+      Merkle.hex?(on.query_one?("SELECT hash FROM note_hashes WHERE note_id = :id", note_id, as: Bytes?))
     end
 
     def object_count : Int64
@@ -1484,14 +1654,15 @@ module Burl
       # child-before-parent discipline `#compute` builds its `blobs` array
       # in, for the same reason.
       store_leaves(block_blobs)
-      text = Merkle.serialize_note(row, parent_stable_id_of(row.parent_id), block_hashes, children,
-        attached_of(note_id))
+      text = Merkle.serialize_note(row, parent_stable_id_of(row.parent_id),
+        block_hashes.size, children.size, attached_of(note_id))
       # `object_edges` gets one flat ordered list: blocks, then child
       # notes. GC only asks what is reachable, and a block object that no
       # edge named would be collected out from under the note that hashes
-      # it.
-      hash = store(Blob.new(Merkle.digest(text), "note", text, block_hashes + children))
-      @db.exec(<<-SQL, note_id, hash)
+      # it -- and since v5 that list is the ONLY copy, which is why the
+      # body above carries the two counts that partition it.
+      hash = store(Blob.of("note", text, block_hashes + children))
+      @db.exec(<<-SQL, note_id, Merkle.bin(hash))
         INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)
         ON CONFLICT(note_id) DO UPDATE SET hash = excluded.hash
         SQL
@@ -1508,9 +1679,9 @@ module Burl
       children = child_ids(nil).map { |child_id| ensure_hash(child_id) }
       settings = settings_blob
       store(settings) if settings
-      text = Merkle.serialize_root(children, settings.try(&.hash))
-      hash = store(Blob.new(Merkle.digest(text), "root", text, root_edges(settings, children)))
-      @db.exec(<<-SQL, LIVE_ROOT, hash)
+      text = Merkle.serialize_root(children.size, !settings.nil?)
+      hash = store(Blob.of("root", text, root_edges(settings.try(&.hash), children)))
+      @db.exec(<<-SQL, LIVE_ROOT, Merkle.bin(hash))
         INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'live')
         ON CONFLICT(name) DO UPDATE
           SET hash = excluded.hash,
@@ -1537,13 +1708,13 @@ module Burl
     # Opaque name, `created_at` the human-readable half, for the same
     # reason `#retain!`'s comment gives.
     private def checkpoint!(hash : String) : Nil
-      latest = @db.query_one?(<<-SQL, as: String)
+      latest = Merkle.hex?(@db.query_one?(<<-SQL, as: Bytes?))
         SELECT hash FROM merkle_roots WHERE kind = 'checkpoint'
         ORDER BY created_at DESC, name DESC LIMIT 1
         SQL
       return if latest == hash
       name = "checkpoint:#{UUID.random.hexstring}"
-      @db.exec(<<-SQL, name, hash)
+      @db.exec(<<-SQL, name, Merkle.bin(hash))
         INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'checkpoint')
         SQL
     end
@@ -1559,7 +1730,7 @@ module Burl
     def pin!(name : String, hash : String = root_hash) : Nil
       raise Error.new("cannot pin over the live root") if name == LIVE_ROOT
       transactional do
-        @db.exec(<<-SQL, name, hash)
+        @db.exec(<<-SQL, name, Merkle.bin(hash))
           INSERT INTO merkle_roots (name, hash, kind) VALUES (:name, :hash, 'pin')
           ON CONFLICT(name) DO UPDATE
             SET hash = excluded.hash,
@@ -1613,7 +1784,7 @@ module Burl
     def retain!(reason : String? = nil, hash : String = root_hash) : String
       name = "history:#{UUID.random.hexstring}"
       WriteTransaction.open(@db) do |conn|
-        conn.exec(<<-SQL, name, hash, reason)
+        conn.exec(<<-SQL, name, Merkle.bin(hash), reason)
           INSERT INTO merkle_roots (name, hash, kind, reason)
           VALUES (:name, :hash, 'history', :reason)
           SQL
@@ -2042,7 +2213,7 @@ module Burl
     private def read_root(rs : DB::ResultSet) : Root
       Root.new(
         name: rs.read(String),
-        hash: rs.read(String),
+        hash: Merkle.hex(rs.read(Bytes)),
         kind: rs.read(String),
         reason: rs.read(String?),
         created_at: rs.read(String),
@@ -2083,7 +2254,7 @@ module Burl
     private def store(blob : Blob) : String
       result = @db.exec(
         "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (:hash, :kind, :size, :body)",
-        blob.hash, blob.kind, blob.text.bytesize, blob.text)
+        Merkle.bin(blob.hash), blob.kind, blob.text.bytesize, blob.text)
       # Only a genuinely new object needs edges. An object already in the
       # store already has them, by construction — the bytes are the same
       # bytes, so the children are the same children.
@@ -2108,7 +2279,7 @@ module Burl
       blob.children.each_slice(BATCH_ROWS) do |chunk|
         args = [] of DB::Any
         chunk.each do |child|
-          args << blob.hash << seq.to_i64 << child
+          args << Merkle.bin(blob.hash) << seq.to_i64 << Merkle.bin(child)
           seq += 1
         end
         @db.exec(
@@ -2125,7 +2296,7 @@ module Burl
       return if blobs.empty?
       blobs.each_slice(BATCH_ROWS) do |chunk|
         args = [] of DB::Any
-        chunk.each { |blob| args << blob.hash << blob.kind << blob.text.bytesize.to_i64 << blob.text }
+        chunk.each { |blob| args << Merkle.bin(blob.hash) << blob.kind << blob.text.bytesize.to_i64 << blob.text }
         @db.exec(
           "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES " +
           Array.new(chunk.size, "(?, ?, ?, ?)").join(", "), args: args)
@@ -2227,8 +2398,8 @@ module Burl
       children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs, attached_by_note)
       settings = settings_blob
       blobs << settings if settings
-      root_text = Merkle.serialize_root(children, settings.try(&.hash))
-      root = Blob.new(Merkle.digest(root_text), "root", root_text, root_edges(settings, children))
+      root_text = Merkle.serialize_root(children.size, !settings.nil?)
+      root = Blob.of("root", root_text, root_edges(settings.try(&.hash), children))
       blobs << root
       Computed.new(hashes, root.hash, blobs)
     end
@@ -2244,16 +2415,15 @@ module Burl
         rs.each { pairs << {rs.read(String), rs.read(String)} }
       end
       return nil if pairs.empty?
-      text = Merkle.serialize_settings(pairs)
-      Blob.new(Merkle.digest(text), "settings", text, [] of String)
+      Blob.of("settings", Merkle.serialize_settings(pairs), [] of String)
     end
 
     # What the root blob's `object_edges` carry: the settings hash
     # first, then the note children -- so GC reaches the pins through
     # the root exactly as it reaches a note, while `#root_children`,
     # which reads the *bytes*, keeps answering notes only.
-    private def root_edges(settings : Blob?, children : Array(String)) : Array(String)
-      settings ? [settings.hash] + children : children
+    private def root_edges(settings : String?, children : Array(String)) : Array(String)
+      settings ? [settings] + children : children
     end
 
     # Post-order, so `blobs` comes out child-before-parent and can be
@@ -2274,9 +2444,9 @@ module Burl
           blob.hash
         end
         parent_stable_id = row.parent_id.try { |pid| stable_ids[pid]? }
-        text = Merkle.serialize_note(row, parent_stable_id, block_hashes, kids,
+        text = Merkle.serialize_note(row, parent_stable_id, block_hashes.size, kids.size,
           attached[row.id]? || Attached.none)
-        blob = Blob.new(Merkle.digest(text), "note", text, block_hashes + kids)
+        blob = Blob.of("note", text, block_hashes + kids)
         blobs << blob
         hashes[row.id] = blob.hash
         blob.hash
@@ -2289,7 +2459,7 @@ module Burl
       fresh = compute.note_hashes
       stored = {} of Int64 => String
       @db.query("SELECT note_id, hash FROM note_hashes") do |rs|
-        rs.each { stored[rs.read(Int64)] = rs.read(String) }
+        rs.each { stored[rs.read(Int64)] = Merkle.hex(rs.read(Bytes)) }
       end
       ids = fresh.keys.to_set | stored.keys.to_set
       ids.select { |id| fresh[id]? != stored[id]? }.to_a.sort!
@@ -2302,7 +2472,7 @@ module Burl
       return false unless stored_root_hash == computed.root_hash
       stored = {} of Int64 => String
       @db.query("SELECT note_id, hash FROM note_hashes") do |rs|
-        rs.each { stored[rs.read(Int64)] = rs.read(String) }
+        rs.each { stored[rs.read(Int64)] = Merkle.hex(rs.read(Bytes)) }
       end
       stored == computed.note_hashes
     end
@@ -2322,7 +2492,8 @@ module Burl
         rest.each { |blob| store(blob) }
         @db.exec "DELETE FROM note_hashes"
         computed.note_hashes.each do |note_id, hash|
-          @db.exec "INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)", note_id, hash
+          @db.exec "INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)",
+            note_id, Merkle.bin(hash)
         end
         # `kind` is named here, and the reason it once was not is worth
         # keeping. This INSERT used to run inside `Migrate.to_v5` --

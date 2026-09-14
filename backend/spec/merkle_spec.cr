@@ -40,6 +40,25 @@ private def sample_row(title : String = "Title",
     rich_spans: rich_spans)
 end
 
+# A note object under `burl-note-v5` is two things -- the stored body,
+# which names no object, and the edge list, which is every object hash it
+# names. `Blob.of` is the only thing that composes the hash from them, so
+# a spec that wants "the bytes of this note" asks for a blob and reads
+# `.text` or `.hash` off it rather than composing either itself.
+private def note_blob(row, parent_stable_id = nil, blocks = [] of String,
+                      children = [] of String,
+                      attached = Burl::Merkle::Attached.none)
+  Burl::Merkle::Blob.of("note",
+    Burl::Merkle.serialize_note(row, parent_stable_id, blocks.size, children.size, attached),
+    blocks + children)
+end
+
+private def root_blob(children : Array(String), settings : String? = nil)
+  Burl::Merkle::Blob.of("root",
+    Burl::Merkle.serialize_root(children.size, !settings.nil?),
+    settings ? [settings] + children : children)
+end
+
 # A note's text no longer reaches the serialisation as a `body` field
 # (`burl-note-v2`, ticket #40): it arrives as block hashes, and this is
 # what turns a string back into the list the note hashes. One block per
@@ -57,10 +76,10 @@ describe Burl::Merkle do
       # The classic collision an unframed `a || b` concatenation allows:
       # ("ab", "c") and ("a", "bc") are different notes with the same
       # bytes. Length-prefixing is what makes them different objects.
-      left = Burl::Merkle.serialize_note(sample_row(title: "ab"), nil, block_hashes("c"), [] of String)
-      right = Burl::Merkle.serialize_note(sample_row(title: "a"), nil, block_hashes("bc"), [] of String)
-      left.should_not eq(right)
-      Burl::Merkle.digest(left).should_not eq(Burl::Merkle.digest(right))
+      left = note_blob(sample_row(title: "ab"), nil, block_hashes("c"))
+      right = note_blob(sample_row(title: "a"), nil, block_hashes("bc"))
+      left.text.should_not eq(right.text)
+      left.hash.should_not eq(right.hash)
     end
 
     it "cannot be confused by a field that contains the framing characters" do
@@ -68,14 +87,14 @@ describe Burl::Merkle do
       # digits in any arrangement, including one that looks exactly like
       # this encoding's own framing.
       hostile = "7:gotcha,+12:not a field,"
-      left = Burl::Merkle.serialize_note(sample_row(title: hostile), nil, block_hashes(""), [] of String)
-      right = Burl::Merkle.serialize_note(sample_row(title: ""), nil, block_hashes(hostile), [] of String)
-      left.should_not eq(right)
+      left = note_blob(sample_row(title: hostile), nil, block_hashes(""))
+      right = note_blob(sample_row(title: ""), nil, block_hashes(hostile))
+      left.text.should_not eq(right.text)
     end
 
     it "tells NULL rich_spans from empty rich_spans" do
-      absent = Burl::Merkle.serialize_note(sample_row(rich_spans: nil), nil, [] of String, [] of String)
-      empty = Burl::Merkle.serialize_note(sample_row(rich_spans: ""), nil, [] of String, [] of String)
+      absent = Burl::Merkle.serialize_note(sample_row(rich_spans: nil), nil, 0, 0)
+      empty = Burl::Merkle.serialize_note(sample_row(rich_spans: ""), nil, 0, 0)
       absent.should_not eq(empty)
     end
 
@@ -85,8 +104,8 @@ describe Burl::Merkle do
       # "never had an icon" and "has an icon that is the empty string"
       # are two states and a hash that could not tell them apart would
       # let one device silently adopt the other's.
-      absent = Burl::Merkle.serialize_note(sample_row(icon: nil), nil, [] of String, [] of String)
-      empty = Burl::Merkle.serialize_note(sample_row(icon: ""), nil, [] of String, [] of String)
+      absent = Burl::Merkle.serialize_note(sample_row(icon: nil), nil, 0, 0)
+      empty = Burl::Merkle.serialize_note(sample_row(icon: ""), nil, 0, 0)
       absent.should_not eq(empty)
     end
 
@@ -96,12 +115,10 @@ describe Burl::Merkle do
       # tree said they were the same note. `format` was already hashed
       # because it is how the body is meant to be read; for a code note
       # `extension` is the rest of that same sentence.
-      crystal = Burl::Merkle.serialize_note(
-        sample_row(format: "code", extension: "cr"), nil, block_hashes("x = 1"), [] of String)
-      sql = Burl::Merkle.serialize_note(
-        sample_row(format: "code", extension: "sql"), nil, block_hashes("x = 1"), [] of String)
-      crystal.should_not eq(sql)
-      Burl::Merkle.digest(crystal).should_not eq(Burl::Merkle.digest(sql))
+      crystal = note_blob(sample_row(format: "code", extension: "cr"), nil, block_hashes("x = 1"))
+      sql = note_blob(sample_row(format: "code", extension: "sql"), nil, block_hashes("x = 1"))
+      crystal.text.should_not eq(sql.text)
+      crystal.hash.should_not eq(sql.hash)
     end
 
     it "tells NULL extension from empty extension" do
@@ -110,8 +127,8 @@ describe Burl::Merkle do
       # note whose extension is `""` is the same thing *chosen*, which is
       # a state `Notes#set_extension` can write and a hash that collapsed
       # the two would let one device silently adopt the other's.
-      absent = Burl::Merkle.serialize_note(sample_row(extension: nil), nil, [] of String, [] of String)
-      empty = Burl::Merkle.serialize_note(sample_row(extension: ""), nil, [] of String, [] of String)
+      absent = Burl::Merkle.serialize_note(sample_row(extension: nil), nil, 0, 0)
+      empty = Burl::Merkle.serialize_note(sample_row(extension: ""), nil, 0, 0)
       absent.should_not eq(empty)
     end
 
@@ -121,36 +138,38 @@ describe Burl::Merkle do
       # and ("codec", "r") are two different notes. Length prefixes are
       # what keep them two different objects, and this is the `format`
       # neighbourhood's version of the title/body example at the top.
-      left = Burl::Merkle.serialize_note(
-        sample_row(format: "code", extension: "cr"), nil, [] of String, [] of String)
-      right = Burl::Merkle.serialize_note(
-        sample_row(format: "codec", extension: "r"), nil, [] of String, [] of String)
+      left = Burl::Merkle.serialize_note(sample_row(format: "code", extension: "cr"), nil, 0, 0)
+      right = Burl::Merkle.serialize_note(sample_row(format: "codec", extension: "r"), nil, 0, 0)
       left.should_not eq(right)
     end
 
     it "distinguishes a root note from a note under a parent of the same name" do
-      unparented = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
-      parented = Burl::Merkle.serialize_note(sample_row, "b" * 32, [] of String, [] of String)
+      unparented = Burl::Merkle.serialize_note(sample_row, nil, 0, 0)
+      parented = Burl::Merkle.serialize_note(sample_row, "b" * 32, 0, 0)
       unparented.should_not eq(parented)
     end
 
     it "never lets a note object and a tree object collide" do
       # Both encodings begin with their own tag, so no arrangement of
       # fields can make one read as the other.
-      note = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
-      root = Burl::Merkle.serialize_root([] of String)
+      note = Burl::Merkle.serialize_note(sample_row, nil, 0, 0)
+      root = Burl::Merkle.serialize_root(0, false)
       note.should_not eq(root)
-      note.should start_with("12:burl-note-v4,")
-      root.should start_with("12:burl-tree-v2,")
+      note.should start_with("12:burl-note-v5,")
+      root.should start_with("12:burl-tree-v3,")
     end
 
+    # #542. The v5 form of the round trip, and the thing that changed is
+    # *where the two lists come from*: they are the object's edges now,
+    # and the body carries only their two counts. Everything else about
+    # this example is what it was.
     it "round-trips every field, blocks and children included" do
       children = ["c" * 64, "d" * 64]
       blocks = block_hashes("line\nline\t,:")
       row = sample_row(title: "Ünïcode ✓", format: "code", extension: "cr",
         icon: "✓", rich_spans: "[]")
-      text = Burl::Merkle.serialize_note(row, "b" * 32, blocks, children)
-      parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(text), text)
+      blob = note_blob(row, "b" * 32, blocks, children)
+      parsed = Burl::Merkle.parse_note(blob.hash, blob.text, blob.children)
 
       parsed.stable_id.should eq(row.stable_id)
       parsed.parent_stable_id.should eq("b" * 32)
@@ -160,12 +179,60 @@ describe Burl::Merkle do
       parsed.extension.should eq("cr")
       parsed.icon.should eq("✓")
       parsed.rich_spans.should eq("[]")
-      # Two lists of hashes back to back, and the count in front of each
-      # is the only thing separating them -- a reader that dropped one
-      # would take the second list as more of the first and stop at the
-      # wrong byte, which `#done!` is what turns into an error.
+      # One flat edge list, and the two counts in the body are the only
+      # thing separating the blocks from the children. A reader that
+      # dropped one count would take the second list as more of the
+      # first -- which is why the count check below is an error rather
+      # than a shrug.
       parsed.blocks.should eq(blocks)
       parsed.children.should eq(children)
+      blob.children.should eq(blocks + children)
+      # The body itself names no object at all: that is the whole of
+      # #542, asserted rather than described.
+      blocks.each { |hash| blob.text.should_not contain(hash) }
+      children.each { |hash| blob.text.should_not contain(hash) }
+    end
+
+    # The failure mode of getting the edges wrong, and it is the SAFE
+    # one. A `parse_note` that took a short edge list and quietly
+    # returned a note with fewer blocks would hand a merge a base that
+    # silently spells different text, which is the exact damage #297's
+    # all-or-nothing rule exists to prevent one layer up.
+    it "refuses an edge list that does not match the body's counts" do
+      blocks = block_hashes("one\ntwo")
+      blob = note_blob(sample_row, nil, blocks, ["c" * 64])
+      expect_raises(Burl::Merkle::Error, /but has 2 edge\(s\)/) do
+        Burl::Merkle.parse_note(blob.hash, blob.text, blob.children[0, 2])
+      end
+      expect_raises(Burl::Merkle::Error, /but has 4 edge\(s\)/) do
+        Burl::Merkle.parse_note(blob.hash, blob.text, blob.children + ["d" * 64])
+      end
+    end
+
+    # The same guard on the other object kind that has edges. A root's
+    # settings hash is its first edge and the `+`/`-` marker in the body
+    # is what says whether it is there -- the oldest instance of "the
+    # body is the schema for the edge list" (ADR-0040 §5).
+    it "reads a root's settings out of its first edge, and refuses a bad count" do
+      kids = ["c" * 64, "d" * 64]
+      with_settings = root_blob(kids, "5" * 64)
+      without = root_blob(kids)
+
+      with_settings.text.should_not eq(without.text)
+      with_settings.hash.should_not eq(without.hash)
+      with_settings.children.should eq(["5" * 64] + kids)
+
+      parsed = Burl::Merkle.parse_root_object(with_settings.text, with_settings.children)
+      parsed.settings.should eq("5" * 64)
+      parsed.children.should eq(kids)
+
+      bare = Burl::Merkle.parse_root_object(without.text, without.children)
+      bare.settings.should be_nil
+      bare.children.should eq(kids)
+
+      expect_raises(Burl::Merkle::Error, /has 2 edge\(s\)/) do
+        Burl::Merkle.parse_root_object(with_settings.text, kids)
+      end
     end
 
     it "tells a block's identity from its text" do
@@ -183,106 +250,61 @@ describe Burl::Merkle do
       parsed.rich_spans.should be_nil
     end
 
+    # A block object names no other object, so its preimage IS its body
+    # and its hash is still `SHA-256` of its own bytes exactly as it
+    # always was. Asserted rather than assumed, because "the hash is no
+    # longer the digest of the body" is true of notes and roots and
+    # false here, and a reader who over-generalises it would go looking
+    # for an edge that does not exist.
+    it "leaves a childless object's hash as the digest of its own bytes" do
+      text = Burl::Merkle.serialize_block("a" * 32, "unchanged", nil)
+      Burl::Merkle::Blob.of("block", text, [] of String).hash.should eq(Burl::Merkle.digest(text))
+      Burl::Merkle.preimage(text, [] of String).should eq(text)
+    end
+
     it "never lets a block object and a note object collide" do
       block = Burl::Merkle.serialize_block("a" * 32, "", nil)
       block.should start_with("13:burl-block-v1,")
-      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", block) }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", block, [] of String) }
     end
 
     it "refuses bytes that are not exactly what it would have written" do
-      text = Burl::Merkle.serialize_note(sample_row, nil, [] of String, [] of String)
+      text = Burl::Merkle.serialize_note(sample_row, nil, 0, 0)
       # Truncated, extended, and with a length that has a leading zero:
       # each is a different way for a corrupt store to hand back a
       # plausible wrong note, and each raises instead.
-      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text[0, text.size - 3]) }
-      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text + "junk") }
-      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v3,") }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text[0, text.size - 3], [] of String) }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text + "junk", [] of String) }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v5,", [] of String) }
     end
 
-    # #387. This repository's own `burl.burl` holds exactly one object
-    # with `kind = 'note'` and a body tagged `burl-note-v2`
-    # (`f7c4e393...`, 15295 bytes) -- unreachable from `live`, so
-    # ordinary editing never meets it, and reachable from nine
-    # `history:` roots, which are the "undo that delete" targets a
-    # person reaches for on purpose. `.parse_note` raised on it, and
-    # took the whole revert down with it.
-    it "reads a superseded burl-note-v2 body forward" do
-      blocks = block_hashes("first\nsecond")
-      v2 = v2_note_body(title: "START HERE", icon: "✓", blocks: blocks)
-
-      # The fixture is only a fixture if it really is v2, so both halves
-      # are asserted rather than trusted: the tag, and *exactly the
-      # bytes the newer serialisations added* -- the single `-` marker
-      # standing for the `extension` v3 has, plus v4's three empty
-      # attachment lists at `1:0,` each. A fixture that had quietly
-      # become current would make every claim below pass for the wrong
-      # reason, which is the shape of failure this ticket is about in
-      # the first place.
-      #
-      # Spelled as the arithmetic rather than as a number, so the next
-      # tag bump has to state what it added instead of editing a
-      # constant until the example goes green.
-      v2.should start_with("12:burl-note-v2,")
-      v4 = Burl::Merkle.serialize_note(
-        sample_row(title: "START HERE", icon: "✓"), nil, blocks, [] of String)
-      v4.should start_with("12:burl-note-v4,")
-      extension_marker = 1
-      empty_attachment_lists = 3 * "1:0,".bytesize
-      v2.bytesize.should eq(v4.bytesize - extension_marker - empty_attachment_lists)
-
-      parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(v2), v2)
-      parsed.stable_id.should eq("a" * 32)
-      parsed.parent_stable_id.should be_nil
-      parsed.sort_key.should eq("V1a4kQ")
-      parsed.title.should eq("START HERE")
-      parsed.format.should eq("markdown")
-      parsed.icon.should eq("✓")
-      parsed.rich_spans.should be_nil
-      parsed.blocks.should eq(blocks)
-      parsed.children.should be_empty
-      # The field v3 added, and the only honest answer for bytes written
-      # before the column existed. v4's three lists read back empty for
-      # the same reason -- see `NOTE_TAG_V3`.
-      parsed.extension.should be_nil
-      parsed.attached.empty?.should be_true
-    end
-
-    # The control that makes the example above mean something: widening
-    # to one *known* superseded tag is not widening to any tag. This is
-    # the half of the exact-tag check that was ever a backstop -- bytes
-    # this build cannot interpret -- and it is untouched.
-    it "still refuses a note tag it does not know" do
-      %w(burl-note-v1 burl-note-v5 burl-note-v30).each do |tag|
-        text = v2_note_body.sub("12:burl-note-v2,", "#{tag.bytesize}:#{tag},")
-        expect_raises(Burl::Merkle::Error, /is not a burl-note-v4 object/) do
-          Burl::Merkle.parse_note("x", text)
+    # #542 rule 4, and the disposition that replaced #387's read-forward
+    # arms. Migration 21 clears the object store and rebuilds the live
+    # tree, so after it a migrated file holds no v2, v3 **or v4** object
+    # -- and `.parse_note` reads exactly one tag again.
+    #
+    # `burl-note-v4` is in this list on purpose. Keeping the two older
+    # arms while dropping the newest would be an inconsistency nobody
+    # could explain later, and the population of all three is the same
+    # population: zero.
+    it "refuses every superseded note tag, v4 included" do
+      %w(burl-note-v1 burl-note-v2 burl-note-v3 burl-note-v4 burl-note-v30).each do |tag|
+        text = Burl::Merkle.serialize_note(sample_row, nil, 0, 0)
+          .sub("12:burl-note-v5,", "#{tag.bytesize}:#{tag},")
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v5 object/) do
+          Burl::Merkle.parse_note("x", text, [] of String)
         end
       end
     end
 
-    # The limit, pinned here rather than left in a comment. Reading a v2
-    # body forward makes the tree **readable**, not **reproducible**:
-    # `Merkle#rebuild!` re-serialises from rows and always writes
-    # `NOTE_TAG`, so the note takes a new hash and every root naming it
-    # takes one too. That is why `Checkout.revert!`'s `rebuilt == target`
-    # equality still fails on those nine history roots -- now with a
-    # `Checkout::Error` where it used to raise a `Merkle::Error`.
-    # Measured on the real object rather than argued: `f7c4e393...`
-    # re-serialises to `d526d0e9...`, which is in no store anywhere.
-    it "does not make a v2 tree reproducible, only readable" do
-      blocks = block_hashes("first\nsecond")
-      v2 = v2_note_body(title: "START HERE", icon: "✓", blocks: blocks)
-      parsed = Burl::Merkle.parse_note(Burl::Merkle.digest(v2), v2)
-
-      reserialised = Burl::Merkle.serialize_note(
-        sample_row(stable_id: parsed.stable_id, sort_key: parsed.sort_key,
-          title: parsed.title, format: parsed.format,
-          extension: parsed.extension, icon: parsed.icon,
-          rich_spans: parsed.rich_spans),
-        parsed.parent_stable_id, parsed.blocks, parsed.children)
-
-      reserialised.should start_with("12:burl-note-v4,")
-      Burl::Merkle.digest(reserialised).should_not eq(parsed.hash)
+    it "refuses every superseded tree tag" do
+      %w(burl-tree-v1 burl-tree-v2).each do |tag|
+        text = Burl::Merkle.serialize_root(0, false)
+          .sub("12:burl-tree-v3,", "#{tag.bytesize}:#{tag},")
+        expect_raises(Burl::Merkle::Error, /not a burl-tree-v3 object/) do
+          Burl::Merkle.parse_root_object(text, [] of String)
+        end
+      end
     end
   end
 
@@ -375,7 +397,24 @@ describe Burl::Merkle do
   end
 
   describe "the object store" do
-    it "stores every object under the hash of its own bytes" do
+    # **This example used to read "stores every object under the hash of
+    # its own bytes", and #542 is what moved it.** It went red on the
+    # change, which is the finding rather than a nuisance: it was the one
+    # place the old invariant was written down as an assertion instead of
+    # a comment, so the change could not be made quietly.
+    #
+    # The invariant now: **every object is stored under the hash of its
+    # own PREIMAGE, and a note's preimage is its body followed by its
+    # edges.** The hash still covers every block hash and every child
+    # hash -- the arithmetic below is the proof, since dropping any edge
+    # changes the preimage and therefore the hash.
+    #
+    # The childless case is asserted here too, and deliberately: for a
+    # block or a settings object the preimage IS the body, so the old
+    # sentence is still exactly true of them. A reader who
+    # over-generalises "the hash is no longer the digest of the body"
+    # would go hunting for an edge that does not exist.
+    it "stores every object under the hash of its own preimage" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         root = notes.create(nil, "Root", body: "a")
@@ -384,11 +423,47 @@ describe Burl::Merkle do
 
         rows = [] of {String, String}
         db.db.query("SELECT hash, body FROM objects") do |rs|
-          rs.each { rows << {rs.read(String), rs.read(String)} }
+          rs.each { rows << {Burl::Merkle.hex(rs.read(Bytes)), rs.read(String)} }
         end
         rows.size.should be > 0
-        rows.each { |(hash, body)| Burl::Merkle.digest(body).should eq(hash) }
+
+        with_edges = 0
+        rows.each do |(hash, body)|
+          edges = db.merkle.edges_of(hash)
+          with_edges += 1 unless edges.empty?
+          Burl::Merkle.digest(Burl::Merkle.preimage(body, edges)).should eq(hash)
+          # The childless half of the same sentence.
+          Burl::Merkle.digest(body).should eq(hash) if edges.empty?
+        end
+        # The population that makes the preimage do any work at all. A
+        # tree of two notes and their blocks has notes and a root with
+        # edges; if this were zero the loop above would be asserting the
+        # old invariant under a new name and passing for it.
+        with_edges.should be > 0
       end
+    end
+
+    # The other direction, and it is what stops the example above from
+    # being satisfiable by an encoding that ignored its edges: change one
+    # edge and the hash must move.
+    it "covers every block and child hash in the hash it stores under" do
+      body = Burl::Merkle.serialize_note(sample_row, nil, 2, 1)
+      edges = ["a" * 64, "b" * 64, "c" * 64]
+      base = Burl::Merkle::Blob.of("note", body, edges)
+
+      # One block hash swapped.
+      Burl::Merkle::Blob.of("note", body, ["z" * 64, "b" * 64, "c" * 64]).hash
+        .should_not eq(base.hash)
+      # The child note hash swapped.
+      Burl::Merkle::Blob.of("note", body, ["a" * 64, "b" * 64, "z" * 64]).hash
+        .should_not eq(base.hash)
+      # Two blocks transposed -- same set, different order, different
+      # note. This is the half a set-valued encoding would collapse.
+      Burl::Merkle::Blob.of("note", body, ["b" * 64, "a" * 64, "c" * 64]).hash
+        .should_not eq(base.hash)
+      # And the body is genuinely free of all of them, which is the
+      # storage saving this whole change is for.
+      edges.each { |hash| base.text.should_not contain(hash) }
     end
 
     it "writes one row for two identical subtrees" do
@@ -1279,13 +1354,16 @@ describe Burl::Merkle do
         db.merkle.restated(before).should_not eq(db.merkle.restated(after))
         db.merkle.restated(before).should eq(before)
 
-        # And the case the whole ticket is about: a tree carrying a
-        # superseded note object restates to a *different* hash, because
-        # that note gets today's tag. That difference is exactly what
-        # `revert!` used to read as a failed checkout.
-        stale_root = plant_v2_note_tree(db, before)
-        db.merkle.restated(stale_root).should eq(before)
-        db.merkle.restated(stale_root).should_not eq(stale_root)
+        # **#479's case -- a tree carrying a superseded note object
+        # restating to a different hash -- cannot be built any more, and
+        # that is #542 rather than a gap here.** `.parse_note` reads one
+        # tag, so an object this build cannot write is an object
+        # `#restated` cannot read, and every root in a migrated file is
+        # current by construction. The arm is ledgered in `#restated`'s
+        # own header rather than asserted, because an example that can
+        # only be written by planting bytes no reader accepts would be
+        # asserting the refusal, which `merkle_spec`'s
+        # "refuses every superseded note tag" already does directly.
       end
     end
 

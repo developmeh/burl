@@ -607,7 +607,7 @@ module Burl
 
           home_live = store.root_hash
           store.retain!("import #{import_id}", home_live)
-          conn.exec(<<-SQL, import_id, source.copy_id, base, source.theirs_root, home_live)
+          conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
             INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
             VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
             SQL
@@ -618,7 +618,7 @@ module Burl
           declined = pass.declined_reorders
 
           merged_root = store.rebuild!
-          conn.exec(<<-SQL, merged_root, import_id)
+          conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
             UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL}
             WHERE import_id = :import_id
             SQL
@@ -703,7 +703,7 @@ module Burl
             # statement that deletes the row it just wrote would be a
             # very quiet bug.
             store.pin!("import:#{import_id}:consumed", source.theirs_root)
-            conn.exec(<<-SQL, base, "import:#{import_id}:consumed")
+            conn.exec(<<-SQL, Merkle.bin(base), "import:#{import_id}:consumed")
               DELETE FROM merkle_roots
               WHERE name LIKE 'import:%:consumed'
                 AND hash = :base
@@ -719,7 +719,7 @@ module Burl
             # home's record of being somebody else's copy (#219). An
             # unscoped update here is what let one sibling drain stamp a
             # copy's own row consumed and sever it from its publisher.
-            conn.exec(<<-SQL, source.theirs_root, copy_id)
+            conn.exec(<<-SQL, Merkle.bin(source.theirs_root), copy_id)
               UPDATE published_copies
               SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
               WHERE copy_id = :copy_id AND is_copy = 0
@@ -900,7 +900,7 @@ module Burl
           # around the pass — the retained history root, the pin
           # advance, the rebuild, the consumed records — is left out,
           # because none of it changes what the pass does.
-          conn.exec(<<-SQL, import_id, source.copy_id, prepared.base, source.theirs_root, home_live)
+          conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(prepared.base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
             INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
             VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
             SQL
@@ -1127,8 +1127,8 @@ module Burl
         SELECT fork_root, consumed_root FROM published_copies
         WHERE copy_id = :copy_id AND is_copy = 0
         SQL
-        home_fork_root = rs.read(String)
-        consumed_root = rs.read(String?)
+        home_fork_root = Merkle.hex(rs.read(Bytes))
+        consumed_root = Merkle.hex?(rs.read(Bytes?))
       end
       unless home_fork_root
         raise Refused.new(
@@ -1160,7 +1160,7 @@ module Burl
     # reachable since the publish, so a miss means a damaged store, never
     # a gate to skip.
     private def self.require_base!(conn : DB::Connection, base : String) : Nil
-      unless conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
+      unless conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64)
         raise Refused.new("the base #{base[0, 12]}... is not in this store -- no common root to merge from")
       end
     end
@@ -1542,12 +1542,12 @@ module Burl
             SQL
             rs.each do
               copy_id = rs.read(String)
-              claimed = rs.read(String)
+              claimed = Merkle.hex(rs.read(Bytes))
             end
           end
 
-          theirs_root = conn.query_one?(
-            "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: String) ||
+          theirs_root = Merkle.hex?(conn.query_one?(
+            "SELECT hash FROM theirs.merkle_roots WHERE name = 'live'", as: Bytes?)) ||
                         raise Refused.new("the source has no live merkle root to drain")
 
           # ## Which *file*, once the lineage is settled (#224)
@@ -1703,7 +1703,7 @@ module Burl
     # when `consumed_root` is still null. The two must agree, and the
     # `COALESCE` here is written to be read next to that one.
     private def self.recorded_base(conn : DB::Connection, copy_id : String) : String?
-      conn.query_one?(<<-SQL, copy_id, as: String)
+      Merkle.hex?(conn.query_one?(<<-SQL, copy_id, as: Bytes?))
         SELECT COALESCE(consumed_root, fork_root) FROM main.published_copies
         WHERE copy_id = :copy_id AND is_copy = 0
         SQL
@@ -1891,7 +1891,7 @@ module Burl
           # than trusting that `.read_source` picked a row that is the
           # copy's own; the row it means is the one that made this file a
           # copy in the first place.
-          conn.exec(<<-SQL, consumed_root, copy_id)
+          conn.exec(<<-SQL, Merkle.bin(consumed_root), copy_id)
             UPDATE published_copies
             SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
             WHERE copy_id = :copy_id AND is_copy = 1
@@ -2496,7 +2496,8 @@ module Burl
           SQL
         conflicts.each do |conflict|
           @conn.exec(sql, @import_id, conflict.note_stable_id, conflict.block_stable_id,
-            conflict.base_hash, conflict.mine_hash, conflict.theirs_hash)
+            Merkle.bin?(conflict.base_hash), Merkle.bin?(conflict.mine_hash),
+            Merkle.bin(conflict.theirs_hash))
         end
       end
 

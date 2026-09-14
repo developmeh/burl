@@ -214,11 +214,11 @@ module Burl
     # reference.
     private def self.unwind_imports(conn : DB::Connection, target : String) : Nil
       rows = [] of {String, String?, String}
-      conn.query(<<-SQL, target) do |rs|
+      conn.query(<<-SQL, Merkle.bin(target)) do |rs|
         SELECT import_id, copy_id, fork_root FROM imports
         WHERE pre_import_root = :target AND merged_root IS NOT NULL
         SQL
-        rs.each { rows << {rs.read(String), rs.read(String?), rs.read(String)} }
+        rs.each { rows << {rs.read(String), rs.read(String?), Merkle.hex(rs.read(Bytes))} }
       end
       rows.each do |(import_id, copy_id, base)|
         conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
@@ -263,34 +263,34 @@ module Burl
           # import's tree, which would claim a drain that has just been
           # undone.
           rewindable =
-            conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64) &&
-              conn.query_one?(<<-SQL, base, import_id, as: Int64)
+            conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64) &&
+              conn.query_one?(<<-SQL, Merkle.bin(base), import_id, as: Int64)
                 SELECT 1 FROM imports
                 WHERE copy_id IS NULL AND theirs_root = :base AND import_id <> :self
                 LIMIT 1
                 SQL
           if rewindable
             conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
-              base, "import:#{import_id}:consumed")
+              Merkle.bin(base), "import:#{import_id}:consumed")
           else
             conn.exec("DELETE FROM merkle_roots WHERE name = :name",
               "import:#{import_id}:consumed")
           end
           next
         end
-        if conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", base, as: Int64)
+        if conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64)
           conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
-            base, "fork:#{copy_id}")
+            Merkle.bin(base), "fork:#{copy_id}")
         end
-        original = conn.query_one?(
-          "SELECT fork_root FROM published_copies WHERE copy_id = :id", copy_id, as: String)
+        original = Merkle.hex?(conn.query_one?(
+          "SELECT fork_root FROM published_copies WHERE copy_id = :id", copy_id, as: Bytes?))
         next unless original
         if original == base
           conn.exec("UPDATE published_copies SET consumed_at = NULL, consumed_root = NULL WHERE copy_id = :id",
             copy_id)
         else
           conn.exec("UPDATE published_copies SET consumed_root = :root WHERE copy_id = :id",
-            base, copy_id)
+            Merkle.bin(base), copy_id)
         end
       end
     end
