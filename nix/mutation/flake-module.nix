@@ -1,0 +1,63 @@
+# `checks.burl-mutation-selftest`: #532's gate, checking itself.
+#
+# ## Why a check at all
+#
+# The gate is made **entirely of refusals** -- a survivors file the tag
+# will not cut without, a chain that refuses on a denominator that does
+# not reconcile, a writer that refuses on a drifted site. There is no
+# positive output to notice going wrong, so a guard that stopped working
+# would look exactly like a guard that had nothing to say.
+#
+# `nix/arch/flake-module.nix` makes the same argument for the same kind
+# of instrument: *a check needs a check when its finding is an absence.*
+#
+# ## The fileset is `mutation/` WHOLE, and that is deliberate
+#
+# Not `mutation/*.sh`. One selftest sources the other's subject, both
+# read `.awk` files, and both need `fixtures/` and `OPERATOR_SET`. **An
+# awk file dropped from the fileset would make this check pass while
+# testing a different program** -- and this tree has produced two fileset
+# surprises already: `burl-format` unions `../../ui` whole, and
+# `burl-unreachable` includes `../ui/spec` entire. *"The source of a
+# Crystal check is Crystal files"* is wrong twice here.
+#
+# It is also how the only comparable check is written: `burl-arch-selftest`
+# copies `${../arch}` -- a whole directory rather than a fileset -- so
+# this matches the tree's existing precedent rather than inventing a
+# shape for the next reader to copy.
+#
+# **Nothing outside `mutation/` is needed**, which is the point of the
+# synthetic fixture tree: `survivors.sh` opens the file every survivor
+# row names, and `fixtures/tree/` supplies those rather than
+# `backend/src`. A gate about `mutation/` that rebuilt on every source
+# change would have a fileset that stopped describing its subject.
+#
+# ## Three sandbox facts, measured rather than assumed
+#
+#   - **`git` is not implicitly present.** Both selftests build a git
+#     repo; without it in `nativeBuildInputs` they refuse.
+#   - **`HOME` is unset** and git wants one.
+#   - **there is no global identity**, so the selftest passes
+#     `user.email` and `user.name` per commit.
+#
+# The selftests were made to build their own repo rather than borrow the
+# one they stand in precisely so this check can exist -- see the commit
+# before this one. A sandbox gets git's tracked set and no `.git`, so the
+# previous harness could not have run here at all: it would have taken
+# its fallback and gone green against the wrong tree.
+{ ... }:
+{
+  perSystem = { pkgs, ... }:
+    {
+      checks.burl-mutation-selftest =
+        pkgs.runCommand "burl-mutation-selftest"
+          { nativeBuildInputs = [ pkgs.git ]; } ''
+          cp -r ${../../mutation} mutation
+          chmod -R u+w mutation
+          export HOME=$TMPDIR
+          bash mutation/selftest-gate.sh
+          bash mutation/selftest-mutations.sh
+          touch $out
+        '';
+    };
+}

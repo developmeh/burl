@@ -36,39 +36,70 @@ expect_ok() {
   else printf "FAIL  %-34s refused and should not:\n" "$label"; "$@" 2>&1 | sed 's/^/      /'; fail=1; fi
 }
 
-# A survivors file about THIS tree, built from the fixture, for the
-# positive cases. The fixture's own commit is not this one, so the
-# writer's commit guard is exercised first and then stepped around by
-# rewriting the header -- which is exactly what the guard exists to stop
-# a person doing by accident, and is done here on purpose and in one
-# place.
-# A clean checkout of HEAD to run the writer against.
+# A SYNTHETIC repo to run the writer against -- built, not borrowed.
 #
-# The writer refuses on a dirty tree -- correctly, since the commit it
-# stamps would not be the tree that was measured -- and a selftest is run
-# precisely when the tree IS dirty. Without this, every case that has to
-# reach a guard BELOW the dirty check is answered by the dirty check, and
-# reports a pass for the wrong guard.
-head="$(git -C "$repo" rev-parse HEAD)"
-clean="$tmp/clean"
-git -C "$repo" worktree add --detach -q "$clean" "$head" 2>/dev/null || clean="$repo"
-trap 'git -C "$repo" worktree remove --force "$tmp/clean" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
-bash "$here/survivors.sh" "$fix" "$clean" "$head" > "$tmp/surv.tsv" 2>/dev/null || {
-  sed "s|^# commit\t.*|# commit\t$head|" "$here/fixtures/survivors-40-at-122a8889.tsv" > "$tmp/surv.tsv"
-}
+# ## Why not a worktree of burl
+#
+# The first version made a worktree of HEAD and, failing that, **fell
+# back to the live repo**. Two problems and the second is fatal:
+#
+#   - **a fallback is the failure.** A harness that silently runs against
+#     the dirty repo instead of a clean tree produces green, and green is
+#     what it produces either way. This project's rule is blunt: a
+#     matcher that falls back to "the only thing I could find" is the
+#     failure. It refuses now, and names what could not be built rather
+#     than reporting that it coped.
+#   - **it cannot run where the check will run.** `lib.fileset.toSource`
+#     copies tracked files, so a nix sandbox gets a directory with no
+#     `.git` -- no `rev-parse`, no `worktree add`. The harness assumed it
+#     was standing inside burl's repo, which was true everywhere it had
+#     ever been run and is the definition of a blind spot in its own
+#     environment.
+#
+# ## Why the fixture brings its own source tree
+#
+# `survivors.sh` OPENS the file every survivor row names. Pointing it at
+# burl's source would force the check's fileset to drag in `backend/src`
+# and `ui/src` -- a gate about `mutation/` rebuilding on every source
+# change -- and would make the selftest about burl's code rather than
+# about the writer. `fixtures/tree/` argues this at length.
+#
+# Three sandbox details, measured rather than assumed: `git` is not
+# implicitly present, `HOME` is unset and git wants one, and there is no
+# global identity so it is passed per-commit.
+clean="$tmp/repo"
+mkdir -p "$clean"
+cp -r "$here/fixtures/tree/src" "$clean/src"
+export HOME="${HOME:-$tmp/home}"; mkdir -p "$HOME"
+git -C "$clean" init -q . \
+  && git -C "$clean" add -A \
+  && git -C "$clean" -c user.email=selftest@burl -c user.name=selftest commit -q -m 'fixture tree' \
+  || { echo "selftest: REFUSING -- could not build a git repo at $clean." >&2
+       echo "  Every writer case below needs one, and running them against whatever" >&2
+       echo "  repo this script happens to be standing in is how a harness measures" >&2
+       echo "  a tree nobody chose." >&2
+       exit 2; }
+head="$(git -C "$clean" rev-parse HEAD)"
+fix="$here/fixtures/results-synthetic.tsv"
+real="$here/fixtures/results-40-at-122a8889.tsv"
+bash "$here/survivors.sh" "$fix" "$clean" "$head" > "$tmp/surv.tsv" || {
+  echo "selftest: REFUSING -- the writer failed on the synthetic fixture, so every" >&2
+  echo "  case below would be comparing against nothing." >&2
+  bash "$here/survivors.sh" "$fix" "$clean" "$head" 2>&1 | sed 's/^/    /' >&2
+  exit 2; }
 
 expect_refusal 'writer: wrong commit'      'results produced at' \
   bash "$here/survivors.sh" "$fix" "$clean" 122a8889
 expect_refusal 'writer: empty results'     'empty or missing' \
-  bash "$here/survivors.sh" /nonexistent.tsv "$repo" "$head"
+  bash "$here/survivors.sh" /nonexistent.tsv "$clean" "$head"
 
 # The two cross-checks in chain.awk, driven by doctored results. Both
 # are comparisons BETWEEN two derivations rather than within one --
 # every stage summing correctly is what a wrong denominator looks like.
-awk -F'\t' 'NR==1{print;next} NR<=5{ if ($9=="KILLED-BY-AFFINE") $10=""; print }' OFS='\t' "$fix" > "$tmp/nokiller.tsv"
+awk -F'\t' 'NR==1{print;next} NR<=5{ if ($9=="KILLED-BY-AFFINE") $10=""; print }' OFS="\t" "$real" > "$tmp/nokiller.tsv"
 expect_refusal 'chain: a kill with no killer'  'no killing example' \
   awk -F"\t" -f "$here/chain.awk" "$tmp/nokiller.tsv"
-awk -F'\t' 'NR==1{print;next} {if (NR==3) $9="SOME-NEW-VERDICT"; print}' OFS='\t' "$fix" > "$tmp/newverdict.tsv"
+awk -F'\t' 'NR==1{print;next} {if (NR==3) $9="SOME-NEW-VERDICT"; print}' OFS="\t" "$real" > "$tmp/newverdict.tsv"
 expect_refusal 'chain: an unenumerated verdict' 'by subtraction and' \
   awk -F"\t" -f "$here/chain.awk" "$tmp/newverdict.tsv"
 
@@ -82,18 +113,18 @@ expect_refusal 'writer: a drifted site'      'does not hold a' \
   bash "$here/survivors.sh" "$tmp/drifted.tsv" "$clean" "$head"
 
 expect_refusal 'fresh: no survivors file'  'no survivors file' \
-  bash "$here/ratchet.sh" fresh "$tmp/absent.tsv" "$repo"
+  bash "$here/ratchet.sh" fresh "$tmp/absent.tsv" "$clean"
 grep '^#' "$tmp/surv.tsv" > "$tmp/no-rows.tsv"
 expect_refusal 'fresh: zero survivors'     'records ZERO survivors' \
-  bash "$here/ratchet.sh" fresh "$tmp/no-rows.tsv" "$repo"
+  bash "$here/ratchet.sh" fresh "$tmp/no-rows.tsv" "$clean"
 sed 's|^# commit\t.*|# commit\t0000000000000000000000000000000000000000|' "$tmp/surv.tsv" > "$tmp/other-tree.tsv"
 expect_refusal 'fresh: recorded elsewhere' 'about a different tree' \
-  bash "$here/ratchet.sh" fresh "$tmp/other-tree.tsv" "$repo"
+  bash "$here/ratchet.sh" fresh "$tmp/other-tree.tsv" "$clean"
 sed 's|^# operator-set\t.*|# operator-set\tv0|' "$tmp/surv.tsv" > "$tmp/other-set.tsv"
 expect_refusal 'fresh: other operator set' 'different operator set' \
-  bash "$here/ratchet.sh" fresh "$tmp/other-set.tsv" "$repo"
+  bash "$here/ratchet.sh" fresh "$tmp/other-set.tsv" "$clean"
 expect_ok      'fresh: this tree' \
-  bash "$here/ratchet.sh" fresh "$tmp/surv.tsv" "$repo"
+  bash "$here/ratchet.sh" fresh "$tmp/surv.tsv" "$clean"
 
 printf 'x\tno-such-key\tx\n' > "$tmp/empty-decisions.tsv"
 expect_refusal 'audit: unruled survivors'  'nobody has ruled' \
