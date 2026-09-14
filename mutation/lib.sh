@@ -84,7 +84,8 @@ mut_assert_clean() {
   return 0
 }
 
-# The edit landed, and ONLY the edit landed.
+# The edit landed, it landed on the line the site named, and nothing
+# else moved.
 #
 # This is the only step in the loop that compares two independent
 # readings of the same line -- the site the counter found against the
@@ -96,11 +97,61 @@ mut_assert_clean() {
 #
 # So it is an assertion rather than a log line, and that is the reason
 # not to remove it later as defensive tidiness.
+#
+# ## The line check is not belt-and-braces, and here is the run it comes from
+#
+# **A sites file is a list of line numbers, and a line number is a fact
+# about a tree.**  The runner takes the sites file and the worktree as
+# independent arguments, so a commit landing between generating the one
+# and running against the other silently moves every site below its
+# edits.
+#
+# It happened.  In the 40-mutant bracket at `122a8889`, row 16 named
+# `backend/src/burl/smart_view.cr:748:COND_INVERT:if`.  That site was
+# real at `dcc19ce7`; #519 then added a net 19 lines above it and the
+# line moved to 767.  At run time line 748 was a **comment**, the
+# mutator found no `if`, nothing changed, and this function reported
+# `NO-files:0`.
+#
+# **That is the lucky shape of the failure, and the shape checks below
+# cannot see the other one.**  Had line 748 carried an `if` -- in a
+# 900-line file dense with them -- the mutator would have edited it, one
+# file would be dirty, no MUTATE-FAILED would be recorded, the diff
+# would be exactly 1 added and 1 deleted, and this function would have
+# answered `yes` for a mutant applied to **the wrong line** and then
+# scored under the right one.
+#
+# The old shape checks answer *did something of the right shape change*.
+# The question is *did the line I named change*, and only the diff's own
+# hunk header answers it.
+#
+# **The OLD side of the hunk, never the new one**, measured on this tree
+# rather than reasoned:
+#
+#     replace  @@ -155 +155 @@        old 155   new 155
+#     delete   @@ -338 +337,0 @@      old 338   new 337
+#
+# An `EARLY_EXIT` deletes its line, so the new side names the line
+# *before* it and is off by one for exactly one operator in seven --
+# which is the silent kind of wrong.  The old side names the edited line
+# in both shapes.
 mut_assert_landed() {
-  local w="$1" file="$2" op="$3" muterr="$4" dirt stat added deleted
+  local w="$1" file="$2" op="$3" muterr="$4" line="$5" dirt stat added deleted hunks at
+  # **`MUTATE-FAILED` is read FIRST, and the order is the finding.**
+  # When the mutator refuses, two things are true at once: it recorded
+  # why, and the file is unchanged.  With the dirt count checked first,
+  # the answer was `NO-files:0` -- *nothing changed* -- and the reason
+  # sitting in `.muterr` was discarded.  That is what the 40-mutant
+  # bracket recorded for its one NOT-APPLIED row, and the diagnosis had
+  # to be recovered by hand afterwards.
+  #
+  # A refusal is known independently of the tree, so it is the more
+  # specific answer and it goes first.  `selftest-runner.sh` asserts it: the
+  # case is a `MUTATE-FAILED` over a clean tree, which is exactly the
+  # shape that produced the uninformative string.
+  grep -q 'MUTATE-FAILED' "$muterr" 2>/dev/null && { echo "NO-notfound"; return 1; }
   dirt="$(mut_dirt "$w")"
   [ "$(printf '%s\n' "$dirt" | grep -c .)" = "1" ] || { echo "NO-files:$(printf '%s\n' "$dirt" | grep -c .)"; return 1; }
-  grep -q 'MUTATE-FAILED' "$muterr" 2>/dev/null && { echo "NO-notfound"; return 1; }
   stat="$(git -C "$w" diff --numstat -- "$file")"
   added="$(printf '%s' "$stat" | awk '{print $1+0}')"
   deleted="$(printf '%s' "$stat" | awk '{print $2+0}')"
@@ -109,6 +160,13 @@ mut_assert_landed() {
   else
     [ "$added" = "1" ] && [ "$deleted" = "1" ] || { echo "NO-shape:$added/$deleted"; return 1; }
   fi
+  # One hunk, and it starts where the site said.  Two hunks would mean
+  # two edits in one file, which the shape check above cannot see when
+  # one adds and the other deletes.
+  hunks="$(git -C "$w" diff -U0 -- "$file" | grep -c '^@@')"
+  [ "$hunks" = "1" ] || { echo "NO-hunks:$hunks"; return 1; }
+  at="$(git -C "$w" diff -U0 -- "$file" | awk '/^@@/{ sub(/^@@ -/, ""); sub(/[ ,].*/, ""); print; exit }')"
+  [ "$at" = "$line" ] || { echo "NO-line:$at"; return 1; }
   echo yes
   return 0
 }
