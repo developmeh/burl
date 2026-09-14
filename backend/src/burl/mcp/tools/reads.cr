@@ -84,14 +84,19 @@ module Burl
       # file, done or not, in either grammar; filtering the population
       # is `burl_search_query`'s job, after a term has been chosen.
       #
-      # **`filter` is the field to read, not `label`.** Three of the
-      # four families become a `burl_search_query` term on their own
-      # and one does not: a pair *key* is half a `Search::Pair`, so
-      # `due:` is a word this file uses and is not a filter, and
-      # `filter` is null for exactly those. That is a fact about the
-      # key rather than a gap in the query -- #519 is the ticket that
-      # enumerates pair *values*, and until it lands there is nothing
-      # here to complete `due:` with.
+      # **`filter` is the field to read, not `label`**, and since #519
+      # every one of the five families answers it. It used to be null
+      # for `pair_key`, on the reasoning that `due:` is half a
+      # `Search::Pair`; Paul's design made the bare key a filter in
+      # its own right -- *any task carrying a `due` key* -- and added
+      # `pair_value`, so `due:2026-09-12` is enumerated and countable
+      # here too.
+      #
+      # The field stays nilable rather than becoming a `String`,
+      # because `Entry#term` still refuses a malformed `pair_value`
+      # (a name with no colon in it), and a schema that promised a
+      # filter for every entry would be a promise this tool cannot
+      # keep for an entry it did not build.
       private def search_vocabulary(args : JSON::Any) : String
         limit = change_limit(args, DEFAULT_VOCABULARY_LIMIT)
         entries = Search::Vocabulary.of(@tasks)
@@ -586,10 +591,11 @@ module Burl
       # rule and the reason `FORMAT_ENUM` exists.
       def self.vocabulary_family_word(family : Search::Vocabulary::Family) : String
         case family
-        in .project?  then "project"
-        in .context?  then "context"
-        in .pair_key? then "pair_key"
-        in .priority? then "priority"
+        in .project?    then "project"
+        in .context?    then "context"
+        in .pair_key?   then "pair_key"
+        in .pair_value? then "pair_value"
+        in .priority?   then "priority"
         end
       end
 

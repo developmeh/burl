@@ -148,14 +148,54 @@ module Burl
     # about the file with a claim about itself.
     #
     # `Todotxt::TodoLine#pairs` is a `Hash(String, String)`, so a line
-    # carries one value per key and `key` alone would be a different
-    # question ("has a due date at all"). That question is not asked
-    # by anything drawn -- every kv chip in the wireframes is a whole
-    # pair, `ike:sched` and `due:7d` -- so it is deliberately not
-    # expressible rather than half-built.
+    # carries one value per key, and `key` alone is a different
+    # question -- "has a due date at all". **That question is
+    # `PairKey`, one record down, and it used to be unaskable.**
+    #
+    # This comment said the bare key was "deliberately not expressible
+    # rather than half-built", on the evidence that every kv chip in
+    # the wireframes was a whole pair. The wireframes were a record of
+    # what had been drawn, not a decision about what could be asked,
+    # and Paul asked for the bare key in #519.
     record Pair, key : String, value : String, exclude : Bool = false do
       def label : String
         "#{key}:#{value}"
+      end
+    end
+
+    # A pair **key** on its own, as a filter term: *any task carrying
+    # an `ike` key, whatever its value* (#519).
+    #
+    # Paul's words: *"I wanna allow `key:` as a wildcard but once I
+    # get to the `:` I want it to show me an additional filter with
+    # possible values."* So `ike:` and `ike:do` are both filters, and
+    # they are two questions rather than one question half typed.
+    #
+    # **A separate record rather than a nilable `value` on `Pair`, and
+    # the reason is a defect the other shape builds in.** The engine's
+    # matcher asks `todo.pairs[term.key]? == term.value`; with a
+    # nilable value both sides are nil for a task that does *not*
+    # carry the key, so a wildcard would match exactly the tasks it is
+    # asking about the absence of. That is a silent wrong answer
+    # rather than a type smell. A sentinel value fails one layer
+    # further out instead, in `SmartView`'s grammar, where it is a
+    # value somebody can type.
+    #
+    # The cost is an arm in each of the four `case ... in` over
+    # `Term`, and that cost is the point: the compiler names every
+    # site rather than leaving one to a reader. `Pair.new(key: "ike")`
+    # still does not compile.
+    #
+    # `exclude` means what it means on every other member: `-ike:` is
+    # *no task carrying an `ike` key*.
+    record PairKey, key : String, exclude : Bool = false do
+      # The trailing colon is not decoration. It is what makes the
+      # token self-describing in a saved view -- `pair:ike:` is
+      # unambiguous because `SmartView.term_of` has always refused a
+      # `key:` whose value half is empty, so this spelling was free
+      # and cost the grammar no collision.
+      def label : String
+        "#{key}:"
       end
     end
 
@@ -173,7 +213,7 @@ module Burl
     end
 
     # What a group holds. A `+project`, an `@context`, a `key:value`
-    # pair, or a priority.
+    # pair, a bare `key:` wildcard, or a priority.
     #
     # A union rather than one record with a kind discriminator and
     # four half-used fields: each member carries exactly its own
@@ -182,7 +222,7 @@ module Burl
     # and `#exclude`, which is what lets a caller draw a chip or
     # serialise a clause **without asking which kind it is** --
     # Crystal resolves a call on a union when every member has it.
-    alias Term = Tag | Pair | Priority
+    alias Term = Tag | Pair | PairKey | Priority
 
     # How the terms of one group combine. Note 81's second pass,
     # entry 13, option B: each group is `any` or `all` over its own
@@ -338,6 +378,15 @@ module Burl
         terms.compact_map { |term| term.as?(Pair) }
       end
 
+      # The bare `key:` wildcards alone (#519). **Deliberately not
+      # folded into `#pairs`**, which is where the option-3 decision
+      # shows through: a caller asking for pairs is asking about
+      # `key:value` terms, and one that silently answered `ike:` too
+      # would be the nilable-`value` shape wearing a different name.
+      def pair_keys : Array(PairKey)
+        terms.compact_map { |term| term.as?(PairKey) }
+      end
+
       def priorities : Array(Priority)
         terms.compact_map { |term| term.as?(Priority) }
       end
@@ -442,14 +491,34 @@ module Burl
       # and `@home` are two tags, as `TaskList::Tag` says.
       # The sort key that puts terms of one kind together and orders
       # them inside it, so two filter sets meaning one search are one
-      # value. Projects, then contexts, then pairs, then priorities --
-      # declaration order of the union, written once here rather than
-      # implied in four places.
+      # value. Projects, then contexts, then bare keys, then pairs,
+      # then priorities -- written once here rather than implied in
+      # four places.
+      #
+      # **The bucket is finer than the record type, and always has
+      # been.** A project and a context are both `Tag` and get buckets
+      # 0 and 1, because the bucket is what `.default_grouping` makes
+      # an `Any` group of -- it is a kind of *chip a person sees*,
+      # not a Crystal type. #519's `PairKey` takes bucket 2 on that
+      # existing precedent rather than sharing `Pair`'s: `ike:` and
+      # `ike:high` are two questions, so two chips of those kinds AND
+      # rather than OR.
+      #
+      # Giving it its own bucket also makes this function injective
+      # again, which sharing would not have: a `PairKey` and a `Pair`
+      # with an empty value would produce one tuple, and
+      # `.normalise_terms` keys on exactly this, so the wildcard would
+      # silently swallow the pair. Nothing can mint an empty-valued
+      # pair today -- `SmartView.term_of` refuses one and `Vocabulary`
+      # never builds one -- and "nothing can today" is the premise
+      # this repo keeps watching expire, so it is not the one holding
+      # the key apart from the pair.
       def self.term_order(term : Term) : {Int32, String, String}
         case term
         in Tag      then {term.kind.project? ? 0 : 1, term.name, ""}
-        in Pair     then {2, term.key, term.value}
-        in Priority then {3, term.letter.to_s, ""}
+        in PairKey  then {2, term.key, ""}
+        in Pair     then {3, term.key, term.value}
+        in Priority then {4, term.letter.to_s, ""}
         end
       end
 
@@ -491,6 +560,7 @@ module Burl
       def self.term_with_exclusion(term : Term, exclude : Bool) : Term
         case term
         in Tag      then Tag.new(kind: term.kind, name: term.name, exclude: exclude)
+        in PairKey  then PairKey.new(key: term.key, exclude: exclude)
         in Pair     then Pair.new(key: term.key, value: term.value, exclude: exclude)
         in Priority then Priority.new(letter: term.letter, exclude: exclude)
         end

@@ -1,15 +1,28 @@
-# #521: one offer holding both halves of what can be accepted.
+# #521, then #519: one offer holding every half of what can be accepted.
 #
-# A priority is a term and is drawn live; a pair key is not and is drawn
-# greyed, because `Search::Pair` is a key *and* a value so `ike:` alone
-# is half a term. **Before #521 the priorities were greyed too**, which
-# is what Paul reported: "priority and kv k are grayed out. they count
-# but are grayed".
+# This said "a priority is a term and is drawn live; a pair key is not
+# and is drawn greyed, because `Search::Pair` is a key *and* a value so
+# `ike:` alone is half a term". Both clauses were true when written and
+# the second is what Paul then asked to be changed: #519 makes a bare
+# key a filter in its own right and enumerates the values beside it.
 #
-# This is the only frame in the corpus where a greyed row and a live one
-# appear together, so it is the only one that can fail if either half
-# regresses -- and on master the same line carries no `greyed` at all,
-# because the marker arrives with this commit.
+# **Before #521 the priorities were greyed too**, which is what he
+# reported the first time: "priority and kv k are grayed out. they count
+# but are grayed". The same sentence covered the pair keys and it took a
+# second ticket to reach them.
+#
+# This was the only frame in the corpus where a greyed row and a live
+# one appeared together, and this line was the only `greyed` ASSERTION
+# anywhere in the corpus -- it went red here and could not have done
+# otherwise, since the manifest only appends the word for a row that
+# cannot be taken. It no longer carries `greyed`, and **neither can any
+# other frame**: `Entry#term` is nil only for a malformed pair value
+# and `Vocabulary.of` cannot build one.
+#
+# What that leaves is an **uncovered branch** rather than a vacuous
+# assertion -- live code no frame exercises. See `scenarios.tsv` for
+# why the marker is kept and what would go unwatched if a family ever
+# stops being acceptable again.
 #
 # ## Why the file is pasted rather than seeded
 #
@@ -34,10 +47,20 @@
 # Recorded as the reason the rule exists rather than as an apology: the
 # arithmetic was a prediction and the manifest is the measurement, and
 # they disagreed about the contents *and* the count.
+## What #519 changed here, and why the count moved
+#
+# Two rows stopped being greyed and two rows appeared. The vocabulary
+# went from four entries to nine -- four pair values under `ike` and
+# one under `due` -- and `DEFAULT_LIMIT` is 6, so the box is full for
+# the first time and `ike:schedule` is the entry that does not fit.
+#
+# The order is `{-count, family, name}`, and `PairValue` sits between
+# `PairKey` and `Priority` in the enum, which is what puts `due:`
+# ahead of `due:2026-09-04` on an equal count.
 mode Search
 search_open true
 search_filter_open true
 search_filter_text none
 search_focus filter
 search_picker_selected 0
-search_picker ike: 4 greyed | (A) 2 | (C) 2 | due: 1 greyed
+search_picker ike: 4 | (A) 2 | (C) 2 | due: 1 | due:2026-09-04 1 | ike:delegate 1

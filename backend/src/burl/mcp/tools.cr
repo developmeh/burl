@@ -484,19 +484,23 @@ module Burl
           title: "List the filter vocabulary",
           description: "List the words burl_search_query's filters can be made of, each " \
                        "with how many tasks carry it -- the projects, contexts, key: pair " \
-                       "keys and priorities THIS file already uses, not a dictionary. It " \
+                       "keys, key:value pairs and priorities THIS file already uses, not " \
+                       "a dictionary. It " \
                        "is the same list burl offers a person completing a filter, so " \
                        "asking this first is how a query is built out of words that exist " \
                        "rather than guessed. The count is the useful half: two tags that " \
                        "differ by a letter look identical in a list, and the one on forty " \
                        "tasks and the one on two do not. " \
                        "READ filter, NOT label: filter is the exact token to pass to " \
-                       "burl_search_query (in its tag, pair or prio array), and it is null " \
-                       "for a pair_key -- a key on its own is half a filter, because a " \
-                       "pair is a key AND a value and this does not yet enumerate values " \
-                       "(ticket #519). label is how the word is written for a person: " \
-                       "+project, @context, due: for a pair key, (A) for a priority. name " \
-                       "is the bare word without any of that. " \
+                       "burl_search_query (in its tag, pair or prio array). A pair_key " \
+                       "filter is a WILDCARD -- due: matches every task carrying a due " \
+                       "key, whatever its value -- and a pair_value is one whole pair, " \
+                       "due:2026-09-12. filter is null only for an entry this tool did " \
+                       "not build. label is how the word is written for a person: " \
+                       "+project, @context, due: for a pair key, due:2026-09-12 for a " \
+                       "pair value, (A) for a priority. name is the bare word without any " \
+                       "of that, except for a pair value, where the value alone names no " \
+                       "filter and name is the whole key:value. " \
                        "The population is every task in the file, done or not, in both " \
                        "task grammars -- a tag that only appears on finished work is still " \
                        "a word this file uses. Narrowing the tasks is the query's job, " \
@@ -505,7 +509,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "family":{"type":"string","enum":#{FAMILY_ENUM},"description":"List only this family of word; omit for all four"},
+               "family":{"type":"string","enum":#{FAMILY_ENUM},"description":"List only this family of word; omit for all five"},
                "limit":{"type":"integer","description":"Maximum words to list, 1-#{MAX_CHANGE_LIMIT}, default #{DEFAULT_VOCABULARY_LIMIT}. count is always the full total and truncated says whether the listing was cut"}},
              "required":[]}
             JSON

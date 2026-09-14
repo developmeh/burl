@@ -42,19 +42,23 @@ module Burl
           entry.count
         end
 
-        # A row that can become a chip on its own. Only a **pair key**
-        # cannot: `Search::Pair` is a key and a value, so `ike:` is half
-        # a term (#519).
+        # A row that can become a chip on its own. **Every family can,
+        # since #519**, which gave a bare `ike:` its own meaning -- any
+        # task carrying an `ike` key -- and added the pair values
+        # beside it.
         #
-        # Priorities were greyed here too until #521 — not because the
-        # query lacked a term for them, which it has had since #507, but
-        # because `Vocabulary::Entry#term` had never been widened to
-        # return one. Paul reported the greying; the cause was a comment
-        # in that file still describing the widening as pending.
+        # Two families were greyed here in turn and each for the same
+        # shape rather than for its own reason. Priorities until #521:
+        # not because the query lacked a term, which it had since #507,
+        # but because `Vocabulary::Entry#term` had never been widened.
+        # Pair keys until #519: not because a key could not be a
+        # filter, but because the comment saying it could not outlived
+        # the decision it described. Paul reported both as greying.
         #
-        # Still defined as "does it have a term" rather than by naming
-        # the families, which is why this line needed no edit for that
-        # fix and will need none for #519.
+        # **This line has never been edited for either**, which was the
+        # claim the previous version of this comment made about #519
+        # and is now a measurement rather than a prediction: defined as
+        # "does it have a term", it moves whenever that method does.
         def acceptable? : Bool
           !entry.term.nil?
         end
@@ -74,9 +78,15 @@ module Burl
       # it spells a term the file does not carry yet. `+design` on a
       # file with no `+design` task is a legal filter that matches
       # nothing, the way `in:` accepts a name and reports it unknown; it
-      # is not an error, and a person who typed it in full meant it. A
-      # selected row that cannot be accepted yet (a pair key) accepts
-      # nothing, so Enter is a no-op rather than a surprise.
+      # is not an error, and a person who typed it in full meant it.
+      #
+      # The sentence that used to end this paragraph -- *"a selected
+      # row that cannot be accepted yet (a pair key) accepts nothing,
+      # so Enter is a no-op rather than a surprise"* -- described the
+      # only row that was ever in that state, and #519 gave it a term.
+      # A row still accepts nothing when `Entry#term` answers nil, and
+      # that is now reachable only for an entry this vocabulary did not
+      # build, so it is a guard rather than a behaviour anybody meets.
       def self.accept(rows : Array(Row), selected : Int32, typed : String) : Burl::Search::Term?
         if row = rows[selected]?
           return row.entry.term
@@ -84,35 +94,55 @@ module Burl
         typed_term(typed)
       end
 
-      # The typed text as a term: a sigil and a name with no whitespace
-      # in it. Anything else -- bare words, `key:value`, `(A)` -- is nil
-      # here.
+      # The typed text as a term: `+project`, `@context`, `(A)`,
+      # `key:value`, or the bare `key:` wildcard. Anything else --
+      # a bare word, anything with whitespace in it -- is nil here.
       #
-      # **The reason for `(A)` has changed and the old one was left
-      # standing.** This said such text is nil "because the query cannot
-      # hold it"; the query has held a `Priority` since #507, so that is
-      # no longer why. What is true is narrower: this method only runs
-      # when **no row matched**, and `Vocabulary.matching` ignores a
-      # closing parenthesis, so a priority the file actually carries is
-      # always offered as a row and accepted there. The only text this
-      # would newly admit is a priority letter **no task uses** —
-      # `(Z)` on a file with no `(Z)`.
+      # ## Who decided this accepts words the file does not carry
       #
-      # Whether that should be accepted is a decision rather than an
-      # oversight, and it is deliberately not taken here: the tag arms
-      # above do accept an unused `+design`, so the symmetry argues for
-      # it, and nobody has asked for it. Raised with the coordinator
-      # alongside #519 rather than settled in a patch about greyed rows.
+      # This method only runs when **no row matched**, so every term it
+      # can return is one no task in the file uses. Paul ruled on that
+      # directly, 2026-09-13, for the case the old comment here parked:
+      # *should `(Z)` on a file with no `(Z)` be accepted?* — **yes,
+      # for symmetry with the tag arms that already take an unused
+      # `+design`.**
+      #
+      # **He ruled on priority; kv is extended from his reason, not
+      # from his case.** The reason he gave was the symmetry with the
+      # tags, which says nothing specific to `(Z)`, and a `key:value`
+      # nobody has typed yet is the same shape as a `+design` nobody
+      # has typed yet. Approved as an extension by the coordinator on
+      # exactly that argument (#519). If kv ever turns out to be unlike
+      # priority here, that is a fresh question rather than a corollary.
+      #
+      # ## One grammar, two gates
+      #
+      # The arms are `SmartView.term_of`'s rather than a second copy of
+      # them, because a picker and a keyboard that parse a filter
+      # separately are what let the priority gap sit unseen for weeks:
+      # the row was offered and the typed form was refused, and no
+      # single place said what a filter is. This is now the file's
+      # grammar, minus exactly two things a **field** does not have:
+      #
+      # - **whitespace**, because the whole field is one term here
+      #   while a saved view splits a `group:` line on spaces -- so
+      #   `+two words` must not quietly become one project named
+      #   `two words`;
+      # - **a leading `-`**, because exclusion in the drawer is a
+      #   gesture on an existing chip and not something typed into the
+      #   field. `term_of` would read `-+home` as an excluded project,
+      #   which is a filter nobody can currently make this way, and
+      #   admitting it here would be a feature rather than a widening.
+      #
+      # Both are refusals stated here rather than absences in the
+      # parser, so the parser stays the one answer to "what is a
+      # filter" and this stays the one answer to "what may be typed".
       def self.typed_term(typed : String) : Burl::Search::Term?
         text = typed.strip
         return nil if text.size < 2
-        name = text[1..]
-        return nil if name.empty? || name.each_char.any?(&.whitespace?)
-        case text[0]
-        when '+' then Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: name)
-        when '@' then Burl::Search::Tag.new(kind: Burl::Search::TagKind::Context, name: name)
-        else          nil
-        end
+        return nil if text.each_char.any?(&.whitespace?)
+        return nil if text.starts_with?('-')
+        Burl::SmartView.term_of(text)
       end
     end
   end

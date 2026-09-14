@@ -4912,21 +4912,58 @@ search-discarded	search,type:burl,search-submit,search-discard
 # the box, declared only while it is drawn.
 search-filter-opened	search,search-filter
 
-# #521: the same offer over a file that carries kv pairs, so one row
-# set holds both halves of what can be accepted.
+# #521, then #519: the same offer over a file that carries kv pairs,
+# so one row set holds every half of what can be accepted.
 #
-# A priority is a term and is drawn live; a pair key is not and is
-# drawn greyed, because Search::Pair is a key AND a value so `ike:`
-# alone is half a term (#519 is Paul's design for it). The demo seed
-# carries no kv pairs at all, so the pasted todotxt -- the matrix
-# scenarios' own fixture -- is what puts a PairKey in the vocabulary
-# for this frame to draw.
+# **Every row here is live now.** The comment used to say a pair key
+# is drawn greyed because `Search::Pair` is a key AND a value, so
+# `ike:` alone is half a term. #519 is Paul's design and it made the
+# bare key a filter in its own right -- any task carrying an `ike` --
+# and enumerated the values beside it, so this frame went from four
+# rows with two greyed to six rows with none.
 #
-# Before #521 the priority was greyed too, which is what Paul
-# reported: "they count but are grayed". This is the only frame in
-# the corpus where a greyed row and a live one appear together, and
-# it is the one that fails if either half regresses.
+# It was the only frame in the corpus where a greyed row and a live
+# one appeared together. **After #519 no frame can draw a greyed row
+# at all**, because `Entry#term` is nil only for a malformed pair
+# value and `Vocabulary.of` cannot build one.
+#
+# The `greyed` marker is kept rather than removed: it is the
+# manifest's answer to "can this row be taken", and a family that
+# stops being acceptable is a thing a future ticket can do.
+#
+# **Name what that leaves accurately, because two unlike problems
+# share the word "dormant".** It is NOT a vacuous assertion -- the one
+# `.rules` line that asserted `greyed` went red with this change and
+# was rewritten, and no non-comment line in the corpus carries the
+# word now. It is an **uncovered branch**: live code that no frame
+# exercises. So if `acceptable?` ever answers false again, the marker
+# returns with nothing asserting it, and a regression in it would be
+# caught by nothing. That is a weaker problem than a green-forever
+# assertion and it is a different one.
+#
+# The demo seed carries no kv pairs at all, so the pasted todotxt --
+# the matrix scenarios' own fixture -- is what puts pair keys and
+# values in the vocabulary for these frames to draw.
 search-filter-kv-and-priority	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,search,search-filter
+# #519, the value half: typing the colon narrows the offer to that
+# key's values. Paul: "once I get to the `:` I want it to show me an
+# additional filter with possible values."
+#
+# The mechanism is worth photographing rather than trusting, because
+# it is a property of how the entries are NAMED and not a case
+# anybody wrote: a PairKey is named `ike` and a PairValue `ike:do`,
+# so `ike` prefix-matches both and `ike:` matches only the values.
+# The key's own row leaving the box is the assertion.
+search-filter-kv-values-typed	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,search,search-filter,type:ike:
+# #519, the wildcard half, and it is the OUTCOME rather than the
+# paint -- `search-filter-priority-accepted`'s split one ticket
+# later. Typing `ike` selects the bare key at the top of the offer
+# and Enter takes it, so the chip reads `ike:` and not `ike:do`.
+#
+# A row painted live is not a row that can be taken: that is what
+# #510 was closed on while still broken, and it is why this frame
+# exists beside the row set above rather than instead of it.
+search-filter-kv-wildcard-accepted	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,search,search-filter,type:ike,search-filter-accept
 # Typing narrows the offer by prefix; a leading sigil narrows it to a
 # family.
 search-filter-typed	search,search-filter,type:+b
