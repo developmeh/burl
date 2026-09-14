@@ -444,3 +444,63 @@ describe Burl::Blocks do
     end
   end
 end
+
+# #548: `Notes#merge_body` pairs the caller's lines with `base` **by
+# index**, and its own comment names the premise that makes that sound
+# -- *"this indexes into the base the caller actually read"*.
+#
+# **That premise is false whenever the base is one version older than
+# the body the caller read**, and the ticket gives two ways in. The one
+# specced here is the second and the one that needs no race at all:
+# `#blocks_at` accepts **any** real hash of the note, so a caller
+# reusing a hash from an earlier read is an accepted input. The MCP
+# instructions tell a caller to pass `burl_note_read`'s hash as `base`,
+# so a client that reads once and writes twice is already here.
+#
+# **The first way in -- the touch! window -- is not reachable and is not
+# what this asserts.** Every merge path has run its `touch!` inside the
+# window since #412, and the remaining nine methods were closed
+# alongside this file. #548's own correction comment establishes that;
+# it is recorded here because a reader meeting both changes together
+# will otherwise read this example as the window's.
+#
+# The failure is silent. `conflicts` is 0 and `diverged` is true, which
+# is exactly the signal a correct concurrent merge gives -- so this
+# example exists to make the duplicate itself the assertion rather than
+# the status.
+describe "Notes#merge_body with a base older than the body the caller read" do
+  # **`pending`, and deliberately not evidence of anything.** #548 is
+  # open: this is the contract it names, written down where the fix will
+  # have to make it pass, not a guard that currently guards. A pending
+  # example is invisible in a green run -- it proves nothing and must
+  # never be counted as though it did.
+  #
+  # It was red, measured, before it was marked: `["x", "a", "b", "c'"]`
+  # expected, `["x", "a", "b", "c'", "c"]` got, `conflicts` 0. Delete the
+  # `pending ` and it fails again today.
+  pending "does not duplicate a line" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      id = notes.create(nil, "n", "a\nb\nc").id
+      stale = notes.blocks.of(id) # B0 = a,b,c
+      stale_hash = db.merkle.hash_of(id).not_nil!
+
+      # The owner's flush: a line inserted at the top, ids re-minted.
+      notes.set_body(id, "x\na\nb\nc")
+
+      # The caller read the NEW body and, through either way in, holds
+      # the OLD hash.  It edits the last line and sends the whole body.
+      base = notes.blocks_at(id, stale_hash).not_nil!
+      merged = notes.merge_body(id, "x\na\nb\nc'", base)
+
+      # The status says nothing is wrong, which is the point.
+      merged.conflicts.should eq(0)
+
+      # **The assertion is the text.** Every line the caller sent is
+      # present, and no line is present twice.
+      lines = merged.body.split('\n')
+      lines.should eq(["x", "a", "b", "c'"])
+      lines.size.should eq(lines.uniq.size)
+    end
+  end
+end
