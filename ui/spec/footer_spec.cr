@@ -425,6 +425,31 @@ describe Burl::UI::Footer do
     it "gives up on an impossibly narrow budget rather than looping" do
       Burl::UI::Footer.truncate("abcdef", 1) { |s| measure.call(s) }.should eq("")
     end
+
+    # A budget that fits the ellipsis and nothing else still gives up
+    # (#532's mutation run, `footer.cr:558`).
+    #
+    # **The example above cannot make this claim and that is why it is
+    # here.** The loop's guard is `while n > 0`; widen it to `n >= 0`
+    # and one more candidate is tried, `text[0, 0] + ".."`, which is
+    # `".."` and carries no text at all. At the budget of 1 above both
+    # versions answer `""` -- `".."` measures 12 -- so the give-up
+    # example passes identically either way and says nothing about
+    # where the loop stops.
+    #
+    # At 12 they part: `"a.."` is 18 and does not fit, so the correct
+    # answer is `""`, while a loop that ran to `n == 0` would return a
+    # bare `".."`. **An ellipsis on its own is not a truncation of
+    # anything** -- it occupies the slot and names nothing -- which is
+    # the behaviour this pins and the reason the guard is `> 0`.
+    #
+    # Budgets 12 through 17 all separate them; 12 is the boundary
+    # itself, where `".."` fits exactly.
+    it "returns nothing rather than a bare ellipsis when only the ellipsis fits" do
+      measure.call("..").should eq(12)
+      measure.call("a..").should eq(18)
+      Burl::UI::Footer.truncate("abcdef", 12) { |s| measure.call(s) }.should eq("")
+    end
   end
 
   # #466: the refusal labels' ladder. `.truncate` is right for a row
