@@ -64,6 +64,61 @@ private def tail_entry_names(path : String) : Array(String)
   names
 end
 
+# What "a publish temporary is lying around here" means, as one
+# expression (#552).
+#
+# Named so the example below and the control that proves it can fire
+# read the **same** instrument rather than two copies of it: a control
+# over a second copy of the predicate establishes that the copy works.
+private def publish_temporaries_in(directory : String) : Array(String)
+  Dir.children(directory).select(&.includes?(".publish-"))
+end
+
+# A publish temporary belonging to somebody else, in the **shared** temp
+# directory, for the length of the block (#552).
+#
+# This exists to keep the population fix below from rotting. The
+# leftovers assertion used to read `File.dirname(published)` where
+# `published` came from `with_scratch_path` -- so it read the shared temp
+# directory, and one crashed run anywhere on the machine reddened it
+# until somebody deleted a file they had no reason to suspect. Moving the
+# example into a directory of its own is the fix; this is what makes
+# moving it back **fail** instead of quietly working again on a tidy box.
+#
+# Three things it has to be, and each of them is load-bearing:
+#
+# - **In the directory `with_scratch_path` hands out**, derived by asking
+#   it rather than by naming `Dir.tempdir` here. A plant written down
+#   independently stops being in the population the moment that helper
+#   moves, and stops being in it silently.
+# - **Built by the production namer**, for #83's reason one screen up:
+#   a hand-typed shape that the writer no longer produces is a fixture
+#   that can only pass.
+# - **Owned by a live pid.** `#sweep_stale_publish_temps` runs at the
+#   start of every publication and deletes this device's temporaries
+#   whose writer is gone -- so a plant with a dead pid would be swept by
+#   the very call under test, and the reverted example would go green for
+#   a reason that has nothing to do with the defect. A live writer is the
+#   case the sweep deliberately refuses to touch, which is exactly the
+#   case the assertion had no business reading. Our own pid is the only
+#   one guaranteed to be alive, and the fixture asserts that below rather
+#   than assuming it.
+private def with_stray_publish_temporary(&)
+  with_scratch_path do |neighbour|
+    stray = Burl::Database.publish_temp_path(neighbour, pid: Process.pid)
+    # The fixture asserts its own premise: were this pid dead, the sweep
+    # would remove the plant and the guard would pass for the wrong
+    # reason.
+    Process.exists?(Process.pid).should be_true
+    File.write(stray, "a publish still in flight somewhere else")
+    begin
+      yield stray
+    ensure
+      File.delete(stray) if File.exists?(stray)
+    end
+  end
+end
+
 # A directory of our own to publish into (#83).
 #
 # `with_scratch_path` hands out names in the **shared** temp directory,
@@ -168,24 +223,71 @@ describe "a .burl seen from outside" do
 
     it "replaces what is already there and leaves no temporary behind" do
       with_test_db do |db|
-        with_scratch_path do |published|
-          notes = Burl::Notes.new(db.db)
-          notes.create(nil, "First")
-          db.publish_copy_to(published)
-          tail_entry_names(published).should contain("notes/1-First.md")
+        # A directory of this example's own, and a publish temporary
+        # planted in the **shared** one it used to read (#552).
+        #
+        # `File.dirname` of a `with_scratch_path` name is the shared temp
+        # directory, so the emptiness below used to be a claim about every
+        # process on the machine: one run that died mid-publish left a
+        # `.publish-` file that does not age out, and every later
+        # `crystal spec` here was red until somebody deleted it. The
+        # failure named files the reader had never heard of, so it read as
+        # *"my change broke a save"* rather than as *"somebody's process
+        # died yesterday"*.
+        with_stray_publish_temporary do |stray|
+          with_publish_directory do |directory|
+            published = File.join(directory, "notes.burl")
+            notes = Burl::Notes.new(db.db)
+            notes.create(nil, "First")
+            db.publish_copy_to(published)
+            tail_entry_names(published).should contain("notes/1-First.md")
 
-          notes.create(nil, "Second")
-          db.publish_copy_to(published)
-          names = tail_entry_names(published)
-          names.should contain("notes/1-First.md")
-          names.should contain("notes/2-Second.md")
+            notes.create(nil, "Second")
+            db.publish_copy_to(published)
+            names = tail_entry_names(published)
+            names.should contain("notes/1-First.md")
+            names.should contain("notes/2-Second.md")
 
-          # The temporary this writes through is a sibling of the target
-          # (a rename across filesystems is a copy, and not atomic), so
-          # it lands in a directory something else is watching. It has to
-          # be gone by the time this returns.
-          leftovers = Dir.children(File.dirname(published)).select(&.includes?(".publish-"))
-          leftovers.should be_empty
+            # The temporary this writes through is a sibling of the target
+            # (a rename across filesystems is a copy, and not atomic), so
+            # it lands in a directory something else is watching. It has to
+            # be gone by the time this returns.
+            #
+            # The population is this example's own directory, which holds
+            # `notes.burl` and whatever `#publish_copy_to` left beside it.
+            # The stray is real, is a `.publish-` file, and is somewhere
+            # this no longer looks -- which is the whole of the fix, and
+            # why it is asserted rather than merely created.
+            publish_temporaries_in(directory).should be_empty
+            File.exists?(stray).should be_true
+            File.dirname(stray).should_not eq(directory)
+
+            # Now that the emptiness has been read, watch the thing that
+            # reported it report a presence. An assertion whose population
+            # is wrong returns empty, and empty is also what it returns
+            # when it is right -- so the line above is evidence only once
+            # this has gone the other way in the same directory, through
+            # the same expression.
+            #
+            # **Last, and that ordering is load-bearing.** Written first,
+            # it ran first, and a leaking `#publish_copy_to` was caught by
+            # *this* line instead -- measured, by mutating `File.rename` to
+            # `File.copy`: the example went red naming the decoy
+            # comparison, and `should be_empty` never ran. A control that
+            # can pre-empt the assertion it exists to qualify makes the
+            # named check untested while reporting it covered.
+            #
+            # Planted after the publications for the same reason from the
+            # other side: `#sweep_stale_publish_temps` runs at the start of
+            # each one, and a control the call under test is free to delete
+            # is not a control. `eq` rather than `should_not be_empty`,
+            # because seeing exactly one entry is what says the directory
+            # is private.
+            decoy = Burl::Database.publish_temp_path(published)
+            File.write(decoy, "")
+            publish_temporaries_in(directory).should eq([File.basename(decoy)])
+            File.delete(decoy)
+          end
         end
       end
     end
