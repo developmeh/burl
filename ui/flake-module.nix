@@ -251,7 +251,7 @@
           Xvfb -displayfd 3 -screen 0 1280x1024x24 +extension GLX +iglx \
             3>"$xvfb_display_file" >"$xvfb_log" 2>&1 &
           xvfb_pid=$!
-          trap 'kill $xvfb_pid 2>/dev/null || true' EXIT
+          trap 'kill $xvfb_pid 2>/dev/null || true; rm -f "$xvfb_log" "$xvfb_display_file" "''${xdpyinfo_out:-}"' EXIT
           # Poll rather than sleep a fixed amount: a fixed sleep is either
           # flaky on a loaded builder or wasteful on an idle one.
           for _ in $(seq 1 50); do
