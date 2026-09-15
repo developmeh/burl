@@ -235,6 +235,15 @@ end
 # from outside needs the delivery seam (#520's second slice): it has
 # to reach a burl that already has the right file open, and there is
 # no IPC to reach one with.
+#
+# `burl://import/<host>/<token>` is a third shape and is refused the
+# same way, for a reason one layer further out: it names a notebook on
+# **another machine**, and the channel to fetch one over is #406 and
+# deferred. Recognising it and refusing it is the whole point of the
+# verb existing here early -- without an arm of its own it would fall
+# through to the path branch and be expand_path`ed into nonsense,
+# which is the "bent into `open/`" failure `burl_url.cr` refuses at
+# the grammar and would then get back at the caller.
 argument = ARGV[0]?
 path = nil.as(String?)
 
@@ -259,6 +268,12 @@ if argument
       exit 1
     end
     path = candidate
+  when Burl::UI::BurlUrl::ImportSource
+    STDERR.puts "burl: #{argument}"
+    STDERR.puts "  a burl://import/ source names a notebook on another machine, and fetching"
+    STDERR.puts "  one needs a channel that does not exist yet (#406). The URL is understood;"
+    STDERR.puts "  there is nothing here to carry it."
+    exit 1
   when Burl::UI::BurlUrl::OpenNote
     STDERR.puts "burl: #{argument}"
     STDERR.puts "  a burl://note/ address names a note inside a database, not a file to open,"

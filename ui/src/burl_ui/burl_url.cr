@@ -16,6 +16,7 @@ module Burl
     #
     #     burl://note/<32-hex|digits>[#<line>]   an address in the open file
     #     burl://open/<local path>               a file to open
+    #     burl://import/<host>[:<port>]/<token>  a notebook to fetch in
     #
     # **`open` and `import` are two functions, not one with a mode.**
     # Paul's words on #520: *"burl open paths can be local only and
@@ -31,10 +32,10 @@ module Burl
     # security measure standing between a caller and a fetch. There is
     # nothing on the other side of it.
     #
-    # Which is why `import/` will take a **source** and not a path, and
-    # why neither verb should grow a parameter the other could reuse.
-    # The precedent this file sets, deliberately: two verbs, different
-    # shapes, no shared argument.
+    # Which is why `import/` takes a **source** and not a path, and why
+    # neither verb grows a parameter the other could reuse. The precedent
+    # this file sets, deliberately: three verbs, different shapes, no
+    # shared argument.
     #
     # ## The surface, since any page can emit one of these
     #
@@ -55,6 +56,52 @@ module Burl
     #     Deciding by opening would mean a mistyped path becomes a file
     #     burl has written to.
     #
+    # ## `import`'s surface is a different question, not the same one
+    #
+    # The paragraph above says `open`'s `://` refusal is a **spelling**
+    # rule rather than a gate, and gives the reason: *there is nothing on
+    # the other side of it*. `import` is the verb where there **is**
+    # something on the other side, so its refusals are not that paragraph
+    # copied -- they are its counterpart, and they answer a different
+    # question.
+    #
+    # **What makes a remote source legitimate here:** the fetch it names
+    # is authenticated. A source without a live serve, a spent token or a
+    # session the host does not recognise yields nothing, which is the
+    # same gate `open`'s paragraph says is deliberate -- *"I would not be
+    # able to blind download a burl without authing first which is
+    # intentional."* A forged `burl://import/...` link therefore asks the
+    # person to accept a dialog for a fetch that will fail, rather than
+    # asking burl to pull a stranger's notebook.
+    #
+    # **What is still not legitimate, and is refused here:** a source
+    # naming **this machine**. Paul's third ruling on #520. There is no
+    # case where importing a notebook into itself is wanted, and
+    # `is_copy` names a **side rather than a file** -- the root of four
+    # past reintegration bugs -- so a handoff is exactly where two
+    # machines can each believe they are home.
+    #
+    # **Only the self-evident spellings are refused here, and that split
+    # is deliberate.** `localhost`, `127.0.0.1`, `::1` and `0.0.0.0` name
+    # this machine in the URL itself, which is a fact about the string.
+    # Whether `studio.local` or `192.168.1.40` is *this* box is a fact
+    # about the machine, and belongs to the caller for the same reason
+    # the filesystem conditions above do: **this module says what the URL
+    # asks for, never whether the answer is available.** The caller owes
+    # that check and `ui.cr` is where it goes; a parser that resolved
+    # hostnames would be a parser whose spec needs a network.
+    #
+    # **And the source is carried opaquely on purpose.** Host, port and
+    # token, and no scheme -- because the transport is not decided.
+    # #406's TLS is deferred rather than refused (Paul, 2026-09-14:
+    # *"we skip tls we can do this without tls for now its still all
+    # over my home lan"*), so whether this address is reached over http
+    # or https is the fetch layer's answer to give later. **`port` is
+    # `nil` when the URL omits it rather than defaulting to
+    # `Serve::Host::DEFAULT_PORT`**, for the same reason: a default is an
+    # answer, and this module does not have one to give. Nothing here
+    # should have to change when the channel lands.
+    #
     # This module's own job stops where the filesystem starts: it says
     # what the URL *asks for*, never whether the answer is available.
     module BurlUrl
@@ -65,8 +112,9 @@ module Burl
       # spelling, and for the same reason: a link written against a
       # future verb should fail visibly rather than being bent into the
       # nearest one we do have.
-      NOTE_VERB = "note/"
-      OPEN_VERB = "open/"
+      NOTE_VERB   = "note/"
+      OPEN_VERB   = "open/"
+      IMPORT_VERB = "import/"
 
       # `burl://open/<path>`: open this database.
       #
@@ -81,7 +129,21 @@ module Burl
       # re-spelling it, so there is one authority on that grammar.
       record OpenNote, target : NoteRef::Target
 
-      alias Request = OpenDatabase | OpenNote
+      # `burl://import/<host>[:<port>]/<token>`: a notebook to fetch in
+      # from another machine (#520).
+      #
+      # **Opaque on purpose.** Host, port and token are what the URL
+      # says; there is no scheme here because the transport is not
+      # decided, and `port` is `nil` rather than a default because a
+      # default would be this module answering a question it does not
+      # own. See the `import` section above.
+      #
+      # A `record` rather than a `URI`: a `URI` carries a scheme, and
+      # the moment this held one it would be claiming something about
+      # the channel.
+      record ImportSource, host : String, port : Int32?, token : String
+
+      alias Request = OpenDatabase | OpenNote | ImportSource
 
       # `nil` for anything that is not ours, exactly as
       # `NoteRef.parse`. A caller hands this any argument it was given
@@ -102,11 +164,69 @@ module Burl
           # wrong: `open` takes a path and this is a URL.
           return nil if path.includes?("://")
           OpenDatabase.new(path)
+        elsif rest.starts_with?(IMPORT_VERB)
+          parse_import(rest[IMPORT_VERB.size..])
         elsif rest.starts_with?(NOTE_VERB)
           # Handed back whole, because `NoteRef` owns this spelling and
           # a second parser for it is a second thing to keep in step.
           (target = NoteRef.parse(url)) ? OpenNote.new(target) : nil
         end
+      end
+
+      # Spellings that name this machine in the URL itself. Refused
+      # here because they are a fact about the string; anything else
+      # that happens to be this box is the caller's to notice, and the
+      # `import` section above says why that line is drawn there.
+      SELF_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "[::1]", "[::]"}
+
+      # `<host>[:<port>]/<token>`, with the token carried verbatim and
+      # the host lower-cased, since a hostname is case-insensitive and
+      # two spellings of one machine should not read as two sources.
+      #
+      # Everything here is a refusal about the **URL**. Whether the
+      # serve is up, the token spent or the host reachable are all
+      # questions for later and none of them is asked.
+      private def self.parse_import(rest : String) : ImportSource?
+        authority, slash, token = rest.partition('/')
+        return nil if slash.empty?
+        token = decode(token)
+        # One segment, by the grammar above -- `.../<token>/more` is
+        # not a longer token, it is a URL written against some other
+        # verb's shape.
+        return nil if token.empty? || token.includes?('/')
+
+        return nil unless split = split_authority(authority)
+        host, port = split
+        host = decode(host).downcase
+        return nil if host.empty? || SELF_HOSTS.includes?(host)
+        ImportSource.new(host, port, token)
+      end
+
+      # `<host>` or `<host>:<port>`, into the two of them.
+      #
+      # **The colon is not a separator until you know it is one.** An
+      # IPv6 literal is made of colons, so `::1` is a whole host and
+      # `[::1]:7373` is a host and a port -- and reading the last colon
+      # of `::1` as a separator yields the host `::` on port 1, which
+      # is a *different machine* that happens to parse. That is how the
+      # `::1` entry in `SELF_HOSTS` would have gone unreachable while
+      # reading as though it were covering the case.
+      private def self.split_authority(authority : String) : {String, Int32?}?
+        if authority.starts_with?('[')
+          return {authority, nil} unless close = authority.index("]:")
+          host, port_text = authority[0, close + 1], authority[(close + 2)..]
+        elsif authority.count(':') == 1
+          host, _, port_text = authority.partition(':')
+        else
+          # No colon, or several and unbracketed: a name, an IPv4
+          # address, or a bare IPv6 literal. None of them carries a
+          # port.
+          return {authority, nil}
+        end
+
+        port = port_text.to_i?
+        return nil unless port && 0 < port <= 65_535
+        {host, port}
       end
 
       FILE_SCHEME = "file://"
