@@ -19,25 +19,43 @@ module Burl
     # A link followed *inside* burl needs no operating system involved:
     # the note is in the database already open, so resolving it is two
     # queries and a caret move. A link followed from outside -- a
-    # terminal, a browser, the MCP's output pasted somewhere else -- has
-    # to reach a running burl or start one, and **nothing in the tree
-    # can do that**: no `x-scheme-handler` is registered on any
-    # platform, `ui.cr` expands `ARGV[0]` into a filesystem path before
-    # anything could parse a URL out of it, and there is no IPC at all.
-    # That is #520, filed rather than guessed at, and it is why nothing
-    # here calls `Platform.open_url`. It was filed as #482; #520 absorbed
-    # that, and the pointer is updated here rather than left to send the
-    # next reader to a ticket the work has moved off.
+    # terminal, a browser, the MCP's output pasted somewhere else -- is
+    # #520, and it is why nothing here calls `Platform.open_url`. It was
+    # filed as #482; #520 absorbed that, and the pointer is updated here
+    # rather than left to send the next reader to a ticket the work has
+    # moved off.
     #
-    # **Still true as of `e10dc0ea`, confirmed rather than assumed.**
-    # v1.46.1 landed the packaging half, which registers the .burl FILE
-    # TYPE and touches no scheme: `register-desktop.sh` is
-    # `application/x-burl` on every line, `assets/burl.desktop` carries
-    # `MimeType=` and no `x-scheme-handler`, and `assets/Info.plist`
-    # declares `UTExportedTypeDeclarations` only -- no `CFBundleURLTypes`,
-    # and `CFBundleDocumentTypes` deliberately absent per #111. Those
-    # four files are the whole population; there is no third platform
-    # and no dbus anywhere.
+    # ## What is registered, and what still is not
+    #
+    # **Linux registration landed in `63209d89`**: `assets/burl.desktop`
+    # carries `x-scheme-handler/burl` in its `MimeType=` and `Exec=%u`,
+    # and `ui.cr` parses `burl://open/<path>` out of `ARGV[0]` before
+    # expanding it. So a `burl://` link from outside **does** reach burl
+    # on Linux, from a cold start.
+    #
+    # macOS does not: `assets/Info.plist` declares
+    # `UTExportedTypeDeclarations` only -- no `CFBundleURLTypes`, and
+    # `CFBundleDocumentTypes` deliberately absent per #111.
+    #
+    # ## The paragraph that used to be here was FALSE WHEN IT WAS WRITTEN
+    #
+    # It said *"`assets/burl.desktop` carries `MimeType=` and no
+    # `x-scheme-handler`"*, anchored **"still true as of `e10dc0ea`,
+    # confirmed rather than assumed"** -- and `e10dc0ea` is the **parent**
+    # of the commit that wrote the sentence. The same commit,
+    # `63209d89`, added `x-scheme-handler/burl` to that file. The claim
+    # was true of the tree its author read and false of the tree they
+    # shipped.
+    #
+    # Kept as a note rather than quietly deleted, because it is a
+    # **third** member of this repo's expired-premise family and the
+    # cheapest one to miss. The others *become* false as the world moves,
+    # or are invented wrong at birth. This one was verified, correctly,
+    # against a tree that the act of verifying it was about to change --
+    # **and the sha is what makes it look rigorous.** An anchored claim
+    # reads as the careful kind. Anchor to the commit you are *writing*,
+    # not the one you are reading, or state the change instead of the
+    # state.
     #
     # **Never `Platform.open_url`, and not merely because it would
     # fail.** Its `URL_SCHEMES` allowlist is `{"http", "https"}` and its

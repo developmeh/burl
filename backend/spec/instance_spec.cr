@@ -1,0 +1,395 @@
+require "./spec_helper"
+# Not reachable from `spec_helper`'s `require "../src/burl"`, which is a
+# property the first describe block below asserts rather than assumes.
+require "../src/burl/instance"
+
+# Each example gets its own cache dir, because the socket is keyed off
+# `Database.lock_path_for` and that reads `XDG_CACHE_HOME`. Without it
+# they would share a directory with each other and with whatever burl
+# the person running the suite has open — which is #416's hazard used as
+# a test isolation seam rather than met as a bug.
+private SHORT_BASES = ["/tmp", "/var/tmp", Dir.tempdir]
+
+# The shortest writable base this machine offers, because an `AF_UNIX`
+# path is capped at 107 bytes **for the whole path** and the socket sits
+# under `XDG_CACHE_HOME`.
+#
+# **This is not tidiness, it is the difference between testing the
+# feature and testing the guard.** This repo's own `TMPDIR` under a
+# nix-shell is **143 bytes before anything is appended**, so a cache dir
+# from `File.tempname` cannot host a socket at all here and every
+# example would exercise the too-long path instead — passing, while
+# proving nothing about delivery. The `nix` sandbox's `/build` is short
+# and would have hidden that completely: **green there, green here, and
+# a different code path in each.**
+private def short_cache_base : String
+  SHORT_BASES.each do |base|
+    return base if Dir.exists?(base) && File::Info.writable?(base) &&
+                   base.bytesize <= 20
+  end
+  # Loud rather than skipped. An environment that cannot host the test
+  # should say so, not report a pass.
+  raise "no writable base under 20 bytes for a unix socket " \
+        "(tried #{SHORT_BASES.join(", ")}); this environment cannot host these examples"
+end
+
+private def with_isolated_cache(&)
+  cache = File.join(short_cache_base, "bi#{Random::Secure.hex(6)}")
+  Dir.mkdir_p(cache)
+  previous = ENV["XDG_CACHE_HOME"]?
+  ENV["XDG_CACHE_HOME"] = cache
+  begin
+    yield
+  ensure
+    previous ? (ENV["XDG_CACHE_HOME"] = previous) : ENV.delete("XDG_CACHE_HOME")
+    FileUtils.rm_rf(cache)
+  end
+end
+
+# A real `.burl` at a scratch path, since the socket key goes through
+# `File.realpath` and there is nothing to key on until the file exists.
+private def with_instance_db(&)
+  with_isolated_cache do
+    with_scratch_path do |path|
+      Burl::Database.create(path).close
+      yield path
+    end
+  end
+end
+
+private def listening(path : String, &)
+  listener = Burl::Instance.listen(path)
+  listener.should_not be_nil
+  listener = listener.not_nil!
+  begin
+    yield listener
+  ensure
+    listener.close
+  end
+end
+
+# #520's delivery seam: reaching the burl that already holds a `.burl`.
+#
+# **These run with no display and no window**, which is the whole reason
+# the transport lives in `backend/`. `app_burl_links.cr` argues the same
+# split one layer up for the address grammar. A seam whose only test is a
+# desktop pass is a seam that gets tested once.
+describe Burl::Instance do
+  describe "a handoff is the UI's, and that is a property of the requires" do
+    # `discovery_spec.cr`'s shape, one subsystem over and for its reason:
+    # **this is the only thing in `src/burl/` that pulls in `socket`.**
+    # A `require` added to either of these files would put Crystal's
+    # socket machinery into a binary that performs no handoff -- and
+    # `burl-mcp` is exactly that binary, with every spec here still
+    # green.
+    #
+    # `ui.cr` carries its own `require "burl-backend/burl/instance"`, the
+    # way `app_serve.cr` carries `serve`'s: beside the file that uses it
+    # rather than hoisted into a base graph everything inherits.
+    {"burl.cr", "mcp.cr"}.each do |file|
+      it "is not required from src/#{file}" do
+        source = File.read(File.join(__DIR__, "..", "src", file))
+        source.should_not match(/require ".*instance/)
+      end
+    end
+  end
+
+  describe ".socket_path_for" do
+    it "is the save lock's own key, so the two cannot drift" do
+      with_instance_db do |path|
+        lock = Burl::Database.lock_path_for(path)
+        socket = Burl::Instance.socket_path_for(path)
+
+        # Derived from that function rather than recomputed. If
+        # `lock_path_for` changes its hash, its directory or its length,
+        # this follows — which is what its own comment asks of a peer.
+        File.dirname(socket).should eq(File.dirname(lock))
+        File.basename(socket).should eq(File.basename(lock).sub(".lock", ".sock"))
+        socket.should end_with(".sock")
+      end
+    end
+
+    # **Two spellings of one file must be one socket AND one identity.**
+    # The socket half was always true -- `lock_path_for` hashes
+    # `File.realpath`. The identity half was not: the first version of
+    # this sent `File.expand_path` in the message and compared against
+    # `File.expand_path` at the far end, so a `.burl` reached through a
+    # symlink matched the socket, arrived, and was **silently
+    # discarded** -- a handoff that appears to do nothing, with no error
+    # on either side.
+    #
+    # Asserted over one real symlink rather than by reading the two
+    # functions and agreeing they look alike.
+    it "gives a symlinked path the same socket and the same identity" do
+      with_instance_db do |path|
+        link = File.tempname("burl-spec-instance-link", ".burl")
+        File.symlink(path, link)
+        begin
+          Burl::Instance.socket_path_for(link).should eq(Burl::Instance.socket_path_for(path))
+          Burl::Instance.identity(link).should eq(Burl::Instance.identity(path))
+
+          # ## The controls, and they are assertions rather than a fact
+          # ## somebody checked in a shell once
+          #
+          # The first draft justified this example by my having run
+          # `readlink -f /tmp` **on the development host** — which is a
+          # different population from the one the gate runs in.
+          # `nix flake check` builds with `TMPDIR=/build`, a different
+          # filesystem nobody has looked at. A justification that lives
+          # outside the thing it justifies cannot travel with it.
+          #
+          # Two spellings, genuinely different, or everything above is
+          # one string compared with itself:
+          link.should_not eq(path)
+          # And `identity` actually **resolved** rather than handing back
+          # what it was given. This is the sharper of the two: a
+          # `realpath` that became a no-op would still satisfy the line
+          # above and would fail here — and it is true whether or not the
+          # tmpdir is itself symlinked, so it needs no fact about the
+          # host to mean something.
+          Burl::Instance.identity(link).should_not eq(link)
+        ensure
+          File.delete(link) rescue nil
+        end
+      end
+    end
+
+    it "gives two databases two sockets" do
+      with_instance_db do |a|
+        with_scratch_path do |b|
+          Burl::Database.create(b).close
+          Burl::Instance.socket_path_for(a).should_not eq(Burl::Instance.socket_path_for(b))
+        end
+      end
+    end
+  end
+
+  describe ".deliver" do
+    # The case a cold start takes on every ordinary launch. A false here
+    # means "carry on starting", and a raise would be a link reporting an
+    # error when the honest answer is "open it yourself".
+    it "is false when nothing is listening, and does not raise" do
+      with_instance_db do |path|
+        Burl::Instance.deliver(path, "open #{path}").should be_false
+      end
+    end
+
+    it "reaches a listener and comes back true" do
+      with_instance_db do |path|
+        listening(path) do |listener|
+          Burl::Instance.deliver(path, "open #{path}").should be_true
+          # The ack is emitted after queueing, so a true here means the
+          # request is *held*, not merely received.
+          listener.take.should eq(["open #{path}"])
+        end
+      end
+    end
+
+    # A sender holding a symlink reaches the instance holding the real
+    # file, and the line it queues survives the round trip unmangled.
+    #
+    # **What this does NOT reach, stated because the name would
+    # otherwise imply it:** the receiver's own `wanted == held`
+    # comparison lives in `ui.cr`'s frame loop and **no backend spec can
+    # execute it**. This proves the two ends compute the same spelling
+    # and that the transport preserves it; that `ui.cr` then compares
+    # against `identity(its own path)` rather than against
+    # `expand_path` is a fact about a file this suite does not load.
+    #
+    # It is also mildly circular by construction — the message is built
+    # with `identity(link)` and compared against `identity(path)`, which
+    # is the assertion two examples up, wrapped in a delivery. The part
+    # that is new is the round trip.
+    #
+    # The comparison itself is demonstrated on the real display or not
+    # at all.
+    it "delivers through a symlink, and the line survives the round trip" do
+      with_instance_db do |path|
+        link = File.tempname("burl-spec-instance-deliver-link", ".burl")
+        File.symlink(path, link)
+        begin
+          listening(path) do |listener|
+            Burl::Instance.deliver(link, "open #{Burl::Instance.identity(link)}").should be_true
+            # What `ui.cr` compares against is `identity(its own path)`.
+            listener.take.should eq(["open #{Burl::Instance.identity(path)}"])
+          end
+        ensure
+          File.delete(link) rescue nil
+        end
+      end
+    end
+
+    it "refuses a request carrying a newline rather than truncating it" do
+      with_instance_db do |path|
+        # A newline is the terminator, so half a path would be delivered
+        # and the wrong file opened. Loud beats short.
+        expect_raises(Burl::Instance::Error, /newline/) do
+          Burl::Instance.deliver(path, "open /tmp/a\nopen /tmp/b")
+        end
+      end
+    end
+
+    # **The debris case, and it is why nothing reads the directory to
+    # decide whether burl is running.** A socket file outlives the
+    # process that bound it; its presence proves nothing.
+    #
+    # `.deliver` reports it and **does not clear it**: a failed connect
+    # and the delete that would follow are two moments, and another burl
+    # can bind in between. `.listen` is the one caller that clears
+    # debris, because it is the only one that needs the path and holds
+    # the outcome either way.
+    it "reports a socket nobody is listening on as nobody home, and leaves it alone" do
+      with_instance_db do |path|
+        socket = Burl::Instance.socket_path_for(path)
+        # Exactly what a kill -9 leaves: the file, with nothing behind it.
+        Dir.mkdir_p(File.dirname(socket))
+        File.write(socket, "")
+
+        Burl::Instance.deliver(path, "open #{path}").should be_false
+        File.exists?(socket).should be_true
+      end
+    end
+  end
+
+  # **The defect this found, pinned so it cannot come back.** An
+  # `AF_UNIX` path is capped at 107 bytes for the whole path, and the
+  # socket lives under a user-controlled `XDG_CACHE_HOME`. Before the
+  # guard, a long one raised `ArgumentError` out of `UNIXServer.new`,
+  # through `listen`, out of `ui.cr` — **burl would not open at all**,
+  # because of a feature the person never asked for.
+  describe "a path too long for a unix socket" do
+    it "degrades to the behaviour before this file existed, rather than raising" do
+      # Deep enough to cross 107 by construction, and asserted rather
+      # than assumed so the example cannot quietly stop testing the
+      # thing it is named for.
+      deep = File.join(short_cache_base, "b#{Random::Secure.hex(4)}", "x" * 60, "y" * 60)
+      Dir.mkdir_p(deep)
+      previous = ENV["XDG_CACHE_HOME"]?
+      ENV["XDG_CACHE_HOME"] = deep
+      begin
+        with_scratch_path do |path|
+          Burl::Database.create(path).close
+          Burl::Instance.socket_path_for(path).bytesize.should be > Burl::Instance::SOCKET_PATH_MAX
+          Burl::Instance.addressable?(path).should be_false
+
+          # All three degrade, and none of them raises. `listen`
+          # answering nil is the one that mattered: it is what `ui.cr`
+          # calls unconditionally at startup.
+          Burl::Instance.listen(path).should be_nil
+          Burl::Instance.deliver(path, "open #{path}").should be_false
+          Burl::Instance.holder?(path).should be_false
+        end
+      ensure
+        previous ? (ENV["XDG_CACHE_HOME"] = previous) : ENV.delete("XDG_CACHE_HOME")
+        FileUtils.rm_rf(deep)
+      end
+    end
+
+    # The control for the example above: the ordinary cache dir these
+    # specs use is **under** the limit, so "degrades" above is a
+    # statement about long paths rather than about every path. Without
+    # this, a `socket_path_for` that always returned something too long
+    # would satisfy the whole describe block.
+    it "is addressable at an ordinary cache path, so the guard is about length" do
+      with_instance_db do |path|
+        Burl::Instance.socket_path_for(path).bytesize.should be <= Burl::Instance::SOCKET_PATH_MAX
+        Burl::Instance.addressable?(path).should be_true
+      end
+    end
+  end
+
+  describe ".holder?" do
+    it "is false with nothing listening and true with a listener" do
+      with_instance_db do |path|
+        # Both arms, because one of them is a filter that might be
+        # returning a constant.
+        Burl::Instance.holder?(path).should be_false
+        listening(path) { |_| Burl::Instance.holder?(path).should be_true }
+        Burl::Instance.holder?(path).should be_false
+      end
+    end
+
+    # **The property the harness guard rests on.** `ui.cr` asks this
+    # during a screenshot run precisely so it can refuse; if asking
+    # queued an `open`, the refusal would raise the window it exists to
+    # avoid raising, one frame later.
+    it "does not queue anything, so asking cannot raise a window" do
+      with_instance_db do |path|
+        listening(path) do |listener|
+          Burl::Instance.holder?(path).should be_true
+          Burl::Instance.holder?(path).should be_true
+          listener.take.should be_empty
+
+          # The control: the same channel does queue an ordinary
+          # request, so the empty answer above is about the ping and not
+          # about a listener that queues nothing at all.
+          Burl::Instance.deliver(path, "open #{path}").should be_true
+          listener.take.should eq(["open #{path}"])
+        end
+      end
+    end
+  end
+
+  describe ".listen" do
+    # **The example that catches the obvious wrong implementation.** A
+    # `.listen` that unlinks any existing socket before binding passes
+    # every other example here and fails this one by *succeeding*: it
+    # rebinds, both processes believe they hold the file, and the first
+    # one's socket is orphaned with its process still running.
+    it "answers nil when another instance already holds the file" do
+      with_instance_db do |path|
+        listening(path) do |_|
+          # The racing-click case. `nil` rather than a raise, because two
+          # clicks racing to open one file is ordinary.
+          Burl::Instance.listen(path).should be_nil
+        end
+      end
+    end
+
+    # The other half of that question, and the reason `.bind` connects
+    # rather than reading the directory: a socket file with nobody
+    # behind it must NOT lock the next burl out. Same file present in
+    # both examples, opposite answers, and the only difference is
+    # whether anybody is listening.
+    it "takes over a socket left behind by a process that died" do
+      with_instance_db do |path|
+        socket = Burl::Instance.socket_path_for(path)
+        Dir.mkdir_p(File.dirname(socket))
+        File.write(socket, "")
+
+        listening(path) do |listener|
+          # Bound despite the file being in the way, and working.
+          Burl::Instance.deliver(path, "open #{path}").should be_true
+          listener.take.should eq(["open #{path}"])
+        end
+      end
+    end
+
+    it "queues every request in order and drains rather than peeks" do
+      with_instance_db do |path|
+        listening(path) do |listener|
+          3.times { |i| Burl::Instance.deliver(path, "open #{path} #{i}").should be_true }
+          first = listener.take
+          first.size.should eq(3)
+          first.first.should end_with(" 0")
+          first.last.should end_with(" 2")
+          # Drained: a caller that takes one and crashes does not replay
+          # it forever.
+          listener.take.should be_empty
+        end
+      end
+    end
+
+    it "unlinks its socket on close, so the next start binds cleanly" do
+      with_instance_db do |path|
+        socket = Burl::Instance.socket_path_for(path)
+        listening(path) { |_| File.exists?(socket).should be_true }
+        File.exists?(socket).should be_false
+
+        # Takeable again afterwards, which is what a person doing
+        # open-close-open actually needs.
+        listening(path) { |_| File.exists?(socket).should be_true }
+      end
+    end
+  end
+end
