@@ -55,12 +55,132 @@ describe Burl::UI::BurlUrl do
     end
 
     it "refuses a verb this build does not have" do
-      # `import/` is the next one and it is deliberately not here yet.
-      # A link written against it must fail visibly rather than being
-      # bent into `open/`.
-      BU.parse("burl://import/home/paul/notes.burl").should be_nil
+      # A link written against a future verb must fail visibly rather
+      # than being bent into the nearest one we do have.
       BU.parse("burl://frobnicate/x").should be_nil
       BU.parse("burl://").should be_nil
+    end
+
+    # `import` is a **source**, not a path, and the two verbs share no
+    # argument. Everything below is a statement about the URL; whether
+    # the serve is up, the token live or the host reachable is not
+    # asked here and cannot be.
+    it "reads an import verb as a source" do
+      request = BU.parse("burl://import/studio.local/9f3c2a")
+      request.should be_a(BU::ImportSource)
+      source = request.as(BU::ImportSource)
+      source.host.should eq("studio.local")
+      source.token.should eq("9f3c2a")
+    end
+
+    it "leaves the port nil when the URL omits one" do
+      # A default port is an answer, and this module does not have one
+      # to give -- `Serve::Host::DEFAULT_PORT` is the fetch layer's to
+      # apply. Asserted rather than assumed, because `Int32` with a
+      # default would have compiled just as well.
+      BU.parse("burl://import/studio.local/9f3c2a")
+        .as(BU::ImportSource).port.should be_nil
+    end
+
+    it "reads a port when the URL carries one" do
+      BU.parse("burl://import/studio.local:7373/9f3c2a")
+        .as(BU::ImportSource).port.should eq(7373)
+    end
+
+    it "lower-cases the host, since two spellings are not two sources" do
+      BU.parse("burl://import/Studio.Local:7373/9f3c2a")
+        .as(BU::ImportSource).host.should eq("studio.local")
+    end
+
+    it "refuses a source naming this machine" do
+      # Paul's third ruling on #520. There is no case where importing a
+      # notebook into itself is wanted, and `is_copy` names a *side*
+      # rather than a file -- so a handoff is exactly where two
+      # machines can each believe they are home.
+      %w[localhost 127.0.0.1 0.0.0.0 ::1 [::1] [::]].each do |host|
+        BU.parse("burl://import/#{host}/9f3c2a").should be_nil
+      end
+      BU.parse("burl://import/LOCALHOST/9f3c2a").should be_nil
+
+      # With a port, over the spellings that can carry one. An IPv6
+      # literal must be bracketed before a colon means "port", so the
+      # unbracketed `::1` is deliberately not in this list -- see the
+      # example below it.
+      %w[localhost 127.0.0.1 0.0.0.0 [::1] [::]].each do |host|
+        BU.parse("burl://import/#{host}:7373/9f3c2a").should be_nil
+      end
+    end
+
+    it "refuses this machine spelled ::1 without brackets" do
+      # The positive control for `split_authority`, and the reason it
+      # exists. Read the last colon of `::1` as a separator and you get
+      # the host `::` on port 1 -- a *different* machine that parses
+      # cleanly, with the `::1` entry above never consulted.
+      BU.parse("burl://import/::1/9f3c2a").should be_nil
+    end
+
+    it "reads ::1:7373 as the address it is, not as loopback with a port" do
+      # Recorded rather than fixed, because it is not a defect: an
+      # unbracketed IPv6 authority cannot carry a port, and `::1:7373`
+      # is a well-formed address that is **not** loopback. Somebody who
+      # meant `[::1]:7373` gets a remote source that then fails to
+      # connect, which is the safe direction -- and the alternative,
+      # guessing that a trailing group is really a port, would refuse
+      # real addresses.
+      BU.parse("burl://import/::1:7373/9f3c2a")
+        .as(BU::ImportSource).host.should eq("::1:7373")
+    end
+
+    it "keeps a bare IPv6 literal whole, colons and all" do
+      source = BU.parse("burl://import/2001:db8::1/9f3c2a").as(BU::ImportSource)
+      source.host.should eq("2001:db8::1")
+      source.port.should be_nil
+    end
+
+    it "reads a port only after the bracket of an IPv6 literal" do
+      source = BU.parse("burl://import/[2001:db8::1]:7373/9f3c2a").as(BU::ImportSource)
+      source.host.should eq("[2001:db8::1]")
+      source.port.should eq(7373)
+
+      bare = BU.parse("burl://import/[2001:db8::1]/9f3c2a").as(BU::ImportSource)
+      bare.host.should eq("[2001:db8::1]")
+      bare.port.should be_nil
+    end
+
+    it "refuses a port that is not one" do
+      BU.parse("burl://import/studio.local:0/9f3c2a").should be_nil
+      BU.parse("burl://import/studio.local:65536/9f3c2a").should be_nil
+      BU.parse("burl://import/studio.local:burl/9f3c2a").should be_nil
+      BU.parse("burl://import/studio.local:/9f3c2a").should be_nil
+    end
+
+    it "refuses a source with no token" do
+      # The token is the whole of what makes a fetch legitimate, so a
+      # link without one is not a weaker source, it is not a source.
+      BU.parse("burl://import/studio.local").should be_nil
+      BU.parse("burl://import/studio.local/").should be_nil
+      BU.parse("burl://import//9f3c2a").should be_nil
+      BU.parse("burl://import/").should be_nil
+    end
+
+    it "refuses a token that is more than one segment" do
+      # `burl://import/host/a/b` is not a longer token; it is a URL
+      # written against some other verb's shape.
+      BU.parse("burl://import/studio.local/9f3c2a/extra").should be_nil
+    end
+
+    it "percent-decodes the token, as everything else in this grammar" do
+      BU.parse("burl://import/studio.local/9f3c%2Ba")
+        .as(BU::ImportSource).token.should eq("9f3c+a")
+    end
+
+    it "does not turn either other verb into a source" do
+      # The no-standing half: a rule that fires where it has no
+      # business is invisible to every example that checks it fires
+      # where it does.
+      BU.parse("burl://open/home/paul/notes.burl").should be_a(BU::OpenDatabase)
+      BU.parse("burl://note/#{"a" * 32}").should be_a(BU::OpenNote)
+      BU.parse("burl://imports/studio.local/9f3c2a").should be_nil
     end
 
     it "leaves a file:// URL alone -- that is .strip_file_scheme's job, not this one" do
