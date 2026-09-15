@@ -198,29 +198,7 @@ module Burl
                                                                     "true if you mean to discard concurrent writes on purpose.")
         end
 
-        merge =
-          if base
-            check_hash(base)
-            base_blocks =
-              begin
-                @notes.blocks_at(id, base)
-              rescue ex : Notes::BaseMismatch
-                raise ToolFailure.new(ex.message.to_s)
-              end
-            unless base_blocks
-              raise ToolFailure.new(
-                "base #{base} is no longer in this database's object store, so the merge " \
-                "has no base to work from and this write was NOT applied. That version was " \
-                "freed by a compaction. Read the note again with burl_note_read, re-apply " \
-                "your change to the body it returns, and send that read's hash as base.")
-            end
-            if lines
-              check_known_block_ids!(lines, base_blocks.map(&.stable_id))
-              @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs)
-            else
-              @notes.merge_body(id, body.not_nil!, base_blocks)
-            end
-          end
+        merge = base ? merge_against_base(id, base, lines) : nil
 
         unless merge
           if lines
@@ -232,6 +210,90 @@ module Burl
         end
 
         write_result(fetch(id), base, merge)
+      end
+
+      # **Resolve the base and merge against it, or refuse.** Pulled out
+      # of `#note_set_body` because `checks.burl-shape` refused that def
+      # at over sixty branching code lines once #548 added the guard
+      # below -- and the answer was splitting rather than raising the
+      # baseline, for `Migrate.to_v21`'s reason the same day: raising a
+      # baseline says "this def is allowed to be this big", where the
+      # split says what the parts are.
+      #
+      # One concept, and it is the whole of what can go wrong between
+      # "the caller named a version" and "the merge ran": the hash is
+      # not a hash, the base is not this note's, the base has been
+      # compacted, the caller sent a body where a base needs ids, or the
+      # ids are not the base's.
+      private def merge_against_base(id : Int64, base : String,
+                                     lines : Array({String?, String})?) : Blocks::BufferMerge
+        check_hash(base)
+        # **A base-relative write carries ids, and body mode cannot**
+        # (#548, ruled by Paul 2026-09-14).
+        #
+        # `#merge_body` assigns a stable id to each of the caller's
+        # lines **by position** against the base
+        # (`notes.cr:830`), so the premise it needs is "line i of
+        # this body is base's block i". That holds only when the
+        # base is the exact version the body was derived from. A
+        # base that is merely *real and older* -- the same note, an
+        # earlier version, which `#blocks_at` accepts by design --
+        # shifts every identity after the first difference, and the
+        # three-way merge then does its correct work on wrong ids:
+        # a duplicated line, `conflicts: 0`, and in the
+        # owner-also-edited variant a #338 gutter mark showing the
+        # owner their own line as this caller's proposal.
+        #
+        # **This does not guard the id invention; it removes the
+        # only path that reaches it.** The two options that were
+        # priced first both failed on the same axis. A block-count
+        # refusal fires where it has no standing -- on every
+        # ordinary append, and at `merge_buffer` on every concurrent
+        # foreign insert including the editor's own flush -- and
+        # still misses a same-count stale base. A per-process memory
+        # of the newest hash handed out is one writer's private view
+        # of a shared file; Paul's objection is the model rather
+        # than the cost: *"i dont wanna rember because there can be
+        # multipe writers"*.
+        #
+        # **Nothing new fires anywhere.** Appending a line is fine,
+        # a concurrent foreign write is fine, and every caller whose
+        # base is its own read inside one transaction --
+        # `task_write.cr`, `#merge_task_body`, the editor's flush --
+        # is untouched, which is why `Notes#merge_body` stays.
+        #
+        # Refused on the arguments before the store is consulted:
+        # this is a property of the request, and a caller who sent
+        # both a body and a compacted base should hear the half it
+        # can act on.
+        unless lines
+          raise ToolFailure.new(
+            "base was given with body, and a base-relative write has to say which line " \
+            "is which -- so this write was NOT applied. Body mode assigns block " \
+            "identities by position against the base, which is only correct when the " \
+            "base is the exact version your body came from; an older hash you still " \
+            "hold silently moves every line's identity after the first difference. " \
+            "Send lines instead of body: pair the ids in burl_note_read's blocks with " \
+            "the lines of the body it returned, in order, one entry per line, and pass " \
+            "stable_id null for a line you are adding. If you mean to replace the " \
+            "note wholesale and accept losing any concurrent writer's changes, omit " \
+            "base.")
+        end
+        base_blocks =
+          begin
+            @notes.blocks_at(id, base)
+          rescue ex : Notes::BaseMismatch
+            raise ToolFailure.new(ex.message.to_s)
+          end
+        unless base_blocks
+          raise ToolFailure.new(
+            "base #{base} is no longer in this database's object store, so the merge " \
+            "has no base to work from and this write was NOT applied. That version was " \
+            "freed by a compaction. Read the note again with burl_note_read, re-apply " \
+            "your change to the body it returns, and send that read's hash as base.")
+        end
+        check_known_block_ids!(lines, base_blocks.map(&.stable_id))
+        @notes.merge_body_lines(id, lines, base_blocks, Blocks::Side::Theirs)
       end
 
       # One line of a note, named by its id and replaced (#511).

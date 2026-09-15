@@ -244,7 +244,26 @@ module Burl
         far more text than the edit. When you do replace a whole body,
         pass the hash `burl_note_read` gave you as `burl_note_set_body`'s
         `base`: the write is then merged with whatever landed in between
-        instead of overwriting it. That read also reports
+        instead of overwriting it.
+
+        **A write that carries a `base` has to carry `lines`, not `body`,
+        and `body` with a `base` is refused.** A base-relative merge
+        needs to know which line is which, and a bare body cannot say:
+        identities would be assigned by position against the base, which
+        is correct only when the base is the exact version that body came
+        from. An older hash you are still holding is *wrong* rather than
+        merely stale -- it moves every line's identity after the first
+        difference, and the merge then does its correct work on the wrong
+        lines.
+
+        Pair the ids in `burl_note_read`'s `blocks` with the lines of the
+        `body` it returned, in order, and send that as `lines` — one
+        entry per line, `stable_id` null on a line you are adding.
+        **You pair them against the note you just read, which is always
+        the right pairing; the server pairing them against a `base` is
+        the thing that is only right when the base is that same read.**
+
+        That read also reports
         `write_conflicts` — how many lines of the note are already
         waiting on the owner's decision. A non-zero count means somebody
         owes an answer about text in it: say so rather than writing the
