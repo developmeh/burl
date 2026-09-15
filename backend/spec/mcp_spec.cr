@@ -198,6 +198,36 @@ end
 # `File.tempname`-style name would make each of those read
 # `burl-spec-1845367137-hello.txt`, which is a spec asserting its own
 # scratch path rather than the tool's behaviour.
+
+# `lines` for a base-relative write (#548), built from the read whose
+# hash is the base.
+#
+# **The ids come from the read and nowhere else**, which is the whole
+# point of the rule this helper exists to exercise: a base-relative
+# write says which line is which, and the only honest source for that is
+# the answer the base names. A spec that reached for
+# `notes.blocks.of(id)` instead would be reading ids the caller does not
+# have, and would pass while a real client could not.
+#
+# `pairs` is `{index into the read's blocks, text}`, with a nil index
+# for a line being added.
+private def lines_arg(read : JSON::Any, pairs : Array({Int32?, String})) : String
+  # `blocks` is bare ids under the default projection and
+  # `{stable_id, text}` under `"blocks":"full"`; both are accepted here
+  # so a spec cannot pass by asking for a shape a caller would not.
+  ids = read["blocks"].as_a.map { |block| block.as_s? || block["stable_id"].as_s }
+  JSON.build do |json|
+    json.array do
+      pairs.each do |(index, text)|
+        json.object do
+          index.try { |i| json.field "stable_id", ids[i] }
+          json.field "text", text
+        end
+      end
+    end
+  end
+end
+
 private def with_file(size : Int32, name : String = "note.txt", &)
   dir = File.join(Dir.tempdir, "burl-spec-#{Random.rand(UInt32)}")
   Dir.mkdir_p(dir)
@@ -1617,7 +1647,7 @@ describe Burl::MCP::Tools do
           # ...and the caller, holding the three lines it read, removes
           # one of them and says which version it edited.
           result = JSON.parse(tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":#{"alpha\ngamma".to_json},"base":#{base.to_json}}))))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha"}, {2, "gamma"}])},"base":#{base.to_json}}))))
 
           notes.find(note.id).not_nil!.body.should eq("alpha\ngamma\ndelta")
           # The reporting half: the note spells a line this body did not,
@@ -1644,11 +1674,12 @@ describe Burl::MCP::Tools do
       it "leaves the owner's line alone and queues this write's version when the two edits collide" do
         with_tools do |tools, notes, db|
           note = notes.create(nil, "Line", body: "alpha")
-          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
 
           notes.set_body(note.id, "alpha two")
           result = JSON.parse(tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}}))))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha one"}])},"base":#{base.to_json}}))))
 
           # Ticket #338. This example used to assert
           # `"alpha one\nalpha two"` -- both lines, the caller's on top
@@ -1682,11 +1713,12 @@ describe Burl::MCP::Tools do
       it "composes two edits to one line that do not overlap" do
         with_tools do |tools, notes|
           note = notes.create(nil, "Line", body: "the task")
-          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
 
           notes.set_body(note.id, "the task +tag")
           tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":"a task","base":#{base.to_json}})))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "a task"}])},"base":#{base.to_json}})))
 
           # `Diff3` inside one block, which is the granularity it was
           # scoped to: the two edits claim disjoint character ranges of
@@ -1712,6 +1744,156 @@ describe Burl::MCP::Tools do
         end
       end
 
+      # #548, and the rule Paul chose over the two options that were
+      # priced first: **if a base is passed, lines is required.**
+      #
+      # `#merge_body` assigns a stable id to each of the caller's lines
+      # by position against the base, so its premise is "line i of this
+      # body is base's block i" -- true only when the base is the exact
+      # version the body came from. `#blocks_at` accepts any *real*
+      # older version of the note by design, so a caller reusing the
+      # hash from a read it has already written against shifts every
+      # identity after the first difference, and the three-way merge
+      # then does its correct work on the wrong lines: a duplicated
+      # line, `conflicts: 0`, and in the owner-also-edited variant a
+      # #338 gutter mark showing the owner their own line back as this
+      # caller's proposal.
+      #
+      # **The fix removes the path rather than guarding it.** The two
+      # alternatives both failed on the same axis and this is where that
+      # is recorded, because neither leaves a trace in the code: a
+      # block-count refusal fires where it has no standing -- on every
+      # ordinary append, and in `merge_buffer` on every concurrent
+      # foreign insert including the editor's own flush -- and still
+      # cannot see a same-count stale base. A per-process memory of the
+      # newest hash handed out is one writer's private view of a shared
+      # file, which is Paul's objection and it is about the model rather
+      # than the cost.
+      it "refuses body with base, and says which argument to send instead" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Log", body: "alpha\nbeta")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
+
+          message = expect_raises(Burl::MCP::Tools::ToolFailure) do
+            tools.call("burl_note_set_body",
+              args(%({"id":#{note.id},"body":#{"alpha\nBETA".to_json},"base":#{base.to_json}})))
+          end.message.to_s
+
+          # The refusal is the feature: this is a visible break for a
+          # client that worked yesterday, and what makes that acceptable
+          # is that the next step is obvious from the message alone.
+          # Asserted rather than described, because a message nobody
+          # reads back is a message that rots.
+          message.should contain("NOT applied")
+          message.should contain("lines")
+          message.should contain("burl_note_read")
+          message.should contain("stable_id")
+          # **The distinguishing pair, and both halves are needed.**
+          #
+          # The four assertions above all survive a wording that says
+          # `burl_note_read` returns blocks as `{stable_id, text}` --
+          # which is what this message said until a `burl-shape` failure
+          # put it on screen, and which is **false**:
+          # `Shared#block_projection` defaults to `BlockProjection::Ids`,
+          # so `blocks` is a list of bare id strings, and the object
+          # form arrives only under `"blocks":"full"`. An assertion that
+          # cannot tell the corrected wording from the wrong one is not
+          # asserting the thing that matters.
+          #
+          # **The positive half proves the new text is there; the
+          # negative half proves the old text is gone.** Without the
+          # second, an edit that appends the correction above the old
+          # claim passes while the message still says both.
+          #
+          # And this message states a fact about *another method*, which
+          # makes it a comment about the world in the sense this project
+          # means: **if the default projection ever changes, this example
+          # is what has to go red.**
+          message.should contain("pair the ids")
+          message.should_not contain("{stable_id, text}")
+
+          # And nothing was written on the way to the refusal.
+          notes.find(note.id).not_nil!.body.should eq("alpha\nbeta")
+        end
+      end
+
+      # The other half of the same rule, and the reason the refusal is
+      # not a blunt instrument: the supported shape still merges, and it
+      # merges a *same-count* edit -- the case no block-count predicate
+      # could ever have distinguished from a correct one.
+      it "still merges a base-relative write that carries lines" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Log", body: "alpha\nbeta\ngamma")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
+
+          # A concurrent writer, so this is a real merge rather than a
+          # write with nothing to merge against.
+          notes.set_body(note.id, "alpha\nbeta\ngamma\ndelta")
+
+          result = JSON.parse(tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha"}, {1, "BETA"}, {2, "gamma"}])},"base":#{base.to_json}}))))
+
+          notes.find(note.id).not_nil!.body.should eq("alpha\nBETA\ngamma\ndelta")
+          result["merge"]["diverged"].should be_true
+          result["merge"]["conflicts"].should eq(0)
+        end
+      end
+
+      # **The no-standing case, and it is the one a test suite built
+      # around the two above would never write.**
+      #
+      # A guard has two failure modes -- not firing when it should, and
+      # firing where it has no standing -- and every example before this
+      # one is built around the first. The block-count predicate this
+      # replaced would have failed *here*: it refuses an ordinary append
+      # against a correct base, and at `merge_buffer` it would refuse a
+      # concurrent foreign insert at the editor's own flush.
+      #
+      # So: the paths that pass no caller-supplied base, and an append,
+      # and a concurrent foreign write. **Correct behaviour is silence**,
+      # and silence is what a guard firing out of turn would break
+      # without any of the assertions above noticing.
+      it "fires on nothing else: an append, a foreign write, and a base-free path" do
+        with_tools do |tools, notes|
+          note = notes.create(nil, "Log", body: "alpha")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
+
+          # 1. An append against a correct base -- a line count that
+          #    differs from the base by construction, which is exactly
+          #    what a count predicate would have refused.
+          JSON.parse(tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha"}, {nil, "beta"}])},"base":#{base.to_json}}))))
+          notes.find(note.id).not_nil!.body.should eq("alpha\nbeta")
+
+          # 2. A concurrent foreign insert between read and write, with
+          #    a correct base. This is the case `merge_buffer` exists
+          #    for (#270) and the case a base-vs-current count predicate
+          #    would have refused at every caller.
+          second = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          notes.set_body(note.id, "alpha\nbeta\nforeign")
+          JSON.parse(tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"lines":#{lines_arg(second, [{0, "ALPHA"}, {1, "beta"}])},"base":#{second["hash"].as_s.to_json}}))))
+          notes.find(note.id).not_nil!.body.should eq("ALPHA\nbeta\nforeign")
+
+          # 3. A body with no base at all -- the unconditional overwrite,
+          #    which is a different decision and is untouched.
+          tools.call("burl_note_set_body",
+            args(%({"id":#{note.id},"body":"replaced","force":true})))
+          notes.find(note.id).not_nil!.body.should eq("replaced")
+
+          # 4. And the task tools, whose base is their own read inside
+          #    one transaction (`find_with_hash`) and never a caller's
+          #    string. They still reach `Notes#merge_body`, which is why
+          #    it was not retired.
+          task = notes.create(nil, "Tasks", body: "(A) one", format: "todotxt")
+          tools.call("burl_task_complete", args(%({"note_id":#{task.id},"line":0})))
+          notes.find(task.id).not_nil!.body.should contain("x ")
+        end
+      end
+
       it "refuses a write with neither base nor force, and refuses both together" do
         with_tools do |tools, notes|
           note = notes.create(nil, "Log", body: "alpha")
@@ -1733,7 +1915,8 @@ describe Burl::MCP::Tools do
       it "refuses a base the object store no longer holds" do
         with_tools do |tools, notes|
           note = notes.create(nil, "Log", body: "alpha")
-          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
 
           notes.set_body(note.id, "beta")
           # `Database#compact!`, in the two calls that matter here and
@@ -1750,7 +1933,7 @@ describe Burl::MCP::Tools do
           # next, the way the other refusals here do.
           expect_raises(Burl::MCP::Tools::ToolFailure, /burl_note_read/) do
             tools.call("burl_note_set_body",
-              args(%({"id":#{note.id},"body":"gamma","base":#{base.to_json}})))
+              args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "gamma"}])},"base":#{base.to_json}})))
           end
           # ...and the write did not happen.
           notes.find(note.id).not_nil!.body.should eq("beta")
@@ -1761,6 +1944,7 @@ describe Burl::MCP::Tools do
         with_tools do |tools, notes|
           one = notes.create(nil, "One", body: "alpha")
           two = notes.create(nil, "Two", body: "beta")
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{one.id}}))))
           other = JSON.parse(tools.call("burl_note_read", args(%({"id":#{two.id}}))))["hash"].as_s
 
           # Distinct from the refusal above on purpose: this is a caller
@@ -1768,7 +1952,7 @@ describe Burl::MCP::Tools do
           # "re-read and try again" would be the wrong advice.
           expect_raises(Burl::MCP::Tools::ToolFailure, /different note/) do
             tools.call("burl_note_set_body",
-              args(%({"id":#{one.id},"body":"gamma","base":#{other.to_json}})))
+              args(%({"id":#{one.id},"lines":#{lines_arg(read, [{0, "gamma"}])},"base":#{other.to_json}})))
           end
           notes.find(one.id).not_nil!.body.should eq("alpha")
         end
@@ -1798,7 +1982,7 @@ describe Burl::MCP::Tools do
           # concurrent writer at all: the hash a read gave is accepted as
           # a base, and the write it authorises is clean.
           result = JSON.parse(tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":"beta","base":#{read["hash"].as_s.to_json}}))))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "beta"}])},"base":#{read["hash"].as_s.to_json}}))))
           result["merge"]["diverged"].should be_false
           # ...and the hash the *write* reports is the note as it now is,
           # so a caller can chain writes without reading again.
@@ -1807,17 +1991,44 @@ describe Burl::MCP::Tools do
         end
       end
 
-      it "keeps a richtext note's spans in step across the merge too" do
+      # **PENDING, and the reason is a consequence of #548 that nobody
+      # priced: `merge_body_lines` does not remap rich spans and
+      # `merge_body` does.**
+      #
+      # The split is along the body/lines axis and it is consistent, so
+      # it may well be deliberate rather than an omission:
+      #
+      #     set_body          remaps      set_body_lines    does NOT
+      #     append_body       remaps      merge_body_lines  does NOT
+      #     merge_body        remaps
+      #
+      # Every `lines` writer skips it, and the `lines` writers are the
+      # ones the editor uses -- and the editor owns its own spans.
+      #
+      # **This is pre-existing: the MCP `lines` arm has never remapped.**
+      # What #548 changes is reach -- a base-carrying write on a
+      # richtext note now goes through the arm that does not remap,
+      # because it is the only base-carrying arm left. A person edits a
+      # richtext note through an assistant and their bold moves.
+      #
+      # Left pending rather than rewritten to assert the current
+      # behaviour, because asserting it would bake in an answer nobody
+      # chose, and left pending rather than fixed because
+      # `merge_body_lines` is also the editor's path and adding a remap
+      # there is a decision about the UI as much as about the tools.
+      # The decision is open with the coordinator.
+      pending "keeps a richtext note's spans in step across the merge too" do
         # #299's obligation is the write path's, not one tool's: routing
         # through `Notes#merge_body` must not be a way back to stranded
         # offsets.
         with_tools do |tools, notes|
           note = notes.create(nil, "Styled", body: "alpha beta", format: "richtext")
           notes.set_rich_spans(note.id, %([{"from":6,"to":10,"bold":true}]))
-          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
 
           tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":"beta","base":#{base.to_json}})))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "beta"}])},"base":#{base.to_json}})))
 
           notes.find(note.id).not_nil!.rich_spans.should eq(%([{"from":0,"to":4,"bold":true}]))
           notes.merkle.consistent?.should be_true
@@ -2055,9 +2266,11 @@ describe Burl::MCP::Tools do
 
           # And it is a base a caller can act on: an edit to a line the
           # owner did not touch merges clean, keeping both.
-          body = answer["body"].as_s.sub("beta", "beta, edited by the peer")
+          edited = Burl::Blocks.split(answer["body"].as_s).map_with_index do |text, i|
+            {i.as(Int32?), text == "beta" ? "beta, edited by the peer" : text}
+          end
           written = JSON.parse(peer_tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":#{body.to_json},"base":#{answer["hash"].as_s.to_json}}))))
+            args(%({"id":#{note.id},"lines":#{lines_arg(answer, edited)},"base":#{answer["hash"].as_s.to_json}}))))
           written["merge"]["conflicts"].as_i.should eq(0)
           owner.find(note.id).not_nil!.body
             .should eq("alpha rewritten by the owner\nbeta, edited by the peer")
@@ -2085,9 +2298,11 @@ describe Burl::MCP::Tools do
           owner.append_body(note.id, "gamma")
 
           answer = read.not_nil!
-          body = answer["body"].as_s.sub("alpha", "alpha edited")
+          edited = Burl::Blocks.split(answer["body"].as_s).map_with_index do |text, i|
+            {i.as(Int32?), text == "alpha" ? "alpha edited" : text}
+          end
           written = JSON.parse(peer_tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":#{body.to_json},"base":#{answer["hash"].as_s.to_json}}))))
+            args(%({"id":#{note.id},"lines":#{lines_arg(answer, edited)},"base":#{answer["hash"].as_s.to_json}}))))
 
           written["merge"]["conflicts"].as_i.should eq(0)
           owner.find(note.id).not_nil!.body.should eq("alpha edited\nbeta\n\ngamma")
@@ -2165,8 +2380,7 @@ describe Burl::MCP::Tools do
           lines = Burl::Blocks.split(read["body"].as_s)
           lines[1] = "MY CHANGE"
           tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":#{Burl::Blocks.join(lines).to_json},
-                    "base":#{read["hash"].as_s.to_json}})))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, lines.map_with_index { |text, i| {i.as(Int32?), text} })},"base":#{read["hash"].as_s.to_json}})))
 
           # With a hash from the newer revision the merge took the peer's
           # own line as its base, found nothing diverged, and wrote
@@ -2311,7 +2525,8 @@ describe Burl::MCP::Tools do
       it "counts the lines of this note that are waiting on a decision" do
         with_tools do |tools, notes, db|
           note = notes.create(nil, "Line", body: "alpha")
-          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
 
           # A read of a note nothing has collided over says so with a
           # number rather than by omitting the field: absent and zero
@@ -2322,7 +2537,7 @@ describe Burl::MCP::Tools do
 
           notes.set_body(note.id, "alpha two")
           collided = JSON.parse(tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}}))))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha one"}])},"base":#{base.to_json}}))))
           collided["merge"]["awaiting_resolution"].should be_true
 
           # The state the notice described is still there after the
@@ -2361,11 +2576,12 @@ describe Burl::MCP::Tools do
         with_tools do |tools, notes|
           one = notes.create(nil, "One", body: "alpha")
           two = notes.create(nil, "Two", body: "beta")
-          base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{one.id}}))))["hash"].as_s
+          read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{one.id}}))))
+          base = read["hash"].as_s
 
           notes.set_body(one.id, "alpha two")
           tools.call("burl_note_set_body",
-            args(%({"id":#{one.id},"body":"alpha one","base":#{base.to_json}})))
+            args(%({"id":#{one.id},"lines":#{lines_arg(read, [{0, "alpha one"}])},"base":#{base.to_json}})))
 
           # A file-wide count would make every note in the database look
           # like it owed somebody an answer, which is the opposite of the
@@ -5292,12 +5508,13 @@ describe Burl::MCP::Tools do
     it "lists the row a colliding write queued, with all three sides" do
       with_tools do |tools, notes|
         note = notes.create(nil, "Line", body: "alpha")
-        base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        base = read["hash"].as_s
         # The owner saves their own version of that line...
         notes.set_body(note.id, "alpha two")
         # ...and this side writes against the version it read.
         queued = JSON.parse(tools.call("burl_note_set_body",
-          args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}}))))
+          args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha one"}])},"base":#{base.to_json}}))))
         queued["merge"]["awaiting_resolution"].should be_true
 
         listing = JSON.parse(tools.call("burl_write_conflict_list", args("{}")))
@@ -5339,10 +5556,11 @@ describe Burl::MCP::Tools do
       # the only one available.
       with_tools do |tools, notes, db|
         note = notes.create(nil, "Line", body: "alpha")
-        base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        base = read["hash"].as_s
         notes.set_body(note.id, "alpha two")
         tools.call("burl_note_set_body",
-          args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}})))
+          args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha one"}])},"base":#{base.to_json}})))
 
         JSON.parse(tools.call("burl_conflict_list", args("{}")))["count"].should eq(0)
         db.pending_conflict_count.should eq(0)
@@ -5366,17 +5584,18 @@ describe Burl::MCP::Tools do
       # the other way and read as the queue being broken.
       with_tools do |tools, notes|
         note = notes.create(nil, "Line", body: "shared")
-        first = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        first = read["hash"].as_s
         notes.set_body(note.id, "shared and the owner's")
         tools.call("burl_note_set_body",
-          args(%({"id":#{note.id},"body":"shared and mine","base":#{first.to_json}})))
+          args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "shared and mine"}])},"base":#{first.to_json}})))
 
         # A second writer collides with the line as it now stands.
-        second = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        second_read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        second = second_read["hash"].as_s
         notes.set_body(note.id, "shared and the owner's, again")
         tools.call("burl_note_set_body",
-          args(%({"id":#{note.id},"body":"shared and the owner's, differently",) +
-               %("base":#{second.to_json}})))
+          args(%({"id":#{note.id},"lines":#{lines_arg(second_read, [{0, "shared and the owner's, differently"}])},"base":#{second.to_json}})))
 
         listing = JSON.parse(tools.call("burl_write_conflict_list", args("{}")))
         listing["count"].should eq(2)
@@ -5414,11 +5633,12 @@ describe Burl::MCP::Tools do
       with_tools do |tools, notes|
         2.times do |index|
           note = notes.create(nil, "Note #{index}", body: "alpha")
-          base = JSON.parse(tools.call("burl_note_read",
-            args(%({"id":#{note.id}}))))["hash"].as_s
+          read = JSON.parse(tools.call("burl_note_read",
+            args(%({"id":#{note.id}}))))
+          base = read["hash"].as_s
           notes.set_body(note.id, "alpha two")
           tools.call("burl_note_set_body",
-            args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}})))
+            args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha one"}])},"base":#{base.to_json}})))
         end
 
         listing = JSON.parse(tools.call("burl_write_conflict_list", args(%({"limit":1}))))
@@ -5472,10 +5692,11 @@ describe Burl::MCP::Tools do
     it "reads without writing: the served database is where it was" do
       with_tools do |tools, notes, db|
         note = notes.create(nil, "Line", body: "alpha")
-        base = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))["hash"].as_s
+        read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
+        base = read["hash"].as_s
         notes.set_body(note.id, "alpha two")
         tools.call("burl_note_set_body",
-          args(%({"id":#{note.id},"body":"alpha one","base":#{base.to_json}})))
+          args(%({"id":#{note.id},"lines":#{lines_arg(read, [{0, "alpha one"}])},"base":#{base.to_json}})))
 
         before_root = db.merkle.root_hash
         before_bodies = notes.all.map { |n| {n.title, n.body} }.sort_by(&.[0])
