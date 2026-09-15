@@ -76,6 +76,26 @@ mkdir -p "$OUT_DIR"
 failed=0
 ran=0
 
+# Every scenario gets two fresh directories under $TMPDIR: one holding
+# only its database (the file browser lists that directory, so nothing
+# else may live there) and one for the rest -- settings, shader trust,
+# the image fixtures, the rules checker's PPM. Both are removed before
+# the next scenario starts and on any exit, and the run refuses at the
+# end if one survived. Ticket #555: ten `mktemp -d` per scenario with
+# no cleanup leaked ~2000 directories per pass outside the nix sandbox
+# (inside it /build is discarded, which is why nothing noticed) and
+# filled the shared box.
+scenario_tmp=""
+demo_tmp=""
+tmp_created=()
+cleanup_scenario() {
+  [ -n "${scenario_tmp:-}" ] && rm -rf "$scenario_tmp"
+  [ -n "${demo_tmp:-}" ] && rm -rf "$demo_tmp"
+  scenario_tmp=""
+  demo_tmp=""
+}
+trap cleanup_scenario EXIT
+
 # The rules checker writes its own verdict -- `N rule(s) passed`, or a
 # `RULE FAIL:` line each -- and it has to run long before this script
 # knows what the scenario's headline says: the `ok` line quotes a pixel
@@ -110,6 +130,7 @@ flush_rules() {
 # these are positional; that is ugly, and it is still better than a
 # second file to look a scenario's options up in.
 while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
+  cleanup_scenario
   # Skip comments and blanks. Guard against a scenarios file edited to
   # use spaces instead of a tab, which would otherwise silently produce a
   # scenario named "foo bar" with an empty script and a confusing failure.
@@ -129,7 +150,10 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # A fresh .burl per scenario: the seeded demo tree is the fixture, and
   # sharing one file between scenarios would let an earlier scenario's
   # writes leak into a later one's render.
-  demo="$(mktemp -d)/scenario.burl"
+  demo_tmp="$(mktemp -d)"
+  scenario_tmp="$(mktemp -d)"
+  tmp_created+=("$demo_tmp" "$scenario_tmp")
+  demo="$demo_tmp/scenario.burl"
 
   # #107: the two temp-path shapes that reach a shipped artefact, taken
   # out as they are written rather than left for `nix build --rebuild`
@@ -142,7 +166,6 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # it, so there is nothing to pattern-match and nothing to miss. Only
   # the second needs a shape, and `tempdir-check.sh` at the bottom is
   # what stops a third shape being found by somebody else.
-  demo_tmp="$(dirname "$demo")"
   demo_tmp_re="$(printf '%s' "$demo_tmp" | sed 's/[.[\*^$\/]/\\&/g')"
 
   # Likewise a fresh (nonexistent) settings file per scenario -- without
@@ -150,7 +173,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # machine running the harness happens to have (Settings.default_path
   # only isolates when BURL_UI_SETTINGS is set), so a developer who had
   # bumped their own font size would silently bake it into every golden.
-  settings="$(mktemp -d)/settings.json"
+  settings="$scenario_tmp/settings.json"
 
   # And a fresh (nonexistent) shader-trust store, for the same reason
   # one step further: `Burl::UI::ShaderTrust` records which `.burl`
@@ -166,7 +189,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # store being empty is already the answer -- but relying on that
   # would make the isolation a property of the fixture rather than of
   # the harness.
-  shader_trust="$(mktemp -d)/shader_trust.json"
+  shader_trust="$scenario_tmp/shader_trust.json"
 
   # #543's external-write hook, per scenario and by name, the way
   # `expect/<name>.rules` already is -- `external/<name>.write` holds one
@@ -238,7 +261,8 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # tried. `attach-me.txt` is in that golden and stays where it is; this
   # one has no business being in a picture about the file browser.
   if [ -n "${IMAGE_FIXTURE:-}" ]; then
-    image_fixture="$(mktemp -d)/test-card.png"
+    mkdir -p "$scenario_tmp/image"
+    image_fixture="$scenario_tmp/image/test-card.png"
     cp "$IMAGE_FIXTURE" "$image_fixture"
     script="${script//%IMAGE%/$image_fixture}"
   fi
@@ -262,7 +286,8 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # A third of these should generalise the substitution rather than add
   # a fourth `%TOKEN%`. Two is still cheaper as two.
   if [ -n "${WIDE_FIXTURE:-}" ]; then
-    wide_fixture="$(mktemp -d)/wide-card.png"
+    mkdir -p "$scenario_tmp/wide"
+    wide_fixture="$scenario_tmp/wide/wide-card.png"
     cp "$WIDE_FIXTURE" "$wide_fixture"
     script="${script//%WIDE%/$wide_fixture}"
   fi
@@ -409,7 +434,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # PPM is just a decode step for the rule checker (Crystal's stdlib
     # has no PNG reader), so it goes to scratch rather than the output
     # directory — 1MB per scenario of nothing anyone would look at.
-    ppm="$(mktemp -d)/$name.ppm"
+    ppm="$scenario_tmp/$name.ppm"
     magick "$actual" "$ppm"
     # stderr too: a usage error or an unhandled exception from the
     # checker is exactly the output that most needs to name its scenario.
@@ -592,6 +617,24 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   echo "ok   $name ($diff_pixels pixel(s) differ)"
   flush_rules
 done < "$SCENARIOS"
+
+# The last scenario's directories, and then the assertion that the
+# cleanup above did what it says: every directory this run created is
+# gone. A `continue` skips nothing here because the next iteration
+# cleans first, and the EXIT trap covers an early exit; this is the
+# positive control for both (#555).
+cleanup_scenario
+leaked=0
+for d in "${tmp_created[@]}"; do
+  if [ -e "$d" ]; then
+    echo "LEAK $d"
+    leaked=$((leaked + 1))
+  fi
+done
+if [ "$leaked" -gt 0 ]; then
+  echo "FAIL: $leaked scenario temp director(y/ies) survived the run -- the harness leaks (#555)"
+  exit 1
+fi
 
 if [ "$ran" -eq 0 ]; then
   echo "FAIL: no scenarios ran -- $SCENARIOS is empty or unreadable"
