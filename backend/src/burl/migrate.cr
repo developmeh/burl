@@ -212,7 +212,13 @@ module Burl
     # own: it drops `merkle_roots` outright, so the guard below has no
     # live root to read a tag off and the rebuild branch is what
     # repopulates the store.
-    CURRENT_VERSION = 21
+    #
+    # **22 is `notes.archived`** (#538): the flag that decides whether a
+    # note may be written to, and therefore a field
+    # `Merkle.serialize_note` covers. It is an `ALTER TABLE ADD COLUMN`
+    # and rewrites no row, so it sits between `#to_v21` and the rehash
+    # rather than among the steps that have to precede v21.
+    CURRENT_VERSION = 22
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -524,10 +530,25 @@ module Burl
             # it has to have run.
             migrated = true if to_v20(conn)
             # v21 (#542): binary hashes everywhere and the v5/v3
-            # serialisation. Last before the rehash, because it empties
-            # the store the rehash refills -- and because it must run
-            # after every step that rewrites a row the hash covers.
+            # serialisation. It empties the store the rehash refills,
+            # and it must run after every step that rewrites a row the
+            # hash covers.
+            #
+            # It used to say "last before the rehash" and is not any
+            # more: #538's v22 sits between the two. That is safe for
+            # the reason the sentence above is the operative one --
+            # v22 adds a column and rewrites no row, so it cannot
+            # invalidate anything v21 cleared.
             migrated = true if to_v21(conn)
+            # v22 (#538): `notes.archived`. Above the rehash and not
+            # optional about it -- `Merkle.serialize_note` will read
+            # this column, so the step that adds it has to have run
+            # before the tree is built, which is `#to_v9`'s reason for
+            # sitting where it does rather than `#to_v14`'s.
+            if !column?(conn, "notes", "archived")
+              to_v22(conn)
+              migrated = true
+            end
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -2622,6 +2643,23 @@ module Burl
       create_v21_tables!(conn)
       restore_v21_provenance!(conn, copies, imports)
       true
+    end
+
+    # 21 -> 22: `notes.archived` (#538), the flag that decides whether a
+    # note may be written to.
+    #
+    # `#to_v14`'s shape one column over -- ask `notes` for the column and
+    # nothing else (ADR-0025, #162) -- and `#to_v14`'s `ALTER TABLE`
+    # rather than a table rebuild, because the CHECK it adds is on the
+    # new column alone. A rebuild is what a CHECK over an *existing*
+    # column costs (see `#to_v9` and `#to_v19`), and there is none here.
+    #
+    # `NOT NULL DEFAULT 0` is what makes the ALTER legal on a populated
+    # table and is also the right answer: nothing is archived on a file
+    # that predates the feature.
+    private def self.to_v22(conn : DB::Connection) : Nil
+      conn.exec "ALTER TABLE notes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 " \
+                "CHECK (archived IN (0, 1))"
     end
 
     # One `published_copies` row, hashes as hex, carried across the

@@ -101,7 +101,41 @@ row 1 marker none
 # footer this line is asserting: **280,724 bytes at b4eb0dd6 and
 # 268,436 here.** The same probe file compiled against each worktree,
 # for the same reason the AC's two arms share one rig.
-footer_file scenario.burl - 262.1 KB - 6 notes
+#
+# 262.1 -> 266.1 KB with ticket #538, and every golden in the suite
+# moved again, for the reason the first entry above
+# gives: this string is drawn in every frame. Four kilobytes is one
+# page, and the cause is the smallest change in this list -- an
+# `ALTER TABLE notes ADD COLUMN archived`, which stores no rows at all.
+# What grows is `sqlite_schema`: the column's definition text, CHECK
+# included, is appended to the stored DDL, and that text is what
+# crosses the page boundary.
+#
+# The bare-schema half is measured the way its predecessors in this
+# list are, and not inferred from the footer this line asserts: a fresh
+# `sqlite3` database built from schema.sql is **61 pages before and 62
+# after**, page_size 4096 both times, 249,856 bytes against 253,952.
+#
+# **The fixture's half is NOT independently measured, and that is
+# stated rather than glossed** -- it is the 4.0 KB the harness itself
+# reported (`262.1 KB` -> `266.1 KB`), which is the number this line
+# asserts, so it is exactly the circularity every entry above avoids.
+# What makes it tolerable here rather than a break with the
+# convention: a column no row has ever written cannot cost more than
+# its own DDL, so the two halves are *predicted* to agree, and the
+# corroboration is a third database in the same run -- the same page,
+# 244.8 -> 248.8 KB, on `untitled.burl` in `import-refusal-wrapped`,
+# which shares nothing with this fixture but the schema.
+#
+# **That agreement is the anomaly in this list, not the rule.** #447
+# and #542 both kept their two numbers apart because the fixture's
+# history amplified them: 16 KB and 12 KB of real rows against one
+# page and *zero* from the bare schema. A change that moves rows can
+# cost a fixture far more than an empty database; a change that adds
+# only DDL costs both exactly once. The day somebody reads this entry
+# as licence to scale one number from the other, the entry above is
+# the one to read instead.
+footer_file scenario.burl - 266.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 
