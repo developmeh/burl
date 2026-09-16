@@ -577,9 +577,9 @@ module Burl
     def restore(note : Note, format : String = note.format,
                 blocks : Array(Blocks::Block)? = nil) : Note
       in_write_window do |conn|
-        restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension) { |rs| Note.from_result_set(rs) }
-          INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension)
-          VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension)
+        restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0) { |rs| Note.from_result_set(rs) }
+          INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension, view, archived)
+          VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension, :view, :archived)
           #{RETURNING_NOTE}
           SQL
         # The window runs to the end of `#resync_referrers!`, which is the
@@ -617,10 +617,28 @@ module Burl
           # would also be a claim this method cannot make.
           WriteConflicts.revive!(conn, blocks.map(&.stable_id)) if blocks
         end
-        # A restored note comes back with its original `stable_id`, so it
-        # hashes to exactly what it hashed to before the delete -- an undo
-        # puts the tree back byte for byte rather than producing a new
-        # identity that every other peer would see as a fresh note.
+        # A restored note comes back with its original `stable_id` **and
+        # with every column `Merkle.serialize_note` reads**, so it hashes
+        # to exactly what it hashed to before the delete -- an undo puts
+        # the tree back byte for byte rather than producing a new
+        # identity, or the same identity with different content, that
+        # every other peer would see as a change nobody made.
+        #
+        # **That sentence was false between `burl-note-v6` and #558.**
+        # `archived` joined the hash and did not join the INSERT above,
+        # so undoing the delete of an archived note produced a different
+        # hash, `Merkle::Diff` reported field `archived`, and a peer read
+        # the undo as an edit -- landing as a drain conflict on a field
+        # nobody had touched. The guarantee is the thing to assert, and
+        # `archive_restore_spec.cr` asserts it rather than the flag:
+        # a spec that only checked the column would have gone green on a
+        # fix that restored the value and moved the hash anyway.
+        #
+        # `view` rides along too, and it is the one column here that is
+        # **not** in the hash (schema.sql argues that at length). It is
+        # carried for the plainer reason: an undo that gave a note back
+        # in a different rendering than it was taken in has not put it
+        # back.
         @merkle.touch!(restored.id)
         restored
       end

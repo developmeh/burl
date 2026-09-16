@@ -106,6 +106,20 @@ module Burl
     # section", and anything inferring one from the other is wrong.
     # Filed as https://todo.sr.ht/~ninjapanzer/burl/562
     #
+    # **And `Notes#restore` is a third, since #558.** Restoring a
+    # deleted archived note has to give the flag back, or the undo
+    # silently changes the note and its hash -- so `#restore` sets it
+    # from the row it was handed, and `burl_note_restore` reaches that,
+    # which means the MCP has a path to an archived note that does not
+    # come through here.
+    #
+    # It differs from the conflict path in the other direction: a
+    # restore puts back **both** halves, because it is replaying a pair
+    # it captured rather than deciding either. So the three writers are
+    # this one (sets both, decides both), `#restore` (sets both,
+    # decides neither) and `Conflicts.resolve!` (sets one). #562 is
+    # about the third.
+    #
     # The order is load-bearing in two places. The move has to happen
     # while the note is still writable, because once the refusals land
     # every other write path will decline it -- including the move; and

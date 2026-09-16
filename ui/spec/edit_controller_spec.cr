@@ -929,3 +929,44 @@ describe "on_notes_changed (#507)" do
     end
   end
 end
+
+describe "Undoing the delete of an archived note (#538, #562)" do
+  # **The app path #538 left untested (#562).** The archive gesture made
+  # archived notes reachable from the tree, and nothing here had ever
+  # deleted one: `archived` does not appear anywhere else in this file.
+  # So the delete/undo population was incomplete the moment the state
+  # existed, and the two facts -- a new state, an existing verb -- were
+  # connected by nothing.
+  #
+  # Three keystrokes: archive, delete, Ctrl+Z. Before `Notes#restore`
+  # carried the column, the note came back **inside the Archive section
+  # with the flag clear** -- counted by the tree, ignored by every
+  # refusal, and hashing differently from the note that was deleted, so
+  # a peer read the undo as an edit nobody made.
+  it "undoes the delete of an archived note without un-archiving it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Settled")
+      Burl::Archive.archive!(notes, note.id)
+      before = notes.find_with_hash(note.id).not_nil![1]
+
+      tree = RaylibWidgets::TreeView(Burl::Note).new(notes.all)
+      section = notes.archive_section!
+      tree.expand(section.id)
+      tree.select_item(note.id)
+      ctl = Burl::UI::EditController.new(notes, tree)
+
+      ctl.delete_selected
+      notes.find(note.id).should be_nil
+
+      ctl.undo
+      back = notes.find(note.id).not_nil!
+      back.archived?.should be_true
+      back.parent_id.should eq(section.id)
+      # The guarantee rather than the field: what actually broke is
+      # `#restore`'s promise that an undo puts the tree back byte for
+      # byte, and a peer is what notices.
+      notes.find_with_hash(note.id).not_nil![1].should eq(before)
+    end
+  end
+end
