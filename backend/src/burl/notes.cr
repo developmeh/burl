@@ -18,7 +18,11 @@ module Burl
   # same comment-worthy caveats — if `queries.sql` changes, change this to
   # match, not the other way around.
   class Notes
-    record SearchHit, id : Int64, title : String, rank : Float64
+    # `archived` since #538: a search returns archived notes rather
+    # than hiding them, and the caller groups on this rather than
+    # consuming two collections. See `Burl::Search::Section#archived`,
+    # which carries the same decision one layer up.
+    record SearchHit, id : Int64, title : String, rank : Float64, archived : Bool
 
     # Raised by `move` instead of letting `parent_id` be set to a value
     # `would_cycle?` already flagged -- docs/design/0002-schema.md is
@@ -1975,14 +1979,18 @@ module Burl
     def search(query : String, limit : Int32 = 20) : Array(SearchHit)
       hits = [] of SearchHit
       @db.query(<<-SQL, query, limit) do |rs|
-        SELECT n.id, n.title, bm25(notes_fts, 2.0, 1.0) AS rank
+        SELECT n.id, n.title, bm25(notes_fts, 2.0, 1.0) AS rank, n.archived
         FROM notes_fts
         JOIN notes n ON n.id = notes_fts.rowid
         WHERE notes_fts MATCH :query
-        ORDER BY rank
+        -- Live results lead, archived ones follow: the grouping Paul
+        -- asked for, produced by the query rather than re-sorted by
+        -- every caller. Within each group the original order is
+        -- untouched.
+        ORDER BY archived, rank
         LIMIT :limit
         SQL
-        rs.each { hits << SearchHit.new(rs.read(Int64), rs.read(String), rs.read(Float64)) }
+        rs.each { hits << SearchHit.new(rs.read(Int64), rs.read(String), rs.read(Float64), rs.read(Int64) != 0) }
       end
       hits
     end
@@ -1991,8 +1999,8 @@ module Burl
     # `~*` regex flag when the caller wants plain substring matching
     # rather than a real pattern (SQLite's LIKE is ASCII case-insensitive
     # by default).
-    def search_like(query : String, limit : Int32 = 20) : Array({Int64, String})
-      results = [] of {Int64, String}
+    def search_like(query : String, limit : Int32 = 20) : Array({Int64, String, Bool})
+      results = [] of {Int64, String, Bool}
       # `\\`, not `\`: Crystal heredocs process escape sequences like a
       # double-quoted string, so a literal `'\'` here gets read as an
       # escaped quote and silently becomes `''` (empty) by the time
@@ -2000,14 +2008,14 @@ module Burl
       # then rejects `ESCAPE ''` outright, at least, rather than
       # miscompiling silently).
       @db.query(<<-SQL, query, limit) do |rs|
-        SELECT id, title
+        SELECT id, title, archived
         FROM notes
         WHERE title LIKE '%' || :query || '%' ESCAPE '\\'
            OR body LIKE '%' || :query || '%' ESCAPE '\\'
-        ORDER BY title
+        ORDER BY archived, title
         LIMIT :limit
         SQL
-        rs.each { results << {rs.read(Int64), rs.read(String)} }
+        rs.each { results << {rs.read(Int64), rs.read(String), rs.read(Int64) != 0} }
       end
       results
     end
@@ -2029,16 +2037,16 @@ module Burl
     # Same `LIKE ... ESCAPE '\\'` shape as `#search_like` (see its own
     # note on why the backslash is doubled), and the same ASCII
     # case-insensitivity SQLite's LIKE gives for free.
-    def search_titles_like(query : String, limit : Int32 = 20) : Array({Int64, String})
-      results = [] of {Int64, String}
+    def search_titles_like(query : String, limit : Int32 = 20) : Array({Int64, String, Bool})
+      results = [] of {Int64, String, Bool}
       @db.query(<<-SQL, query, limit) do |rs|
-        SELECT id, title
+        SELECT id, title, archived
         FROM notes
         WHERE title LIKE '%' || :query || '%' ESCAPE '\\'
-        ORDER BY title
+        ORDER BY archived, title
         LIMIT :limit
         SQL
-        rs.each { results << {rs.read(Int64), rs.read(String)} }
+        rs.each { results << {rs.read(Int64), rs.read(String), rs.read(Int64) != 0} }
       end
       results
     end
@@ -2047,16 +2055,16 @@ module Burl
     # crystal-sqlite3 registers a `regexp` function (backed by Crystal's
     # own `Regex`) on every connection it opens, so `REGEXP` works with no
     # extra setup -- verified against the actual driver.
-    def search_regexp(pattern : String, limit : Int32 = 20) : Array({Int64, String})
-      results = [] of {Int64, String}
+    def search_regexp(pattern : String, limit : Int32 = 20) : Array({Int64, String, Bool})
+      results = [] of {Int64, String, Bool}
       @db.query(<<-SQL, pattern, limit) do |rs|
-        SELECT id, title
+        SELECT id, title, archived
         FROM notes
         WHERE title REGEXP :pattern OR body REGEXP :pattern
-        ORDER BY title
+        ORDER BY archived, title
         LIMIT :limit
         SQL
-        rs.each { results << {rs.read(Int64), rs.read(String)} }
+        rs.each { results << {rs.read(Int64), rs.read(String), rs.read(Int64) != 0} }
       end
       results
     end

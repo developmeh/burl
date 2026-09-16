@@ -216,6 +216,21 @@ module Burl
       title : String,
       title_hit : Bool,
       title_spans : Array(Span),
+      # Whether the note this section is about is archived (#538).
+      #
+      # **A flag on the row rather than a second collection**, and that
+      # is the decision rather than an implementation detail: archived
+      # notes are *returned*, not filtered out, because Paul's framing
+      # is that an archived note is data -- a compacted fact, settled
+      # rather than hidden. What changes is how it is *presented*: live
+      # results lead, archived ones follow as a distinct labelled
+      # group, and both the app and the MCP section on this one field.
+      #
+      # A caller that ignores it gets everything, which is what the
+      # `[[` picker and every traversal path want. A caller that reads
+      # it can group. Neither has to consume two collections or learn a
+      # second response shape the day a filter arrives.
+      archived : Bool,
       lines : Array(Line) do
       def hit_lines : Array(Line)
         lines.select(&.hit?)
@@ -468,6 +483,24 @@ module Burl
 
       candidates = included || notes.all
       candidates = candidates.reject { |note| excluded.includes?(note.id) } unless excluded.empty?
+      # **Live notes first, archived ones after -- classified, not
+      # discarded (#538).** An archived note still matches and is still
+      # returned; what it loses is the lead. `Section#archived` is the
+      # flag the app and the MCP section on, and this ordering is what
+      # makes "a distinct group below the live results" fall out of a
+      # single collection rather than needing two.
+      #
+      # `Array#partition` is stable, so within each group the notebook
+      # order `#all` produced is untouched -- which matters because
+      # every ordering assertion in `search_spec` is about that order
+      # and none of them is about archiving.
+      #
+      # Here rather than in `Notes#all`: `#all` feeds the tree, the
+      # pickers and every selection surface, and an archived note is
+      # still in the notebook. This is a statement about how a *query*
+      # presents its answer.
+      live, archived = candidates.partition { |note| !note.archived? }
+      candidates = live + archived
       {candidates, skipped}
     end
 
@@ -519,6 +552,7 @@ module Burl
 
       Section.new(note_id: note.id, stable_id: note.stable_id, title: note.title,
         title_hit: !title_spans.empty?, title_spans: title_spans,
+        archived: note.archived?,
         lines: document_lines(lines, hits, spans, query.effective_context_lines))
     end
 
