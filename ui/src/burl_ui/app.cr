@@ -1569,6 +1569,34 @@ module Burl
         @dictionary_selected = 0
         @dictionary_scroll = RaylibWidgets::Scrollbar.new
         @dictionary_armed = nil
+        # #538's armed archive, beside `@dictionary_armed` above because
+        # it is the same kind of state and **the consequence of missing
+        # it here is the worst of the three**.
+        #
+        # This method opens a *different database*. `@armed_archive` is a
+        # note id, and an id from the old file is a perfectly valid id in
+        # the new one -- pointing at some unrelated note. The per-frame
+        # sweep in `#update` retires an arm whose id is not the
+        # selection, which covers almost every case and not the one that
+        # matters: if the new tree's selection happens to carry the same
+        # id, the question stays up, now attached to a note the person
+        # has never seen, one press from squashing its history.
+        #
+        # `app_attachments.cr` guards the identical hazard for its own
+        # arm and says why in the same terms -- *"a red `remove ...?`
+        # pointing at a file the user never armed"*. That is a deleted
+        # handle; this is a note's version history.
+        #
+        # The named method rather than a bare assignment, matching
+        # `#disarm_attachment!` twenty lines down -- this file already
+        # cleared BOTH other arms here, which is what makes this an
+        # omission from a complete enumeration rather than a gap in an
+        # incomplete one.
+        #
+        # `initialize` needs no such line: `@armed_archive` is declared
+        # with a default in `app_archive_gesture.cr`. This method is the
+        # one that re-enters a constructed app.
+        disarm_archive!
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
