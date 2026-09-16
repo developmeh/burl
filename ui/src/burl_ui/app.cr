@@ -5240,9 +5240,31 @@ module Burl
         # the keys went elsewhere is a state the app sits in, and Escape
         # is the key that closes what is visible. Without this arm the
         # strip could be drawn in `Tree` with no key reaching it.
+        #
+        # ...and #538's armed archive, which is the sixth member and was
+        # **missed when it was added**. The gesture landed with
+        # `disarm_archive!` inside the `"escape"` entry, which is correct
+        # and was unreachable: this guard is an explicit enumeration of
+        # the states Escape may leave, and a state not named here cannot
+        # dispatch the action that would leave it. So Escape did nothing
+        # at all on an armed row.
+        #
+        # Worth the paragraph because of how it stayed hidden. The
+        # scenario written for it -- `archive-disarmed`, script
+        # `archive,escape` -- dispatches `"escape"` straight into
+        # `#build_actions` and **never runs this method**, so it passed
+        # against the broken build and would pass against it forever.
+        # That is precisely what the note at the top of this comment
+        # says about `#assign_matrix_task!`, one member and one lane
+        # apart, and it was read while this was being written.
+        #
+        # This one is the most costly of the six to have missing: the
+        # other five abandon a drag, a removal, an offer or a strip, and
+        # this one is the only question standing in front of a step that
+        # squashes a note's history.
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
            (@drag_item_id || matrix_dragging? || @armed_attachment ||
-           shader_offer_visible? || @search_open)
+           shader_offer_visible? || @search_open || @armed_archive)
           @actions["escape"].call
           return
         end

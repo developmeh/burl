@@ -27,3 +27,23 @@ archive_armed none
 # and this is the frame that holds them together.
 row 0 rendered_as text
 row 0 title Welcome
+
+# ## THIS SCENARIO CANNOT WITNESS THE GUARD IT LOOKS LIKE IT WITNESSES
+#
+# Stated because the opposite is the natural reading, and because this
+# frame passed against a build where Escape did nothing at all.
+#
+# `BURL_UI_SCRIPT` dispatches `escape` straight into `App#build_actions`
+# and never runs `#update_tree`, where the real Escape key lives. That
+# key is gated on an explicit enumeration of the states Escape may
+# leave, and #538's armed archive was **missing from it** -- so on a
+# real keyboard the question stayed up and this scenario went green,
+# because the script took a door the person does not have.
+#
+# What this frame does assert is still worth having: that the `"escape"`
+# entry clears the arm and touches nothing else. What it cannot assert
+# is that a key reaches that entry. That half is held by the
+# enumeration in `app.cr#update_tree` and by the comment beside it, and
+# the only instrument that can check it is a real display -- which is
+# what HANDOFF says in general and what the comment one member above
+# `@armed_archive` in that list says about this exact hazard.
