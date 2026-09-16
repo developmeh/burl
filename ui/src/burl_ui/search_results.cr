@@ -254,31 +254,32 @@ module Burl
         end
         # Live sections, then the archived ones under a band (#538).
         #
-        # **The band is drawn iff the DOCUMENT says it is grouped**, not
-        # because an archived section exists. Those two come apart the
-        # moment #540's `archived:` clause lands: a person who asks to
-        # see archived notes gets them *in* the live answer, every row
-        # still carrying `archived: true` -- because the flag is a fact
-        # about the note, not a statement about where it sits in this
-        # answer -- and the band must be **absent**, not present-and-
-        # empty. An arm that asserted "band appears because a section is
-        # archived" would pass today and be wrong then.
-        if grouped_archived?(document)
+        # **The band is drawn iff the DOCUMENT says so**, never because a
+        # section carries the flag. `Document#archived_band?` is
+        # `query.include_archived? && sections.any?(&.archived)` -- so a
+        # person who did not ask gets no archived rows at all, and one
+        # who asked and matched only live notes gets no band. The flag
+        # labels a row; the document decides the shape of the answer.
+        #
+        # A shared *rule* kept in step across two lanes is how a seam
+        # rots; a shared *fact* on a document both hold cannot drift.
+        if document.archived_band?
           live, archived = split_archived(document)
           append_sections(rows, live, by_line)
-          # **The engine will not have emitted a notice here.**
-          # `Document#empty_text` says "no hits" only when `sections` is
-          # empty, and archived sections are sections -- so when nothing
-          # live matched, the document is not empty and the early return
-          # above did not fire. The notice is this method's to add.
+          # **No notice here, and that is a reversal of an earlier
+          # ruling rather than an omission.**
           #
-          # It leads, per the ruling: live results lead, and when there
-          # are none, *saying so is the lead*. The person asked about
-          # their working set and "nothing in your live notes" is the
-          # answer to the question they asked. It also disambiguates a
-          # frame that is otherwise unreadable -- a band with nothing
-          # above it could equally mean the live group failed to render.
-          rows << Row.new(kind: Kind::Notice, text: LIVE_EMPTY_NOTICE) if live.empty?
+          # When the default returned both sets, "nothing in your live
+          # notes" was the answer to a question the person had asked, and
+          # a band with nothing above it was ambiguous. Under an opt-in
+          # default the sentence becomes false: reaching this branch
+          # means the person **asked** for archived notes and archived
+          # notes **matched**, so there are hits. A `no hits` line above
+          # a band with results under it contradicts the rows beneath it,
+          # which is the same defect the band's count exists to prevent
+          # one pane over.
+          #
+          # An empty live group now says what it should by being empty.
           rows << Row.new(kind: Kind::Blank, text: "") unless rows.empty?
           rows << Row.new(kind: Kind::ArchivedBand,
             text: archived_band_text(archived.size))
@@ -288,43 +289,6 @@ module Burl
         end
         rows
       end
-
-      # Whether this answer groups its archived matches under a band.
-      #
-      # **SEAM, and it becomes `document.archived_band?` the moment that
-      # field lands** -- a one-line delegation, already agreed: the
-      # document decides, and this pane draws what it is told. A shared
-      # *rule* kept in step across two lanes is how a seam rots; a shared
-      # *fact* on a document both hold cannot drift.
-      #
-      # Computed locally only because the field is not in the tree yet,
-      # and the local value is **provably the same today**: `archived_band?`
-      # is "grouped AND at least one section archived", and nothing can
-      # un-group an answer until the `archived:` clause exists. So this
-      # is not a second opinion about the same question -- it is the same
-      # question with one term that is currently a constant.
-      #
-      # It is also why the arm that matters most cannot be written yet:
-      # "archived sections present, band correctly absent" needs a
-      # document that says `false` while carrying archived rows, and
-      # nothing can produce one here. That arm is owed, and it is the one
-      # that proves this gate is not keyed on the flag.
-      private def self.grouped_archived?(document : Burl::Search::Document) : Bool
-        document.sections.any?(&.archived)
-      end
-
-      # What the notice says when nothing live matched but archived notes
-      # did (#538).
-      #
-      # **The same words `Search::Document#empty_text` uses**, and
-      # duplicated on purpose rather than reached for: that method
-      # returns `nil` in exactly this case, because `sections` is not
-      # empty. So the string cannot be borrowed from it at runtime, and
-      # the two spellings are pinned together by a spec instead -- see
-      # `search_results_spec.cr`, which builds a genuinely empty document
-      # and asserts its notice matches this constant. Duplicated with a
-      # check beats duplicated silently.
-      LIVE_EMPTY_NOTICE = "no hits"
 
       # The sections to show below the band, and the ones to show above
       # it (#538).

@@ -649,7 +649,7 @@ describe Burl::UI::SearchResults do
         retired = notes.create(nil, "A retired sqlite", body: "chose sqlite here")
         notes.create(nil, "B current sqlite", body: "chose sqlite here")
         notes.set_archived(retired.id, true)
-        rows = rows_for(notes, Q.new(text: "sqlite"))
+        rows = rows_for(notes, Q.new(text: "sqlite", include_archived: true))
 
         # Presence first, position second: a bare `.not_nil!` on a
         # missing band raises NilAssertionError, which names no claim --
@@ -679,7 +679,7 @@ describe Burl::UI::SearchResults do
           body: "chose sqlite here\nand sqlite again")
         notes.create(nil, "B current sqlite", body: "chose sqlite here")
         notes.set_archived(retired.id, true)
-        rows = rows_for(notes, Q.new(text: "sqlite"))
+        rows = rows_for(notes, Q.new(text: "sqlite", include_archived: true))
 
         rows.any?(&.kind.archived_band?).should be_true
         band = rows.find { |r| r.kind.archived_band? }.not_nil!
@@ -708,48 +708,6 @@ describe Burl::UI::SearchResults do
       end
     end
 
-    it "leads with the notice when only archived notes matched" do
-      # The ruling: live results lead, and when there are none, saying so
-      # IS the lead.
-      #
-      # **The tell is that a `Notice` exists at all**, not where the band
-      # sits. `Document#empty_text` returns "no hits" only when `sections`
-      # is empty, and an archived section is a section -- so under a
-      # no-op this note is simply a live hit, the document is not empty,
-      # and there is no notice to emit. Asserting the band's *position*
-      # would pass on that wrong frame; asserting the notice cannot.
-      with_notes do |notes|
-        retired = notes.create(nil, "A retired sqlite", body: "chose sqlite here")
-        notes.set_archived(retired.id, true)
-        rows = rows_for(notes, Q.new(text: "sqlite"))
-
-        # Both presences asserted before either position, so the two
-        # mutations this arm is meant to separate fail on DIFFERENT
-        # lines: removing the band leaves the notice, forcing the gate
-        # false leaves neither.
-        rows.any?(&.kind.notice?).should be_true
-        rows.any?(&.kind.archived_band?).should be_true
-        notice = rows.index { |r| r.kind.notice? }.not_nil!
-        band = rows.index { |r| r.kind.archived_band? }.not_nil!
-        notice.should be < band
-        rows[notice].text.should eq(Results::LIVE_EMPTY_NOTICE)
-        rows.select(&.kind.section?).map(&.text).should eq(["A retired sqlite"])
-      end
-    end
-
-    it "spells that notice the way the engine spells an empty document" do
-      # `LIVE_EMPTY_NOTICE` duplicates `Document#empty_text`'s words
-      # because that method returns nil in the archived-only case and the
-      # string cannot be borrowed at runtime. This pins the two together:
-      # a genuinely empty document's notice must read the same. Duplicated
-      # with a check beats duplicated silently.
-      with_notes do |notes|
-        notes.create(nil, "Unrelated", body: "nothing matching here")
-        rows = rows_for(notes, Q.new(text: "sqlite"))
-        rows.find { |r| r.kind.notice? }.not_nil!.text.should eq(Results::LIVE_EMPTY_NOTICE)
-      end
-    end
-
     it "draws no band when nothing matched at all" do
       # The arm that catches a band emitted unconditionally: it fails
       # nothing else in this set.
@@ -758,6 +716,41 @@ describe Burl::UI::SearchResults do
         rows = rows_for(notes, Q.new(text: "sqlite"))
         rows.any?(&.kind.archived_band?).should be_false
       end
+    end
+
+    it "draws no band when archived sections are present but the query did not ask" do
+      # **The arm the engine cannot produce, built by hand.**
+      #
+      # `Search.run` will not return archived sections for a query that
+      # did not opt in, so `archived_band?`'s two conjuncts are never
+      # independently false through the engine -- the second is
+      # incidentally true whenever the first is, and a mutation deleting
+      # `query.include_archived? &&` would leave every engine-driven arm
+      # green. That is the same blindness the sibling lane hit one layer
+      # down, and the same answer: `Search::Document` is a plain record
+      # with public fields, so the state can be constructed directly.
+      #
+      # It asserts against the **flag**, not against "the app cannot opt
+      # in". That second sentence is a fact about today -- there is no
+      # control in the drawer yet -- and this arm has to survive the day
+      # there is one.
+      section = Search::Section.new(
+        note_id: 1_i64, stable_id: "0de00000000000000000000000000001",
+        title: "A retired sqlite", title_hit: true,
+        title_spans: [] of Search::Span, lines: [] of Search::Line,
+        archived: true)
+      document = Search::Document.new(
+        query: Q.new(text: "sqlite"), # NOT opted in
+        sections: [section], skipped: [] of Search::Skip, error: nil,
+        widenings: [] of Search::Widening, searched: 1, total: 1)
+
+      document.archived_band?.should be_false
+      rows = Results.rows(document)
+      rows.any?(&.kind.archived_band?).should be_false
+      # And the section is still drawn -- "no band" must not mean
+      # "dropped". The document holds it, so the pane shows it; what the
+      # query did not ask for is the *grouping*.
+      rows.select(&.kind.section?).map(&.text).should eq(["A retired sqlite"])
     end
   end
 end
