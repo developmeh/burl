@@ -24,6 +24,30 @@ private def said(query : Burl::Search::Query) : Array(String)
 end
 
 describe Burl::UI::FiltersPanel do
+  # ## Only `include_archived` gets a render frame, and that is the ARGUMENT
+  #
+  # Written down here because the obvious later tidy-up is to "complete
+  # the set" by photographing the other two, and that would be undoing a
+  # decision rather than filling a gap.
+  #
+  # All three fields are asserted from both ends *at this layer*, which
+  # is what #560's criterion asks for: expressibility. Only
+  # `include_archived` also has a render scenario
+  # (`searches-archived-filter`, with `searches-regex-glyph` as its
+  # negative arm), and the asymmetry is #560's own reasoning rather than
+  # a shortcut somebody took:
+  #
+  # > `case_sensitive` and `context_lines` change **how** results are
+  # > matched and shown. They have been under-described since they
+  # > existed and nobody has minded. `include_archived` changes **which
+  # > notes are eligible.**
+  #
+  # A frame costs a golden that has to be re-recorded by every future
+  # change to that pane, so it is spent on the field that makes a saved
+  # view *unreadable* and not on the two that make it under-described.
+  # If a later change makes one of those two change which notes are
+  # returned, it earns a frame then -- on that argument, not on
+  # symmetry.
   # The guard #560's acceptance criteria asks for by name, and the
   # reason this ticket was filed as three fields rather than as
   # "archived is missing": adding three rows closes today's complaint
