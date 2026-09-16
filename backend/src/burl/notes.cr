@@ -52,6 +52,113 @@ module Burl
       include_archived ? "" : "AND #{column} = 0"
     end
 
+    # How many notes a search **would** match, split live and archived,
+    # ignoring any limit (#559).
+    #
+    # ## Why this exists at all
+    #
+    # `#search`, `#search_like`, `#search_titles_like` and
+    # `#search_regexp` apply their limit in SQL, so what they return
+    # cannot say whether there was more. Every other listing in the MCP
+    # table reports a full count above a listing that may be shorter --
+    # `burl_search` was the one that could not, and archiving made it
+    # visible: `ORDER BY archived, ...` puts live rows first, so a
+    # caller that explicitly opted into archived notes and had its
+    # limit filled by live ones got an answer with nothing archived in
+    # it and no way to tell.
+    #
+    # **The bug is older and wider than archiving**: the same query has
+    # always been able to truncate silently for any caller. Archiving
+    # supplied a loud symptom for a quiet defect.
+    #
+    # ## Why a second query rather than counting the rows
+    #
+    # Counting what came back counts the page. Dropping the SQL limit
+    # and counting in Crystal would make `burl_search` fetch every
+    # match for a common word, which is the cost the limit is there to
+    # avoid. One `GROUP BY archived` over the same predicate is two
+    # rows at most and stays indexed.
+    #
+    # **And the predicate is shared rather than repeated.** Each mode's
+    # `WHERE` is built once and used by both its row query and this
+    # one, so they cannot drift -- which is the failure `TERM_KEYS`'
+    # comment already names one file over ("a key in `#serialize` and
+    # not `#parse` is a silent half-feature") and which #557 is filed
+    # about in a third place.
+    record SearchTotals, live : Int32, archived : Int32 do
+      def total : Int32
+        live + archived
+      end
+    end
+
+    def search_totals(query : String, include_archived : Bool = false) : SearchTotals
+      totals_from(<<-SQL, query, include_archived)
+        SELECT n.archived, COUNT(*)
+        FROM notes_fts
+        JOIN notes n ON n.id = notes_fts.rowid
+        #{fts_where(include_archived)}
+        GROUP BY n.archived
+        SQL
+    end
+
+    def search_titles_like_totals(query : String,
+                                  include_archived : Bool = false) : SearchTotals
+      totals_from(<<-SQL, query, include_archived)
+        SELECT archived, COUNT(*) FROM notes
+        #{titles_like_where(include_archived)}
+        GROUP BY archived
+        SQL
+    end
+
+    def search_regexp_totals(pattern : String,
+                             include_archived : Bool = false) : SearchTotals
+      totals_from(<<-SQL, pattern, include_archived)
+        SELECT archived, COUNT(*) FROM notes
+        #{regexp_where(include_archived)}
+        GROUP BY archived
+        SQL
+    end
+
+    private def totals_from(sql : String, arg : String,
+                            include_archived : Bool) : SearchTotals
+      live = 0
+      archived = 0
+      @db.query(sql, arg) do |rs|
+        rs.each do
+          flag = rs.read(Int64) != 0
+          count = rs.read(Int64).to_i32
+          flag ? (archived = count) : (live = count)
+        end
+      end
+      # A caller that did not opt in gets `archived: 0` because the
+      # predicate excluded them -- not because there are none. That is
+      # the same answer the rows give and the same answer the clause
+      # means, so the two cannot disagree.
+      SearchTotals.new(live: live, archived: archived)
+    end
+
+    # The four predicates, each written once and read twice: by the
+    # query that returns rows and by the one that counts them.
+    private def fts_where(include_archived : Bool) : String
+      "WHERE notes_fts MATCH :query #{archived_clause(include_archived, "n.archived")}"
+    end
+
+    private def like_where(include_archived : Bool) : String
+      "WHERE (title LIKE '%' || :query || '%' ESCAPE '\\' " \
+      "OR body LIKE '%' || :query || '%' ESCAPE '\\') " \
+      "#{archived_clause(include_archived)}"
+    end
+
+    private def titles_like_where(include_archived : Bool) : String
+      "WHERE title LIKE '%' || :query || '%' ESCAPE '\\' " \
+      "#{archived_clause(include_archived)}"
+    end
+
+    private def regexp_where(include_archived : Bool) : String
+      "WHERE (title REGEXP :pattern OR body REGEXP :pattern) " \
+      "#{archived_clause(include_archived)}"
+    end
+
     # Raised by `move` instead of letting `parent_id` be set to a value
     # `would_cycle?` already flagged -- docs/design/0002-schema.md is
     # explicit that this is application-enforced, not a schema constraint.
@@ -2011,8 +2118,7 @@ module Burl
         SELECT n.id, n.title, bm25(notes_fts, 2.0, 1.0) AS rank, n.archived
         FROM notes_fts
         JOIN notes n ON n.id = notes_fts.rowid
-        WHERE notes_fts MATCH :query
-              #{archived_clause(include_archived, "n.archived")}
+        #{fts_where(include_archived)}
         -- Live results lead, archived ones follow: the grouping Paul
         -- asked for, produced by the query rather than re-sorted by
         -- every caller. Within each group the original order is
@@ -2041,9 +2147,7 @@ module Burl
       @db.query(<<-SQL, query, limit) do |rs|
         SELECT id, title, archived
         FROM notes
-        WHERE (title LIKE '%' || :query || '%' ESCAPE '\\'
-               OR body LIKE '%' || :query || '%' ESCAPE '\\')
-              #{archived_clause(include_archived)}
+        #{like_where(include_archived)}
         ORDER BY archived, title
         LIMIT :limit
         SQL
@@ -2075,8 +2179,7 @@ module Burl
       @db.query(<<-SQL, query, limit) do |rs|
         SELECT id, title, archived
         FROM notes
-        WHERE title LIKE '%' || :query || '%' ESCAPE '\\'
-              #{archived_clause(include_archived)}
+        #{titles_like_where(include_archived)}
         ORDER BY archived, title
         LIMIT :limit
         SQL
@@ -2095,8 +2198,7 @@ module Burl
       @db.query(<<-SQL, pattern, limit) do |rs|
         SELECT id, title, archived
         FROM notes
-        WHERE (title REGEXP :pattern OR body REGEXP :pattern)
-              #{archived_clause(include_archived)}
+        #{regexp_where(include_archived)}
         ORDER BY archived, title
         LIMIT :limit
         SQL
