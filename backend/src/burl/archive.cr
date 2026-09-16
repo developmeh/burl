@@ -91,8 +91,20 @@ module Burl
 
     # The transition (#538): the section exists, the note moves into it,
     # the flag goes on, and the note's unpinned history goes.
-    # **The one write an archived note accepts**, and the only thing in
-    # this codebase that sets the flag true.
+    # **The one write an archived note accepts.**
+    #
+    # It is **not** the only thing that sets the flag true, which this
+    # comment claimed until it was checked: `Conflicts.resolve!` does
+    # too, at `conflicts.cr:945` --
+    # `when "archived" then notes.set_archived(note_id, theirs.archived)`
+    # -- and `archived` is in `Import::SCALAR_FIELDS`, so that arm is
+    # reachable by any drain whose peer archived a note.
+    #
+    # The difference matters to a reader: this method is
+    # reparent-then-flag-then-squash, and the conflict path is **flag
+    # only**. So `archived = 1` does not imply "inside the `Archive`
+    # section", and anything inferring one from the other is wrong.
+    # Filed as https://todo.sr.ht/~ninjapanzer/burl/562
     #
     # The order is load-bearing in two places. The move has to happen
     # while the note is still writable, because once the refusals land
@@ -114,7 +126,26 @@ module Burl
     # base survives, and the bytes come back when that pin ages out and
     # the next compaction runs. That is Paul's "squash A" and it is why
     # archiving can never make `Import.require_base!` refuse a drain.
-    def self.archive!(notes : Notes, id : Int64) : Nil
+    #
+    # **Returns how many objects the squash collected** (#538).
+    # `#squash_note!` has always returned that count and this method
+    # used to declare `: Nil` and throw it away; declaring it costs
+    # nothing and no caller that ignores it changes.
+    #
+    # **Nothing in the UI displays it, deliberately.** #538's gesture
+    # reported it in the footer until the premise behind that report was
+    # refuted: this count is a strict subset of what `#gc!` deletes on
+    # the same reachability, and `Database#compact!` runs `#gc!` unasked
+    # behind `App#save_or_compact!`. So the squash collects nothing that
+    # was not already going -- it brings one note's collection forward
+    # -- and a figure shown at the moment of the gesture attributed a
+    # loss to it that it does not cause.
+    #
+    # The value is still worth returning. It distinguishes "archived,
+    # collected nothing" from "did not archive", which a caller reading
+    # the tree cannot, and it is the honest measure of what this call
+    # freed for anybody counting bytes rather than warning a person.
+    def self.archive!(notes : Notes, id : Int64) : Int64
       section = notes.archive_section!
       raise Error.new("the Archive section cannot be archived") if id == section.id
       stable_id = notes.find(id).try(&.stable_id) ||

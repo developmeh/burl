@@ -116,6 +116,18 @@ module Burl
         source.is_a?(VirtualNote::SearchSource) ? source.query.terms : [] of Search::Term
       end
 
+      # This reference's query, or nil for a source that has no query.
+      #
+      # `#reference_chips` above reads `source.query.terms` through the
+      # same `is_a?` and this is that read stopping one step earlier --
+      # #560 needs three scalar fields rather than the terms, and a
+      # second narrowing written out longhand beside the first would be
+      # two places to keep agreeing about which sources have a query.
+      private def reference_query(ref : VirtualNote::Reference) : Search::Query?
+        source = ref.source
+        source.is_a?(VirtualNote::SearchSource) ? source.query : nil
+      end
+
       # --- geometry ------------------------------------------------------
       #
       # Pure functions of retained state, like every other section in
@@ -314,6 +326,34 @@ module Burl
         rows << filter_row("context.filters.kinds", kinds.join(", ")) unless kinds.empty?
         if scope = reference_scope(ref)
           rows << filter_row("context.filters.scope", scope)
+        end
+        # #560's three: `case_sensitive`, `context_lines` and
+        # `include_archived`, each drawn only when it is not at this
+        # query's default. `FiltersPanel` decides them and lives in its
+        # own raylib-free file so the deciding can be specced -- `App`
+        # cannot be constructed without a GPU, so a rule written as a
+        # method here is a rule nothing asserts.
+        #
+        # **The ids are literals here rather than built there**, because
+        # `region-promise-check.sh` reads a declaration off
+        # `filter_row("name", ...)` and cannot see an id inside a tuple
+        # -- and its own note says to move the declaration rather than
+        # widen the grep, which is what #493 and #507 each did.
+        #
+        # Last, under the scope row, because they qualify a search the
+        # rows above have already identified. A reader who stops at the
+        # scope row has read what the search is *for*; these say how it
+        # runs, and one of them says which notes it may return at all.
+        if q = reference_query(ref)
+          if text = FiltersPanel.case_text(q)
+            rows << filter_row("context.filters.case", text)
+          end
+          if text = FiltersPanel.lines_text(q)
+            rows << filter_row("context.filters.lines", text)
+          end
+          if text = FiltersPanel.archived_text(q)
+            rows << filter_row("context.filters.archived", text)
+          end
         end
         rows
       end

@@ -1,0 +1,50 @@
+# Escape while the archive question is up (#538).
+#
+# The third member of the `disarm_attachment!` / `disarm_dictionary!`
+# family, and the one that matters most: the other two arm the removal
+# of a word or an attachment handle, and this one arms a step that
+# reparents a note and makes it read-only. Somebody who armed it by
+# accident reaches
+# for the key every other state in this app answers to, and it has to be
+# answered here.
+mode Tree
+
+# Nothing moved -- the same two roots, no `Archive` section, the same
+# selection. Identical to `archive-armed` in every respect except the
+# one below, which is the point: Escape took the question and nothing
+# else.
+rows 2
+row 1 title Second root note
+selected 0
+
+# The question is gone from the model...
+archive_armed none
+
+# ...and the row is an ordinary row again. Both, rather than either:
+# a disarm that cleared the field and left the row drawing red would
+# photograph a question the app would no longer answer, and a disarm
+# that redrew the row while leaving the field set would leave the next
+# press archiving with no question on screen. They are separate facts
+# and this is the frame that holds them together.
+row 0 rendered_as text
+row 0 title Welcome
+
+# ## THIS SCENARIO CANNOT WITNESS THE GUARD IT LOOKS LIKE IT WITNESSES
+#
+# Stated because the opposite is the natural reading, and because this
+# frame passed against a build where Escape did nothing at all.
+#
+# `BURL_UI_SCRIPT` dispatches `escape` straight into `App#build_actions`
+# and never runs `#update_tree`, where the real Escape key lives. That
+# key is gated on an explicit enumeration of the states Escape may
+# leave, and #538's armed archive was **missing from it** -- so on a
+# real keyboard the question stayed up and this scenario went green,
+# because the script took a door the person does not have.
+#
+# What this frame does assert is still worth having: that the `"escape"`
+# entry clears the arm and touches nothing else. What it cannot assert
+# is that a key reaches that entry. That half is held by the
+# enumeration in `app.cr#update_tree` and by the comment beside it, and
+# the only instrument that can check it is a real display -- which is
+# what HANDOFF says in general and what the comment one member above
+# `@armed_archive` in that list says about this exact hazard.

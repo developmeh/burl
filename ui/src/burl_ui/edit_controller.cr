@@ -30,6 +30,24 @@ module Burl
       # have a band, pays nothing.
       property on_notes_changed : Proc(Nil)?
 
+      # Fired when an archive is undone, with the note's title. `App`
+      # turns it into `un-archived "Foo"`.
+      #
+      # It carried a **count** until the premise behind that count was
+      # refuted -- see `#archive_selected` for the whole correction. The
+      # short version: the archive's squash is a strict subset of the
+      # collection `Database#compact!` already performs unasked, so an
+      # undo loses nothing a delete's undo would not, and a sentence
+      # naming a loss was reporting one that had not happened.
+      #
+      # The channel survives because the acknowledgement is still worth
+      # making: an undo that silently restores a note leaves a person
+      # unsure whether the key landed.
+      #
+      # Nil-able on `#on_notes_changed`'s terms and for its reason: a
+      # spec, or anything with no footer, pays nothing.
+      property on_archive_undone : Proc(String, Nil)?
+
       def initialize(@notes : Notes, @tree : RaylibWidgets::TreeView(Note))
         @undo = [] of Edit
         @redo = [] of Edit
@@ -490,6 +508,73 @@ module Burl
           -> { @notes.move(id, old_parent_id, old_sort_key)
           @notes.set_archived(id, true) if un_archived },
         ))
+      end
+
+      # #538's archive gesture: move the note into the `Archive` section
+      # and mark it archived, undoably.
+      #
+      # ## CORRECTED -- this method was built around a false premise
+      #
+      # It used to say it was "the only verb in this class whose undo
+      # cannot undo everything it did", on the grounds that
+      # `Burl::Archive.archive!` ends in `Merkle#squash_note!` and those
+      # objects are gone. The undo therefore restored the place and the
+      # flag and **reported what it could not bring back**, through a
+      # footer sentence built for the purpose.
+      #
+      # There was nothing to report. `#squash_note!` deletes
+      # `<this note> AND hash NOT IN reachable`; `Merkle#gc!` deletes
+      # `hash NOT IN reachable` -- the same CTE with no filter -- and
+      # `Database#compact!` calls `gc!` behind `App#save_or_compact!`,
+      # which the app runs on its own whenever `needs_compaction?`. The
+      # squash is a **strict subset** of collection that happens anyway;
+      # it only brings one note's forward. An archive's undo restores
+      # everything a delete's undo restores, which is everything still
+      # reachable.
+      #
+      # The reporter survives the correction and its sentence does not.
+      # `@on_archive_undone` now carries a title and no count, and says
+      # `un-archived "Foo"` -- an acknowledgement, not a warning.
+      #
+      # Worth leaving the history here rather than deleting it, because
+      # of how the error was shaped: the count was real, the query
+      # behind it was measured, the zero case was reasoned about at
+      # length and ruled on, and a mutation-verified spec asserted both
+      # of its branches. Everything downstream of the premise was sound
+      # and none of it could test the premise. Nobody read `gc!`.
+      #
+      # Returns the number of objects the squash collected, or `nil` if
+      # there was nothing to archive. Nothing displays it -- it is
+      # returned because `Archive.archive!` computes it anyway and a
+      # caller distinguishing "archived, collected none" from "did not
+      # archive" needs the difference.
+      # tree alone, and `0` is a real answer.
+      def archive_selected : Int64?
+        row = @tree.selected_row
+        return nil unless row
+        note = row.item
+        # Already archived, or the section itself. Both are refusals the
+        # backend would also make -- `Archive.archive!` raises on the
+        # section -- and neither should reach a raise from a gesture a
+        # person can perform by accident with the wrong row selected.
+        return nil if note.archived?
+        return nil if Burl::Archive.section?(note)
+        id = note.id
+        title = note.title
+        old_parent_id = note.parent_id
+        old_sort_key = note.sort_key
+        dropped = Burl::Archive.archive!(@notes, id)
+        push_edit(Edit.new(
+          # Redo re-archives. The squash is idempotent by construction --
+          # it deletes what nothing points at, and the first pass already
+          # took those -- so a redo drops 0 more and is not a second
+          # destruction.
+          -> { Burl::Archive.archive!(@notes, id); nil },
+          -> { @notes.move(id, old_parent_id, old_sort_key)
+          @notes.set_archived(id, false)
+          @on_archive_undone.try &.call(title) },
+        ))
+        dropped
       end
 
       # Pushes a completed edit onto the undo stack and refreshes the

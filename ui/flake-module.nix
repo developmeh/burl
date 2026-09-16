@@ -1346,6 +1346,36 @@
           touch $out
         '';
 
+        # `checks.burl-action-names`: every action name the UI spells as
+        # a string literal is a key `App#build_actions` defines (#561).
+        #
+        # Second of `burl-help-keys`' shape, and it closes the same kind
+        # of hole one layer in: a drawn control whose `action:` is a
+        # typo draws, lights, hit-tests, typechecks, and passes every
+        # render scenario -- because no scenario clicks it and nothing
+        # reads the two sides together.
+        #
+        # `action-names-check.sh` carries the reasoning, including the
+        # correction to #561's own premise: the miss is not the "silent
+        # no-op" the ticket describes. `@actions[name]` is `Hash#[]` and
+        # **raises**, so a lit control naming a missing action takes the
+        # app down when somebody clicks it; only a greyed one is silent,
+        # because its dispatch is guarded by `unless greyed` and never
+        # looks the name up.
+        #
+        # The whole of `src/` rather than two files, because the names
+        # are spread across every surface that draws a control -- which
+        # is the widening #561 asks for by name, so that the next
+        # surface does not inherit the silence. Still coreutils over
+        # source text, so it costs nothing beside the Crystal build.
+        burl-action-names = pkgs.runCommand "burl-action-names" { } ''
+          cp -r ${./src} src
+          chmod -R u+w src
+          cp ${./action-names-check.sh} action-names-check.sh
+          bash action-names-check.sh
+          touch $out
+        '';
+
         # `checks.burl-merge-input`: the merge editor's Resolution pane
         # is still wired to a keyboard (#455).
         #

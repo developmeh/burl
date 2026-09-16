@@ -73,6 +73,44 @@ archive-rename-refused	expand-all,down,down,down,down,down,down,down,rename
 archive-move-refused	expand-all,drag:60:186:60:164
 archive-unarchived-by-move	expand-all,drag:60:186:20:320
 
+# #538's archive gesture: one press asks, the second archives.
+#
+# `archive` is one action for both halves (see `app_actions.cr`), so
+# these are genuinely the first and second press of the gesture a person
+# performs rather than a separate "arm" verb nobody uses -- and that is
+# the whole reason the pair is worth photographing. A first press that
+# archived would fail in `archive-armed` rather than in a golden nobody
+# looked at closely.
+#
+# No seed: the default world, whose row 0 is `Welcome`. The Archive
+# section does not exist in it, which is deliberate -- `Notes#archive_section!`
+# makes one on demand, so `archive-confirmed` also asserts that the
+# second press creates the section rather than requiring one.
+#
+# The first press. The question is up, the note has NOT moved, and no
+# Archive section has appeared: arming touches the model not at all.
+archive-armed	archive
+# ...and the second, which is the gesture closed in one frame: `Welcome`
+# is gone from the roots, an `Archive` section exists where it did not,
+# and the count on it says the note is inside.
+archive-confirmed	archive,archive
+# Escape while armed. The question goes and nothing else does -- the
+# third member of the `disarm_attachment!` / `disarm_dictionary!` family
+# and the one whose arm sits in front of a squash, so "Escape gets me
+# out of this" has to be true here if it is true anywhere.
+archive-disarmed	archive,escape
+# ...and the arm abandoned by walking away from the row, which is the
+# other way out and the one that had no coverage. Written because the
+# first version of this sweep sat in `#refresh_from_database!` -- which
+# runs when the file changes underneath the app, not on an ordinary
+# frame -- so the arm survived every arrow key and nothing said so.
+archive-arm-abandoned	archive,down
+# The armed row at a width where the whole sentence fits, which is the
+# only frame that can assert the sentence rather than a prefix of it.
+# At the default window the tree pane truncates it, and a `.rules` that
+# asserted the truncation would be asserting the pane width.
+archive-armed-wide	archive	2	1440x900
+
 # D3 tree editing.
 #
 # `sibling-created` is where ticket #24 is photographed and asserted: a
@@ -4805,6 +4843,31 @@ searches-scoped-at-minimum	right-click:120:35,search-in-note,type:burl,search-su
 # matched, which is why it rides with the query rather than at the far
 # end of the row.
 searches-regex-glyph	expand-all,search,search-match-next,type:burl,search-submit
+# #560: a kept search that includes archived notes says so on FILTERS.
+#
+# `searches-regex-glyph` immediately above is the other arm and needs no
+# changes to be it: identical but for the toggle, and its `.rules`
+# already asserts a `filters` line with no archived row. A row always
+# present and always the same value would pass one of those two and not
+# the other, which is what #560's acceptance criteria asks for by name.
+searches-archived-filter	expand-all,search,search-archived-toggle,type:burl,search-submit
+# ...and the other two fields #560 added, which exist here because a
+# gate demanded them rather than because somebody wanted the pictures.
+#
+# The coordinator ruled that `case_sensitive` and `context_lines` need
+# no frame -- only `include_archived` changes which notes are eligible,
+# so only it makes a saved view *unreadable*. That reasoning still
+# holds, and it is not available: `context.filters.case` and
+# `.lines` are declared through `filter_row`, so
+# `region-promise-check.sh` counts them emitted, and `RESERVED` errors
+# on a name anything emits. `region-drawn-check` then fails a PROMISED
+# name no frame draws. The only state satisfying both gates is
+# promised, emitted **and drawn**.
+#
+# Which is `regions.cr`'s rule doing exactly what it is for: a promised
+# region no frame draws is a region no golden asserts.
+searches-case-filter	expand-all,search,search-case-next,type:burl,search-submit
+searches-lines-filter	expand-all,search,search-lines-next,type:burl,search-submit
 # #497: the kinds row in FILTERS, which §14 Q4 decides -- "kinds stay
 # in FILTERS, shown when the row is selected". Two toggles off before
 # the submit, so the row reads `tasks, tags` rather than all four: a

@@ -1,0 +1,47 @@
+# A kept search that matches case-sensitively says so on FILTERS (#560).
+#
+# ## This frame exists because the escape hatch's own rule excludes it
+#
+# The ruling on #560 was that `case_sensitive` and `context_lines` need
+# no render frame: only `include_archived` changes *which notes are
+# eligible*, so only it makes a saved view unreadable rather than merely
+# under-described. That reasoning is still right, and the cost it was
+# avoiding -- a golden every future change to this pane must re-record
+# -- is real.
+#
+# Two gates then refused the alternative. `context.filters.case` is
+# declared through `filter_row`, which `region-promise-check.sh`
+# recognises, so the name counts as **emitted** -- and `RESERVED` errors
+# on any name something emits. `region-drawn-check` failed it as a
+# PROMISED name no frame draws.
+#
+# **A third state does exist and this file used to deny it.**
+# `region-drawn-check.sh` carries a table, and its one entry is
+# `shader_offer`. Tabling these two names would have satisfied both
+# gates.
+#
+# It is not the way out, for the reason the table's own entry gives:
+# `shader_offer` is tabled because **no scenario can draw it** --
+# `ShaderFeature::ENABLED` is `false`, so the offer cannot be drawn for
+# any database whatever it carries -- and the entry says the right
+# answer is a scenario rather than a longer table. These two names can
+# be drawn, by two scripts made of actions that already existed. Tabling
+# them would use an escape hatch for the case its own text excludes,
+# and #205 is the standing argument against: an escape hatch is a thing
+# the next scenario inherits by copying its neighbour.
+#
+# So: **naming a region is a commitment to photograph it**, taken at
+# declaration and collected here.
+mode Search
+
+# `search-case-next` toggles case sensitivity on before the search is
+# submitted, so the kept reference carries it. The row says which way it
+# differs, not merely that it does.
+#
+# `searches-regex-glyph` is the control for the OTHER direction and needs
+# no changes to be it: it reaches a regexp query through the drawer,
+# where `#copy_with` keeps `case_sensitive` false, and asserts a
+# `filters` line with **no** case row. That pairing is what caught the
+# first version of this feature announcing `case insensitive` on the
+# ordinary path to turning regex on.
+filters titles, body, tasks, tags | case sensitive

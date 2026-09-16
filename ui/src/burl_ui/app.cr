@@ -869,6 +869,19 @@ module Burl
         # which is how this stopped being a pair of special cases in the
         # action table.
         @ctl.on_notes_changed = -> { seed_smart_views! }
+        # #538: an undo of the archive gesture acknowledges itself --
+        # `un-archived "Foo"` -- so a person knows the key landed. It
+        # carried a count of versions the undo could not restore until
+        # that premise was refuted (`EditController#archive_selected`);
+        # it restores everything a delete undo restores. Wired at BOTH
+        # construction sites, here and in
+        # `#reset_to!`, because a reporter set in one of them is a
+        # sentence that goes missing after opening a second database and
+        # nowhere else, which is the shape of bug that gets found by a
+        # person and never by a spec.
+        @ctl.on_archive_undone = ->(title : String) do
+          say_status!(Footer.un_archived_note(title))
+        end
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
         @body_base = [] of Blocks::Block
@@ -1452,6 +1465,19 @@ module Burl
         @ctl = EditController.new(notes, @tree)
         # As in `#initialize`: both projections, one seam.
         @ctl.on_notes_changed = -> { seed_smart_views! }
+        # #538: an undo of the archive gesture acknowledges itself --
+        # `un-archived "Foo"` -- so a person knows the key landed. It
+        # carried a count of versions the undo could not restore until
+        # that premise was refuted (`EditController#archive_selected`);
+        # it restores everything a delete undo restores. Wired at BOTH
+        # construction sites, here and in
+        # `#reset_to!`, because a reporter set in one of them is a
+        # sentence that goes missing after opening a second database and
+        # nowhere else, which is the shape of bug that gets found by a
+        # person and never by a spec.
+        @ctl.on_archive_undone = ->(title : String) do
+          say_status!(Footer.un_archived_note(title))
+        end
         @mode = Mode::Tree
         # The icon picker's rows are `shaders` rows and a `notes.icon`
         # from the file being closed, and `@icon_picker_note_id` is a
@@ -1545,6 +1571,34 @@ module Burl
         @dictionary_selected = 0
         @dictionary_scroll = RaylibWidgets::Scrollbar.new
         @dictionary_armed = nil
+        # #538's armed archive, beside `@dictionary_armed` above because
+        # it is the same kind of state and **the consequence of missing
+        # it here is the worst of the three**.
+        #
+        # This method opens a *different database*. `@armed_archive` is a
+        # note id, and an id from the old file is a perfectly valid id in
+        # the new one -- pointing at some unrelated note. The per-frame
+        # sweep in `#update` retires an arm whose id is not the
+        # selection, which covers almost every case and not the one that
+        # matters: if the new tree's selection happens to carry the same
+        # id, the question stays up, now attached to a note the person
+        # has never seen, one press from archiving it.
+        #
+        # `app_attachments.cr` guards the identical hazard for its own
+        # arm and says why in the same terms -- *"a red `remove ...?`
+        # pointing at a file the user never armed"*. That is a deleted
+        # handle; this is a note's version history.
+        #
+        # The named method rather than a bare assignment, matching
+        # `#disarm_attachment!` twenty lines down -- this file already
+        # cleared BOTH other arms here, which is what makes this an
+        # omission from a complete enumeration rather than a gap in an
+        # incomplete one.
+        #
+        # `initialize` needs no such line: `@armed_archive` is declared
+        # with a default in `app_archive_gesture.cr`. This method is the
+        # one that re-enters a constructed app.
+        disarm_archive!
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
@@ -1863,6 +1917,29 @@ module Burl
       # autosaves get no such message and this does.
       private def refuse_write!(verb : String) : Nil
         @link_status = Footer.write_refused(verb)
+        @link_status_frame = @frame
+      end
+
+      # Put a transient message in the footer, for the frame budget
+      # `#link_status_text` allows it.
+      #
+      # `#refuse_write!` above is the same two lines and has been since
+      # it was written; this is that pair with the message passed in.
+      #
+      # It exists because `checks.burl-seams` said so. `@link_status`
+      # and `@link_status_frame` are app state, and the seam rule is
+      # **"app state is written in one file"** -- the baseline carries
+      # five files already, and #538's gesture would have made a sixth:
+      #
+      #     @link_status ui/src/burl_ui/app_archive_gesture.cr multi-writer
+      #
+      # The check offers raising the baseline, in as many words, and
+      # that is the wrong answer here: a baseline line is permanent and
+      # a helper is two lines. A new writer of an ivar five files
+      # already fight over is the drift the rule exists to stop, and the
+      # gesture needed a *message*, never the fields.
+      private def say_status!(message : String) : Nil
+        @link_status = message
         @link_status_frame = @frame
       end
 
@@ -3999,6 +4076,33 @@ module Burl
         # and every frame looks identical, which is a guard no scenario
         # can hold.
         @mode = Mode::Tree if @mode == Mode::EditBody && archived_selection?
+        # ...and #538's armed archive is retired the moment the
+        # selection leaves the row it is about. `#refresh_attachments`'s
+        # rule -- *"an arm is about one row ... any change to either fact
+        # retires it"* -- applied to the tree instead of the CONTEXT
+        # column.
+        #
+        # **Here and not beside that method**, which is where it was
+        # first written and was wrong: `#refresh_attachments` is called
+        # from `#refresh_from_database!`, which runs when the file
+        # changes underneath the app and not on an ordinary frame. An
+        # arm retired only by an external write is an arm that survives
+        # every arrow key, which is the entire population of ways a
+        # person leaves a row.
+        #
+        # A stale arm cannot archive the wrong note -- `#archive_selected!`
+        # re-reads the selection and re-arms rather than acting -- so
+        # this is about the *drawing*: a red `Archive "Foo"?` sitting on
+        # a row nothing has selected is a question nobody asked and no
+        # key answers.
+        #
+        # Keyed on the tree's selection rather than `@body_note_id`,
+        # because the selection is what `#archive_selected!` reads and
+        # the two can differ (clicking a search result moves the body
+        # without moving the tree).
+        if armed = @armed_archive
+          disarm_archive! if @tree.selected_row.try(&.item.id) != armed
+        end
       end
 
       # Whether the tree's selected note is archived (#538).
@@ -5189,9 +5293,31 @@ module Burl
         # the keys went elsewhere is a state the app sits in, and Escape
         # is the key that closes what is visible. Without this arm the
         # strip could be drawn in `Tree` with no key reaching it.
+        #
+        # ...and #538's armed archive, which is the sixth member and was
+        # **missed when it was added**. The gesture landed with
+        # `disarm_archive!` inside the `"escape"` entry, which is correct
+        # and was unreachable: this guard is an explicit enumeration of
+        # the states Escape may leave, and a state not named here cannot
+        # dispatch the action that would leave it. So Escape did nothing
+        # at all on an armed row.
+        #
+        # Worth the paragraph because of how it stayed hidden. The
+        # scenario written for it -- `archive-disarmed`, script
+        # `archive,escape` -- dispatches `"escape"` straight into
+        # `#build_actions` and **never runs this method**, so it passed
+        # against the broken build and would pass against it forever.
+        # That is precisely what the note at the top of this comment
+        # says about `#assign_matrix_task!`, one member and one lane
+        # apart, and it was read while this was being written.
+        #
+        # This one is the most costly of the six to have missing: the
+        # other five abandon a drag, a removal, an offer or a strip, and
+        # this one is the only question standing in front of a step that
+        # squashes a note's history.
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
            (@drag_item_id || matrix_dragging? || @armed_attachment ||
-           shader_offer_visible? || @search_open)
+           shader_offer_visible? || @search_open || @armed_archive)
           @actions["escape"].call
           return
         end

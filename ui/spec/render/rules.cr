@@ -526,6 +526,10 @@ class Manifest
   # armed", which is what those frames meant -- nothing had opened it.
   getter dictionary_words : Array(String)
   getter dictionary_armed : String
+  # #538's armed archive: the title of the note the tree is asking
+  # about, or `""`. A manifest that predates the field reads as "nothing
+  # armed", which is what every one of those frames meant.
+  getter archive_armed : String
   # The wikilink dropdown's model side (ticket #41): whether it owns the
   # frame's keys, the query its rows were computed from (which the
   # debounce lets lag what has been typed, and is therefore the honest
@@ -773,6 +777,7 @@ class Manifest
     dictionary = j["dictionary"]?
     @dictionary_words = dictionary.try(&.["words"].as_a.map(&.as_s)) || [] of String
     @dictionary_armed = dictionary.try(&.["armed"].as_s) || ""
+    @archive_armed = j["archive_armed"]?.try(&.as_s) || ""
     picker = j["link_picker"]?
     @link_picker_open = picker.try(&.["open"].as_bool) || false
     @link_picker_query = picker.try(&.["query"].as_s) || ""
@@ -1082,7 +1087,15 @@ class Rules
       # dragged row same as ordinary text -- `row_background` already
       # accounts for it not being filled, so real glyphs on a plain
       # background should measure the same either way.
-      if row.rendered_as == "text" || row.rendered_as == "drag_outline"
+      # `"archive_armed"` (#538) is included rather than skipped, and
+      # that is a decision rather than an oversight. It is a row drawing
+      # ordinary glyphs on an ordinary background -- only the string and
+      # the ink colour change -- so every reason this check exists still
+      # applies to it: a solid fill or a tofu row would be exactly as
+      # wrong there as anywhere else, and the row it replaces is one
+      # press from archiving a note it was not asked about.
+      if row.rendered_as == "text" || row.rendered_as == "drag_outline" ||
+         row.rendered_as == "archive_armed"
         check "row #{row.index} ink ratio #{row_ratio.round(3)} looks like text, not a solid block" do
           row_ratio < 0.9
         end
@@ -1686,6 +1699,7 @@ class Rules
   #   tasks_tags +burl, +family, @errands
   #   dictionary_words burl, teh
   #   dictionary_armed teh
+  #   archive_armed Q3 notes
   #   link_picker_open true
   #   link_picker_query note
   #   link_picker_selected 0
@@ -2962,6 +2976,26 @@ class Rules
         check "dictionary_armed: expected #{armed_want.inspect}, " \
               "got #{@manifest.dictionary_armed.inspect}" do
           @manifest.dictionary_armed == armed_want
+        end
+      when "archive_armed"
+        # Which note the tree has asked about archiving and not yet
+        # archived, or `none` (#538). `dictionary_armed`'s assertion one
+        # panel over, and it matters more here: that gesture forgets a
+        # word, and this one reparents a note and makes it read-only. A frame drawing
+        # `Archive "Foo"? it becomes read-only` over a model that
+        # thinks nothing is armed means the next press destroys versions
+        # with no question having been asked.
+        #
+        # A title, and titles contain spaces -- so this splits once and
+        # takes the whole remainder, exactly as `dictionary_armed` does
+        # for a word that cannot. Getting that wrong would silently
+        # compare against the first word of the title and pass on
+        # anything sharing it.
+        archive_raw = line.split(' ', 2)[1]? || ""
+        archive_want = archive_raw == "none" ? "" : archive_raw
+        check "archive_armed: expected #{archive_want.inspect}, " \
+              "got #{@manifest.archive_armed.inspect}" do
+          @manifest.archive_armed == archive_want
         end
       when "file_browser_open"
         # The file browser's list (#78), on `link_picker`'s precedent

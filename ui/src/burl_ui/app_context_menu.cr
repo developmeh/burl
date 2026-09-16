@@ -107,12 +107,56 @@ module Burl
       # `rows * CONTEXT_MENU_ROW_H` tall, so the three frames that
       # photograph it open are 44px taller than either branch alone
       # recorded them, not 22.
+      #
+      # **Seven verbs now** (#538 added `Archive`), and the paragraph
+      # above was written at six. `Delete` is still the last live row
+      # with only a never-hit-tested heading beneath it, which is the
+      # placement that matters; `Archive` went in immediately above it,
+      # and the arithmetic moves again -- the three frames that
+      # photograph this menu open are 22px taller than at six rows.
+      #
+      # ## Why `Archive` asks and `Delete` does not
+      #
+      # **CORRECTED.** This comment used to say that `Delete` is undoable
+      # and `Archive` is not, because the archive squashes the note's
+      # history. That was false, and it is worth saying what was wrong
+      # rather than quietly replacing it: `Merkle#squash_note!` deletes
+      # `<this note> AND hash NOT IN reachable`, while `Merkle#gc!`
+      # deletes `hash NOT IN reachable` -- the same CTE, no filter -- and
+      # `Database#compact!` calls `gc!` behind `App#save_or_compact!`.
+      # The squash is a strict subset of collection the app already does
+      # unasked. An archive's undo restores everything a delete's undo
+      # restores.
+      #
+      # So the arm is **not** here because archiving destroys something
+      # `Delete` does not. It is here for what archiving does that has
+      # no other gesture behind it:
+      #
+      # - it **reparents** the note into the `Archive` section, out of
+      #   wherever the person had filed it, and
+      # - it makes the note **read-only** -- edit, rename and every move
+      #   but back out are refused afterwards.
+      #
+      # That is a change of state the note carries until somebody moves
+      # it back, applied by one click on a row one place from `Delete`.
+      # `Delete` needs no confirm because its undo is immediate and
+      # obvious; `Archive`'s recovery is real but is a *different*
+      # gesture in a *different* place -- find it under `Archive`, drag
+      # it out -- and a person who clicked the wrong row would not
+      # necessarily know that is what happened.
+      #
+      # The question therefore names the consequence rather than the
+      # verb (`Archive "Foo"? it becomes read-only`), which is the one
+      # thing a menu row cannot carry: a label long enough to say it
+      # would not fit `CONTEXT_MENU_WIDTH`, and `Archive...` says "this
+      # opens something", which is a different claim.
       CONTEXT_MENU_ENTRIES = [
         {label: "New sibling", action: "create-sibling"},
         {label: "New child", action: "create-child"},
         {label: "Rename", action: "rename"},
         {label: "Icon...", action: "icon"},
         {label: "Copy reference >", action: CONTEXT_MENU_COPY_REF_ACTION},
+        {label: "Archive", action: "archive"},
         {label: "Delete", action: "delete"},
       ]
 

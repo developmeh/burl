@@ -1,0 +1,39 @@
+# The armed archive abandoned by moving off the row (#538).
+#
+# Escape is one way out of the question and `archive-disarmed` holds it.
+# This is the other, and it is the one that matters more, because
+# nobody presses Escape by accident: a person arms a row, changes their
+# mind, and walks away with an arrow key.
+#
+# ## This scenario exists because that path was broken
+#
+# The sweep that retires a stale arm was first written beside
+# `#refresh_attachments`, whose rule it borrows -- and that method is
+# called from `#refresh_from_database!`, which runs when the file
+# changes underneath the app and **not on an ordinary frame**. So the
+# arm survived every arrow key, and a red `Archive "Welcome"?` stayed
+# painted on a row nothing had selected.
+#
+# No spec could hold this: `App` cannot be constructed without raylib,
+# so the per-frame invariant is only assertable from a frame. That is
+# exactly why it went unnoticed -- the whole of the gesture's model half
+# is specced, and this is the half that is not model.
+mode Tree
+
+# The selection moved to the second root...
+rows 2
+selected 1
+row 1 title Second root note
+
+# ...and the question did not follow it, and did not stay behind
+# either. Both halves, because they fail separately: a sweep keyed on
+# the wrong row would clear nothing, and one that cleared on every
+# frame would make the arm unreachable.
+archive_armed none
+
+# The row it was about is an ordinary row again -- the assertion the
+# broken version failed. `archive_armed none` alone would not have
+# caught it in every ordering, and this is what a person would actually
+# have seen.
+row 0 rendered_as text
+row 0 title Welcome
