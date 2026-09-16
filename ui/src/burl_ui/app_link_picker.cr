@@ -552,6 +552,36 @@ module Burl
           # `LINK_PICKER_DETAIL`, the same muted chrome as the path:
           # both are things *about* the candidate rather than the name
           # you are choosing, and the name is the only black text here.
+          # **This branch is degradation, not a rule with a witness, and
+          # the width fix above is why.** `#link_picker_width` now asks
+          # for title + marker + path, so the marker only competes with
+          # the path in the sliver of widths where the pane can fit
+          # title-plus-path but not title-plus-marker-plus-path. No
+          # window size the corpus runs samples that sliver: at 1440x900
+          # the popup gets everything (`link-picker-archived-wide` draws
+          # marker AND path), and at 800x450 the pane clamps so hard that
+          # `link-picker-open` draws no path either -- with no marker
+          # anywhere in it. So the two frames cannot isolate the marker's
+          # effect on the path, because at the narrow width the path is
+          # already gone for a different reason.
+          #
+          #
+          # **And it got smaller because the bug got fixed.** Before
+          # `#link_picker_width` counted the marker, this branch fired
+          # whenever a row was archived; now it fires only when even the
+          # enlarged request cannot be met. A rule shrinking under a fix
+          # is the right direction, and is the difference between a
+          # branch that is unreachable because it was written for a case
+          # that no longer happens and one that is unreachable because
+          # nobody looked.
+          # Recorded as **unreachable at every width the corpus runs**
+          # rather than "untested", which is the stronger and the true
+          # statement. Kept rather than deleted because `fit_path`
+          # returns `""` for a budget it cannot meet and the row then
+          # skips its path -- so this branch is the thing that makes the
+          # marker survive a squeeze instead of both being cut. Deleting
+          # it would not simplify the code; it would just leave the
+          # subtraction unexplained.
           # And when the two compete for a narrow popup, **the marker
           # wins**: it is drawn unconditionally and the path is given
           # what is left. That is a choice, not an accident of ordering.
@@ -601,9 +631,20 @@ module Burl
       # Measured rather than fixed for the reason `#find_chip_bounds`
       # measures its chips: the font is proportional and settable, so no
       # constant is right for two different font sizes.
+      #
+      # **The archived marker is part of a row's width (#538)**, and
+      # leaving it out was a real defect rather than a rounding error:
+      # the popup would size itself for title-plus-path, the marker would
+      # then take its room out of that budget, and the path would be
+      # truncated at widths where the popup could simply have been wider.
+      # Asking for the space is what makes the precedence rule in
+      # `#draw_link_picker` apply only when the **pane** is too narrow --
+      # which is the case it was written for -- instead of whenever a row
+      # happens to be archived.
       private def link_picker_width(rows : Array(LinkPicker::Row)) : Int32
         widest = rows.max_of do |row|
           measure_text(row.text, @settings.font_size) +
+            (row.archived ? measure_text(LinkPicker::ARCHIVED_MARKER, MENU_FONT_SIZE) + LINK_PICKER_PAD : 0) +
             (row.detail.empty? ? 0 : measure_text(row.detail, MENU_FONT_SIZE) + LINK_PICKER_PAD)
         end
         (widest + 2 * LINK_PICKER_PAD).clamp(LINK_PICKER_MIN_W, {@body_pane_width - 2, LINK_PICKER_MIN_W}.max)

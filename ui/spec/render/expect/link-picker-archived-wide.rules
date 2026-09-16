@@ -1,0 +1,33 @@
+# #538: the archived marker where the tree path is also drawn.
+#
+# ## It is a WIDE window, and both of us guessed narrow
+#
+# `link_picker_width` sizes the popup to its widest row and then clamps
+# it to `{@body_pane_width - 2, MIN_W}.max`. So the popup **wants** room
+# for title-plus-path and only fails when the *pane* caps it. The body
+# pane is the narrowest column in the window, so at burl's own 800x450
+# no path draws at all -- and the path appears as the window **grows**.
+#
+# A narrower scenario would have measured the state `link-picker-archived`
+# already shows. The next person to want this frame will reach for a
+# small window exactly as we both did.
+#
+# ## What this frame is for, and why its assertions look thin
+#
+# The manifest cannot see it. `link_picker_rows` composes `text` and
+# `detail` whether or not `fit_path` drew the path, and the popup's
+# geometry is in no manifest field and no region -- so **the golden is
+# the witness here and the rules are the control**. That is the reverse
+# of `archive-edit-refused` and `archive-rename-refused`, where the
+# frames are byte-identical and the manifest rule carries the claim.
+# Same epic, opposite instruments, and the reason is that one pair is
+# about a refusal (which has no picture) and this is about layout
+# (which has nothing else).
+#
+# So these lines say "the same picker, the same candidates, the same
+# archived row" and the image says what the extra width did with them.
+mode EditBody
+link_picker_open true
+link_picker_query note
+link_picker_archived 2
+link_picker_selected 0
