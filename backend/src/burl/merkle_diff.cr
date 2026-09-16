@@ -205,6 +205,13 @@ module Burl
         # genuinely different notes to a merge, and this now says so.
         fields << "body" if base.blocks != other.blocks
         fields << "rich_spans" if base.rich_spans != other.rich_spans
+        # Since `burl-note-v6` (#538), and here for the reason the
+        # paragraph above `extension` gives in full: a field that enters
+        # the hash and not this list makes the tree right and the merge
+        # wrong. Archiving is a state a drain has to be able to carry,
+        # or a note arrives under the Archive section still editable --
+        # which is the fixture that decided it.
+        fields << "archived" if base.archived != other.archived
         # ## Attachments are hashed and deliberately not listed (#60)
         #
         # The paragraph above says a field entering the hash and not

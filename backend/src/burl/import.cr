@@ -402,7 +402,13 @@ module Burl
       format : String,
       extension : String?,
       icon : String?,
-      rich_spans : String?
+      rich_spans : String?,
+      # Since #538, and the guard that made this non-optional is
+      # `import_spec`'s walk over `SCALAR_FIELDS`: a peer-created note
+      # whose archived state this struct did not carry would arrive at
+      # home editable, which is the same two-halves-of-one-decision
+      # split the propagation fixture found in the hash.
+      archived : Bool
 
     record TheirBlock,
       stable_id : String,
@@ -471,7 +477,7 @@ module Burl
     # The scalar note fields the tree pass merges per field. `body` is
     # deliberately absent — bodies merge as blocks — and the vocabulary
     # must track `Merkle::Diff.differing_fields`'.
-    SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans]
+    SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans archived]
 
     NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -1657,7 +1663,7 @@ module Burl
           notes = {} of String => TheirNote
           conn.query(<<-SQL) do |rs|
             SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
-                   n.extension, n.icon, n.rich_spans
+                   n.extension, n.icon, n.rich_spans, n.archived
             FROM theirs.notes n LEFT JOIN theirs.notes p ON p.id = n.parent_id
             SQL
             rs.each do
@@ -1665,7 +1671,8 @@ module Burl
                 stable_id: rs.read(String), parent_stable_id: rs.read(String?),
                 sort_key: rs.read(String), title: rs.read(String),
                 format: rs.read(String), extension: rs.read(String?),
-                icon: rs.read(String?), rich_spans: rs.read(String?))
+                icon: rs.read(String?), rich_spans: rs.read(String?),
+                archived: rs.read(Int64) != 0)
               notes[note.stable_id] = note
             end
           end
@@ -2346,9 +2353,9 @@ module Burl
         note = @source.notes[sid]? ||
                raise Error.new("theirs' tree names #{sid} but its rows do not carry it")
         parent_id = resolve_parent(note.parent_stable_id)
-        @conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, sid)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id)
+        @conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, sid, note.archived ? 1 : 0)
+          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id, archived)
+          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id, :archived)
           SQL
         id = @conn.scalar("SELECT last_insert_rowid()").as(Int64)
         @ids[sid] = id
@@ -2510,7 +2517,12 @@ module Burl
         when "extension"  then note.extension
         when "icon"       then note.icon
         when "rich_spans" then note.rich_spans
-        else                   raise Error.new("unknown scalar field #{field.inspect}")
+          # `"0"`/`"1"`, which is what the column holds and what the
+          # `UPDATE` below writes back. A `String?` map over a `Bool` field
+          # is the shape this method already is; the conversion belongs at
+          # the one place that knows the column is INTEGER.
+        when "archived" then note.archived ? "1" : "0"
+        else                 raise Error.new("unknown scalar field #{field.inspect}")
         end
       end
     end

@@ -463,6 +463,12 @@ describe Burl::Import do
           made = notes.create(parent_id, "Every field", body: "x",
             format: "code", extension: "cr", icon: "flag", sort_key: "zzzzzz")
           notes.set_rich_spans(made.id, %([{"start":0,"end":1,"kind":"bold"}]))
+          # Archived WITHOUT the reparent `Archive.archive!` also does,
+          # deliberately: this example is about whether a field survives
+          # the crossing, and moving the note under an Archive section
+          # would change what the `parent` arm above asserts as a side
+          # effect. The transition is somebody else's fixture.
+          notes.set_archived(made.id, true)
         end
         home.import_from!(copy_path).conflict_count.should eq(0)
         created = note_titled(home, "Every field")
@@ -483,6 +489,8 @@ describe Burl::Import do
             created.icon.should eq("flag")
           when "rich_spans"
             created.rich_spans.should eq(%([{"start":0,"end":1,"kind":"bold"}]))
+          when "archived"
+            created.archived?.should be_true
           else
             raise "SCALAR_FIELDS grew #{field.inspect} -- teach this spec how a peer-created note should carry it"
           end
@@ -562,7 +570,7 @@ describe Burl::Import do
 
     # #542, and **the tag-arm deletion in `Merkle.parse_note` is
     # conditional on this example.** With migration 21, `.parse_note`
-    # reads exactly one tag: a v2, v3 or v4 body raises. The one route
+    # reads exactly one tag: a v2, v3, v4 or v5 body raises. The one route
     # by which this build can still meet such bytes is a published copy
     # made before somebody upgraded, handed back afterwards -- so the
     # question the deletion rests on is *which refusal fires first*.
@@ -570,7 +578,7 @@ describe Burl::Import do
     # **It is refused before any object is parsed**, and the evidence is
     # the sentence rather than an absence: the two outcomes are mutually
     # exclusive and one of them names the parser. A drain that reached
-    # `.parse_note` would say "is not a burl-note-v5 object"; this one
+    # `.parse_note` would say "is not a burl-note-v6 object"; this one
     # says the base is not here.
     #
     # The positive control is the second half and it is what makes the
@@ -613,7 +621,7 @@ describe Burl::Import do
 
         refusal = expect_raises(Burl::Import::Refused) { home.import_from!(copy_path) }
         # Named, not matched loosely: the whole point is *which* refusal.
-        refusal.message.not_nil!.should_not match(/burl-note-v5 object/)
+        refusal.message.not_nil!.should_not match(/burl-note-v6 object/)
         refusal.message.not_nil!.should contain("fork:#{copy_id}")
 
         # The control. These are the bytes a pre-migration copy's store
@@ -622,7 +630,7 @@ describe Burl::Import do
         # fact about the parser.
         sid = "a" * 32
         stale = "12:burl-note-v4,#{sid.bytesize}:#{sid},"
-        expect_raises(Burl::Merkle::Error, /is not a burl-note-v5 object/) do
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v6 object/) do
           Burl::Merkle.parse_note("x", stale, [] of String)
         end
 

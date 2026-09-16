@@ -811,6 +811,7 @@ module Burl
       when "extension"  then note.extension
       when "icon"       then note.icon
       when "rich_spans" then note.rich_spans
+      when "archived"   then note.archived ? "1" : "0"
       else                   raise Error.new("unknown scalar field #{field.inspect}")
       end
     end
@@ -941,6 +942,7 @@ module Burl
         when "extension"  then notes.set_extension(note_id, theirs.extension)
         when "icon"       then notes.set_icon(note_id, theirs.icon)
         when "rich_spans" then notes.set_rich_spans(note_id, theirs.rich_spans)
+        when "archived"   then notes.set_archived(note_id, theirs.archived)
         end
       end
 

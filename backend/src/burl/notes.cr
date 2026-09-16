@@ -1091,6 +1091,68 @@ module Burl
       end
     end
 
+    # Sets or clears the archived flag (#538). The *only* write a note in
+    # this state accepts, and the inverse is deliberately not a verb of
+    # its own -- un-archiving is a `#move` out of the Archive section
+    # plus this called with `false`, and the moment that pair acquires a
+    # name it becomes a surface the "an assistant archives, only a person
+    # un-archives" rule exists to keep closed.
+    #
+    # `#touch!` for the reason every setter here calls it, with
+    # `#set_extension`'s caveat stated rather than discovered: as this
+    # lands, `archived` is **not** in `Merkle.serialize_note`, so this
+    # recomputes a hash that cannot have changed. Left in on that
+    # method's own argument -- the invariant "every write through `Notes`
+    # touches the tree" is worth more than the one rehash, and the day
+    # the column joins the serialisation this line is already right.
+    def set_archived(id : Int64, archived : Bool) : Nil
+      in_write_window do |conn|
+        conn.exec "UPDATE notes SET archived = :archived WHERE id = :id", archived ? 1 : 0, id
+        @merkle.touch!(id)
+      end
+    end
+
+    # The root `Archive` section, found by identity or made if this file
+    # has never had one (#538).
+    #
+    # The second legitimate caller of an explicit `stable_id`, after
+    # `#restore`, and for a reason `Burl::Archive::SECTION_STABLE_ID`
+    # argues in full: two files that each grew a section must recognise
+    # them as one section when either is drained into the other, and a
+    # minted id cannot do that. It is spelled out here rather than
+    # widening `#create` with a parameter, because a general
+    # "create with this identity" is exactly the door ADR-0016 part 1
+    # closes and this is the one room behind it.
+    #
+    # `#next_sort_key(nil)` and therefore **last among the roots at the
+    # moment it is made** -- see `Burl::Archive` for why that is append
+    # rather than a fixed key, and what it costs on a drain.
+    def archive_section! : Note
+      if id = resolve_stable_id(Archive::SECTION_STABLE_ID)
+        return find(id).not_nil!
+      end
+      current = count
+      raise TooManyNotesError.new(current.to_i32) if current >= MAX_NOTES
+      key = next_sort_key(nil)
+      in_write_window do |conn|
+        note = conn.query_one(<<-SQL, key, Archive::SECTION_TITLE, Archive::SECTION_STABLE_ID) { |rs| Note.from_result_set(rs) }
+          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id)
+          VALUES (NULL, :sort_key, :title, '', NULL, 'markdown', :stable_id)
+          #{RETURNING_NOTE}
+          SQL
+        @blocks.deferring_hash(note.id) do
+          @blocks.replace_all(note.id, "")
+          # An empty body links to nothing, but a note somewhere may have
+          # been writing `[[Archive]]` at this title all along -- the
+          # second half of `#create`'s D7, which is the half that does not
+          # depend on the body being non-empty.
+          resync_referrers!(note.title)
+        end
+        @merkle.touch!(note.id)
+        note
+      end
+    end
+
     def find(id : Int64, on : Merkle::Session = @db) : Note?
       rows("SELECT * FROM notes WHERE id = :id", id, on: on).first?
     end

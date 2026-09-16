@@ -368,7 +368,14 @@ private record V2Row,
   format : String,
   extension : String?,
   icon : String?,
-  rich_spans : String?
+  rich_spans : String?,
+  # Not a field the v2 serialisation ever saw -- `#serialize_note_v2`
+  # below does not take it. It is here because the *other* arm of this
+  # helper calls the real current serialiser, which since
+  # `burl-note-v6` does, and reading it off the row is what keeps that
+  # arm genuinely current rather than a constant this fixture asserts
+  # into existence.
+  archived : Bool
 
 # Replaces `db`'s whole object store with the tree the same rows hash to
 # under `burl-note-v2`. Block and root objects are untouched by the bump,
@@ -377,7 +384,7 @@ private record V2Row,
 private def wind_tree_back_to_v2(db : DB::Database, stale : Set(String)? = nil) : String
   rows = [] of V2Row
   db.query(<<-SQL) do |rs|
-    SELECT id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans
+    SELECT id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans, archived
       FROM notes ORDER BY sort_key
     SQL
     rs.each do
@@ -385,7 +392,8 @@ private def wind_tree_back_to_v2(db : DB::Database, stale : Set(String)? = nil) 
         id: rs.read(Int64), parent_id: rs.read(Int64?), stable_id: rs.read(String),
         sort_key: rs.read(String), title: rs.read(String), format: rs.read(String),
         extension: rs.read(String?),
-        icon: rs.read(String?), rich_spans: rs.read(String?))
+        icon: rs.read(String?), rich_spans: rs.read(String?),
+        archived: rs.read(Int64) != 0)
     end
   end
 
@@ -435,7 +443,7 @@ private def wind_tree_back_to_v2(db : DB::Database, stale : Set(String)? = nil) 
               Burl::Merkle::Row.new(id: row.id, parent_id: row.parent_id,
                 stable_id: row.stable_id, sort_key: row.sort_key, title: row.title,
                 format: row.format, extension: row.extension, icon: row.icon,
-                rich_spans: row.rich_spans),
+                rich_spans: row.rich_spans, archived: row.archived),
               parent_sid, block_hashes.size, kids.size),
             block_hashes + kids)
           {blob.text, blob.hash}

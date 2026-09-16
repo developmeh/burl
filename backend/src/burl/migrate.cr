@@ -541,7 +541,7 @@ module Burl
             # invalidate anything v21 cleared.
             migrated = true if to_v21(conn)
             # v22 (#538): `notes.archived`. Above the rehash and not
-            # optional about it -- `Merkle.serialize_note` will read
+            # optional about it -- `Merkle.serialize_note` reads
             # this column, so the step that adds it has to have run
             # before the tree is built, which is `#to_v9`'s reason for
             # sitting where it does rather than `#to_v14`'s.
@@ -549,6 +549,9 @@ module Burl
               to_v22(conn)
               migrated = true
             end
+            # ...and the trigger half of v22, with a probe of its own --
+            # see `#to_v22_trigger` for why one guard cannot cover both.
+            migrated = true if to_v22_trigger(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -2660,6 +2663,40 @@ module Burl
     private def self.to_v22(conn : DB::Connection) : Nil
       conn.exec "ALTER TABLE notes ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 " \
                 "CHECK (archived IN (0, 1))"
+    end
+
+    # The same version's second half, with its own probe (#to_v15's
+    # shape, and #162's rule taken at its word): `archived` joins
+    # `notes_set_updated_at`'s `UPDATE OF` list, because it is inside
+    # `Merkle.serialize_note` and that list and the serialisation name
+    # the same columns -- schema.sql's comment on `view` relies on the
+    # agreement in so many words.
+    #
+    # A separate probe rather than one guard over both statements,
+    # because a file migrated by a build that had the column and not the
+    # trigger change -- which is every file a mid-#538 build touched --
+    # has the column, so a column probe would read "done" and leave the
+    # trigger blind permanently. That is the exact failure `#to_v15`'s
+    # comment describes one table over.
+    #
+    # Probed by reading the stored DDL rather than by version, since
+    # that is the only thing that says which list the trigger carries.
+    private def self.to_v22_trigger(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'notes_set_updated_at'",
+        as: String?)
+      return false if sql.nil? || sql.includes?("archived")
+      conn.exec "DROP TRIGGER notes_set_updated_at"
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_set_updated_at
+            AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension, archived ON notes
+            FOR EACH ROW
+            BEGIN
+                UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = NEW.id;
+            END
+        SQL
+      true
     end
 
     # One `published_copies` row, hashes as hex, carried across the
