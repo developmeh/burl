@@ -512,6 +512,7 @@ class Manifest
   # here. `search_match` stays exactly as it was -- four expectations
   # files assert it, and the split adds a state rather than renaming one.
   getter search_case : Bool
+  getter search_archived : Bool
   # AC 3: the grouping, one entry per group, `<join> <terms>`. The
   # difference `search_tags` flattens away.
   getter search_groups : Array(String)
@@ -763,6 +764,7 @@ class Manifest
     @search_kinds = search.try(&.["kinds"].as_a.map(&.as_s)) || [] of String
     @search_match = search.try(&.["match"].as_s) || ""
     @search_case = search.try(&.["case"]?.try(&.as_bool)) || false
+    @search_archived = search.try(&.["archived"]?.try(&.as_bool)) || false
     @search_groups = search.try(&.["groups"]?.try(&.as_a.map(&.as_s))) || [] of String
     @search_lines = search.try(&.["lines"].as_s) || ""
     @search_scope = search.try(&.["scope"].as_a.map(&.as_s)) || [] of String
@@ -2869,6 +2871,20 @@ class Rules
         want_case = parts[1] == "true"
         check "search_case: expected #{want_case}, got #{@manifest.search_case}" do
           @manifest.search_case == want_case
+        end
+      when "search_archived"
+        # `search_archived true|false` -- whether the drawer's query opts
+        # archived notes in (#538).
+        #
+        # The only manifest assertion this feature has for the person's
+        # gesture. The band it produces lives in the results document,
+        # which no manifest field reports, so this says "the toggle did
+        # what the click asked" and the scenario's golden says "and the
+        # pane drew a band because of it". Neither carries the other's
+        # half.
+        want_archived = parts[1] == "true"
+        check "search_archived: expected #{want_archived}, got #{@manifest.search_archived}" do
+          @manifest.search_archived == want_archived
         end
       when "search_focus", "search_text", "search_query", "search_match", "search_lines", "search_status"
         want = line.split(' ', 2)[1]? || ""

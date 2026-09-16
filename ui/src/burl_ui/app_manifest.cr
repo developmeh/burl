@@ -810,6 +810,20 @@ module Burl
                 # every other field of this object -- a field that exists
                 # only on some frames is one nobody can rely on.
                 j.field "case", @search_query.case_sensitive
+                # Whether the query opts archived notes in (#538).
+                #
+                # Emitted unconditionally beside `case`, on that field's
+                # stated reason one line up: a field that exists only on
+                # some frames is one nobody can rely on. It is also the
+                # only manifest witness this feature has for the
+                # *gesture* -- the band itself is a row of the results
+                # document, which no manifest field reports, so the
+                # toggle is assertable here and the band it produces is
+                # assertable through `body_drawn`, which reports the
+                # structural view line by line -- the results pane IS
+                # that view, so the document's rows have been in the
+                # manifest all along.
+                j.field "archived", @search_query.include_archived?
                 j.field "lines", SearchDrawer.lines_label(@search_query)
                 j.field "scope" do
                   j.array do

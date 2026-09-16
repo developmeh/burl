@@ -865,6 +865,17 @@ module Burl
           # match mode, three scenarios already drive it, and renaming
           # it would churn them to say the same thing.
           "search-case-next" => -> { set_search_query!(SearchDrawer.toggle_case(@search_query)) },
+          # #538: the one gesture in the app that opts archived notes
+          # into a search. Until this existed the backend could group and
+          # label them and no person could ask it to -- the capability
+          # had no user.
+          #
+          # Named `-toggle` rather than `-next` because the field is a
+          # `Bool` with no cycle to step through; `wrap-dropdown-toggle`
+          # and `todo-pairs-toggle` are the precedent. An action rather
+          # than only a click, so a scenario drives the real verb instead
+          # of asserting arithmetic about where a chip happened to wrap.
+          "search-archived-toggle" => -> { set_search_query!(SearchDrawer.toggle_archived(@search_query)) },
           # #507 AC 3's two group verbs, as actions rather than only as
           # clicks: a scripted `click:x:y` can reach a chip, but the
           # row a group occupies moves as chips wrap, so a scenario

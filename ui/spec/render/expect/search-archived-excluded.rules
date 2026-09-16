@@ -1,0 +1,24 @@
+# #538: the same search without the toggle -- no band, live results only.
+#
+# The control for `search-archived-included`, one script step away: same
+# seed, same `sqlite` query, same window. The seed carries an archived
+# note matching that word, so the absence of a band here is the default
+# excluding rather than a fixture with nothing to group.
+#
+# `search_archived false` is a default nobody touched, and worth
+# asserting rather than assuming: the toggle lives on the query object
+# that persists across ad-hoc searches, so a leak from a previous query
+# would show up here first.
+mode Search
+search_archived false
+search_open true
+search_text sqlite
+# The control's half of the count, and the sharper half: **the archived
+# note is not searched at all** when the query did not ask. `1 hit in 1
+# note` against the included arm's `2 hits in 2 notes` over the same
+# fixture -- so the difference is the opt-in and nothing else.
+#
+# Pinned here for the reason given in the included arm: this line was
+# noticed rather than designed, and an unasserted surface that agrees is
+# evidence once.
+search_status Searching 9 notes for "sqlite" - 1 hit in 1 note

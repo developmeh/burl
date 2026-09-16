@@ -1,0 +1,50 @@
+# #538: a person opts archived notes into a search, and the band draws.
+#
+# **The first frame in which the band exists because somebody asked for
+# it.** Every other arm in this epic reaches `archived_band?` through a
+# hand-built `Document` or a seeded flag; this runs the drawer's own
+# `search-archived-toggle` action -- the same verb the chip dispatches --
+# and lets the code under test set the field.
+#
+# ## Two instruments, and I had this backwards
+#
+# I wrote twice that the band is a row of the results document and that
+# "no manifest field reports those rows", and designed around it. **It is
+# false.** `body_drawn` reports the structural view line by line, which
+# is exactly what the results pane is -- `search-results-document.rules`
+# has carried the whole document in that field all along.
+#
+# So the band is assertable in the manifest after all, and this scenario
+# asserts it there rather than leaning on its golden. `search_archived`
+# says the gesture reached `Query#include_archived`; `body_drawn` says
+# the pane grouped the answer because of it. Two claims, two fields,
+# neither standing in for the other.
+#
+# ## Its control is one script step away
+#
+# `search-archived-excluded` is this scenario without
+# `search-archived-toggle` -- same seed, same query, same window. The
+# seed carries an archived note matching `sqlite`, so the band's absence
+# there is the *default excluding* rather than the corpus having nothing
+# to group, which is the distinction an arm over an unarchived fixture
+# cannot make.
+mode Search
+search_archived true
+search_open true
+search_text sqlite
+# **And the count, which is a different claim from the band.**
+#
+# The band says the answer was *grouped*; this says the archived note
+# was actually *searched*. Those can come apart -- a band drawn over a
+# section the engine never counted would satisfy the first and not the
+# second -- so neither stands in for the other.
+#
+# `2 hits in 2 notes` against the control's `1 hit in 1 note`.
+#
+# **This surface was not designed as a witness and that is why it is
+# worth pinning.** It was noticed while reviewing the frame, on a line
+# neither scenario asserted, and an unasserted surface that happens to
+# agree is evidence once and a silent drift afterwards: if the count
+# ever stopped reflecting the opt-in, both arms would still pass,
+# because neither looked at it. Now one does.
+search_status Searching 9 notes for "sqlite" - 2 hits in 2 notes
