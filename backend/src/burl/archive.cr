@@ -91,8 +91,20 @@ module Burl
 
     # The transition (#538): the section exists, the note moves into it,
     # the flag goes on, and the note's unpinned history goes.
-    # **The one write an archived note accepts**, and the only thing in
-    # this codebase that sets the flag true.
+    # **The one write an archived note accepts.**
+    #
+    # It is **not** the only thing that sets the flag true, which this
+    # comment claimed until it was checked: `Conflicts.resolve!` does
+    # too, at `conflicts.cr:945` --
+    # `when "archived" then notes.set_archived(note_id, theirs.archived)`
+    # -- and `archived` is in `Import::SCALAR_FIELDS`, so that arm is
+    # reachable by any drain whose peer archived a note.
+    #
+    # The difference matters to a reader: this method is
+    # reparent-then-flag-then-squash, and the conflict path is **flag
+    # only**. So `archived = 1` does not imply "inside the `Archive`
+    # section", and anything inferring one from the other is wrong.
+    # Filed as https://todo.sr.ht/~ninjapanzer/burl/562
     #
     # The order is load-bearing in two places. The move has to happen
     # while the note is still writable, because once the refusals land
