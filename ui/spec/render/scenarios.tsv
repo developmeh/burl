@@ -38,6 +38,21 @@ deep-selection	expand-all,down,down,down,down
 collapse-after-expand	expand-all,left
 descend-into-child	right,right
 
+# #538's note archive: the root `Archive` section shut, and the same
+# section open. A PAIR, and neither half means anything alone -- the
+# first asserts the archived note is not drawn, the second asserts it is,
+# and they share one world by construction (`seed/archive-expanded.sql`
+# is a symlink to `seed/archive-collapsed.sql`), differing only in the
+# script below.
+#
+# The world arrives through `seed/<name>.sql`, applied before `App.new`
+# by `Burl::UI::ScenarioSeed`. It has to be that hook and not
+# `external/*.write`: `expand-all` runs inside `run_script`, which
+# completes before frame 1, so a section arriving at a named frame could
+# never be opened by any script step.
+archive-collapsed	-
+archive-expanded	expand-all
+
 # D3 tree editing.
 #
 # `sibling-created` is where ticket #24 is photographed and asserted: a
@@ -5207,6 +5222,12 @@ search-picker-over-context	search,search-filter,type:+alphabet,search-filter-acc
 # be after the frame that saw it, with margin that does not depend on
 # counting exactly.
 views-external-write	-	6
+
+# The same write that has NOT come due, and the reason it exists is in
+# expect/views-external-write-not-yet.rules: it is half of what stops
+# `ExternalWrite` and #538's `ScenarioSeed` being merged into one hook.
+# Six frames and frame 99, so the capture is deliberately long before it.
+views-external-write-not-yet	-	6
 
 views-band	search,type:burl,search-submit,search-keep,escape
 # The chevron, at x=14 -- inside the marker cell and left of the title.

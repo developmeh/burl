@@ -1,0 +1,1 @@
+frame:99:INSERT INTO notes (title, body, format, sort_key, stable_id) VALUES ('From another writer', 'find:burl', 'view', 'm', '00000000000000000000000000000543')

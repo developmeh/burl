@@ -15,6 +15,7 @@ require "./burl_ui/layout"
 # `ClayRender::Target`.
 require "./burl_ui/clay_render"
 require "./burl_ui/external_write"
+require "./burl_ui/scenario_seed"
 require "./burl_ui/burl_url"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
@@ -436,6 +437,19 @@ initial_db = if path.nil?
              else
                Burl::Database.create(path).tap { |d| seed_demo(d) }
              end
+# #538's per-scenario fixture seed, here and not one line later. It runs
+# on `initial_db` -- the handle `App` is about to be built from -- and
+# before `App.new` reads a single note, so the app opens onto a world
+# that was already there rather than watching one arrive. That is the
+# whole difference from `ExternalWrite`, which must use a *separate*
+# connection at a *named frame*; `scenario_seed.cr` says why merging the
+# two destroys what #543 proves, and names the two scenarios that hold
+# the difference from either side.
+#
+# Unconditional because the variable is the gate: nothing sets
+# `BURL_UI_SEED_SQL` but the render harness, and an unset one parses to
+# no statements at all.
+Burl::UI::ScenarioSeed.apply!(initial_db)
 app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
 # What the `at_exit` above reports state from, from this line onward.
 crash_app = app

@@ -84,6 +84,23 @@ module RaylibWidgets
       all
     end
 
+    # How many items sit directly under `parent_id` -- one level, not a
+    # subtree walk.
+    #
+    # Here rather than in the caller because `@children` is this class's
+    # own index and is rebuilt on every `#replace_items`; a caller
+    # counting `#items` by `parent_id` would be walking every item in the
+    # tree to re-derive a sibling list that already exists, and would go
+    # stale in a different way than this one does.
+    #
+    # `[]?` rather than `[]`, deliberately: the hash has a default block
+    # that *inserts*, so asking about a childless parent through `[]`
+    # would create an empty list for it and quietly change what
+    # `#items` and `#each_child_list` iterate.
+    def child_count(parent_id : Int64?) : Int32
+      @children[parent_id]?.try(&.size) || 0
+    end
+
     # Moves the selection to `item_id`'s row, if it is currently visible
     # (i.e. every ancestor is expanded) -- a no-op otherwise, so callers
     # that want a freshly-created or -moved item selected must `expand`

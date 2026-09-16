@@ -69,6 +69,17 @@ else
   : > "$tmp/externals"
 fi
 
+# #538 added a fourth, on exactly #543's terms one line up.
+# `seed/<name>.sql` holds the statements that build a scenario's world
+# **before `App.new`**, on the app's own connection; one with no scenario
+# line is a fixture nothing will ever open. Guarded on the directory
+# existing for the same reason its neighbour is.
+if [ -d seed ]; then
+  ls seed | sed 's/\.sql$//' | sort > "$tmp/seeds"
+else
+  : > "$tmp/seeds"
+fi
+
 # Phrased to match the count grep in the root justfile's `check` recipe,
 # which reads each check's numbers back out of `nix log` rather than
 # trusting anybody's memory of them. Without the words "render
@@ -122,6 +133,12 @@ orphan_externals="$(comm -13 "$tmp/scenarios" "$tmp/externals")"
 if [ -n "$orphan_externals" ]; then
   echo "  external/*.write with no scenario -- nothing will ever run these:" >&2
   printf '    %s\n' $orphan_externals >&2
+  rc=1
+fi
+orphan_seeds="$(comm -13 "$tmp/scenarios" "$tmp/seeds")"
+if [ -n "$orphan_seeds" ]; then
+  echo "  seed/*.sql with no scenario -- nothing will ever open these:" >&2
+  printf '    %s\n' $orphan_seeds >&2
   rc=1
 fi
 exit "$rc"

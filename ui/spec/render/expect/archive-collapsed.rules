@@ -1,0 +1,65 @@
+# #538: the root Archive section as the tree opens -- present, collapsed,
+# and the note filed under it NOT drawn.
+#
+# ## The absence arm, and how it can fail
+#
+# There is no "this title is absent" directive, and it would be the weak
+# kind if there were. The absence is asserted the way `collapsed.rules`
+# asserts it: **`rows 3` plus a title for each of the three**. If the
+# archived note leaked into the frame the count would be 4 and this file
+# would go red naming the row. That is exhaustive enumeration over the
+# drawn set, not a claim about one string.
+#
+# `archive-expanded` is the positive control and is the reason this arm
+# means anything: it shares this exact seed -- `seed/archive-expanded.sql`
+# is a symlink to the file this scenario reads -- and differs only by
+# `expand-all` in its script, where "Retired handoff" is asserted
+# PRESENT at row 7. Without that arm, `rows 3` here would be satisfied by
+# a fixture whose seed silently did nothing at all.
+#
+# ## The dependency that will expire
+#
+# This frame is only sound **while the selection sits outside Archive**.
+# `#reload_from_disk!` calls `@tree.reveal(selected_id)`, and `reveal`
+# expands every ancestor of the selection -- so a default selection
+# inside the section would open it and this file would be asserting a
+# collapsed row that collapsed for no reason anybody wrote down. The
+# selection is row 0 (`selected 0` below, the app's own default on a
+# fresh file) and that is a fact about the fixture, which is the class of
+# fact that goes stale silently.
+rows 3
+selected 0
+row 0 title Welcome
+row 0 depth 0
+row 0 marker >
+row 1 title Second root note
+row 1 depth 0
+row 1 marker none
+# The section itself: a root, drawn, with a chevron that says it has
+# something inside it. The chevron is the collapsed spelling, which is
+# the first half of "collapsed by default"; `rows 3` above is the second
+# and sharper half, because a `>` on a row whose child was drawn anyway
+# would still be a `>`.
+row 2 title Archive
+row 2 depth 0
+row 2 marker >
+# **The count, which is the assertion this whole field exists for.** The
+# row draws its title and the number after it; `title` in the manifest
+# is `notes.title`, so a count drawn into the string and nowhere else
+# would be visible to a golden and invisible to every rule -- and a
+# golden can see that a number is drawn without saying it is 1 rather
+# than 8. One direct child, which is the number this row expands into,
+# and `archive-expanded` draws exactly that one child at row 7.
+row 2 count 1
+
+# **Eight notes, and that is the seed's own receipt.** `collapsed.rules`
+# pins `6 notes` for the unseeded fixture, so this line says the seed
+# added exactly two -- the section and the one note under it -- and
+# nothing else. A seed that silently did nothing would leave 6 here, and
+# a seed that ran twice would leave 10.
+#
+# The size is unchanged at 266.1 KB: two small rows fit in pages the
+# file already had, so the note count moves and the size does not. Both
+# halves were read off the harness's own output, not computed from the
+# fixture or transcribed from the rendered frame.
+footer_file scenario.burl - 266.1 KB - 8 notes
