@@ -61,6 +61,19 @@ private SPINNING_DIAMOND = <<-GLSL
 # the window #355 and #356 were reported against. `nth: 2` is the read
 # inside `Notes#find_with_hash` itself -- between the note row and the
 # hash -- which is the window the snapshot closes and nothing else does.
+
+# Counts `Notes#find` calls, for #538's guard: the archived refusal must
+# not add a read to the mutating path. A comment saying so is a promise;
+# this is the check.
+private class CountingNotes < Burl::Notes
+  getter finds = 0
+
+  def find(id : Int64, on : Burl::Merkle::Session = @db) : Burl::Note?
+    @finds += 1
+    super
+  end
+end
+
 private class PeerBetweenReads < Burl::Notes
   @peer : Proc(Nil)? = nil
   @peer_after = 1
@@ -7170,6 +7183,172 @@ describe Burl::MCP::Tools do
         Burl::Notes.new(reopened.db).all.map(&.title).should eq(["Written"])
       ensure
         reopened.close
+      end
+    end
+  end
+
+  # #538: an archived note is read-only through this surface, and the
+  # tool table says so by what it does and does not contain.
+  describe "an archived note" do
+    it "has a tool that archives it and none that un-archives it" do
+      names = Burl::MCP::Tools::DEFINITIONS.map(&.name)
+      names.should contain("burl_note_archive")
+      # #149's shape, one rule over: the absent name is the assertion.
+      # "An assistant archives, only a person un-archives" is a property
+      # of the tool *surface*, so a handler that refused would not be
+      # the same guarantee -- the tool would still be offered, and a
+      # model would still try.
+      names.each { |name| name.should_not match(/unarchive|un_archive|restore_archive/i) }
+      # One archiver rather than a family, for the reason #149's
+      # `burl_write_conflict` count gives: a regex catches the name
+      # somebody would write, a count catches the one they would
+      # invent instead.
+      names.select { |name| name.includes?("archive") }.size.should eq(1)
+    end
+
+    # **The population comes from `MUTATING`, not from a list written
+    # here.** A write tool added without an arm below fails this example
+    # rather than shipping as the one tool an archived note is editable
+    # through -- the shape `import_spec`'s walk over `SCALAR_FIELDS`
+    # uses, and the reason that walk caught a real hole in #538's own
+    # lane.
+    #
+    # `burl_shader_set`, `burl_shader_delete` and `burl_view_create`
+    # write no note, and `burl_note_archive` is the transition itself;
+    # all four are named rather than defaulted, so "this one is exempt"
+    # stays a decision somebody took.
+    it "refuses every mutating tool that names it" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        tools = Burl::MCP::Tools.new(notes, db)
+        parent = notes.create(nil, "Parent")
+        target = notes.create(parent.id, "Archived", body: "one\ntwo", format: "todotxt")
+        other = notes.create(nil, "Live")
+        Burl::Archive.archive!(notes, target.id)
+        notes.find(target.id).not_nil!.archived?.should be_true
+
+        id = target.id
+        refused = [] of String
+        exempt = [] of String
+
+        Burl::MCP::Tools::MUTATING.each do |name|
+          call = case name
+                 when "burl_note_create"
+                   %({"parent_id":#{id},"title":"nope"})
+                 when "burl_note_restore"
+                   %({"parent_id":#{id},"title":"nope","body":"x"})
+                 when "burl_note_move"
+                   %({"id":#{id},"parent_id":#{other.id}})
+                 when "burl_note_set_body"
+                   %({"id":#{id},"body":"rewritten"})
+                 when "burl_note_set_line"
+                   %({"id":#{id},"line":0,"text":"rewritten"})
+                 when "burl_note_append"
+                   %({"id":#{id},"text":"appended"})
+                 when "burl_note_rename"
+                   %({"id":#{id},"title":"renamed"})
+                 when "burl_note_set_format"
+                   %({"id":#{id},"format":"plain"})
+                 when "burl_note_delete"
+                   %({"id":#{id}})
+                 when "burl_attachment_add"
+                   %({"note_id":#{id},"path":"/nonexistent","filename":"a.txt"})
+                 when "burl_attachment_delete"
+                   %({"note_id":#{id},"filename":"a.txt"})
+                 when "burl_task_complete", "burl_task_delete"
+                   %({"note_id":#{id},"line":0})
+                 when "burl_task_create"
+                   %({"note_id":#{id},"text":"a task"})
+                 when "burl_task_edit"
+                   %({"note_id":#{id},"line":0,"text":"edited"})
+                 when "burl_task_move"
+                   %({"note_id":#{id},"line":0,"before_line":1})
+                 when "burl_shader_set", "burl_shader_delete", "burl_view_create",
+                      "burl_note_archive"
+                   exempt << name
+                   nil
+                 else
+                   raise "MUTATING grew #{name.inspect} -- teach this example how to " \
+                         "point it at an archived note, or name it exempt and say why"
+                 end
+          next if call.nil?
+
+          message = expect_raises(Burl::MCP::Tools::ToolFailure) { tools.call(name, args(call)) }.message
+          message.not_nil!.should contain("is archived")
+          refused << name
+        end
+
+        # The counts are asserted so a `case` arm that silently stopped
+        # matching cannot leave this example passing over an empty walk
+        # -- "every tool refused" is satisfied by no tools at all.
+        refused.size.should eq(Burl::MCP::Tools::MUTATING.size - exempt.size)
+        refused.size.should be > 10
+
+        # And the note is untouched: a refusal that had already written
+        # something would make the message a lie.
+        after = notes.find(id).not_nil!
+        after.title.should eq("Archived")
+        after.body.should eq("one\ntwo")
+        after.archived?.should be_true
+      end
+    end
+
+    # The negative half: the same tools, the same call shapes, against a
+    # note that is NOT archived. Without it the example above passes on
+    # a build that refuses every write for some other reason entirely.
+
+    # **The guard takes no read through `Notes`, asserted rather than
+    # promised, and what this buys is a DIAGNOSIS rather than a
+    # detection.** Routing it through `#find` is the obvious way to
+    # write it, and it breaks two `PeerBetweenReads` examples: those
+    # fire a peer write *after the first find* to prove a tool merges
+    # rather than overwrites, so the peer fires at the guard's read
+    # instead of the tool's and `merge.diverged` comes back false. The
+    # tools are still correct; those examples have stopped asking about
+    # them.
+    #
+    # **They go red, loudly** -- that is how the narrowing was found in
+    # the first place. What they do not do is say why. A reader meeting
+    # two red merge examples opens `diverged`, the peer-write ordering
+    # and the base hash, and the cause is an extra read in a
+    # precondition check two layers away. This one goes red beside them
+    # and names it.
+    #
+    # A guard is an observation, and an observation inserted into a race
+    # changes which side wins. This counts the reads so the narrowing
+    # cannot come undone without saying so.
+    it "reads the flag off the row, adding no read to the mutating path" do
+      with_test_db do |db|
+        notes = CountingNotes.new(db.db)
+        tools = Burl::MCP::Tools.new(notes, db)
+        target = notes.create(nil, "Archived")
+        Burl::Archive.archive!(notes, target.id)
+
+        before = notes.finds
+        expect_raises(Burl::MCP::Tools::ToolFailure, /is archived/) do
+          tools.call("burl_note_rename", args(%({"id":#{target.id},"title":"nope"})))
+        end
+        # Zero, not "few": the refusal happens before dispatch, so the
+        # handler's own `fetch` never runs either. A non-zero count here
+        # means the guard is reading through `Notes` again.
+        (notes.finds - before).should eq(0)
+      end
+    end
+    it "does not refuse the same tools against a live note" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        tools = Burl::MCP::Tools.new(notes, db)
+        live = notes.create(nil, "Live", body: "one\ntwo")
+
+        message = expect_raises(Burl::MCP::Tools::ToolFailure) do
+          tools.call("burl_note_set_line", args(%({"id":#{live.id},"line":99,"text":"x"})))
+        end.message
+        # It fails for its own reason -- a line that is not there -- and
+        # not for this guard's.
+        message.not_nil!.should_not contain("is archived")
+
+        tools.call("burl_note_append", args(%({"id":#{live.id},"text":"appended"})))
+        notes.find(live.id).not_nil!.body.should contain("appended")
       end
     end
   end

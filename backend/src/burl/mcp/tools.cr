@@ -320,6 +320,10 @@ module Burl
         # `.burl` exactly as any other write is; the tree does not see
         # it, but the lean tail must."
         "burl_view_create",
+        # The archive transition (#538): a `#move` and a column, plus
+        # the history squash -- every part of it a write to the served
+        # database, so it owes the same save.
+        "burl_note_archive",
       }
 
       # A refused write, said in a way the model can act on (ticket
@@ -357,8 +361,100 @@ module Burl
       # `nil` means "not mine", so an unknown name falls out of both and
       # is raised on once, below. Every handler returns a `String`, so a
       # tool can never answer `nil` for a reason of its own.
+
+      # The note a mutating call would write to, or `nil` for one that
+      # writes no note at all (#538).
+      #
+      # **Exhaustive over `MUTATING` on purpose, and it raises rather
+      # than returning `nil` for a name it does not know.** A write tool
+      # added without a line here is a write tool the archived refusal
+      # cannot see, and the failure mode of a permissive default is the
+      # worst available: an archived note quietly editable through
+      # exactly one tool. `mcp_spec` drives the same set, so the red
+      # arrives in the suite rather than in somebody's notebook.
+      #
+      # Two tools resolve their target through a *parent*, which is the
+      # part worth reading twice: creating a note under an archived one
+      # and restoring a note into an archived one both change what the
+      # archived note contains, and a guard that only looked at `id`
+      # would let both through.
+      #
+      # `burl_shader_set`, `burl_shader_delete` and `burl_view_create`
+      # answer `nil` because they genuinely name no note -- the first
+      # two write the `shaders` table, and keeping a view makes a new
+      # root note. They are listed rather than defaulted, so that
+      # remains a decision somebody took.
+      private def archived_target(name : String, args : JSON::Any) : Int64?
+        case name
+        when "burl_note_create", "burl_note_restore"
+          arg_i64?(args, "parent_id")
+        when "burl_note_move"
+          # Either end: an archived note may not be moved (only a person
+          # un-archives), and nothing may be moved into one.
+          arg_i64?(args, "id") || arg_i64?(args, "parent_id")
+        when "burl_note_set_body", "burl_note_set_line", "burl_note_append",
+             "burl_note_rename", "burl_note_set_format", "burl_note_delete"
+          arg_i64?(args, "id")
+        when "burl_attachment_add", "burl_attachment_delete",
+             "burl_task_complete", "burl_task_create", "burl_task_edit",
+             "burl_task_delete", "burl_task_move"
+          arg_i64?(args, "note_id")
+        when "burl_note_archive"
+          # **The one write an archived note's rule does not apply to**,
+          # and the exception is stated here rather than by omission.
+          # Archiving is the transition itself; asking whether the
+          # target is already archived is the handler's question, and it
+          # answers it with a message about *that* rather than with the
+          # read-only refusal below, which would be true and unhelpful.
+          nil
+        when "burl_shader_set", "burl_shader_delete", "burl_view_create"
+          nil
+        else
+          raise ToolFailure.new(
+            "#{name} is in MUTATING and has no archived_target arm -- a write tool " \
+            "the archived refusal cannot see. Add one before shipping it.")
+        end
+      end
+
+      # Refuse a write against an archived note (#538), naming the state
+      # rather than the symptom.
+      #
+      # The message is the whole value of doing this centrally: an
+      # assistant that reads "no note with id 12" retries, and one that
+      # reads this stops. It also says where the reversal lives, because
+      # the MCP archives and only a person un-archives -- so an
+      # assistant told only "refused" has nowhere to go.
+
+      # **Read straight off the row rather than through `Notes#find`,
+      # and that is deliberate rather than an optimisation.** This is a
+      # permission check, not one of the tool's own reads: routing it
+      # through `#find` would add a read to every mutating call, and
+      # `mcp_spec`'s `PeerBetweenReads` fixtures -- which fire a peer
+      # write *after the first find* to prove a tool merges rather than
+      # overwrites -- would then be answering a question about this
+      # guard instead of about the tool. Measured: two of them went
+      # green-but-meaningless that way before this was narrowed.
+      private def refuse_if_archived(name : String, args : JSON::Any) : Nil
+        return unless MUTATING.includes?(name)
+        id = archived_target(name, args)
+        return if id.nil?
+        row = @db.db.query_one?(
+          "SELECT title, archived FROM notes WHERE id = :id", id, as: {String, Int64})
+        return if row.nil? || row[1].zero?
+        raise ToolFailure.new(
+          "note #{id} (#{row[0].inspect}) is archived: it is read-only, and its " \
+          "history was collapsed when it was archived. Archiving is one-way from here " \
+          "-- a person moves a note back out of the Archive section in burl itself. " \
+          "Read it with burl_note_read; nothing was written.")
+      end
+
       def call(name : String, arguments : JSON::Any) : String
         raise UnknownTool.new("Unknown tool: #{name}") unless DEFINITIONS.any? { |d| d.name == name }
+
+        # Before dispatch, not inside a handler: a refusal that fires
+        # after a tool has started writing is a refusal that has already
+        # changed something, and the message promises it did not.
+        refuse_if_archived(name, arguments)
 
         text = dispatch_read(name, arguments) || dispatch_write(name, arguments)
         raise UnknownTool.new("Unknown tool: #{name}") if text.nil?
@@ -451,6 +547,7 @@ module Burl
         when "burl_database_create"   then database_create(arguments)
         when "burl_shader_set"        then shader_set(arguments)
         when "burl_shader_delete"     then shader_delete(arguments)
+        when "burl_note_archive"      then note_archive(arguments)
         end
       end
 
@@ -1548,6 +1645,26 @@ module Burl
             {"type":"object",
              "properties":{"name":{"type":"string","description":"One shader to read in full; omit to list every shader without sources"}},
              "required":[]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_note_archive",
+          title: "Archive a note",
+          description: "Archive a note: it moves into the root Archive section, becomes " \
+                       "READ-ONLY to every other tool here, and its collapsed version " \
+                       "history is dropped except for versions another file still needs. " \
+                       "IT IS ONE-WAY FROM HERE. There is no tool that un-archives -- a " \
+                       "person moves the note back out of the Archive section in burl " \
+                       "itself, and what they get back is the note, editable, with the " \
+                       "collapsed history GONE and not restored. Archiving is for a note " \
+                       "somebody has finished with; ask before archiving anything you " \
+                       "were not asked to archive. The note stays searchable, and " \
+                       "burl_note_read still reads it.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"The note to archive"}},
+             "required":["id"]}
             JSON
         ),
         Definition.new(

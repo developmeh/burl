@@ -90,28 +90,38 @@ module Burl
     end
 
     # The transition (#538): the section exists, the note moves into it,
-    # and the flag goes on. **The one write an archived note accepts**,
-    # and the only thing in this codebase that sets the flag true.
+    # the flag goes on, and the note's unpinned history goes.
+    # **The one write an archived note accepts**, and the only thing in
+    # this codebase that sets the flag true.
     #
-    # Two acts rather than one, and the order matters in only one
-    # direction: the move has to happen while the note is still writable,
-    # because once the refusals land every other write path will decline
-    # it -- including the move. Written as "reparent, then flag" so that
-    # a failure between them leaves a note under `Archive` that is still
-    # editable, which a person can undo, rather than a flagged note
-    # wherever it was, which nothing can reach.
+    # The order is load-bearing in two places. The move has to happen
+    # while the note is still writable, because once the refusals land
+    # every other write path will decline it -- including the move; and
+    # written as "reparent, then flag" a failure between them leaves a
+    # note under `Archive` that is still editable, which a person can
+    # undo, rather than a flagged note wherever it was, which nothing
+    # can reach.
     #
-    # **The history squash is deliberately not here yet.** Paul's ruling
-    # is that archiving drops the note's old objects except those still
-    # reachable from a pin, a queued conflict or a retained root, so the
-    # shrink arrives as those age out rather than at the click. That is
-    # its own commit and its own fixture; this is the state change it
-    # will hang off.
+    # **The squash is last, and it has to be.** `#set_archived` ends in
+    # `Merkle#touch!`, which rehashes the path and publishes a new live
+    # root -- so only after it is the pre-archive object unreachable and
+    # the post-archive one live. Squashing first would either delete
+    # nothing or delete the version the tree still names.
+    #
+    # `#squash_note!` keeps every object something still points at, so
+    # what this drops is the note's old versions **that nothing else
+    # needs**: a version a published copy's fork pin holds as a merge
+    # base survives, and the bytes come back when that pin ages out and
+    # the next compaction runs. That is Paul's "squash A" and it is why
+    # archiving can never make `Import.require_base!` refuse a drain.
     def self.archive!(notes : Notes, id : Int64) : Nil
       section = notes.archive_section!
       raise Error.new("the Archive section cannot be archived") if id == section.id
+      stable_id = notes.find(id).try(&.stable_id) ||
+                  raise Error.new("no note #{id} to archive")
       notes.move(id, section.id, notes.next_sort_key(section.id))
       notes.set_archived(id, true)
+      notes.merkle.squash_note!(stable_id)
     end
   end
 end

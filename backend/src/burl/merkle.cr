@@ -1013,6 +1013,23 @@ module Burl
       Merkle.expected_tag(kind).try { |tag| "#{tag.bytesize}:#{tag}," }
     end
 
+    # The exact bytes every object of one note opens with: the note tag
+    # and the note's identity, both as the netstrings
+    # `#serialize_note` writes first (#538).
+    #
+    # `.tag_prefix` one field further along, and built from the same
+    # constant for the same reason -- the day `NOTE_TAG` moves, every
+    # reader of this moves with it rather than silently matching
+    # nothing. A prefix that matches nothing is the failure mode worth
+    # naming here, because the caller is a DELETE: it would quietly
+    # squash zero objects and report success.
+    def self.note_prefix(stable_id : String) : String
+      String.build do |io|
+        io << tag_prefix("note")
+        net(io, stable_id)
+      end
+    end
+
     # One object whose `objects.kind` disagrees with the tag written
     # inside its body: what is stored, and what a reader would accept.
     record TagMismatch, hash : String, kind : String, tag : String do
@@ -2852,6 +2869,65 @@ module Burl
         @db.exec(<<-SQL).rows_affected
           #{REACHABLE_CTE}
           DELETE FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)
+          SQL
+      end
+    end
+
+    # Every object in this store that is a version of the note named by
+    # `stable_id` -- its current one and every older one still present.
+    #
+    # Matched on a **prefix of the body** rather than through a table,
+    # because there is no table: `note_hashes` maps a note to the *one*
+    # hash it is at now, and an older version is only a row in `objects`
+    # whose bytes happen to begin with this note's identity.
+    #
+    # The prefix is exact rather than a `LIKE` pattern, and that is the
+    # whole reason this is safe. `#serialize_note` writes the tag and
+    # then the stable id, both as netstrings, so a v6 note object opens
+    # with precisely `12:burl-note-v6,32:<sid>,` -- a fixed 52 bytes
+    # that no other note's object can begin with and that no field
+    # further along can forge, since every field is length-prefixed.
+    # Built from `NOTE_TAG` rather than spelled out, so the day the tag
+    # moves this moves with it.
+    def note_object_hashes(stable_id : String) : Array(String)
+      prefix = Merkle.note_prefix(stable_id)
+      @db.query_all(<<-SQL, prefix.bytesize, prefix, as: Bytes).map { |bin| Merkle.hex(bin) }
+        SELECT hash FROM objects
+         WHERE kind = 'note' AND substr(body, 1, :len) = :prefix
+        SQL
+    end
+
+    # Drop this note's old versions, keeping every object something
+    # still points at (#538, Paul's "squash A").
+    #
+    # **What survives is not decided here.** `REACHABLE_CTE` is the same
+    # reachability `#gc!` and `Database#needs_compaction?` already use --
+    # every `merkle_roots` row (the live tree, fork pins, retained
+    # history and checkpoints) plus the three hashes of every unresolved
+    # `merge_conflicts` row. So an old version that a published copy's
+    # fork pin still needs as a merge base is kept, and
+    # `Import.require_base!` cannot start refusing a drain because
+    # somebody archived a note. **The shrink therefore arrives as pins
+    # and roots age out rather than at the click**, which is the
+    # property that makes this fail safe.
+    #
+    # Rows, not bytes: SQLite moves freed pages onto the freelist and
+    # `Database#compact!`'s `VACUUM` is what turns them back into file
+    # size. This is deliberately not that -- a whole-database rewrite on
+    # every archive would be a cost nobody asked for.
+    #
+    # `object_edges` follows by `ON DELETE CASCADE`, exactly as in
+    # `#gc!`; one statement, so the reachable set is computed against
+    # the store as it stands.
+    def squash_note!(stable_id : String) : Int64
+      prefix = Merkle.note_prefix(stable_id)
+      transactional do
+        @db.exec(<<-SQL, prefix.bytesize, prefix).rows_affected
+          #{REACHABLE_CTE}
+          DELETE FROM objects
+           WHERE kind = 'note'
+             AND substr(body, 1, :len) = :prefix
+             AND hash NOT IN (SELECT hash FROM reachable)
           SQL
       end
     end
