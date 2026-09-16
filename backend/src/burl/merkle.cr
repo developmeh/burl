@@ -244,7 +244,7 @@ module Burl
     #
     # `BLOCK_TAG` and `SETTINGS_TAG` do not move: neither object names
     # another object, so neither has a byte to lose.
-    NOTE_TAG     = "burl-note-v5"
+    NOTE_TAG     = "burl-note-v6"
     ROOT_TAG     = "burl-tree-v3"
     BLOCK_TAG    = "burl-block-v1"
     SETTINGS_TAG = "burl-settings-v1"
@@ -299,7 +299,8 @@ module Burl
       format : String,
       extension : String?,
       icon : String?,
-      rich_spans : String?
+      rich_spans : String?,
+      archived : Bool
 
     # A parsed note object: what `#note_object` gets back out of the store.
     # `blocks` are block-object hashes in ordinal order, `children` are
@@ -386,6 +387,9 @@ module Burl
       extension : String?,
       icon : String?,
       rich_spans : String?,
+      # Since `burl-note-v6` (#538). Not defaulted: every v6 object
+      # carries the byte, and there is no older tag this parses.
+      archived : Bool,
       blocks : Array(String),
       children : Array(String),
       # Empty for a v2 or v3 object, which is exact rather than a
@@ -528,6 +532,17 @@ module Burl
         opt(io, row.extension)
         opt(io, row.icon)
         opt(io, row.rich_spans)
+        # Since `burl-note-v6` (#538). A single netstring `"0"` or `"1"`
+        # rather than `opt`, because the column is NOT NULL: there is no
+        # third state to distinguish, and a marker byte would encode one
+        # that cannot occur.
+        #
+        # Here, with the note's other fields, rather than among the
+        # attachment lists below: archiving is a fact about the note, and
+        # the lists after it are its content. Field order is permanent
+        # -- it is inside the hash -- so this is the last chance to put
+        # it anywhere.
+        net(io, row.archived ? "1" : "0")
         # Since `burl-note-v4` (#60, ADR-0042). Three lists rather than
         # one because the three kinds carry different identities:
         # tier 1 is named by a filename the schema keeps unique per
@@ -788,6 +803,11 @@ module Burl
       extension = reader.opt
       icon = reader.opt
       rich_spans = reader.opt
+      # Since `burl-note-v6` (#538). `net` rather than `opt` for the
+      # reason the serialiser gives: the column is NOT NULL, so there is
+      # no absent case to mark. Read positionally like everything above
+      # it, and the exact tag check is what makes that safe.
+      archived = reader.net == "1"
       files = Array(FileEntry).new
       reader.net.to_i.times do
         files << FileEntry.new(reader.net, reader.opt, reader.net)
@@ -808,7 +828,7 @@ module Burl
           "but has #{edges.size} edge(s)")
       end
       NoteObject.new(hash, stable_id, parent_stable_id, sort_key, title,
-        format, extension, icon, rich_spans,
+        format, extension, icon, rich_spans, archived,
         edges[0, block_count], edges[block_count, child_count], attached)
     end
 
@@ -1473,7 +1493,8 @@ module Burl
         note = note_object(hash)
         row = Row.new(id: 0_i64, parent_id: nil, stable_id: note.stable_id,
           sort_key: note.sort_key, title: note.title, format: note.format,
-          extension: note.extension, icon: note.icon, rich_spans: note.rich_spans)
+          extension: note.extension, icon: note.icon, rich_spans: note.rich_spans,
+          archived: note.archived)
         # `id` and `parent_id` are placeholders and cannot leak into the
         # answer: `.serialize_note` excludes every rowid by design, and
         # takes the parent's *stable* id as its own argument. See its
@@ -2341,7 +2362,7 @@ module Burl
       end
     end
 
-    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans"
+    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans, archived"
 
     private def note_row(note_id : Int64) : Row?
       @db.query_one?(<<-SQL, note_id) { |rs| read_row(rs) }
@@ -2360,6 +2381,7 @@ module Burl
         extension: rs.read(String?),
         icon: rs.read(String?),
         rich_spans: rs.read(String?),
+        archived: rs.read(Int64) != 0,
       )
     end
 

@@ -33,14 +33,15 @@ private def sample_row(title : String = "Title",
                        stable_id : String = "a" * 32, sort_key : String = "V1a4kQ",
                        format : String = "markdown", extension : String? = nil,
                        icon : String? = nil,
-                       rich_spans : String? = nil) : Burl::Merkle::Row
+                       rich_spans : String? = nil,
+                       archived : Bool = false) : Burl::Merkle::Row
   Burl::Merkle::Row.new(
     id: 1_i64, parent_id: nil, stable_id: stable_id, sort_key: sort_key,
     title: title, format: format, extension: extension, icon: icon,
-    rich_spans: rich_spans)
+    rich_spans: rich_spans, archived: archived)
 end
 
-# A note object under `burl-note-v5` is two things -- the stored body,
+# A note object under `burl-note-v6` is two things -- the stored body,
 # which names no object, and the edge list, which is every object hash it
 # names. `Blob.of` is the only thing that composes the hash from them, so
 # a spec that wants "the bytes of this note" asks for a blob and reads
@@ -155,7 +156,7 @@ describe Burl::Merkle do
       note = Burl::Merkle.serialize_note(sample_row, nil, 0, 0)
       root = Burl::Merkle.serialize_root(0, false)
       note.should_not eq(root)
-      note.should start_with("12:burl-note-v5,")
+      note.should start_with("12:burl-note-v6,")
       root.should start_with("12:burl-tree-v3,")
     end
 
@@ -275,23 +276,26 @@ describe Burl::Merkle do
       # plausible wrong note, and each raises instead.
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text[0, text.size - 3], [] of String) }
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text + "junk", [] of String) }
-      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v5,", [] of String) }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v6,", [] of String) }
     end
 
     # #542 rule 4, and the disposition that replaced #387's read-forward
-    # arms. Migration 21 clears the object store and rebuilds the live
-    # tree, so after it a migrated file holds no v2, v3 **or v4** object
-    # -- and `.parse_note` reads exactly one tag again.
+    # arms. Migration 21 cleared the object store and rebuilt the live
+    # tree, and #538's `burl-note-v6` rehashes it again off the tag --
+    # so a migrated file holds no v2, v3, v4 **or v5** object, and
+    # `.parse_note` reads exactly one tag.
     #
-    # `burl-note-v4` is in this list on purpose. Keeping the two older
-    # arms while dropping the newest would be an inconsistency nobody
-    # could explain later, and the population of all three is the same
-    # population: zero.
-    it "refuses every superseded note tag, v4 included" do
-      %w(burl-note-v1 burl-note-v2 burl-note-v3 burl-note-v4 burl-note-v30).each do |tag|
+    # `burl-note-v5` joined this list the day it stopped being current,
+    # and that is the whole convention rather than bookkeeping: the
+    # example's own argument is that keeping the older arms while
+    # dropping the newest is an inconsistency nobody could explain
+    # later. v4 was the newest once; v5 is now. The population of all
+    # five is the same population: zero.
+    it "refuses every superseded note tag, v5 included" do
+      %w(burl-note-v1 burl-note-v2 burl-note-v3 burl-note-v4 burl-note-v5 burl-note-v30).each do |tag|
         text = Burl::Merkle.serialize_note(sample_row, nil, 0, 0)
-          .sub("12:burl-note-v5,", "#{tag.bytesize}:#{tag},")
-        expect_raises(Burl::Merkle::Error, /is not a burl-note-v5 object/) do
+          .sub("12:burl-note-v6,", "#{tag.bytesize}:#{tag},")
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v6 object/) do
           Burl::Merkle.parse_note("x", text, [] of String)
         end
       end

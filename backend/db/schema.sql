@@ -273,7 +273,7 @@ CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE);
 -- self-updating trigger ran to its own depth limit, with it OFF it ran
 -- exactly one level.
 CREATE TRIGGER notes_set_updated_at
-    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension ON notes
+    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension, archived ON notes
     FOR EACH ROW
     BEGIN
         UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -1451,8 +1451,13 @@ CREATE TABLE file_settings (
 -- schema stamps and a WAL mode.
 --
 -- **22 is #538**: `notes.archived`, the flag that decides whether a
--- note may be written to. `Migrate.to_v22` is an `ALTER TABLE ADD
--- COLUMN` on a file that predates it; nothing else moves.
+-- note may be written to. Three things rather than one, and only the
+-- first is a column: `Migrate.to_v22` is an `ALTER TABLE ADD COLUMN`
+-- on a file that predates it, `to_v22_trigger` puts the column into
+-- `notes_set_updated_at`'s `UPDATE OF` list with a probe of its own,
+-- and the serialisation moves to `burl-note-v6` -- which carries no
+-- number, because a tag lives in the hashed bytes and the rehash at
+-- the end of `Migrate.run` fires off the tag rather than off this.
 --
 -- And the paragraph above earned itself a third time, from the other
 -- direction: this line was found by the eleven-red run it predicts,

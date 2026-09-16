@@ -83,5 +83,35 @@ module Burl
     def self.section?(note : Note) : Bool
       note.stable_id == SECTION_STABLE_ID
     end
+
+    # Raised when something asks to archive the Archive section, which is
+    # the one note that cannot be put inside itself.
+    class Error < Exception
+    end
+
+    # The transition (#538): the section exists, the note moves into it,
+    # and the flag goes on. **The one write an archived note accepts**,
+    # and the only thing in this codebase that sets the flag true.
+    #
+    # Two acts rather than one, and the order matters in only one
+    # direction: the move has to happen while the note is still writable,
+    # because once the refusals land every other write path will decline
+    # it -- including the move. Written as "reparent, then flag" so that
+    # a failure between them leaves a note under `Archive` that is still
+    # editable, which a person can undo, rather than a flagged note
+    # wherever it was, which nothing can reach.
+    #
+    # **The history squash is deliberately not here yet.** Paul's ruling
+    # is that archiving drops the note's old objects except those still
+    # reachable from a pin, a queued conflict or a retained root, so the
+    # shrink arrives as those age out rather than at the click. That is
+    # its own commit and its own fixture; this is the state change it
+    # will hang off.
+    def self.archive!(notes : Notes, id : Int64) : Nil
+      section = notes.archive_section!
+      raise Error.new("the Archive section cannot be archived") if id == section.id
+      notes.move(id, section.id, notes.next_sort_key(section.id))
+      notes.set_archived(id, true)
+    end
   end
 end

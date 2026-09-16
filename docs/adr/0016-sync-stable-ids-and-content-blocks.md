@@ -1167,3 +1167,43 @@ block-properties feature. Whether the session extension earns its bindings
 (#47). And whether Android's `DocumentsProvider` genuinely refuses
 random-access writes, which the transport design should confirm rather than
 inherit from this ADR.
+
+## Amendment, 2026-09-16: a note's archived state is inside the hash, and a fixture decided it
+
+Ticket [#538](https://todo.sr.ht/~ninjapanzer/burl/538). `burl-note-v6`
+adds one netstring — `"0"` or `"1"` — after `rich_spans` and before the
+attachment lists. `notes.archived` is the flag that decides whether a
+note may be written to; the field list in the 2026-08-23 addendum is now
+three versions stale and is left as written, for the reason that one
+gives.
+
+**Why it is in the hash rather than beside it, and the answer is a
+measurement rather than a principle.** `archived` looked like a
+candidate for the treatment #411's Q14 gave authorship — stored
+verbatim, deliberately outside the hash — and the way to tell the two
+cases apart was to build the case that separates them and run it both
+ways.
+
+Archive a note on a published copy, drain the copy home. With the flag
+outside the hash the note arrives at home **inside the root `Archive`
+section and still editable**: `parent` has been hashed since the
+beginning, so the reparent travels on its own, while the flag does not
+— the two halves of one decision arriving separately. With the flag
+inside, both arrive. `backend/spec/archive_drain_spec.cr` is that
+fixture, and its assertion is the one that was false before the bump.
+
+The direction is copy → home and not the reverse, which is not a
+detail: `Database#import_from!` refuses a source that was never
+published from the importing database, so home → copy is not a verb.
+
+**And the sibling question it does NOT answer.** #538 also rules that an
+edit arriving for a note archived at home is queued in `merge_conflicts`
+rather than applied. That behaviour is unbuilt, and measuring it both
+ways returned byte-identical outcomes: theirs never writes `archived`,
+so it is an uncontested scalar mine changed alone and nothing collides;
+the block edit is uncontested from the other side, so it applies.
+**Hashing the flag changes what a note object says and nothing about
+which fields collide.** It is a rule somebody writes in `Import`, not a
+consequence any storage choice produces — recorded here because #538's
+acceptance criterion presents it as the latter, and a reader arriving
+from that criterion will otherwise look for it in this serialisation.
