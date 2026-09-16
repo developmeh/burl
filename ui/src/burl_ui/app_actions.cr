@@ -99,8 +99,28 @@ module Burl
           "reorder-up"   => -> { @ctl.reorder_selected(-1); @tail_autosaver.edited },
           "reorder-down" => -> { @ctl.reorder_selected(1); @tail_autosaver.edited },
           "delete"       => -> { @ctl.delete_selected; @tail_autosaver.edited },
-          "indent"       => -> { @ctl.indent_selected; @tail_autosaver.edited },
-          "outdent"      => -> { @ctl.outdent_selected; @tail_autosaver.edited },
+          # #538's archive gesture. **One entry for both halves**, not an
+          # `arm`/`confirm` pair -- `"dictionary-forget"` below makes the
+          # same choice and states the reason at length: a separate
+          # `"archive-arm"` would be a second way to reach the archive
+          # without having drawn the question, and a scenario could then
+          # photograph a note going into the Archive with no confirm ever
+          # having appeared.
+          #
+          # It sits one row from `"delete"` in the context menu and the
+          # two differ on the axis that matters, invisibly: **`Delete` is
+          # undoable and `Archive` is not, fully.** Delete pushes an
+          # `Edit` that restores the rows verbatim; archive squashes the
+          # note's history on the way, and no undo brings those objects
+          # back -- `EditController#archive_selected` says what its undo
+          # does instead, and `Footer.un_archived_note` is how a person
+          # is told. The armed row is the only thing standing between a
+          # misread menu and a destruction, which is why the arm is
+          # refused for rows that cannot be archived rather than only the
+          # confirm.
+          "archive" => -> { archive_selected!; @tail_autosaver.edited },
+          "indent"  => -> { @ctl.indent_selected; @tail_autosaver.edited },
+          "outdent" => -> { @ctl.outdent_selected; @tail_autosaver.edited },
           # #507: both of these can restore or remove a **view**, a note
           # `Notes#all` deliberately never hands the tree -- so a
           # restored one is a row that exists in the file and is drawn
@@ -346,6 +366,21 @@ module Burl
             # -- this is a two-field reset with no side effects, and
             # `Mode::Tree`'s Escape is already gated on the drag anyway.
             disarm_attachment!
+            # ...and an armed archive (#538), which is the third member
+            # of exactly the same family and gets the same one line for
+            # the same reason: `Archive "Foo"?` is a question the tree
+            # can sit in, and Escape is what every other such state
+            # leaves by. Unconditional like the two above -- one field,
+            # no side effects.
+            #
+            # This one is the most important of the three to have here,
+            # and that is worth saying rather than leaving to the
+            # pattern: the other two arm a removal of a word or an
+            # attachment handle, and this one arms a step that squashes
+            # a note's history. A person who armed it by accident and
+            # reached for the key every other state answers to has to
+            # find it answered here.
+            disarm_archive!
             # ...and an armed word removal (#252), which is the same
             # state one panel over and gets the same one line here for
             # the same reason: `forget teh?` is a question the app can

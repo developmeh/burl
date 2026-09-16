@@ -1,0 +1,23 @@
+# The armed row at a window wide enough to draw the whole question
+# (#538).
+#
+# Its only reason to exist is that `archive-armed` cannot assert the
+# sentence. At the default window the tree pane truncates it, and a
+# `.rules` asserting the truncated form would be asserting the pane
+# width -- it would go red on a font change or a divider drag and say
+# nothing about the gesture.
+#
+# Here the budget is large enough that `#armed_archive_label` returns
+# its first candidate untouched, so `row 0 text` is the sentence a
+# person actually reads, exactly, including the consequence clause that
+# is the entire reason the question is not just `Archive "Welcome"?`.
+mode Tree
+rows 2
+selected 0
+archive_armed Welcome
+row 0 rendered_as archive_armed
+
+# The identity is untouched, as in `archive-armed` and for the same
+# reason -- and here the contrast is visible in one file: `title` is the
+# note's name and `text` is the question wrapped around it.
+row 0 title Welcome

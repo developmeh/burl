@@ -107,12 +107,52 @@ module Burl
       # `rows * CONTEXT_MENU_ROW_H` tall, so the three frames that
       # photograph it open are 44px taller than either branch alone
       # recorded them, not 22.
+      #
+      # **Seven verbs now** (#538 added `Archive`), and the paragraph
+      # above was written at six. `Delete` is still the last live row
+      # with only a never-hit-tested heading beneath it, which is the
+      # placement that matters; `Archive` went in immediately above it,
+      # and the arithmetic moves again -- the three frames that
+      # photograph this menu open are 22px taller than at six rows.
+      #
+      # ## Archive and Delete sit one row apart and differ invisibly
+      #
+      # This is the reason that placement was argued rather than picked,
+      # and it is the sentence to keep if the rest of this comment is
+      # ever trimmed:
+      #
+      # > **`Delete` is undoable, `Archive` is not -- not fully -- and
+      # > they sit one row apart in the same menu, differing on the axis
+      # > that matters, invisibly.**
+      #
+      # `Delete` pushes an `Edit` that restores every row it removed,
+      # verbatim, through `Notes#restore`. `Archive` moves the note and
+      # then **squashes its history**, dropping every object of it that
+      # nothing else still points at; its undo brings the note back to
+      # where it was and cannot bring those objects back at all
+      # (`EditController#archive_selected`). Two adjacent rows, one
+      # word apart, one of which quietly destroys something.
+      #
+      # Nothing in a menu row can carry that difference -- a label long
+      # enough to say it would not fit `CONTEXT_MENU_WIDTH`, and an
+      # `Archive...` ellipsis says "this opens something", which is a
+      # different claim. So the difference is carried **after** the
+      # click instead, by the armed row: `Archive` does not archive, it
+      # asks, and the question names the consequence rather than the
+      # verb (`Archive "Foo"? older versions are dropped`). `Delete`
+      # needs no such step precisely because it is undoable.
+      #
+      # That asymmetry is the design, not an inconsistency to tidy up
+      # later: the confirm step is priced against reversibility, and the
+      # two rows get different treatment because they are different
+      # kinds of act.
       CONTEXT_MENU_ENTRIES = [
         {label: "New sibling", action: "create-sibling"},
         {label: "New child", action: "create-child"},
         {label: "Rename", action: "rename"},
         {label: "Icon...", action: "icon"},
         {label: "Copy reference >", action: CONTEXT_MENU_COPY_REF_ACTION},
+        {label: "Archive", action: "archive"},
         {label: "Delete", action: "delete"},
       ]
 

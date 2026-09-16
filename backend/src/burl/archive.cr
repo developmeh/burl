@@ -114,7 +114,26 @@ module Burl
     # base survives, and the bytes come back when that pin ages out and
     # the next compaction runs. That is Paul's "squash A" and it is why
     # archiving can never make `Import.require_base!` refuse a drain.
-    def self.archive!(notes : Notes, id : Int64) : Nil
+    #
+    # **Returns how many objects the squash dropped** (#538's gesture).
+    # `#squash_note!` has always returned that count and this method used
+    # to declare `: Nil` and throw it away, which made the UI's only
+    # honest way to report it a second `REACHABLE_CTE` pass -- measured
+    # at 0.212s warm against a 28.2 MB store (25,137 objects, 29,539
+    # edges, 24 roots), or about thirteen frames of a 60fps budget, paid
+    # on the UI thread every time a menu armed. The count is already
+    # computed here; declaring it costs nothing, and no caller that
+    # ignores it changes.
+    #
+    # It is a count of **objects**, not of anything a person named, and
+    # zero is a real and common answer: a note whose every version
+    # something still points at drops none, and so does a store whose
+    # history a migration already took (#542 did exactly that, so on a
+    # notebook carried across it this returns 0 for every note until new
+    # versions accumulate). A caller reporting it therefore has to say
+    # so affirmatively rather than print a bare `0`, which reads as a
+    # failure to check rather than as a finding.
+    def self.archive!(notes : Notes, id : Int64) : Int64
       section = notes.archive_section!
       raise Error.new("the Archive section cannot be archived") if id == section.id
       stable_id = notes.find(id).try(&.stable_id) ||

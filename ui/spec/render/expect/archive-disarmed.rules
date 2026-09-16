@@ -1,0 +1,29 @@
+# Escape while the archive question is up (#538).
+#
+# The third member of the `disarm_attachment!` / `disarm_dictionary!`
+# family, and the one that matters most: the other two arm the removal
+# of a word or an attachment handle, and this one arms a step that
+# squashes a note's history. A person who armed it by accident reaches
+# for the key every other state in this app answers to, and it has to be
+# answered here.
+mode Tree
+
+# Nothing moved -- the same two roots, no `Archive` section, the same
+# selection. Identical to `archive-armed` in every respect except the
+# one below, which is the point: Escape took the question and nothing
+# else.
+rows 2
+row 1 title Second root note
+selected 0
+
+# The question is gone from the model...
+archive_armed none
+
+# ...and the row is an ordinary row again. Both, rather than either:
+# a disarm that cleared the field and left the row drawing red would
+# photograph a question the app would no longer answer, and a disarm
+# that redrew the row while leaving the field set would leave the next
+# press archiving with no question on screen. They are separate facts
+# and this is the frame that holds them together.
+row 0 rendered_as text
+row 0 title Welcome

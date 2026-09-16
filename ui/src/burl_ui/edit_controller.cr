@@ -30,6 +30,20 @@ module Burl
       # have a band, pays nothing.
       property on_notes_changed : Proc(Nil)?
 
+      # Fired when an archive is undone, with the note's title and the
+      # number of objects that archive dropped and that the undo did
+      # **not** bring back. `App` turns it into a footer sentence; see
+      # `#archive_selected` for why an undo here has something to say at
+      # all, and `Burl::Archive.archive!` for why the count must be
+      # reported affirmatively when it is zero.
+      #
+      # Nil-able on `#on_notes_changed`'s terms, and for the same reason:
+      # a spec, or anything with no footer, pays nothing. Unlike that
+      # one, a nil here loses a sentence rather than a repaint -- which
+      # is why the specs that exercise this verb set it and assert what
+      # it was handed, rather than leaving it nil and checking the tree.
+      property on_archive_undone : Proc(String, Int64, Nil)?
+
       def initialize(@notes : Notes, @tree : RaylibWidgets::TreeView(Note))
         @undo = [] of Edit
         @redo = [] of Edit
@@ -490,6 +504,77 @@ module Burl
           -> { @notes.move(id, old_parent_id, old_sort_key)
           @notes.set_archived(id, true) if un_archived },
         ))
+      end
+
+      # #538's archive gesture, and the only verb in this class whose
+      # undo cannot undo everything it did.
+      #
+      # `Burl::Archive.archive!` does two things with different
+      # reversibility, and the whole shape of this method is refusing to
+      # let them look alike:
+      #
+      #   - it **moves** the note into the Archive section and sets the
+      #     flag. Reversible exactly, by the pair `#perform_move` already
+      #     names -- a move back out plus `set_archived(false)`.
+      #   - it **squashes** the note's history, dropping every object of
+      #     it that nothing else still points at. Not reversible by
+      #     anything in this process. Those bytes are gone.
+      #
+      # So undo restores the place and the flag, and **says what it could
+      # not bring back**. Both halves of that are deliberate.
+      #
+      # It does not refuse the Ctrl+Z. A refusal would be the tidier
+      # story -- "this verb is not undoable" -- and it would leave a note
+      # the person archived by accident sitting in the Archive with no
+      # way back except finding it in the tree and dragging it out, which
+      # is worse than a partial undo and is not what the two halves
+      # above actually justify: one of them undoes perfectly.
+      #
+      # And it does not stay silent, which is the failure this method
+      # exists to prevent. An undo that puts the note back exactly where
+      # it was looks **completely successful** -- the tree is identical
+      # to before the archive -- and a person watching that has no reason
+      # whatever to suspect the versions went with it. A destructive step
+      # hidden inside a reversible-looking one is the shape that gets
+      # found months later by somebody looking for a version that is not
+      # there.
+      #
+      # `@on_archive_undone` is how that sentence reaches the footer, on
+      # `#on_notes_changed`'s contract and for its reason: this class is
+      # kept independent of raylib, so it reports rather than draws. It
+      # is handed the count so the sentence can be affirmative about zero
+      # -- see `Burl::Archive.archive!`, which argues why a bare `0` is
+      # the one thing a reporter of this number must not print.
+      #
+      # Returns the number of objects dropped, or `nil` if there was
+      # nothing to archive. A caller cannot tell those apart from the
+      # tree alone, and `0` is a real answer.
+      def archive_selected : Int64?
+        row = @tree.selected_row
+        return nil unless row
+        note = row.item
+        # Already archived, or the section itself. Both are refusals the
+        # backend would also make -- `Archive.archive!` raises on the
+        # section -- and neither should reach a raise from a gesture a
+        # person can perform by accident with the wrong row selected.
+        return nil if note.archived?
+        return nil if Burl::Archive.section?(note)
+        id = note.id
+        title = note.title
+        old_parent_id = note.parent_id
+        old_sort_key = note.sort_key
+        dropped = Burl::Archive.archive!(@notes, id)
+        push_edit(Edit.new(
+          # Redo re-archives. The squash is idempotent by construction --
+          # it deletes what nothing points at, and the first pass already
+          # took those -- so a redo drops 0 more and is not a second
+          # destruction.
+          -> { Burl::Archive.archive!(@notes, id); nil },
+          -> { @notes.move(id, old_parent_id, old_sort_key)
+          @notes.set_archived(id, false)
+          @on_archive_undone.try &.call(title, dropped) },
+        ))
+        dropped
       end
 
       # Pushes a completed edit onto the undo stack and refreshes the

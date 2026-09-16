@@ -674,6 +674,25 @@ module Burl
           # goldens photograph the glyphs it describes -- but no longer
           # what gets drawn. See the `[slot][title]` split below.
           text = "#{indent}#{marker}#{row.item.title}"
+          # #538: when this row is asking whether to archive, the string
+          # that reached the framebuffer is the question and not the
+          # title -- and `DrawnRow` records what was drawn. That is the
+          # contract `app_attachments.cr` already keeps for `remove
+          # foo?`, and it is what stops a golden photographing
+          # `Archive "Foo"?` while the manifest reports a row that looks
+          # completely ordinary. The title field keeps the real title
+          # either way: it is an identity, not a rendering.
+          #
+          # Computed here, beside the ordinary `text`, and deliberately
+          # through the *same* method and the *same* budget helper the draw
+          # branch below uses, which is what `#armed_archive_budget` exists
+          # for. Two
+          # truncations of one sentence computed two ways would drift
+          # the moment either changed.
+          armed_archive = armed_archive?(row.item)
+          if armed_archive
+            text = "#{indent}#{marker}#{armed_archive_label(row.item.title, armed_archive_budget(row))}"
+          end
           # A row being dragged stays `@tree`'s selection throughout (see
           # `App#handle_tree_mouse`), but the ordinary filled selection
           # band would read as "this is what's selected," not "this is
@@ -796,27 +815,54 @@ module Burl
             # nothing at all and says `"marker"`.
             slot_paint = paint_slot(row, slot, icon_x, y, font_size, ink,
               i == selected && !dragging_this_row)
-            draw_text_at(row.item.title, title_x, y, font_size, ink)
-            # ...and the section's count after it (#538), which is the
-            # half of "a collapsed section with a count" a `rows`
-            # assertion cannot make: the row being present says nothing
-            # about how much is behind it.
+            # #538's armed archive turns this row into its own question,
+            # drawn in the band the title would have used. It **replaces**
+            # the title and the count rather than sitting beside them: an
+            # armed row is a question, and the note's name is already
+            # inside the question.
             #
-            # Its own `draw_text_at` rather than appended to the title
-            # string, for two reasons that happen to agree. The title is
-            # `notes.title` and must stay exactly that -- it is what
-            # `[[Wiki links]]` resolve against and what the manifest
-            # reports -- so concatenating would put a rendering artefact
-            # into an identity. And a separate call can ink it GRAY,
-            # which is what says "this is about the row, not part of its
-            # name".
+            # `CONTEXT_ATTACHMENT_ARMED_COLOR` by name as well as by
+            # value, on `DICTIONARY_ARMED`'s argument -- this is the third
+            # surface carrying the press-once-to-ask gesture, and three
+            # reds for one idea would be three ideas.
             #
-            # Placed by measuring the title rather than guessing: the
-            # font is proportional, so nothing here is a round number.
-            if section_count = section_count_for(row.item)
-              count_x = title_x + measure_text(row.item.title, font_size)
-              draw_text_at(" (#{section_count})", count_x, y, font_size,
-                Raylib::GRAY)
+            # The budget is `PANEL_X + @panel_w - title_x`, the row's own
+            # remaining width and the idiom `app_dictionary.cr` uses for
+            # the same question. `#armed_archive_label` is what decides
+            # which clause to sacrifice when it does not fit.
+            #
+            # A section row cannot arm -- `#archive_selected!` refuses
+            # the section itself -- so the question and the count cannot
+            # collide today. If that ever changes, the question wins:
+            # it is the only thing on this row that is about to destroy
+            # something.
+            if armed_archive?(row.item)
+              draw_text_at(
+                armed_archive_label(row.item.title, armed_archive_budget(row)),
+                title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
+            else
+              draw_text_at(row.item.title, title_x, y, font_size, ink)
+              # ...and the section's count after it (#538), which is the
+              # half of "a collapsed section with a count" a `rows`
+              # assertion cannot make: the row being present says nothing
+              # about how much is behind it.
+              #
+              # Its own `draw_text_at` rather than appended to the title
+              # string, for two reasons that happen to agree. The title is
+              # `notes.title` and must stay exactly that -- it is what
+              # `[[Wiki links]]` resolve against and what the manifest
+              # reports -- so concatenating would put a rendering artefact
+              # into an identity. And a separate call can ink it GRAY,
+              # which is what says "this is about the row, not part of its
+              # name".
+              #
+              # Placed by measuring the title rather than guessing: the
+              # font is proportional, so nothing here is a round number.
+              if section_count = section_count_for(row.item)
+                count_x = title_x + measure_text(row.item.title, font_size)
+                draw_text_at(" (#{section_count})", count_x, y, font_size,
+                  Raylib::GRAY)
+              end
             end
           end
 
@@ -839,6 +885,26 @@ module Burl
                           "drag_outline"
                         elsif renaming
                           "text_box"
+                        elsif armed_archive
+                          # #538: a row asking whether to archive. It is
+                          # ordinary text in every geometric sense --
+                          # `rules.cr`'s "looks like text, not a solid
+                          # block" check applies to it unchanged, and it
+                          # is deliberately listed beside `"text"` there
+                          # rather than skipped.
+                          #
+                          # It gets its own name for what a *scenario*
+                          # needs, which is the same thing
+                          # `dictionary_armed` exists for one panel over:
+                          # an armed row and an ordinary one differ in a
+                          # colour and a question mark, which is exactly
+                          # the kind of difference a pixel comparison
+                          # notices and cannot name. A frame that
+                          # photographed `Archive "Foo"?` while the model
+                          # thought nothing was armed would mean the next
+                          # press squashes a note's history with no
+                          # question having been asked.
+                          "archive_armed"
                         else
                           "text"
                         end

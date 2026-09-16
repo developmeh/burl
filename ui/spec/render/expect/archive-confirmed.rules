@@ -1,0 +1,33 @@
+# The second press, which is #538's gesture closed in one frame (see
+# `archive-armed` for the first).
+#
+# Three things happened at once and each is asserted separately below,
+# because each could fail without the others: the note moved, a section
+# was created to hold it, and the question came down.
+mode Tree
+
+# `Welcome` is gone from the roots and an `Archive` section stands where
+# there was none. That section did not exist a frame ago -- the default
+# world has no Archive and nothing in this script creates one except the
+# archive itself, through `Notes#archive_section!`. So this is also the
+# assertion that the gesture works on a notebook that has never archived
+# anything, which is every notebook the first time.
+rows 2
+row 0 title Second root note
+row 0 depth 0
+row 1 title Archive
+row 1 depth 0
+
+# Collapsed, with a count -- the shape the section has had since the
+# tree first drew it. The count is the half a `rows` assertion cannot
+# make: the row being present says nothing about how much is behind it,
+# and `1` here is `Welcome` having actually arrived rather than having
+# merely left.
+row 1 marker >
+row 1 count 1
+
+# And the question is down. Not left set over a note that is now
+# archived, which would arm a second squash on a row the refusals would
+# then decline -- a state with no way out that the manifest would have
+# been the only witness to.
+archive_armed none

@@ -73,6 +73,38 @@ archive-rename-refused	expand-all,down,down,down,down,down,down,down,rename
 archive-move-refused	expand-all,drag:60:186:60:164
 archive-unarchived-by-move	expand-all,drag:60:186:20:320
 
+# #538's archive gesture: one press asks, the second archives.
+#
+# `archive` is one action for both halves (see `app_actions.cr`), so
+# these are genuinely the first and second press of the gesture a person
+# performs rather than a separate "arm" verb nobody uses -- and that is
+# the whole reason the pair is worth photographing. A first press that
+# archived would fail in `archive-armed` rather than in a golden nobody
+# looked at closely.
+#
+# No seed: the default world, whose row 0 is `Welcome`. The Archive
+# section does not exist in it, which is deliberate -- `Notes#archive_section!`
+# makes one on demand, so `archive-confirmed` also asserts that the
+# second press creates the section rather than requiring one.
+#
+# The first press. The question is up, the note has NOT moved, and no
+# Archive section has appeared: arming touches the model not at all.
+archive-armed	archive
+# ...and the second, which is the gesture closed in one frame: `Welcome`
+# is gone from the roots, an `Archive` section exists where it did not,
+# and the count on it says the note is inside.
+archive-confirmed	archive,archive
+# Escape while armed. The question goes and nothing else does -- the
+# third member of the `disarm_attachment!` / `disarm_dictionary!` family
+# and the one whose arm sits in front of a squash, so "Escape gets me
+# out of this" has to be true here if it is true anywhere.
+archive-disarmed	archive,escape
+# The armed row at a width where the whole sentence fits, which is the
+# only frame that can assert the sentence rather than a prefix of it.
+# At the default window the tree pane truncates it, and a `.rules` that
+# asserted the truncation would be asserting the pane width.
+archive-armed-wide	archive	2	1440x900
+
 # D3 tree editing.
 #
 # `sibling-created` is where ticket #24 is photographed and asserted: a

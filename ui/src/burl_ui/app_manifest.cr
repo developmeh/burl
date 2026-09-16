@@ -871,6 +871,27 @@ module Burl
                 j.field "armed", (@dictionary_armed.try { |i| @dictionary_words[i]? }) || ""
               end
             end
+            # #538's armed archive: the title of the note the tree is
+            # currently asking about, or the empty string. Emitted in
+            # every mode on the contract the objects around it keep --
+            # a field that only exists on some frames is one nobody can
+            # rely on.
+            #
+            # A **title** rather than the note id it is stored as, on
+            # `dictionary.armed`'s argument one panel over: an
+            # expectations file asserting `archive_armed 47` would be
+            # asserting the id allocation as much as the arm.
+            #
+            # It is not redundant with `row n rendered_as archive_armed`,
+            # which says the same thing about a row that is on screen.
+            # An arm survives scrolling, and `rows` reports only the
+            # window -- so an armed row scrolled out of view is a
+            # question the app is sitting in and the row list cannot
+            # mention. That is `dictionary.words`' second frame ("a
+            # scrolled list draws only the window") applied to the
+            # state rather than to the contents, and it is the frame
+            # where the two disagree that this field exists for.
+            j.field "archive_armed", armed_archive_title
             # The wikilink dropdown's model-side ground truth (ticket
             # #41), on exactly the contract the `find` object above
             # keeps, and needed more than that one is: this surface has

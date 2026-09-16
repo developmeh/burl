@@ -869,6 +869,18 @@ module Burl
         # which is how this stopped being a pair of special cases in the
         # action table.
         @ctl.on_notes_changed = -> { seed_smart_views! }
+        # #538: an undo of the archive gesture has something to say that
+        # the tree cannot show -- the note comes back and its squashed
+        # versions do not. Wired at BOTH construction sites, here and in
+        # `#reset_to!`, because a reporter set in one of them is a
+        # sentence that goes missing after opening a second database and
+        # nowhere else, which is the shape of bug that gets found by a
+        # person and never by a spec.
+        @ctl.on_archive_undone = ->(title : String, dropped : Int64) do
+          @link_status = Footer.un_archived_note(title, dropped)
+          @link_status_frame = @frame
+          nil
+        end
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
         @body_base = [] of Blocks::Block
@@ -1452,6 +1464,18 @@ module Burl
         @ctl = EditController.new(notes, @tree)
         # As in `#initialize`: both projections, one seam.
         @ctl.on_notes_changed = -> { seed_smart_views! }
+        # #538: an undo of the archive gesture has something to say that
+        # the tree cannot show -- the note comes back and its squashed
+        # versions do not. Wired at BOTH construction sites, here and in
+        # `#reset_to!`, because a reporter set in one of them is a
+        # sentence that goes missing after opening a second database and
+        # nowhere else, which is the shape of bug that gets found by a
+        # person and never by a spec.
+        @ctl.on_archive_undone = ->(title : String, dropped : Int64) do
+          @link_status = Footer.un_archived_note(title, dropped)
+          @link_status_frame = @frame
+          nil
+        end
         @mode = Mode::Tree
         # The icon picker's rows are `shaders` rows and a `notes.icon`
         # from the file being closed, and `@icon_picker_note_id` is a
@@ -4423,6 +4447,27 @@ module Burl
         # column's two other lists.
         refresh_links_out
         refresh_attachments
+        # #538: an armed archive is about the row that was selected when
+        # it armed, and any move off that row retires it. Beside
+        # `#refresh_attachments` because it is that method's own rule --
+        # *"an arm is about one row ... any change to either fact retires
+        # it"* -- applied to the tree instead of the CONTEXT column.
+        #
+        # It is keyed on the selected row rather than `@body_note_id`:
+        # the tree's selection is what `#archive_selected!` reads, and
+        # those two can differ (clicking a search result moves the body
+        # without moving the tree). Keying on the wrong one would leave
+        # a question armed for a row the confirm would no longer act on,
+        # which is the stale-arm bug with the pieces swapped.
+        #
+        # A stale arm here cannot archive the wrong note -- the confirm
+        # re-reads the selection and re-arms rather than acting -- so
+        # this is about the *drawing*: a red `Archive "Foo"?` sitting on
+        # an unselected row is a question nobody asked and no key
+        # answers.
+        if armed = @armed_archive
+          disarm_archive! if @tree.selected_row.try(&.item.id) != armed
+        end
         # #327: the column's height is a function of the three lists
         # immediately above, so its scrollbar is re-clamped here and not
         # a line earlier -- a `total` computed before them would describe
