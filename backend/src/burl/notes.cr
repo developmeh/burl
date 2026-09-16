@@ -1027,13 +1027,22 @@ module Burl
     # keeps a round trip through `'markdown'` and back lossless, the
     # same property `#set_format` refuses to break for `rich_spans`.
     #
-    # `#touch!` for the reason every other setter here calls it, with
-    # one caveat worth stating rather than discovering: `extension` is
-    # **not** in `Merkle.serialize_note`, so this recomputes a hash that
-    # cannot have changed. Left in rather than skipped, because the
-    # invariant "every write through `Notes` touches the tree" is worth
-    # more than the one rehash, and because the day `extension` joins
-    # the serialisation -- ticket #169 -- this line is already right.
+    # `#touch!` for the reason every other setter here calls it, and it
+    # is load-bearing rather than tidy: `extension` **is** in
+    # `Merkle.serialize_note` (`burl-note-v3`, ticket #169), so changing
+    # it changes the note's hash and this is what propagates that.
+    #
+    # **This comment said the opposite until 2026-09-16**, and the way
+    # it survived is worth one sentence, because the shape is not the
+    # ordinary expired premise. It read *"`extension` is not in
+    # `Merkle.serialize_note`, so this recomputes a hash that cannot
+    # have changed ... and the day `extension` joins the serialisation
+    # -- ticket #169 -- this line is already right."* #169 landed. The
+    # **conclusion came true** -- the line is right -- and a reader
+    # checking it finds correct code and moves on, carrying away a dead
+    # premise that invites deleting the call beneath it as a no-op.
+    # A prediction that comes true protects the false half it was
+    # attached to.
     def set_extension(id : Int64, extension : String?) : Nil
       in_write_window do |conn|
         conn.exec "UPDATE notes SET extension = :extension WHERE id = :id", extension, id
@@ -1098,13 +1107,23 @@ module Burl
     # name it becomes a surface the "an assistant archives, only a person
     # un-archives" rule exists to keep closed.
     #
-    # `#touch!` for the reason every setter here calls it, with
-    # `#set_extension`'s caveat stated rather than discovered: as this
-    # lands, `archived` is **not** in `Merkle.serialize_note`, so this
-    # recomputes a hash that cannot have changed. Left in on that
-    # method's own argument -- the invariant "every write through `Notes`
-    # touches the tree" is worth more than the one rehash, and the day
-    # the column joins the serialisation this line is already right.
+    # `#touch!` for the reason every setter here calls it, and it is the
+    # whole mechanism rather than an invariant kept for tidiness:
+    # `archived` **is** in `Merkle.serialize_note` (`burl-note-v6`,
+    # #538), so this is what makes an archived note archived on the
+    # other side of a drain. `backend/spec/archive_drain_spec.cr` is the
+    # fixture that measured it, and deleting this line is how the flag
+    # would stop travelling.
+    #
+    # **This comment claimed the opposite, and unlike `#set_extension`'s
+    # it was never true**: `git log -S` puts `def set_archived` and
+    # `net(io, row.archived ...)` in one commit, `83a19488`. Not an
+    # expiry -- wrong when it was typed, in the same diff as the thing
+    # that falsified it, written by the person who wrote both halves.
+    # It read as forward-looking because it ended in *"the day the
+    # column joins the serialisation this line is already right"*, which
+    # was true on arrival and is exactly what stopped it being read as a
+    # claim about today.
     def set_archived(id : Int64, archived : Bool) : Nil
       in_write_window do |conn|
         conn.exec "UPDATE notes SET archived = :archived WHERE id = :id", archived ? 1 : 0, id
