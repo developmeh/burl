@@ -67,7 +67,11 @@ describe Burl::SmartView do
       q = Q.new(text: "due tomorrow", kinds: [Kind::Body, Kind::Tags],
         scope: [Burl::Search::Place.new(stable_id: "c" * 32)],
         tags: [Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "burl", exclude: true)],
-        context_lines: 0)
+        context_lines: 0,
+        # #538. Non-default, so the clause is written and has to read
+        # back -- a view that opted into archived notes and lost it on
+        # a save would silently become a different filter.
+        include_archived: true)
       parsed = SV.parse(SV.body(q))
       parsed.refused.should be_empty
       parsed.query.should eq(q)
@@ -672,7 +676,11 @@ describe Burl::SmartView do
             Burl::Search::Tag.new(kind: Burl::Search::TagKind::Project, name: "old", exclude: true),
           ] of Burl::Search::Term),
         ],
-        context_lines: 0)
+        context_lines: 0,
+        # #538. Non-default, so the clause is written and has to read
+        # back -- a view that opted into archived notes and lost it on
+        # a save would silently become a different filter.
+        include_archived: true)
 
       parsed = SV.parse(SV.body(every))
       parsed.refused.should be_empty
@@ -687,6 +695,7 @@ describe Burl::SmartView do
       parsed.query.groups.map(&.join).should eq(
         [Burl::Search::Join::All, Burl::Search::Join::Any])
       parsed.query.context_lines.should eq(0)
+      parsed.query.include_archived?.should be_true
       # The wildcard by name as well as by the equality above, and as
       # a `PairKey` rather than as a `Pair` that happens to compare
       # equal: a parser that read `due:` back as `Pair(key: "due",
@@ -718,7 +727,8 @@ describe Burl::SmartView do
       # on `Import::SCALAR_FIELDS`' precedent -- a diff of two sorted
       # arrays makes the reader find the difference, and the name is
       # the only thing they need.
-      carried = ["case_sensitive", "context_lines", "groups", "kinds", "match", "scope", "text"]
+      carried = ["case_sensitive", "context_lines", "groups", "include_archived",
+                 "kinds", "match", "scope", "text"]
       grew = query_field_names - carried
       lost = carried - query_field_names
       unless grew.empty? && lost.empty?

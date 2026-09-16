@@ -175,8 +175,12 @@ module Burl
     PRIO  = "prio"
     GROUP = "group"
     LINES = "lines"
+    # #538. Two states, not three: "only archived" is not something
+    # anybody has asked for, and a key that spells it would be a
+    # population invented here rather than named by a person.
+    ARCHIVED = "archived"
 
-    KEYS = [FIND, MATCH, CASE, KIND, IN, TAG, PAIR, PRIO, GROUP, LINES]
+    KEYS = [FIND, MATCH, CASE, KIND, IN, TAG, PAIR, PRIO, GROUP, LINES, ARCHIVED]
 
     # The keys whose value is one `Search::Term`. Written once because
     # `#serialize` and `#parse` both need exactly this set, and a key
@@ -187,6 +191,11 @@ module Burl
 
     CASE_SENSITIVE   = "sensitive"
     CASE_INSENSITIVE = "insensitive"
+
+    # The only value `archived:` takes. Absent means excluded, which
+    # is the default and therefore writes no line at all -- the rule
+    # this file states at the top and keeps for every clause.
+    ARCHIVED_INCLUDE = "include"
 
     # What a body parsed to: the query, and the lines it could not
     # read, in body order.
@@ -453,6 +462,10 @@ module Burl
         query.groups.reject(&.terms.empty?).each { |group| lines << group_clause(group) }
       end
       lines << "#{LINES}:#{query.context_lines}" if query.context_lines != Search::DEFAULT_CONTEXT_LINES
+      # Written only when it is not the default, like every clause
+      # above it: a view that says nothing about archiving excludes
+      # them, so the absence IS the setting.
+      lines << "#{ARCHIVED}:#{ARCHIVED_INCLUDE}" if query.include_archived?
       lines
     end
 
@@ -706,6 +719,7 @@ module Burl
       terms = [] of Search::Term
       groups = [] of Search::Group
       context = Search::DEFAULT_CONTEXT_LINES
+      include_archived = false
       refused = [] of String
       elements = [] of Element
       # **Every branch below is untouched, and the element is decided
@@ -797,6 +811,18 @@ module Burl
           else
             refused << line
           end
+        when ARCHIVED
+          # One legal value, and anything else is refused rather than
+          # read as "yes" -- ADR-0039's "refuse, do not guess" at the
+          # value level, and it matters more here than for most keys:
+          # a mis-typed `archived:` silently read as include would put
+          # every settled note in somebody's results and look like the
+          # feature misbehaving rather than like a typo.
+          if value == ARCHIVED_INCLUDE
+            include_archived = true
+          else
+            refused << line
+          end
         when LINES
           if (n = value.to_i?) && n >= Search::MIN_CONTEXT_LINES && n <= Search::MAX_CONTEXT_LINES
             context = n
@@ -811,7 +837,8 @@ module Burl
         text: text,
         kinds: kinds.empty? ? Search::Query::ALL_KINDS : kinds,
         match: match, scope: scope, tags: terms, groups: groups,
-        case_sensitive: case_flag, context_lines: context)
+        case_sensitive: case_flag, context_lines: context,
+        include_archived: include_archived)
       Parsed.new(query, elements)
     end
 

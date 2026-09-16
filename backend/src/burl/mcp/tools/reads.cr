@@ -37,35 +37,53 @@ module Burl
         query = arg_s(args, "query")
         limit = arg_i32?(args, "limit") || 20
         mode = arg_s?(args, "mode") || "text"
-
+        include_archived = arg_b?(args, SmartView::ARCHIVED) || false
         rows =
           case mode
           when "text"
             # FTS5 through `Notes#search`, which is also what Ctrl+F's
             # `all` scope uses.
-            @notes.search(query, limit).map { |hit| {hit.id, hit.title} }
+            @notes.search(query, limit, include_archived)
+              .map { |hit| {hit.id, hit.title, hit.archived} }
           when "regexp"
-            @notes.search_regexp(query, limit)
+            @notes.search_regexp(query, limit, include_archived)
           when "titles"
-            @notes.search_titles_like(query, limit)
+            @notes.search_titles_like(query, limit, include_archived)
           else
             raise ToolFailure.new(%(mode must be "text", "regexp" or "titles", got #{mode.inspect}))
           end
 
+        live, archived = rows.partition { |(_, _, flag)| !flag }
         JSON.build do |json|
           json.object do
             json.field "mode", mode
             json.field "count", rows.size
             json.field "results" do
               json.array do
-                rows.each do |(id, title)|
+                rows.each do |(id, title, flag)|
                   json.object do
                     json.field "id", id
                     json.field "title", title
+                    # **Labelled, not hidden (#538).** An archived note
+                    # is a compacted fact -- settled, historyless, still
+                    # data -- so where one appears it says so rather
+                    # than looking like an ordinary note a caller may
+                    # write to. It is also the cheapest way for an
+                    # assistant to learn a write would be refused
+                    # before it tries one.
+                    json.field "archived", flag
                   end
                 end
               end
             end
+            # The counts are the "segmented" half of Paul's ruling in
+            # the form a JSON reader can act on: the rows are already
+            # ordered live-first, and these say where the boundary is
+            # without a client counting flags. Both are written even
+            # when one is zero, so a client can rely on the shape
+            # rather than inferring absence from an absent field.
+            json.field "live_count", live.size
+            json.field "archived_count", archived.size
           end
         end
       end
@@ -352,12 +370,24 @@ module Burl
             json.field "count", sections.size
             json.field "offset", offset
             json.field "truncated", offset + page.size < sections.size
+            # The segmented half, as counts over the WHOLE answer
+            # rather than the page: a client paginating should not
+            # have to reach the last page to learn whether the query
+            # found anything archived. `archived_band` is the engine's
+            # own answer to "draw the separator", which the app reads
+            # too -- one fact, not two rules.
+            json.field "archived_count", sections.count(&.archived)
+            json.field "archived_band", document.archived_band?
             json.field "notes" do
               json.array do
                 page.each do |section|
                   json.object do
                     json.field "id", section.note_id
                     json.field "title", section.title
+                    # Same label as `burl_search`'s rows and the same
+                    # reason (#538): where an archived note appears it
+                    # is marked rather than dropped.
+                    json.field "archived", section.archived
                   end
                 end
               end

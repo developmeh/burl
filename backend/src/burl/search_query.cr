@@ -330,6 +330,26 @@ module Burl
       # is section 14 Q3's other half.
       getter context_lines : Int32
 
+      # Whether the query asks for archived notes (#538).
+      #
+      # **Opt-in, and the default is the whole ruling.** Paul: *"I
+      # should be able to include archived notes but they should be
+      # distinctly labelled or sectioned for clarity"* -- able to
+      # include. So a query that says nothing gets live notes only, and
+      # one that opts in gets both, live first and every archived row
+      # flagged.
+      #
+      # Excluded rather than merely demoted because archived notes
+      # become the majority of what a mature file holds: demoting them
+      # would still put every settled fact a person ever archived
+      # underneath every search they run, which is the isolation
+      # problem from the other side.
+      #
+      # A `Bool` rather than a tri-state: "only archived" is not a
+      # state anybody has asked for, and inventing it here would be
+      # enumerating over a population nobody named.
+      getter? include_archived : Bool
+
       # All four, which is what a fresh drawer asks for.
       ALL_KINDS = [Kind::Titles, Kind::Body, Kind::Tasks, Kind::Tags]
 
@@ -347,7 +367,8 @@ module Burl
                      tags : Enumerable(Term) = [] of Term,
                      groups : Enumerable(Group) = [] of Group,
                      case_sensitive : Bool? = nil,
-                     context_lines : Int32 = DEFAULT_CONTEXT_LINES)
+                     context_lines : Int32 = DEFAULT_CONTEXT_LINES,
+                     @include_archived : Bool = false)
         @kinds = kinds.to_a.uniq.sort_by!(&.value)
         @scope = Query.normalise_scope(scope)
         @groups = Query.normalise_groups(groups, tags)
@@ -650,7 +671,11 @@ module Burl
           scope: scope || @scope,
           groups: replaced,
           case_sensitive: case_sensitive.nil? ? @case_sensitive : case_sensitive,
-          context_lines: context_lines || @context_lines)
+          context_lines: context_lines || @context_lines,
+          # #538. `#copy_with` carries every field or it is a silent
+          # reset -- which is what `smart_view_spec`'s field-growth
+          # tripwire exists to catch, and did.
+          include_archived: @include_archived)
       end
 
       # --- the drawer's verbs (#507) --------------------------------
@@ -722,7 +747,8 @@ module Burl
       def with_group(join : Join = Join::Any) : Query
         Query.new(text: @text, kinds: @kinds, match: @match, scope: @scope,
           groups: @groups + [Group.new(join: join, terms: [] of Term)],
-          case_sensitive: @case_sensitive, context_lines: @context_lines)
+          case_sensitive: @case_sensitive, context_lines: @context_lines,
+          include_archived: @include_archived)
       end
 
       def without_group(group : Int32) : Query

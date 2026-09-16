@@ -256,7 +256,21 @@ module Burl
         return EMPTY if text.empty?
         by_id = {} of Int64 => Burl::Note
         all.each { |note| by_id[note.id] = note }
-        candidates = rank(notes.search_titles_like(text, limit * OVERFETCH), text)
+        # **`include_archived: true`, and it is the one caller of this
+        # method that asks (#538).** Search excludes archived notes
+        # unless a query opts in; this is not search. The drawer
+        # answers *"where is this word"* and a picker answers *"which
+        # note do I mean"* -- and an archived note is still one you can
+        # mean. Paul ruled that linking and traversing to archived
+        # notes keeps working, and a completion list that cannot offer
+        # one is the first place that would quietly stop being true.
+        #
+        # Explicit rather than achieved by leaving a default alone, so
+        # the exception is greppable: this method's other callers are
+        # `burl_search`'s titles mode and the app's Find, and both of
+        # those are search.
+        candidates = rank(notes.search_titles_like(text, limit * OVERFETCH,
+          include_archived: true), text)
           .compact_map do |(id, title)|
             # A hit with no row in `all` is a note created since the tree
             # was last refreshed. Skipped rather than shown without an

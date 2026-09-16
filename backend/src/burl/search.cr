@@ -317,6 +317,34 @@ module Burl
         sections.size
       end
 
+      # Should a reader draw the archived band -- the labelled group
+      # that separates archived matches from the live ones (#538)?
+      #
+      # **A fact about the answer rather than a rule two layers agree
+      # to keep in step.** The app draws its band off this and the MCP
+      # groups off the same predicate, so neither has to know what a
+      # clause key is. A shared rule between two lanes rots the first
+      # time either side moves; a shared fact on a document both
+      # already hold cannot.
+      #
+      # Both halves are live now. Archived notes are excluded unless
+      # the query opted in, so `sections.any?(&.archived)` alone would
+      # be true only when the query asked -- but only *incidentally*,
+      # and a reader cannot tell an incidental truth from a stated one.
+      # The conjunct says which condition is doing the work, and it
+      # stays correct if the engine ever returns an archived row for a
+      # reason nobody has thought of yet.
+      #
+      # An earlier build wrote the second half alone, deliberately,
+      # because nothing could then produce "opted in" and a conjunct
+      # that is always true is a guard no example can witness. That is
+      # no longer the case, and the arm that proves it is the one which
+      # could not be written then: opted in, archived sections present,
+      # and this `false` -- see `archive_search_spec.cr`.
+      def archived_band? : Bool
+        query.include_archived? && sections.any?(&.archived)
+      end
+
       # Did the query run and find nothing? Distinct from `#failed?`
       # and from a query that was never runnable -- three states, the
       # same three `Find.empty_text` separates and for the same
@@ -483,24 +511,29 @@ module Burl
 
       candidates = included || notes.all
       candidates = candidates.reject { |note| excluded.includes?(note.id) } unless excluded.empty?
-      # **Live notes first, archived ones after -- classified, not
-      # discarded (#538).** An archived note still matches and is still
-      # returned; what it loses is the lead. `Section#archived` is the
-      # flag the app and the MCP section on, and this ordering is what
-      # makes "a distinct group below the live results" fall out of a
-      # single collection rather than needing two.
+      # **Archived notes are excluded unless the query opted in
+      # (#538).** A search that says nothing about archiving is asking
+      # about live notes, and an archived note is a settled fact rather
+      # than a hidden one -- reachable by link, by traversal, by the
+      # `[[` picker, and by this query the moment it asks.
       #
+      # When it does ask, they come back **after** the live ones:
       # `Array#partition` is stable, so within each group the notebook
-      # order `#all` produced is untouched -- which matters because
-      # every ordering assertion in `search_spec` is about that order
-      # and none of them is about archiving.
+      # order `#all` produced is untouched and no existing ordering
+      # assertion moves. That ordering is what lets the app draw one
+      # band and the MCP emit one group off `Document#archived_band?`
+      # rather than either re-deriving the split.
       #
       # Here rather than in `Notes#all`: `#all` feeds the tree, the
       # pickers and every selection surface, and an archived note is
-      # still in the notebook. This is a statement about how a *query*
-      # presents its answer.
-      live, archived = candidates.partition { |note| !note.archived? }
-      candidates = live + archived
+      # still in the notebook. This is a statement about what a *query*
+      # answers.
+      if query.include_archived?
+        live, archived = candidates.partition { |note| !note.archived? }
+        candidates = live + archived
+      else
+        candidates = candidates.reject(&.archived?)
+      end
       {candidates, skipped}
     end
 
