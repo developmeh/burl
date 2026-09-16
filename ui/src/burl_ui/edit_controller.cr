@@ -438,14 +438,57 @@ module Burl
         note
       end
 
+      # Whether `new_parent_id` is the Archive section or sits inside it
+      # (#538) -- i.e. whether a move to it leaves an archived note still
+      # archived.
+      #
+      # `nil` is the root, which is outside by definition. Otherwise ask
+      # the destination and then its ancestors, because a person may have
+      # filed notes under an archived note and the section is only the
+      # top of that.
+      private def inside_archive?(new_parent_id : Int64?) : Bool
+        return false unless id = new_parent_id
+        return false unless parent = @notes.find(id)
+        return true if Burl::Archive.section?(parent)
+        @notes.ancestors(id).any? { |a| Burl::Archive.section?(a) }
+      end
+
       private def perform_move(note : Note, new_parent_id : Int64?, new_sort_key : String) : Nil
+        # An archived note may be moved **out** of the Archive section
+        # and nowhere else (#538). Refused here rather than at each
+        # caller because every move in the app funnels through this
+        # method -- Tab and Shift-Tab reparenting, the reorder verbs, and
+        # `#move_selected_to`, which is what a drag commits.
+        #
+        # So the refusal is not "an archived note cannot move"; it is
+        # "an archived note cannot move to somewhere still inside the
+        # Archive". Reordering among archived siblings is a move within
+        # the section and is refused with everything else, because the
+        # one gesture this arm exists to permit is the person taking a
+        # note back out.
+        return if note.archived? && inside_archive?(new_parent_id)
         old_parent_id = note.parent_id
         old_sort_key = note.sort_key
         id = note.id
         @notes.move(id, new_parent_id, new_sort_key)
+        # Moving out IS the un-archive, and it is the pair `Notes#set_archived`
+        # names rather than a verb of its own: *"un-archiving is a `#move`
+        # out of the Archive section plus this called with `false`, and
+        # the moment that pair acquires a name it becomes a surface the
+        # 'an assistant archives, only a person un-archives' rule exists
+        # to keep closed."* Two existing calls, no new backend method,
+        # and no name for an MCP tool to grow into.
+        #
+        # Undo restores the flag as well as the place, because a note
+        # that came back read-write and stayed that way after undo would
+        # leave the column disagreeing with the tree.
+        un_archived = note.archived? && !inside_archive?(new_parent_id)
+        @notes.set_archived(id, false) if un_archived
         push_edit(Edit.new(
-          -> { @notes.move(id, new_parent_id, new_sort_key) },
-          -> { @notes.move(id, old_parent_id, old_sort_key) },
+          -> { @notes.move(id, new_parent_id, new_sort_key)
+          @notes.set_archived(id, false) if un_archived },
+          -> { @notes.move(id, old_parent_id, old_sort_key)
+          @notes.set_archived(id, true) if un_archived },
         ))
       end
 

@@ -260,8 +260,12 @@ module Burl
         # about what a GPU made of it.
         icon : String?,
         # How many notes a section row stands for, drawn after its title
-        # (#538). `nil` for any row that is not the Archive section,
-        # which is every row of every fixture but one.
+        # (#538). `nil` for any row that is not the Archive section --
+        # which is most of them, and a per-fixture fact rather than a
+        # corpus-wide one: a scenario that seeds a section has exactly
+        # one such row, and the scenarios that seed none have zero.
+        # Stated without a count on purpose, because the number of
+        # seeded scenarios grows.
         #
         # The nilability is the no-standing case rather than a
         # convenience: `rules.cr` fails a `count` expectation on `nil` by

@@ -53,6 +53,26 @@ descend-into-child	right,right
 archive-collapsed	-
 archive-expanded	expand-all
 
+# #538's archived-note refusals. FOUR scenarios sharing one world by
+# construction -- `seed/archive-{rename,move,unarchived-by-move}.sql` are
+# symlinks to `seed/archive-edit-refused.sql` -- so they differ only in
+# the gesture their script drives.
+#
+# The world has TWO archived notes, which `archive-collapsed`'s does not,
+# because the move arm needs a refusable move to exist: with one child
+# the only destinations still inside the section are where the note
+# already is and itself.
+#
+# `expand-all` then seven `down`s puts the selection on `Retired
+# handoff`, row 7 -- the first archived note. The three refusals then
+# drive the gesture the app must decline; `archive-unarchived-by-move`
+# drives the one it must permit, and is why the other three are
+# measurements rather than frames in which nothing happened.
+archive-edit-refused	expand-all,down,down,down,down,down,down,down,edit-body
+archive-rename-refused	expand-all,down,down,down,down,down,down,down,rename
+archive-move-refused	expand-all,drag:60:186:60:164
+archive-unarchived-by-move	expand-all,drag:60:186:20:320
+
 # D3 tree editing.
 #
 # `sibling-created` is where ticket #24 is photographed and asserted: a

@@ -1,0 +1,47 @@
+# #538: an archived note refuses edit mode.
+#
+# Selection is on `Retired handoff` (row 7), which carries
+# `archived = 1`, and the script then dispatches `edit-body` -- the same
+# named action the keyboard dispatches, so this exercises the real path.
+#
+# **`mode Tree` is the assertion and it can fail.** `edit-body` sets
+# `Mode::EditBody` unconditionally; what declines it is the invariant at
+# the end of `App#update`, re-asserted every frame. Delete that line and
+# this frame is `EditBody` with a caret in the body pane -- the manifest
+# says so and the golden shows it.
+#
+# It is deliberately the ONLY thing refusing on this path. `Notes#move`,
+# `Notes#set_body` and every other backend write are unguarded, and the
+# MCP's refusals are a separate layer the app does not call through, so
+# nothing beneath this can do its job for it. That was checked rather
+# than assumed: `grep -n archived backend/src/burl/notes.cr` returns the
+# setter and nothing else.
+#
+# ## Its golden is byte-identical to the other refusal's, on purpose
+#
+# `archive-edit-refused.png` and `archive-rename-refused.png` are the
+# same image to the byte. That is not redundancy and the scenarios are
+# not duplicates: **a refusal is "nothing happened", and both refusals
+# produce the same nothing.** What separates them is not the passing
+# frame but the failing one.
+#
+# Measured, by neutering all three guards at once and re-rendering:
+#
+#     archive-edit-refused    RULE FAIL: expected mode Tree, got EditBody
+#     archive-rename-refused  RULE FAIL: expected mode Tree, got Rename
+#
+# Different mode, different mechanism -- an invariant at the end of
+# `App#update` for the first, an early return in `#begin_rename!` for the
+# second. So the golden is the weaker half of each of these two
+# scenarios and the manifest rule is the load-bearing one, which is the
+# reverse of the usual arrangement and worth saying out loud before
+# somebody deletes one of them as a copy.
+mode Tree
+rows 9
+selected 7
+row 7 title Retired handoff
+row 7 depth 1
+# The section still stands for both of them -- refusing an edit moves
+# nothing.
+row 6 title Archive
+row 6 count 2
