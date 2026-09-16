@@ -99,6 +99,12 @@ archive-confirmed	archive,archive
 # and the one whose arm sits in front of a squash, so "Escape gets me
 # out of this" has to be true here if it is true anywhere.
 archive-disarmed	archive,escape
+# ...and the arm abandoned by walking away from the row, which is the
+# other way out and the one that had no coverage. Written because the
+# first version of this sweep sat in `#refresh_from_database!` -- which
+# runs when the file changes underneath the app, not on an ordinary
+# frame -- so the arm survived every arrow key and nothing said so.
+archive-arm-abandoned	archive,down
 # The armed row at a width where the whole sentence fits, which is the
 # only frame that can assert the sentence rather than a prefix of it.
 # At the default window the tree pane truncates it, and a `.rules` that

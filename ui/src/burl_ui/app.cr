@@ -4023,6 +4023,33 @@ module Burl
         # and every frame looks identical, which is a guard no scenario
         # can hold.
         @mode = Mode::Tree if @mode == Mode::EditBody && archived_selection?
+        # ...and #538's armed archive is retired the moment the
+        # selection leaves the row it is about. `#refresh_attachments`'s
+        # rule -- *"an arm is about one row ... any change to either fact
+        # retires it"* -- applied to the tree instead of the CONTEXT
+        # column.
+        #
+        # **Here and not beside that method**, which is where it was
+        # first written and was wrong: `#refresh_attachments` is called
+        # from `#refresh_from_database!`, which runs when the file
+        # changes underneath the app and not on an ordinary frame. An
+        # arm retired only by an external write is an arm that survives
+        # every arrow key, which is the entire population of ways a
+        # person leaves a row.
+        #
+        # A stale arm cannot archive the wrong note -- `#archive_selected!`
+        # re-reads the selection and re-arms rather than acting -- so
+        # this is about the *drawing*: a red `Archive "Foo"?` sitting on
+        # a row nothing has selected is a question nobody asked and no
+        # key answers.
+        #
+        # Keyed on the tree's selection rather than `@body_note_id`,
+        # because the selection is what `#archive_selected!` reads and
+        # the two can differ (clicking a search result moves the body
+        # without moving the tree).
+        if armed = @armed_archive
+          disarm_archive! if @tree.selected_row.try(&.item.id) != armed
+        end
       end
 
       # Whether the tree's selected note is archived (#538).
@@ -4447,27 +4474,6 @@ module Burl
         # column's two other lists.
         refresh_links_out
         refresh_attachments
-        # #538: an armed archive is about the row that was selected when
-        # it armed, and any move off that row retires it. Beside
-        # `#refresh_attachments` because it is that method's own rule --
-        # *"an arm is about one row ... any change to either fact retires
-        # it"* -- applied to the tree instead of the CONTEXT column.
-        #
-        # It is keyed on the selected row rather than `@body_note_id`:
-        # the tree's selection is what `#archive_selected!` reads, and
-        # those two can differ (clicking a search result moves the body
-        # without moving the tree). Keying on the wrong one would leave
-        # a question armed for a row the confirm would no longer act on,
-        # which is the stale-arm bug with the pieces swapped.
-        #
-        # A stale arm here cannot archive the wrong note -- the confirm
-        # re-reads the selection and re-arms rather than acting -- so
-        # this is about the *drawing*: a red `Archive "Foo"?` sitting on
-        # an unselected row is a question nobody asked and no key
-        # answers.
-        if armed = @armed_archive
-          disarm_archive! if @tree.selected_row.try(&.item.id) != armed
-        end
         # #327: the column's height is a function of the three lists
         # immediately above, so its scrollbar is re-clamped here and not
         # a line earlier -- a `total` computed before them would describe
