@@ -880,9 +880,7 @@ module Burl
         # nowhere else, which is the shape of bug that gets found by a
         # person and never by a spec.
         @ctl.on_archive_undone = ->(title : String) do
-          @link_status = Footer.un_archived_note(title)
-          @link_status_frame = @frame
-          nil
+          say_status!(Footer.un_archived_note(title))
         end
         @mode = Mode::Tree
         @body_editor = RaylibWidgets::TextEditor.new
@@ -1478,9 +1476,7 @@ module Burl
         # nowhere else, which is the shape of bug that gets found by a
         # person and never by a spec.
         @ctl.on_archive_undone = ->(title : String) do
-          @link_status = Footer.un_archived_note(title)
-          @link_status_frame = @frame
-          nil
+          say_status!(Footer.un_archived_note(title))
         end
         @mode = Mode::Tree
         # The icon picker's rows are `shaders` rows and a `notes.icon`
@@ -1921,6 +1917,29 @@ module Burl
       # autosaves get no such message and this does.
       private def refuse_write!(verb : String) : Nil
         @link_status = Footer.write_refused(verb)
+        @link_status_frame = @frame
+      end
+
+      # Put a transient message in the footer, for the frame budget
+      # `#link_status_text` allows it.
+      #
+      # `#refuse_write!` above is the same two lines and has been since
+      # it was written; this is that pair with the message passed in.
+      #
+      # It exists because `checks.burl-seams` said so. `@link_status`
+      # and `@link_status_frame` are app state, and the seam rule is
+      # **"app state is written in one file"** -- the baseline carries
+      # five files already, and #538's gesture would have made a sixth:
+      #
+      #     @link_status ui/src/burl_ui/app_archive_gesture.cr multi-writer
+      #
+      # The check offers raising the baseline, in as many words, and
+      # that is the wrong answer here: a baseline line is permanent and
+      # a helper is two lines. A new writer of an ivar five files
+      # already fight over is the drift the rule exists to stop, and the
+      # gesture needed a *message*, never the fields.
+      private def say_status!(message : String) : Nil
+        @link_status = message
         @link_status_frame = @frame
       end
 

@@ -187,8 +187,7 @@ module Burl
           return
         end
         return unless dropped
-        @link_status = Footer.archived_note(title)
-        @link_status_frame = @frame
+        say_status!(Footer.archived_note(title))
         @tail_autosaver.edited
       end
     end
