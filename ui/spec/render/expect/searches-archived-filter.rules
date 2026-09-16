@@ -1,0 +1,21 @@
+# A kept search whose query includes archived notes, read off the
+# FILTERS panel (#560).
+#
+# The defect this closes is not that a row was missing but that a saved
+# search was **unreadable**: `include_archived` changes which notes are
+# eligible, so two kept searches with identical query, kinds and scope
+# could return different notes with nothing on the panel distinguishing
+# them. A person could not tell, from a kept search, whether re-running
+# it would include archived notes.
+mode Search
+
+# The whole assertion, and the row that did not exist before: the kinds
+# row, then `archived included`. `searches-regex-glyph` is the negative
+# arm and is the scenario directly above this one in `scenarios.tsv` --
+# same script but for the toggle, and its own `.rules` asserts this same
+# line **without** the archived row. Neither frame proves anything
+# alone; the pair is the assertion.
+#
+# No scope row, because nothing scoped the search -- which is also why
+# this line is short enough to read as one claim.
+filters titles, body, tasks, tags | archived included

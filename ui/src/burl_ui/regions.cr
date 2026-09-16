@@ -186,6 +186,9 @@ module Burl
         context.filters.kinds
         context.filters.chips
         context.filters.scope
+        context.filters.case
+        context.filters.lines
+        context.filters.archived
         context.backlinks
         context.attachments
         context.links_out

@@ -4837,6 +4837,14 @@ searches-scoped-at-minimum	right-click:120:35,search-in-note,type:burl,search-su
 # matched, which is why it rides with the query rather than at the far
 # end of the row.
 searches-regex-glyph	expand-all,search,search-match-next,type:burl,search-submit
+# #560: a kept search that includes archived notes says so on FILTERS.
+#
+# `searches-regex-glyph` immediately above is the other arm and needs no
+# changes to be it: identical but for the toggle, and its `.rules`
+# already asserts a `filters` line with no archived row. A row always
+# present and always the same value would pass one of those two and not
+# the other, which is what #560's acceptance criteria asks for by name.
+searches-archived-filter	expand-all,search,search-archived-toggle,type:burl,search-submit
 # #497: the kinds row in FILTERS, which §14 Q4 decides -- "kinds stay
 # in FILTERS, shown when the row is selected". Two toggles off before
 # the submit, so the row reads `tasks, tags` rather than all four: a
