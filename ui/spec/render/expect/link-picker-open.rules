@@ -31,3 +31,9 @@ link_picker_selected 0
 # what keeps the body pane under the caret while a link is being written.
 rows 6
 selected 0
+
+# #538: no candidate here is archived, so no row carries the marker.
+# Its control is `link-picker-archived`, which is this scenario with one
+# seed added -- a `none` that no fixture in the suite could contradict
+# would be asserting the corpus, not the code.
+link_picker_archived none
