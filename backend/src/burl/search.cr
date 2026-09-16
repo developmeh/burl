@@ -317,6 +317,35 @@ module Burl
         sections.size
       end
 
+      # Should a reader draw the archived band -- the labelled group
+      # that separates archived matches from the live ones (#538)?
+      #
+      # **A fact about the answer rather than a rule two layers agree
+      # to keep in step.** The app draws its band off this and the MCP
+      # groups off the same predicate, so neither has to know what a
+      # clause key is or when a filter changes the grouping. A shared
+      # rule rots the first time either side moves; a shared fact
+      # cannot.
+      #
+      # ## What it is NOT, and the conjunct deliberately not written
+      #
+      # The full rule is *"the answer is grouped **and** something
+      # archived is in it"*. Only the second half is written, because
+      # the first is currently a constant: nothing can ask a query to
+      # stop grouping until the `archived:` clause key exists, so
+      # `grouped? && sections.any?(&.archived)` would carry a conjunct
+      # that is always `true` -- a guard no example can witness and one
+      # a reader would take for a live condition.
+      #
+      # So it is the extension point rather than the finished rule.
+      # Whoever adds the clause adds the other half here, and the
+      # example that proves it is the one that could not be written
+      # today: a query that asked for archived notes, archived sections
+      # present, and this answering `false`.
+      def archived_band? : Bool
+        sections.any?(&.archived)
+      end
+
       # Did the query run and find nothing? Distinct from `#failed?`
       # and from a query that was never runnable -- three states, the
       # same three `Find.empty_text` separates and for the same

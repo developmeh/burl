@@ -128,4 +128,47 @@ describe "#538: search returns archived notes, grouped after the live ones" do
       end
     end
   end
+
+  # `Document#archived_band?` -- the fact the app's band and the MCP's
+  # grouping both read, so neither has to re-derive the rule.
+  describe "the archived band predicate" do
+    it "is true when an archived match is in the answer" do
+      with_one_of_each do |notes, _, _|
+        document = Burl::Search.run(notes, Q.new(text: "pemmican"))
+        document.sections.map(&.archived).should eq([false, true])
+        document.archived_band?.should be_true
+      end
+    end
+
+    # The arm that stops it being `sections.any?` wearing a better
+    # name: a search that matches only live notes must not ask for a
+    # band, and one that matches nothing at all must not either.
+    it "is false when nothing archived matched" do
+      with_one_of_each do |notes, live, _|
+        notes.rename(live.id, "Only this one")
+        # A word carried by the live note alone.
+        document = Burl::Search.run(notes, Q.new(text: "Only"))
+        document.sections.map(&.title).should eq(["Only this one"])
+        document.archived_band?.should be_false
+
+        Burl::Search.run(notes, Q.new(text: "nothingmatchesthis"))
+          .archived_band?.should be_false
+      end
+    end
+
+    # And the third state, which is the one a band drawn from the wrong
+    # premise gets wrong: archived matches present *and* live ones
+    # present is still a band, but archived matches present with NO
+    # live ones is a band too. A reader that keyed on "are there live
+    # results to put a band under" would fail this one.
+    it "is true when every match is archived" do
+      with_one_of_each do |notes, live, _|
+        notes.rename(live.id, "Unrelated")
+        notes.set_body(live.id, "nothing here")
+        document = Burl::Search.run(notes, Q.new(text: "pemmican"))
+        document.sections.map(&.archived).should eq([true])
+        document.archived_band?.should be_true
+      end
+    end
+  end
 end
