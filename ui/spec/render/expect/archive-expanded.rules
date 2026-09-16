@@ -1,0 +1,87 @@
+# #538: the same Archive section, opened -- the positive control for
+# `archive-collapsed`'s absence arm.
+#
+# ## Why this arm exists
+#
+# "The archived note's title is not drawn" is satisfied by a frame where
+# nothing is drawn, by a fixture whose seed did nothing, and by a
+# scenario that never expanded anything. None of those is the claim. This
+# scenario shares `archive-collapsed`'s seed **by symlink**, so the two
+# worlds are identical by construction, and differs only in running
+# `expand-all`. The archived note is asserted PRESENT here, which is what
+# makes its absence there a measurement rather than a tautology.
+#
+# ## And it is what stops the two injection hooks being merged
+#
+# `expand-all` runs in `run_script`, **before frame 1**. The rows it
+# expands have to exist by then, which is the whole reason
+# `Burl::UI::ScenarioSeed` applies before `App.new` rather than at a
+# named frame the way `Burl::UI::ExternalWrite` does. Give this seed
+# external-write semantics and `expand-all` finds no Archive row to open,
+# row 7 is never drawn, and this file goes red.
+# `views-external-write-not-yet.rules` holds the same boundary from the
+# other side. See `ui/src/burl_ui/scenario_seed.cr`.
+#
+# ## And this frame is the PROOF of that, not an illustration of it
+#
+# Measured, on this scenario's first green run: **`row 7 title Retired
+# handoff` passed.** `expand-all` runs inside `run_script`, which
+# completes before the first `#update` -- so it could only have
+# opened a section that **already existed when it ran**. A row arriving
+# at a named frame could not have been expanded by it.
+#
+# That is a positive proof rather than the absence of a symptom, and it
+# is worth saying which: the case for a second injection hook rested on
+# three source comments claiming `BURL_UI_SCRIPT` runs before frame 1 and
+# `ExternalWrite` fires inside the loop. Three comments said so; this
+# frame shows it. If the two hooks are ever merged, row 7 is the row that
+# stops being drawn.
+#
+# ## The shape
+#
+# `expanded.rules` states the same six rows for the same `expand-all` on
+# the unseeded fixture. This is those six with the section and its one
+# note after them -- so the six being unmoved is itself an assertion that
+# the seed added to the tree rather than rearranging it.
+rows 8
+selected 0
+row 0 title Welcome
+row 0 depth 0
+row 0 marker v
+row 1 title Getting started
+row 1 depth 1
+row 2 title Examples
+row 2 depth 1
+row 2 marker v
+row 3 title A nested note
+row 3 depth 2
+row 4 title Another one
+row 4 depth 2
+row 5 title Second root note
+row 5 depth 0
+# The section, open.
+row 6 title Archive
+row 6 depth 0
+row 6 marker v
+# The same count with the section open. It does not change when the row
+# expands -- it is what the row stands for, not what is on screen -- and
+# asserting it on both frames is what says so.
+row 6 count 1
+# **The assertion this whole pair is built around.** The archived note,
+# drawn, one level inside the section -- the same note
+# `archive-collapsed.rules` proves is absent when the section is shut.
+row 7 title Retired handoff
+row 7 depth 1
+row 7 marker none
+
+# **Eight notes, and that is the seed's own receipt.** `collapsed.rules`
+# pins `6 notes` for the unseeded fixture, so this line says the seed
+# added exactly two -- the section and the one note under it -- and
+# nothing else. A seed that silently did nothing would leave 6 here, and
+# a seed that ran twice would leave 10.
+#
+# The size is unchanged at 266.1 KB: two small rows fit in pages the
+# file already had, so the note count moves and the size does not. Both
+# halves were read off the harness's own output, not computed from the
+# fixture or transcribed from the rendered frame.
+footer_file scenario.burl - 266.1 KB - 8 notes

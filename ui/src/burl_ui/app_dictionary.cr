@@ -408,7 +408,11 @@ module Burl
             # ...and no icon: a row here is a word out of `dictionary`,
             # a table with no note behind it at all, so there is no
             # `notes.icon` to report even in principle.
-            icon: nil)
+            icon: nil,
+            # ...and no section count: a word out of `dictionary` stands
+            # for itself and nothing is filed under it. `nil` rather than
+            # `0`, which would claim an empty section (#538).
+            section_count: nil)
         end
       end
     end

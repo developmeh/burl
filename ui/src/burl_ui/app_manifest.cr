@@ -1615,6 +1615,31 @@ module Burl
                     # is a row burl declined to run GLSL for, which is
                     # the whole of ADR-0023 §5 stated in two fields.
                     j.field "slot_paint", r.slot_paint
+                    # How many notes a section row stands for (#538) --
+                    # the number drawn after the Archive section's title.
+                    #
+                    # **Omitted when the row is not a section**, which is
+                    # `slot_bbox`'s call rather than `icon`'s two
+                    # paragraphs up, and for `slot_bbox`'s reason: "this
+                    # row has no count" is a structural fact about every
+                    # row of every fixture but one, and not a common
+                    # *value* worth asserting. A `0` here would be a
+                    # claim, an empty section, and a false one
+                    # on every ordinary note. `rules.cr` turns the
+                    # missing key into a named failure for a
+                    # `row N count` expectation, so a rule written
+                    # against the wrong row says which row it was,
+                    # instead of comparing against a zero nobody wrote.
+                    #
+                    # This is the field that makes the count falsifiable
+                    # at all: the drawn string is `title` plus a suffix,
+                    # and a manifest that reported only `title` would
+                    # leave a golden as the sole witness to the number --
+                    # a golden can see that a number is drawn and cannot
+                    # say it is 3 rather than 8.
+                    if section_count = r.section_count
+                      j.field "section_count", section_count
+                    end
                   end
                 end
               end

@@ -1,0 +1,85 @@
+# The negative half of #543's pair, added by #538 and existing for a
+# reason outside both: it is what makes `ExternalWrite` and
+# `ScenarioSeed` unmergeable.
+#
+# **Identical to `views-external-write` in every particular but one
+# number.** Same statement, same stable_id, same `-` script, same six
+# frames. The write names frame 99 and the capture is at frame 6, so
+# `ExternalWrite.due` never returns it and nothing happens. That is the
+# whole scenario: a write that has not come due yet has not been
+# performed.
+#
+# ## Why this is not a test of nothing
+#
+# An absence assertion is the weak kind, and this one's control is its
+# twin rather than anything in this file. The two scenarios' `.write`
+# files are byte-identical but for the frame number -- same statement,
+# same `stable_id`, `frame:2` against `frame:99` -- verified by diffing
+# the two with the `frame:<n>:` prefix stripped rather than by
+# remembering having typed them that way.
+#
+# **Two of the eight assertions below answer opposite, and the other six
+# answer the same -- and the six are the better half of the control.**
+# `views` is `> From another writer` there and `none` here; the footer
+# says `7 notes` there and `6 notes` here. Everything else -- `rows 2`,
+# the selection, both root titles, `searches`, `filters` -- is identical
+# in both files, because a write that adds only a view must not move the
+# tree whether it fires or not. So the pair says two things at once: the
+# frame number decided whether the write happened, and the write, when
+# it happens, touches nothing but the band.
+#
+# **And eight-of-eight differing would have been a WORSE control, not a
+# better one.** A pair that varies in everything cannot separate *the
+# write has not happened yet* from *the write happened and did something
+# it should not have* -- both show up as "these two frames differ". The
+# six invariant lines are what give the two differing ones their
+# meaning. An earlier draft of this comment claimed the pair answers
+# opposite on every line; it was false, and it was the weaker claim.
+#
+# That is the "one, the other, both" discipline with two of the three
+# arms, where the third would be a second write, which #543 has no need
+# of.
+#
+# ## What it actually guards
+#
+# `ScenarioSeed` (#538) applies its SQL **once, before `App.new`, frame
+# number irrelevant**, because a scenario's script has to be able to act
+# on what it creates. `ExternalWrite` (#543) fires **inside the frame
+# loop, at the frame it names**, because `#detect_external_change!` is
+# the branch it exists to exercise. The two hooks are one environment
+# variable and one per-scenario file each, they look alike, and the
+# obvious tidy-up is to give one a `frame:0` and delete the other.
+#
+# Given seed semantics this scenario's write would be performed up
+# front, the view would be drawn, and `views none` and `6 notes` would
+# both go red. `archive-expanded` holds the opposite direction: given
+# external-write semantics its seeded rows would arrive after
+# `expand-all` had already run and found nothing to expand.
+#
+# So the merge breaks a scenario whichever way it is done, which is the
+# difference between this and the comment in `scenario_seed.cr` saying
+# the same thing.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+# The assertion, in the negative. `views-deleted.rules` spells an empty
+# band the same way.
+views none
+searches none
+filters none
+# And the sharper half, exactly as its twin argues it: **six notes, not
+# seven.** The twin pins `7 notes` off the same fixture and the same
+# script, so this line and that one cannot both be right unless the
+# frame number is doing what it claims.
+#
+# **266.1 KB, read off this scenario's own `got:` output and not
+# computed.** The 4.0 KB over the old 262.1 is one SQLite page, from
+# `ALTER TABLE notes ADD COLUMN archived` rewriting `sqlite_schema` --
+# but the page arithmetic is the *explanation*, not the source: a fresh
+# `.burl` gains the same schema text by a different delta, which is why
+# three databases in this corpus moved by three different amounts.
+#
+# The note count did **not** move. This scenario has no `seed/*.sql`, so
+# its fixture is the plain demo tree; only the schema grew.
+footer_file scenario.burl - 266.1 KB - 6 notes

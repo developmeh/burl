@@ -624,7 +624,13 @@ module Burl
             # a `Note`, so this panel does not have the note's `icon`
             # column to report. Reporting one would mean a second query
             # per drawn row for a field this panel does not paint.
-            icon: nil)
+            icon: nil,
+            # ...and no section count, for the same kind of reason one
+            # step further: a find hit is a flat match, not a section
+            # standing for anything, so there is no number here even in
+            # principle. `nil` rather than `0`, which would claim this
+            # row is a section holding nothing (#538).
+            section_count: nil)
         end
       end
     end

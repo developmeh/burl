@@ -1,0 +1,35 @@
+-- #538: the root Archive section, and one note filed under it.
+--
+-- Applied by `Burl::UI::ScenarioSeed` **before `App.new`**, on the
+-- connection the app is built from, so `BURL_UI_SCRIPT` can act on what
+-- is here. An `external/*.write` could not: it fires inside the frame
+-- loop, and `run_script` has run to completion before frame 1.
+--
+-- `archive-expanded.sql` is a SYMLINK to this file, so the two arms of
+-- the pair share one world by construction rather than by two authors
+-- keeping two files in step. They differ only in their script.
+--
+-- The section is spelled by its `stable_id`, which is the value of
+-- `Burl::Archive::SECTION_STABLE_ID` -- a well-known constant, not a
+-- minted one, precisely so two files recognise one section. A `.sql`
+-- fixture cannot reference a Crystal constant, so this is the one place
+-- the value is written out; `backend/src/burl/archive.cr` is where it
+-- is decided, and its own spec is what would catch the two disagreeing.
+--
+-- The title is `SECTION_TITLE`'s value and is a DEFAULT rather than an
+-- identity: renaming the row changes nothing, which is the whole point
+-- of naming the section by id. Nothing here asserts the title is what
+-- makes it the section.
+--
+-- `X2b2ugC` puts the section one past the last root. `V` and `W` are
+-- what `Burl::SortKey` produces for the first and second note in a
+-- group and are what `demo_seed.cr` gives Welcome and Second root note;
+-- `X` is the next digit along, and `2b2ugC` is
+-- `SortKey.suffix_for("burl-demo-fixture")`, computed rather than typed.
+-- **Where the section sorts among the roots is the storage half's
+-- decision and is not settled** -- this fixture needs *a* position to
+-- address rows by index, and takes the one that changes no existing
+-- row's index. If that half picks differently, this key and the row
+-- numbers below it move together.
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'X2b2ugC', 'Archive', '0000000000000000000000000a2c417e')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000a2c417e'), 'V2b2ugC', 'Retired handoff', '00000000000000000000000000000538')

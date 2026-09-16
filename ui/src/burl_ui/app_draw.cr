@@ -258,7 +258,48 @@ module Burl
         # "this note carries the diamond" and "the frame drew a quad for
         # it" separately, without a golden having to assert anything
         # about what a GPU made of it.
-        icon : String?
+        icon : String?,
+        # How many notes a section row stands for, drawn after its title
+        # (#538). `nil` for any row that is not the Archive section,
+        # which is every row of every fixture but one.
+        #
+        # The nilability is the no-standing case rather than a
+        # convenience: `rules.cr` fails a `count` expectation on `nil` by
+        # name, so a rule asserting a count on an ordinary row says so
+        # instead of quietly comparing against a zero.
+        #
+        # Nilable with no default on `slot`'s reasoning directly above:
+        # the other two ways a `DrawnRow` is built -- a find result and a
+        # dictionary row -- have no section behind them, and a field they
+        # must each answer is a field the next row-builder has to think
+        # about.
+        #
+        # **Direct children, not descendants** (#538, decided rather than
+        # assumed). It is the number the collapsed row expands into, so
+        # the row and its count cannot disagree; "how much is hidden
+        # underneath" is a different number and needs a different name if
+        # anybody ever wants it.
+        section_count : Int32?
+
+      # How many notes the section on this row stands for, or `nil` if
+      # the row is not the Archive section.
+      #
+      # **Direct children**, which is the number the collapsed row
+      # expands into, so the row and its count cannot disagree. "How much
+      # is hidden underneath" is a different number and deserves a
+      # different name if anybody ever wants it.
+      #
+      # `Burl::Archive.section?` rather than a local predicate: the
+      # section is named by its `stable_id`, and the app, the MCP's
+      # archive transition and a drain all have to agree which row that
+      # is. Matching on the title would make any note somebody called
+      # "Archive" the section, and would stop being true the moment the
+      # row is renamed -- which is a person's business and changes
+      # nothing.
+      private def section_count_for(note : Burl::Note) : Int32?
+        return nil unless Burl::Archive.section?(note)
+        @tree.child_count(note.id)
+      end
 
       # Draws the tree pane, the divider, and -- whenever a note is
       # selected, in either mode -- the body pane, with a caret only when
@@ -752,6 +793,27 @@ module Burl
             slot_paint = paint_slot(row, slot, icon_x, y, font_size, ink,
               i == selected && !dragging_this_row)
             draw_text_at(row.item.title, title_x, y, font_size, ink)
+            # ...and the section's count after it (#538), which is the
+            # half of "a collapsed section with a count" a `rows`
+            # assertion cannot make: the row being present says nothing
+            # about how much is behind it.
+            #
+            # Its own `draw_text_at` rather than appended to the title
+            # string, for two reasons that happen to agree. The title is
+            # `notes.title` and must stay exactly that -- it is what
+            # `[[Wiki links]]` resolve against and what the manifest
+            # reports -- so concatenating would put a rendering artefact
+            # into an identity. And a separate call can ink it GRAY,
+            # which is what says "this is about the row, not part of its
+            # name".
+            #
+            # Placed by measuring the title rather than guessing: the
+            # font is proportional, so nothing here is a round number.
+            if section_count = section_count_for(row.item)
+              count_x = title_x + measure_text(row.item.title, font_size)
+              draw_text_at(" (#{section_count})", count_x, y, font_size,
+                Raylib::GRAY)
+            end
           end
 
           # `rendered_as` distinguishes the ordinary text row from the
@@ -784,7 +846,8 @@ module Burl
             text_w: renaming ? @tree_pane_width - 20 : measure_text(text, @settings.font_size),
             text_h: renaming ? ROW_HEIGHT : @settings.font_size,
             band_x: PANEL_X, band_y: y - 2, band_w: @panel_w, band_h: ROW_HEIGHT,
-            slot: slot, slot_paint: slot_paint, icon: row.item.icon)
+            slot: slot, slot_paint: slot_paint, icon: row.item.icon,
+            section_count: section_count_for(row.item))
         end
 
         # Every shader icon this frame queued, in one pass grouped by

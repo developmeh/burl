@@ -23,6 +23,7 @@
 #   RENDER_RULES     path to the render-rules binary       (optional)
 #   EXPECT_DIR       directory of per-scenario .rules files    (optional)
 #   EXTERNAL_DIR     directory of per-scenario .write files    (optional)
+#   SEED_DIR         directory of per-scenario .sql files      (optional)
 #   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
 #   WIDE_FIXTURE     the committed PNG `%WIDE%` stands for    (optional)
 #   UPDATE_GOLDEN    if "1", write goldens instead of comparing
@@ -212,6 +213,25 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     external_write="$(cat "$EXTERNAL_DIR/$name.write")"
   fi
 
+  # #538's fixture seed, and the difference from the hook directly above
+  # is the whole reason both exist. `seed/<name>.sql` is applied **before
+  # `App.new`**, on the connection the app is built from, so a scenario's
+  # script can act on what it creates -- `BURL_UI_SCRIPT` runs to
+  # completion before frame 1, so anything an external write adds arrives
+  # too late for every step of it.
+  #
+  # **Absence fails closed on its neighbour's terms**, which is why this
+  # is a plain `if` rather than #205's refusal: a scenario whose seed is
+  # missing or misnamed simply opens the ordinary demo fixture, and the
+  # rules waiting on the seeded rows go red naming the rows they did not
+  # see. #205's hazard is the opposite one -- a missing file that makes a
+  # check *pass* -- and a seed cannot produce it, because nothing asserts
+  # the absence of what a seed adds.
+  seed_sql=""
+  if [ -n "${SEED_DIR:-}" ] && [ -f "$SEED_DIR/$name.sql" ]; then
+    seed_sql="$(cat "$SEED_DIR/$name.sql")"
+  fi
+
   # A file to attach, for the one scenario whose script has to name a
   # real path on disk (`attach:`, D5). Everything else the harness hands
   # a scenario is a *fresh* temp path that no line in scenarios.tsv could
@@ -385,6 +405,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \
        BURL_UI_EXTERNAL_WRITE="$external_write" \
+       BURL_UI_SEED_SQL="$seed_sql" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
        "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then

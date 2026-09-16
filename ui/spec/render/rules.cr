@@ -179,7 +179,17 @@ record Row,
   icon : String,
   # What the frame put in the slot (ADR-0023 §3, ticket #122):
   # "marker", "glyph", "shader", or "none" for a row with no slot.
-  slot_paint : String
+  slot_paint : String,
+  # How many notes a section row stands for (#538), or `nil` for a row
+  # that is not the Archive section -- every row of every fixture but
+  # one.
+  #
+  # Nilable rather than defaulted, on `slot_bbox`'s reasoning above and
+  # deliberately not `icon`'s: "this row has no count" is a structural
+  # fact a rule should be able to fail on **by name**, where a default of
+  # `0` would let `row 3 count 0` pass against an ordinary note that has
+  # no section behind it at all.
+  section_count : Int32?
 
 # One `[[link]]` the body pane drew, as the manifest reports it
 # (ticket #17): what it points at, and where its glyphs went.
@@ -842,7 +852,13 @@ class Manifest
         # Defaulted for the same reason `icon` is: a manifest written by
         # a burl older than #122 has no such key, and the chevron is what
         # such a burl always drew.
-        slot_paint: r["slot_paint"]?.try(&.as_s) || "marker")
+        slot_paint: r["slot_paint"]?.try(&.as_s) || "marker",
+        # Absent for every row that is not a section; the manifest omits
+        # the key rather than writing a null or a zero, exactly as it
+        # does for `slot_bbox`. `nil` here is what lets a `count`
+        # expectation fail by name instead of comparing against a number
+        # nobody wrote.
+        section_count: r["section_count"]?.try(&.as_i))
     end
   end
 
@@ -1673,6 +1689,7 @@ class Rules
   #   row 2 marker v
   #   row 5 marker none
   #   row 2 slot_bbox 19 54 13 18
+  #   row 2 count 3
   #   row 2 icon shader:diamond
   #   row 5 icon none
   #   row 2 slot_paint shader
@@ -3405,6 +3422,36 @@ class Rules
           expected = want == "none" ? "" : want
           check "row #{index} marker: expected #{expected.inspect}, got #{row.marker.inspect}" do
             row.marker == expected
+          end
+        when "count"
+          # `row N count <k>` -- how many notes the section on that row
+          # stands for (#538). Direct children, which is the number the
+          # collapsed row expands into.
+          #
+          # **The reason this directive exists rather than asserting the
+          # title.** The row draws its title and then the count after it,
+          # but `title` in the manifest is `notes.title` -- the note's own
+          # title, `Archive` -- so a count drawn into the string and
+          # nowhere else would be visible to a golden and invisible to
+          # every rule. A golden can see that a number is drawn; it
+          # cannot say the number is 3 rather than 8. This field is what
+          # makes the number itself able to go red.
+          #
+          # **A row with no section fails by name**, which is the
+          # no-standing half: the manifest omits the key for every
+          # ordinary note, so `row 3 count 0` against a leaf reports that
+          # the row has no count rather than quietly comparing against a
+          # zero nobody wrote. A guard that fires where it has no
+          # standing is invisible to every test built around it firing
+          # where it should.
+          if actual = row.section_count
+            check "row #{index} count: expected #{want}, got #{actual}" do
+              actual == want.to_i
+            end
+          else
+            @checked += 1
+            @failures << "#{path}:#{lineno}: row #{index} has no count -- " \
+                         "it is not a section row"
           end
         when "icon"
           # `row N icon <value>` -- what `notes.icon` holds for the note
