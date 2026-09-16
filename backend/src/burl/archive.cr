@@ -1,0 +1,87 @@
+module Burl
+  # The root `Archive` section (#538): the one place an archived note is
+  # drawn, and the identity every layer agrees on.
+  #
+  # **A constant rather than a title literal, and that is the whole
+  # reason this module exists.** Paul's ruling is one root `Archive`
+  # section and archived notes reparented under it, so the app draws it,
+  # the MCP's archive transition moves notes into it, and a drain has to
+  # decide whether two files' sections are the same section. Matching on
+  # the *title* would make all three agree only until somebody renames
+  # the row, and would make a note somebody happened to call "Archive"
+  # into the section by accident.
+  #
+  # So the section is named by `stable_id`, which is what every other
+  # identity question in this file is answered by since ADR-0016 part 1
+  # -- `Notes#resolve_stable_id` is the lookup, and it is the same call
+  # a `[[Text::id]]` link resolves through.
+  module Archive
+    # The section's identity: a **well-known** `stable_id` rather than a
+    # minted one, which is the one place in this codebase where that is
+    # the right answer.
+    #
+    # `Notes.new_stable_id` mints a fresh UUIDv7 per note precisely so
+    # two notes never claim one identity. The Archive section wants the
+    # opposite property: two files that have each grown a section must
+    # recognise them as **one** section when either is drained into the
+    # other, or the merge produces two Archive rows and every archived
+    # note under one of them looks moved. A minted id cannot do that --
+    # the two files were never in contact when they made it.
+    #
+    # It is deliberately not a value `.new_stable_id` would produce: 24
+    # zero digits, then `0a2c417e`, which is `archive` with the letters
+    # SQLite would not accept as hex knocked out. A UUIDv7 hexstring
+    # carries a millisecond timestamp in its leading digits and cannot
+    # be all zeros, so a file can hold this row and every minted row
+    # without the two kinds ever meeting.
+    SECTION_STABLE_ID = "0000000000000000000000000a2c417e"
+
+    # What the section is called when it is first made. A *default*, not
+    # an identity -- renaming it is a person's business and changes
+    # nothing above, which is the point of naming the row by id.
+    SECTION_TITLE = "Archive"
+
+    # **Where the section sits: it is appended, so it lands last among
+    # the roots at the moment it is made.** A decision, recorded here
+    # rather than left to whichever fixture first needed a number.
+    #
+    # The identity above is a constant and this deliberately is not,
+    # and the reason is that the two properties are incompatible:
+    # **"the same key in every file" and "last among the roots" cannot
+    # both hold, because last depends on which siblings a file has**,
+    # and no two files have the same ones. A fixed key would have to
+    # name a fixed *position*, which is last in no file in particular.
+    #
+    # So `Notes#next_sort_key(nil)` produces it — `SortKey.after(MAX)`
+    # plus the writing device's suffix — and `Burl::SortKey` stays the
+    # only thing that has ever written the column, which is the rule
+    # schema.sql states and which a hand-written constant would break.
+    #
+    # The accepted cost, stated so the next reader meets a decision
+    # rather than a surprise: `sort_key` is in `Import::SCALAR_FIELDS`,
+    # so two files that each grew a section independently hold that one
+    # note at two positions and a drain has to pick one. That is a
+    # cosmetic reorder, never data loss — which is the comparison that
+    # decided it, since the other option's failure mode is the section
+    # not being out of the way at all.
+    #
+    # **And what a render fixture pins is the fixture, not this.** The
+    # demo seed's roots are `V<suffix>` and `W<suffix>`, so the section
+    # appends as `X<suffix>` — one character at the front, which is why
+    # no existing row index moves — and under `harness.sh`'s pinned
+    # `BURL_DEVICE_ID` the seed's suffix and the session's are the same
+    # six characters, so a scenario can spell the whole key. In real
+    # use the suffix is the writing device's and the key differs per
+    # file. A reader meeting a literal key in a seed should not
+    # conclude this one is fixed.
+
+    # Whether `note` **is** the Archive section, as opposed to a note
+    # archived inside it. The two questions are separate and both have
+    # to be askable: the section is a live, editable container, so
+    # `note.archived?` is false for it, and the tree draws it as a
+    # section rather than as a row.
+    def self.section?(note : Note) : Bool
+      note.stable_id == SECTION_STABLE_ID
+    end
+  end
+end

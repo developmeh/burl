@@ -2412,23 +2412,53 @@ describe Burl::Migrate do
   end
 end
 
+# `with_wounded_db` rather than a fixture: the wound is two
+# `DROP COLUMN`s and nothing else, so everything else in the file
+# stays what the current migration produces and a failure here can
+# only be about this step.
+#
+# **It was one drop until #538, and the second one is not padding.**
+# `with_wounded_db` starts from a *current* schema and takes columns
+# away, while `ALTER TABLE ADD COLUMN` always appends -- so a wound
+# has to remove every column added *after* the one under test, or the
+# re-add lands in the wrong place. #538 appended `archived` after
+# `view`: dropping `view` alone leaves `archived` behind, `to_v14`
+# puts `view` back at the end, and the migrated file carries
+# `..., archived, view` where a fresh one carries `..., view,
+# archived`. Same columns, same types, different order --
+# `should_match_a_fresh_schema` compares DDL text and says so.
+#
+# That is the guard working rather than being over-strict, and the
+# fixture was the thing that was wrong: a file genuinely stamped 13
+# has neither column, so a wound leaving one behind was never a v13
+# file. Anything appended after `archived` will have to join this
+# list for the same reason.
+private NO_VIEW_WOUND = [
+  "ALTER TABLE notes DROP COLUMN view",
+  "ALTER TABLE notes DROP COLUMN archived",
+]
+
 describe "Burl::Migrate, notes.view (ticket #325)" do
   # 13 -> 14: the column that says which *view* a note opens in. The
   # first step in the file that is a bare `ALTER TABLE ADD COLUMN`
   # rather than a rebuild, and the examples below are about the two
   # things that makes true and the one thing it does not change.
-  #
-  # `with_wounded_db` rather than a fixture: the wound is exactly one
-  # `DROP COLUMN`, so everything else in the file stays what the current
-  # migration produces and a failure here can only be about this step.
 
   it "sets up the no-view fixture as a file genuinely missing the column" do
     # The negative half, asserted rather than assumed -- without it every
     # example below could pass against a database that already had the
     # column, which is how a migration spec rots into proving nothing.
-    with_wounded_db(13, ["ALTER TABLE notes DROP COLUMN view"]) do |path|
+    with_wounded_db(13, NO_VIEW_WOUND) do |path|
       with_raw_db(path) do |raw|
         raw.scalar("SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name = 'view'")
+          .as(Int64).should eq(0)
+        # And `archived` too, since #538: the wound claims to make a
+        # v13 file and a v13 file has neither column. Asserting only
+        # the one this section is named after would let the wound stop
+        # removing the other without anything noticing -- which is the
+        # failure the constant's comment describes, arriving silently
+        # instead of as two red schema comparisons.
+        raw.scalar("SELECT COUNT(*) FROM pragma_table_info('notes') WHERE name = 'archived'")
           .as(Int64).should eq(0)
       end
       user_version(path).should eq(13)
@@ -2436,7 +2466,7 @@ describe "Burl::Migrate, notes.view (ticket #325)" do
   end
 
   it "gives a pre-view file the column and leaves every note alone (v14)" do
-    with_wounded_db(13, ["ALTER TABLE notes DROP COLUMN view"]) do |path|
+    with_wounded_db(13, NO_VIEW_WOUND) do |path|
       before = [] of {String, String}
       with_raw_db(path) do |raw|
         raw.query("SELECT title, updated_at FROM notes ORDER BY id") do |rs|
@@ -2487,7 +2517,7 @@ describe "Burl::Migrate, notes.view (ticket #325)" do
     # "long done" and the schema says otherwise. This is the file the
     # *next* branch cut from here produces, and a `version < 14` guard
     # would skip it in silence.
-    with_wounded_db(FOREIGN_VERSION, ["ALTER TABLE notes DROP COLUMN view"]) do |path|
+    with_wounded_db(FOREIGN_VERSION, NO_VIEW_WOUND) do |path|
       db = Burl::Database.open(path)
       begin
         should_match_a_fresh_schema(db)

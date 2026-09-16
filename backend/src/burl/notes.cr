@@ -336,7 +336,7 @@ module Burl
     # reads one straight back out of `RETURNING` to say so.
     RETURNING_NOTE = "RETURNING id, parent_id, sort_key, " \
                      "title, body, icon, created_at, updated_at, format, rich_spans, " \
-                     "stable_id, extension, view"
+                     "stable_id, extension, view, archived"
 
     # Creates a note under `parent_id` (nil for a root note). `sort_key`
     # defaults to appending as the last child -- callers doing an

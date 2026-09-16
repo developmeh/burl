@@ -37,7 +37,7 @@ row 0 depth 0
 # 224.8 -> 236.8 KB with #338, the same two pages `collapsed.rules`
 # measures at length -- a fresh file rather than the demo seed, so a
 # different number moving by the identical amount.
-footer_file untitled.burl - 244.8 KB - 1 note
+footer_file untitled.burl - 248.8 KB - 1 note
 footer_chip nav
 
 # ...and the zone beside it, pinned for #263. This frame ends dirty too,

@@ -206,7 +206,32 @@ CREATE TABLE notes (
     --
     -- Appended last for the fifth time, for the fifth time for the same
     -- reason: this table is read positionally.
-    view          TEXT
+    view          TEXT,
+    -- Whether the note is archived (#538): hidden from the tree except
+    -- under the root `Archive` section, read-only everywhere, and
+    -- excluded from search unless a query asks for it.
+    --
+    -- **A column rather than "is it under the Archive section", and
+    -- that fork was decided rather than defaulted.** An archived note
+    -- is also reparented under one root section -- that is what the
+    -- tree draws -- so ancestry *could* have been the source of truth.
+    -- Three reasons it is not. Search excludes archived rows by default
+    -- on **every** query, so ancestry would put a recursive CTE in the
+    -- hot path of every search burl runs, at a cost nobody has
+    -- measured. #540's filter grammar binds to a predicate, not to a
+    -- path. And where a note sits is an organisational fact a person is
+    -- free to change, while whether it is archived decides what may be
+    -- written to it; one value cannot be both without the move becoming
+    -- a permission change.
+    --
+    -- INTEGER 0/1 with a CHECK because this table is STRICT and SQLite
+    -- has no boolean. NOT NULL DEFAULT 0 so every row that predates the
+    -- column reads as live, which is what keeps a file opened by a
+    -- build from before #538 behaving exactly as it did.
+    --
+    -- Appended last for the sixth time, for the sixth time for the same
+    -- reason: this table is read positionally.
+    archived      INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
 ) STRICT;
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
@@ -1424,4 +1449,12 @@ CREATE TABLE file_settings (
 -- and **eleven examples across seven spec files** went red, three of
 -- them about a version number and the other eight about file sizes,
 -- schema stamps and a WAL mode.
-PRAGMA user_version = 21;
+--
+-- **22 is #538**: `notes.archived`, the flag that decides whether a
+-- note may be written to. `Migrate.to_v22` is an `ALTER TABLE ADD
+-- COLUMN` on a file that predates it; nothing else moves.
+--
+-- And the paragraph above earned itself a third time, from the other
+-- direction: this line was found by the eleven-red run it predicts,
+-- inside the same commit that added the column.
+PRAGMA user_version = 22;

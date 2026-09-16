@@ -45,7 +45,7 @@ backlinks none
 #
 # **The size pair is VACUOUS at this fixture size and that is ledgered
 # rather than repaired (#542).** It read `274.1 KB -> 262.1 KB` until
-# the object store shrank; it now reads `262.1 KB -> 262.1 KB`,
+# the object store shrank; it now reads `266.1 KB -> 266.1 KB`,
 # because the one attachment left behind is 1.2 KB and no longer
 # crosses a 0.1 KB rounding boundary at this scale. A bare before/after
 # equality reads as *evidence the strip preserved the file*, which is
@@ -60,4 +60,4 @@ backlinks none
 # `274.1 KB -> 262.1 KB`. A `.rules` explanation outlives the frame a
 # re-record fixes, which is the whole reason it is being rewritten
 # here rather than left to the next reader.
-footer_file wrote scenario-light.burl - 1 attachment left behind (1.2 KB) - 262.1 KB -> 262.1 KB
+footer_file wrote scenario-light.burl - 1 attachment left behind (1.2 KB) - 266.1 KB -> 266.1 KB

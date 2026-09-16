@@ -107,6 +107,25 @@ module Burl
     # that "resolved" it would change a screen nobody asked it to.
     getter view : String?
 
+    # Whether the note is archived (#538): a decision about what may be
+    # written to it, not about where it sits. An archived note is
+    # read-only in the app and in the MCP, is drawn only under the root
+    # `Archive` section (`Burl::Archive`), and is excluded from search
+    # unless a query asks for it.
+    #
+    # A predicate rather than a raw getter because every caller asks the
+    # yes/no question and none of them wants the 0/1 the column stores.
+    # schema.sql's comment on the column argues why the column is the
+    # source of truth rather than ancestry under the Archive section;
+    # the short version is that search asks this on every query and a
+    # reparent is an organisational act.
+    #
+    # **The Archive section itself is not archived.** It is a container
+    # a person made room in, so it stays renameable and movable; only
+    # what is put inside it carries this flag. `Burl::Archive.section?`
+    # is the other question and answers it by identity.
+    getter? archived : Bool
+
     # `stable_id` is required and sits before the two defaulted
     # parameters, which is a deliberate difference from the column order
     # below: a `Note` with no identity is exactly the bug ADR-0016 part 1
@@ -115,12 +134,12 @@ module Burl
     # is free to say that while `#from_result_set` keeps the column order.
     def initialize(@id, @parent_id, @sort_key, @title, @body, @icon, @created_at, @updated_at,
                    @stable_id : String, @format = "markdown", @rich_spans = nil,
-                   @extension = nil, @view = nil)
+                   @extension = nil, @view = nil, @archived = false)
     end
 
     # Reads one row in `notes`' own column order (`id, parent_id,
     # sort_key, title, body, icon, created_at, updated_at, format,
-    # rich_spans, stable_id, extension, view`) — every
+    # rich_spans, stable_id, extension, view, archived`) — every
     # query in `Notes` that returns full rows does `SELECT n.*` against
     # exactly that order (see backend/db/queries.sql), and
     # `Notes::RETURNING_NOTE` spells the same order out by hand. All three
@@ -145,6 +164,10 @@ module Burl
       stable_id = rs.read(String)
       extension = rs.read(String?)
       view = rs.read(String?)
+      # SQLite has no boolean and `notes` is STRICT, so the column is
+      # the 0/1 schema.sql's CHECK admits and this is where it stops
+      # being one.
+      archived = rs.read(Int64) != 0
       Note.new(
         id: id,
         parent_id: parent_id,
@@ -159,6 +182,7 @@ module Burl
         rich_spans: rich_spans,
         extension: extension,
         view: view,
+        archived: archived,
       )
     end
   end
