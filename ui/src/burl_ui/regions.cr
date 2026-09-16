@@ -158,10 +158,37 @@ module Burl
       # One name is still deliberately not among them, and it is the same
       # shape one ticket over:
       #
-      #   - `shader_offer` is promised and drawn by no scenario, because
-      #     no fixture carries a `.burl` with a shader in it. It is the
-      #     single entry in `region-drawn-check.sh`'s table, and the
-      #     eventual fix is the scenario rather than the entry.
+      #   - `shader_offer` is promised and drawn by no scenario, and the
+      #     reason is **`ShaderFeature::ENABLED` being `false`** -- so
+      #     `ShaderInventory.by_name` answers empty for any database at
+      #     all, an empty source set digests to nil, and
+      #     `#shader_offer_visible?` cannot be true in a built binary
+      #     whatever is opened. This file used to say "no fixture carries
+      #     a `.burl` with a shader in it", which is true, is not the
+      #     binding constraint, and is exactly #516: a ticket scoped,
+      #     assigned and worked to add a fixture that could not have
+      #     helped. It is the single entry in `region-drawn-check.sh`'s
+      #     table, and the eventual fix is flipping `ENABLED` and then a
+      #     scenario -- never a longer table.
+      #
+      # ## Naming a region is a commitment to photograph it
+      #
+      # Worth stating where a name is added rather than where a check
+      # refuses, because the cost is taken here and collected two
+      # recordings later.
+      #
+      # `PROMISED` is not bookkeeping. A promised region no frame draws
+      # is **a region no golden asserts**, so `region-drawn-check` fails
+      # it -- and the escape routes are narrower than they look.
+      # `RESERVED` is for a name nothing *emits*; the moment a
+      # `filter_row("context.filters.case", ...)` exists, the name is
+      # emitted and `region-promise-check` refuses to see it reserved.
+      # The table above is for a name no scenario *can* draw.
+      #
+      # So a per-row id, which #492's naming depth asks for, is also a
+      # per-row scenario. #560 met this: two fields whose frames had been
+      # ruled not worth their goldens got them anyway, because the rows
+      # had already been given ids. Decide the id and the frame together.
       #
       # And a correction worth keeping, because it was very nearly
       # written into this file as fact: `file_menu`, `context_menu`,

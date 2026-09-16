@@ -1,24 +1,37 @@
 # A kept search that matches case-sensitively says so on FILTERS (#560).
 #
-# ## This frame exists because two gates require it, not because it was
-# ## wanted
+# ## This frame exists because the escape hatch's own rule excludes it
 #
 # The ruling on #560 was that `case_sensitive` and `context_lines` need
 # no render frame: only `include_archived` changes *which notes are
 # eligible*, so only it makes a saved view unreadable rather than merely
-# under-described. That reasoning is still right.
+# under-described. That reasoning is still right, and the cost it was
+# avoiding -- a golden every future change to this pane must re-record
+# -- is real.
 #
-# It is also not available. `context.filters.case` is declared through
-# `filter_row`, which `region-promise-check.sh` recognises, so the name
-# counts as emitted -- and `RESERVED` errors on any name something
-# emits. `region-drawn-check` then fails a PROMISED name that no frame
-# draws. Promised, emitted and **drawn** is the only state satisfying
-# both.
+# Two gates then refused the alternative. `context.filters.case` is
+# declared through `filter_row`, which `region-promise-check.sh`
+# recognises, so the name counts as **emitted** -- and `RESERVED` errors
+# on any name something emits. `region-drawn-check` failed it as a
+# PROMISED name no frame draws.
 #
-# That is `regions.cr`'s rule working: a promised region no frame draws
-# is a region no golden asserts. The cost the ruling was avoiding -- a
-# golden every future change to this pane must re-record -- is real and
-# is the price of having named the region at all.
+# **A third state does exist and this file used to deny it.**
+# `region-drawn-check.sh` carries a table, and its one entry is
+# `shader_offer`. Tabling these two names would have satisfied both
+# gates.
+#
+# It is not the way out, for the reason the table's own entry gives:
+# `shader_offer` is tabled because **no scenario can draw it** --
+# `ShaderFeature::ENABLED` is `false`, so the offer cannot be drawn for
+# any database whatever it carries -- and the entry says the right
+# answer is a scenario rather than a longer table. These two names can
+# be drawn, by two scripts made of actions that already existed. Tabling
+# them would use an escape hatch for the case its own text excludes,
+# and #205 is the standing argument against: an escape hatch is a thing
+# the next scenario inherits by copying its neighbour.
+#
+# So: **naming a region is a commitment to photograph it**, taken at
+# declaration and collected here.
 mode Search
 
 # `search-case-next` toggles case sensitivity on before the search is

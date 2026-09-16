@@ -3,8 +3,9 @@
 # Here for the same forced reason as `searches-case-filter` -- see that
 # file for why a ruling against photographing this field could not be
 # carried out. The short version: `filter_row` makes the name emitted,
-# `RESERVED` refuses an emitted name, and `region-drawn-check` refuses a
-# promised name nothing draws.
+# refuses an emitted name, and the one remaining escape hatch --
+# `region-drawn-check.sh`'s table -- is for names no scenario CAN draw,
+# which these can.
 mode Search
 
 # `search-lines-next` steps the count, and the label comes from

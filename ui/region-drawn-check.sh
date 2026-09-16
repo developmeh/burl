@@ -124,7 +124,7 @@ fi
 #   direction `unpromised`-- drawn, not in PROMISED
 table() {
   cat <<'EOF'
-shader_offer|undrawn|No scenario's fixture carries a `.burl` with a shader in it, so the offer strip is never drawn. The right answer is a scenario, not a longer table (#507 AC 13).
+shader_offer|undrawn|`ShaderFeature::ENABLED` is `false`, so `ShaderInventory.by_name` answers empty for any database at all, an empty source set digests to nil, and `#shader_offer_visible?` cannot be true in a built binary whatever is opened. **No fixture can change that** -- this entry used to say no fixture carries a shader, which is true, is not the binding constraint, and is #516: a ticket scoped, assigned and worked to add a fixture that could not have helped. The right answer is flipping `ENABLED`, then a scenario; never a longer table.
 EOF
 }
 
