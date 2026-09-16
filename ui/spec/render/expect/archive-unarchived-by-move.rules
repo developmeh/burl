@@ -1,0 +1,25 @@
+# #538: a person moving a note OUT of the Archive section un-archives it
+# -- the one move an archived note is permitted, and the positive
+# control for the three refusals beside it.
+#
+# **Why the three refusals need this frame.** "The gesture did nothing"
+# is satisfied by a guard that works, by a drag that never reached the
+# tree, by a fixture with no archived note, and by a script that missed
+# its row. Only a frame where the same rig moves a note proves the rig
+# moves notes.
+#
+# **`row 6 count 1` is the assertion, and it is placement-independent on
+# purpose.** Where the dragged note lands depends on `drop_target`'s
+# reading of the drop x and y, which is incidental; what the arm claims
+# is that the note left the section, and the section's own count is that
+# claim stated as a number. It was 2 in all three refusal frames.
+#
+# Un-archiving is a `#move` out plus `Notes#set_archived(id, false)` --
+# the pair that method's own comment names, rather than a verb of its
+# own, because the moment it acquires a name it becomes a surface the
+# "an assistant archives, only a person un-archives" rule exists to keep
+# closed. No new backend method, and nothing for an MCP tool to grow
+# into.
+rows 9
+row 6 title Archive
+row 6 count 1

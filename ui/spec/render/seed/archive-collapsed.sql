@@ -32,4 +32,12 @@
 -- row's index. If that half picks differently, this key and the row
 -- numbers below it move together.
 INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'X2b2ugC', 'Archive', '0000000000000000000000000a2c417e')
-INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000a2c417e'), 'V2b2ugC', 'Retired handoff', '00000000000000000000000000000538')
+--
+-- The note under it carries `archived = 1`. It was seeded without the
+-- column when this file was written, which left a note filed in the
+-- Archive section that was not archived -- a world no gesture in the app
+-- can produce, and one where "is it in the Archive" and "is it archived"
+-- disagree. The column is the source of truth and the reparent is the
+-- picture; a fixture that shows one without the other is a fixture the
+-- refusal scenarios could pass against for the wrong reason.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, archived) VALUES ((SELECT id FROM notes WHERE stable_id = '0000000000000000000000000a2c417e'), 'V2b2ugC', 'Retired handoff', '00000000000000000000000000000538', 1)

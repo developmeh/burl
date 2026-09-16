@@ -1,0 +1,21 @@
+# #538: an archived note cannot be reordered within the Archive section.
+#
+# The drag takes `Older handoff` (row 8) up onto `Retired handoff`
+# (row 7) -- a move whose destination is still inside the section, which
+# is the case the AC's "anywhere but out of Archive" excludes.
+#
+# **The assertion is that the two rows are in their original order**, so
+# it fails the moment the move is allowed: `EditController#perform_move`
+# refuses when the note is archived and the destination is inside the
+# Archive, and deleting that line swaps rows 7 and 8 here.
+#
+# Reordering among archived siblings is refused with everything else,
+# deliberately. The one gesture this arm permits is the person taking a
+# note back out, and `archive-unarchived-by-move` is that gesture.
+rows 9
+row 6 title Archive
+row 6 count 2
+row 7 title Retired handoff
+row 7 depth 1
+row 8 title Older handoff
+row 8 depth 1

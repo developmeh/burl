@@ -3972,6 +3972,47 @@ module Burl
         # `#recompute_layout!`.
         recompute_layout!
         update_after_layout
+        # An archived note is read-only (#538), and this is the one place
+        # that is enforced for the body.
+        #
+        # **An invariant re-asserted every frame, not a guard on a door**,
+        # on the `@mode = Mode::Tasks if ... && @shown` line at the top of
+        # this method -- same shape, same reason. There are seven places
+        # that set `Mode::EditBody`: the `edit-body` action, a click in
+        # the body pane, and five that jump to a note and open it at a
+        # line (a task, a `burl:` link, a search result, a conflict, an
+        # attachment). Guarding seven doors means a new door inherits
+        # nothing; asserting the invariant once means every door, present
+        # and future, is covered by construction.
+        #
+        # **At the END of `update` rather than the top, and that is not a
+        # detail.** A click is handled inside `#update_after_layout`, so
+        # a check at the top would let the mode the click just set
+        # survive until the *next* frame -- and `#draw` runs in between,
+        # painting one frame of a caret in a note that cannot be edited.
+        # Here, the door and its correction are the same frame.
+        #
+        # Deliberately the ONLY mechanism for this arm: `begin_rename!`
+        # and `EditController#perform_move` refuse at their own
+        # chokepoints, and neither overlaps this one. Two layers refusing
+        # the same thing would make both unwitnessable -- delete either
+        # and every frame looks identical, which is a guard no scenario
+        # can hold.
+        @mode = Mode::Tree if @mode == Mode::EditBody && archived_selection?
+      end
+
+      # Whether the tree's selected note is archived (#538).
+      #
+      # The Archive section itself answers `false` -- it is a container a
+      # person made room in, so it stays renameable and movable, and
+      # `Burl::Archive.section?` is the other question. `Note#archived?`
+      # is the predicate and the column behind it is the source of truth,
+      # not ancestry: where a note sits is an organisational fact a person
+      # may change, and whether it is archived decides what may be written
+      # to it.
+      private def archived_selection? : Bool
+        return false unless row = @tree.selected_row
+        row.item.archived?
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now
@@ -4719,6 +4760,17 @@ module Burl
       # either having to check the other's condition.
       private def begin_rename! : Nil
         return unless row = @tree.selected_row
+        # An archived note is read-only (#538). Refused here rather than
+        # at each caller because this is the single chokepoint every
+        # rename goes through -- the `rename` action, the two creates,
+        # and a double-click on a row all arrive at this method.
+        #
+        # **The Archive section itself is renameable**, and that falls
+        # out of asking `archived?` rather than "is this in the Archive":
+        # the section is a container a person made room in and never
+        # carries the flag, so `SECTION_TITLE` is a default rather than
+        # an identity and renaming the row changes nothing.
+        return if row.item.archived?
         @mode = Mode::Rename
         # Arrives selected, so the first keystroke replaces it -- which
         # is what a double-click rename needed and what raygui's box

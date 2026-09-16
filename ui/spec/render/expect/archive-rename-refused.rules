@@ -1,0 +1,43 @@
+# #538: an archived note refuses rename.
+#
+# Same world and same selection as `archive-edit-refused`, one gesture
+# apart: `rename` rather than `edit-body`.
+#
+# **`mode Tree` is the assertion.** `begin_rename!` is the single
+# chokepoint every rename arrives at -- the action, both creates, and a
+# double-click on a row -- and it returns early for an archived note.
+# Delete that line and the mode is `Rename`, the row's band becomes a
+# raygui text box instead of text, and both the manifest and the golden
+# move.
+#
+# A different mechanism from the edit arm on purpose. That one is an
+# invariant at the end of `#update` because seven doors set
+# `Mode::EditBody`; this one is a guard at a door because there is only
+# one. Two guards for one refusal would make both unwitnessable.
+#
+# ## Its golden is byte-identical to the other refusal's, on purpose
+#
+# `archive-edit-refused.png` and `archive-rename-refused.png` are the
+# same image to the byte. That is not redundancy and the scenarios are
+# not duplicates: **a refusal is "nothing happened", and both refusals
+# produce the same nothing.** What separates them is not the passing
+# frame but the failing one.
+#
+# Measured, by neutering all three guards at once and re-rendering:
+#
+#     archive-edit-refused    RULE FAIL: expected mode Tree, got EditBody
+#     archive-rename-refused  RULE FAIL: expected mode Tree, got Rename
+#
+# Different mode, different mechanism -- an invariant at the end of
+# `App#update` for the first, an early return in `#begin_rename!` for the
+# second. So the golden is the weaker half of each of these two
+# scenarios and the manifest rule is the load-bearing one, which is the
+# reverse of the usual arrangement and worth saying out loud before
+# somebody deletes one of them as a copy.
+mode Tree
+rows 9
+selected 7
+row 7 title Retired handoff
+row 7 depth 1
+row 6 title Archive
+row 6 count 2

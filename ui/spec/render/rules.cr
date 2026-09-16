@@ -181,8 +181,10 @@ record Row,
   # "marker", "glyph", "shader", or "none" for a row with no slot.
   slot_paint : String,
   # How many notes a section row stands for (#538), or `nil` for a row
-  # that is not the Archive section -- every row of every fixture but
-  # one.
+  # that is not the Archive section. Most rows, and a per-fixture fact
+  # rather than a corpus-wide one -- a scenario that seeds a section has
+  # one such row and one that seeds none has zero, so no count belongs
+  # in this sentence.
   #
   # Nilable rather than defaulted, on `slot_bbox`'s reasoning above and
   # deliberately not `icon`'s: "this row has no count" is a structural
