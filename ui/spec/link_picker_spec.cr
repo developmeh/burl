@@ -226,7 +226,7 @@ describe Burl::UI::LinkPicker do
     it "writes the bound form the grammar reads back" do
       candidate = Burl::UI::LinkPicker::Candidate.new(
         id: 1_i64, title: "Storage engine",
-        stable_id: "0de00000000000000000000000000001", path: "")
+        stable_id: "0de00000000000000000000000000001", path: "", archived: false)
       Burl::UI::LinkPicker.insertion(candidate)
         .should eq("[[Storage engine::0de00000000000000000000000000001]]")
     end
@@ -239,7 +239,7 @@ describe Burl::UI::LinkPicker do
       # text costs nothing that resolution depends on.
       candidate = Burl::UI::LinkPicker::Candidate.new(
         id: 1_i64, title: "odd ]] title | here",
-        stable_id: "0de00000000000000000000000000001", path: "")
+        stable_id: "0de00000000000000000000000000001", path: "", archived: false)
       text = Burl::UI::LinkPicker.insertion(candidate)
       ref = Burl::WikiLinks.at(text, 3).not_nil!
       ref.bound?.should be_true

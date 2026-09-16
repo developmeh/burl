@@ -1998,6 +1998,17 @@ link-click-in-editor-places-caret	expand-all,down,down,down,edit-body,click:465:
 # `#sync_link_picker!` a real frame does between steps.
 link-picker-open	expand-all,edit-body,type:see [[note
 
+# #538: the same picker over a notebook that has an archived note.
+# Identical to `link-picker-open` in script, query and window -- the
+# seed is the only difference, which is what makes the marker
+# attributable to the code rather than to the corpus.
+link-picker-archived	expand-all,edit-body,type:see [[note
+
+# #538: the same picker in a window wide enough to draw the tree path.
+# The fourth column needs the third, which is why the default 4 is
+# written out.
+link-picker-archived-wide	expand-all,edit-body,type:see [[note	4	1440x900
+
 # ...and accepting the second row, which is the state the whole feature
 # exists for: the half-typed `[[note` becomes a *bound* link carrying
 # `Second root note`'s stable id, which is the one thing nobody types by

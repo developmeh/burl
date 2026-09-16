@@ -188,14 +188,30 @@ module Burl
         id : Int64,
         title : String,
         stable_id : String,
-        path : String
+        path : String,
+        # Whether the note this candidate names is archived (#538).
+        #
+        # The picker **always** shows archived notes and offers no way to
+        # turn them off, which is why the label is load-bearing here and
+        # optional in search: a person composing a link cannot opt out of
+        # being offered settled notes, so they have to be able to see
+        # which ones they are.
+        #
+        # `LinkPicker.rank` already received this flag and deliberately
+        # does **not** reorder on it -- an archived note is one you can
+        # still mean, and burying it is the isolation the ruling is
+        # against. Ranking and labelling are separate decisions and this
+        # is the second one; the flag reached `rank` and was dropped
+        # before it reached a row.
+        archived : Bool
 
       # One drawable row. `candidate_index` is nil for the create-on-miss
       # row, which is the same flattening `Find::Row` does for its section
       # headers: one array, one row grid, one hit test and one selection
       # index, rather than a list plus a special last row that every one
       # of those would have to remember about.
-      record Row, text : String, detail : String, candidate_index : Int32?
+      record Row, text : String, detail : String, candidate_index : Int32?,
+        archived : Bool
 
       # Everything one query produced. `create_title` is the title the
       # create row would make, and is nil exactly when a note already
@@ -269,9 +285,20 @@ module Burl
         # the exception is greppable: this method's other callers are
         # `burl_search`'s titles mode and the app's Find, and both of
         # those are search.
+        #
+        # **And because it asks, it must also label**: the picker is the
+        # one surface that shows archived notes with no way to turn them
+        # off, so a person composing a link has to be able to see which
+        # rows are settled. Those two facts are one decision and live
+        # one line apart on purpose.
         candidates = rank(notes.search_titles_like(text, limit * OVERFETCH,
           include_archived: true), text)
-          .compact_map do |(id, title)|
+          # The third element is the archived flag `rank` already carries
+          # (#538). Taken from the tuple rather than re-read off
+          # `by_id[id].archived?`, which would be a second source for one
+          # fact: the title search is what carries it, and two readings
+          # of one column are two things that can disagree.
+          .compact_map do |(id, title, archived)|
             # A hit with no row in `all` is a note created since the tree
             # was last refreshed. Skipped rather than shown without an
             # id: there would be nothing to bind the link to, and an
@@ -279,7 +306,7 @@ module Burl
             # producing.
             next unless note = by_id[id]?
             Candidate.new(id: id, title: title, stable_id: note.stable_id,
-              path: path_of(note, by_id))
+              path: path_of(note, by_id), archived: archived)
           end.first(limit)
         create = notes.resolve_title(text) ? nil : text
         Results.new(candidates: candidates, rows: build_rows(candidates, create),
@@ -289,14 +316,19 @@ module Burl
       private def self.build_rows(candidates : Array(Candidate), create : String?) : Array(Row)
         rows = [] of Row
         candidates.each_with_index do |candidate, i|
-          rows << Row.new(text: candidate.title, detail: candidate.path, candidate_index: i)
+          rows << Row.new(text: candidate.title, detail: candidate.path,
+            candidate_index: i, archived: candidate.archived)
         end
         # Last, never first: the common case is picking a note that
         # exists, and a create row above the matches would be the row
         # Enter lands on by default -- which would make the *fast* path
         # "type three letters, press Enter, get a new empty note called
         # `not`".
-        rows << Row.new(text: create_label(create), detail: "", candidate_index: nil) if create
+        # The create row is an offer rather than a match, so it names no
+        # note and cannot be archived -- `false` here is that fact, not a
+        # placeholder.
+        rows << Row.new(text: create_label(create), detail: "",
+          candidate_index: nil, archived: false) if create
         rows
       end
 
@@ -342,6 +374,19 @@ module Burl
       # `...`, not `…`, for the reason the ASCII note in the class comment
       # gives.
       ELLIPSIS = "..."
+
+      # What an archived candidate is labelled with (#538).
+      #
+      # A word rather than a glyph: the font atlas is raylib's default 95
+      # printable ASCII glyphs, so anything symbolic draws as the
+      # fallback box -- the same constraint `SearchResults.dropped_text`
+      # states. And a word needs no key: a person meeting this popup for
+      # the first time is told what the row is, not shown a mark to
+      # decode.
+      #
+      # Lower case, unlike the search band's `Archived (3)`, because that
+      # is a heading over a group and this is an adjective on one row.
+      ARCHIVED_MARKER = "archived"
 
       # `Welcome / Examples` shortened from the **left** until it fits
       # `max_px`, keeping the elements nearest the note and marking the

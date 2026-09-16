@@ -440,8 +440,12 @@ module Burl
         # has not finished linking to yet would move the body pane out
         # from under the caret.
         @tail_autosaver.edited
+        # `archived: false` is a fact, not a default: this note was created
+        # by the picker a moment ago and `Notes#create` cannot produce an
+        # archived one. Archiving is a transition a person or the MCP
+        # makes later.
         LinkPicker::Candidate.new(id: note.id, title: note.title,
-          stable_id: note.stable_id, path: "")
+          stable_id: note.stable_id, path: "", archived: false)
       end
 
       # The text edit itself: delete the opener and everything typed
@@ -523,6 +527,83 @@ module Burl
           selected = i == @link_picker_selected
           Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, HIGHLIGHT) if selected
           draw_text(row.text, x + LINK_PICKER_PAD, row_y, @settings.font_size, Raylib::BLACK)
+          # The archived marker (#538), and it is drawn **before** the
+          # `next` below rather than beside the path, for two reasons
+          # that are both about this exact line.
+          #
+          # A row whose note is at the root has an empty `detail`, and
+          # `next if row.detail.empty?` skips everything after it -- so a
+          # marker placed with the path would be missing on precisely the
+          # notes whose titles are least qualified by anything else.
+          #
+          # And it takes room from the path's budget below rather than
+          # overlapping it: `fit_path` is given what is left after the
+          # title, and a marker that did not subtract itself would be
+          # painted over by a long path.
+          #
+          # A marker on the row and **not** a section header over a group
+          # of rows. The picker's own design is "one array, one row grid,
+          # one hit test and one selection index", and `candidate_index:
+          # nil` already means "the create row" -- a header would need a
+          # third meaning for it and arrow navigation would have to learn
+          # to skip. A completion popup is a list of identities you move
+          # through, not a document you read.
+          #
+          # `LINK_PICKER_DETAIL`, the same muted chrome as the path:
+          # both are things *about* the candidate rather than the name
+          # you are choosing, and the name is the only black text here.
+          # **This branch is degradation, not a rule with a witness, and
+          # the width fix above is why.** `#link_picker_width` now asks
+          # for title + marker + path, so the marker only competes with
+          # the path in the sliver of widths where the pane can fit
+          # title-plus-path but not title-plus-marker-plus-path. No
+          # window size the corpus runs samples that sliver: at 1440x900
+          # the popup gets everything (`link-picker-archived-wide` draws
+          # marker AND path), and at 800x450 the pane clamps so hard that
+          # `link-picker-open` draws no path either -- with no marker
+          # anywhere in it. So the two frames cannot isolate the marker's
+          # effect on the path, because at the narrow width the path is
+          # already gone for a different reason.
+          #
+          #
+          # **And it got smaller because the bug got fixed.** Before
+          # `#link_picker_width` counted the marker, this branch fired
+          # whenever a row was archived; now it fires only when even the
+          # enlarged request cannot be met. A rule shrinking under a fix
+          # is the right direction, and is the difference between a
+          # branch that is unreachable because it was written for a case
+          # that no longer happens and one that is unreachable because
+          # nobody looked.
+          # Recorded as **unreachable at every width the corpus runs**
+          # rather than "untested", which is the stronger and the true
+          # statement. Kept rather than deleted because `fit_path`
+          # returns `""` for a budget it cannot meet and the row then
+          # skips its path -- so this branch is the thing that makes the
+          # marker survive a squeeze instead of both being cut. Deleting
+          # it would not simplify the code; it would just leave the
+          # subtraction unexplained.
+          # And when the two compete for a narrow popup, **the marker
+          # wins**: it is drawn unconditionally and the path is given
+          # what is left. That is a choice, not an accident of ordering.
+          # A person cannot opt out of being offered archived notes here,
+          # so the label is the one fact they cannot discover any other
+          # way; the path is disambiguation they can also get from the
+          # tree, and `fit_path` degrades it gracefully to `... /
+          # Examples` where a marker would simply be missing.
+          #
+          # At the default window the popup is too narrow to draw a path
+          # at all -- `link-picker-open` and this scenario are both
+          # title-only -- so today the subtraction changes nothing
+          # visible. It is there for the width where it would.
+          marker_w = 0
+          if row.archived
+            marker = LinkPicker::ARCHIVED_MARKER
+            draw_text(marker,
+              x + LINK_PICKER_PAD + measure_text(row.text, @settings.font_size) + LINK_PICKER_PAD,
+              row_y + (@settings.font_size - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
+              LINK_PICKER_DETAIL)
+            marker_w = measure_text(marker, MENU_FONT_SIZE) + LINK_PICKER_PAD
+          end
           next if row.detail.empty?
           # The tree path, right-aligned and in the chrome font: it is
           # what tells two notes with the same title apart
@@ -537,6 +618,7 @@ module Burl
           # nothing at all is not. `LinkPicker.fit_path` owns that rule
           # and is specced; this only has to say how much room is left.
           detail = LinkPicker.fit_path(row.detail, w - measure_text(row.text, @settings.font_size) -
+                                                   marker_w -
                                                    3 * LINK_PICKER_PAD) { |t| measure_text(t, MENU_FONT_SIZE) }
           next if detail.empty?
           draw_text(detail, x + w - LINK_PICKER_PAD - measure_text(detail, MENU_FONT_SIZE),
@@ -549,9 +631,20 @@ module Burl
       # Measured rather than fixed for the reason `#find_chip_bounds`
       # measures its chips: the font is proportional and settable, so no
       # constant is right for two different font sizes.
+      #
+      # **The archived marker is part of a row's width (#538)**, and
+      # leaving it out was a real defect rather than a rounding error:
+      # the popup would size itself for title-plus-path, the marker would
+      # then take its room out of that budget, and the path would be
+      # truncated at widths where the popup could simply have been wider.
+      # Asking for the space is what makes the precedence rule in
+      # `#draw_link_picker` apply only when the **pane** is too narrow --
+      # which is the case it was written for -- instead of whenever a row
+      # happens to be archived.
       private def link_picker_width(rows : Array(LinkPicker::Row)) : Int32
         widest = rows.max_of do |row|
           measure_text(row.text, @settings.font_size) +
+            (row.archived ? measure_text(LinkPicker::ARCHIVED_MARKER, MENU_FONT_SIZE) + LINK_PICKER_PAD : 0) +
             (row.detail.empty? ? 0 : measure_text(row.detail, MENU_FONT_SIZE) + LINK_PICKER_PAD)
         end
         (widest + 2 * LINK_PICKER_PAD).clamp(LINK_PICKER_MIN_W, {@body_pane_width - 2, LINK_PICKER_MIN_W}.max)

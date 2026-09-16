@@ -904,6 +904,29 @@ module Burl
                     end
                   end
                 end
+                # Which of those rows are labelled archived (#538), by
+                # index.
+                #
+                # **A field of its own rather than folded into the row
+                # string above**, and for the reason the tree's
+                # `section_count` is a field rather than a suffix on the
+                # title: that string is `text` and `detail` composed, and
+                # `detail` is the path -- the thing that tells two notes
+                # with one title apart. A state label mixed into it would
+                # be competing for the same characters `fit_path` is
+                # already truncating, and a rule asserting a path would
+                # start asserting a state by accident.
+                #
+                # Indices rather than a parallel array of booleans: the
+                # rule reads `link_picker_archived 1` and a reader sees
+                # which row, where `false, true, false` makes them count.
+                j.field "archived" do
+                  j.array do
+                    @link_picker_results.rows.each_with_index do |row, i|
+                      j.number(i) if row.archived
+                    end
+                  end
+                end
               end
             end
             # The file browser's list (#78), on `link_picker`'s precedent

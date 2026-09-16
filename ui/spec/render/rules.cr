@@ -535,6 +535,8 @@ class Manifest
   getter link_picker_query : String
   getter link_picker_selected : Int32
   getter link_picker_rows : Array(String)
+  # Which picker rows carry the archived marker (#538), by index.
+  getter link_picker_archived : Array(Int32)
   getter file_browser_open : Bool
   getter file_browser_selected : String
   getter file_browser_rows : Array(String)
@@ -774,6 +776,7 @@ class Manifest
     @link_picker_query = picker.try(&.["query"].as_s) || ""
     @link_picker_selected = picker.try(&.["selected"].as_i) || 0
     @link_picker_rows = picker.try(&.["rows"].as_a.map(&.as_s)) || [] of String
+    @link_picker_archived = picker.try(&.["archived"].as_a.map(&.as_i)) || [] of Int32
     browser = j["file_browser"]?
     @file_browser_open = browser.try(&.["open"].as_bool) || false
     @file_browser_selected = browser.try(&.["selected"].as_s) || ""
@@ -1685,6 +1688,7 @@ class Rules
   #   link_picker_query note
   #   link_picker_selected 0
   #   link_picker_rows A nested note - Welcome / Examples, Create note "note"
+  #   link_picker_archived 1
   #   region tree 0 0 200 430
   #   row 2 title Examples
   #   row 2 depth 1
@@ -3016,6 +3020,30 @@ class Rules
         expected_picker = picker_rows_want.split(',').map(&.strip).reject(&.empty?)
         check "expected link picker rows #{expected_picker.inspect}, got #{@manifest.link_picker_rows.inspect}" do
           @manifest.link_picker_rows == expected_picker
+        end
+      when "link_picker_archived"
+        # Which picker rows carry the archived marker (#538), by index,
+        # comma-separated in drawn order -- `none` for a picker where no
+        # candidate is archived.
+        #
+        # **`none` is the arm that matters most here**, and it is the one
+        # a corpus with nothing archived would satisfy for free. The
+        # picker is the one surface that ALWAYS offers archived notes --
+        # no filter, no opt-out -- so a scenario with an archived note
+        # and a scenario without it must produce different lines here, or
+        # the marker is being asserted by a fixture rather than by the
+        # code. The two together are the control; either alone is not.
+        #
+        # Indices rather than titles because a title can repeat: two
+        # notes called "Notes" is the exact case the picker's `detail`
+        # exists for, and an assertion keyed on the title would be
+        # ambiguous in the one situation this pane is built around.
+        archived_want = line.split(' ', 2)[1]? || ""
+        archived_want = "" if archived_want == "none"
+        expected_archived = archived_want.split(',').map(&.strip).reject(&.empty?).map(&.to_i)
+        check "expected archived picker rows #{expected_archived.inspect}, " \
+              "got #{@manifest.link_picker_archived.inspect}" do
+          @manifest.link_picker_archived == expected_archived
         end
       when "settings_shaders"
         # Rest of line, unquoted -- the sentence has spaces in it by

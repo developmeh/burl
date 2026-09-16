@@ -1,0 +1,34 @@
+# #538: the link picker labels an archived candidate.
+#
+# **The picker is the one surface that always offers archived notes.**
+# Search excludes them unless a person opts in; the picker has no filter
+# and no opt-out, so somebody composing a link is shown settled notes
+# whether or not they thought about it. That is why the label is
+# load-bearing here and optional there.
+#
+# ## Its control is `link-picker-open`, and neither means much alone
+#
+# That scenario is this one without the seed: same script, same `note`
+# query, same window. It asserts `link_picker_archived none`. A `none`
+# on a corpus where nothing is archived is satisfied by the corpus
+# rather than by the code -- every other fixture in this suite would
+# produce it. The pair is what makes either readable.
+#
+# ## The marker is on the row, not a section over a group
+#
+# The picker's own design is "one array, one row grid, one hit test and
+# one selection index", and `candidate_index: nil` already means "the
+# create row". A header would need a third meaning for it and arrow
+# navigation would have to learn to skip. A completion popup is a list
+# of identities you move through, not a document you read.
+#
+# ## Why an index rather than a title
+#
+# Two notes can share a title -- that is the exact case the picker's
+# path column exists for -- so an assertion keyed on the title would be
+# ambiguous in the one situation this pane is built around.
+mode EditBody
+link_picker_open true
+link_picker_query note
+link_picker_archived 2
+link_picker_selected 0

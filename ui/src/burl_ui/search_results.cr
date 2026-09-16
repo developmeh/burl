@@ -87,6 +87,21 @@ module Burl
         # One of the three nearest widenings, offered as a row
         # somebody can click.
         Widening
+        # The heading over the archived matches (#538). A band above a
+        # run of `Section` rows, not a result and not a note's title:
+        # Paul's ruling is that search excludes archived notes from the
+        # live results and returns them as a distinct labelled section
+        # below, so nothing becomes unreachable by search and live
+        # results still lead.
+        #
+        # **It counts NOTES, not hit lines**, because it heads a run of
+        # `Section` rows and a person can see those: a number that
+        # disagrees with the sections underneath it is the defect the
+        # number exists to prevent. A note with nine hits therefore
+        # counts once, which is the accepted cost. "How many lines are
+        # down there" is a second number with a different name if
+        # anybody ever wants it, not this one widened.
+        ArchivedBand
       end
 
       NO_SPANS = [] of Burl::Search::Span
@@ -237,12 +252,71 @@ module Burl
           end
           return rows
         end
-        document.sections.each_with_index do |section, index|
+        # Live sections, then the archived ones under a band (#538).
+        #
+        # **The band is drawn iff the DOCUMENT says so**, never because a
+        # section carries the flag. `Document#archived_band?` is
+        # `query.include_archived? && sections.any?(&.archived)` -- so a
+        # person who did not ask gets no archived rows at all, and one
+        # who asked and matched only live notes gets no band. The flag
+        # labels a row; the document decides the shape of the answer.
+        #
+        # A shared *rule* kept in step across two lanes is how a seam
+        # rots; a shared *fact* on a document both hold cannot drift.
+        if document.archived_band?
+          live, archived = split_archived(document)
+          append_sections(rows, live, by_line)
+          # **No notice here, and that is a reversal of an earlier
+          # ruling rather than an omission.**
+          #
+          # When the default returned both sets, "nothing in your live
+          # notes" was the answer to a question the person had asked, and
+          # a band with nothing above it was ambiguous. Under an opt-in
+          # default the sentence becomes false: reaching this branch
+          # means the person **asked** for archived notes and archived
+          # notes **matched**, so there are hits. A `no hits` line above
+          # a band with results under it contradicts the rows beneath it,
+          # which is the same defect the band's count exists to prevent
+          # one pane over.
+          #
+          # An empty live group now says what it should by being empty.
+          rows << Row.new(kind: Kind::Blank, text: "") unless rows.empty?
+          rows << Row.new(kind: Kind::ArchivedBand,
+            text: archived_band_text(archived.size))
+          append_sections(rows, archived, by_line)
+        else
+          append_sections(rows, document.sections, by_line)
+        end
+        rows
+      end
+
+      # The sections to show below the band, and the ones to show above
+      # it (#538).
+      #
+      # `partition` keeps each group in the engine's order, which is
+      # already live-first -- so this re-groups rather than re-sorts, and
+      # a document that arrived correctly ordered is unchanged by it.
+      private def self.split_archived(document : Burl::Search::Document)
+        live, archived = document.sections.partition { |section| !section.archived }
+        {live, archived}
+      end
+
+      # Appends one GROUP of sections, blank-separated.
+      #
+      # `index > 0`, not `unless rows.empty?`, and the difference is a
+      # spec: *"separates notes with one blank row, and never leads with
+      # one"*. A header sentence usually precedes, so an emptiness test
+      # puts a blank between the header and the first note. The rule is
+      # per-group -- the band already separates the two groups, and it
+      # brings its own blank.
+      private def self.append_sections(rows : Array(Row),
+                                       sections : Array(Burl::Search::Section),
+                                       by_line) : Nil
+        sections.each_with_index do |section, index|
           rows << Row.new(kind: Kind::Blank, text: "") if index > 0
           rows << section_row(section)
           section.lines.each { |line| rows << line_row(section, line, by_line) }
         end
-        rows
       end
 
       # The note title, heading its lines, boxed where the title
@@ -308,6 +382,27 @@ module Burl
       # without one would be asking somebody to click and find out.
       def self.widening_text(widening : Burl::Search::Widening) : String
         "#{widening.label} (#{widening.hit_count})"
+      end
+
+      # `Archived (3)` -- the band over the archived matches (#538).
+      #
+      # **The count is NOTES**, and the parameter is named for it so a
+      # caller cannot pass a hit count by accident. The band heads a run
+      # of `Section` rows and a person can see those, so a number
+      # disagreeing with the sections underneath it is the defect the
+      # number exists to prevent.
+      #
+      # `label (count)` is `.widening_text`'s shape one method up, and
+      # it is also how the **tree** spells the Archive section's own
+      # count (`app_draw.cr`'s `section_count`). One feature spelling
+      # its count two ways in two panes is the kind of difference a
+      # person notices and cannot explain.
+      #
+      # ASCII, on `.dropped_text`'s constraint directly below: the font
+      # atlas is raylib's default 95 glyphs, so anything cleverer than
+      # parentheses draws as the fallback box.
+      def self.archived_band_text(notes : Int32) : String
+        "Archived (#{notes})"
       end
 
       # `3 hits dropped - 2 notes are gone`.

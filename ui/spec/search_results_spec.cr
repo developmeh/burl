@@ -591,4 +591,166 @@ describe Burl::UI::SearchResults do
       end
     end
   end
+
+  describe ".archived_band_text" do
+    it "counts notes and spells it the way the tree does" do
+      # `label (count)` is `.widening_text`'s shape, and it is also how
+      # `app_draw.cr`'s `section_count` spells the Archive section's
+      # count in the tree. One feature spelling its count two ways in
+      # two panes is a difference a person notices and cannot explain,
+      # so this example is as much about the tree as about this string.
+      Results.archived_band_text(3).should eq("Archived (3)")
+    end
+
+    it "does not pluralise, and one is the case that would tempt it" do
+      # `.widening_text` does not either. The band is a label with a
+      # number after it, not a sentence -- `.dropped_text` is the
+      # sentence in this file and it pluralises properly, which is the
+      # contrast worth keeping.
+      Results.archived_band_text(1).should eq("Archived (1)")
+    end
+
+    it "stays inside the font atlas" do
+      # `.dropped_text`'s constraint, asserted rather than trusted: the
+      # atlas is raylib's default 95 printable ASCII glyphs, so a
+      # character outside that range draws as the fallback box. A
+      # future edit reaching for an en dash or a bullet fails here
+      # instead of in a golden nobody looks at closely.
+      text = Results.archived_band_text(12)
+      text.each_char { |c| c.ord.should be < 127 }
+      text.should_not be_empty
+    end
+  end
+
+  # #538's band, in the four states the answer can be in.
+  #
+  # ## The fixture's titles and creation order are LOAD-BEARING
+  #
+  # The note that must end up **second** is created **first** and titled
+  # `A …` so that alphabetical order also puts it first. Measured before
+  # these examples were written: with no rule applied, `Search.run` hands
+  # sections back in creation order, which here is also alphabetical, and
+  # that order puts the archived note **first** -- so the right answer is
+  # one **neither fallback can produce**, and arm 1 can only go green if
+  # the rule ran.
+  #
+  # A fixture whose creation order already produced the right answer is
+  # how the sibling lane got a green assertion, a green mutation, and a
+  # meaningless arrangement. Tidying `A`/`B` into prettier titles
+  # restores that silently.
+  #
+  # One thing this fixture deliberately cannot do: because creation and
+  # alphabetical order **agree** here, an arm cannot say *which* fallback
+  # fired when the rule is absent. That is fine for the claim being made
+  # and would be a false reading of it as two claims.
+  describe ".rows, the archived band" do
+    it "puts live sections first and the archived ones under a band" do
+      with_notes do |notes|
+        retired = notes.create(nil, "A retired sqlite", body: "chose sqlite here")
+        notes.create(nil, "B current sqlite", body: "chose sqlite here")
+        notes.set_archived(retired.id, true)
+        rows = rows_for(notes, Q.new(text: "sqlite", include_archived: true))
+
+        # Presence first, position second: a bare `.not_nil!` on a
+        # missing band raises NilAssertionError, which names no claim --
+        # and two different mutations then die identically. Measured:
+        # removing the band emission and forcing the gate false both
+        # killed this example with the same opaque error.
+        rows.any?(&.kind.archived_band?).should be_true
+        band = rows.index { |r| r.kind.archived_band? }.not_nil!
+        titles = rows.select(&.kind.section?).map(&.text)
+        titles.should eq(["B current sqlite", "A retired sqlite"])
+
+        # The live section is above the band and the archived one below
+        # it -- stated as positions rather than as an order, because
+        # "live first" and "archived under the band" are two claims and
+        # a title list alone only carries the first.
+        live_at = rows.index { |r| r.kind.section? && r.text == "B current sqlite" }.not_nil!
+        archived_at = rows.index { |r| r.kind.section? && r.text == "A retired sqlite" }.not_nil!
+        live_at.should be < band
+        archived_at.should be > band
+      end
+    end
+
+    it "counts the notes under it, not the hit lines" do
+      with_notes do |notes|
+        # Two hits in one note. A band counting lines would say 2.
+        retired = notes.create(nil, "A retired sqlite",
+          body: "chose sqlite here\nand sqlite again")
+        notes.create(nil, "B current sqlite", body: "chose sqlite here")
+        notes.set_archived(retired.id, true)
+        rows = rows_for(notes, Q.new(text: "sqlite", include_archived: true))
+
+        rows.any?(&.kind.archived_band?).should be_true
+        band = rows.find { |r| r.kind.archived_band? }.not_nil!
+        band.text.should eq("Archived (1)")
+        # The control that makes the number mean something: the note
+        # really does have two hit rows under the band.
+        hits = rows.count { |r| r.kind.hit? }
+        hits.should eq(3)
+      end
+    end
+
+    it "draws no band when nothing archived matched" do
+      # **Arm 1 minus one line.** Same titles, same creation order, same
+      # query -- only the `set_archived` call is gone. Without that, this
+      # example would pass on any fixture in the suite, because nothing
+      # else here is archived: the absence of a band would be attributable
+      # to the corpus rather than to the rule. Arm 1 is this example's
+      # control and this is arm 1's; neither means much alone.
+      with_notes do |notes|
+        notes.create(nil, "A retired sqlite", body: "chose sqlite here")
+        notes.create(nil, "B current sqlite", body: "chose sqlite here")
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+
+        rows.any?(&.kind.archived_band?).should be_false
+        rows.select(&.kind.section?).size.should eq(2)
+      end
+    end
+
+    it "draws no band when nothing matched at all" do
+      # The arm that catches a band emitted unconditionally: it fails
+      # nothing else in this set.
+      with_notes do |notes|
+        notes.create(nil, "Unrelated", body: "nothing matching here")
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+        rows.any?(&.kind.archived_band?).should be_false
+      end
+    end
+
+    it "draws no band when archived sections are present but the query did not ask" do
+      # **The arm the engine cannot produce, built by hand.**
+      #
+      # `Search.run` will not return archived sections for a query that
+      # did not opt in, so `archived_band?`'s two conjuncts are never
+      # independently false through the engine -- the second is
+      # incidentally true whenever the first is, and a mutation deleting
+      # `query.include_archived? &&` would leave every engine-driven arm
+      # green. That is the same blindness the sibling lane hit one layer
+      # down, and the same answer: `Search::Document` is a plain record
+      # with public fields, so the state can be constructed directly.
+      #
+      # It asserts against the **flag**, not against "the app cannot opt
+      # in". That second sentence is a fact about today -- there is no
+      # control in the drawer yet -- and this arm has to survive the day
+      # there is one.
+      section = Search::Section.new(
+        note_id: 1_i64, stable_id: "0de00000000000000000000000000001",
+        title: "A retired sqlite", title_hit: true,
+        title_spans: [] of Search::Span, lines: [] of Search::Line,
+        archived: true)
+      document = Search::Document.new(
+        query: Q.new(text: "sqlite"), # NOT opted in
+        sections: [section], skipped: [] of Search::Skip, error: nil,
+        widenings: [] of Search::Widening, searched: 1, total: 1)
+
+      document.archived_band?.should be_false
+      rows = Results.rows(document)
+      rows.any?(&.kind.archived_band?).should be_false
+      # And the section is still drawn -- "no band" must not mean
+      # "dropped". The document holds it, so the pane shows it; what the
+      # query did not ask for is the *grouping*.
+      rows.select(&.kind.section?).map(&.text).should eq(["A retired sqlite"])
+    end
+  end
 end

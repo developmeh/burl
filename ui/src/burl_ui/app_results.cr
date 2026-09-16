@@ -71,6 +71,14 @@ module Burl
           Palette.muted
         in SearchResults::Kind::Widening
           Palette.link
+        in SearchResults::Kind::ArchivedBand
+          # `muted`, with the other sentences *about* the results, and
+          # deliberately **not** `heading` (#538). `heading` is what a
+          # note's title uses, and a band painted like one would read
+          # as a note called "Archived" -- which is precisely the
+          # confusion a band exists to prevent, since the rows beneath
+          # it are real notes with real titles.
+          Palette.muted
         end
       end
 
