@@ -4653,6 +4653,15 @@ search-typed	search,type:burl
 # draws in this wave -- the two todotxt tasks carrying `+burl` -- and
 # the status line carries the document's own header.
 search-submitted	expand-all,down,down,down,down,down,search,type:burl,search-submit
+
+# #538: the archived opt-in, driven by its own action rather than by
+# setting the flag. These two are the first frames in which the band is
+# drawn because a person did something -- every other arm in this epic
+# reaches it through a hand-built document or a seeded flag.
+#
+# One script step apart, same seed, same query, same window.
+search-archived-included	expand-all,search,type:sqlite,search-archived-toggle,search-submit
+search-archived-excluded	expand-all,search,type:sqlite,search-submit
 # The same frame one toggle later. `search-case-next` changes the query
 # and runs nothing -- only `search-submit` runs anything -- so the
 # status line is now describing an answer to a question the strip above

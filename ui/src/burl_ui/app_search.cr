@@ -260,8 +260,21 @@ module Burl
       # about either of them: splitting them would leave `x` at the
       # edge with `Save as view...` on the row below, which is two
       # controls that read as one taken apart by a layout rule.
+      #
+      # **#538's archived toggle joins this group**, which is what puts
+      # it "to the right of the input box": the group is right-anchored,
+      # so the toggle sits immediately after the field and immediately
+      # before `Save as view...`.
+      #
+      # Counted here rather than drawn and hoped for. `#row_split` gives
+      # the field whatever is left after this width, so a control that
+      # did not declare itself would be painted over by the field or
+      # would overlap `Save` -- the same defect the link picker's marker
+      # had until `#link_picker_width` was taught to count it.
       private def search_acts_w : Int32
-        measure_text(SearchDrawer::SAVE_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD +
+        measure_text(SearchDrawer::ARCHIVED_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD +
+          SEARCH_GAP +
+          measure_text(SearchDrawer::SAVE_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD +
           SEARCH_GAP +
           measure_text(SearchDrawer::DISCARD_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
       end
@@ -579,6 +592,26 @@ module Burl
 
       def search_save_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, w = search_save_x_w
+        {x, search_row_y(search_acts_row) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2, w, SEARCH_CHIP_H}
+      end
+
+      # #538's archived toggle, immediately left of `Save as view...`
+      # and so immediately right of the input -- Paul's placement.
+      #
+      # Positioned off `#search_save_x_w` rather than from the left,
+      # like every other member of this right-anchored group: the chain
+      # is `discard` from the window edge, `save` from `discard`, this
+      # from `save`. A control measured from the left would drift the
+      # moment the field's width changed, which is the one number in
+      # this row that moves.
+      private def search_archived_x_w : Tuple(Int32, Int32)
+        sx, _ = search_save_x_w
+        w = measure_text(SearchDrawer::ARCHIVED_LABEL, MENU_FONT_SIZE) + 2 * SEARCH_CHIP_PAD
+        {sx - SEARCH_GAP - w, w}
+      end
+
+      def search_archived_bounds : Tuple(Int32, Int32, Int32, Int32)
+        x, w = search_archived_x_w
         {x, search_row_y(search_acts_row) + (SEARCH_ROW_H - SEARCH_CHIP_H) // 2, w, SEARCH_CHIP_H}
       end
 
@@ -1270,6 +1303,21 @@ module Burl
           @actions["search-keep"].call
           return true
         end
+        # #538's archived toggle, tested with these two because it lives
+        # in their chain and cannot overlap them -- `#search_acts_w`
+        # counts all three, so `#row_split` keeps the field clear of the
+        # lot.
+        #
+        # Dispatched through the action table rather than calling
+        # `SearchDrawer.toggle_archived` here, so the click and the
+        # scripted verb are the same path. #561 is the ticket for what
+        # that table does when a name is wrong -- nothing, silently --
+        # which is why the scenario drives the action by name.
+        ax, ay, aw, ah = search_archived_bounds
+        if search_hit?(px, py, ax, ay, aw, ah)
+          @actions["search-archived-toggle"].call
+          return true
+        end
         dx, dy, dw, dh = search_discard_bounds
         if search_hit?(px, py, dx, dy, dw, dh)
           @actions["search-discard"].call
@@ -1507,6 +1555,17 @@ module Burl
         sx, sy, sw, _ = search_save_bounds
         dx, dy, dw, _ = search_discard_bounds
         act = @search_transient ? SEARCH_CHIP_ON : SEARCH_GREYED
+        # #538's archived toggle, drawn with these two because it shares
+        # their row and their right-anchored chain -- but **lit by the
+        # query rather than greyed by the transient**. Save and discard
+        # act on a result that may not exist yet; this one changes what
+        # the next search will look at, which is meaningful before the
+        # first Enter and after it.
+        ax, ay, aw, _ = search_archived_bounds
+        draw_control_outline(ax, ay, aw)
+        draw_text(SearchDrawer::ARCHIVED_LABEL, ax + SEARCH_CHIP_PAD,
+          ay + (SEARCH_CHIP_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE,
+          @search_query.include_archived? ? SEARCH_CHIP_ON : SEARCH_GREYED)
         # Outlined even with no transient to keep or discard (#529).
         # These two are the clearest case for separating control-ness
         # from availability: greyed, unoutlined and sitting in a row of

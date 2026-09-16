@@ -13,5 +13,33 @@ search_status none
 drawer_margin_clear 10
 # Three rows, and the field at exactly its floor with `SEARCH_GAP` to
 # the acts. One pixel narrower is the pair below.
-region drawer 0 198 571 82
-region drawer.search 376 204 40 22
+#
+# ## #538's archived toggle moved this boundary, deliberately
+#
+# The toggle joined row 0's right-anchored group (`#search_acts_w`), so
+# the acts are wider and cross the fit threshold at a width they used to
+# clear. The drawer gains a row -- `82 -> 106` -- and the field, which
+# had been at its 40px floor sharing the row, now has the row to itself
+# at **185**.
+#
+# **This scenario exists to notice exactly that**, which is why the
+# numbers are rewritten by hand with a reason rather than re-recorded. A
+# golden is a recording; these are a claim somebody wrote down about
+# where the boundary sits.
+#
+# ## And the mechanism that says which widths a new control can touch
+#
+# **Below this boundary the acts already wrap**, so the field's width is
+# `window_w - margin - left_x` and does not depend on the acts' width at
+# all. Therefore **no control added to that group can ever affect those
+# widths** -- `search-drawer-at-minimum` (500x300) and
+# `search-drawer-below-fit-boundary` (570x300) are structurally
+# incapable of moving when a chip joins the acts, and both were
+# unchanged by this one.
+#
+# That is worth stating as the mechanism rather than the observation: it
+# was predicted wrongly here first, by expecting those two to shrink,
+# and re-derived by measuring. The next person adding a control should
+# not have to measure it again.
+region drawer 0 174 571 106
+region drawer.search 376 180 185 22

@@ -66,6 +66,18 @@ module Burl
       # somebody draws next.
       CASE_LABEL  = "Aa"
       REGEX_LABEL = "(.*)"
+      # The archived opt-in's chip (#538).
+      #
+      # **`archived`, the same word the band and the picker's marker
+      # use.** Three spellings for one concept inside one feature is the
+      # thing to avoid, and a person who has seen `Archived (3)` over a
+      # group and `archived` beside a completion row should meet the same
+      # word on the control that produces them.
+      #
+      # A word rather than a glyph, unlike `Aa` and `(.*)` above: those
+      # two are notation a person already reads, and there is no
+      # conventional mark for "include settled notes".
+      ARCHIVED_LABEL = "archived"
       # What a term chip's own remove reads as, after its label.
       CHIP_REMOVE = "x"
       # What an unresolved scope chip says. The place is still held --
@@ -137,6 +149,22 @@ module Burl
       # preference, and one these toggles must not quietly break.
       def self.toggle_case(query : Search::Query) : Search::Query
         query.copy_with(case_sensitive: !query.case_sensitive)
+      end
+
+      # The archived opt-in (#538), as a verb beside `#toggle_case`.
+      #
+      # Search excludes archived notes unless the query asks; this is the
+      # gesture that asks. `Document#archived_band?` reads the flag this
+      # sets, so it is also what makes the results pane draw its band --
+      # the whole path from a person's click to a grouped answer runs
+      # through this one field.
+      #
+      # `copy_with` rather than `Query.new`, on every other verb here's
+      # reasoning: a query rebuilt from named parts silently drops
+      # whatever the caller did not name, which is the field-growth trap
+      # `copy_with`'s own comment records being caught by a tripwire.
+      def self.toggle_archived(query : Search::Query) : Search::Query
+        query.copy_with(include_archived: !query.include_archived?)
       end
 
       # Cycle the context-line count through 0..2, wrapping -- the shape

@@ -42,7 +42,7 @@ selected 5
 # this a document instead of a list. A long line meets the pane's
 # scissor, exactly as an over-wide table already does.
 search_status Searching 6 notes for "burl" - 2 hits in 1 note
-region drawer.search 376 354 269 22
+region drawer.search 376 354 193 22
 body_drawn Searching 6 notes for\n"burl"\nSecond root note\n2x 2026-08-01 Buy milk @errands\n3:Write the +burl design addendum @desk, see [[Getting started]]\n4:(B) Review the render goldens +burl
 body_lines 6
 

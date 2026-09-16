@@ -20,7 +20,7 @@ search_status none
 region body 400 0 160 348
 selected 0
 
-region drawer.search 376 354 269 22
+region drawer.search 376 354 193 22
 
 # #517: the strip draws nothing left of its margin. Here the answer
 # is silence -- this is one of the widths where both rows fit, and a

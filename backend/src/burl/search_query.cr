@@ -643,7 +643,8 @@ module Burl
                     tags : Enumerable(Term)? = nil,
                     groups : Enumerable(Group)? = nil,
                     case_sensitive : Bool? = nil,
-                    context_lines : Int32? = nil) : Query
+                    context_lines : Int32? = nil,
+                    include_archived : Bool? = nil) : Query
         # `tags:` and `groups:` are one field here, unlike in the
         # constructor: a copy naming either replaces the grouping
         # wholesale, and naming neither keeps it. Passing `tags:`
@@ -675,7 +676,13 @@ module Burl
           # #538. `#copy_with` carries every field or it is a silent
           # reset -- which is what `smart_view_spec`'s field-growth
           # tripwire exists to catch, and did.
-          include_archived: @include_archived)
+          #
+          # **Nameable as well as carried**, since the drawer's archived
+          # toggle has to *change* it. `nil` means "keep", exactly as
+          # `case_sensitive` above does and for its reason: the field is
+          # a `Bool`, so `||` would read `false` as "unset" and make the
+          # toggle one-way.
+          include_archived: include_archived.nil? ? @include_archived : include_archived)
       end
 
       # --- the drawer's verbs (#507) --------------------------------
