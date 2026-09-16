@@ -591,4 +591,34 @@ describe Burl::UI::SearchResults do
       end
     end
   end
+
+  describe ".archived_band_text" do
+    it "counts notes and spells it the way the tree does" do
+      # `label (count)` is `.widening_text`'s shape, and it is also how
+      # `app_draw.cr`'s `section_count` spells the Archive section's
+      # count in the tree. One feature spelling its count two ways in
+      # two panes is a difference a person notices and cannot explain,
+      # so this example is as much about the tree as about this string.
+      Results.archived_band_text(3).should eq("Archived (3)")
+    end
+
+    it "does not pluralise, and one is the case that would tempt it" do
+      # `.widening_text` does not either. The band is a label with a
+      # number after it, not a sentence -- `.dropped_text` is the
+      # sentence in this file and it pluralises properly, which is the
+      # contrast worth keeping.
+      Results.archived_band_text(1).should eq("Archived (1)")
+    end
+
+    it "stays inside the font atlas" do
+      # `.dropped_text`'s constraint, asserted rather than trusted: the
+      # atlas is raylib's default 95 printable ASCII glyphs, so a
+      # character outside that range draws as the fallback box. A
+      # future edit reaching for an en dash or a bullet fails here
+      # instead of in a golden nobody looks at closely.
+      text = Results.archived_band_text(12)
+      text.each_char { |c| c.ord.should be < 127 }
+      text.should_not be_empty
+    end
+  end
 end

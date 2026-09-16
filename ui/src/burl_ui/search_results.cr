@@ -87,6 +87,21 @@ module Burl
         # One of the three nearest widenings, offered as a row
         # somebody can click.
         Widening
+        # The heading over the archived matches (#538). A band above a
+        # run of `Section` rows, not a result and not a note's title:
+        # Paul's ruling is that search excludes archived notes from the
+        # live results and returns them as a distinct labelled section
+        # below, so nothing becomes unreachable by search and live
+        # results still lead.
+        #
+        # **It counts NOTES, not hit lines**, because it heads a run of
+        # `Section` rows and a person can see those: a number that
+        # disagrees with the sections underneath it is the defect the
+        # number exists to prevent. A note with nine hits therefore
+        # counts once, which is the accepted cost. "How many lines are
+        # down there" is a second number with a different name if
+        # anybody ever wants it, not this one widened.
+        ArchivedBand
       end
 
       NO_SPANS = [] of Burl::Search::Span
@@ -308,6 +323,27 @@ module Burl
       # without one would be asking somebody to click and find out.
       def self.widening_text(widening : Burl::Search::Widening) : String
         "#{widening.label} (#{widening.hit_count})"
+      end
+
+      # `Archived (3)` -- the band over the archived matches (#538).
+      #
+      # **The count is NOTES**, and the parameter is named for it so a
+      # caller cannot pass a hit count by accident. The band heads a run
+      # of `Section` rows and a person can see those, so a number
+      # disagreeing with the sections underneath it is the defect the
+      # number exists to prevent.
+      #
+      # `label (count)` is `.widening_text`'s shape one method up, and
+      # it is also how the **tree** spells the Archive section's own
+      # count (`app_draw.cr`'s `section_count`). One feature spelling
+      # its count two ways in two panes is the kind of difference a
+      # person notices and cannot explain.
+      #
+      # ASCII, on `.dropped_text`'s constraint directly below: the font
+      # atlas is raylib's default 95 glyphs, so anything cleverer than
+      # parentheses draws as the fallback box.
+      def self.archived_band_text(notes : Int32) : String
+        "Archived (#{notes})"
       end
 
       # `3 hits dropped - 2 notes are gone`.
