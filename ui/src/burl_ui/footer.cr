@@ -328,9 +328,9 @@ module Burl
       # declines to say.
       def self.archived_note(title : String, dropped : Int64) : String
         if dropped > 0
-          %(archived "#{title}" - dropped #{dropped} older version#{dropped == 1 ? "" : "s"})
+          %(archived "#{title}"#{SEPARATOR}dropped #{dropped} older version#{dropped == 1 ? "" : "s"})
         else
-          %(archived "#{title}" - no older versions to drop)
+          %(archived "#{title}"#{SEPARATOR}no older versions to drop)
         end
       end
 
@@ -352,7 +352,7 @@ module Burl
       # rather than answer one.
       def self.un_archived_note(title : String, still_dropped : Int64) : String
         if still_dropped > 0
-          %(un-archived "#{title}" - #{still_dropped} older version#{still_dropped == 1 ? " stays" : "s stay"} dropped)
+          %(un-archived "#{title}"#{SEPARATOR}#{still_dropped} older version#{still_dropped == 1 ? " stays" : "s stay"} dropped)
         else
           %(un-archived "#{title}")
         end

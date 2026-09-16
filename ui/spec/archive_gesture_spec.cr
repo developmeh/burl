@@ -125,5 +125,33 @@ describe "the archive gesture" do
       Burl::UI::Footer.un_archived_note("Q3 notes", 1_i64)
         .should eq(%(un-archived "Q3 notes" - 1 older version stays dropped))
     end
+
+    # `.attachment_absent`'s distinction, arrived at the same way and
+    # worth asserting for its reason rather than for symmetry: the
+    # count is a second **field** of the message, not a qualifier on the
+    # state, so it takes `SEPARATOR` and not `DASH`. `archived "Foo"`
+    # and `dropped 12 older versions` are two independent facts --
+    # neither re-describes the other, which is what `DASH` is for
+    # (`unsaved -- never written`).
+    #
+    # The assertion is against the CONSTANTS rather than against " - ",
+    # which is the whole point of having them: this lane first wrote the
+    # mark as a literal inside the file that defines it, and a literal
+    # is exactly what stops a change to the house style from reaching
+    # every message that should follow it.
+    it "separates the count as a field rather than as a qualifier" do
+      said = Burl::UI::Footer.archived_note("Q3 notes", 12_i64)
+      said.should contain(Burl::UI::Footer::SEPARATOR)
+      said.should_not contain(Burl::UI::Footer::DASH)
+
+      # The zero sentence too -- it is a different branch and could
+      # drift on its own.
+      none = Burl::UI::Footer.archived_note("Q3 notes", 0_i64)
+      none.should contain(Burl::UI::Footer::SEPARATOR)
+      none.should_not contain(Burl::UI::Footer::DASH)
+
+      Burl::UI::Footer.un_archived_note("Q3 notes", 12_i64)
+        .should contain(Burl::UI::Footer::SEPARATOR)
+    end
   end
 end
