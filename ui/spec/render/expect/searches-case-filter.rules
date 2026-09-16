@@ -1,0 +1,34 @@
+# A kept search that matches case-sensitively says so on FILTERS (#560).
+#
+# ## This frame exists because two gates require it, not because it was
+# ## wanted
+#
+# The ruling on #560 was that `case_sensitive` and `context_lines` need
+# no render frame: only `include_archived` changes *which notes are
+# eligible*, so only it makes a saved view unreadable rather than merely
+# under-described. That reasoning is still right.
+#
+# It is also not available. `context.filters.case` is declared through
+# `filter_row`, which `region-promise-check.sh` recognises, so the name
+# counts as emitted -- and `RESERVED` errors on any name something
+# emits. `region-drawn-check` then fails a PROMISED name that no frame
+# draws. Promised, emitted and **drawn** is the only state satisfying
+# both.
+#
+# That is `regions.cr`'s rule working: a promised region no frame draws
+# is a region no golden asserts. The cost the ruling was avoiding -- a
+# golden every future change to this pane must re-record -- is real and
+# is the price of having named the region at all.
+mode Search
+
+# `search-case-next` toggles case sensitivity on before the search is
+# submitted, so the kept reference carries it. The row says which way it
+# differs, not merely that it does.
+#
+# `searches-regex-glyph` is the control for the OTHER direction and needs
+# no changes to be it: it reaches a regexp query through the drawer,
+# where `#copy_with` keeps `case_sensitive` false, and asserts a
+# `filters` line with **no** case row. That pairing is what caught the
+# first version of this feature announcing `case insensitive` on the
+# ordinary path to turning regex on.
+filters titles, body, tasks, tags | case sensitive

@@ -94,14 +94,48 @@ module Burl
         Search::Query.new(match: query.match)
       end
 
-      # Says which way it differs rather than merely that it does. On a
-      # text search this reads `case sensitive`; on a regexp search that
-      # asked to ignore case it reads `case insensitive`, which is the
-      # frame the welded default makes possible and a one-sided label
-      # could not describe.
+      # `case sensitive`, or nil. **One direction, not two**, and the
+      # single-direction form is a correction rather than a
+      # simplification.
+      #
+      # This method first compared against a baseline built with the
+      # same `match`, to account for `Query#initialize` welding
+      # `case_sensitive` to `@match.regexp?` when it is not given. The
+      # comment argued that a plain `if query.case_sensitive` would be
+      # "wrong in both directions at once". Both halves of that argument
+      # were wrong, and a render golden is what said so:
+      #
+      #     filters: expected ["titles, body, tasks, tags"],
+      #                  got ["titles, body, tasks, tags", "case insensitive"]
+      #
+      # `searches-regex-glyph` toggles match to `Regexp` through the
+      # drawer, and `#copy_with` carries `case_sensitive` across
+      # **explicitly** -- so the welding never re-applies and the query
+      # is regexp-and-insensitive. Against a fresh `Query.new(match:
+      # Regexp)`, which is sensitive, that differs, and the panel
+      # announced `case insensitive` on the ordinary path a person takes
+      # to turn on regex. #560's criterion is that a query which **sets**
+      # the field says so and one that does not, does not; that query set
+      # `match` and nothing else.
+      #
+      # And the two failures the baseline was built to avoid are not
+      # failures. A fresh regexp query really is case-sensitive, so
+      # saying `case sensitive` about it is true and worth reading. And
+      # a regexp query that asks to ignore case is insensitive, which is
+      # what a panel saying nothing about case already means everywhere
+      # else.
+      #
+      # So the rule is the plain one: **say it when case-sensitive
+      # matching is in effect.** The panel describes how the search runs,
+      # not how it was reached.
+      #
+      # The spec could not have caught this. Every example there builds a
+      # `Query` directly; the failing shape only exists after a
+      # `#copy_with`, which is how the UI makes every query it does not
+      # construct from scratch. **The population the spec tested did not
+      # include the one the app produces.**
       def self.case_text(query : Search::Query) : String?
-        return nil if query.case_sensitive == baseline(query).case_sensitive
-        query.case_sensitive ? "case sensitive" : "case insensitive"
+        query.case_sensitive ? "case sensitive" : nil
       end
 
       # `SearchDrawer.lines_label` rather than a number formatted here,

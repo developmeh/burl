@@ -4851,6 +4851,23 @@ searches-regex-glyph	expand-all,search,search-match-next,type:burl,search-submit
 # present and always the same value would pass one of those two and not
 # the other, which is what #560's acceptance criteria asks for by name.
 searches-archived-filter	expand-all,search,search-archived-toggle,type:burl,search-submit
+# ...and the other two fields #560 added, which exist here because a
+# gate demanded them rather than because somebody wanted the pictures.
+#
+# The coordinator ruled that `case_sensitive` and `context_lines` need
+# no frame -- only `include_archived` changes which notes are eligible,
+# so only it makes a saved view *unreadable*. That reasoning still
+# holds, and it is not available: `context.filters.case` and
+# `.lines` are declared through `filter_row`, so
+# `region-promise-check.sh` counts them emitted, and `RESERVED` errors
+# on a name anything emits. `region-drawn-check` then fails a PROMISED
+# name no frame draws. The only state satisfying both gates is
+# promised, emitted **and drawn**.
+#
+# Which is `regions.cr`'s rule doing exactly what it is for: a promised
+# region no frame draws is a region no golden asserts.
+searches-case-filter	expand-all,search,search-case-next,type:burl,search-submit
+searches-lines-filter	expand-all,search,search-lines-next,type:burl,search-submit
 # #497: the kinds row in FILTERS, which §14 Q4 decides -- "kinds stay
 # in FILTERS, shown when the row is selected". Two toggles off before
 # the submit, so the row reads `tasks, tags` rather than all four: a

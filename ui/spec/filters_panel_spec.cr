@@ -119,32 +119,47 @@ describe Burl::UI::FiltersPanel do
   # These four examples are that welding, from all four corners. Without
   # them the two-directional bug is invisible: the two text-search cases
   # alone pass identically under either implementation.
-  describe "case_sensitive, whose default is welded to match" do
-    it "is silent on a plain text search, whose default is insensitive" do
+  # **These four examples used to assert the opposite**, and a render
+  # golden refuted them. `Query#initialize` welds `case_sensitive` to
+  # `@match.regexp?` when it is not given, so this file compared against
+  # a baseline built with the same `match` -- and that made the panel
+  # announce `case insensitive` on every regexp search a person reaches
+  # by toggling the drawer, because `#copy_with` carries the field
+  # across explicitly and the welding never re-applies.
+  #
+  # **The population these examples tested was the problem.** Every
+  # `Query` here is built directly; the failing shape only exists after
+  # a `#copy_with`, which is how the UI makes every query it does not
+  # construct from scratch. So one example is added below that goes
+  # through `#copy_with`, which is the shape the corpus actually renders.
+  describe "case_sensitive" do
+    it "is silent on a plain text search" do
       said(Q.new(text: "burl")).should be_empty
     end
 
-    it "speaks when a text search asks for case sensitivity" do
+    it "speaks when a search is case-sensitive" do
       q = Q.new(text: "burl", case_sensitive: true)
-      said(q).size.should eq(1)
       said(q).should eq(["case sensitive"])
     end
 
-    it "is silent on a regexp search, whose default is SENSITIVE" do
-      # The corner a hardcoded `if q.case_sensitive` gets wrong: this
-      # query is case-sensitive and has said nothing, so there is
-      # nothing to report.
+    it "speaks for a fresh regexp query, which is sensitive by welding" do
+      # True and worth reading: this query really does match
+      # case-sensitively, whether or not anybody typed that.
       q = Q.new(text: "burl", match: Burl::Search::Match::Regexp)
       q.case_sensitive.should be_true
-      said(q).should be_empty
+      said(q).should eq(["case sensitive"])
     end
 
-    it "speaks when a regexp search asks to IGNORE case" do
-      # And the other corner: a `false` that is worth a row precisely
-      # because it is not what this query's match mode implies.
-      q = Q.new(text: "burl", match: Burl::Search::Match::Regexp, case_sensitive: false)
-      said(q).size.should eq(1)
-      said(q).should eq(["case insensitive"])
+    # The example that would have caught the defect, added because it
+    # did not exist. Toggling match through `#copy_with` -- what the
+    # drawer does -- keeps `case_sensitive` false, and a panel that
+    # announced anything here was describing how the query was reached
+    # rather than how it runs.
+    it "stays silent when regex is toggled on, because copy_with keeps the field" do
+      toggled = Q.new(text: "burl").copy_with(match: Burl::Search::Match::Regexp)
+      toggled.match.regexp?.should be_true
+      toggled.case_sensitive.should be_false
+      said(toggled).should be_empty
     end
   end
 

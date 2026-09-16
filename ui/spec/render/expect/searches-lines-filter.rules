@@ -1,0 +1,26 @@
+# A kept search with a non-default context-line count says so (#560).
+#
+# Here for the same forced reason as `searches-case-filter` -- see that
+# file for why a ruling against photographing this field could not be
+# carried out. The short version: `filter_row` makes the name emitted,
+# `RESERVED` refuses an emitted name, and `region-drawn-check` refuses a
+# promised name nothing draws.
+mode Search
+
+# `search-lines-next` steps the count, and the label comes from
+# `SearchDrawer.lines_label` rather than being formatted in the panel --
+# so the drawer and the panel cannot disagree about one query, including
+# about the inert `lines -` case that the drawer spells when the control
+# does not apply.
+#
+# The number is asserted rather than elided because it is the whole
+# content of the row: a `filters` line reading `lines` with no value
+# would pass a rule that only checked the row existed.
+#
+# `lines 2` is derived, not guessed: `SearchDrawer.step_lines` computes
+# `MIN + (context_lines - MIN + 1) % span` with MIN 0, MAX 2 and a
+# default of 1, so one step from the default lands on 2. Worth deriving
+# rather than recording and reading back -- the harness refuses to
+# record a golden for a frame its rules reject, so a wrong number here
+# costs a whole recording cycle rather than failing fast.
+filters titles, body, tasks, tags | lines 2
