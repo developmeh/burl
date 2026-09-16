@@ -303,7 +303,14 @@ module Burl
       # `sort_by` rather than a three-pass partition because Crystal's
       # sort is stable, so equal keys keep the query's own ordering --
       # which is where the alphabetical half of this ranking comes from.
-      private def self.rank(hits : Array({Int64, String}), query : String) : Array({Int64, String})
+      # The 3-tuple since #538: a title search now carries whether the
+      # note is archived, and this reorders rows without reading it.
+      # The picker deliberately ranks archived notes exactly like live
+      # ones -- an archived note is a note you can still mean, and
+      # burying it in a completion list is the isolation Paul ruled
+      # against.
+      private def self.rank(hits : Array({Int64, String, Bool}),
+                            query : String) : Array({Int64, String, Bool})
         lower = query.downcase
         hits.sort_by do |(_, title)|
           folded = title.downcase
