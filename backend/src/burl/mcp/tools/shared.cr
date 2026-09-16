@@ -48,6 +48,28 @@
 # directly. Plain `blame` credits the split, and `git log --follow`
 # is the wrong instrument here -- a split is not a rename, and it
 # was already losing 7 of tools.cr's 60 commits before one was made.
+#
+# ## Why this file is baselined over `checks.burl-shape`'s 500-line rule
+#
+# **The two rules are in tension by construction, and layering wins.**
+# `checks.burl-layering`'s rule 3 says a tool section may reach only
+# `tools.cr` and this file, and that *"the remedy is always to move the
+# def into `tools/shared.cr`, never to add a require"*. So every helper
+# more than one section needs lands here by architecture, and this file
+# grows whenever the tool surface does.
+#
+# #558 took it from exactly 500 non-comment lines to 501 with one
+# field. The obvious fix was tried and is wrong: moving the structured
+# query grammar's readers into `tools/query_args.cr` put this file at
+# 410, and `burl-layering` then reported two NEW violations --
+# `reads.cr` and `writes.cr` reaching `build_query` across a section
+# boundary. The extraction was reverted whole.
+#
+# So this is baselined rather than split, and the decision a future
+# reader actually has is the one neither rule states: **whether
+# "shared" should be a set of files rather than one.** That is a change
+# to `layering-rules.sh`'s two hardcoded names, not a change to this
+# file, and it wants a ruling rather than a lane's convenience.
 
 module Burl
   module MCP
@@ -800,6 +822,24 @@ module Burl
         json.field "sort_key", note.sort_key
         json.field "created_at", note.created_at
         json.field "updated_at", note.updated_at
+        # **Whether this note is archived (#538, #558), on every note
+        # row rather than on the single-note answers alone.**
+        #
+        # An archived note is returned by every read path here -- Paul
+        # ruled that traversal keeps working -- and until #558 none of
+        # them said which. The consequence is the one the write guard
+        # exists to prevent: an assistant read a note, decided to edit
+        # it, and learned it was read-only *from the refusal*. The guard
+        # is there so a well-behaved client can stop, and a client
+        # cannot stop on information it was never given.
+        #
+        # Here rather than on `burl_note_read` alone, and `extension`'s
+        # argument four lines up is the precedent rather than a fresh
+        # one: a field that appears on some note rows and not others
+        # makes "this note is live" and "this tool does not report
+        # archiving" the same observation. The bytes are one boolean
+        # per row against a row that already carries eight fields.
+        json.field "archived", note.archived?
         if body
           json.field "body", body_text || note.body
           json.field "icon", note.icon

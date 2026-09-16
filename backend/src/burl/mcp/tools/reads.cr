@@ -53,11 +53,35 @@ module Burl
             raise ToolFailure.new(%(mode must be "text", "regexp" or "titles", got #{mode.inspect}))
           end
 
-        live, archived = rows.partition { |(_, _, flag)| !flag }
+        totals =
+          case mode
+          when "text"   then @notes.search_totals(query, include_archived)
+          when "regexp" then @notes.search_regexp_totals(query, include_archived)
+          else               @notes.search_titles_like_totals(query, include_archived)
+          end
+
         JSON.build do |json|
           json.object do
             json.field "mode", mode
-            json.field "count", rows.size
+            # **`count` is the full number matched, above a listing
+            # that may be shorter (#559).** It used to be the size of
+            # the page, which made this the one listing in the table
+            # that could not say there was more -- for any query, not
+            # only an archived one. Archiving supplied the loud
+            # symptom: `ORDER BY archived` puts live rows first, so a
+            # caller that opted in and had its limit filled by live
+            # rows got nothing archived back and no way to tell.
+            json.field "count", totals.total
+            json.field "truncated", totals.total > rows.size
+            # Per group, over the whole answer rather than the page --
+            # the same contract `burl_search_query` already keeps, so
+            # the two tools stop disagreeing about one request.
+            #
+            # A caller that did not opt in sees `archived_count: 0`
+            # because the query excluded them, which is what the clause
+            # means; it is not a claim that the notebook has none.
+            json.field "live_count", totals.live
+            json.field "archived_count", totals.archived
             json.field "results" do
               json.array do
                 rows.each do |(id, title, flag)|
@@ -76,14 +100,6 @@ module Burl
                 end
               end
             end
-            # The counts are the "segmented" half of Paul's ruling in
-            # the form a JSON reader can act on: the rows are already
-            # ordered live-first, and these say where the boundary is
-            # without a client counting flags. Both are written even
-            # when one is zero, so a client can rely on the shape
-            # rather than inferring absence from an absent field.
-            json.field "live_count", live.size
-            json.field "archived_count", archived.size
           end
         end
       end
