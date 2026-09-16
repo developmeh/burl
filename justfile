@@ -1395,6 +1395,56 @@ release version notes:
 # `checks.burl-layering` has neither problem -- git's tracked set and
 # `vendorShards` -- so that is the answer to quote. This one is the fast
 # loop.
+
+# The real-display pass (#428): a private Xvfb, the built binary, and a
+# real pointer and real keys through xdotool.
+#
+# **Deliberate, never part of `just check`,** and that is decided rather
+# than pending. It is timing-bound by construction -- it asserts that one
+# hold lands inside burl's 0.35s key-repeat threshold and refuses the
+# whole run otherwise -- and this repo runs several worktrees' checks at
+# once by design (#233, #379). In `flake check` that refusal would fire
+# routinely, and a gate that refuses under conditions the repo creates on
+# purpose is one people learn to re-run until it passes.
+#
+# What it reaches that nothing else can: `BURL_UI_SCRIPT` dispatches
+# straight into `App#build_actions` and never touches raylib's input
+# pipeline, so every render scenario is structurally blind to bugs that
+# live only there. #538's `archive-disarmed` passed against a build where
+# the Escape key did nothing at all.
+# Drive the built binary with a real pointer and real keys (#428).
+realdisplay:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+
+    if [ ! -x result-ui/bin/burl-ui ]; then
+      echo "no result-ui/bin/burl-ui -- run: just ui" >&2
+      exit 1
+    fi
+
+    # NOT stripped, unlike `render`/`goldens`/`shots`. Those start an
+    # Xvfb from inside a nix app and must not carry a host GL stack into
+    # it; this one launches the wrapped binary itself, which puts
+    # `/run/opengl-driver/lib` back on the path regardless, and sets
+    # DISPLAY to a display it created. The combination the table in
+    # CLAUDE.md warns about needs a *real* display, and there is none
+    # here.
+    #
+    # One `nix shell` for the whole run, never one per call: a per-call
+    # shell is what #428 blames for stretching a nominal 0.3s hold past
+    # the repeat threshold, turning one press into four.
+    export BURL_UI="$PWD/result-ui/bin/burl-ui"
+    nix shell nixpkgs#xdotool nixpkgs#xorg.xdpyinfo nixpkgs#imagemagick \
+              nixpkgs#xorg.xorgserver nixpkgs#sqlite \
+      -c bash ui/spec/realdisplay/archive-gesture.sh
+    status=$?
+
+    if [ "$status" -ne 0 ]; then
+      echo "realdisplay: exit $status" >&2
+      exit "$status"
+    fi
+    echo "realdisplay: exit 0"
 layering:
     #!/usr/bin/env bash
     set -uo pipefail
