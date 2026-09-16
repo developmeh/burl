@@ -621,4 +621,143 @@ describe Burl::UI::SearchResults do
       text.should_not be_empty
     end
   end
+
+  # #538's band, in the four states the answer can be in.
+  #
+  # ## The fixture's titles and creation order are LOAD-BEARING
+  #
+  # The note that must end up **second** is created **first** and titled
+  # `A …` so that alphabetical order also puts it first. Measured before
+  # these examples were written: with no rule applied, `Search.run` hands
+  # sections back in creation order, which here is also alphabetical, and
+  # that order puts the archived note **first** -- so the right answer is
+  # one **neither fallback can produce**, and arm 1 can only go green if
+  # the rule ran.
+  #
+  # A fixture whose creation order already produced the right answer is
+  # how the sibling lane got a green assertion, a green mutation, and a
+  # meaningless arrangement. Tidying `A`/`B` into prettier titles
+  # restores that silently.
+  #
+  # One thing this fixture deliberately cannot do: because creation and
+  # alphabetical order **agree** here, an arm cannot say *which* fallback
+  # fired when the rule is absent. That is fine for the claim being made
+  # and would be a false reading of it as two claims.
+  describe ".rows, the archived band" do
+    it "puts live sections first and the archived ones under a band" do
+      with_notes do |notes|
+        retired = notes.create(nil, "A retired sqlite", body: "chose sqlite here")
+        notes.create(nil, "B current sqlite", body: "chose sqlite here")
+        notes.set_archived(retired.id, true)
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+
+        # Presence first, position second: a bare `.not_nil!` on a
+        # missing band raises NilAssertionError, which names no claim --
+        # and two different mutations then die identically. Measured:
+        # removing the band emission and forcing the gate false both
+        # killed this example with the same opaque error.
+        rows.any?(&.kind.archived_band?).should be_true
+        band = rows.index { |r| r.kind.archived_band? }.not_nil!
+        titles = rows.select(&.kind.section?).map(&.text)
+        titles.should eq(["B current sqlite", "A retired sqlite"])
+
+        # The live section is above the band and the archived one below
+        # it -- stated as positions rather than as an order, because
+        # "live first" and "archived under the band" are two claims and
+        # a title list alone only carries the first.
+        live_at = rows.index { |r| r.kind.section? && r.text == "B current sqlite" }.not_nil!
+        archived_at = rows.index { |r| r.kind.section? && r.text == "A retired sqlite" }.not_nil!
+        live_at.should be < band
+        archived_at.should be > band
+      end
+    end
+
+    it "counts the notes under it, not the hit lines" do
+      with_notes do |notes|
+        # Two hits in one note. A band counting lines would say 2.
+        retired = notes.create(nil, "A retired sqlite",
+          body: "chose sqlite here\nand sqlite again")
+        notes.create(nil, "B current sqlite", body: "chose sqlite here")
+        notes.set_archived(retired.id, true)
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+
+        rows.any?(&.kind.archived_band?).should be_true
+        band = rows.find { |r| r.kind.archived_band? }.not_nil!
+        band.text.should eq("Archived (1)")
+        # The control that makes the number mean something: the note
+        # really does have two hit rows under the band.
+        hits = rows.count { |r| r.kind.hit? }
+        hits.should eq(3)
+      end
+    end
+
+    it "draws no band when nothing archived matched" do
+      # **Arm 1 minus one line.** Same titles, same creation order, same
+      # query -- only the `set_archived` call is gone. Without that, this
+      # example would pass on any fixture in the suite, because nothing
+      # else here is archived: the absence of a band would be attributable
+      # to the corpus rather than to the rule. Arm 1 is this example's
+      # control and this is arm 1's; neither means much alone.
+      with_notes do |notes|
+        notes.create(nil, "A retired sqlite", body: "chose sqlite here")
+        notes.create(nil, "B current sqlite", body: "chose sqlite here")
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+
+        rows.any?(&.kind.archived_band?).should be_false
+        rows.select(&.kind.section?).size.should eq(2)
+      end
+    end
+
+    it "leads with the notice when only archived notes matched" do
+      # The ruling: live results lead, and when there are none, saying so
+      # IS the lead.
+      #
+      # **The tell is that a `Notice` exists at all**, not where the band
+      # sits. `Document#empty_text` returns "no hits" only when `sections`
+      # is empty, and an archived section is a section -- so under a
+      # no-op this note is simply a live hit, the document is not empty,
+      # and there is no notice to emit. Asserting the band's *position*
+      # would pass on that wrong frame; asserting the notice cannot.
+      with_notes do |notes|
+        retired = notes.create(nil, "A retired sqlite", body: "chose sqlite here")
+        notes.set_archived(retired.id, true)
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+
+        # Both presences asserted before either position, so the two
+        # mutations this arm is meant to separate fail on DIFFERENT
+        # lines: removing the band leaves the notice, forcing the gate
+        # false leaves neither.
+        rows.any?(&.kind.notice?).should be_true
+        rows.any?(&.kind.archived_band?).should be_true
+        notice = rows.index { |r| r.kind.notice? }.not_nil!
+        band = rows.index { |r| r.kind.archived_band? }.not_nil!
+        notice.should be < band
+        rows[notice].text.should eq(Results::LIVE_EMPTY_NOTICE)
+        rows.select(&.kind.section?).map(&.text).should eq(["A retired sqlite"])
+      end
+    end
+
+    it "spells that notice the way the engine spells an empty document" do
+      # `LIVE_EMPTY_NOTICE` duplicates `Document#empty_text`'s words
+      # because that method returns nil in the archived-only case and the
+      # string cannot be borrowed at runtime. This pins the two together:
+      # a genuinely empty document's notice must read the same. Duplicated
+      # with a check beats duplicated silently.
+      with_notes do |notes|
+        notes.create(nil, "Unrelated", body: "nothing matching here")
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+        rows.find { |r| r.kind.notice? }.not_nil!.text.should eq(Results::LIVE_EMPTY_NOTICE)
+      end
+    end
+
+    it "draws no band when nothing matched at all" do
+      # The arm that catches a band emitted unconditionally: it fails
+      # nothing else in this set.
+      with_notes do |notes|
+        notes.create(nil, "Unrelated", body: "nothing matching here")
+        rows = rows_for(notes, Q.new(text: "sqlite"))
+        rows.any?(&.kind.archived_band?).should be_false
+      end
+    end
+  end
 end
