@@ -1025,7 +1025,19 @@ module Burl
           tags: query_terms(args),
           groups: query_groups(args),
           case_sensitive: query_case(args),
-          context_lines: query_context_lines(args))
+          context_lines: query_context_lines(args),
+          include_archived: query_include_archived(args))
+      end
+
+      # #538's opt-in, and it is one boolean because the grammar has
+      # one: `archived:include` or nothing. `SmartView::ARCHIVED` is
+      # the key so this surface and a saved view's body cannot drift
+      # apart on the spelling.
+      #
+      # Absent means excluded -- the default a person gets by saying
+      # nothing, and the one Paul chose: *"able to include"*.
+      private def query_include_archived(args : JSON::Any) : Bool
+        arg_b?(args, SmartView::ARCHIVED) || false
       end
 
       # "text" is this surface's name for the default because a view
