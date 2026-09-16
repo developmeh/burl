@@ -902,7 +902,7 @@ module Burl
                           # notices and cannot name. A frame that
                           # photographed `Archive "Foo"?` while the model
                           # thought nothing was armed would mean the next
-                          # press squashes a note's history with no
+                          # press archives a note with no
                           # question having been asked.
                           "archive_armed"
                         else

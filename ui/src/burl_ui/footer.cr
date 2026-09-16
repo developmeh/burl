@@ -298,64 +298,53 @@ module Burl
         %(attached "#{filename}" to "#{title}")
       end
 
-      # `archived "Q3 notes" - dropped 12 older versions`, or
-      # `archived "Q3 notes" - no older versions to drop` (#538).
+      # `archived "Q3 notes"` (#538).
       #
-      # The acknowledgement for the archive gesture, and the place the
-      # count lives. `app_archive_gesture.cr` argues why the number is
-      # reported here, after the fact, rather than offered in the
-      # question beforehand: a count before costs 0.212s of the UI
-      # thread, and a count after is free and is the number that
-      # actually happened rather than a prediction of it.
+      # The acknowledgement for the archive gesture, and it says nothing
+      # about versions -- which is a correction rather than a choice.
       #
-      # **Zero gets a sentence of its own rather than a `0` in the
-      # first one**, and that is the whole reason this method has a
-      # branch. `dropped 0 older versions` is accurate and reads as the
-      # feature failing -- it is a suspiciously round number in a
-      # position where a person expects a real one, and the natural
-      # reading is that nothing was checked. `no older versions to drop`
-      # says the same thing as a finding: the app looked, and there was
-      # nothing there.
+      # ## What this method used to say, and why it was false
       #
-      # That case is not an edge. A notebook carried across #542's
-      # migration has no accumulated history at all, so **every** note
-      # in it drops nothing until new versions build up -- which makes
-      # the zero sentence the one most people see first, and the one
-      # that decides whether the feature looks like it works.
+      # It reported a count: `dropped 12 older versions`, with
+      # `no older versions to drop` for the zero case. The reasoning was
+      # that `Archive.archive!` ends in `Merkle#squash_note!`, so
+      # archiving costs history and a person should be told.
       #
-      # Silence was the third option and is worse than either: a person
-      # cannot tell "dropped none" from "did not check" if the app
-      # declines to say.
-      def self.archived_note(title : String, dropped : Int64) : String
-        if dropped > 0
-          %(archived "#{title}"#{SEPARATOR}dropped #{dropped} older version#{dropped == 1 ? "" : "s"})
-        else
-          %(archived "#{title}"#{SEPARATOR}no older versions to drop)
-        end
+      # Both halves of that are wrong, and the second one is the
+      # interesting one. `#squash_note!` deletes
+      # `WHERE kind = 'note' AND <this note> AND hash NOT IN reachable`.
+      # `Merkle#gc!` deletes `WHERE hash NOT IN reachable` -- **the same
+      # CTE with no filter at all** -- and `Database#compact!` calls
+      # `gc!`, which `App#save_or_compact!` calls whenever
+      # `needs_compaction?`. So the squash's deleted set is a strict
+      # subset of what the app already deletes, unasked, on its own
+      # schedule. Archiving does not cost a version that was not already
+      # going; it only brings one note's collection forward.
+      #
+      # A count here therefore attributed a loss to the gesture that the
+      # gesture does not cause, and it did so **in the one place a
+      # person is watching** -- which is worse than silence, because a
+      # number shown at the moment of an action reads as that action's
+      # price.
+      #
+      # It is worth keeping the shape of how that error survived: the
+      # count was true, the measurement behind it was real, the zero
+      # case was reasoned about carefully and ruled on, and a spec
+      # asserted both branches and was mutation-verified. Everything
+      # downstream of the premise was sound. Nobody read `gc!`.
+      def self.archived_note(title : String) : String
+        %(archived "#{title}")
       end
 
-      # `un-archived "Q3 notes"`, or
-      # `un-archived "Q3 notes" - 12 older versions stay dropped` (#538).
+      # `un-archived "Q3 notes"` (#538).
       #
-      # What an undo of the archive gesture says. The archive did two
-      # things and this undoes one of them, so the sentence's job is to
-      # stop the half that worked from vouching for the half that could
-      # not: the tree looks exactly as it did before the archive, which
-      # is precisely why a person would never think to check whether the
-      # versions came back. See `EditController#archive_selected`.
-      #
-      # The zero case is a plain acknowledgement rather than an
-      # affirmative "no versions stayed dropped", which is the opposite
-      # of the rule above and is deliberate. There, zero is a finding
-      # about the store. Here, zero means the undo was **complete**, and
-      # a sentence enumerating what was not lost would invent a doubt
-      # rather than answer one.
-      def self.un_archived_note(title : String, still_dropped : Int64) : String
-        if still_dropped > 0
-          %(un-archived "#{title}"#{SEPARATOR}#{still_dropped} older version#{still_dropped == 1 ? " stays" : "s stay"} dropped)
-        else
-          %(un-archived "#{title}")
-        end
+      # What an undo of the archive gesture says, and it claims nothing
+      # about what could not be restored -- because everything still
+      # reachable is restored, exactly as a delete's undo restores it.
+      # See `.archived_note` above for why the earlier
+      # `12 older versions stay dropped` was false.
+      def self.un_archived_note(title : String) : String
+        %(un-archived "#{title}")
       end
 
       # `"slides.pdf" is absent - this copy was exported without

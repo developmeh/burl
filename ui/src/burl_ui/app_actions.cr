@@ -107,16 +107,22 @@ module Burl
           # photograph a note going into the Archive with no confirm ever
           # having appeared.
           #
-          # It sits one row from `"delete"` in the context menu and the
-          # two differ on the axis that matters, invisibly: **`Delete` is
-          # undoable and `Archive` is not, fully.** Delete pushes an
-          # `Edit` that restores the rows verbatim; archive squashes the
-          # note's history on the way, and no undo brings those objects
-          # back -- `EditController#archive_selected` says what its undo
-          # does instead, and `Footer.un_archived_note` is how a person
-          # is told. The armed row is the only thing standing between a
-          # misread menu and a destruction, which is why the arm is
-          # refused for rows that cannot be archived rather than only the
+          # It sits one row from `"delete"` in the context menu, and the
+          # arm is **not** because archiving destroys more than deleting
+          # does -- a claim this comment used to make and which was
+          # false. `Merkle#squash_note!` is a strict subset of
+          # `Merkle#gc!`, which `Database#compact!` runs unasked, so an
+          # archive's undo restores what a delete's undo restores.
+          #
+          # The arm is for what archiving does that nothing else does:
+          # it **reparents** the note into `Archive` and makes it
+          # **read-only**. `#archive_selected!` and
+          # `app_context_menu.cr` carry the full argument; the short
+          # version is that `Delete`'s recovery is Ctrl+Z and
+          # `Archive`'s is a different gesture somewhere else, which a
+          # person who clicked the wrong row may not know to look for.
+          # So the arm is refused for rows that cannot be archived
+          # rather than only the
           # confirm.
           "archive" => -> { archive_selected!; @tail_autosaver.edited },
           "indent"  => -> { @ctl.indent_selected; @tail_autosaver.edited },
@@ -376,8 +382,8 @@ module Burl
             # This one is the most important of the three to have here,
             # and that is worth saying rather than leaving to the
             # pattern: the other two arm a removal of a word or an
-            # attachment handle, and this one arms a step that squashes
-            # a note's history. A person who armed it by accident and
+            # attachment handle, and this one arms a step that reparents
+            # a note and makes it read-only. Somebody who armed it by accident and
             # reached for the key every other state answers to has to
             # find it answered here.
             disarm_archive!

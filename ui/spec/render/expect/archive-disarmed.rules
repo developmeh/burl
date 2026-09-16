@@ -3,7 +3,8 @@
 # The third member of the `disarm_attachment!` / `disarm_dictionary!`
 # family, and the one that matters most: the other two arm the removal
 # of a word or an attachment handle, and this one arms a step that
-# squashes a note's history. A person who armed it by accident reaches
+# reparents a note and makes it read-only. Somebody who armed it by
+# accident reaches
 # for the key every other state in this app answers to, and it has to be
 # answered here.
 mode Tree

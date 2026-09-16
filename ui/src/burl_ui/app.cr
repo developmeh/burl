@@ -869,15 +869,18 @@ module Burl
         # which is how this stopped being a pair of special cases in the
         # action table.
         @ctl.on_notes_changed = -> { seed_smart_views! }
-        # #538: an undo of the archive gesture has something to say that
-        # the tree cannot show -- the note comes back and its squashed
-        # versions do not. Wired at BOTH construction sites, here and in
+        # #538: an undo of the archive gesture acknowledges itself --
+        # `un-archived "Foo"` -- so a person knows the key landed. It
+        # carried a count of versions the undo could not restore until
+        # that premise was refuted (`EditController#archive_selected`);
+        # it restores everything a delete undo restores. Wired at BOTH
+        # construction sites, here and in
         # `#reset_to!`, because a reporter set in one of them is a
         # sentence that goes missing after opening a second database and
         # nowhere else, which is the shape of bug that gets found by a
         # person and never by a spec.
-        @ctl.on_archive_undone = ->(title : String, dropped : Int64) do
-          @link_status = Footer.un_archived_note(title, dropped)
+        @ctl.on_archive_undone = ->(title : String) do
+          @link_status = Footer.un_archived_note(title)
           @link_status_frame = @frame
           nil
         end
@@ -1464,15 +1467,18 @@ module Burl
         @ctl = EditController.new(notes, @tree)
         # As in `#initialize`: both projections, one seam.
         @ctl.on_notes_changed = -> { seed_smart_views! }
-        # #538: an undo of the archive gesture has something to say that
-        # the tree cannot show -- the note comes back and its squashed
-        # versions do not. Wired at BOTH construction sites, here and in
+        # #538: an undo of the archive gesture acknowledges itself --
+        # `un-archived "Foo"` -- so a person knows the key landed. It
+        # carried a count of versions the undo could not restore until
+        # that premise was refuted (`EditController#archive_selected`);
+        # it restores everything a delete undo restores. Wired at BOTH
+        # construction sites, here and in
         # `#reset_to!`, because a reporter set in one of them is a
         # sentence that goes missing after opening a second database and
         # nowhere else, which is the shape of bug that gets found by a
         # person and never by a spec.
-        @ctl.on_archive_undone = ->(title : String, dropped : Int64) do
-          @link_status = Footer.un_archived_note(title, dropped)
+        @ctl.on_archive_undone = ->(title : String) do
+          @link_status = Footer.un_archived_note(title)
           @link_status_frame = @frame
           nil
         end
@@ -1580,7 +1586,7 @@ module Burl
         # selection, which covers almost every case and not the one that
         # matters: if the new tree's selection happens to carry the same
         # id, the question stays up, now attached to a note the person
-        # has never seen, one press from squashing its history.
+        # has never seen, one press from archiving it.
         #
         # `app_attachments.cr` guards the identical hazard for its own
         # arm and says why in the same terms -- *"a red `remove ...?`

@@ -27,7 +27,7 @@ row 1 marker >
 row 1 count 1
 
 # And the question is down. Not left set over a note that is now
-# archived, which would arm a second squash on a row the refusals would
+# archived, which would arm a second archive on a row the refusals would
 # then decline -- a state with no way out that the manifest would have
 # been the only witness to.
 archive_armed none

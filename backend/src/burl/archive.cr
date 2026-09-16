@@ -115,24 +115,24 @@ module Burl
     # the next compaction runs. That is Paul's "squash A" and it is why
     # archiving can never make `Import.require_base!` refuse a drain.
     #
-    # **Returns how many objects the squash dropped** (#538's gesture).
-    # `#squash_note!` has always returned that count and this method used
-    # to declare `: Nil` and throw it away, which made the UI's only
-    # honest way to report it a second `REACHABLE_CTE` pass -- measured
-    # at 0.212s warm against a 28.2 MB store (25,137 objects, 29,539
-    # edges, 24 roots), or about thirteen frames of a 60fps budget, paid
-    # on the UI thread every time a menu armed. The count is already
-    # computed here; declaring it costs nothing, and no caller that
-    # ignores it changes.
+    # **Returns how many objects the squash collected** (#538).
+    # `#squash_note!` has always returned that count and this method
+    # used to declare `: Nil` and throw it away; declaring it costs
+    # nothing and no caller that ignores it changes.
     #
-    # It is a count of **objects**, not of anything a person named, and
-    # zero is a real and common answer: a note whose every version
-    # something still points at drops none, and so does a store whose
-    # history a migration already took (#542 did exactly that, so on a
-    # notebook carried across it this returns 0 for every note until new
-    # versions accumulate). A caller reporting it therefore has to say
-    # so affirmatively rather than print a bare `0`, which reads as a
-    # failure to check rather than as a finding.
+    # **Nothing in the UI displays it, deliberately.** #538's gesture
+    # reported it in the footer until the premise behind that report was
+    # refuted: this count is a strict subset of what `#gc!` deletes on
+    # the same reachability, and `Database#compact!` runs `#gc!` unasked
+    # behind `App#save_or_compact!`. So the squash collects nothing that
+    # was not already going -- it brings one note's collection forward
+    # -- and a figure shown at the moment of the gesture attributed a
+    # loss to it that it does not cause.
+    #
+    # The value is still worth returning. It distinguishes "archived,
+    # collected nothing" from "did not archive", which a caller reading
+    # the tree cannot, and it is the honest measure of what this call
+    # freed for anybody counting bytes rather than warning a person.
     def self.archive!(notes : Notes, id : Int64) : Int64
       section = notes.archive_section!
       raise Error.new("the Archive section cannot be archived") if id == section.id

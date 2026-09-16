@@ -3,11 +3,13 @@
 #
 # The gesture is the CONTEXT column's and the dictionary panel's,
 # borrowed rather than invented: one action, dispatched twice, with a
-# visible and differently-coloured question in between. It is worth more
-# here than in either of those. Forgetting a word loses a word; this
-# squashes a note's history, and no undo brings those objects back --
-# `EditController#archive_selected` restores the note and says plainly
-# that it could not restore the rest.
+# visible and differently-coloured question in between. It is worth
+# having here for what archiving DOES, which is not what an earlier
+# version of this file claimed: it does not cost history (the squash is
+# a strict subset of the collection `Database#compact!` performs
+# unasked). It **reparents** the note into `Archive` and makes it
+# read-only, which persists until somebody moves it back and arrives
+# from one click on a row one place from `Delete`.
 mode Tree
 
 # **Nothing has happened.** This is the whole assertion of this frame,
@@ -27,7 +29,7 @@ selected 0
 # it is stored as (`app_manifest.cr`), and the assertion no golden can
 # make: armed and unarmed differ in a colour and a question mark, and
 # the *state* is the whole safety of the gesture. A frame drawing
-# `Archive "Welcome"? older versions are dropped` over a model that
+# `Archive "Welcome"? it becomes read-only` over a model that
 # thinks nothing is armed means the next press destroys versions with no
 # question having been asked.
 archive_armed Welcome

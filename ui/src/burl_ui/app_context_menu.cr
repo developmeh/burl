@@ -115,37 +115,41 @@ module Burl
       # and the arithmetic moves again -- the three frames that
       # photograph this menu open are 22px taller than at six rows.
       #
-      # ## Archive and Delete sit one row apart and differ invisibly
+      # ## Why `Archive` asks and `Delete` does not
       #
-      # This is the reason that placement was argued rather than picked,
-      # and it is the sentence to keep if the rest of this comment is
-      # ever trimmed:
+      # **CORRECTED.** This comment used to say that `Delete` is undoable
+      # and `Archive` is not, because the archive squashes the note's
+      # history. That was false, and it is worth saying what was wrong
+      # rather than quietly replacing it: `Merkle#squash_note!` deletes
+      # `<this note> AND hash NOT IN reachable`, while `Merkle#gc!`
+      # deletes `hash NOT IN reachable` -- the same CTE, no filter -- and
+      # `Database#compact!` calls `gc!` behind `App#save_or_compact!`.
+      # The squash is a strict subset of collection the app already does
+      # unasked. An archive's undo restores everything a delete's undo
+      # restores.
       #
-      # > **`Delete` is undoable, `Archive` is not -- not fully -- and
-      # > they sit one row apart in the same menu, differing on the axis
-      # > that matters, invisibly.**
+      # So the arm is **not** here because archiving destroys something
+      # `Delete` does not. It is here for what archiving does that has
+      # no other gesture behind it:
       #
-      # `Delete` pushes an `Edit` that restores every row it removed,
-      # verbatim, through `Notes#restore`. `Archive` moves the note and
-      # then **squashes its history**, dropping every object of it that
-      # nothing else still points at; its undo brings the note back to
-      # where it was and cannot bring those objects back at all
-      # (`EditController#archive_selected`). Two adjacent rows, one
-      # word apart, one of which quietly destroys something.
+      # - it **reparents** the note into the `Archive` section, out of
+      #   wherever the person had filed it, and
+      # - it makes the note **read-only** -- edit, rename and every move
+      #   but back out are refused afterwards.
       #
-      # Nothing in a menu row can carry that difference -- a label long
-      # enough to say it would not fit `CONTEXT_MENU_WIDTH`, and an
-      # `Archive...` ellipsis says "this opens something", which is a
-      # different claim. So the difference is carried **after** the
-      # click instead, by the armed row: `Archive` does not archive, it
-      # asks, and the question names the consequence rather than the
-      # verb (`Archive "Foo"? older versions are dropped`). `Delete`
-      # needs no such step precisely because it is undoable.
+      # That is a change of state the note carries until somebody moves
+      # it back, applied by one click on a row one place from `Delete`.
+      # `Delete` needs no confirm because its undo is immediate and
+      # obvious; `Archive`'s recovery is real but is a *different*
+      # gesture in a *different* place -- find it under `Archive`, drag
+      # it out -- and a person who clicked the wrong row would not
+      # necessarily know that is what happened.
       #
-      # That asymmetry is the design, not an inconsistency to tidy up
-      # later: the confirm step is priced against reversibility, and the
-      # two rows get different treatment because they are different
-      # kinds of act.
+      # The question therefore names the consequence rather than the
+      # verb (`Archive "Foo"? it becomes read-only`), which is the one
+      # thing a menu row cannot carry: a label long enough to say it
+      # would not fit `CONTEXT_MENU_WIDTH`, and `Archive...` says "this
+      # opens something", which is a different claim.
       CONTEXT_MENU_ENTRIES = [
         {label: "New sibling", action: "create-sibling"},
         {label: "New child", action: "create-child"},

@@ -46,9 +46,9 @@ describe "the archive gesture" do
         note = ctl.create_child_of_selected("Q3 notes").not_nil!
         ctl.tree.select_item(note.id)
 
-        reported = [] of Tuple(String, Int64)
-        ctl.on_archive_undone = ->(title : String, dropped : Int64) do
-          reported << {title, dropped}
+        reported = [] of String
+        ctl.on_archive_undone = ->(title : String) do
+          reported << title
           nil
         end
 
@@ -65,7 +65,7 @@ describe "the archive gesture" do
 
         # And the undo said so, with the count it could not reverse.
         reported.size.should eq(1)
-        reported.first[0].should eq("Q3 notes")
+        reported.first.should eq("Q3 notes")
       end
     end
 
@@ -77,7 +77,7 @@ describe "the archive gesture" do
         ctl.archive_selected.should_not be_nil
 
         # Already archived: a second archive is a no-op rather than a
-        # second squash. `nil` and not `0` -- those mean different
+        # second archive. `nil` and not `0` -- those mean different
         # things, and `Footer.archived_note` prints a sentence for one
         # of them.
         ctl.tree.select_item(note.id)
@@ -95,63 +95,44 @@ describe "the archive gesture" do
   end
 
   describe Burl::UI::Footer do
-    # The branch the coordinator ruled and the reason it exists: a bare
-    # `0` reads as the feature failing, so zero gets an affirmative
-    # sentence of its own rather than a number.
-    it "states a zero count affirmatively rather than printing it" do
-      said = Burl::UI::Footer.archived_note("Q3 notes", 0_i64)
-      said.should eq(%(archived "Q3 notes" - no older versions to drop))
-      said.should_not contain("0")
-    end
-
-    it "prints a real count, and agrees with itself about the plural" do
-      Burl::UI::Footer.archived_note("Q3 notes", 12_i64)
-        .should eq(%(archived "Q3 notes" - dropped 12 older versions))
-      Burl::UI::Footer.archived_note("Q3 notes", 1_i64)
-        .should eq(%(archived "Q3 notes" - dropped 1 older version))
-    end
-
-    # The undo sentence takes the opposite rule, deliberately: there,
-    # zero means the undo was complete, and a sentence enumerating what
-    # was not lost would invent a doubt rather than answer one.
-    it "says nothing about versions when an undo lost none" do
-      Burl::UI::Footer.un_archived_note("Q3 notes", 0_i64)
-        .should eq(%(un-archived "Q3 notes"))
-    end
-
-    it "names what an undo could not bring back" do
-      Burl::UI::Footer.un_archived_note("Q3 notes", 12_i64)
-        .should eq(%(un-archived "Q3 notes" - 12 older versions stay dropped))
-      Burl::UI::Footer.un_archived_note("Q3 notes", 1_i64)
-        .should eq(%(un-archived "Q3 notes" - 1 older version stays dropped))
-    end
-
-    # `.attachment_absent`'s distinction, arrived at the same way and
-    # worth asserting for its reason rather than for symmetry: the
-    # count is a second **field** of the message, not a qualifier on the
-    # state, so it takes `SEPARATOR` and not `DASH`. `archived "Foo"`
-    # and `dropped 12 older versions` are two independent facts --
-    # neither re-describes the other, which is what `DASH` is for
-    # (`unsaved -- never written`).
+    # **These examples used to assert a count**, in both the non-zero and
+    # the affirmative-zero form, and were mutation-verified. The premise
+    # was false: the archive's squash is a strict subset of the
+    # collection `Database#compact!` performs unasked, so no version is
+    # lost to the gesture and a count shown at that moment attributed a
+    # price to it that it does not have.
     #
-    # The assertion is against the CONSTANTS rather than against " - ",
-    # which is the whole point of having them: this lane first wrote the
-    # mark as a literal inside the file that defines it, and a literal
-    # is exactly what stops a change to the house style from reaching
-    # every message that should follow it.
-    it "separates the count as a field rather than as a qualifier" do
-      said = Burl::UI::Footer.archived_note("Q3 notes", 12_i64)
-      said.should contain(Burl::UI::Footer::SEPARATOR)
-      said.should_not contain(Burl::UI::Footer::DASH)
+    # What replaces them is smaller and asserts the correction rather
+    # than only the new text: the messages must **not** mention versions.
+    # An acknowledgement that grew a warning again would pass an
+    # equality check written against today's string only if somebody
+    # remembered to change it, and would fail this.
+    it "acknowledges the archive without claiming anything about versions" do
+      said = Burl::UI::Footer.archived_note("Q3 notes")
+      said.should eq(%(archived "Q3 notes"))
+      said.should_not contain("version")
+      said.should_not contain("drop")
+    end
 
-      # The zero sentence too -- it is a different branch and could
-      # drift on its own.
-      none = Burl::UI::Footer.archived_note("Q3 notes", 0_i64)
-      none.should contain(Burl::UI::Footer::SEPARATOR)
-      none.should_not contain(Burl::UI::Footer::DASH)
+    it "acknowledges an undo without claiming anything was lost" do
+      said = Burl::UI::Footer.un_archived_note("Q3 notes")
+      said.should eq(%(un-archived "Q3 notes"))
+      said.should_not contain("version")
+      said.should_not contain("drop")
+      said.should_not contain("stay")
+    end
 
-      Burl::UI::Footer.un_archived_note("Q3 notes", 12_i64)
-        .should contain(Burl::UI::Footer::SEPARATOR)
+    # The house style still applies to the title, and this is the one
+    # assertion that survives from the count era unchanged in spirit:
+    # assert against the CONSTANT, never against " - ", because a test
+    # hardcoding the literal cannot notice the day the constant changes.
+    # Neither message takes a separator today -- both are a single
+    # field -- so the assertion is that they contain no qualifier mark.
+    it "uses no qualifier dash, having no qualifier to attach" do
+      Burl::UI::Footer.archived_note("Q3 notes")
+        .should_not contain(Burl::UI::Footer::DASH)
+      Burl::UI::Footer.un_archived_note("Q3 notes")
+        .should_not contain(Burl::UI::Footer::DASH)
     end
   end
 end

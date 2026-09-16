@@ -30,19 +30,23 @@ module Burl
       # have a band, pays nothing.
       property on_notes_changed : Proc(Nil)?
 
-      # Fired when an archive is undone, with the note's title and the
-      # number of objects that archive dropped and that the undo did
-      # **not** bring back. `App` turns it into a footer sentence; see
-      # `#archive_selected` for why an undo here has something to say at
-      # all, and `Burl::Archive.archive!` for why the count must be
-      # reported affirmatively when it is zero.
+      # Fired when an archive is undone, with the note's title. `App`
+      # turns it into `un-archived "Foo"`.
       #
-      # Nil-able on `#on_notes_changed`'s terms, and for the same reason:
-      # a spec, or anything with no footer, pays nothing. Unlike that
-      # one, a nil here loses a sentence rather than a repaint -- which
-      # is why the specs that exercise this verb set it and assert what
-      # it was handed, rather than leaving it nil and checking the tree.
-      property on_archive_undone : Proc(String, Int64, Nil)?
+      # It carried a **count** until the premise behind that count was
+      # refuted -- see `#archive_selected` for the whole correction. The
+      # short version: the archive's squash is a strict subset of the
+      # collection `Database#compact!` already performs unasked, so an
+      # undo loses nothing a delete's undo would not, and a sentence
+      # naming a loss was reporting one that had not happened.
+      #
+      # The channel survives because the acknowledgement is still worth
+      # making: an undo that silently restores a note leaves a person
+      # unsure whether the key landed.
+      #
+      # Nil-able on `#on_notes_changed`'s terms and for its reason: a
+      # spec, or anything with no footer, pays nothing.
+      property on_archive_undone : Proc(String, Nil)?
 
       def initialize(@notes : Notes, @tree : RaylibWidgets::TreeView(Note))
         @undo = [] of Edit
@@ -506,48 +510,44 @@ module Burl
         ))
       end
 
-      # #538's archive gesture, and the only verb in this class whose
-      # undo cannot undo everything it did.
+      # #538's archive gesture: move the note into the `Archive` section
+      # and mark it archived, undoably.
       #
-      # `Burl::Archive.archive!` does two things with different
-      # reversibility, and the whole shape of this method is refusing to
-      # let them look alike:
+      # ## CORRECTED -- this method was built around a false premise
       #
-      #   - it **moves** the note into the Archive section and sets the
-      #     flag. Reversible exactly, by the pair `#perform_move` already
-      #     names -- a move back out plus `set_archived(false)`.
-      #   - it **squashes** the note's history, dropping every object of
-      #     it that nothing else still points at. Not reversible by
-      #     anything in this process. Those bytes are gone.
+      # It used to say it was "the only verb in this class whose undo
+      # cannot undo everything it did", on the grounds that
+      # `Burl::Archive.archive!` ends in `Merkle#squash_note!` and those
+      # objects are gone. The undo therefore restored the place and the
+      # flag and **reported what it could not bring back**, through a
+      # footer sentence built for the purpose.
       #
-      # So undo restores the place and the flag, and **says what it could
-      # not bring back**. Both halves of that are deliberate.
+      # There was nothing to report. `#squash_note!` deletes
+      # `<this note> AND hash NOT IN reachable`; `Merkle#gc!` deletes
+      # `hash NOT IN reachable` -- the same CTE with no filter -- and
+      # `Database#compact!` calls `gc!` behind `App#save_or_compact!`,
+      # which the app runs on its own whenever `needs_compaction?`. The
+      # squash is a **strict subset** of collection that happens anyway;
+      # it only brings one note's forward. An archive's undo restores
+      # everything a delete's undo restores, which is everything still
+      # reachable.
       #
-      # It does not refuse the Ctrl+Z. A refusal would be the tidier
-      # story -- "this verb is not undoable" -- and it would leave a note
-      # the person archived by accident sitting in the Archive with no
-      # way back except finding it in the tree and dragging it out, which
-      # is worse than a partial undo and is not what the two halves
-      # above actually justify: one of them undoes perfectly.
+      # The reporter survives the correction and its sentence does not.
+      # `@on_archive_undone` now carries a title and no count, and says
+      # `un-archived "Foo"` -- an acknowledgement, not a warning.
       #
-      # And it does not stay silent, which is the failure this method
-      # exists to prevent. An undo that puts the note back exactly where
-      # it was looks **completely successful** -- the tree is identical
-      # to before the archive -- and a person watching that has no reason
-      # whatever to suspect the versions went with it. A destructive step
-      # hidden inside a reversible-looking one is the shape that gets
-      # found months later by somebody looking for a version that is not
-      # there.
+      # Worth leaving the history here rather than deleting it, because
+      # of how the error was shaped: the count was real, the query
+      # behind it was measured, the zero case was reasoned about at
+      # length and ruled on, and a mutation-verified spec asserted both
+      # of its branches. Everything downstream of the premise was sound
+      # and none of it could test the premise. Nobody read `gc!`.
       #
-      # `@on_archive_undone` is how that sentence reaches the footer, on
-      # `#on_notes_changed`'s contract and for its reason: this class is
-      # kept independent of raylib, so it reports rather than draws. It
-      # is handed the count so the sentence can be affirmative about zero
-      # -- see `Burl::Archive.archive!`, which argues why a bare `0` is
-      # the one thing a reporter of this number must not print.
-      #
-      # Returns the number of objects dropped, or `nil` if there was
-      # nothing to archive. A caller cannot tell those apart from the
+      # Returns the number of objects the squash collected, or `nil` if
+      # there was nothing to archive. Nothing displays it -- it is
+      # returned because `Archive.archive!` computes it anyway and a
+      # caller distinguishing "archived, collected none" from "did not
+      # archive" needs the difference.
       # tree alone, and `0` is a real answer.
       def archive_selected : Int64?
         row = @tree.selected_row
@@ -572,7 +572,7 @@ module Burl
           -> { Burl::Archive.archive!(@notes, id); nil },
           -> { @notes.move(id, old_parent_id, old_sort_key)
           @notes.set_archived(id, false)
-          @on_archive_undone.try &.call(title, dropped) },
+          @on_archive_undone.try &.call(title) },
         ))
         dropped
       end

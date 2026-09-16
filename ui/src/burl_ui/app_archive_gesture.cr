@@ -31,29 +31,54 @@ module Burl
     # manifest so a scenario can assert the armed state itself, and it is
     # reachable by a real mouse and by a scripted dispatch alike.
     #
-    # ## The sentence, and the number in it
+    # ## The sentence, and the number that is NOT in it
     #
-    # The question is `Archive "Foo"? older versions are dropped` and it
-    # deliberately does **not** carry a count, though a count is what a
-    # person would rather have. Getting one before the fact means running
-    # `Merkle::REACHABLE_CTE` with the DELETE removed, which was measured
-    # at **0.212s warm** against a 28.2 MB store (25,137 objects, 29,539
-    # edges, 24 roots) -- about thirteen frames of a 60fps budget, paid on
-    # the UI thread every single time the menu arms. So the question says
-    # what *kind* of thing happens and the footer says how much of it
-    # happened, afterwards, from the count `Archive.archive!` already
-    # returns for free.
+    # The question is `Archive "Foo"? it becomes read-only`, and it names
+    # the consequence rather than the verb because that consequence is
+    # the whole reason the step exists: archiving **reparents** the note
+    # into `Archive` and makes it refuse edit, rename, and every move but
+    # back out. That state persists until somebody moves it back, and it
+    # arrives from one click on a row one place from `Delete`.
     #
-    # That split turned out to be better than the count-before it
-    # replaced, for a reason that is not about cost: a predicted count is
-    # a claim about a store the squash is then about to change, and the
-    # reported one is the number that actually happened.
+    # ## What this comment used to say, and the shape of being wrong
     #
-    # **Zero is stated affirmatively**, never printed as a bare `0`. On a
-    # notebook carried across #542's migration every note drops nothing
-    # until new versions accumulate, so `dropped 0 older versions` would
-    # be the common case and would read as the feature failing. `no older
-    # versions to drop` is a finding; `0` is a suspiciously round number.
+    # Both the question and the footer used to carry a **count of
+    # versions dropped**, on the premise that `Archive.archive!` ends in
+    # `Merkle#squash_note!` and archiving therefore costs history. A
+    # great deal was built on that premise and all of it was sound:
+    #
+    # - a count *before* the fact was priced honestly and rejected --
+    #   `Merkle::REACHABLE_CTE` without the DELETE measured **0.212s
+    #   warm** on a 28.2 MB store (25,137 objects, 29,539 edges), about
+    #   thirteen frames of a 60fps budget on the UI thread
+    # - a count *after* was taken instead, free, from the value
+    #   `#squash_note!` already returns -- and argued to be better than
+    #   the prediction it replaced, since a predicted count describes a
+    #   store the squash is about to change
+    # - the zero case was reasoned about and given an affirmative
+    #   sentence rather than a bare `0`, because a suspiciously round
+    #   number at the moment of an action reads as a failure to check
+    # - a spec asserted both branches and was mutation-verified
+    #
+    # The premise was false. `#squash_note!` deletes
+    # `<this note> AND hash NOT IN reachable`; `Merkle#gc!` deletes
+    # `hash NOT IN reachable`, the same CTE with no filter, and
+    # `Database#compact!` calls it behind `App#save_or_compact!` on the
+    # app's own schedule. The squash is a **strict subset** of collection
+    # that happens anyway. Archiving costs no version that was not
+    # already going.
+    #
+    # So the number was true, correctly measured, carefully presented,
+    # well tested -- and attributed a loss to the gesture that the
+    # gesture does not cause, **in the one place a person is watching**.
+    # A figure shown at the moment of an action reads as that action's
+    # price.
+    #
+    # It is kept written down because none of the rigour above could
+    # have caught it. Every check ran downstream of the premise, and a
+    # premise is the one thing a test built on it cannot question. What
+    # would have caught it is reading `gc!` -- eight lines, one file
+    # over, and nobody opened it.
     class App
       # The note the question is currently about, or nil.
       #
@@ -128,7 +153,7 @@ module Burl
       # the one clause this sentence has that that one does not.
       def armed_archive_label(title : String, max_w : Int32) : String
         font = @settings.font_size
-        whole = %(Archive "#{title}"? older versions are dropped)
+        whole = %(Archive "#{title}"? it becomes read-only)
         return whole if measure_text(whole, font) <= max_w
         Footer.truncate_keeping(%(Archive "), title, %("?), max_w) do |s|
           measure_text(s, font)
@@ -162,7 +187,7 @@ module Burl
           return
         end
         return unless dropped
-        @link_status = Footer.archived_note(title, dropped)
+        @link_status = Footer.archived_note(title)
         @link_status_frame = @frame
         @tail_autosaver.edited
       end

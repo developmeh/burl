@@ -1093,7 +1093,7 @@ class Rules
       # the ink colour change -- so every reason this check exists still
       # applies to it: a solid fill or a tofu row would be exactly as
       # wrong there as anywhere else, and the row it replaces is one
-      # press from squashing a note's history.
+      # press from archiving a note it was not asked about.
       if row.rendered_as == "text" || row.rendered_as == "drag_outline" ||
          row.rendered_as == "archive_armed"
         check "row #{row.index} ink ratio #{row_ratio.round(3)} looks like text, not a solid block" do
@@ -2981,8 +2981,8 @@ class Rules
         # Which note the tree has asked about archiving and not yet
         # archived, or `none` (#538). `dictionary_armed`'s assertion one
         # panel over, and it matters more here: that gesture forgets a
-        # word, and this one squashes a note's history. A frame drawing
-        # `Archive "Foo"? older versions are dropped` over a model that
+        # word, and this one reparents a note and makes it read-only. A frame drawing
+        # `Archive "Foo"? it becomes read-only` over a model that
         # thinks nothing is armed means the next press destroys versions
         # with no question having been asked.
         #
