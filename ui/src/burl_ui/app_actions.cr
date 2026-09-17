@@ -116,11 +116,24 @@ module Burl
           #
           # The arm is for what archiving does that nothing else does:
           # it **reparents** the note into `Archive` and makes it
-          # **read-only**. `#archive_selected!` and
-          # `app_context_menu.cr` carry the full argument; the short
-          # version is that `Delete`'s recovery is Ctrl+Z and
-          # `Archive`'s is a different gesture somewhere else, which a
-          # person who clicked the wrong row may not know to look for.
+          # **read-only**, in one click, from a menu row one away from
+          # `Delete`.
+          #
+          # It is **not** because Archive is harder to undo. This
+          # comment said so -- "`Delete`'s recovery is Ctrl+Z and
+          # `Archive`'s is a different gesture somewhere else" -- and
+          # that is false: `#archive_selected` pushes an `Edit` whose
+          # undo moves the note back and clears the flag, and
+          # `on_archive_undone` is wired at both construction sites for
+          # exactly that. **Ctrl+Z is Archive's recovery too, and it is
+          # the same key.** Drag-out is the inverse in a later session;
+          # Ctrl+Z is the inverse in this one, exactly as for `Delete`.
+          #
+          # That is the SECOND false ground this arm has had, and both
+          # failed the same way: a true sentence (drag-out is an
+          # inverse, and it is elsewhere) used as though it were the
+          # only one. The ground that survives is the plain one above,
+          # and it needs no comparison with `Delete` at all.
           # So the arm is refused for rows that cannot be archived
           # rather than only the
           # confirm.
