@@ -79,6 +79,19 @@ describe Burl::UI::Regions do
       end
     end
 
+    it "knows the guidance mark #525 promoted" do
+      # One name, spelled out here rather than read off `PROMISED` for
+      # the reason the example above gives: a spec that enumerated the
+      # constant would pass whatever the constant said.
+      #
+      # The name being reserved is only half of what makes it real --
+      # `region-drawn-check` fails in BOTH directions, so a name in
+      # `PROMISED` that no scenario draws is a refusal too. What draws
+      # it is `guidance-marks`, and `demo_seed.cr` is what gives that
+      # scenario a guided row to draw it on.
+      Burl::UI::Regions.promised?("tree.guidance_mark").should be_true
+    end
+
     it "does not promise a name that is only reserved" do
       # The other half of #492, on exactly the rule the three dropped
       # names below are held to: nothing in this build draws a search

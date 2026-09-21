@@ -62,4 +62,4 @@ row 2 count 1
 # file already had, so the note count moves and the size does not. Both
 # halves were read off the harness's own output, not computed from the
 # fixture or transcribed from the rendered frame.
-footer_file scenario.burl - 294.1 KB - 8 notes
+footer_file scenario.burl - 298.1 KB - 8 notes

@@ -1,0 +1,50 @@
+-- #525: a guidance ROW with no guidance OBJECT, and the mark that has
+-- to stay loud for it.
+--
+-- ## What this world is
+--
+-- `Guidance#set` writes the rows AND calls `Merkle#touch!`, so the two
+-- move together and no test that goes through it can produce this
+-- state. This file goes round it deliberately: one raw INSERT into
+-- `guidance_blocks`, no object, no acceptance.
+--
+-- That is not a hypothetical shape. It is what a raw `.sql` seed does
+-- (this file being the proof), what a damaged file looks like, and what
+-- a future writer that forgets `touch!` would leave behind.
+--
+-- ## Why it is a RENDER scenario and not only a spec
+--
+-- `Guidance#cascade` answers `Blocked/Unreadable` for it -- asserted in
+-- `backend/spec/guidance_cascade_spec.cr`. This file asks the other
+-- half of the question: what does the PERSON see. The tree builds
+-- `@unaccepted_notes` by subtraction (every guided note starts
+-- unaccepted and leaves only on a matching acceptance row), so a note
+-- whose object cannot be read has no acceptance to match and keeps the
+-- loud mark. **That is the fail-closed direction, and it is the
+-- direction to hold**: a subtraction that started the other way round
+-- would paint this row as agreed-to.
+--
+-- The mark is what makes that visible, so the scenario is the control.
+-- A green backend example and a frame that quietly drew the calm dot
+-- would disagree, and only this file would notice.
+--
+-- ## Note 6 on purpose
+--
+-- `Second root note` is a root, so it is drawn whether or not anything
+-- is expanded, and it carries neither of `demo_seed.cr`'s two guidance
+-- notes (2 and 5). The frame therefore holds all three states at once:
+-- accepted, unaccepted, and unreadable -- and the last two must look
+-- the SAME, which is the assertion. Distinguishing them in the gutter
+-- would be a second vocabulary for a person who can act on neither
+-- without opening the note.
+--
+-- `ordinal` is what `Guidance#set` would have produced here:
+-- `SortKey.key_between(nil, nil, device)`, which is `V` plus
+-- `SortKey.suffix_for("burl-demo-fixture")` -- the same `2b2ugC` the
+-- archive seed derives, and the device the harness pins at
+-- `harness.sh:403`. One line means the value orders nothing; it is
+-- spelled correctly anyway so that a second line added here sorts the
+-- way the app would sort it rather than the way a placeholder would.
+-- `stable_id` is a literal here because a fixture cannot mint one, and
+-- it is outside the ranges `demo_seed.cr` hands out.
+INSERT INTO guidance_blocks (note_id, ordinal, text, stable_id) VALUES (6, 'V2b2ugC', 'A rule whose object is not here.', '00000000000000000000000000052501')

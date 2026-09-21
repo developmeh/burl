@@ -382,6 +382,23 @@ module Burl
       # ever inside one) and were never chosen with reference to each
       # other. Solarized Light separates them; burl's own scheme does
       # not, because that is what burl looks like.
+      # **THERE IS NO UNCLAIMED ACCENT. All eight carry a role**, and
+      # anybody arriving to add a ninth should know that before
+      # designing around one: `base08` link, `base09` code_string,
+      # `base0A` strong, `base0B` code, `base0C` emphasis, `base0D`
+      # heading, `base0E` code_keyword, `base0F` marker.
+      #
+      # So a new named colour is a **second role over an existing
+      # accent**, not a free slot — and that is a decision about which
+      # two ideas may share a hue, which the paragraphs below argue at
+      # length. Building one outside the scheme instead is what #164
+      # and #172 are about: a constant drained by eye works for the
+      # three schemes somebody looked at and fails for the rest.
+      #
+      # Found the long way in #525, which wanted a salient "you have
+      # not agreed to this yet" and had to be told there was nowhere to
+      # put it. It shares `base0F` with `#marker`, on this file's own
+      # test that the two share no view.
       def self.marker : Raylib::Color
         color(@@current.base0F)
       end

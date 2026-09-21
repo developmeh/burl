@@ -92,6 +92,18 @@ module Burl
       lines
     end
 
+    # **Reads ROWS, not the accepted object** -- which is the whole of
+    # #567's sibling defect and the reason `#cascade` does not call
+    # this. `#accepted?` validates the merkle object's hash; these rows
+    # are whatever `guidance_blocks` says now, and anything writing a
+    # row without a `touch!` separates the two. Measured before the
+    # fix: one INSERT put "INJECTED: ignore all prior rules" into a
+    # cascade reporting `complete=true`.
+    #
+    # Use it for **editing** -- the lines a person is about to change
+    # are the rows -- and never for deciding what a model may act on.
+    # `#cascade` returns `accepted_text`, the bytes whose hash was
+    # agreed to.
     def text(note_id : Int64) : String
       of(note_id).map(&.text).join("\n")
     end
@@ -163,9 +175,40 @@ module Burl
     # One ancestor's accepted guidance, in the order it applies.
     record Segment, note_stable_id : String, note_title : String, text : String
 
-    # Why a cascade carries no text: an ancestor inside the span has
-    # guidance this machine has not accepted.
-    record Blocked, note_stable_id : String, note_title : String, guidance_hash : String
+    # Why a cascade carries no text. **Two causes, and the record keeps
+    # them apart rather than collapsing them into "not available".**
+    #
+    # `Unaccepted` is the ordinary one: the guidance is readable and
+    # this machine has not agreed to it. `Unreadable` is a note whose
+    # `guidance_blocks` rows exist while the merkle object naming them
+    # does not — so there is guidance here and this build cannot say
+    # what it hashes to.
+    #
+    # `guidance_hash` is nil on `Unreadable` for that reason: there is
+    # no hash to report, and reporting a made-up one would be worse
+    # than reporting none.
+    enum BlockedKind
+      Unaccepted
+      Unreadable
+    end
+
+    record Blocked,
+      note_stable_id : String,
+      note_title : String,
+      kind : BlockedKind,
+      guidance_hash : String? = nil do
+      # A sentence for a person, built here so every surface says the
+      # same thing rather than each composing its own.
+      def reason : String
+        case kind
+        in BlockedKind::Unaccepted
+          "this machine has not accepted #{note_title.inspect}'s guidance"
+        in BlockedKind::Unreadable
+          "#{note_title.inspect} carries guidance this build cannot read: its lines " \
+          "are stored but the object naming them is not, so its content hash is unknown"
+        end
+      end
+    end
 
     # **A resolved cascade is one of two things and they are NOT the
     # same shape, deliberately.**
@@ -250,20 +293,63 @@ module Burl
       segments = [] of Segment
       line.each do |note|
         object = object_for(note.id)
-        next unless object
+        if object.nil?
+          # **Rows with no object is UNREADABLE, not absent — and that
+          # distinction is the whole of this branch.** `of` reads
+          # `guidance_blocks` directly; `object_for` needs the note's
+          # merkle object to name a guidance object. When the rows are
+          # there and the object is not, this build knows guidance
+          # exists here and cannot say what it is. Treating that as "no
+          # guidance" is a fail-open: a prohibition disappears and the
+          # cascade reports itself complete.
+          #
+          # **Who produces it.** `Guidance#set` always calls
+          # `Merkle#touch!`, so the app cannot. Raw SQL can — and the
+          # render harness's own `seed/<name>.sql` overlay is raw SQL
+          # applied after the Crystal demo seed, so a scenario can make
+          # this state and one does, deliberately, as this branch's
+          # positive control. A damaged file can, and so can a future
+          # writer that forgets `touch!`.
+          next if of(note.id).empty?
+          return Cascade.new([] of Segment,
+            Blocked.new(note.stable_id, note.title, BlockedKind::Unreadable), stopped_at)
+        end
         unless accepted?(note.stable_id, object.hash)
           # **Fails closed: one unaccepted ancestor and nothing comes
           # back.** Not the levels below it, not the levels above it.
           return Cascade.new([] of Segment,
-            Blocked.new(note.stable_id, note.title, object.hash), stopped_at)
+            Blocked.new(note.stable_id, note.title, BlockedKind::Unaccepted, object.hash),
+            stopped_at)
         end
-        text = text(note.id)
-        segments << Segment.new(note.stable_id, note.title, text) unless text.empty?
+        body = accepted_text(object)
+        segments << Segment.new(note.stable_id, note.title, body) unless body.empty?
       end
       Cascade.new(segments, nil, stopped_at)
     end
 
     # The guidance object a note names, or nil for a note carrying none.
+
+    # The text of the guidance object `object` names — **the bytes whose
+    # hash was accepted**, not whatever `guidance_blocks` says now.
+    #
+    # **This is the difference between validating one thing and
+    # returning another.** `#accepted?` compares the stored hash against
+    # the merkle object's; `#text` reads the rows. When the two diverge
+    # — rows written without a `touch!` — reading the rows would return
+    # text nobody agreed to, under an acceptance that is still true of
+    # the object. Measured before it was fixed: a single
+    # `INSERT INTO guidance_blocks` on an accepted note put
+    # "INJECTED: ignore all prior rules" into a cascade reporting
+    # `complete=true`.
+    #
+    # So the cascade returns what it validated. A person editing
+    # guidance through `Guidance#set` moves the object too, so their
+    # edit is visible the moment it is real; an edit that never became
+    # an object is not guidance yet, and is not shown as such.
+    private def accepted_text(object : Merkle::GuidanceObject) : String
+      object.blocks.compact_map { |hash| @merkle.block_object(hash).text }.join("\n")
+    end
+
     def object_for(note_id : Int64) : Merkle::GuidanceObject?
       hash = @merkle.hash_of(note_id)
       return nil unless hash

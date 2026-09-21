@@ -690,9 +690,8 @@ module Burl
                   json.field "note_stable_id", blocked.note_stable_id
                   json.field "note_title", blocked.note_title
                   json.field "guidance_hash", blocked.guidance_hash
-                  json.field "reason",
-                    "this machine has not accepted #{blocked.note_title.inspect}'s " \
-                    "guidance; a person accepts it with `burl-backend guidance accept`"
+                  json.field "reason", blocked.reason
+                  json.field "kind", blocked.kind.to_s.downcase
                 end
               end
             else

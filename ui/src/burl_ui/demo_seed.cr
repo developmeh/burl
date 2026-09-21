@@ -267,6 +267,29 @@ def seed_demo(db : Burl::Database)
   # and `#add_file`'s only job over this is choosing embed-vs-link by
   # the settings threshold, which a fixture that wants one of each has
   # already chosen for itself.
+
+  # #525's guidance, and **both acceptance states**, because a corpus
+  # that only ever shows the default photographs the state that needs
+  # no feature.
+  #
+  # Written through `Guidance#set` rather than by INSERT, deliberately:
+  # `set` calls `Merkle#touch!`, so the guidance object exists and
+  # `accept!` can compute the real content hash. A raw INSERT here
+  # would leave rows with no object -- which is a real state, is what
+  # `seed/guidance-unreadable.sql` exercises on purpose, and is not
+  # what these two rows are for.
+  #
+  # **`accept!` writes under `DeviceId.current`**, which the render
+  # harness pins to `burl-demo-fixture` (`harness.sh:403`). That is
+  # what makes the accepted frame reproducible on any machine instead
+  # of green only for whoever recorded it.
+  guidance = Burl::Guidance.new(sql)
+  guidance.set(2_i64, ["Keep examples runnable.", "Prefer the shortest one that still fails."])
+  guidance.set(5_i64, ["Never widen a public type to make a spec pass."])
+  # Note 2 accepted, note 5 left unaccepted -- one of each, side by
+  # side in the same tree, which is what makes the two marks
+  # distinguishable in one frame rather than across two runs.
+  guidance.accept!(2_i64)
   attachments = Burl::Attachments.new(sql)
   attachments.add(6_i64, ATTACHMENT_DEMO_FILENAME, ATTACHMENT_DEMO_BODY.to_slice, "text/markdown")
   attachments.add_shortcut(6_i64, ATTACHMENT_DEMO_SHORTCUT)

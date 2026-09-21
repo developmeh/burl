@@ -1,0 +1,111 @@
+# #525: both acceptance states of the guidance mark, in one frame.
+#
+# ## Why one frame and not two scenarios
+#
+# The two marks are a filled dot and a hollow ring with a slash through
+# it. Told apart across two images, that comparison is done by a person
+# remembering the first one -- which is exactly the test #522 and #510
+# say not to write, because the thing being checked is whether they are
+# distinguishable AT A GLANCE, and a glance is not two runs apart.
+#
+# `demo_seed.cr` gives note 2 (`Getting started`) guidance and accepts
+# it, and note 5 (`Another one`) guidance and leaves it unaccepted. Both
+# are visible under `expand-all`, two rows apart, in this frame.
+#
+# ## What holds each half
+#
+# The SHAPES are held by the golden and only by the golden: the manifest
+# records the cell, not what was painted inside it, so nothing here can
+# tell a dot from a ring. That is a real gap and it is the reason the
+# golden for this scenario had to be looked at rather than recorded --
+# if the two marks ever render identically, this file stays green and
+# the image is the only thing that says so.
+#
+# The GEOMETRY is held below, and it is the half a golden cannot state.
+#
+# ## The rows are `expanded.rules`'s rows, deliberately unchanged
+#
+# Same script, same fixture, same six rows at the same depths. That is
+# an assertion: adding guidance to two notes must not add a row, move a
+# row, or change what any row says. If `expanded.rules` and this file
+# ever disagree about rows 0-5, the guidance seed did something to the
+# tree instead of to the gutter.
+rows 6
+selected 0
+row 0 title Welcome
+row 0 depth 0
+row 0 marker v
+row 1 title Getting started
+row 1 depth 1
+row 2 title Examples
+row 2 depth 1
+row 2 marker v
+row 3 title A nested note
+row 3 depth 2
+row 4 title Another one
+row 4 depth 2
+row 5 title Second root note
+row 5 depth 0
+# The marker slots, copied from `expanded.rules` and meaning one thing
+# here: the guidance cell is drawn to the RIGHT of the marker and the
+# icon, so nothing in the gutter ahead of it may move. A guidance cell
+# inserted at the wrong end of the row would leave every one of these
+# four numbers shifted, and that is the cheapest way to see it.
+row 0 slot_bbox 27 10 0 18
+row 1 slot_bbox 36 32 0 18
+row 2 slot_bbox 36 54 0 18
+row 3 slot_bbox 45 76 0 18
+# **The price of the guidance cell, as a number.**
+#
+# `title_pen_x` is `guidance_pen_x + guidance_cell_w`, so a guided row's
+# title starts at this rectangle's right edge. Stating the offset in a
+# comment instead would be a fact about layout with a date on it -- the
+# shape this project has paid for repeatedly -- so it is here, where a
+# change to the cell fails rather than reads oddly.
+#
+# **This asserts the FIRST rectangle only.** Two guided rows record two
+# under this name and `rules.cr`'s `region` directive takes the one it
+# finds first, which is note 2's -- the topmost. Note 5's cell is held
+# by the golden's pixels and by nothing here. That is a limit of the
+# instrument, not a gap somebody forgot to fill, and it is written down
+# so a green run is not read as a claim about every guided row.
+#
+# **What the golden shows, written down because nothing here can check
+# it.** Row 1 `Getting started` wears a small filled grey square; row 4
+# `Another one` wears a tall thin blue bar. Two shapes and two sizes,
+# not two colours, and neither is dimmed -- a dimmed mark would say
+# "less than fully real" about a note whose guidance is entirely real
+# and merely unagreed-to. Looked at, at 4x, before the golden was kept.
+#
+# Both are axis-aligned filled rectangles because
+# `checks.burl-gl-primitives` refuses anything whose coverage is
+# decided by a device-space tie-break, and the bar rather than an
+# outlined box because an empty square beside a title reads as a
+# checkbox in an app that has real ones.
+#
+# The rectangle below is row 1's. `w` is the font size and `h` is
+# `ROW_HEIGHT`, which is how the cell is built; both are measured off
+# the manifest rather than computed here.
+region tree.guidance_mark 36 30 18 22
+
+# The fixture's own receipt. `collapsed.rules` pins the same string for
+# the same file, so this line says the guidance seed added NO note --
+# it wrote guidance rows, an acceptance row and their objects, and
+# nothing that shows up as a row in the tree.
+#
+# The size moved 294.1 -> 298.1 KB when `demo_seed.cr` started writing
+# guidance, and that is the whole corpus's business rather than this
+# scenario's: burl paints the database's size in the window title, so
+# 28 `.rules` files had to be repaired off the harness's own
+# `expected`/`got` lines in the same commit. It is pinned here because
+# a fixture that silently stopped seeding guidance would change this
+# number. It is not the only thing that would move, and the difference
+# is worth stating: the `region` line above fires on the same failure
+# and fires EARLIER, because a note with no guidance draws no cell and
+# records no rectangle. That is not hypothetical -- this scenario's
+# first run reported `no such region`, and the cause was a
+# `draw_guidance_mark` that was defined and never called. Crystal
+# typechecks an uncalled private method, `crystal build --no-codegen`
+# returned 0, and 50 rules passed over a gutter that painted nothing.
+# The region is what caught it; the footer would not have.
+footer_file scenario.burl - 298.1 KB - 6 notes
