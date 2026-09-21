@@ -155,6 +155,7 @@ module Burl
              burl-backend (report|merge) PATH COPY
              burl-backend conflicts PATH
              burl-backend resolve PATH ID (mine|theirs)
+             burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend copies PATH
              burl-backend forget PATH COPY_ID
              burl-backend stats PATH
@@ -254,6 +255,26 @@ module Burl
         # The three read verbs take `rest` whole rather than a checked
         # slice: their arity is only knowable after the `--flags` have
         # been lifted out of it, so the count check moves inside.
+        # #525. Accepting guidance, and declaring a cascade stop, are CLI
+        # verbs and **deliberately not MCP tools**.
+        #
+        # Accepting *adds* instructions an agent must follow; an agent
+        # that could accept would be agreeing, on the person's behalf, to
+        # the thing it is about to obey. A stop is stronger still: it
+        # **removes** guidance the agent was already bound by, so an agent
+        # able to set one lifts its own constraints without touching a
+        # word of text. That is the write-surface attack that made a
+        # guidance OBJECT the shape for #525 rather than a child note.
+        #
+        # **It is a speed bump against the tool surface, not against an
+        # agent.** Anything with shell access can run this binary. The
+        # boundary is that the MCP table offers no way to do it, so an
+        # assistant working through the tools cannot; it is not
+        # authorisation and must not be read as any.
+      when "guidance"
+        return usage(stderr) unless rest.size == 3
+        guidance_verb(rest[0], rest[1], rest[2], stdout, stderr)
+        0
       when "stats"
         stats(rest, stdout, stderr)
       when "tasks"
@@ -703,6 +724,72 @@ module Burl
     # panel in `ui/` render them without reimplementing them. What *is*
     # here is the shape, because a shape is a promise to a caller and
     # this is the only surface that has one.
+
+    # `burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)`.
+    #
+    # `show` prints the cascade as a person would need to read it before
+    # agreeing to it — every level, outermost first, with the note it
+    # came from — or, when a level is unaccepted, says which and prints
+    # **no guidance text at all**. That is the same refusal
+    # `burl_guidance_read` makes and for the same reason: a cascade
+    # missing its outer levels is different guidance, not less, because
+    # the outer levels are where the prohibitions live.
+    private def self.guidance_verb(path : String, note_ref : String, verb : String,
+                                   stdout : IO, stderr : IO) : Nil
+      with_database(path) do |db|
+        notes = Notes.new(db.db)
+        # `resolve_note` raises `BadArgument` on a name that is neither
+        # an id nor a stable id, which the caller already renders.
+        note = resolve_note(notes, note_ref)
+        guidance = Guidance.new(db.db)
+        case verb
+        when "accept"
+          hash = guidance.accept!(note.id)
+          if hash
+            db.save
+            stdout.puts "accepted #{note.title.inspect}'s guidance (#{hash[0, 12]}...)"
+          else
+            stdout.puts "#{note.title.inspect} carries no guidance; nothing to accept"
+          end
+        when "unaccept"
+          guidance.unaccept!(note.id)
+          db.save
+          stdout.puts "withdrew acceptance of #{note.title.inspect}'s guidance"
+        when "stop"
+          guidance.stop!(note.id)
+          db.save
+          stdout.puts "the cascade now stops at #{note.title.inspect}: " \
+                      "its subtree inherits nothing above it"
+        when "unstop"
+          guidance.unstop!(note.id)
+          db.save
+          stdout.puts "#{note.title.inspect} no longer stops the cascade"
+        when "show"
+          result = guidance.cascade(note.id)
+          if blocked = result.blocked
+            stdout.puts "  blocked : #{blocked.note_title.inspect} has guidance this " \
+                        "machine has not accepted"
+            stdout.puts "          : accept it with " \
+                        "`burl-backend guidance #{path} <note> accept`"
+            # No text. Deliberately — see this method's header.
+          else
+            stdout.puts "  stops at: #{result.stopped_at}" if result.stopped_at
+            if result.segments.empty?
+              stdout.puts "  (no guidance governs this note)"
+            else
+              result.segments.each do |segment|
+                stdout.puts "  #{segment.note_title} |"
+                segment.text.each_line { |line| stdout.puts "           | #{line}" }
+              end
+            end
+          end
+        else
+          stderr.puts "unknown guidance verb #{verb.inspect} " \
+                      "(show|accept|unaccept|stop|unstop)"
+        end
+      end
+    end
+
     private def self.stats(argv : Array(String), stdout : IO, stderr : IO) : Int32
       positional, _ = options(argv, %w[])
       return usage(stderr) unless positional.size == 1

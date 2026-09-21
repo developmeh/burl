@@ -1400,6 +1400,70 @@ CREATE TABLE guidance_blocks (
     UNIQUE (note_id, ordinal)
 ) STRICT;
 
+
+-- -------------------------------------------- guidance acceptance (#525)
+--
+-- Which guidance THIS MACHINE has agreed to follow. Guidance is
+-- instructions a model will act on, so it is inert until a person says
+-- otherwise, and this table is that saying.
+--
+-- **Keyed by the guidance's CONTENT HASH, not by a boolean.** Any edit
+-- to a note's guidance changes the hash, so the stored hash stops
+-- matching and the guidance is unaccepted again with no invalidation
+-- step for anyone to forget. Re-arming is the default rather than a
+-- thing that has to work.
+--
+-- **Keyed by (note, hash) rather than by hash alone, and that is the
+-- fail-closed choice.** A guidance object carries no note id -- see
+-- `Merkle.serialize_guidance` -- so two notes whose guidance reads the
+-- same SHARE one object. Keying on the hash alone would mean accepting
+-- "always use tabs" on one note silently accepted the identical text
+-- everywhere it appears in the tree.
+--
+-- **`device` is why acceptance does not travel.** A published copy is a
+-- `VACUUM INTO` of the whole file, so these rows do travel physically
+-- -- and arrive INERT, because every read scopes to
+-- `DeviceId.current` and no row matches. Withholding the text is what
+-- happens when nothing matches, so the default on another machine is
+-- the safe one rather than a guard somebody has to remember. Nothing
+-- strips this table on publish and nothing needs to.
+--
+-- **No foreign key to `objects(hash)`, deliberately.** Once guidance
+-- moves on, the accepted object becomes collectable; an FK would
+-- either pin it for ever or delete the record. The record's job is to
+-- say what a person agreed to, which outlives the bytes they agreed to.
+CREATE TABLE guidance_acceptance (
+    note_stable_id TEXT NOT NULL,
+    device         TEXT NOT NULL,
+    guidance_hash  BLOB NOT NULL,
+    accepted_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (note_stable_id, device)
+) STRICT;
+
+-- ------------------------------------------------- guidance stop (#525)
+--
+-- A note that declares the cascade stops at it: its subtree gets its own
+-- rules without inheriting the tree's. Paul's decided text -- "a note
+-- can declare that the cascade stops there".
+--
+-- Presence is the flag; there is no `stopped` column to read as false.
+--
+-- **Deliberately OUTSIDE the merkle hash**, which means it does not
+-- travel on a drain. That is the fail-safe direction and it is the
+-- reason: a stop REMOVES outer guidance, so a stop that failed to
+-- arrive leaves the receiving side with MORE guidance -- including the
+-- prohibitions the outer levels carry -- rather than less. A whole-file
+-- publish does carry it, since that copies every table; a drain does
+-- not, and the asymmetry errs safe in both directions.
+--
+-- Setting one is a CLI verb and never an MCP tool, for
+-- `Guidance`'s reason: an agent that can declare a stop can cut off the
+-- prohibition above it, which is the write-surface attack that made a
+-- guidance OBJECT the shape rather than a child note.
+CREATE TABLE guidance_stops (
+    note_stable_id TEXT PRIMARY KEY,
+    set_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
 -- ------------------------------------------------------------- version
 --
 -- The schema version this file *is*, stamped into the database header so
@@ -1550,4 +1614,11 @@ CREATE TABLE guidance_blocks (
 -- `Migrate.to_v23` creates one table and touches no existing row; the
 -- rehash at the end of `Migrate.run` fires off the tag rather than off
 -- this number, exactly as 22 did.
-PRAGMA user_version = 24;
+--
+-- **25 is #525's guidance acceptance and cascade stop**: two tables,
+-- `guidance_acceptance` and `guidance_stops`, neither in the merkle
+-- hash and neither altering `notes` -- so `Migrate.to_v25` creates them
+-- and nothing rehashes. The paragraph above earned itself again: this
+-- bump forgot this line and **nine examples across five spec files**
+-- went red, none of them about guidance.
+PRAGMA user_version = 25;

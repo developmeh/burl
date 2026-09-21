@@ -234,7 +234,7 @@ module Burl
     # table and rewriting no row. It is the only step here that is
     # indifferent to the rehash: `merge_conflicts` is not a table
     # `Merkle.serialize_note` reads.
-    CURRENT_VERSION = 24
+    CURRENT_VERSION = 25
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -585,6 +585,10 @@ module Burl
             # invalidate a tree or need one. It is here rather than lower
             # only so the version steps stay in one run.
             migrated = true if to_v24(conn)
+            # v25 (#525): guidance acceptance and the cascade stop.
+            # Neither table is hashed, so it sits anywhere before the
+            # rehash without interacting with it.
+            migrated = true if to_v25(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -3068,6 +3072,66 @@ module Burl
       conn.exec "ALTER TABLE merge_conflicts ADD COLUMN block_set TEXT NOT NULL " \
                 "DEFAULT 'body' CHECK (block_set IN ('body', 'guidance'))"
       true
+    end
+
+    # **A SCHEMA CHANGE IS A PAINTED BYTE IN THIS PROJECT, AND THAT IS
+    # THE THING TO KNOW BEFORE RUNNING A CHECK.**
+    #
+    # burl draws the database's own file size in the window title, so
+    # adding a table moves a number that 450 render goldens have a
+    # picture of. Two tables here and every fixture grew: 441 of 450
+    # scenarios went red on `278.1 KB` becoming `294.1 KB`, and **29
+    # `.rules` pin that string as literal text**, which no golden
+    # re-record can reach -- `just goldens` refuses them rather than
+    # writing a golden that contradicts its own rules.
+    #
+    # The standing rule is "record goldens last, after the final
+    # rebase", and that is not the operative one. **The operative
+    # question is whether your change moves a byte somebody painted**,
+    # and most changes do not. Nothing tells you which kind you are.
+    # A migration is always the kind that does.
+    #
+    # So: after any step here, `just goldens` then `just render`, and
+    # repair a refused `.rules` from the harness's own
+    # `expected "X", got "Y"` lines rather than by hand -- most
+    # `N.N KB` literals under `ui/spec/render/expect/` are attachment
+    # sizes that do not move, so a global replace corrupts them. The
+    # self-check is that the number of files changed equals the number
+    # of refusals.
+    # 24 -> 25: guidance acceptance and the cascade stop (#525).
+    #
+    # Two tables and no column, which keeps this step out of
+    # `migrate.cr`'s three-copies-of-each-DDL problem entirely: nothing
+    # here alters `notes`, so no historical `CREATE TABLE` in this file
+    # has to learn anything.
+    #
+    # Probe-guarded on its own two artefacts, like every step here.
+    # Neither table is in the merkle hash, so there is nothing to
+    # rehash and no tag moves.
+    private def self.to_v25(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "guidance_acceptance")
+        conn.exec <<-SQL
+          CREATE TABLE guidance_acceptance (
+              note_stable_id TEXT NOT NULL,
+              device         TEXT NOT NULL,
+              guidance_hash  BLOB NOT NULL,
+              accepted_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+              PRIMARY KEY (note_stable_id, device)
+          ) STRICT
+          SQL
+        changed = true
+      end
+      unless table?(conn, "guidance_stops")
+        conn.exec <<-SQL
+          CREATE TABLE guidance_stops (
+              note_stable_id TEXT PRIMARY KEY,
+              set_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+          ) STRICT
+          SQL
+        changed = true
+      end
+      changed
     end
 
     # Is the live root object itself written in the current root

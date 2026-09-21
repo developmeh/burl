@@ -7249,6 +7249,8 @@ describe Burl::MCP::Tools do
                    %({"id":#{id},"title":"renamed"})
                  when "burl_note_set_format"
                    %({"id":#{id},"format":"plain"})
+                 when "burl_guidance_write"
+                   %({"id":#{id},"lines":["never do this"]})
                  when "burl_note_delete"
                    %({"id":#{id}})
                  when "burl_attachment_add"

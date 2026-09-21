@@ -155,5 +155,193 @@ module Burl
       end
       @merkle.touch!(note_id)
     end
+
+    # ------------------------------------------------------------------
+    # The cascade (#525)
+    # ------------------------------------------------------------------
+
+    # One ancestor's accepted guidance, in the order it applies.
+    record Segment, note_stable_id : String, note_title : String, text : String
+
+    # Why a cascade carries no text: an ancestor inside the span has
+    # guidance this machine has not accepted.
+    record Blocked, note_stable_id : String, note_title : String, guidance_hash : String
+
+    # **A resolved cascade is one of two things and they are NOT the
+    # same shape, deliberately.**
+    #
+    # `Complete` means every level that applies was read: the text is
+    # the whole of what governs this note and an agent may act on it.
+    # `Blocked` means an ancestor inside the span could not be read, and
+    # there is **no text at all** -- not the readable part, not a
+    # partial list.
+    #
+    # **Both end the walk, and unifying them on that is the trap.** A
+    # stop ends it because a person said this subtree governs itself --
+    # nothing is missing. A hole ends it because something IS missing.
+    # Returning the readable levels with the hole noted beside them
+    # hands an agent, say, "deploy freely" with "never write to
+    # production" stripped off: not less guidance, **different**
+    # guidance. Paul ruled the suppression knowingly -- the outer levels
+    # are where the prohibitions live.
+    #
+    # So the terminal state carries **why** it terminated, all the way
+    # out to the caller, and a caller cannot get text without also
+    # getting the claim that the text is complete.
+    struct Cascade
+      getter segments : Array(Segment)
+      getter blocked : Blocked?
+      getter stopped_at : String?
+
+      def initialize(@segments, @blocked, @stopped_at)
+      end
+
+      # Is the text the whole of what governs the note?
+      def complete? : Bool
+        @blocked.nil?
+      end
+
+      # Outermost-first, and nil rather than "" when blocked: an empty
+      # string is a cascade with nothing in it, which is a different
+      # fact from one that could not be read.
+      def text : String?
+        return nil unless complete?
+        return nil if @segments.empty?
+        @segments.map(&.text).join("\n\n")
+      end
+    end
+
+    # Everything that governs `note_id`, outermost first.
+    #
+    # ## The order of the two questions, and it is load-bearing
+    #
+    # **The stop is resolved FIRST, to fix the span; acceptance is then
+    # checked only within it.** The other order refuses on guidance that
+    # was never going to be inherited -- an ancestor above a boundary
+    # the person already drew. That refusal is safe and wrong, and the
+    # obvious repair for it is to loosen the hole check, which is how a
+    # safe error turns into an unsafe one.
+    #
+    # The fixture that separates them is two orderings of one tree:
+    # `root -> A(hole) -> B(stop) -> C` is **complete**, because the
+    # hole is above the boundary; `root -> A(stop) -> B(hole) -> C` is
+    # **blocked**, because the hole is inside the span. A cascade that
+    # answered "complete" to both would hand an agent C's rules as the
+    # whole story with B's prohibition silently absent.
+    def cascade(note_id : Int64) : Cascade
+      notes = Notes.new(@db)
+      # `#ancestors` is outermost-first already (`ORDER BY depth DESC`)
+      # and includes the note itself.
+      line = notes.ancestors(note_id)
+
+      # Step 1: the span. A note declaring a stop keeps its own guidance
+      # -- "a subtree can be given its own rules" -- so the stop note is
+      # the outermost member rather than the first one excluded.
+      stopped_at = nil.as(String?)
+      stops = stop_set(line.map(&.stable_id))
+      line.each_with_index do |note, index|
+        next unless stops.includes?(note.stable_id)
+        stopped_at = note.stable_id
+        line = line[index..]
+        break
+      end
+
+      # Step 2: acceptance, inside the span only.
+      segments = [] of Segment
+      line.each do |note|
+        object = object_for(note.id)
+        next unless object
+        unless accepted?(note.stable_id, object.hash)
+          # **Fails closed: one unaccepted ancestor and nothing comes
+          # back.** Not the levels below it, not the levels above it.
+          return Cascade.new([] of Segment,
+            Blocked.new(note.stable_id, note.title, object.hash), stopped_at)
+        end
+        text = text(note.id)
+        segments << Segment.new(note.stable_id, note.title, text) unless text.empty?
+      end
+      Cascade.new(segments, nil, stopped_at)
+    end
+
+    # The guidance object a note names, or nil for a note carrying none.
+    def object_for(note_id : Int64) : Merkle::GuidanceObject?
+      hash = @merkle.hash_of(note_id)
+      return nil unless hash
+      @merkle.note_guidance(hash)
+    end
+
+    # **Unknown is NOT accepted.** A missing row, a row for another
+    # device, and a row naming a different hash are all the same answer
+    # here, and it is "no".
+    def accepted?(note_stable_id : String, guidance_hash : String) : Bool
+      !@db.query_one?(<<-SQL, note_stable_id, @device_id, Merkle.bin(guidance_hash), as: Int64).nil?
+        SELECT 1 FROM guidance_acceptance
+         WHERE note_stable_id = ? AND device = ? AND guidance_hash = ?
+        SQL
+    end
+
+    private def stop_set(stable_ids : Array(String)) : Set(String)
+      found = Set(String).new
+      return found if stable_ids.empty?
+      marks = Array.new(stable_ids.size, "?").join(", ")
+      @db.query("SELECT note_stable_id FROM guidance_stops WHERE note_stable_id IN (#{marks})",
+        args: stable_ids.map(&.as(DB::Any))) do |rs|
+        rs.each { found << rs.read(String) }
+      end
+      found
+    end
+
+    # Record that this machine accepts the guidance `note_id` carries
+    # **right now**. Returns the hash accepted, or nil when the note
+    # carries none.
+    #
+    # **The hash is read here rather than taken from the caller**, so
+    # "accept what I just showed you" and "accept whatever is there"
+    # cannot diverge: a caller that displayed stale text accepts the
+    # stale hash, which will not match and stays unaccepted.
+    #
+    # **Reached from the CLI only.** See the module header: an agent
+    # that can accept the guidance it is about to follow has defeated
+    # the mechanism.
+    def accept!(note_id : Int64) : String?
+      object = object_for(note_id) || return nil
+      note = Notes.new(@db).find(note_id) || return nil
+      @db.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(object.hash))
+        INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash)
+        VALUES (?, ?, ?)
+        ON CONFLICT(note_stable_id, device)
+          DO UPDATE SET guidance_hash = excluded.guidance_hash,
+                        accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        SQL
+      object.hash
+    end
+
+    # Withdraw this machine's acceptance. The guidance stays; it stops
+    # being usable.
+    def unaccept!(note_id : Int64) : Nil
+      note = Notes.new(@db).find(note_id) || return
+      @db.exec("DELETE FROM guidance_acceptance WHERE note_stable_id = ? AND device = ?",
+        note.stable_id, @device_id)
+    end
+
+    # Declare that the cascade stops at this note: its subtree governs
+    # itself and inherits nothing above.
+    #
+    # **CLI only, and the argument is stronger than acceptance's.**
+    # Accepting *adds* guidance an agent must follow. A stop **removes**
+    # guidance it was already bound by — an agent able to set one lifts
+    # its own constraints without touching a word of text, which is the
+    # write-surface attack that made a guidance object the shape rather
+    # than a child note.
+    def stop!(note_id : Int64) : Nil
+      note = Notes.new(@db).find(note_id) || return
+      @db.exec("INSERT OR IGNORE INTO guidance_stops (note_stable_id) VALUES (?)",
+        note.stable_id)
+    end
+
+    def unstop!(note_id : Int64) : Nil
+      note = Notes.new(@db).find(note_id) || return
+      @db.exec("DELETE FROM guidance_stops WHERE note_stable_id = ?", note.stable_id)
+    end
   end
 end

@@ -559,6 +559,7 @@ module Burl
               body_text: page.try { |p| Blocks.join(p.lines.map(&.text)) })
             json.field "hash", hash
             json.field "write_conflicts", conflicts
+            write_guidance_field(json, note)
             write_merge_field(json, nil, nil)
             write_blocks(json, note.id, projection, page)
             if page
@@ -566,6 +567,34 @@ module Burl
               json.field "line_count", page.total
               json.field "next", page.next_id
             end
+          end
+        end
+      end
+
+      # #525. What guidance this note carries, **never its text.**
+      #
+      # `hash` is the cache key and it is a content hash rather than a
+      # timestamp on purpose: every guidance write calls `Merkle#touch!`
+      # and so does every body edit, so a timestamp would tell a model
+      # to refetch guidance because somebody typed a word in the note.
+      # A content hash changes exactly when the guidance changes, and it
+      # is checkable against what the model was last given.
+      #
+      # `accepted` is **this machine's** answer. A model that sees
+      # `false` has been told the text exists and that it may not have
+      # it -- which is the whole point: unaccepted guidance returns the
+      # fact and never the words. Fetching is `burl_guidance_read`, and
+      # that refuses too.
+      #
+      # Absent entirely when the note carries no guidance, so a reader
+      # can distinguish "none" from "some, withheld" without a flag.
+      private def write_guidance_field(json : JSON::Builder, note : Note) : Nil
+        guidance = Guidance.new(@db.db)
+        object = guidance.object_for(note.id) || return
+        json.field "guidance" do
+          json.object do
+            json.field "hash", object.hash
+            json.field "accepted", guidance.accepted?(note.stable_id, object.hash)
           end
         end
       end
