@@ -127,5 +127,33 @@ module Burl
       end
       @merkle.touch!(note_id)
     end
+
+    # Rewrite one line's text **and** its formatting in one window --
+    # the resolver's call (#525, and #506's argument transplanted
+    # unchanged).
+    #
+    # `Blocks#set_text`'s three-argument form exists because a span is a
+    # byte offset into the text beside it, so on a line whose text is
+    # being replaced the two columns are one value: writing them as two
+    # transactions publishes a moment -- and, if the second never comes,
+    # a file -- where the old spans sit over the new words. That is not
+    # an annoyance, it is bold over characters nobody styled.
+    #
+    # Guidance rows carry `rich_spans` for exactly the reason `#to_v23`
+    # gives: the shapes are identical so the *merge* can be the same
+    # code. The resolver is the other half of that, and without this
+    # overload taking theirs on a guidance line would drop theirs' spans
+    # and leave mine's over theirs' words -- #506 reintroduced in the
+    # new set, by the half of the path that was not copied.
+    def set_line(stable_id : String, text : String, rich_spans : String?) : Nil
+      note_id = WriteTransaction.open(@db) do |conn|
+        id = conn.query_one?("SELECT note_id FROM guidance_blocks WHERE stable_id = :sid",
+          stable_id, as: Int64) || raise Error.new("no guidance line #{stable_id}")
+        conn.exec "UPDATE guidance_blocks SET text = :text, rich_spans = :rich_spans WHERE stable_id = :sid",
+          text, rich_spans, stable_id
+        id
+      end
+      @merkle.touch!(note_id)
+    end
   end
 end

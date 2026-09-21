@@ -180,15 +180,32 @@ end
 #
 # **Punctuation spacing is the third such difference** (ticket #325).
 # `ALTER TABLE ... ADD COLUMN` does not re-derive the stored DDL text: it
-# splices the new column in immediately before the closing paren of what
-# was already there, so `#to_v14` leaves `extension TEXT\n, view TEXT)
-# STRICT` where schema.sql wrote `extension TEXT,\n    view TEXT\n)
+# splices the new column in immediately after the last column definition
+# of what was already there, so `#to_v14` leaves `extension TEXT\n, view
+# TEXT) STRICT` where schema.sql wrote `extension TEXT,\n    view TEXT\n)
 # STRICT`. Collapsing the runs of whitespace, as the line below already
 # did, brings those to `TEXT , view TEXT) STRICT` and `TEXT, view TEXT )
 # STRICT` -- still different, and different about nothing. Dropping the
 # space *before* a `,` or a `)` is the same claim the two above make and
 # is exactly as narrow: it cannot hide a column, a type, a default or a
 # constraint, only where SQLite happened to put a newline.
+#
+# **"After the last column" and "before the closing paren" are the same
+# place only for a table with no table-level constraint** -- which is
+# what `notes` is, so #325 read the general rule off the one case that
+# cannot distinguish them, and this comment said "before the closing
+# paren" until #525 met a table that could. Measured on sqlite 3.53.3
+# against `merge_conflicts`, which carries
+# `UNIQUE (import_id, block_stable_id)`: the added column lands between
+# `created_at` and that UNIQUE, not after it. Which matters here and not
+# only pedantically -- `normalize_sql` does not reorder, so a schema.sql
+# author matching a migrated file has to write the column where SQLite
+# will splice it -- and writing it after the constraint is not merely
+# unequal, it is a `CREATE TABLE` SQLite refuses: measured,
+# `near "c": syntax error`, because a column definition may not follow
+# a table constraint. Which is presumably WHY the splice goes where it
+# does: the stored text has to stay something SQLite can parse on the
+# next open.
 private def normalize_sql(sql : String?) : String?
   return nil unless sql
   sql.lines.map { |line| line.sub(/--.*$/, "") }.join(" ")
@@ -2897,6 +2914,87 @@ describe "to_v21" do
         db.db.scalar("SELECT typeof(hash) FROM note_hashes LIMIT 1").should eq("blob")
       ensure
         db.close
+      end
+    end
+  end
+end
+
+# `merge_conflicts.block_set` -- which block set a queued conflict's
+# `block_stable_id` names (#525).
+#
+# `NO_BLOCK_SET_WOUND` is one `DROP COLUMN` because `block_set` is the
+# last column added to this table. **Anything appended to
+# `merge_conflicts` after it has to join this list**, for
+# `NO_VIEW_WOUND`'s reason exactly: a wound starts from a current
+# schema and `ALTER TABLE ADD COLUMN` always appends, so a wound that
+# leaves a later column behind re-adds this one in the wrong position
+# and `should_match_a_fresh_schema` reports the order, correctly.
+private NO_BLOCK_SET_WOUND = [
+  "ALTER TABLE merge_conflicts DROP COLUMN block_set",
+]
+
+describe "Burl::Migrate, merge_conflicts.block_set (#525)" do
+  it "sets up the no-block_set fixture as a file genuinely missing the column" do
+    # The negative half, for `notes.view`'s reason: without it every
+    # example below could pass against a database that already had the
+    # column, which is how a migration spec rots into proving nothing.
+    with_wounded_db(23, NO_BLOCK_SET_WOUND) do |path|
+      with_raw_db(path) do |raw|
+        raw.scalar("SELECT COUNT(*) FROM pragma_table_info('merge_conflicts') WHERE name = 'block_set'")
+          .as(Int64).should eq(0)
+      end
+      user_version(path).should eq(23)
+    end
+  end
+
+  it "gives a pre-column file the column, defaulted to 'body' (v24)" do
+    with_wounded_db(23, NO_BLOCK_SET_WOUND) do |path|
+      # A row written *before* the column existed, which is the whole
+      # population the default is a claim about. It can only have been
+      # a body block or a note's scalars: `Import::Pass#insert_conflicts`
+      # is the only writer, `#queue` its only gate, and before #525
+      # nothing on any of those paths could be about guidance. So
+      # `'body'` is not a guess at intent -- it is the only value such a
+      # row could have carried.
+      with_raw_db(path) do |raw|
+        raw.exec "INSERT INTO imports (import_id, source_kind, fork_root, theirs_root, pre_import_root) " \
+                 "VALUES ('i1', 'copy', x'00', x'00', x'00')"
+        raw.exec "INSERT INTO merge_conflicts (import_id, note_stable_id, block_stable_id, theirs_hash) " \
+                 "VALUES ('i1', 'n1', 'b1', x'00')"
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        db.db.scalar("SELECT block_set FROM merge_conflicts WHERE block_stable_id = 'b1'")
+          .as(String).should eq("body")
+        should_match_a_fresh_schema(db)
+      ensure
+        db.close
+      end
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
+
+  it "refuses a block_set the resolver has no arm for" do
+    # The CHECK, asserted by its refusal rather than by its presence --
+    # a spec that reads the DDL back says the constraint is written
+    # down, not that it fires.
+    #
+    # What it is standing between: `Conflicts.resolve!` dispatches
+    # `if scalar? / elsif guidance? / else`, and the `else` is the body
+    # arm. So a third value is not rejected there, it is **treated as
+    # body** -- which on a row that really is guidance is exactly the
+    # pre-#525 behaviour this column removed, `Blocks#note_id_of`
+    # raising `no block <id>` past every rescue list in the app and the
+    # CLI. The CHECK is what keeps that unreachable, so it has to be
+    # shown refusing rather than shown existing.
+    with_test_db do |db|
+      db.db.exec "INSERT INTO imports (import_id, source_kind, fork_root, theirs_root, pre_import_root) " \
+                 "VALUES ('i1', 'copy', x'00', x'00', x'00')"
+      expect_raises(SQLite3::Exception, /CHECK constraint failed/) do
+        db.db.exec "INSERT INTO merge_conflicts " \
+                   "(import_id, note_stable_id, block_stable_id, theirs_hash, block_set) " \
+                   "VALUES ('i1', 'n1', 'b1', x'00', 'settings')"
       end
     end
   end

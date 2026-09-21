@@ -289,13 +289,37 @@ module Burl
       # theirs never styled -- which is a value, not an absence: taking
       # theirs on that row *clears* whatever mine had, because the spans
       # index the text and the text is about to be theirs'.
-      theirs_rich_spans : String? = nil do
+      theirs_rich_spans : String? = nil,
+      # Which block set `block_stable_id` names -- `"body"` or
+      # `"guidance"` (#525), `merge_conflicts.block_set` verbatim.
+      #
+      # **Verbatim on a scalar row too, where the column is meaningless**
+      # -- it carries `"body"` in practice because the column is NOT NULL
+      # and a scalar row belongs to no block set, but whatever the row
+      # says is what this field reports. Hardcoding `"body"` here instead
+      # would be the tidier-looking choice and it makes `#guidance?`'s
+      # `!scalar` **unreachable**: the guard could never fire, so the
+      # example that exists to prove it fires could never go red. Found
+      # exactly that way -- the first version of this constructor dropped
+      # `set` on the scalar branch and the spec's own setup control
+      # caught it.
+      block_set : String = "body" do
       def scalar? : Bool
         scalar
       end
 
       def view? : Bool
         view
+      end
+
+      # The row is a guidance line rather than a body block (#525).
+      #
+      # `!scalar` is in the condition and is not belt-and-braces: a
+      # scalar row's `block_set` is inert rather than merely unused, so a
+      # reader consulting the column without it would route a note-scalar
+      # conflict down a block path. The order lives here, once.
+      def guidance? : Bool
+        !scalar && block_set == "guidance"
       end
 
       # A scalar row with nothing left in question: every field it was
@@ -327,13 +351,15 @@ module Burl
     # `mine_hash`'s object, which is what this line always returned and
     # is still the only description of mine those two rows have.
     def self.pending(db : Database) : Array(Pending)
-      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String, String?)
+      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String, String?, String)
       db.db.query(<<-SQL) do |rs|
         SELECT c.id, c.import_id, c.note_stable_id, n.title, c.block_stable_id,
-               c.base_hash, c.mine_hash, c.theirs_hash, b.text, c.created_at, n.format
+               c.base_hash, c.mine_hash, c.theirs_hash,
+               COALESCE(b.text, g.text), c.created_at, n.format, c.block_set
         FROM merge_conflicts c
         LEFT JOIN notes n ON n.stable_id = c.note_stable_id
-        LEFT JOIN blocks b ON b.stable_id = c.block_stable_id
+        LEFT JOIN blocks b ON b.stable_id = c.block_stable_id AND c.block_set = 'body'
+        LEFT JOIN guidance_blocks g ON g.stable_id = c.block_stable_id AND c.block_set = 'guidance'
         WHERE c.resolved_at IS NULL
         ORDER BY c.created_at, c.id
         SQL
@@ -341,13 +367,21 @@ module Burl
           rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String?),
                    rs.read(String), Merkle.hex?(rs.read(Bytes?)), Merkle.hex?(rs.read(Bytes?)),
                    Merkle.hex(rs.read(Bytes)),
-                   rs.read(String?), rs.read(String), rs.read(String?)}
+                   rs.read(String?), rs.read(String), rs.read(String?), rs.read(String)}
         end
       end
 
-      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format)|
+      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format, set)|
         scalar = block_sid == note_sid
-        view = !scalar && format == Note::VIEW_FORMAT
+        guidance = !scalar && set == "guidance"
+        # `&& !guidance` is the #525 half, and it is not defensive: a
+        # note in `VIEW_FORMAT` can carry guidance like any other, and
+        # without this a guidance conflict on a smart view would be
+        # classed a clause conflict -- refused for `Edited` with the
+        # smart-view sentence and rendered as a structured value. The
+        # carve-out is about a note's *body* being clauses; guidance is
+        # prose for a model and is the case that carve-out excludes.
+        view = !scalar && !guidance && format == Note::VIEW_FORMAT
         if scalar
           base_o = base_h.try { |h| db.merkle.note_object(h) }
           mine_o = mine_h.try { |h| db.merkle.note_object(h) }
@@ -359,14 +393,14 @@ module Burl
           Pending.new(id, import_id, note_sid, title, block_sid, true, false,
             base_o.try { |o| render_fields(o, asked) },
             mine_o.try { |o| render_fields(live_o || o, asked) },
-            render_fields(theirs_o, asked), asked, settled, created)
+            render_fields(theirs_o, asked), asked, settled, created, nil, set)
         else
           theirs_b = db.merkle.block_object(theirs_h)
           Pending.new(id, import_id, note_sid, title, block_sid, false, view,
             base_h.try { |h| db.merkle.block_object(h).text },
             mine_h.try { |h| live_text || db.merkle.block_object(h).text },
             theirs_b.text,
-            [] of String, [] of String, created, theirs_b.rich_spans)
+            [] of String, [] of String, created, theirs_b.rich_spans, set)
         end
       end
     end
@@ -446,16 +480,31 @@ module Burl
       # write them at all across a merge that diverged. A text box in
       # the resolver has no offsets to re-map, so the honest value is
       # none.
+      # Which table the write lands in is `block_set`'s whole job (#525),
+      # and `#guidance?` carries the `scalar?`-first order so this chain
+      # cannot be written in the wrong sequence: a note-scalar row's
+      # `block_set` is `'body'` inertly, so a bare column test here would
+      # route it down the body path.
+      #
+      # `Guidance#set_line`'s three-argument form for `Blocks#set_text`'s
+      # reason exactly (#506): the text and its spans are one value on a
+      # line whose text is being replaced.
       if resolution.theirs?
         if row.scalar?
           apply_scalars!(db, row)
+        elsif row.guidance?
+          Guidance.new(db.db).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
         else
           Blocks.new(db.db).set_text(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
         end
-        sync_incoming_links!(db, row)
+        sync_incoming_links!(db, row) unless row.guidance?
       elsif resolution.edited?
-        Blocks.new(db.db).set_text(row.block_stable_id, edited_text.not_nil!, nil)
-        sync_incoming_links!(db, row)
+        if row.guidance?
+          Guidance.new(db.db).set_line(row.block_stable_id, edited_text.not_nil!, nil)
+        else
+          Blocks.new(db.db).set_text(row.block_stable_id, edited_text.not_nil!, nil)
+        end
+        sync_incoming_links!(db, row) unless row.guidance?
       end
 
       # Ticket #415. The read that decided this row was open is
@@ -535,6 +584,17 @@ module Burl
     # text into the block, so an incoming `[[Wiki link]]` — brought in by
     # theirs, or typed by the person editing — has to become a real edge
     # the same way it would if it had been typed straight into the note.
+    #
+    # **Both callers skip it on a guidance row, and that is a statement
+    # rather than an omission (#525).** `Notes#sync_links!` takes a
+    # *body* -- every one of its call sites hands it one -- and nothing
+    # in this store derives an edge from guidance. So a `[[Wiki link]]`
+    # in a note's guidance is not a link, and calling this after a
+    # guidance write would re-derive the note's edges from a body that
+    # did not change: a redundant write whose only lasting effect would
+    # be to imply, to the next reader of this file, that guidance text
+    # can make edges. If guidance ever should make them, the change is
+    # in `Notes`, not a call added here.
     private def self.sync_incoming_links!(db : Database, row : Pending) : Nil
       notes = Notes.new(db.db)
       if note_id = notes.resolve_stable_id(row.note_stable_id)

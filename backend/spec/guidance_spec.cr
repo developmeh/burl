@@ -226,27 +226,25 @@ describe "#525: guidance as an object hung off a note" do
       end
     end
 
-    # **The finding this slice is proudest of, asserted rather than
-    # written down.** A guidance line's three sides are ordinary block
-    # objects, so `Import.assert_conflict_kinds!` finds a queued
-    # guidance conflict *well-formed* — it checks `objects.kind`. But
-    # `merge_conflicts` has no column naming which block set a row
-    # belongs to, and `Conflicts.resolve!` resolves through
-    # `Blocks#set_text`, which writes `blocks`. Queued, that row would
-    # raise on Theirs, raise on Edited, and silently succeed on Mine.
+    # **This example was `"REFUSES a guidance conflict rather than
+    # queueing one it cannot resolve"`, and its going red is what said
+    # the column had taken this path over.**
     #
-    # So the drain refuses at queue time instead, and this example pins
-    # the refusal so nobody mistakes it for an unfinished edge.
+    # What it used to assert, so the retraction names the old answer
+    # rather than erasing it: the drain raised `Import::Error` at queue
+    # time -- `/nowhere to queue it/` -- because a guidance line's three
+    # sides are ordinary block objects, so `Import.assert_conflict_kinds!`
+    # found the row *well-formed*, while `merge_conflicts` had no column
+    # saying which block set it named and `Conflicts.resolve!` wrote
+    # through `Blocks#set_text`, which is `blocks` only. Queued without
+    # the column, that row raised on Theirs, raised on Edited and
+    # silently succeeded on Mine.
     #
-    # **This example is meant to go RED, once.** Paul ruled on
-    # 2026-09-21 that a guidance conflict gets a column on
-    # `merge_conflicts` naming its block set; the lane that adds it
-    # deletes the refusal, and this example failing is how that lane
-    # knows the column took over the path rather than sitting beside
-    # it. Until then a drain carrying a guidance conflict stops, which
-    # is the whole point: the alternative is a person clicking Theirs
-    # and meeting `Blocks::Error`, which no rescue list names.
-    it "REFUSES a guidance conflict rather than queueing one it cannot resolve" do
+    # **The setup below is byte-identical to the refusal's.** Only the
+    # expectation moved, which is the whole evidential value: a flipped
+    # example whose fixture also changed would prove nothing about the
+    # routing, because it would no longer be the same drain.
+    it "queues a guidance conflict as an ordinary row naming its block set" do
       with_fork do |home, copy_path, _|
         sid = guidance_line_sid(home, "Alpha", 0)
         with_copy(copy_path) do |copy, _, guidance|
@@ -255,9 +253,248 @@ describe "#525: guidance as an object hung off a note" do
         Burl::Guidance.new(home.db).set_line(sid, "mine rewrote it differently")
         home.save
 
-        expect_raises(Burl::Import::Error, /nowhere to queue it/) do
+        home.import_from!(copy_path)
+
+        rows = home.pending_conflicts
+        rows.size.should eq(1)
+        row = rows.first
+        row.block_stable_id.should eq(sid)
+        row.guidance?.should be_true
+        row.block_set.should eq("guidance")
+        row.scalar?.should be_false
+        # Not a smart-view clause. **This line does NOT pin the
+        # `&& !guidance` in `Conflicts.pending`'s `view`** and saying it
+        # did would be a false justification on an assertion that
+        # cannot fail: "Alpha" is markdown, so `view` is false here on
+        # the format test alone and stays false with that guard
+        # deleted. The example below, on a note that really is
+        # `VIEW_FORMAT`, is what pins it.
+        row.view?.should be_false
+        row.theirs_text.should eq("theirs rewrote this line")
+        # Mine read live off `guidance_blocks`, not off `mine_hash`'s
+        # frozen object: #384's rule, which the row inherits only
+        # because `#pending` joins the guidance table too.
+        row.mine_text.should eq("mine rewrote it differently")
+      end
+    end
+
+    # **What pins the `&& !guidance` in `Conflicts.pending`'s `view`,
+    # which the example above cannot.**
+    #
+    # A note in `VIEW_FORMAT` can carry guidance like any other, and
+    # guidance is prose for a model -- it is the case the smart-view
+    # carve-out exists to *exclude*, not an instance of it. Without the
+    # guard this row comes back `view?` true, because `view` was
+    # `!scalar && format == VIEW_FORMAT` and a guidance row is not
+    # scalar: the panel would render it as a structured value and
+    # `Conflicts.resolve!` would refuse `Edited` with the smart-view
+    # sentence, on a line that is a span of text like any other.
+    #
+    # The positive control is not here and does not need to be:
+    # `smart_view_import_spec.cr` already asserts `view?` **true** on a
+    # real clause conflict, twice. Those two going green while this one
+    # goes green is the pair that says the guard discriminates rather
+    # than simply switching the feature off.
+    it "a guidance conflict on a smart view is not a clause conflict" do
+      with_test_db do |home|
+        with_scratch_path do |copy_path|
+          view = Burl::Notes.new(home.db).create(nil, "A view",
+            body: "find:burl", format: Burl::Note::VIEW_FORMAT)
+          Burl::Guidance.new(home.db).set(view.id, ["prefer short sentences"])
+          home.save
+          home.publish_copy_to(copy_path)
+
+          # `Notes#all` excludes views unless asked (`all(including_views:
+          # true)`), so the shared `note_titled`/`guidance_line_sid`
+          # helpers cannot see this note at all. Looked up directly
+          # rather than by widening a helper five other examples share.
+          sid = Burl::Guidance.new(home.db).of(view.id).first.stable_id
+          with_copy(copy_path) do |copy, notes, guidance|
+            their_view = notes.all(including_views: true).find { |n| n.title == "A view" }.not_nil!
+            guidance.set_line(guidance.of(their_view.id).first.stable_id, "theirs rewrote the rule")
+          end
+          Burl::Guidance.new(home.db).set_line(sid, "mine rewrote the rule")
+          home.save
+
           home.import_from!(copy_path)
+          row = home.pending_conflicts.first
+          # The control that the fixture is the one this example needs:
+          # without a `VIEW_FORMAT` note the assertion below is the
+          # vacuous one it replaced.
+          Burl::Notes.new(home.db).all(including_views: true)
+            .find { |n| n.title == "A view" }.not_nil!
+            .format.should eq(Burl::Note::VIEW_FORMAT)
+          row.guidance?.should be_true
+          row.view?.should be_false
         end
+      end
+    end
+    # ARM 1 of the deletion: the routing writes `guidance_blocks` and
+    # **does not touch `blocks`**.
+    #
+    # The negative half is the half that matters. An example asserting
+    # only that the guidance line ends up as theirs would pass against a
+    # build whose resolver fell back to `Blocks#set_text` for some rows
+    # and happened to write this one correctly; asserting the note's
+    # body is untouched is what goes red when the routing is *neutered*
+    # rather than only when it is removed.
+    it "resolving a guidance conflict as theirs writes guidance, not the body" do
+      with_fork do |home, copy_path, _|
+        sid = guidance_line_sid(home, "Alpha", 0)
+        with_copy(copy_path) do |copy, _, guidance|
+          # Theirs styles its line, so the span assertion below can
+          # fail: without it, a resolver writing the text alone would
+          # look identical to one writing text and spans together.
+          guidance.set_line(guidance_line_sid(copy, "Alpha", 0), "theirs rewrote this line",
+            %q([{"start":0,"end":6,"kind":"bold"}]))
+        end
+        Burl::Guidance.new(home.db).set_line(sid, "mine rewrote it differently")
+        home.save
+        body_before = note_titled(home, "Alpha").body
+
+        home.import_from!(copy_path)
+        home.resolve_conflict!(home.pending_conflicts.first.id,
+          Burl::Conflicts::Resolution::Theirs)
+
+        guidance_of(home, "Alpha").first.should eq("theirs rewrote this line")
+        # Theirs' FORMATTING too, in the same write (#506): a span is a
+        # byte offset into the text beside it, so writing the text
+        # alone would leave mine's bold over theirs' words. That is the
+        # corruption the three-argument `Guidance#set_line` exists for,
+        # and this is the assertion that makes the two-argument call a
+        # red rather than a comment nobody checks.
+        home.db.scalar("SELECT rich_spans FROM guidance_blocks WHERE stable_id = :sid", sid)
+          .as(String).should eq(%q([{"start":0,"end":6,"kind":"bold"}]))
+        note_titled(home, "Alpha").body.should eq(body_before)
+        home.pending_conflict_count.should eq(0)
+      end
+    end
+
+    # The same routing through `Edited`, which is the other arm that
+    # raised `Blocks::Error` before the column and the one that carries
+    # a person's typed string.
+    it "resolving a guidance conflict as edited writes the typed line to guidance" do
+      with_fork do |home, copy_path, _|
+        sid = guidance_line_sid(home, "Alpha", 0)
+        with_copy(copy_path) do |copy, _, guidance|
+          guidance.set_line(guidance_line_sid(copy, "Alpha", 0), "theirs rewrote this line")
+        end
+        # Mine carries a span, and that is load-bearing rather than
+        # decoration: the assertion below is that `Edited` **clears**
+        # them, and on a line that never had any it could not fail.
+        Burl::Guidance.new(home.db).set_line(sid, "mine rewrote it differently",
+          %q([{"start":0,"end":4,"kind":"bold"}]))
+        home.save
+        home.db.scalar("SELECT rich_spans FROM guidance_blocks WHERE stable_id = :sid", sid)
+          .should_not be_nil
+
+        home.import_from!(copy_path)
+        home.resolve_conflict!(home.pending_conflicts.first.id,
+          Burl::Conflicts::Resolution::Edited, "a line somebody typed")
+
+        guidance_of(home, "Alpha").first.should eq("a line somebody typed")
+        # `Edited` clears the spans on a guidance line for the reason it
+        # clears them on a block (#506, Paul 2026-09-10): hand-typed
+        # text has no offsets to re-map, so the honest value is none.
+        # Writing the text alone would leave mine's bold sitting over
+        # whatever now occupies bytes 0..4 of a line nobody styled --
+        # the corruption, not the annoyance.
+        home.db.scalar("SELECT rich_spans FROM guidance_blocks WHERE stable_id = :sid", sid)
+          .should be_nil
+      end
+    end
+
+    # ARM 2, the no-standing case: the population this routing does
+    # **not** apply to, where the correct behaviour is that nothing
+    # changed. A guard has two failure modes and every test is built
+    # around the first; this is the second.
+    #
+    # It must stay green through the neuter that turns the two above
+    # red. A body conflict resolving to the body is what the resolver
+    # did before #525 and what it must go on doing.
+    it "an ordinary body conflict still resolves into the body" do
+      with_fork do |home, copy_path, _|
+        # `Blocks#set_text` on a SHARED stable id, with texts that have
+        # NOTHING in common -- `conflicts_spec.cr`'s
+        # `with_queued_formatting_conflict` idiom, down to the strings.
+        # Two separate traps sit between the obvious fixture and a
+        # queued row, and both were hit writing this:
+        #
+        #   * `Notes#set_body` on each side **re-mints stable ids**, so
+        #     the two have no line in common and the three-way tiers
+        #     never fire. This file's header warns about it for
+        #     `Guidance#set` and it is the same trap one table over.
+        #   * Texts that differ from base but agree with each other
+        #     structurally MERGE. "mine changed two" against "theirs
+        #     changed two" from base "two" is a clean `Diff3` merge, not
+        #     a conflict -- correct behaviour, and it queues nothing.
+        #
+        # Both failures look identical from outside: `conflict_count`
+        # is 0 and `pending_conflicts` is empty. The `conflict_count`
+        # assertion below is what separates "the fixture built no
+        # conflict" from "the queue cannot see the row", which are the
+        # two things a bare `rows.size` cannot tell apart.
+        alpha = note_titled(home, "Alpha")
+        sid = Burl::Blocks.new(home.db).of(alpha.id)[1].stable_id
+        with_copy(copy_path) do |copy, _, _|
+          Burl::Blocks.new(copy.db).set_text(sid, "THEIRS on the train")
+        end
+        Burl::Blocks.new(home.db).set_text(sid, "MINE at the desk")
+        home.save
+        guidance_before = guidance_of(home, "Alpha")
+        # The population this example claims is untouched, asserted to
+        # be non-empty first: `[] == []` passes for a resolver that
+        # deleted every line, and "guidance unchanged" over nothing is
+        # not a statement about guidance.
+        guidance_before.size.should eq(3)
+
+        result = home.import_from!(copy_path)
+        result.conflict_count.should eq(1)
+        rows = home.pending_conflicts
+        rows.size.should eq(1)
+        row = rows.first
+        row.guidance?.should be_false
+        row.block_set.should eq("body")
+
+        home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
+        note_titled(home, "Alpha").body.should eq("one\nTHEIRS on the train\nthree")
+        guidance_of(home, "Alpha").should eq(guidance_before)
+      end
+    end
+
+    # **A scalar row's `block_set` is wrong, not merely unused, and this
+    # is what pins the guard ORDER rather than a comment saying so.**
+    #
+    # The column is `NOT NULL`, so a note-scalar row -- which belongs to
+    # no block set at all -- carries `'body'` because something had to
+    # be written. Any reader consulting `block_set` without `scalar?` in
+    # front of it would route that row down a block path, and nothing in
+    # the schema can express "only consulted when not scalar".
+    #
+    # So the column is forced to `'guidance'` on a scalar row by hand,
+    # which no drain can produce, and the resolution must be unchanged:
+    # `#guidance?` tests `!scalar` first, so the lie is unreachable.
+    # Deleting that `!scalar &&` turns this red and nothing else.
+    it "ignores block_set on a note-scalar row, whatever it says" do
+      with_fork do |home, copy_path, _|
+        with_copy(copy_path) do |copy, notes, _|
+          notes.rename(notes.all.find { |n| n.title == "Alpha" }.not_nil!.id, "Theirs renamed it")
+        end
+        Burl::Notes.new(home.db).rename(note_titled(home, "Alpha").id, "Mine renamed it")
+        home.save
+
+        home.import_from!(copy_path)
+        row = home.pending_conflicts.first
+        row.scalar?.should be_true
+        home.db.exec "UPDATE merge_conflicts SET block_set = 'guidance' WHERE id = :id", row.id
+
+        reread = home.pending_conflicts.first
+        reread.block_set.should eq("guidance")
+        # The lie is in the column and it changes nothing, because every
+        # reader asks `#scalar?` first.
+        reread.guidance?.should be_false
+        home.resolve_conflict!(reread.id, Burl::Conflicts::Resolution::Theirs)
+        Burl::Notes.new(home.db).all.map(&.title).should contain("Theirs renamed it")
       end
     end
   end

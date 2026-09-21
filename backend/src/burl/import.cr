@@ -440,7 +440,13 @@ module Burl
       base_hash : String?,
       mine_hash : String?,
       theirs_hash : String,
-      preview : String = ""
+      preview : String = "",
+      # Which block set `block_stable_id` names (#525). Defaulted
+      # because two of `Pass#queue`'s three call sites -- the scalar
+      # collision and the cycle branch -- are about the note's own
+      # fields and cannot be about either block set; only
+      # `#queue_block` has a set to pass, and it passes its own.
+      block_set : String = "body"
 
     # One note's hashed fields as a row, for the dry run's before/after
     # comparison. `Merkle::NoteObject`'s field set minus the child and
@@ -2429,57 +2435,31 @@ module Burl
       private def queue_block(note_sid : String, block_sid : String,
                               base : Merkle::BlockObject?, mine : BlockRow,
                               theirs : TheirBlock, set : String = GUIDANCE_SET_BODY) : Nil
-        # #525, and this refusal is **temporary and has a named
-        # successor** rather than an unfinished edge.
+        # #525. A guidance line and a body block are both `BLOCK_TAG`
+        # objects, so `.assert_conflict_kinds!` finds either row
+        # well-formed -- it checks `objects.kind`, and the kind genuinely
+        # is `block` for both. The kind is therefore NOT what tells a
+        # resolver which table to write, and `set` is: it rides to
+        # `merge_conflicts.block_set` through `#queue` and
+        # `#insert_conflicts`, and `Conflicts.resolve!` reads it back to
+        # choose between `Blocks#set_text` and `Guidance#set_line`.
         #
-        # A guidance line's three sides are ordinary `BLOCK_TAG`
-        # objects, so `.assert_conflict_kinds!` finds this row
-        # **well-formed** -- it checks `objects.kind`, and the kind is
-        # genuinely `block`. The row would reach `merge_conflicts`
-        # unchallenged. But `merge_conflicts` has no column saying which
-        # set a block belongs to, and `Conflicts.resolve!` writes
-        # through `Blocks#set_text`, which is `blocks` only.
+        # **This method used to REFUSE a guidance row here** (the raise
+        # was #525's previous slice, and deliberately temporary). Without
+        # a column the queued row was well-formed and about the wrong
+        # table, which is not a bad row but a broken resolver: read off
+        # `Blocks#note_id_of`, `Theirs` and `Edited` raised
+        # `no block <id>` on a person's click -- `Blocks::Error` is in
+        # neither `app_conflicts.cr`'s rescue list nor `cli.cr`'s, and
+        # `ui.cr`'s main loop has no rescue at all, so it reached
+        # `at_exit` and took the window -- while `Mine` took no write
+        # path and silently stamped the row resolved. Fail-safe,
+        # asymmetric, and repeatable, since the row survived unresolved.
         #
-        # Which way that fails, read off `Blocks#note_id_of`: `Theirs`
-        # and `Edited` raise `no block <id>` **on a person's click**,
-        # and `Mine` takes no write path at all, so it succeeds and
-        # stamps the row resolved. Fail-safe rather than corrupting, and
-        # **asymmetric between resolutions**, which reads as a resolver
-        # defect rather than a missing feature.
-        #
-        # This is #358's shape one level out: the guard that exists to
-        # stop a malformed row reaching the table cannot see this one,
-        # because the row is not malformed -- it is well-formed and
-        # about the wrong table. So the refusal is here, at queue time,
-        # where the planner that composed it is still on the stack.
-        #
-        # **What replaces it**: Paul ruled on 2026-09-21 that a guidance
-        # conflict gets a **column on `merge_conflicts` naming which
-        # block set a row belongs to** -- one queue, one resolver, one
-        # gutter surface -- rather than a second queue table, which
-        # would be #365's trap a third time. The lane holding that
-        # column deletes this `raise`, and the example pinning it going
-        # red is how that lane knows the column took over the path
-        # rather than sitting beside it.
-        #
-        # It raises `Error` deliberately: `cli.cr`'s rescue list names
-        # `Import::Error`, so a person meets a refused drain and this
-        # sentence. `Blocks::Error` -- what a Theirs click would raise
-        # if the row were queued -- is in nobody's rescue list and
-        # reaches `at_exit`.
-        if set == GUIDANCE_SET_GUIDANCE
-          raise Error.new(
-            "note #{note_sid}'s guidance conflicts on line #{block_sid}, and #525 " \
-            "has nowhere to queue it yet. `merge_conflicts` carries no column naming " \
-            "which block set a row belongs to, and `Conflicts.resolve!` resolves " \
-            "through `Blocks#set_text`, which writes `blocks` -- so the resolver " \
-            "cannot take a guidance row at all. Queuing it would be accepted by " \
-            "`.assert_conflict_kinds!` -- a guidance line's objects really are `block` " \
-            "objects -- and would then raise on Theirs, raise on Edited, and silently " \
-            "succeed on Mine. This refusal is temporary: the column is #525's next " \
-            "slice, and the drain stops here rather than leaving that asymmetry in " \
-            "your file.")
-        end
+        # `guidance_spec.cr`'s "REFUSES a guidance conflict rather than
+        # queueing one it cannot resolve" is that raise's pin, and it
+        # flipping is how this column is known to have taken the path
+        # over rather than to be sitting beside it.
         queue(note_sid, block_sid,
           base.try(&.hash),
           Merkle.digest(Merkle.serialize_block(block_sid, mine.text, mine.rich_spans)),
@@ -2487,7 +2467,7 @@ module Burl
           # Theirs', not mine's: mine is what stays in the note and can
           # be read there, and the queued row exists to carry the side
           # that did *not* land.
-          theirs.text)
+          theirs.text, set)
       end
 
       # Every row this pass queues, from all three call sites: the scalar
@@ -2506,11 +2486,11 @@ module Burl
       # mistake is invisible where it is made.
       private def queue(note_sid : String, key_sid : String, base_hash : String?,
                         mine_hash : String?, theirs_hash : String,
-                        preview : String) : Nil
+                        preview : String, set : String = GUIDANCE_SET_BODY) : Nil
         Import.assert_conflict_kinds!(@store, note_sid, key_sid, base_hash,
           mine_hash, theirs_hash)
         conflicts << Conflict.new(note_sid, key_sid, base_hash, mine_hash,
-          theirs_hash, preview)
+          theirs_hash, preview, set)
       end
 
       # ----------------------------------------------------------------
@@ -2710,13 +2690,15 @@ module Burl
       private def insert_conflicts : Nil
         sql = <<-SQL
           INSERT OR IGNORE INTO merge_conflicts
-            (import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash)
-          VALUES (:import_id, :note_stable_id, :block_stable_id, :base_hash, :mine_hash, :theirs_hash)
+            (import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
+             block_set)
+          VALUES (:import_id, :note_stable_id, :block_stable_id, :base_hash, :mine_hash, :theirs_hash,
+                  :block_set)
           SQL
         conflicts.each do |conflict|
           @conn.exec(sql, @import_id, conflict.note_stable_id, conflict.block_stable_id,
             Merkle.bin?(conflict.base_hash), Merkle.bin?(conflict.mine_hash),
-            Merkle.bin(conflict.theirs_hash))
+            Merkle.bin(conflict.theirs_hash), conflict.block_set)
         end
       end
 

@@ -226,7 +226,15 @@ module Burl
     # v21, and above the rehash for `#to_v18`'s reason: `Merkle#compute`
     # reads `guidance_blocks` to build a note's guidance object, so the
     # table has to exist before the tree is built.
-    CURRENT_VERSION = 23
+    #
+    # **24 is `merge_conflicts.block_set`** (#525): which block set a
+    # queued row's `block_stable_id` names, so a guidance conflict is an
+    # ordinary one. An `ALTER TABLE ADD COLUMN` with a CHECK on the new
+    # column alone -- `#to_v22`'s shape, legal on a populated STRICT
+    # table and rewriting no row. It is the only step here that is
+    # indifferent to the rehash: `merge_conflicts` is not a table
+    # `Merkle.serialize_note` reads.
+    CURRENT_VERSION = 24
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -569,6 +577,14 @@ module Burl
             # its own: `#live_tree_current?` reads a *note's* tag, which
             # is the case it was written for.
             migrated = true if to_v23(conn)
+            # v24 (#525): `merge_conflicts.block_set`. Below v23 because
+            # the column exists to describe rows about the set v23 adds,
+            # and **anywhere relative to the rehash**, unlike its two
+            # neighbours: `merge_conflicts` is not a table
+            # `Merkle.serialize_note` reads, so this step cannot
+            # invalidate a tree or need one. It is here rather than lower
+            # only so the version steps stay in one run.
+            migrated = true if to_v24(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -3003,6 +3019,55 @@ module Burl
         changed = true
       end
       changed
+    end
+
+    # 23 -> 24: which block set a queued conflict names (#525).
+    #
+    # A guidance line and a body block are both `BLOCK_TAG` objects, so
+    # `Import.assert_conflict_kinds!` finds a guidance row **well-formed**
+    # -- it checks `objects.kind` and the kind genuinely is `block`. What
+    # the row could not say is which table `Conflicts.resolve!` should
+    # write, and `Blocks#set_text` is `blocks` only. Read off
+    # `Blocks#note_id_of`, getting that wrong is not a bad row: `Theirs`
+    # and `Edited` raise `no block <id>` on a person's click -- past every
+    # rescue list in the app and the CLI both -- while `Mine` takes no
+    # write path and silently stamps the row resolved.
+    #
+    # Paul ruled a column on this table over a second queue table
+    # (2026-09-21): one queue, one resolver, one gutter surface. A second
+    # table is #365's trap a third time -- `merge_conflicts` and
+    # `write_conflicts` already each answer `count: 0` about the other's
+    # rows.
+    #
+    # ## `ALTER`, not a rebuild, and the UNIQUE is why somebody will ask
+    #
+    # `UNIQUE (import_id, block_stable_id)` does not name the set, so two
+    # rows of one import could in principle collide across the two
+    # tables. Widening it would cost the twelve-step rebuild, and it buys
+    # nothing: that constraint **already** spans more than one id
+    # namespace -- a note-scalar row parks the *note's* stable id in that
+    # column -- so global uniqueness of a minted id is an assumption this
+    # table makes today, and `guidance_blocks.stable_id` is a third
+    # member of it rather than a new one.
+    #
+    # ## The column name is not free
+    #
+    # `.hash_columns_are_binary?` decides whether v21 has run by regex
+    # over this table's stored DDL, matching
+    # `(hash|parent_hash|child_hash|base_hash|mine_hash|theirs_hash|...)
+    # \s+TEXT`. A new TEXT column whose name lands in that alternation
+    # would make every migrated file read as **unmigrated** and re-run
+    # the whole store rebuild, silently. `block_set` does not match.
+    #
+    # Probed on the column rather than on the version, for the reason
+    # migrate.cr's own #162 comment gives above: a file stamped by
+    # another lineage's build arrives here with a number that decides
+    # nothing, and the column is the fact.
+    private def self.to_v24(conn : DB::Connection) : Bool
+      return false if column?(conn, "merge_conflicts", "block_set")
+      conn.exec "ALTER TABLE merge_conflicts ADD COLUMN block_set TEXT NOT NULL " \
+                "DEFAULT 'body' CHECK (block_set IN ('body', 'guidance'))"
+      true
     end
 
     # Is the live root object itself written in the current root

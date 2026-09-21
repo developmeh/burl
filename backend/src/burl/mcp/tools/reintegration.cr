@@ -284,6 +284,21 @@ module Burl
                     json.field "note_title", row.note_title
                     json.field "block_stable_id", row.block_stable_id
                     json.field "scalar", row.scalar?
+                    # Which block set `block_stable_id` names (#525).
+                    # Emitted beside `scalar` rather than folded into
+                    # it, because before this field `scalar: false`
+                    # *meant* "a block in `blocks`" on the wire, and a
+                    # guidance row would have inherited that reading
+                    # silently. An assistant is the audience most likely
+                    # to be reading a note's guidance in the first
+                    # place, so this is the surface where the
+                    # distinction is least affordable to leave implicit.
+                    #
+                    # `'body'` on a scalar row, where the column is
+                    # inert -- `scalar` is the field that answers that
+                    # row, and this one is only meaningful when it is
+                    # false.
+                    json.field "block_set", row.block_set
                     # `base` and `mine` are nullable for two different
                     # reasons and the distinction survives the wire:
                     # a null `base` means the block is new on both sides

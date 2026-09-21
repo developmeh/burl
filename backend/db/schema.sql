@@ -1113,6 +1113,41 @@ CREATE TABLE imports (
 -- them; a text copy would be a second, unhashed truth. Per-block
 -- resolution order is ascending `id` (insertion order), which keeps an
 -- older entry's `mine_hash` describing text that is actually there.
+--
+-- `block_set` names which block set `block_stable_id` belongs to --
+-- `'body'` or `'guidance'` (#525). A guidance line and a body block are
+-- both `BLOCK_TAG` objects, so `objects.kind` cannot tell them apart and
+-- `Import.assert_conflict_kinds!` finds either row well-formed. Getting
+-- it wrong is therefore not a malformed row but a broken resolver:
+-- `Conflicts.resolve!` wrote through `Blocks#set_text`, which is
+-- `blocks` only, so a misrouted row raises on Theirs, raises on Edited
+-- and silently succeeds on Mine.
+--
+-- The two values are `Merkle::Diff.differing_fields`' own names for this
+-- distinction, and `Import::Pass`' set constants carry the same two
+-- strings -- one vocabulary in three places rather than a third spelling
+-- invented here.
+--
+-- **Two values and not three.** A note-scalar row belongs to no block
+-- set and carries `'body'` inertly; what tells it apart is
+-- `block_stable_id = note_stable_id`, which is where `Pending#scalar?`
+-- already reads the answer, and a third value would be a second spelling
+-- of that. `Pending#guidance?` carries the `scalar?`-first order so that
+-- no reader has to remember it.
+--
+-- Declared last, after `created_at` and before the UNIQUE, because that
+-- is where `ALTER TABLE ADD COLUMN` splices a column (measured on sqlite
+-- 3.53.3: after the final column definition, not before the closing
+-- paren) and `migrate_spec`'s `should_match_a_fresh_schema` compares the
+-- stored DDL without reordering it.
+--
+-- **This rationale is up here rather than beside the column because
+-- SQLite stores a CREATE statement's text verbatim, comments included.**
+-- Measured: the same paragraphs inside the parens grew `sqlite_schema`
+-- by 1439 bytes and took a fresh database from 65 pages to 66 -- and the
+-- render fixtures paint their own file size in the window title, so it
+-- would have turned every size-painting scenario red for a comment. Up
+-- here it costs 92 bytes and no page at all.
 CREATE TABLE merge_conflicts (
     id              INTEGER PRIMARY KEY,
     import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
@@ -1124,6 +1159,7 @@ CREATE TABLE merge_conflicts (
     resolved_at     TEXT,
     resolution      TEXT,
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    block_set       TEXT NOT NULL DEFAULT 'body' CHECK (block_set IN ('body', 'guidance')),
     UNIQUE (import_id, block_stable_id)
 ) STRICT;
 
@@ -1514,4 +1550,4 @@ CREATE TABLE guidance_blocks (
 -- `Migrate.to_v23` creates one table and touches no existing row; the
 -- rehash at the end of `Migrate.run` fires off the tag rather than off
 -- this number, exactly as 22 did.
-PRAGMA user_version = 23;
+PRAGMA user_version = 24;

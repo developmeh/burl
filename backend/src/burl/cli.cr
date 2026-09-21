@@ -540,7 +540,21 @@ module Burl
           # `block_stable_id` (see `Burl::Conflicts`), so printing it as
           # "block …" would name the note twice and a block never. The
           # word changes with the row.
-          subject = row.scalar? ? "note fields" : "block #{short(row.block_stable_id)}"
+          #
+          # Three words since #525, not two: a guidance line is a block
+          # object with a block's stable id, and calling it "block"
+          # would send somebody looking in `blocks`, which is the one
+          # table it is not in. This is the ternary the column exists to
+          # make three-valued, and `#guidance?` is what orders the test
+          # so a scalar row cannot reach the guidance arm.
+          subject =
+            if row.scalar?
+              "note fields"
+            elsif row.guidance?
+              "guidance #{short(row.block_stable_id)}"
+            else
+              "block #{short(row.block_stable_id)}"
+            end
           title = one_line(row.note_title || "(deleted)")
           stdout.puts "conflict #{row.id}  note #{title.inspect} " \
                       "(#{short(row.note_stable_id)})  #{subject}"
