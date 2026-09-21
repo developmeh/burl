@@ -513,7 +513,28 @@ module Burl
 
         text_w = w - 2 * CONFLICT_PAD
         row = y + CONFLICT_TITLE_H + 6
-        subject = conflict.scalar? ? "#{conflict.note_title || "(untitled)"} - note fields" : "#{conflict.note_title || "(untitled)"} - one block"
+        # Three subjects since #525, not two. "one block" on a guidance
+        # row would send a person looking in the note's body for a line
+        # that is not there -- the same misdirection `cli.cr` prints and
+        # `burl_conflict_list` emits, in the surface where it is most
+        # expensive because the person is about to press a button.
+        #
+        # **Wording only; the treatment is unchanged and deliberately
+        # so.** The tree gutter's guidance mark draws with an alert
+        # treatment because unaccepted guidance is a debt of a different
+        # kind, and a queued merge decision must not borrow it: two
+        # debts that look alike is #510's whole failure, and a person
+        # owing an acceptance is not a person owing a merge answer. This
+        # line stays `Palette.muted` like its neighbours.
+        subject_kind =
+          if conflict.scalar?
+            "note fields"
+          elsif conflict.guidance?
+            "one guidance line"
+          else
+            "one block"
+          end
+        subject = "#{conflict.note_title || "(untitled)"} - #{subject_kind}"
         draw_text(Footer.truncate(subject, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
         row += ROW_HEIGHT

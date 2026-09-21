@@ -885,7 +885,14 @@ CREATE TABLE objects (
     -- and the reason it is one object rather than a field per key is
     -- the same reason a note's blocks are: the root hashes one child
     -- hash, and the diff descends into it only when that hash differs.
-    kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block', 'settings')),
+    --
+    -- `'guidance'` joined with `burl-note-v7` (#525): a note's guidance
+    -- as one object, named by that *note* through a marker in its body
+    -- and the first of its edges rather than among its blocks or
+    -- children -- `'settings'`' trick above, one level down. Its
+    -- members are ordinary `'block'` objects, which is what buys it the
+    -- three-way line merge a scalar field could not have.
+    kind TEXT NOT NULL CHECK (kind IN ('note', 'root', 'block', 'settings', 'guidance')),
     -- The **byte** length of `body`, stored: the same denormalisation
     -- `files.size_raw` above already makes, for a sharper reason.
     --
@@ -1106,6 +1113,41 @@ CREATE TABLE imports (
 -- them; a text copy would be a second, unhashed truth. Per-block
 -- resolution order is ascending `id` (insertion order), which keeps an
 -- older entry's `mine_hash` describing text that is actually there.
+--
+-- `block_set` names which block set `block_stable_id` belongs to --
+-- `'body'` or `'guidance'` (#525). A guidance line and a body block are
+-- both `BLOCK_TAG` objects, so `objects.kind` cannot tell them apart and
+-- `Import.assert_conflict_kinds!` finds either row well-formed. Getting
+-- it wrong is therefore not a malformed row but a broken resolver:
+-- `Conflicts.resolve!` wrote through `Blocks#set_text`, which is
+-- `blocks` only, so a misrouted row raises on Theirs, raises on Edited
+-- and silently succeeds on Mine.
+--
+-- The two values are `Merkle::Diff.differing_fields`' own names for this
+-- distinction, and `Import::Pass`' set constants carry the same two
+-- strings -- one vocabulary in three places rather than a third spelling
+-- invented here.
+--
+-- **Two values and not three.** A note-scalar row belongs to no block
+-- set and carries `'body'` inertly; what tells it apart is
+-- `block_stable_id = note_stable_id`, which is where `Pending#scalar?`
+-- already reads the answer, and a third value would be a second spelling
+-- of that. `Pending#guidance?` carries the `scalar?`-first order so that
+-- no reader has to remember it.
+--
+-- Declared last, after `created_at` and before the UNIQUE, because that
+-- is where `ALTER TABLE ADD COLUMN` splices a column (measured on sqlite
+-- 3.53.3: after the final column definition, not before the closing
+-- paren) and `migrate_spec`'s `should_match_a_fresh_schema` compares the
+-- stored DDL without reordering it.
+--
+-- **This rationale is up here rather than beside the column because
+-- SQLite stores a CREATE statement's text verbatim, comments included.**
+-- Measured: the same paragraphs inside the parens grew `sqlite_schema`
+-- by 1439 bytes and took a fresh database from 65 pages to 66 -- and the
+-- render fixtures paint their own file size in the window title, so it
+-- would have turned every size-painting scenario red for a comment. Up
+-- here it costs 92 bytes and no page at all.
 CREATE TABLE merge_conflicts (
     id              INTEGER PRIMARY KEY,
     import_id       TEXT NOT NULL REFERENCES imports(import_id) ON DELETE CASCADE,
@@ -1117,6 +1159,7 @@ CREATE TABLE merge_conflicts (
     resolved_at     TEXT,
     resolution      TEXT,
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    block_set       TEXT NOT NULL DEFAULT 'body' CHECK (block_set IN ('body', 'guidance')),
     UNIQUE (import_id, block_stable_id)
 ) STRICT;
 
@@ -1320,6 +1363,43 @@ CREATE TABLE file_settings (
     device     TEXT NOT NULL
 ) STRICT;
 
+-- ------------------------------------------------------------ guidance
+--
+-- #525.
+--
+-- A note's guidance for a model: the cascading `CLAUDE.md` idea, stored
+-- as an object of its own kind hung off the note by a named field
+-- (`burl-note-v7`'s guidance marker and first edge), never as a child note.
+--
+-- **Not a note, and that is a security decision rather than a tidiness
+-- one.** A guidance note would be a tree node with the full MCP write
+-- surface on it -- rename, move, icon, format, children -- so an agent
+-- working from the tool schemas alone could reshape the thing holding
+-- the instructions it is about to follow, without doing anything the
+-- schemas call wrong. Paul ruled on exactly that, 2026-09-12.
+--
+-- **Deliberately `blocks`' shape to the column, `rich_spans` included.**
+-- Nothing writes guidance spans yet and the UI is outside this slice. The
+-- column is here because the question this shape had to answer is *can a second
+-- block-structured thing merge*, and `Import`'s block merge has four
+-- text tiers and a rich-spans carve-out above them. A row that could not
+-- carry a span would route around that carve-out and answer a narrower
+-- question while looking like it had answered this one.
+--
+-- `stable_id` is UNIQUE across the file for `blocks.stable_id`'s reason,
+-- and `Checkout` restores these in the same two-phase delete-then-insert
+-- it already uses there, for the same reason: a line that moved between
+-- two rewritten notes would collide with its old row.
+CREATE TABLE guidance_blocks (
+    id         INTEGER PRIMARY KEY,
+    note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    ordinal    TEXT NOT NULL,
+    text       TEXT NOT NULL DEFAULT '',
+    rich_spans TEXT,
+    stable_id  TEXT NOT NULL UNIQUE,
+    UNIQUE (note_id, ordinal)
+) STRICT;
+
 -- ------------------------------------------------------------- version
 --
 -- The schema version this file *is*, stamped into the database header so
@@ -1462,4 +1542,12 @@ CREATE TABLE file_settings (
 -- And the paragraph above earned itself a third time, from the other
 -- direction: this line was found by the eleven-red run it predicts,
 -- inside the same commit that added the column.
-PRAGMA user_version = 22;
+--
+-- **23 is #525's guidance**: `guidance_blocks`, a second block set hung
+-- off a note by `note_id`, and the serialisation moves to
+-- `burl-note-v7` -- a marker byte in the note's body saying whether it
+-- carries guidance, and the guidance object's hash first in its edges.
+-- `Migrate.to_v23` creates one table and touches no existing row; the
+-- rehash at the end of `Migrate.run` fires off the tag rather than off
+-- this number, exactly as 22 did.
+PRAGMA user_version = 24;

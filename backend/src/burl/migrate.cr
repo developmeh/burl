@@ -218,7 +218,23 @@ module Burl
     # `Merkle.serialize_note` covers. It is an `ALTER TABLE ADD COLUMN`
     # and rewrites no row, so it sits between `#to_v21` and the rehash
     # rather than among the steps that have to precede v21.
-    CURRENT_VERSION = 22
+    #
+    # **23 is `guidance_blocks`, `'guidance'` in `objects.kind`, and
+    # the note tag moving to `burl-note-v7`** (#525). It creates one
+    # table, widens one CHECK, and rewrites no existing row -- so it
+    # sits beside v22 rather than among the steps that have to precede
+    # v21, and above the rehash for `#to_v18`'s reason: `Merkle#compute`
+    # reads `guidance_blocks` to build a note's guidance object, so the
+    # table has to exist before the tree is built.
+    #
+    # **24 is `merge_conflicts.block_set`** (#525): which block set a
+    # queued row's `block_stable_id` names, so a guidance conflict is an
+    # ordinary one. An `ALTER TABLE ADD COLUMN` with a CHECK on the new
+    # column alone -- `#to_v22`'s shape, legal on a populated STRICT
+    # table and rewriting no row. It is the only step here that is
+    # indifferent to the rehash: `merge_conflicts` is not a table
+    # `Merkle.serialize_note` reads.
+    CURRENT_VERSION = 24
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -552,6 +568,23 @@ module Burl
             # ...and the trigger half of v22, with a probe of its own --
             # see `#to_v22_trigger` for why one guard cannot cover both.
             migrated = true if to_v22_trigger(conn)
+            # v23 (#525): `guidance_blocks` and `'guidance'` in
+            # `objects.kind`. Above the rehash for `to_v18`'s reason
+            # exactly -- `Merkle#compute` reads `guidance_blocks` to
+            # build a note's guidance object, so the table has to exist
+            # before the tree is built. The note tag moves to
+            # `burl-note-v7` in the same step, and that needs no drop of
+            # its own: `#live_tree_current?` reads a *note's* tag, which
+            # is the case it was written for.
+            migrated = true if to_v23(conn)
+            # v24 (#525): `merge_conflicts.block_set`. Below v23 because
+            # the column exists to describe rows about the set v23 adds,
+            # and **anywhere relative to the rehash**, unlike its two
+            # neighbours: `merge_conflicts` is not a table
+            # `Merkle.serialize_note` reads, so this step cannot
+            # invalidate a tree or need one. It is here rather than lower
+            # only so the version steps stay in one run.
+            migrated = true if to_v24(conn)
             # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
             # and **it has no version number at all** -- not even a
             # skipped one. See `#live_tree_current?` for why the tag on
@@ -2930,6 +2963,111 @@ module Burl
       sql = conn.query_one?(
         "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'objects'", as: String?)
       !!sql.try(&.includes?("'settings'"))
+    end
+
+    # #525, for the guidance kind.
+    #
+    # `objects_allow_settings?`' technique for its reason: a CHECK has
+    # no `pragma_` to introspect it, so the stored DDL is the only place
+    # the answer is written.
+    private def self.objects_allow_guidance?(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'objects'", as: String?)
+      !!sql.try(&.includes?("'guidance'"))
+    end
+
+    # 22 -> 23: a note's guidance, as an object of its own kind hung off
+    # the note by a named field (#525, option D).
+    #
+    # ## Why the table is `blocks`' shape exactly, `rich_spans` included
+    #
+    # Nothing writes guidance spans yet and the UI is outside this
+    # slice, so the column is dead weight on its own terms. It is here
+    # because the question this shape had to answer is *can a second
+    # block-structured thing merge*, and `Import`'s block merge has
+    # **four text tiers and a rich-spans carve-out**. A guidance row
+    # that could not carry a span would route around the carve-out, and
+    # the answer would be about a narrower question than the one asked
+    # while looking like it had answered this one. The shapes being
+    # identical is what lets the merge be the *same code* rather than a
+    # second copy of it.
+    #
+    # ## What this does NOT do
+    #
+    # No acceptance table, no `enable` pin, no cascade, no MCP tool, no
+    # UI. Those are the rest of #525; this slice is storage, drain and
+    # revert, and its question was only whether the shape merges and
+    # reverts.
+    private def self.to_v23(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "guidance_blocks")
+        conn.exec <<-SQL
+          CREATE TABLE guidance_blocks (
+              id         INTEGER PRIMARY KEY,
+              note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+              ordinal    TEXT NOT NULL,
+              text       TEXT NOT NULL DEFAULT '',
+              rich_spans TEXT,
+              stable_id  TEXT NOT NULL UNIQUE,
+              UNIQUE (note_id, ordinal)
+          ) STRICT
+          SQL
+        changed = true
+      end
+      unless objects_allow_guidance?(conn)
+        widen_object_kinds(conn, %w[note root block settings guidance])
+        changed = true
+      end
+      changed
+    end
+
+    # 23 -> 24: which block set a queued conflict names (#525).
+    #
+    # A guidance line and a body block are both `BLOCK_TAG` objects, so
+    # `Import.assert_conflict_kinds!` finds a guidance row **well-formed**
+    # -- it checks `objects.kind` and the kind genuinely is `block`. What
+    # the row could not say is which table `Conflicts.resolve!` should
+    # write, and `Blocks#set_text` is `blocks` only. Read off
+    # `Blocks#note_id_of`, getting that wrong is not a bad row: `Theirs`
+    # and `Edited` raise `no block <id>` on a person's click -- past every
+    # rescue list in the app and the CLI both -- while `Mine` takes no
+    # write path and silently stamps the row resolved.
+    #
+    # Paul ruled a column on this table over a second queue table
+    # (2026-09-21): one queue, one resolver, one gutter surface. A second
+    # table is #365's trap a third time -- `merge_conflicts` and
+    # `write_conflicts` already each answer `count: 0` about the other's
+    # rows.
+    #
+    # ## `ALTER`, not a rebuild, and the UNIQUE is why somebody will ask
+    #
+    # `UNIQUE (import_id, block_stable_id)` does not name the set, so two
+    # rows of one import could in principle collide across the two
+    # tables. Widening it would cost the twelve-step rebuild, and it buys
+    # nothing: that constraint **already** spans more than one id
+    # namespace -- a note-scalar row parks the *note's* stable id in that
+    # column -- so global uniqueness of a minted id is an assumption this
+    # table makes today, and `guidance_blocks.stable_id` is a third
+    # member of it rather than a new one.
+    #
+    # ## The column name is not free
+    #
+    # `.hash_columns_are_binary?` decides whether v21 has run by regex
+    # over this table's stored DDL, matching
+    # `(hash|parent_hash|child_hash|base_hash|mine_hash|theirs_hash|...)
+    # \s+TEXT`. A new TEXT column whose name lands in that alternation
+    # would make every migrated file read as **unmigrated** and re-run
+    # the whole store rebuild, silently. `block_set` does not match.
+    #
+    # Probed on the column rather than on the version, for the reason
+    # migrate.cr's own #162 comment gives above: a file stamped by
+    # another lineage's build arrives here with a number that decides
+    # nothing, and the column is the fact.
+    private def self.to_v24(conn : DB::Connection) : Bool
+      return false if column?(conn, "merge_conflicts", "block_set")
+      conn.exec "ALTER TABLE merge_conflicts ADD COLUMN block_set TEXT NOT NULL " \
+                "DEFAULT 'body' CHECK (block_set IN ('body', 'guidance'))"
+      true
     end
 
     # Is the live root object itself written in the current root

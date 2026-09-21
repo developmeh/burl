@@ -118,7 +118,7 @@ describe Burl::Database do
         db = Burl::Database.create(path)
         begin
           objects = db.db.scalar("SELECT count(*) FROM sqlite_master").as(Int64)
-          objects.should eq(62)
+          objects.should eq(65)
         ensure
           db.close
         end

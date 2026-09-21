@@ -211,6 +211,33 @@ module Burl
                 if @mode == Mode::Conflicts && (c = current_conflict)
                   j.field "note", c.note_title || ""
                   j.field "scalar", c.scalar?
+                  # #525. Without this the manifest cannot tell a
+                  # guidance conflict from a body one, and the rules
+                  # layer reads the panel's kind off exactly this
+                  # object -- `rules.cr` takes `conflicts["scalar"]`
+                  # into `conflict_scalar`, which three `.rules` files
+                  # assert on.
+                  #
+                  # **No `.rules` can assert this one yet, and the
+                  # reason is not cost.** A conflict scenario is built
+                  # by DRIVING the app (`scenarios.tsv`'s
+                  # `import-copy … merge-preview-apply`), not by
+                  # seeding a row, and #525 ships no UI verb that
+                  # writes guidance -- so a scripted run cannot
+                  # construct a guidance conflict at all. The
+                  # `rules.cr` getter and its directive are therefore
+                  # NOT added here: a directive no scenario can
+                  # exercise is the escape hatch #205 refuses, and the
+                  # next person would inherit it by copying a
+                  # neighbour.
+                  #
+                  # The field is written now because it is the
+                  # prerequisite and it is forensic on its own -- `jq`
+                  # over a manifest dir answers "which kind was on the
+                  # panel" today. It becomes assertable the day #525's
+                  # UI slice gives a script a way to edit guidance, and
+                  # that is one getter and one `when` clause away.
+                  j.field "block_set", c.block_set
                   j.field "base", c.base_text || ""
                   j.field "mine", c.mine_text || ""
                   j.field "theirs", c.theirs_text

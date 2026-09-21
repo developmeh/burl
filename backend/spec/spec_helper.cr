@@ -162,7 +162,7 @@ end
 # tree, so a migrated file holds no v2, v3 or v4 object, and
 # `.parse_note` reads exactly one tag again. A fixture that plants bytes
 # no reader accepts can only assert that they are refused -- which
-# `merkle_spec`'s "refuses every superseded note tag, v4 included" does
+# `merkle_spec`'s "refuses every superseded note tag, v6 included" does
 # directly, off the current serialiser, without a frozen copy of a dead
 # format to maintain.
 #

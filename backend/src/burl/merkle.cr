@@ -244,10 +244,33 @@ module Burl
     #
     # `BLOCK_TAG` and `SETTINGS_TAG` do not move: neither object names
     # another object, so neither has a byte to lose.
-    NOTE_TAG     = "burl-note-v6"
+    #
+    # ## v7: the third child kind, one level down (#525)
+    #
+    # `file_settings` above is the trick applied at the *root*: an
+    # object of its own kind, named by a marker in front of the children
+    # rather than among them, so every walker over notes keeps walking
+    # notes with no edit. `burl-note-v7` applies the same trick one
+    # level down -- a note says whether it carries **guidance**, and the
+    # guidance object is a counted list of `BLOCK_TAG` hashes.
+    #
+    # **Reusing `BLOCK_TAG` rather than inventing a guidance-line tag is
+    # the whole reason this shape was chosen over a scalar field** (#525
+    # option D over option B). A block is what `Import`'s three-way
+    # merge is written over, so guidance that is made of blocks can
+    # merge line by line; a scalar could only take last-writer-wins,
+    # which on prose discards one side silently.
+    #
+    # Its hash goes **first** in the note's `object_edges`, matching
+    # `#root_edges`' settings-first ordering for the same reason: the
+    # partition a reader needs is in the *body*, and the edge list is
+    # flat, ordered and kind-blind. The body says `+` or `-`; it never
+    # says which hash, because since v5 no body does.
+    NOTE_TAG     = "burl-note-v7"
     ROOT_TAG     = "burl-tree-v3"
     BLOCK_TAG    = "burl-block-v1"
     SETTINGS_TAG = "burl-settings-v1"
+    GUIDANCE_TAG = "burl-guidance-v1"
 
     # ## The superseded note tags are GONE, and that is a disposition
     # rather than a leftover (#542)
@@ -396,7 +419,16 @@ module Burl
       # default: those bytes did not cover attachments, so there is no
       # v3 note whose attachments were anything else *as far as its
       # hash was concerned*. See `NOTE_TAG_V3`.
-      attached : Attached = Attached.none
+      attached : Attached = Attached.none,
+      # #525. The note's guidance object's hash -- edge 0 when the
+      # body's marker is `+` -- or nil for a note carrying none.
+      #
+      # **Nil is a state a v7 note really is in, not an absent field.**
+      # The marker is always present and always read, so this is never
+      # "what an older tag reads back as"; it is the note saying it has
+      # no guidance. The default is here so a caller building a note
+      # object by hand need not spell it.
+      guidance : String? = nil
 
     # A parsed block object.
     record BlockObject,
@@ -419,6 +451,21 @@ module Burl
     record RootObject,
       settings : String?,
       children : Array(String)
+
+    # A parsed guidance object (#525): the block hashes of the guidance
+    # attached to one note, in `ordinal` order.
+    #
+    # It is deliberately the *same* list shape a note's blocks take, and
+    # its members are ordinary `BLOCK_TAG` objects, so
+    # `Merkle#block_object` reads them and `Import`'s three-way block
+    # merge is the same code rather than a second copy of it.
+    #
+    # `blocks` comes off `object_edges` rather than out of the body,
+    # since v5 and for #542's reason: the body carries the count that
+    # partitions the edge list, and no hash.
+    record GuidanceObject,
+      hash : String,
+      blocks : Array(String)
 
     # An object ready to be written: its hash, its kind, the bytes that
     # go in `objects.body`, and the object hashes that go in
@@ -516,7 +563,8 @@ module Burl
     # nothing at all, which is the whole failure this excludes.
     def self.serialize_note(row : Row, parent_stable_id : String?,
                             block_count : Int32, child_count : Int32,
-                            attached : Attached = Attached.none) : String
+                            attached : Attached = Attached.none,
+                            has_guidance : Bool = false) : String
       String.build do |io|
         net(io, NOTE_TAG)
         net(io, row.stable_id)
@@ -543,6 +591,17 @@ module Burl
         # -- it is inside the hash -- so this is the last chance to put
         # it anywhere.
         net(io, row.archived ? "1" : "0")
+        # Since `burl-note-v7` (#525). A bare `+`/`-` marker and **not
+        # the hash**: since v5 no object hash appears in an object's
+        # body, it is an edge. So this says only *whether* there is a
+        # guidance object, exactly as `serialize_root` says whether
+        # there is a settings one, and `#recompute_now!` writes that
+        # hash first in the edge list.
+        #
+        # Here, with the note's other fields, for `archived`'s reason
+        # directly above: carrying guidance is a fact about the note,
+        # and the lists after it are its content.
+        io << (has_guidance ? '+' : '-')
         # Since `burl-note-v4` (#60, ADR-0042). Three lists rather than
         # one because the three kinds carry different identities:
         # tier 1 is named by a filename the schema keeps unique per
@@ -645,6 +704,30 @@ module Burl
         net(io, ROOT_TAG)
         io << (has_settings ? '+' : '-')
         net(io, child_count.to_s)
+      end
+    end
+
+    # The bytes a note's guidance hashes to (#525): the count of the
+    # `BLOCK_TAG` hashes it names, and nothing else. The hashes
+    # themselves are its `object_edges`, since v5 and for #542's reason
+    # -- an object hash never appears in an object's body.
+    #
+    # **No note id and no stable id of its own**, deliberately. A
+    # guidance object is named by exactly one note, so its identity is
+    # already carried by the thing that points at it; putting the note's
+    # id inside would mean two notes with identical guidance hash
+    # differently, which costs deduplication and buys nothing a reader
+    # can use. This is the same reasoning `serialize_settings` applies
+    # to a file's pins one level up.
+    #
+    # The consequence to know rather than discover: **two notes whose
+    # guidance reads the same share one object.** That is correct for a
+    # content-addressed store and it means a guidance object's hash
+    # cannot be used to work out which note it belongs to.
+    def self.serialize_guidance(block_count : Int32) : String
+      String.build do |io|
+        net(io, GUIDANCE_TAG)
+        net(io, block_count.to_s)
       end
     end
 
@@ -808,6 +891,12 @@ module Burl
       # no absent case to mark. Read positionally like everything above
       # it, and the exact tag check is what makes that safe.
       archived = reader.net == "1"
+      # Since `burl-note-v7` (#525). A bare marker with no payload, read
+      # with `flag` for the reason `serialize_root`'s settings marker
+      # has one: since v5 no object hash appears in a body, so this says
+      # only *whether* there is a guidance object and the hash itself is
+      # edge 0.
+      has_guidance = reader.flag
       files = Array(FileEntry).new
       reader.net.to_i.times do
         files << FileEntry.new(reader.net, reader.opt, reader.net)
@@ -822,14 +911,45 @@ module Burl
       block_count = reader.net.to_i? || raise Error.new("block count is not a number")
       child_count = reader.net.to_i? || raise Error.new("child count is not a number")
       reader.done!
-      unless edges.size == block_count + child_count
+      # The guidance edge is counted by a marker rather than by a
+      # number, which is its one difference from the two counts above:
+      # there is at most one, so a count would admit a state the marker
+      # cannot spell.
+      guidance_count = has_guidance ? 1 : 0
+      unless edges.size == guidance_count + block_count + child_count
         raise Error.new(
-          "#{hash} names #{block_count} block(s) and #{child_count} child note(s) " \
-          "but has #{edges.size} edge(s)")
+          "#{hash} names #{guidance_count} guidance object(s), #{block_count} block(s) " \
+          "and #{child_count} child note(s) but has #{edges.size} edge(s)")
       end
       NoteObject.new(hash, stable_id, parent_stable_id, sort_key, title,
         format, extension, icon, rich_spans, archived,
-        edges[0, block_count], edges[block_count, child_count], attached)
+        edges[guidance_count, block_count],
+        edges[guidance_count + block_count, child_count],
+        attached, has_guidance ? edges[0] : nil)
+    end
+
+    # #525. Strict for `.parse_note`'s reason: a guidance object that
+    # does not open with its own tag is not a guidance object, and
+    # saying so here beats returning an empty list that reads as "this
+    # note has no guidance".
+    #
+    # `edges` is its `object_edges` row set, for `.parse_note`'s reason
+    # and with its failure mode: the body's count must consume `edges`
+    # exactly, so a missing or extra edge raises rather than handing
+    # back a plausible wrong list.
+    def self.parse_guidance(hash : String, text : String,
+                            edges : Array(String)) : GuidanceObject
+      reader = Reader.new(text)
+      tag = reader.net
+      unless tag == GUIDANCE_TAG
+        raise Error.new("#{hash} is not a #{GUIDANCE_TAG} object (tag #{tag.inspect})")
+      end
+      block_count = reader.net.to_i? || raise Error.new("block count is not a number")
+      reader.done!
+      unless edges.size == block_count
+        raise Error.new("#{hash} names #{block_count} block(s) but has #{edges.size} edge(s)")
+      end
+      GuidanceObject.new(hash, edges)
     end
 
     def self.parse_block(hash : String, text : String) : BlockObject
@@ -964,6 +1084,7 @@ module Burl
       when "root"     then ROOT_TAG
       when "block"    then BLOCK_TAG
       when "settings" then SETTINGS_TAG
+      when "guidance" then GUIDANCE_TAG
       end
     end
 
@@ -1168,22 +1289,24 @@ module Burl
       # **`ELSE ''` is not decoration, and it is a defect fix that rode
       # in with #542 rather than part of the encoding change.** Found by
       # `burl-a1` while adding a fifth `objects.kind` on its own branch:
-      # without an `ELSE`, a kind none of the four arms names yields
-      # NULL, `x <> NULL` is NULL rather than true, and **an object of
-      # that kind can never be reported here however it is written**.
-      # Its mutation is the evidence -- making an arm never match left
-      # all three pre-existing `tag_mismatches` examples green, three
+      # without an `ELSE`, a kind none of the arms names yields NULL,
+      # `x <> NULL` is NULL rather than true, and **an object of that
+      # kind can never be reported here however it is written**. Its
+      # mutation is the evidence -- making an arm never match left all
+      # three pre-existing `tag_mismatches` examples green, three
       # examples that could not see the hole they were written beside.
       #
-      # The population is exactly the one this method exists for. The
-      # `CHECK` on `objects.kind` admits four values, so burl cannot
-      # write a fifth -- but a file repaired by something that did not
-      # enforce it can hold one, which is the same route
-      # `BodyMismatch::Reason::Missing` documents for a foreign key.
-      # `''` is never a body prefix, so an unknown kind is always
-      # reported; the `instr(body, ',') = 0` arm below still covers a
-      # body with no netstring at all.
-      @db.query(<<-SQL, NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG) do |rs|
+      # That fifth kind is `'guidance'` and it is now here (#525), which
+      # is the case the paragraph above was written in anticipation of:
+      # the arm was added and the `ELSE` is what made adding it safe to
+      # get wrong. The `CHECK` on `objects.kind` admits **five** values
+      # today, so burl cannot write a sixth -- but a file repaired by
+      # something that did not enforce it can hold one, which is the
+      # same route `BodyMismatch::Reason::Missing` documents for a
+      # foreign key. `''` is never a body prefix, so an unknown kind is
+      # always reported; the `instr(body, ',') = 0` arm below still
+      # covers a body with no netstring at all.
+      @db.query(<<-SQL, NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG) do |rs|
         SELECT hash, kind, substr(body, 1, instr(body, ',')) AS head
         FROM objects
         WHERE substr(body, 1, instr(body, ',') - 1) <> (
@@ -1192,6 +1315,7 @@ module Burl
             WHEN 'root'     THEN length(:root)     || ':' || :root
             WHEN 'block'    THEN length(:block)    || ':' || :block
             WHEN 'settings' THEN length(:settings) || ':' || :settings
+            WHEN 'guidance' THEN length(:guidance) || ':' || :guidance
             ELSE ''
           END)
           OR instr(body, ',') = 0
@@ -1414,6 +1538,18 @@ module Burl
       Merkle.parse_settings(hash, text)
     end
 
+    # #525: the guidance object a note names, or nil for a note carrying
+    # none. `#root_settings`' shape one level down.
+    def note_guidance(hash : String) : GuidanceObject?
+      guidance_hash = note_object(hash).guidance || return nil
+      guidance_object(guidance_hash)
+    end
+
+    def guidance_object(hash : String) : GuidanceObject
+      text = object(hash) || raise Error.new("no object #{hash}")
+      Merkle.parse_guidance(hash, text, edges_of(hash))
+    end
+
     # The hash the tree at `hash` takes when **restated in the
     # serialisation this build writes** -- the same tree, the same words,
     # the same order, spelled with today's tags (ticket #479).
@@ -1467,16 +1603,104 @@ module Burl
     # again, so an object this build cannot write is one `#restated`
     # cannot read. **For every tree that exists, `#restated(h) == h`.**
     #
+    # ## THAT LEDGER EXPIRED, AND IT EXPIRED BEFORE THIS BRANCH (#525,
+    # measured 2026-09-21)
+    #
+    # The paragraph above is kept because it is the argument, and it is
+    # **false as a statement about today's files**. It was true of one
+    # moment: migration 21 had just cleared the store, so the newest
+    # bump was also the only tag anything was written in. Every bump
+    # since has widened the population it says is empty, because none
+    # of them clears the store -- the rehash at the end of
+    # `Migrate.run` rewrites the **live** tree and leaves every object
+    # reachable only from a checkpoint, a retained history root or a
+    # fork pin exactly where it was, in the tag it was written in.
+    #
+    # **#538 shipped that, not #525.** Measured on real bytes with both
+    # arms, and with a positive control so the failure is a fact about
+    # the tag and not about the fixture:
+    #
+    #   - a file written by a `burl-note-v5` build, carrying a history
+    #     root, opened by a `burl-note-v6` build: `Checkout.revert!` to
+    #     that root raises *"is not a burl-note-v6 object (tag
+    #     burl-note-v5)"*. That is master today, v1.53.0.
+    #   - the same file opened by the build that wrote it: the revert
+    #     succeeds and restores the old title. The control.
+    #   - a `burl-note-v6` file under this branch's v7: raises the same
+    #     way, one tag along.
+    #
+    # So `#restated` cannot read the objects it exists to restate, and
+    # has not been able to since the first bump after #542. **The
+    # method is not broken; rule 4 took its subject away** -- it can
+    # only restate what a parser will read, and the parser reads one
+    # tag.
+    #
+    # **How reachable it is, corrected -- the first answer here was
+    # wrong and is stated rather than quietly replaced.** This
+    # paragraph said "nothing calls it: not the UI, not the CLI, not
+    # the MCP", and concluded a correctness debt with no reachable
+    # surface. **`play.cr:100` calls `db.revert_to!`**, which is the
+    # by-hand playground verb and is run by people here. The claim was
+    # false when typed, and it was false for a reason worth copying
+    # down: the grep behind it was scoped to `backend/src` and
+    # `ui/src`, and `play.cr` sits at the repo root, so the instrument
+    # could not have found it however many times it was run. A
+    # universal claim is only as wide as the paths it searched.
+    #
+    # What stands: this is not on a release note because no shipped
+    # surface reaches it -- the UI and the CLI genuinely have no revert
+    # verb, checked again -- and it is a defect on the day #153's verb
+    # gets one. What does not stand is "nothing calls it".
+    #
+    # It is filed rather than fixed here, because the ways out -- clear
+    # the store on every bump, re-admit older tags to `.parse_note`,
+    # accept that a pre-upgrade target is unrevertable, or dispatch a
+    # reader on the tag actually found -- are a decision about rule 4
+    # rather than about guidance.
+    #
+    # **Filed as #565 and INITIALLY ruled, 2026-09-21 -- then REOPENED
+    # the same day. The reopening is three paragraphs down and it is
+    # the live state; this paragraph is the answer that was superseded.**
+    # The ruling as it stood that morning: Paul
+    # chose to accept that a pre-upgrade target stays unrevertable and
+    # to say so where #153's verb will be written. Rejected: clearing
+    # the object store on every bump (his history dropped a second time
+    # in a week, for a problem with no reachable surface); re-admitting
+    # older tags to `.parse_note` (the exact failure rule 4 exists to
+    # prevent); and a version-dispatched parser choosing a reader by
+    # the tag found -- rejected on its failure mode rather than its
+    # cost, since a reader per retired tag **rots silently**: nothing
+    # here exercises a v5 reader once no v5 file exists.
+    #
+    # **AND REOPENED THE SAME DAY.** That ruling rested on "no reachable
+    # surface", which is the claim corrected above -- `play.cr:100` was
+    # always a caller. With a real caller in view the version-dispatched
+    # parser became the live candidate, and #565 is open again rather
+    # than closed as documentation. **Read the ticket, not this
+    # paragraph, for what was finally decided**: this file's job is to
+    # say that the invariant three paragraphs up is false and why, and
+    # that is true under every option on the table.
+    #
+    # One phrasing to avoid, because it circulated and reads as a fix:
+    # clearing the object store does make the invariant true again, and
+    # it does so **by emptiness**. It does not repair a revert to a
+    # pre-bump root; it deletes the root being reverted to.
+    #
+    # So whoever wires `Database#revert_to!` to a surface inherits this
+    # constraint rather than discovers it. That is what #565 is for.
+    #
     # It is kept rather than deleted, and the reason is not sentiment:
-    # `revert!`'s equality is the thing that cannot survive a tag bump,
-    # this is the repair for it, and the next bump (#525's guidance
-    # field, whenever it lands) may not come with a rebuild-and-drop.
-    # Deleting it would mean rediscovering #479 the hard way.
+    # `revert!`'s equality is the thing that cannot survive a tag bump
+    # and this is the repair for it. The paragraph here used to say the
+    # next bump "may not come with a rebuild-and-drop"; two of them now
+    # have not, so that is no longer a forecast. Deleting the method
+    # would mean rediscovering #479 the hard way on the day rule 4 is
+    # revisited.
     #
     # **What is NOT written is an example asserting the non-identity
     # arm.** One could only be built by planting bytes no reader
     # accepts, so it would be asserting the refusal -- which
-    # `merkle_spec`'s "refuses every superseded note tag, v4 included"
+    # `merkle_spec`'s "refuses every superseded note tag, v6 included"
     # does directly. An assertion that cannot fail is not written here;
     # it is ledgered, with its reason, in this paragraph.
     # `history_spec` carries the same note where #479's example stood.
@@ -1521,10 +1745,21 @@ module Burl
         # rather than what the file now holds -- see the method header.
         blocks = note.blocks.map { |block| restated(block) }
         kids = note.children.map { |child| restated(child) }
+        # #525. Restated rather than passed through for the settings
+        # field's reason one level up: a stale guidance object under a
+        # stale note would otherwise make the note restate to bytes
+        # naming an object nobody would rebuild.
+        guidance = note.guidance.try { |hash_of| restated(hash_of) }
+        edges = guidance ? [guidance] + blocks + kids : blocks + kids
         Blob.of("note",
           Merkle.serialize_note(row, note.parent_stable_id, blocks.size, kids.size,
-            note.attached),
-          blocks + kids).hash
+            note.attached, !guidance.nil?),
+          edges).hash
+      when "guidance"
+        restated_blocks = guidance_object(hash).blocks.map { |block| restated(block) }
+        Blob.of("guidance",
+          Merkle.serialize_guidance(restated_blocks.size),
+          restated_blocks).hash
       when "block"
         block = block_object(hash)
         Blob.of("block",
@@ -1730,14 +1965,32 @@ module Burl
       # child-before-parent discipline `#compute` builds its `blobs` array
       # in, for the same reason.
       store_leaves(block_blobs)
+      # #525. Its own leaves first, then the object naming them, then
+      # the note naming that -- the same child-before-parent discipline
+      # one level deeper.
+      guidance = guidance_blob(note_id)
+      if guidance
+        store_leaves(guidance[1])
+        store(guidance[0])
+      end
+      guidance_hash = guidance.try(&.[0].hash)
       text = Merkle.serialize_note(row, parent_stable_id_of(row.parent_id),
-        block_hashes.size, children.size, attached_of(note_id))
-      # `object_edges` gets one flat ordered list: blocks, then child
-      # notes. GC only asks what is reachable, and a block object that no
-      # edge named would be collected out from under the note that hashes
-      # it -- and since v5 that list is the ONLY copy, which is why the
-      # body above carries the two counts that partition it.
-      hash = store(Blob.of("note", text, block_hashes + children))
+        block_hashes.size, children.size, attached_of(note_id), !guidance_hash.nil?)
+      # `object_edges` gets one flat ordered list: the guidance object
+      # if there is one, then blocks, then child notes. GC only asks
+      # what is reachable, and a block object that no edge named would
+      # be collected out from under the note that hashes it -- and since
+      # v5 that list is the ONLY copy, which is why the body above
+      # carries the marker and the two counts that partition it.
+      #
+      # **Guidance first, matching `#root_edges`.** The list is flat and
+      # carries no kind of its own, so the partition a reader needs is
+      # the body's -- a `+` guidance marker means edge 0 is the guidance
+      # object, and the counted block and child lists say where the rest
+      # divide. That is the rule `.parse_root_object` has followed since
+      # ADR-0040, one level up.
+      edges = guidance_hash ? [guidance_hash] + block_hashes + children : block_hashes + children
+      hash = store(Blob.of("note", text, edges))
       @db.exec(<<-SQL, note_id, Merkle.bin(hash))
         INSERT INTO note_hashes (note_id, hash) VALUES (:note_id, :hash)
         ON CONFLICT(note_id) DO UPDATE SET hash = excluded.hash
@@ -2416,6 +2669,44 @@ module Burl
       blocks
     end
 
+    # #525: a note's guidance lines, in `ordinal` order.
+    #
+    # `Blocks::Block` unchanged, because the rows are the same shape --
+    # which is the point rather than a convenience. Every block these
+    # become is an ordinary `BLOCK_TAG` object, so `Import`'s three-way
+    # merge is the same code and not a second copy of it.
+    private def guidance_blocks_of(note_id : Int64) : Array(Blocks::Block)
+      blocks = [] of Blocks::Block
+      @db.query(<<-SQL, note_id) do |rs|
+        SELECT id, note_id, ordinal, text, rich_spans, stable_id
+        FROM guidance_blocks WHERE note_id = :note_id ORDER BY ordinal
+        SQL
+        rs.each { blocks << read_block(rs) }
+      end
+      blocks
+    end
+
+    # The guidance blob for a note, or nil for a note carrying none
+    # (#525).
+    #
+    # **Nil rather than an empty-list object, and the two are different
+    # hashes.** A note with no guidance must serialise the way a v6 note
+    # did -- a `-` marker and no edge -- or every existing note would
+    # acquire a guidance object on rehash and the store would grow by
+    # one object per note for a feature nobody used.
+    #
+    # Returns the leaf blobs beside it because the caller has to store
+    # them *before* the object that names them, the same
+    # child-before-parent discipline `#recompute_now!` already applies
+    # to a note's own blocks.
+    private def guidance_blob(note_id : Int64) : {Blob, Array(Blob)}?
+      rows = guidance_blocks_of(note_id)
+      return nil if rows.empty?
+      leaves = rows.map { |block| Merkle.block_blob(block) }
+      hashes = leaves.map(&.hash)
+      {Blob.of("guidance", Merkle.serialize_guidance(hashes.size), hashes), leaves}
+    end
+
     private def read_block(rs : DB::ResultSet) : Blocks::Block
       Blocks::Block.new(
         id: rs.read(Int64),
@@ -2469,10 +2760,13 @@ module Burl
       # `merkle_spec` assertion, so a query per note would make proving the
       # invariant cost more than maintaining it.
       blocks = all_blocks
+      # #525, and one query for the reason directly above.
+      guidance = all_guidance_blocks
 
       hashes = {} of Int64 => String
       blobs = [] of Blob
-      children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs, attached_by_note)
+      children = hash_children(nil, by_parent, blocks, stable_ids, hashes, blobs, attached_by_note,
+        guidance)
       settings = settings_blob
       blobs << settings if settings
       root_text = Merkle.serialize_root(children.size, !settings.nil?)
@@ -2512,18 +2806,42 @@ module Burl
                               stable_ids : Hash(Int64, String),
                               hashes : Hash(Int64, String),
                               blobs : Array(Blob),
-                              attached : Hash(Int64, Attached) = Hash(Int64, Attached).new) : Array(String)
+                              attached : Hash(Int64, Attached) = Hash(Int64, Attached).new,
+                              guidance : Hash(Int64, Array(Blocks::Block)) = Hash(Int64, Array(Blocks::Block)).new) : Array(String)
       (by_parent[parent_id]? || [] of Row).map do |row|
-        kids = hash_children(row.id, by_parent, blocks, stable_ids, hashes, blobs, attached)
+        kids = hash_children(row.id, by_parent, blocks, stable_ids, hashes, blobs, attached, guidance)
         block_hashes = (blocks[row.id]? || [] of Blocks::Block).map do |block|
           blob = Merkle.block_blob(block)
           blobs << blob
           blob.hash
         end
+        # #525. Built here rather than through `#guidance_blob`
+        # because this path is the *independent* answer `#consistent?`
+        # compares against, and it is given its rows rather than
+        # querying for them -- the same reason `blocks` arrives as an
+        # argument. The two must spell the same bytes, which is exactly
+        # what `#consistent?` asserts.
+        guidance_rows = guidance[row.id]? || [] of Blocks::Block
+        guidance_hash =
+          unless guidance_rows.empty?
+            hashes_of = guidance_rows.map do |block|
+              blob = Merkle.block_blob(block)
+              blobs << blob
+              blob.hash
+            end
+            text = Merkle.serialize_guidance(hashes_of.size)
+            blob = Blob.of("guidance", text, hashes_of)
+            blobs << blob
+            blob.hash
+          end
         parent_stable_id = row.parent_id.try { |pid| stable_ids[pid]? }
         text = Merkle.serialize_note(row, parent_stable_id, block_hashes.size, kids.size,
-          attached[row.id]? || Attached.none)
-        blob = Blob.of("note", text, block_hashes + kids)
+          attached[row.id]? || Attached.none, !guidance_hash.nil?)
+        # Guidance first, then blocks, then child notes -- the ordering
+        # `#recompute_now!` writes and `.parse_note` reads back off the
+        # body's marker and two counts.
+        edges = guidance_hash ? [guidance_hash] + block_hashes + kids : block_hashes + kids
+        blob = Blob.of("note", text, edges)
         blobs << blob
         hashes[row.id] = blob.hash
         blob.hash
@@ -2620,6 +2938,19 @@ module Burl
       @db.query(<<-SQL) do |rs|
         SELECT id, note_id, ordinal, text, rich_spans, stable_id
         FROM blocks ORDER BY note_id, ordinal
+        SQL
+        rs.each { block = read_block(rs); grouped[block.note_id] << block }
+      end
+      grouped
+    end
+
+    # `#all_blocks` for guidance (#525), and one query for the
+    # same reason: `#compute` is asked on every `merkle_spec` assertion.
+    private def all_guidance_blocks : Hash(Int64, Array(Blocks::Block))
+      grouped = Hash(Int64, Array(Blocks::Block)).new { |h, k| h[k] = [] of Blocks::Block }
+      @db.query(<<-SQL) do |rs|
+        SELECT id, note_id, ordinal, text, rich_spans, stable_id
+        FROM guidance_blocks ORDER BY note_id, ordinal
         SQL
         rs.each { block = read_block(rs); grouped[block.note_id] << block }
       end
@@ -2883,8 +3214,8 @@ module Burl
     #
     # The prefix is exact rather than a `LIKE` pattern, and that is the
     # whole reason this is safe. `#serialize_note` writes the tag and
-    # then the stable id, both as netstrings, so a v6 note object opens
-    # with precisely `12:burl-note-v6,32:<sid>,` -- a fixed 52 bytes
+    # then the stable id, both as netstrings, so a v7 note object opens
+    # with precisely `12:burl-note-v7,32:<sid>,` -- a fixed 52 bytes
     # that no other note's object can begin with and that no field
     # further along can forge, since every field is length-prefixed.
     # Built from `NOTE_TAG` rather than spelled out, so the day the tag

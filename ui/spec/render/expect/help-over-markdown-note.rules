@@ -47,4 +47,4 @@ format markdown
 body_lines 16
 body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\nputs "hello"
 selected 3
-footer_file scenario.burl - 266.1 KB - 6 notes
+footer_file scenario.burl - 278.1 KB - 6 notes

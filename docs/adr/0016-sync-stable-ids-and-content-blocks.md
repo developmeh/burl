@@ -1207,3 +1207,95 @@ which fields collide.** It is a rule somebody writes in `Import`, not a
 consequence any storage choice produces — recorded here because #538's
 acceptance criterion presents it as the latter, and a reader arriving
 from that criterion will otherwise look for it in this serialisation.
+
+## Amendment, 2026-09-21: a note names a guidance object, and the body says only whether there is one
+
+Ticket [#525](https://todo.sr.ht/~ninjapanzer/burl/525). `burl-note-v7`
+adds a single `+`/`-` marker after `archived` and before the attachment
+lists, and the guidance object's hash becomes the note's **first edge**.
+It is the seventh note serialisation and the third in a week; the field
+list in the 2026-08-23 addendum is now four versions stale and is left
+as written, for the reason that one gives.
+
+**The marker is not the hash, and that is #542's rule rather than a
+choice made here.** Since `burl-note-v5` no object hash appears in an
+object's body — it is an edge, and the body carries whatever count or
+marker partitions the edge list. So a note says *whether* it carries
+guidance exactly as a root says whether it has pins, and a reader
+recovers the hash from edge 0. The partition rule for a note's edges is
+now: the guidance object when the marker is `+`, then `block_count`
+blocks, then `child_count` child notes.
+
+**Guidance is an object of its own kind whose members are ordinary
+`'block'` objects, and that is the whole reason this shape was chosen.**
+Paul ruled on 2026-09-12 against a guidance *note*: a tree node carries
+the full MCP write surface, so an agent working from the tool schemas
+alone could rename, move or reparent the thing holding the instructions
+it is about to follow. The alternative to an object was a scalar field,
+and a scalar can only take last-writer-wins — which on prose silently
+discards one side. Blocks are what `Import`'s three-way merge is written
+over, so guidance made of blocks merges line by line through the same
+code rather than a second copy of it.
+
+**What that reuse actually cost, measured rather than asserted.**
+`Import::Pass#merge_blocks` became `#merge_rows` with its body unchanged:
+every line of the four text tiers and the rich-spans carve-out is pure
+over a block row. Everything note-specific was at the edges — which
+table the rows come from, which they go back to, and whether the note is
+a smart view — and those are the two callers' business now. Nothing in
+the tiers had to change to serve a second block set.
+
+**One thing a drain cannot yet do, and it refuses rather than guessing.**
+A guidance line's three sides are ordinary block objects, so
+`Import.assert_conflict_kinds!` finds a queued guidance conflict
+well-formed — it checks `objects.kind`, and the kind really is `block`.
+But `merge_conflicts` carries no column naming which block set a row
+belongs to, and `Conflicts.resolve!` writes through `Blocks#set_text`,
+which is `blocks` only: `Theirs` and `Edited` would raise on a person's
+click and `Mine` would silently succeed and stamp the row resolved. The
+drain therefore refuses at queue time, naming the mechanism. Paul ruled
+on 2026-09-21 that the fix is a **column on `merge_conflicts`** rather
+than a second queue table — one queue, one resolver, one gutter surface,
+and not a third table answering `count: 0` about the other two the way
+#365 already found `merge_conflicts` and `write_conflicts` doing.
+
+**And the cost this bump carries that the two before it did not.**
+`Migrate.to_v23` creates a table and rewrites no row, so unlike
+migration 21 it does not clear the object store. The live tree rehashes
+off the tag, as #538's did — but objects written under `burl-note-v6`
+and reachable only from a checkpoint, a retained history root or a fork
+pin stay in the store, and `.parse_note` reads exactly one tag. See the
+2026-09-21 note in `Merkle#restated`'s header for what that means for a
+revert to a pre-upgrade target; it is the case that method exists for,
+and #542's rule 4 is what took its ability to answer away.
+
+That is filed as [#565](https://todo.sr.ht/~ninjapanzer/burl/565), with
+the three arms that establish it. It was ruled on 2026-09-21 as
+**accepted rather than fixed** — a pre-upgrade target stays
+unrevertable and #153's verb inherits the constraint — and **reopened
+the same day**, because that ruling rested on the claim that nothing
+outside the specs calls `Database#revert_to!` and `play.cr:100` does.
+With a real caller in view, a parser that dispatches on the tag it
+actually finds became the live candidate. **Read the ticket for what
+was finally decided**; what this ADR is recording is that a tag bump
+leaves older objects unreadable and that `Merkle#restated` can no
+longer do the job #479 built it for.
+
+One phrasing to avoid, since it circulated and sounds like a fix:
+clearing the object store on every bump does make `#restated`'s
+invariant true again, and it does so **by emptiness**. It does not
+repair a revert to a pre-bump root; it deletes the root being reverted
+to.
+
+**And what a bump costs on the largest notebook here, measured rather
+than estimated** (34.9 MB, 137 notes, ~25,000 blocks, on a quiet box,
+three trials each): the first open under the new tag takes **0.28–0.29
+s** against **0.04 s** for a steady-state open, so roughly a quarter of
+a second, once. The file grows 8,070 → 9,523 pages, and `dbstat`
+decomposes that as **+2.04 MB of `object_edges`**, +52 KB of `objects`,
+and **+3.80 MB of freelist** that a later compaction reclaims — every
+other table byte-identical. The durable cost is the edge table, because
+the 137 rebuilt note objects re-name all ~25,000 of their blocks as
+edges while the old note objects keep theirs. Block objects are not
+duplicated at all: they are content-addressed and their bytes did not
+change.
