@@ -568,7 +568,11 @@ module Burl
           else
             render_side(stdout, "base", row.base_text, "absent (new on both sides)")
             render_side(stdout, "mine", row.mine_text, "absent (deleted here; theirs edited it)")
-            render_side(stdout, "theirs", row.theirs_text, "absent")
+            render_side(stdout, "theirs", row.theirs_text,
+              # #567: the `:` slot is a note ABOUT the side, so an
+              # unreadable incoming side says why here rather than
+              # borrowing "absent", which means a side that is not there.
+              row.unreadable_reason || "absent")
           end
           # The context half of a scalar row (#385): fields this row was
           # queued for whose value the note already carries from theirs.

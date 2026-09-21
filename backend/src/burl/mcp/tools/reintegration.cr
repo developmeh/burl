@@ -318,6 +318,10 @@ module Burl
                     json.field "base", row.base_text
                     json.field "mine", row.mine_text
                     json.field "theirs", row.theirs_text
+                    # #567: an assistant reading this cannot tell a nil
+                    # theirs from an absent one, and it is the consumer
+                    # least likely to be updated. Say why, in words.
+                    json.field "unreadable", row.unreadable_reason
                     # A scalar row's two field lists (#385), empty for a
                     # block row. The three texts above render
                     # `asked_fields` and nothing else: those are the

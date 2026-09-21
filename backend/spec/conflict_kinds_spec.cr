@@ -275,12 +275,27 @@ end
 
 # The failure the guard *moves*, shown at both ends. A row that reaches
 # the table with #358's shape is accepted by SQLite, survives the commit,
-# and detonates on the next read — in `Conflicts`, about a tag, with no
+# and is met on the next read — in `Conflicts`, about a tag, with no
 # hint that a drain wrote it. The guard's contribution is not a new
 # error; it is the same error, one transaction earlier, with the writer
 # on the stack.
+#
+# **#567 changed what the read end does, and this example records it
+# rather than being quietly repaired.** It used to assert that
+# `pending_conflicts` RAISES on such a row. It no longer does: the
+# listing now catches `Merkle::Error` per row and returns the row marked
+# unreadable, because one malformed row taking the whole panel down hid
+# every other queued conflict in the file. So the read end is no longer
+# a detonation — it is a row nobody can resolve, refused cleanly at
+# `resolve!`.
+#
+# **That weakens the argument for the queue-time guard and does not
+# remove it.** A row caught at queue time names its writer; a row caught
+# at read time is a greyed line a person cannot act on and cannot
+# explain. Both halves are still asserted below, which is the point: the
+# guard is why the second one stays hypothetical.
 describe "a wrong-kind row that reaches the table anyway" do
-  it "raises at read time, which is what queue time now pre-empts" do
+  it "lists as unreadable at read time, which is what queue time pre-empts" do
     with_kinds do |k|
       k.db.db.exec(<<-SQL, hash_bin(k.root_hash), hash_bin(k.root_hash), hash_bin(k.root_hash))
         INSERT INTO imports (import_id, source_kind, fork_root, theirs_root, pre_import_root)
@@ -294,10 +309,14 @@ describe "a wrong-kind row that reaches the table anyway" do
       # Nothing objected on the way in.
       k.db.db.scalar("SELECT COUNT(*) FROM merge_conflicts").as(Int64).should eq(1)
 
-      # And this is the panel the app opens after a drain.
-      expect_raises(Burl::Merkle::Error, /is not a #{Burl::Merkle::NOTE_TAG} object/) do
-        k.db.pending_conflicts
-      end
+      # And this is the panel the app opens after a drain: it lists,
+      # rather than raising, and says the side cannot be read. The tag
+      # in the reason is the root's, which is the #358 shape showing
+      # through -- a root object where a note object belongs.
+      rows = k.db.pending_conflicts
+      rows.size.should eq(1)
+      rows.first.unreadable?.should be_true
+      rows.first.unreadable_reason.not_nil!.should contain(Burl::Merkle::ROOT_TAG)
 
       # The identical row, asked at the point of authorship instead.
       expect_raises(Burl::Import::Error, /malformed at queue time/) do
