@@ -578,7 +578,7 @@ describe Burl::Import do
     # **It is refused before any object is parsed**, and the evidence is
     # the sentence rather than an absence: the two outcomes are mutually
     # exclusive and one of them names the parser. A drain that reached
-    # `.parse_note` would say "is not a burl-note-v6 object"; this one
+    # `.parse_note` would say "is not a burl-note-v7 object"; this one
     # says the base is not here.
     #
     # The positive control is the second half and it is what makes the
@@ -621,7 +621,7 @@ describe Burl::Import do
 
         refusal = expect_raises(Burl::Import::Refused) { home.import_from!(copy_path) }
         # Named, not matched loosely: the whole point is *which* refusal.
-        refusal.message.not_nil!.should_not match(/burl-note-v6 object/)
+        refusal.message.not_nil!.should_not match(/burl-note-v7 object/)
         refusal.message.not_nil!.should contain("fork:#{copy_id}")
 
         # The control. These are the bytes a pre-migration copy's store
@@ -630,7 +630,7 @@ describe Burl::Import do
         # fact about the parser.
         sid = "a" * 32
         stale = "12:burl-note-v4,#{sid.bytesize}:#{sid},"
-        expect_raises(Burl::Merkle::Error, /is not a burl-note-v6 object/) do
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v7 object/) do
           Burl::Merkle.parse_note("x", stale, [] of String)
         end
 

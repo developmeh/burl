@@ -369,6 +369,36 @@ module Burl
         end
       end
 
+      # Guidance, the same two phases for the same reason (#525).
+      #
+      # **`pass.rewrite` is the right population and that is not
+      # obvious.** It holds every note whose stored hash differed from
+      # the target's, and guidance is *inside* the note hash -- so a note
+      # whose guidance moved is necessarily in here, and a note absent
+      # from it necessarily has the target's guidance already. The
+      # alternative -- walking every note -- would be correct and would
+      # also rewrite rows that were already right.
+      #
+      # A note that left the tree needs nothing here: its row is gone by
+      # now and `ON DELETE CASCADE` took its guidance with it.
+      pass.rewrite.each { |(id, _)| conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id }
+      pass.rewrite.each do |(id, note)|
+        guidance_hash = note.guidance
+        next unless guidance_hash
+        previous = nil.as(String?)
+        pass.store.guidance_object(guidance_hash).blocks.each do |block_hash|
+          block = pass.store.block_object(block_hash)
+          # Fresh ordinals in stored order, for the blocks loop's reason
+          # directly above: the values are outside every hash and only
+          # the order they sort into is in one.
+          previous = SortKey.key_between(previous, nil, pass.device)
+          conn.exec(<<-SQL, id, previous, block.text, block.rich_spans, block.stable_id)
+            INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
+            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+            SQL
+        end
+      end
+
       # Correct only while `apply!` has exactly one caller, `revert!`,
       # whose whole job is to make the file *be* the target: the DELETE
       # inside has no WHERE. A second caller -- a drain, a partial

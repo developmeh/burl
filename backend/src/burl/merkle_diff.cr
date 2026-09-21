@@ -42,7 +42,7 @@ module Burl
       # `"parent"` is the parent's stable id, not a rowid; there is no
       # entry for `created_at`/`updated_at` because the serialisation does
       # not carry them.
-      FIELDS = %w[parent sort_key title format body rich_spans]
+      FIELDS = %w[parent sort_key title format body rich_spans guidance]
 
       record Change,
         kind : Kind,
@@ -212,6 +212,22 @@ module Burl
         # or a note arrives under the Archive section still editable --
         # which is the fixture that decided it.
         fields << "archived" if base.archived != other.archived
+        # Since `burl-note-v7` (#525), and it is listed rather than
+        # overruled -- which is the opposite call to attachments below,
+        # for the one reason that separates the two cases: attachments
+        # were deliberately made *visible and not carried*, and guidance
+        # is meant to travel. A field entering the hash and not entering
+        # this list is the one way to make the tree right and the merge
+        # wrong, and here that would be a note whose guidance changed on
+        # one side being diffed into nothing at all.
+        #
+        # Compared as **one hash**, not as a block list, and the two are
+        # not equivalent: the guidance object's hash is over its whole
+        # ordered list, so this is the same one-comparison-then-descend
+        # the note hash gives the tree. The descent happens in
+        # `Import::Pass`, which resolves the hash to its blocks only for
+        # the notes this reports.
+        fields << "guidance" if base.guidance != other.guidance
         # ## Attachments are hashed and deliberately not listed (#60)
         #
         # The paragraph above says a field entering the hash and not

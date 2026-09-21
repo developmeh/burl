@@ -472,11 +472,21 @@ module Burl
       pin : String?,
       notes : Hash(String, TheirNote),
       blocks : Hash(String, Array(TheirBlock)),
-      discovered_base : String? = nil
+      discovered_base : String? = nil,
+      # #525: theirs' guidance lines, keyed by the *note's* stable
+      # id exactly as `blocks` is. `TheirBlock` unchanged, because the
+      # rows are the same shape -- which is what lets one merge serve
+      # both sets.
+      guidance : Hash(String, Array(TheirBlock)) = Hash(String, Array(TheirBlock)).new
 
     # The scalar note fields the tree pass merges per field. `body` is
     # deliberately absent — bodies merge as blocks — and the vocabulary
     # must track `Merkle::Diff.differing_fields`'.
+    #
+    # **`guidance` is absent for `body`'s reason, not by omission**
+    # (#525): it is block-structured, so it merges as blocks. A field
+    # reaching `#field_of` that is not a scalar raises there, which is
+    # the backstop for getting this wrong.
     SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans archived]
 
     NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
@@ -1691,7 +1701,32 @@ module Burl
             end
           end
 
-          Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered)
+          # #525. The blocks query directly above, against the
+          # other set. A source written by a build without
+          # `guidance_blocks` has no such table, and that is the case
+          # this `rescue` is for: a drain from an older `.burl` is
+          # ordinary and must not be an error, and "no guidance" is the
+          # true answer about those bytes -- the same reasoning
+          # `.parse_note` applies to a v3 object's attachments.
+          guidance = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
+          begin
+            conn.query(<<-SQL) do |rs|
+              SELECT n.stable_id, g.stable_id, g.ordinal, g.text, g.rich_spans
+              FROM theirs.guidance_blocks g JOIN theirs.notes n ON n.id = g.note_id
+              ORDER BY g.note_id, g.ordinal
+              SQL
+              rs.each do
+                note_sid = rs.read(String)
+                guidance[note_sid] << TheirBlock.new(
+                  stable_id: rs.read(String), ordinal: rs.read(String),
+                  text: rs.read(String), rich_spans: rs.read(String?))
+              end
+            end
+          rescue SQLite3::Exception
+            # No `guidance_blocks` in the source. Left empty.
+          end
+
+          Source.new(copy_id, claimed, theirs_root, pin, notes, blocks, discovered, guidance)
         ensure
           conn.exec "DETACH theirs"
         end
@@ -1950,6 +1985,12 @@ module Burl
       @delete_set = Set(String).new
       # sid -> the full block row set the note ends up with.
       @rewrites = {} of String => Array(BlockRow)
+      # #525: the same, for the note's guidance. A separate map
+      # rather than a discriminated one because the two are written to
+      # different tables and a note can have one rewritten without the
+      # other -- a guidance edit alone leaves `@rewrites` untouched, and
+      # that is the case this exists to carry.
+      @guidance_rewrites = {} of String => Array(BlockRow)
       # sid -> the two note objects a scalar plan was computed from:
       # base's (nil only when both sides created the same id, which has
       # no common ancestor) and theirs'.
@@ -2027,9 +2068,18 @@ module Burl
         @scalar_sides[sid] = {change.base.try(&.hash), theirs_obj.hash}
         change.fields.each do |field|
           next if field == "body"
+          # #525, and `body`'s treatment one line up rather than a
+          # new idea: a block-structured field has no scalar to write
+          # into `notes`, and `#field_of` raises on anything outside
+          # `SCALAR_FIELDS` -- which is the backstop that would have
+          # caught this being forgotten.
+          next if field == "guidance"
           fields[field] = field_of(theirs_obj, field)
         end
         @rewrites[sid] = theirs_rows(sid) if change.fields.includes?("body")
+        # Theirs changed guidance and mine did not, so theirs' rows land
+        # wholesale -- the body's `#theirs_rows` case for its reason.
+        @guidance_rewrites[sid] = theirs_guidance_rows(sid) if change.fields.includes?("guidance")
       end
 
       # Both sides changed the note: merge field by field, then the body
@@ -2060,6 +2110,23 @@ module Burl
           # `Conflicts` *renders* a scalar row instead of storing text.
           queue(sid, sid, base_obj.try(&.hash), mine_obj.hash, theirs_obj.hash,
             colliding.join(", "))
+        end
+
+        # #525, and **above the early `return` that follows**,
+        # which is the whole of why it is here rather than appended.
+        # That `return` fires when theirs' *body* did not move, and
+        # guidance is a separate field on the same note: a drain
+        # carrying a guidance edit and no body edit would otherwise be
+        # planned as nothing at all -- precisely the case a guidance drain
+        # has to handle.
+        theirs_guidance = base_obj.nil? || base_obj.guidance != theirs_obj.guidance
+        if theirs_guidance
+          mine_guidance = base_obj.nil? || base_obj.guidance != mine_obj.guidance
+          if mine_guidance
+            merge_guidance(sid, base_obj)
+          else
+            @guidance_rewrites[sid] = theirs_guidance_rows(sid)
+          end
         end
 
         theirs_body = base_obj.nil? || base_obj.blocks != theirs_obj.blocks
@@ -2115,7 +2182,69 @@ module Burl
             end
           end
         end
-        their_rows = @source.blocks[sid]? || [] of TheirBlock
+        @rewrites[sid] = merge_rows(sid, base_by, base_order, mine_rows,
+          @source.blocks[sid]? || [] of TheirBlock, clauses, GUIDANCE_SET_BODY)
+      end
+
+      # Which block set a merge is running over (#525). The two
+      # differ in **where the rows live and what a conflict means**, and
+      # in nothing else, which is the finding that let one merge serve
+      # both.
+      GUIDANCE_SET_BODY     = "body"
+      GUIDANCE_SET_GUIDANCE = "guidance"
+
+      # #525. `#merge_blocks` for the *other* set: same tiers, same
+      # ordering question, same `Diff3`, different rows in and different
+      # rows out.
+      #
+      # `clauses` is false unconditionally and that is a statement rather
+      # than a stub: the smart-view carve-out exists because a *clause*
+      # is a structured value no text merge can compose, and guidance is
+      # prose for a model. It is the case the carve-out was written to
+      # exclude.
+      private def merge_guidance(sid : String, base_obj : Merkle::NoteObject?) : Nil
+        base_by = {} of String => Merkle::BlockObject
+        base_order = [] of String
+        base_obj.try &.guidance.try do |guidance_hash|
+          @store.guidance_object(guidance_hash).blocks.each do |hash|
+            block = @store.block_object(hash)
+            base_by[block.stable_id] = block
+            base_order << block.stable_id
+          end
+        end
+        mine_rows = [] of BlockRow
+        if id = @ids[sid]?
+          @conn.query(<<-SQL, id) do |rs|
+            SELECT stable_id, ordinal, text, rich_spans FROM guidance_blocks
+            WHERE note_id = :id ORDER BY ordinal
+            SQL
+            rs.each do
+              mine_rows << BlockRow.new(rs.read(String), rs.read(String),
+                rs.read(String), rs.read(String?))
+            end
+          end
+        end
+        @guidance_rewrites[sid] = merge_rows(sid, base_by, base_order, mine_rows,
+          @source.guidance[sid]? || [] of TheirBlock, false, GUIDANCE_SET_GUIDANCE)
+      end
+
+      # The three-way merge itself, over rows rather than over notes
+      # (#525 extracted it; the body is unchanged).
+      #
+      # **What the extraction measured, and the reason one merge serves
+      # both sets:** every line below is pure over `BlockRow`,
+      # `TheirBlock` and `Merkle::BlockObject`. The note-specific parts
+      # were all at the edges -- which table the rows come from, which
+      # table they go back to, and whether the note is a smart view --
+      # and they are now the callers' business. Nothing in the tiers had
+      # to change to serve a second set.
+      private def merge_rows(sid : String,
+                             base_by : Hash(String, Merkle::BlockObject),
+                             base_order : Array(String),
+                             mine_rows : Array(BlockRow),
+                             their_rows : Array(TheirBlock),
+                             clauses : Bool,
+                             set : String) : Array(BlockRow)
         theirs_by = their_rows.index_by(&.stable_id)
         mine_by = mine_rows.index_by(&.stable_id)
 
@@ -2140,12 +2269,12 @@ module Burl
               # merge entirely — no span survives a merge it cannot see.
               # The *ordinal* is unaffected by that: a sort key is not an
               # offset into anything.
-              queue_block(sid, mine.stable_id, base, mine, theirs)
+              queue_block(sid, mine.stable_id, base, mine, theirs, set)
               kept << mine.copy_with(ordinal: here)
             elsif base && !clauses && (merged = Diff3.merge(base.text, mine.text, theirs.text))
               kept << BlockRow.new(mine.stable_id, here, merged, nil)
             else
-              queue_block(sid, mine.stable_id, base, mine, theirs)
+              queue_block(sid, mine.stable_id, base, mine, theirs, set)
               kept << mine.copy_with(ordinal: here)
             end
           elsif base.nil?
@@ -2164,7 +2293,7 @@ module Burl
             kept << BlockRow.new(theirs.stable_id, theirs.ordinal, theirs.text, theirs.rich_spans)
           end
         end
-        @rewrites[sid] = rekey_collisions(kept)
+        rekey_collisions(kept)
       end
 
       # Whose ordering the blocks both sides still hold end up with —
@@ -2269,6 +2398,13 @@ module Burl
         end
       end
 
+      # #525: `#theirs_rows` against the other set.
+      private def theirs_guidance_rows(sid : String) : Array(BlockRow)
+        (@source.guidance[sid]? || [] of TheirBlock).map do |block|
+          BlockRow.new(block.stable_id, block.ordinal, block.text, block.rich_spans)
+        end
+      end
+
       # Two files edited by the *same* device can mint the same
       # fractional key for two different new blocks (`key_between` is
       # deterministic on purpose). `blocks` holds `UNIQUE (note_id,
@@ -2292,7 +2428,58 @@ module Burl
 
       private def queue_block(note_sid : String, block_sid : String,
                               base : Merkle::BlockObject?, mine : BlockRow,
-                              theirs : TheirBlock) : Nil
+                              theirs : TheirBlock, set : String = GUIDANCE_SET_BODY) : Nil
+        # #525, and this refusal is **temporary and has a named
+        # successor** rather than an unfinished edge.
+        #
+        # A guidance line's three sides are ordinary `BLOCK_TAG`
+        # objects, so `.assert_conflict_kinds!` finds this row
+        # **well-formed** -- it checks `objects.kind`, and the kind is
+        # genuinely `block`. The row would reach `merge_conflicts`
+        # unchallenged. But `merge_conflicts` has no column saying which
+        # set a block belongs to, and `Conflicts.resolve!` writes
+        # through `Blocks#set_text`, which is `blocks` only.
+        #
+        # Which way that fails, read off `Blocks#note_id_of`: `Theirs`
+        # and `Edited` raise `no block <id>` **on a person's click**,
+        # and `Mine` takes no write path at all, so it succeeds and
+        # stamps the row resolved. Fail-safe rather than corrupting, and
+        # **asymmetric between resolutions**, which reads as a resolver
+        # defect rather than a missing feature.
+        #
+        # This is #358's shape one level out: the guard that exists to
+        # stop a malformed row reaching the table cannot see this one,
+        # because the row is not malformed -- it is well-formed and
+        # about the wrong table. So the refusal is here, at queue time,
+        # where the planner that composed it is still on the stack.
+        #
+        # **What replaces it**: Paul ruled on 2026-09-21 that a guidance
+        # conflict gets a **column on `merge_conflicts` naming which
+        # block set a row belongs to** -- one queue, one resolver, one
+        # gutter surface -- rather than a second queue table, which
+        # would be #365's trap a third time. The lane holding that
+        # column deletes this `raise`, and the example pinning it going
+        # red is how that lane knows the column took over the path
+        # rather than sitting beside it.
+        #
+        # It raises `Error` deliberately: `cli.cr`'s rescue list names
+        # `Import::Error`, so a person meets a refused drain and this
+        # sentence. `Blocks::Error` -- what a Theirs click would raise
+        # if the row were queued -- is in nobody's rescue list and
+        # reaches `at_exit`.
+        if set == GUIDANCE_SET_GUIDANCE
+          raise Error.new(
+            "note #{note_sid}'s guidance conflicts on line #{block_sid}, and #525 " \
+            "has nowhere to queue it yet. `merge_conflicts` carries no column naming " \
+            "which block set a row belongs to, and `Conflicts.resolve!` resolves " \
+            "through `Blocks#set_text`, which writes `blocks` -- so the resolver " \
+            "cannot take a guidance row at all. Queuing it would be accepted by " \
+            "`.assert_conflict_kinds!` -- a guidance line's objects really are `block` " \
+            "objects -- and would then raise on Theirs, raise on Edited, and silently " \
+            "succeed on Mine. This refusal is temporary: the column is #525's next " \
+            "slice, and the drain stops here rather than leaving that asymmetry in " \
+            "your file.")
+        end
         queue(note_sid, block_sid,
           base.try(&.hash),
           Merkle.digest(Merkle.serialize_block(block_sid, mine.text, mine.rich_spans)),
@@ -2360,6 +2547,12 @@ module Burl
         id = @conn.scalar("SELECT last_insert_rowid()").as(Int64)
         @ids[sid] = id
         @rewrites[sid] = theirs_rows(sid) unless @rewrites.has_key?(sid)
+        # #525, and the line above's argument applied to the other
+        # set: a note arriving **whole** arrives with everything it has,
+        # and guidance dropped here would be lost silently -- the note
+        # would land looking complete, with no conflict, no declined
+        # reorder and nothing in the report to read.
+        @guidance_rewrites[sid] = theirs_guidance_rows(sid) unless @guidance_rewrites.has_key?(sid)
         id
       end
 
@@ -2485,6 +2678,25 @@ module Burl
           rows.each do |row|
             @conn.exec(<<-SQL, id, row.ordinal, row.text, row.rich_spans, row.stable_id)
               INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
+              VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+              SQL
+          end
+        end
+        # #525: the same two phases over the other set, and a
+        # separate pair of loops rather than one interleaved with the
+        # blocks above -- `guidance_blocks.stable_id` is UNIQUE file-wide
+        # on its own, so its deletes have to all precede its inserts,
+        # and nothing requires the two sets to be ordered against each
+        # other.
+        @guidance_rewrites.each_key do |sid|
+          next unless id = @ids[sid]?
+          @conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id
+        end
+        @guidance_rewrites.each do |sid, rows|
+          next unless id = @ids[sid]?
+          rows.each do |row|
+            @conn.exec(<<-SQL, id, row.ordinal, row.text, row.rich_spans, row.stable_id)
+              INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
               VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
               SQL
           end

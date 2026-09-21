@@ -41,7 +41,7 @@ private def sample_row(title : String = "Title",
     rich_spans: rich_spans, archived: archived)
 end
 
-# A note object under `burl-note-v6` is two things -- the stored body,
+# A note object under `burl-note-v7` is two things -- the stored body,
 # which names no object, and the edge list, which is every object hash it
 # names. `Blob.of` is the only thing that composes the hash from them, so
 # a spec that wants "the bytes of this note" asks for a blob and reads
@@ -156,8 +156,44 @@ describe Burl::Merkle do
       note = Burl::Merkle.serialize_note(sample_row, nil, 0, 0)
       root = Burl::Merkle.serialize_root(0, false)
       note.should_not eq(root)
-      note.should start_with("12:burl-note-v6,")
+      note.should start_with("12:burl-note-v7,")
       root.should start_with("12:burl-tree-v3,")
+    end
+
+    # **The byte-accounting gate, re-established (#525).**
+    #
+    # #542 deleted the example that carried it -- the `burl-note-v2`
+    # read-forward fixture, whose comment said *"the next tag bump has
+    # to state what it added instead of editing a constant until the
+    # example goes green"* -- because rule 4 removed that fixture's
+    # subject. The sentence was right and the population it lived in is
+    # gone, so the gate is rebuilt here over the **current** serialiser,
+    # where it needs no frozen copy of a dead format to maintain.
+    #
+    # **v7 is the first bump since that deletion and it had nothing to
+    # answer to.** The guidance marker is one byte, and nothing in the
+    # suite made this slice say so; the tag literals above went red and
+    # the *cost* went unstated. Spelled as the field sequence rather
+    # than as a length, so a bump that adds a field has to add a line
+    # here and a bump that reorders two has to move one.
+    it "spells a minimal note's body as exactly its fields, in order" do
+      Burl::Merkle.serialize_note(sample_row, nil, 0, 0).should eq(
+        "12:burl-note-v7," + # the tag
+        "32:#{"a" * 32}," +  # stable_id
+        "-" +                # no parent
+        "6:V1a4kQ," +        # sort_key
+        "5:Title," +         # title
+        "8:markdown," +      # format
+        "-" +                # no extension            (v3, #169)
+        "-" +                # no icon
+        "-" +                # no rich_spans
+        "1:0," +             # not archived            (v6, #538)
+        "-" +                # carries no guidance     (v7, #525)
+        "1:0," +             # no tier-1 attachments   (v4, #60)
+        "1:0," +             # no tier-2 attachments
+        "1:0," +             # no tier-3 attachments
+        "1:0," +             # block_count, not a list (v5, #542)
+        "1:0,")              # child_count, not a list
     end
 
     # #542. The v5 form of the round trip, and the thing that changed is
@@ -276,26 +312,28 @@ describe Burl::Merkle do
       # plausible wrong note, and each raises instead.
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text[0, text.size - 3], [] of String) }
       expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", text + "junk", [] of String) }
-      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v6,", [] of String) }
+      expect_raises(Burl::Merkle::Error) { Burl::Merkle.parse_note("x", "012:burl-note-v7,", [] of String) }
     end
 
     # #542 rule 4, and the disposition that replaced #387's read-forward
     # arms. Migration 21 cleared the object store and rebuilt the live
-    # tree, and #538's `burl-note-v6` rehashes it again off the tag --
-    # so a migrated file holds no v2, v3, v4 **or v5** object, and
-    # `.parse_note` reads exactly one tag.
+    # tree, #538's `burl-note-v6` rehashes it again off the tag, and
+    # #525's `burl-note-v7` does so once more -- so a migrated file
+    # holds no v2, v3, v4, v5 **or v6** object, and `.parse_note` reads
+    # exactly one tag.
     #
-    # `burl-note-v5` joined this list the day it stopped being current,
-    # and that is the whole convention rather than bookkeeping: the
-    # example's own argument is that keeping the older arms while
-    # dropping the newest is an inconsistency nobody could explain
-    # later. v4 was the newest once; v5 is now. The population of all
-    # five is the same population: zero.
-    it "refuses every superseded note tag, v5 included" do
-      %w(burl-note-v1 burl-note-v2 burl-note-v3 burl-note-v4 burl-note-v5 burl-note-v30).each do |tag|
+    # `burl-note-v6` joined this list the day it stopped being current,
+    # exactly as v5 had, and that is the whole convention rather than
+    # bookkeeping: the example's own argument is that keeping the older
+    # arms while dropping the newest is an inconsistency nobody could
+    # explain later. v4 was the newest once, then v5, then v6. The
+    # population of all six is the same population: zero.
+    it "refuses every superseded note tag, v6 included" do
+      %w(burl-note-v1 burl-note-v2 burl-note-v3 burl-note-v4 burl-note-v5
+        burl-note-v6 burl-note-v30).each do |tag|
         text = Burl::Merkle.serialize_note(sample_row, nil, 0, 0)
-          .sub("12:burl-note-v6,", "#{tag.bytesize}:#{tag},")
-        expect_raises(Burl::Merkle::Error, /is not a burl-note-v6 object/) do
+          .sub("12:burl-note-v7,", "#{tag.bytesize}:#{tag},")
+        expect_raises(Burl::Merkle::Error, /is not a burl-note-v7 object/) do
           Burl::Merkle.parse_note("x", text, [] of String)
         end
       end
@@ -1585,9 +1623,57 @@ describe Burl::Merkle do
       matches.map { |m| m[1] }.select(&.includes?("'note'")).size.should eq(1)
       clause = matches.map { |m| m[1] }.find(&.includes?("'note'"))
       kinds = clause.not_nil!.scan(/'([a-z]+)'/).map(&.[1])
-      kinds.sort.should eq(%w[block note root settings])
+      kinds.sort.should eq(%w[block guidance note root settings])
       kinds.each { |kind| Burl::Merkle.expected_tag(kind).should_not be_nil }
       Burl::Merkle.expected_tag("dictionary").should be_nil
+    end
+
+    # **There is a THIRD list, and this example did not hold it** --
+    # found by #525 adding a kind, and the reason this is a
+    # separate example rather than three more lines above.
+    #
+    # The one above holds the schema's CHECK against `.expected_tag`.
+    # `#tag_mismatches` carries its own `CASE kind WHEN ...` inside SQL,
+    # and a kind that CASE does not name yields **NULL**: `x <> NULL` is
+    # NULL, NULL is not true, so an object of that kind can never be
+    # reported however it is written. The detector goes quiet for
+    # exactly the kind nobody remembered.
+    #
+    # Asserted as behaviour rather than by reading the SQL: for every
+    # kind the schema admits, store an object whose body carries the
+    # wrong tag and require it to come back. A source-text check would
+    # pass on a CASE whose arm existed and compared the wrong thing.
+    it "reports a mis-tagged object of EVERY kind the schema allows" do
+      with_scratch_path do |path|
+        db = Burl::Database.create(path)
+        begin
+          ddl = Burl::Database::SCHEMA_SQL.lines.map(&.sub(/--.*$/, "")).join("\n")
+          clause = ddl.scan(/CHECK\s*\(\s*kind\s+IN\s*\(([^)]+)\)\s*\)/)
+            .map { |m| m[1] }.find(&.includes?("'note'")).not_nil!
+          kinds = clause.scan(/'([a-z]+)'/).map(&.[1])
+          kinds.size.should be > 1
+
+          kinds.each_with_index do |kind, i|
+            # A body opening with a tag that is nobody's, so the row is
+            # wrong for its kind whatever the kind is. Distinct per kind
+            # so `hash` (the primary key) does not collide.
+            #
+            # **Binary, not hex**: `objects.hash` became a 32-byte BLOB
+            # with #542, and a TEXT value in it raises rather than
+            # widening -- which is how the rebase found this line.
+            body = "10:not-a-tag,#{i}"
+            db.db.exec "INSERT INTO objects (hash, kind, size, body) VALUES (:h, :k, :s, :b)",
+              hash_bin(i.to_s(16).rjust(64, '0')), kind, body.bytesize, body
+          end
+
+          reported = Burl::Merkle.new(db.db).tag_mismatches.map(&.kind).to_set
+          # Every one of them, and the set equality is the point: a
+          # missing arm shows up as a kind absent from this set.
+          reported.should eq(kinds.to_set)
+        ensure
+          db.close
+        end
+      end
     end
   end
 

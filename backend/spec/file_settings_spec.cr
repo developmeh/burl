@@ -241,7 +241,7 @@ describe Burl::FileSettings do
     #
     # It also asserted `accepted_tags` listing the superseded tags.
     # `accepted_tags` still exists and still answers one tag per kind --
-    # `merkle_spec`'s "refuses every superseded note tag, v4 included"
+    # `merkle_spec`'s "refuses every superseded note tag, v6 included"
     # and "refuses every superseded tree tag" are the direct form of
     # what this was checking sideways.
   end
