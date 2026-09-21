@@ -213,16 +213,10 @@ module Burl
     #
     # `objects.kind` is deliberately **not** that schema. It is an index
     # and a fine one, but `Import.apply!` copies it verbatim out of a
-    # received file, so it is a claim the sender made rather than a fact
-    # this store checked. The body is covered by the hash the object is
-    # stored under; the kind column is not. A partition read off the body
+    # received file and `.tag_for_kind` says outright that kind and tag
+    # can disagree. The body is covered by the hash the object is stored
+    # under; the kind column is not. A partition read off the body
     # cannot be lied about without changing the hash.
-    #
-    # (This paragraph used to cite `.tag_for_kind` as saying kind and tag
-    # can disagree. **That method does not exist** -- renamed or removed
-    # with nobody coming back for the prose, found by grepping it in
-    # #567. The sentence above stands on `Import.apply!` alone, which is
-    # checkable.)
     #
     # **Removing the child-note hashes and the root's settings hash is
     # more than #542 decided** -- Paul decided "the block list stored

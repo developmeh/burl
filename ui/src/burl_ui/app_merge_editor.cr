@@ -107,22 +107,10 @@ module Burl
       def open_merge_editor! : Nil
         conflict = current_conflict || return
         return if conflict.scalar?
-        # #567, and it refuses to **open** rather than failing on
-        # Confirm. A row whose incoming side this build cannot read has
-        # no theirs text to diff against, so every pane below would be
-        # built over a placeholder -- and the Resolution pane is a text
-        # box a person types into and commits. Failing at Confirm would
-        # mean they had already written the reply.
-        #
-        # Beside `scalar?` rather than folded into it: both mean "this
-        # mode has nothing to open", and they mean it for unrelated
-        # reasons -- a scalar row has no block, this row has no
-        # readable side.
-        return if conflict.unreadable?
 
         base_chars = (conflict.base_text || "").chars
         mine_text = conflict.mine_text || ""
-        theirs_text = conflict.theirs_text || ""
+        theirs_text = conflict.theirs_text
         mine_chars = mine_text.chars
         theirs_chars = theirs_text.chars
 

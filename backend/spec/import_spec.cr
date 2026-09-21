@@ -411,7 +411,7 @@ describe Burl::Import do
         home_notes.all.find { |n| n.title == "Alpha" }.not_nil!.extension.should eq("py")
         row = home.pending_conflicts.first
         row.scalar?.should be_true
-        row.theirs_text.not_nil!.should contain("extension: cr")
+        row.theirs_text.should contain("extension: cr")
         expect_coherent(home)
       end
     end

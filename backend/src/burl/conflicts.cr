@@ -218,14 +218,8 @@ module Burl
     # null when mine deleted the block and theirs edited it, which the
     # engine resolves as *deletion loses to edit*; the row still queues
     # so the person can see that a deletion was overridden.
-    # `theirs_text` was never nil until #567: a row exists precisely to
-    # carry an incoming side, so the side was always there to show. A
-    # tag bump falsified that -- the row still names an incoming
-    # object and this build can no longer parse it -- so theirs is now
-    # nilable too, for a third reason that is neither of the two
-    # above: not "no ancestor" and not "mine deleted it", but
-    # "unreadable here". `#unreadable?` is how a surface tells them
-    # apart.
+    # `theirs_text` is never nil, because a row exists precisely to carry
+    # an incoming side.
     #
     # **`mine_hash` null still means nil, and is not "read the live
     # one".** Deletion losing to edit means theirs' version is back in
@@ -286,14 +280,7 @@ module Burl
       view : Bool,
       base_text : String?,
       mine_text : String?,
-      # `theirs_text` is nil **only** when this build cannot read the
-      # object the row names -- see `unreadable_reason` below and #567.
-      # It used to be non-nil, with the sentence *"a row exists
-      # precisely to carry an incoming side"*, and that sentence was
-      # true of every row this code could produce until a tag bump left
-      # a queued row naming an object the parser refuses. It is
-      # falsified here deliberately rather than left standing.
-      theirs_text : String?,
+      theirs_text : String,
       asked_fields : Array(String),
       settled_fields : Array(String),
       created_at : String,
@@ -316,27 +303,7 @@ module Burl
       # exactly that way -- the first version of this constructor dropped
       # `set` on the scalar branch and the spec's own setup control
       # caught it.
-      block_set : String = "body",
-      # Why this build cannot read the row's incoming side (#567), or
-      # nil when it can. Set together with a nil `theirs_text` and only
-      # with it: the pair is the row's degraded state, and neither half
-      # means anything on its own.
-      #
-      # A *sentence* rather than a flag, because every surface that
-      # lists a row wants to say why. `burl conflicts` already has a
-      # `:` convention for a note about a side as against `|` for
-      # somebody's text, and a panel that greys a row without a reason
-      # is a panel somebody files a bug about.
-      unreadable_reason : String? = nil do
-      # Can this build read the row's incoming side?
-      #
-      # **Read this, never `theirs_text.nil?` directly.** They are the
-      # same fact today and a surface that asks the field is asking
-      # about a string; one that asks this is asking about the row.
-      def unreadable? : Bool
-        !unreadable_reason.nil?
-      end
-
+      block_set : String = "body" do
       def scalar? : Bool
         scalar
       end
@@ -415,48 +382,25 @@ module Burl
         # carve-out is about a note's *body* being clauses; guidance is
         # prose for a model and is the case that carve-out excludes.
         view = !scalar && !guidance && format == Note::VIEW_FORMAT
-        begin
-          if scalar
-            base_o = base_h.try { |h| db.merkle.note_object(h) }
-            mine_o = mine_h.try { |h| db.merkle.note_object(h) }
-            theirs_o = db.merkle.note_object(theirs_h)
-            live_o = live_note_object(db, note_sid)
-            fields = differing_fields(base_o, mine_o, theirs_o)
-            settled = settled_fields(live_o, theirs_o, fields)
-            asked = fields - settled
-            Pending.new(id, import_id, note_sid, title, block_sid, true, false,
-              base_o.try { |o| render_fields(o, asked) },
-              mine_o.try { |o| render_fields(live_o || o, asked) },
-              render_fields(theirs_o, asked), asked, settled, created, nil, set)
-          else
-            theirs_b = db.merkle.block_object(theirs_h)
-            Pending.new(id, import_id, note_sid, title, block_sid, false, view,
-              base_h.try { |h| db.merkle.block_object(h).text },
-              mine_h.try { |h| live_text || db.merkle.block_object(h).text },
-              theirs_b.text,
-              [] of String, [] of String, created, theirs_b.rich_spans, set)
-          end
-        rescue e : Merkle::Error
-          # #567. A queued row names objects by hash, and a
-          # serialisation bump leaves those bytes in the store written
-          # in a tag this build's parser refuses. The row is not
-          # malformed and nothing is missing -- `object(hash)` finds it
-          # and `.parse_note` raises on the tag.
-          #
-          # **Per row rather than around the loop, and the difference is
-          # the whole point.** Raising here used to take the whole
-          # listing down, so one stranded row hid every other queued
-          # conflict in the file -- including block rows, which a note
-          # tag bump cannot touch. The person lost the resolver, not one
-          # row. This returns the rest and marks this one.
-          #
-          # `Merkle::Error` only. A `SQLite3::Exception` is the store
-          # being broken rather than the row being unreadable, and
-          # swallowing it here would turn a damaged database into a
-          # panel full of greyed rows.
-          Pending.new(id, import_id, note_sid, title, block_sid, scalar, view,
-            nil, nil, nil, [] of String, [] of String, created, nil, set,
-            "this build cannot read the incoming side: #{e.message}")
+        if scalar
+          base_o = base_h.try { |h| db.merkle.note_object(h) }
+          mine_o = mine_h.try { |h| db.merkle.note_object(h) }
+          theirs_o = db.merkle.note_object(theirs_h)
+          live_o = live_note_object(db, note_sid)
+          fields = differing_fields(base_o, mine_o, theirs_o)
+          settled = settled_fields(live_o, theirs_o, fields)
+          asked = fields - settled
+          Pending.new(id, import_id, note_sid, title, block_sid, true, false,
+            base_o.try { |o| render_fields(o, asked) },
+            mine_o.try { |o| render_fields(live_o || o, asked) },
+            render_fields(theirs_o, asked), asked, settled, created, nil, set)
+        else
+          theirs_b = db.merkle.block_object(theirs_h)
+          Pending.new(id, import_id, note_sid, title, block_sid, false, view,
+            base_h.try { |h| db.merkle.block_object(h).text },
+            mine_h.try { |h| live_text || db.merkle.block_object(h).text },
+            theirs_b.text,
+            [] of String, [] of String, created, theirs_b.rich_spans, set)
         end
       end
     end
@@ -498,16 +442,6 @@ module Burl
                       edited_text : String? = nil) : Nil
       row = pending(db).find { |p| p.id == id }
       raise Error.new("no unresolved conflict #{id}") unless row
-      # #567. A row this build cannot read cannot be resolved either:
-      # `Mine` writes nothing and would stamp it resolved against a
-      # side nobody has seen, and `Theirs`/`Edited` write text that is
-      # not in hand. Refused as a `Refused` rather than an `Error`
-      # because it is a precondition a person can act on -- upgrade or
-      # re-drain -- and `Refused` is what the panel renders as a
-      # sentence instead of a write failure.
-      if row.unreadable?
-        raise Refused.new(id, row.unreadable_reason.not_nil!)
-      end
 
       if resolution.edited?
         raise Error.new("Edited resolution for conflict #{id} needs edited_text") unless edited_text
@@ -558,33 +492,10 @@ module Burl
       if resolution.theirs?
         if row.scalar?
           apply_scalars!(db, row)
+        elsif row.guidance?
+          Guidance.new(db.db).set_line(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
         else
-          # #567. Bound once, with the nil case raising rather than
-          # `not_nil!`, because this is the **write** — the one place a
-          # nil `theirs_text` would not be a blank panel but a
-          # placeholder stored over the person's own line, in a
-          # transaction that commits.
-          #
-          # `resolve!` refuses an unreadable row before reaching here,
-          # so this cannot fire today and is **not** a guard that can be
-          # deleted as unreachable: it is the backstop for a second
-          # caller, and the type is what makes it compulsory rather
-          # than optional. The refusal above is the sentence a person
-          # reads; this is the one that stops a write.
-          # **This cannot be witnessed while the refusal above exists,
-          # and that is ledgered rather than tested.** `resolve!` turns
-          # an unreadable row away before the dispatch, so no scenario
-          # can reach this line with `theirs_text` nil. It is defence in
-          # depth for a second caller, not a live guard — an example
-          # written to "prove" it could never go red.
-          theirs = row.theirs_text ||
-                   raise Error.new("conflict #{row.id}: refusing to write an unreadable " \
-                                   "incoming side over the note's own text")
-          if row.guidance?
-            Guidance.new(db.db).set_line(row.block_stable_id, theirs, row.theirs_rich_spans)
-          else
-            Blocks.new(db.db).set_text(row.block_stable_id, theirs, row.theirs_rich_spans)
-          end
+          Blocks.new(db.db).set_text(row.block_stable_id, row.theirs_text, row.theirs_rich_spans)
         end
         sync_incoming_links!(db, row) unless row.guidance?
       elsif resolution.edited?
@@ -975,18 +886,6 @@ module Burl
     # rebuild behind it, and each of these setters carries the `touch!`
     # — and, for `#rename`, the referrer rebinding — that keeps the tree
     # and the links true for exactly one changed note.
-    # **#567: this method is safe by ACCIDENT and a tidy-up would break
-    # it.** It re-reads `base_hash`/`mine_hash`/`theirs_hash` from
-    # `merge_conflicts` rather than using the `Pending` row it was
-    # handed, so on a row whose objects this build cannot parse it
-    # raises at `note_object` **before writing anything**.
-    #
-    # Using `row`'s already-resolved fields would look like an obvious
-    # simplification -- the caller has them, why fetch them again -- and
-    # would turn this into a second writer of an unreadable side, beside
-    # the block path `resolve!` guards. `resolve!` refuses such a row
-    # first, so neither fires today; that refusal is the guard, and this
-    # is the reason not to remove the redundancy it hides behind.
     private def self.apply_scalars!(db : Database, row : Pending) : Nil
       notes = Notes.new(db.db)
       note_id = notes.resolve_stable_id(row.note_stable_id) ||

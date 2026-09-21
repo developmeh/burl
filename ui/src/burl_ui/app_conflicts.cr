@@ -496,7 +496,7 @@ module Burl
         # the same way the button below is -- a note-scalar row has no
         # three-way diff to open, so the key does nothing rather than
         # opening a mode with nothing in it.
-        if Raylib::KeyboardKey::E.pressed? && (c = current_conflict) && !c.scalar? && !c.unreadable?
+        if Raylib::KeyboardKey::E.pressed? && (c = current_conflict) && !c.scalar?
           @actions["conflict-edit"].call
         end
       end
@@ -627,8 +627,7 @@ module Burl
           else
             row = draw_conflict_side(x, row, text_w, "base", conflict.base_text)
             row = draw_conflict_side(x, row, text_w, "mine", conflict.mine_text)
-            draw_conflict_side(x, row, text_w, "theirs", conflict.theirs_text,
-              conflict.unreadable_reason)
+            draw_conflict_side(x, row, text_w, "theirs", conflict.theirs_text)
           end
         else
           draw_text("cannot take theirs", x + CONFLICT_PAD, row, MENU_FONT_SIZE, Palette.muted)
@@ -665,17 +664,10 @@ module Burl
       # "(deleted)" for the second is the difference between a resolver
       # that explains the row and one that shows a gap.
       private def draw_conflict_side(x : Int32, y : Int32, text_w : Int32,
-                                     label : String, text : String?,
-                                     absent : String? = nil) : Int32
+                                     label : String, text : String?) : Int32
         draw_text(label, x + CONFLICT_PAD, y, MENU_FONT_SIZE, Palette.muted)
         row = y + ROW_HEIGHT - 4
-        # #567. `absent` overrides the label-shaped default, because the
-        # default is a **claim about what happened** -- "(deleted)" says
-        # the other side deleted this line -- and an unreadable side did
-        # not happen at all. Rendering "(deleted)" over a row this build
-        # merely cannot parse tells the person something false about
-        # their own history, which is worse than saying nothing.
-        body = text || absent || (label == "base" ? "(none)" : "(deleted)")
+        body = text || (label == "base" ? "(none)" : "(deleted)")
         body.lines.first(CONFLICT_SIDE_LINES).each do |line|
           draw_text(Footer.truncate(line, text_w - CONFLICT_PAD) { |s| measure_text(s, MENU_FONT_SIZE) },
             x + CONFLICT_PAD * 2, row, MENU_FONT_SIZE, Palette.text)
