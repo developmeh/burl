@@ -241,6 +241,14 @@ module Burl
                   j.field "base", c.base_text || ""
                   j.field "mine", c.mine_text || ""
                   j.field "theirs", c.theirs_text
+                  # #567. Emitted so a forensic `jq` can tell an
+                  # unreadable row from one whose theirs is genuinely
+                  # absent. NO `.rules` directive: an unreadable row
+                  # needs an object at a retired tag, and render
+                  # scenarios are DRIVEN rather than seeded, so no
+                  # scripted run can construct one -- the same call
+                  # `block_set` made ten lines up, for the same reason.
+                  j.field "unreadable", c.unreadable_reason || ""
                   # A scalar row's context half (#385), and the reason
                   # the three strings above are no longer the whole row.
                   # They render the fields still in question; this is
