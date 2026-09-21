@@ -86,7 +86,7 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                     "burl_view_run", "burl_links_graph", "burl_attachment_list",
                     "burl_task_list", "burl_merge_report", "burl_conflict_list",
                     "burl_write_conflict_list", "burl_shader_list", "burl_url",
-                    "burl_database_create"
+                    "burl_database_create", "burl_guidance_read"
                  # Named rather than defaulted. These answer with
                  # something that is not a note row -- a hit, a word, a
                  # queue entry, an edge, a filename, a task line -- and
@@ -100,6 +100,13 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                  # quite "the read tools". Named rather than quietly
                  # widening the subtraction, so the exception stays a
                  # decision somebody took.
+                 #
+                 # `burl_guidance_read` (#525) answers with guidance TEXT
+                 # and the titles of the notes it came from -- a cascade,
+                 # not a note row. Whether one of those ancestors is
+                 # archived does not change what it instructs, and adding
+                 # `archived` would invite reading the reply as a note
+                 # listing, which it is not.
                  exempt << name
                  nil
                else

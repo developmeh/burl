@@ -658,6 +658,86 @@ module Burl
           "got #{word.inspect}")
       end
 
+      # #525. The cascade that governs a note — **or the reason it
+      # cannot be handed over, and then nothing.**
+      #
+      # Separate from `burl_note_read` because guidance is not part of a
+      # note's text and fetching it is a decision: a read stays small
+      # (#511) and carries only the hash and whether this machine
+      # accepted it, so a model refetches here **only when that hash
+      # moves**.
+      #
+      # **Fails closed in three ways and each is deliberate.** An
+      # unaccepted ancestor inside the span returns `blocked` and **no
+      # text at all** — not the readable levels, because handing over
+      # "deploy freely" with "never write to production" stripped off is
+      # not less guidance, it is different guidance, and the outer
+      # levels are where the prohibitions live. A missing or
+      # other-machine acceptance row is **not** accepted. And a note
+      # carrying no guidance at any level returns an empty cascade
+      # rather than an error, which a model can act on.
+      private def guidance_read(args : JSON::Any) : String
+        note = fetch(arg_i64(args, "id"))
+        result = Guidance.new(@db.db).cascade(note.id)
+        JSON.build do |json|
+          json.object do
+            json.field "note_id", note.id
+            json.field "complete", result.complete?
+            json.field "stopped_at", result.stopped_at
+            if blocked = result.blocked
+              json.field "blocked" do
+                json.object do
+                  json.field "note_stable_id", blocked.note_stable_id
+                  json.field "note_title", blocked.note_title
+                  json.field "guidance_hash", blocked.guidance_hash
+                  json.field "reason",
+                    "this machine has not accepted #{blocked.note_title.inspect}'s " \
+                    "guidance; a person accepts it with `burl-backend guidance accept`"
+                end
+              end
+            else
+              json.field "text", result.text
+              json.field "levels" do
+                json.array do
+                  result.segments.each do |segment|
+                    json.object do
+                      json.field "note_stable_id", segment.note_stable_id
+                      json.field "note_title", segment.note_title
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+
+      # #525. Replace a note's guidance.
+      #
+      # **Writing guidance is allowed; accepting it is not.** An agent
+      # may propose instructions and cannot agree to them on the
+      # person's behalf — `Guidance#accept!` is reached from the CLI
+      # only. Writing here re-arms acceptance for free, because the
+      # content hash moves and the stored one stops matching.
+      private def guidance_write(args : JSON::Any) : String
+        note = fetch(arg_i64(args, "id"))
+        lines = args["lines"]?.try(&.as_a?).try(&.map(&.as_s)) ||
+                raise ToolFailure.new("guidance_write needs `lines`, an array of strings")
+        Guidance.new(@db.db).set(note.id, lines)
+        object = Guidance.new(@db.db).object_for(note.id)
+        JSON.build do |json|
+          json.object do
+            json.field "note_id", note.id
+            json.field "line_count", lines.size
+            json.field "hash", object.try(&.hash)
+            # Always false immediately after a write, and said rather
+            # than implied: the write moved the hash, so whatever this
+            # machine had accepted no longer matches.
+            json.field "accepted", false
+          end
+        end
+      end
+
       private def note_read(args : JSON::Any) : String
         note = fetch(arg_i64(args, "id"))
         # Through `#read_result`, so the answer carries `hash` -- the

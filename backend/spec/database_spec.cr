@@ -118,7 +118,11 @@ describe Burl::Database do
         db = Burl::Database.create(path)
         begin
           objects = db.db.scalar("SELECT count(*) FROM sqlite_master").as(Int64)
-          objects.should eq(65)
+          # 65 -> 69 with #525's acceptance storage: `guidance_acceptance`
+          # and `guidance_stops`, plus the implicit index SQLite makes for
+          # each one's PRIMARY KEY. Two tables and two indexes, stated
+          # rather than edited until the example went green.
+          objects.should eq(69)
         ensure
           db.close
         end

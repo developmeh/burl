@@ -289,6 +289,12 @@ module Burl
         "burl_note_rename", "burl_note_move", "burl_note_set_format",
         "burl_note_delete", "burl_note_restore",
         "burl_attachment_add", "burl_attachment_delete",
+        # #525. Writing guidance is a write like any other and owes the
+        # file a save. Accepting it is NOT here because it is not a tool
+        # at all -- `Guidance#accept!` is reached from the CLI only, so
+        # that an agent cannot agree, on the person's behalf, to the
+        # instructions it is about to follow.
+        "burl_guidance_write",
         # Completing a task is a body write and nothing else — it goes
         # through `Notes#merge_body`, the same call `burl_note_set_body`
         # makes with a `base` — so it owes the file the same save every
@@ -392,6 +398,13 @@ module Burl
           # Either end: an archived note may not be moved (only a person
           # un-archives), and nothing may be moved into one.
           arg_i64?(args, "id") || arg_i64?(args, "parent_id")
+          # #525: guidance is a write to the note, so an archived note
+          # refuses it like any other write. An archived note is
+          # read-only; guidance that governs agents is not an exception
+          # to that, and being able to add instructions to a note nobody
+          # may edit is the wrong way round.
+        when "burl_guidance_write"
+          arg_i64?(args, "id")
         when "burl_note_set_body", "burl_note_set_line", "burl_note_append",
              "burl_note_rename", "burl_note_set_format", "burl_note_delete"
           arg_i64?(args, "id")
@@ -498,6 +511,8 @@ module Burl
         when "burl_search_query"      then search_query(arguments)
         when "burl_view_run"          then view_run(arguments)
         when "burl_note_read"         then note_read(arguments)
+        when "burl_guidance_read"     then guidance_read(arguments)
+        when "burl_guidance_write"    then guidance_write(arguments)
         when "burl_tree"              then tree(arguments)
         when "burl_backlinks"         then backlinks(arguments)
         when "burl_links_out"         then links_out(arguments)
@@ -798,6 +813,45 @@ module Burl
                "group":{"type":"array","description":"Explicit grouping: each group joins its own terms with any or all, and the groups are AND'd. One level, no nesting","items":{"type":"object","properties":{"join":{"type":"string","enum":#{JOIN_ENUM},"description":"any OR's this group's terms, all AND's them"},"terms":{"type":"array","items":{"type":"string"},"description":"Tokens in the same spelling as tag, pair and prio"}},"required":["join"]}},
                "lines":{"type":"integer","description":"Context lines the view reports around a hit, #{Search::MIN_CONTEXT_LINES}-#{Search::MAX_CONTEXT_LINES}, default #{Search::DEFAULT_CONTEXT_LINES}"}},
              "required":[]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_guidance_read",
+          title: "Read the guidance that governs a note",
+          description: "Every ancestor's guidance for this note, outermost first, as " \
+                       "one text. Guidance is instructions you are expected to follow, " \
+                       "so it is inert until a person on this machine accepts it. " \
+                       "complete:false means a level inside the span has NOT been " \
+                       "accepted, and then there is no text at all -- not even the " \
+                       "levels that were accepted. That is deliberate: the outer " \
+                       "levels are where prohibitions live, so a partial cascade is " \
+                       "different guidance rather than less of it. Say which note is " \
+                       "blocked and ask the person to accept it; you cannot accept it " \
+                       "yourself and no tool here can. stopped_at names the note that " \
+                       "declared the cascade stops with it, when one did.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"Note id"}},
+             "required":["id"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_guidance_write",
+          title: "Replace a note's guidance",
+          description: "Set the guidance a note carries, as lines. Writing guidance is " \
+                       "allowed; accepting it is not. The write moves the guidance's " \
+                       "content hash, so whatever this machine had accepted stops " \
+                       "matching and the guidance is inert until a person accepts it " \
+                       "again -- the reply always says accepted:false for that reason. " \
+                       "Guidance cascades to every descendant, so writing it high in " \
+                       "the tree governs a lot: say what you are adding and where.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "id":{"type":"integer","description":"Note id"},
+               "lines":{"type":"array","items":{"type":"string"},"description":"The guidance, one line per element. Replaces whatever was there"}},
+             "required":["id","lines"]}
             JSON
         ),
         Definition.new(
