@@ -5564,3 +5564,12 @@ richtext-image-drawn	expand-all,down,down,down,down,attach:%IMAGE%,edit-body,ric
 #
 # **If these two ever agree, the attach stopped mattering.**
 richtext-image-not-attached	expand-all,down,down,down,down,edit-body,rich-image:test-card.png,escape
+
+# #525: the guidance marks in the tree gutter. `guidance-marks` is the
+# base fixture with `expand-all`, which draws note 2 accepted and note 5
+# unaccepted in ONE frame -- the pair has to be side by side or the two
+# shapes are compared across two runs by a person remembering the first.
+# `guidance-unreadable` adds a third note whose rows have no object,
+# which must look identical to the unaccepted one.
+guidance-marks	expand-all
+guidance-unreadable	expand-all

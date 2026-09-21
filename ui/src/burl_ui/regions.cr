@@ -203,6 +203,7 @@ module Burl
         tree
         tree.views
         tree.rename_field
+        tree.guidance_mark
         body
         body.caret
         body.results

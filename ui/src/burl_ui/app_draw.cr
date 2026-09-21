@@ -771,7 +771,7 @@ module Burl
             # the marker is part of the row being dragged.
             ink = dragging_this_row ? Raylib::GRAY : Raylib::BLACK
             font_size = @settings.font_size
-            # The three gutter cells, all derived from `#icon_pen_x` and
+            # The four gutter cells, all derived from `#icon_pen_x` and
             # `#title_pen_x` so the picture and the hit test cannot
             # disagree about where any of them ends (see those two).
             chevron_x = gutter_pen_x(row, font_size)
@@ -815,6 +815,15 @@ module Burl
             # nothing at all and says `"marker"`.
             slot_paint = paint_slot(row, slot, icon_x, y, font_size, ink,
               i == selected && !dragging_this_row)
+            # #525's guidance mark, in the cell between the icon and the
+            # title. Drawn from `guidance_pen_x` rather than from
+            # `icon_x + slot.w`, so the picture reads the same arithmetic
+            # `title_pen_x` does and the two cannot drift.
+            #
+            # It is a no-op on an unguided row: `guidance_cell_w` is 0
+            # there, the method returns before painting or recording, and
+            # `title_x` is what it always was.
+            draw_guidance_mark(row, guidance_pen_x(row, font_size), y, font_size)
             # #538's armed archive turns this row into its own question,
             # drawn in the band the title would have used. It **replaces**
             # the title and the count rather than sitting beside them: an
@@ -1091,8 +1100,170 @@ module Burl
       # on those rows this is the chevron cell's boundary after all --
       # which is the pre-icon hit region, restored, and still one
       # expression rather than two.
-      private def title_pen_x(row, font_size : Int32) : Float32
+
+      # #525's guidance mark, a collapsing cell **after** the icon cell.
+      #
+      # Zero-wide when the row's note carries no guidance of its own,
+      # copying `#icon_cell_w` exactly (#328): a row without the thing
+      # pays no gutter for it, so an unguided tree is laid out to the
+      # pixel as it was before this existed.
+      #
+      # **This makes guided rows a third right-anchored contributor
+      # against #517's 500px title clamp**, after the icon and the
+      # chevron — #134's standing warning about a gutter cell whose
+      # width depends on the row. The shift is `font_size` on a guided
+      # row and zero elsewhere, and `app_guidance_spec` measures
+      # `title_pen_x` on one of each rather than asserting it is small.
+      private def guidance_cell_w(row, font_size : Int32) : Float32
+        @guided_notes.includes?(row.item.id) ? font_size.to_f32 : 0.0_f32
+      end
+
+      private def guidance_pen_x(row, font_size : Int32) : Float32
         icon_pen_x(row, font_size) + icon_cell_w(row, font_size)
+      end
+
+      # Filled dot accepted, hollow ring with a slash unaccepted.
+      #
+      # **Two shapes and not two colours**, which is Paul's ruling: the
+      # alert has to survive a person who cannot separate the two
+      # colours, and colour alone would make the unaccepted state
+      # invisible to them on a feature about instructions a model will
+      # follow.
+      #
+      # **And it must not read as a broken control.** #510 and #522 are
+      # two days of exactly that: a glyph that looks like something not
+      # working rather than something not yet done. So the unaccepted
+      # mark is drawn in the ALERT colour at full strength, never
+      # greyed or dimmed — dimming is this codebase's disabled
+      # vocabulary, and borrowing it here would say "this does not
+      # work" where the truth is "you have not agreed to this yet".
+      #
+      # **The colours, and the first choice here was wrong in a way
+      # worth recording.** `Palette.link_dangling` was the obvious
+      # reach -- it is what `app_write_conflicts.cr:340` already uses
+      # for theirs' incoming text, which is close to "awaiting your
+      # decision". But `build_link_dangling` is `base08.dimmed`, and
+      # `.dimmed` is `desaturated(DIMMED)`: it says **less than fully
+      # real**. Unaccepted guidance is fully real -- the words are
+      # there and it is the AGREEMENT that is missing -- so
+      # desaturating it states the opposite of the fact, in a comment
+      # that claimed to avoid exactly that.
+      #
+      # `Palette.marker` (`base0F`) instead: undimmed, salient, derived
+      # per theme, and its base16 slot is "Markup Lists" -- a small
+      # glyph in a gutter position, which is literally what this is. It
+      # shares no view with a list bullet, which is this file's own test
+      # for when two roles may share a slot. A hand-built constant was
+      # not an option: all eight accents carry a role already, and
+      # #164/#172 are why a colour outside the scheme is not derived by
+      # eye.
+      #
+      # The SALIENCE is the right way round now: accepted is quiet
+      # (`muted`), unaccepted is loud. The earlier pairing had the
+      # settled state plain and the unsettled one desaturated.
+      #
+      # It is deliberately **not** clickable, and today there is nowhere
+      # in the app to accept from at all -- the verb is
+      # `burl-backend guidance PATH NOTE accept` until the body pane's
+      # guidance section lands. That gap was weighed rather than
+      # inherited: a mark that alerts with no in-app remedy is #510's
+      # shape, and the judgement was that a box in a gutter reads as
+      # notation where a greyed word sitting inline reads as an
+      # operator. A tree glyph that accepted on click would be a
+      # one-pixel target for the most consequential action in the
+      # feature, so the press belongs in the section's header when it
+      # arrives, not here.
+      #
+      # Two shapes, and both are AXIS-ALIGNED FILLED RECTANGLES ON
+      # INTEGER BOUNDS, which is not a style choice.
+      #
+      # The first draft used `draw_circle`, `draw_circle_lines` and
+      # `draw_line`, and `checks.burl-gl-primitives` refused all three
+      # by name. Its rule (#349, after #324/#326/#329): GL_LINES uses
+      # the diamond-exit endpoint rule and filled triangles use the
+      # top-left fill rule, both resolved in DEVICE space, so both flip
+      # when Mesa hands a window framebuffer and an FBO opposite y
+      # orientations. Compositing draws into an FBO, so such a mark
+      # would render one way composited and another way not -- and the
+      # goldens only ever see one of the two. A rectangle on integer
+      # bounds has no tie to break.
+      #
+      # So the distinction is a SQUARE against a BAR rather than round
+      # against round-with-a-slash:
+      #
+      #   accepted    a small filled square, quiet, `Palette.muted`
+      #   unaccepted  a tall thin bar, loud, `Palette.marker`
+      #
+      # Three differences carrying one meaning -- shape, size and colour
+      # -- because #522 says colour alone is not enough and a person
+      # reading this gutter is scanning rather than studying. Neither
+      # is dimmed: `.dimmed` is `desaturated` in this palette and says
+      # "less than fully real", which is the wrong thing to say about
+      # guidance that is entirely real and merely unagreed-to.
+      private def draw_guidance_mark(row, x : Float32, y : Int32, font_size : Int32) : Nil
+        return if guidance_cell_w(row, font_size).zero?
+        # Centred in the cell, and the arithmetic is integer from here
+        # down: a mark whose position came from rounding two floats
+        # would wobble by a pixel against the indent underneath it,
+        # which is #134's shape one cell over.
+        cell = font_size
+        left = x.to_i
+        top = y - 2
+        if @unaccepted_notes.includes?(row.item.id)
+          # A BAR, not a hollow box, and the reason is an affordance
+          # rather than a taste.
+          #
+          # The rectangles-only rule (above) forced the first redraw
+          # from a ring to an outlined square, and an empty square
+          # beside a title is the strongest "tick me" convention there
+          # is -- in an app that already puts real checkboxes in note
+          # bodies. That is #510's failure exactly: a glyph standing
+          # where an operator belongs, clicked because that is what the
+          # shape means, doing nothing. A vertical rule in a gutter is
+          # the editor world's change marker and nobody has ever
+          # clicked one.
+          #
+          # It is also still a SHAPE difference and not a colour one,
+          # which is what #522 asks for: a tall thin bar against a
+          # small square survives a person who cannot separate blue
+          # from grey.
+          w = (cell // 5).clamp(2, 4)
+          h = (ROW_HEIGHT * 5 // 9).clamp(8, 14)
+          Raylib.draw_rectangle(left + (cell - w) // 2, top + (ROW_HEIGHT - h) // 2,
+            w, h, Palette.marker)
+        else
+          side = (cell * 1 // 3).clamp(4, 7)
+          Raylib.draw_rectangle(left + (cell - side) // 2, top + (ROW_HEIGHT - side) // 2,
+            side, side, Palette.muted)
+        end
+        # The cell, not the glyph -- and it is recorded because this is
+        # the only thing that PRICES `title_pen_x`.
+        #
+        # Every guided row's title starts at this rectangle's right edge
+        # (`title_pen_x` is literally `guidance_pen_x + guidance_cell_w`),
+        # so emitting the rectangle turns "the title moved by a
+        # font-size" from a sentence somebody wrote into a number a
+        # `.rules` file reads. A comment claiming the offset would be the
+        # expired-premise shape this project keeps paying for: true when
+        # typed, and silent the day the cell stops being square.
+        #
+        # **A `region` rule asserts the FIRST rectangle only**, and a tree
+        # with two guided rows records two under this name. So the rule
+        # pins the topmost guided row and says nothing about the second;
+        # the second row's mark is held by its golden pixels instead.
+        # That is a limit of the instrument rather than a gap in the
+        # corpus, and it is written here so the next person does not read
+        # a passing rule as a claim about every row.
+        #
+        # It also witnesses that this method RAN. That is not a
+        # by-product: the first version of this cell was defined and
+        # never called, and a typecheck, a recorded golden and 50 green
+        # rules all passed over a gutter that painted nothing.
+        record_region("tree.guidance_mark", left, top, cell, ROW_HEIGHT)
+      end
+
+      private def title_pen_x(row, font_size : Int32) : Float32
+        guidance_pen_x(row, font_size) + guidance_cell_w(row, font_size)
       end
 
       # Whether a row band starting at `y` is behind `overlay`. Compared

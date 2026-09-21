@@ -86,4 +86,4 @@ attachments test-card.png (3.1 KB absent)
 # `note_files` rows minted in its place land on new pages. A footer
 # reporting `Strip::Report#bytes` would have claimed a 3.1 KB saving
 # over a file that grew.
-footer_file wrote scenario-light.burl - 2 attachments left behind (4.2 KB) - 294.1 KB -> 302.2 KB
+footer_file wrote scenario-light.burl - 2 attachments left behind (4.2 KB) - 298.1 KB -> 302.2 KB

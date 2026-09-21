@@ -1,0 +1,57 @@
+# #525: a guided note whose guidance object is not readable, and the
+# mark that must stay loud for it.
+#
+# `seed/guidance-unreadable.sql` puts one `guidance_blocks` row on note
+# 6 with no merkle object behind it and no acceptance. The backend calls
+# that `Blocked/Unreadable` and refuses to hand a model any text for it
+# (`backend/spec/guidance_cascade_spec.cr`); this frame is the other
+# half of that answer -- what the PERSON sees.
+#
+# ## The assertion is a SAMENESS, and it is in the golden
+#
+# Note 6's mark must be the same loud ring as note 5's unaccepted one.
+# Not a third shape: a person can act on neither without opening the
+# note, so a separate glyph would be a second vocabulary bought for no
+# decision. Nothing in this file can check that -- the manifest records
+# the cell and not the paint -- so it is the golden that holds it, and
+# the two marks are in THIS frame together rather than one each in two,
+# for `guidance-marks`'s reason.
+#
+# ## What this file holds instead
+#
+# That the seed landed and changed nothing else. Six rows, same depths,
+# same titles as `expanded.rules`: the guidance row attaches to a note
+# that already existed, so the tree must be untouched. A seed that
+# inserted a NOTE instead of a guidance row would show up as `rows 7`,
+# and a seed that silently did nothing would leave this file green --
+# which is why the note count in the footer is pinned too, and why the
+# mark's own presence is the golden's job.
+rows 6
+selected 0
+row 0 title Welcome
+row 0 depth 0
+row 0 marker v
+row 1 title Getting started
+row 1 depth 1
+row 2 title Examples
+row 2 depth 1
+row 2 marker v
+row 3 title A nested note
+row 3 depth 2
+row 4 title Another one
+row 4 depth 2
+row 5 title Second root note
+row 5 depth 0
+
+# The seed's receipt, and the reason this file can tell "the seed ran"
+# from "the seed did nothing".
+#
+# SIX notes, not seven: the guidance row attaches to a note that already
+# exists, so a seed that inserted a note instead would move this number
+# and the `rows 6` above together. The size is the base fixture's --
+# `guidance-marks.rules` pins the same string -- because one small row
+# lands in a page the file already had.
+#
+# Both halves are read off the harness's own output rather than
+# computed from the fixture or transcribed from the frame.
+footer_file scenario.burl - 298.1 KB - 6 notes

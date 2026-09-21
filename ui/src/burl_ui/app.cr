@@ -1359,6 +1359,8 @@ module Burl
         # a database with a stranded queue is first drawn.
         # `#refresh_queued_conflicts` is the only writer.
         @queued_conflicts = 0
+        @guided_notes = Set(Int64).new
+        @unaccepted_notes = Set(Int64).new
         # ADR-0015/ticket #30: the last `PRAGMA data_version` seen, and
         # the frame an external change was last adopted on (for the
         # footer's transient notice). Baselined by `#reset_to!`, since a
@@ -2464,6 +2466,46 @@ module Burl
       # built from the per-frame value alone would be built from a zero
       # -- the scripted menu would be missing the row the real one shows,
       # and the golden would bake that in.
+
+      # #525. Which notes carry guidance of their OWN, and which of
+      # those this machine has not accepted — one query each, refreshed
+      # with the rest of the tree's facts rather than asked per row per
+      # frame.
+      #
+      # **Own guidance only, which is Paul's ruling and has a
+      # consequence worth stating where the set is built:** a note
+      # governed only by an ancestor's guidance shows nothing here. He
+      # took that over the inherited and two-glyph options and accepted
+      # out loud that the tree is silent about inheritance. The note
+      # view is where that is made good — see `app_guidance.cr`, whose
+      # header says why "no guidance" would be a lie there.
+      #
+      # Read from `guidance_blocks` rather than from the merkle object
+      # because the question is *does this note carry lines*, which is
+      # a fact about rows — and because rows are what a seeded fixture
+      # can write, which is what makes the mark photographable at all.
+      private def refresh_guidance_marks! : Nil
+        guided = Set(Int64).new
+        @db.db.query("SELECT DISTINCT note_id FROM guidance_blocks") do |rs|
+          rs.each { guided << rs.read(Int64) }
+        end
+        @guided_notes = guided
+        # Unaccepted is the DEFAULT, and the set is built that way round
+        # deliberately: a note drops out of it only when a matching
+        # acceptance row is found, so a missing row, a row for another
+        # device and a row naming an older hash all leave the alert on.
+        unaccepted = Set(Int64).new(guided)
+        guidance = Burl::Guidance.new(@db.db)
+        guided.each do |note_id|
+          object = guidance.object_for(note_id)
+          next unless object
+          sid = @notes.find(note_id).try(&.stable_id)
+          next unless sid
+          unaccepted.delete(note_id) if guidance.accepted?(sid, object.hash)
+        end
+        @unaccepted_notes = unaccepted
+      end
+
       private def refresh_queued_conflicts : Nil
         @queued_conflicts = @db.pending_conflict_count
       end
@@ -4490,6 +4532,7 @@ module Burl
         # session. See `#refresh_queued_conflicts` for why the alternative
         # is worse here than it is for the note count.
         refresh_queued_conflicts
+        refresh_guidance_marks!
         # ADR-0015: and has anyone *else* written to this `.burl` since
         # the last frame? Beside the two above rather than on a timer of
         # its own, for the same reason and with the same justification --

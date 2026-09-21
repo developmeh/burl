@@ -571,30 +571,42 @@ module Burl
         end
       end
 
-      # #525. What guidance this note carries, **never its text.**
+      # #525. **Whether guidance APPLIES here — own or inherited — and
+      # never its text.**
       #
-      # `hash` is the cache key and it is a content hash rather than a
+      # Paul's decided text is *"guidance applies here"*, not "this note
+      # owns some", and the difference is the whole of this method. The
+      # tree's gutter mark is own-only because he ruled that **for the
+      # tree**, where a person can open the note and look. **A model
+      # cannot.** An own-only field would be absent on a note governed
+      # entirely by an ancestor, a model would read that as
+      # unconstrained, and it would never call the cascade tool — acting
+      # freely on a note that is in fact governed, with nobody in the
+      # loop to notice.
+      #
+      # So absence means exactly one thing: **nothing governs this
+      # note.** `own` says whether the lines are here or above.
+      #
+      # `hash` is the cache key and is a content hash rather than a
       # timestamp on purpose: every guidance write calls `Merkle#touch!`
       # and so does every body edit, so a timestamp would tell a model
-      # to refetch guidance because somebody typed a word in the note.
-      # A content hash changes exactly when the guidance changes, and it
-      # is checkable against what the model was last given.
+      # to refetch because somebody typed a word in the note. Nil when
+      # the guidance is inherited — there is no single object to name,
+      # and `burl_guidance_read` is the call that resolves the chain.
       #
-      # `accepted` is **this machine's** answer. A model that sees
-      # `false` has been told the text exists and that it may not have
-      # it -- which is the whole point: unaccepted guidance returns the
-      # fact and never the words. Fetching is `burl_guidance_read`, and
-      # that refuses too.
-      #
-      # Absent entirely when the note carries no guidance, so a reader
-      # can distinguish "none" from "some, withheld" without a flag.
+      # **Never the text, whatever the state.** Fetching is
+      # `burl_guidance_read`, and that refuses on an unaccepted level.
       private def write_guidance_field(json : JSON::Builder, note : Note) : Nil
         guidance = Guidance.new(@db.db)
-        object = guidance.object_for(note.id) || return
+        own = guidance.object_for(note.id)
+        result = guidance.cascade(note.id)
+        applies = !own.nil? || !result.segments.empty? || !result.blocked.nil?
+        return unless applies
         json.field "guidance" do
           json.object do
-            json.field "hash", object.hash
-            json.field "accepted", guidance.accepted?(note.stable_id, object.hash)
+            json.field "own", !own.nil?
+            json.field "hash", own.try(&.hash)
+            json.field "accepted", result.complete?
           end
         end
       end
