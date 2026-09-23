@@ -355,6 +355,30 @@ two days, and the tell was not available anywhere in the code, the
 specs, the goldens or the tracker. It was available in one sentence from
 one person, and nobody spent it.
 
+### UI work starts with a wireframe (2026-09-23)
+
+**Paul's rule: "when we do UI work we start with wireframes."** Before
+any code for a change to what is on screen, draw the frames and put
+them in front of him: today's frame from its golden, then every
+proposed state (default, toggled, empty, the in-between the gesture
+passes through), annotated with what each control does. He answers
+on the picture; then a lane builds exactly what was drawn.
+
+**Why:** #525's last slice was built, driven on a real display and
+half-way through its full check before one question about a settings
+row turned out to be about a different surface. The written
+questions were accurate and still too shallow for him to answer, and
+a wireframe settled in one read what two rounds of tradeoff questions
+had not. Asking in words about a layout makes him build the picture
+in his head, which is where the misreading happens.
+
+**How to apply:** ASCII in the conversation is enough, drawn against
+the real layout (read the golden, do not recall it). A slice whose
+scope changes on-screen state gets a wireframe before its brief, and
+the brief cites the approved frames. A lane that finds the design
+needs a state nobody drew stops and asks for a frame rather than
+inventing one.
+
 ## Verifying changes
 
 Full command reference, the checks `nix flake check` runs, and the traps
