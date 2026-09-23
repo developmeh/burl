@@ -301,6 +301,39 @@ module Burl
         # and #217 that keeps getting fixed once; a scenario proves the
         # column scrolls, and only xdotool on a real display proves it
         # scrolls in both modes.
+        # "guidance-wheel:x:y:notches" -- #525's wheel over the guidance
+        # box, and it carries `context-wheel:`'s own caveat verbatim
+        # because it is the same one: this calls the handler directly
+        # and never asks `Raylib.get_mouse_wheel_move`, so it proves the
+        # box scrolls and proves nothing about WHICH of the three real
+        # call sites exist. Only xdotool on a real display can answer
+        # that, and the three are `app.cr`'s tree block,
+        # `app_body.cr`'s edit-body block, and
+        # `app_guidance.cr`'s own `#update_edit_guidance`.
+        if step.starts_with?("guidance-wheel:")
+          x_s, y_s, n_s = step[15..].split(':')
+          # **Refuses rather than returning quietly.** `#327` is the
+          # precedent and it cost two scenarios recording
+          # byte-identical goldens several notches apart: a wheel step
+          # whose handler declines does nothing, SILENTLY, and the
+          # harness passes. `context-wheel:` still has that shape.
+          #
+          # This one raises, so a scenario that scrolls nothing is a
+          # red run with a sentence in it rather than a golden of an
+          # unscrolled box. The handler returns false for a pointer
+          # outside the box and for a box that cannot scroll, and both
+          # of those are authoring mistakes in a scenario whose whole
+          # subject is scrolling.
+          unless handle_guidance_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
+            bx, by, bw, _ = guidance_header_bounds
+            raise "guidance-wheel: declined at (#{x_s}, #{y_s}) -- " \
+                  "shown=#{guidance_section_shown?} expanded=#{guidance_expanded?} " \
+                  "box=#{bx},#{by},#{bw},#{guidance_section_h} " \
+                  "max_offset=#{@guidance_scroll.max_offset} " \
+                  "total=#{@guidance_scroll.total} visible=#{@guidance_scroll.visible}"
+          end
+          return
+        end
         if step.starts_with?("context-wheel:")
           x_s, y_s, n_s = step[14..].split(':')
           handle_context_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)

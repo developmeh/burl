@@ -388,6 +388,29 @@ module Burl
             # ambiguous between "at the top" and "this build has no such
             # thing".
             j.field "context_scroll", context_scroll_offset
+            # #525's guidance box, as three numbers rather than as
+            # pixels.
+            #
+            # **Without this a scrolled box and an unscrolled one are
+            # told apart only by reading the text in a PNG**, which is
+            # what #327's `context_scroll` exists for one column over
+            # and for the identical reason: a wheel step that does
+            # nothing does it SILENTLY, and two scenarios differing by
+            # several notches record byte-identical goldens. That
+            # happened here too, and this field is what ended it.
+            #
+            # `total` and `visible` are reported beside `offset`
+            # because the interesting failure is not "the offset is
+            # wrong" but "the box was never told it could scroll" --
+            # `max_offset` is `total - visible`, so a rule can see a
+            # zero offset that had no choice from one that did.
+            j.field "guidance_scroll" do
+              j.object do
+                j.field "offset", @guidance_scroll.offset
+                j.field "total", @guidance_scroll.total
+                j.field "visible", @guidance_scroll.visible
+              end
+            end
             # The same, for LINKS OUT (D7, ticket #1) -- and it carries
             # a distinction no golden could: a dangling link is drawn in
             # the section colour with a `(new)` suffix, so a scenario

@@ -1729,6 +1729,10 @@ module Burl
           # #525: straight into the guidance buffer. No `follow!` --
           # the section does not scroll, it is capped.
           @guidance_editor.insert_char(ch)
+          # The caret must stay in the box while you type into it,
+          # which is the one thing scrolling has to get right for an
+          # EDITABLE box rather than a readable one.
+          follow_guidance_caret!
         when Mode::Find   then find_type_char(ch)
         when Mode::Search then search_type_char(ch)
         when Mode::Rename then rename_type_char(ch)
@@ -1847,7 +1851,13 @@ module Burl
         gutter_block = left_pressed ? body_mark_at(mx, my) : nil
         case PressRoute.body_gesture(mx, my,
           left_pressed: left_pressed, right_pressed: right_pressed,
-          panes: @panes, in_body_pane: in_body_pane?(mx, my),
+          panes: @panes,
+          # `&& !#guidance_at?`: #525's section is inside the pane's
+          # bounds and is NOT the body. Without this the table scores a
+          # press on it as a caret move and the guidance arms in
+          # `#handle_click` are never reached -- a dead click, measured
+          # on a real display.
+          in_body_pane: in_body_pane?(mx, my) && !guidance_at?(mx, my),
           on_toolbar: !toolbar_button.nil?,
           in_context_controls: in_context_controls,
           on_gutter: !gutter_block.nil?,
@@ -2262,7 +2272,7 @@ module Burl
         # lines exists is a question only a real wheel on a real display
         # can answer. It was asked that way.
         wheel = Raylib.get_mouse_wheel_move
-        unless handle_context_wheel(mx, my, wheel)
+        unless handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel)
           if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
             @body_scroll.scroll(-(wheel * 3).to_i)
           end

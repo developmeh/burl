@@ -462,7 +462,14 @@ module Burl
       end
 
       def call(name : String, arguments : JSON::Any) : String
-        raise UnknownTool.new("Unknown tool: #{name}") unless DEFINITIONS.any? { |d| d.name == name }
+        # `#definitions`, not `DEFINITIONS`: the filtered list is what
+        # this server OFFERS, and a name it does not offer must not be
+        # callable by somebody who knows it anyway. Validating against
+        # the constant here is what made the first version of the
+        # operator refusal a listing change rather than a refusal --
+        # the tools vanished from `tools/list` and answered `tools/call`
+        # perfectly.
+        raise UnknownTool.new("Unknown tool: #{name}") unless definitions.any? { |d| d.name == name }
 
         # Before dispatch, not inside a handler: a refusal that fires
         # after a tool has started writing is a refusal that has already
@@ -566,8 +573,24 @@ module Burl
         end
       end
 
+      # The tools this server offers, which is `DEFINITIONS` minus
+      # anything the operator denied.
+      #
+      # **Filtered here rather than by making `DEFINITIONS` conditional**,
+      # because that constant is fixed at compile time -- which is what
+      # lets `initialize` omit `listChanged` -- and a constant that read
+      # the environment would be folded at load and answer for whatever
+      # the process started with. This is also the only place a tool can
+      # be withheld, so "is this offered" has one answer.
+      #
+      # A denied tool is absent from `tools/list` AND unreachable
+      # through `tools/call`: `#call` refuses a name that is not in
+      # here, so the two cannot disagree about what exists. Removing it
+      # from the listing alone would be a tool you can still call by
+      # knowing its name, which is not a refusal.
       def definitions : Array(Definition)
-        DEFINITIONS
+        return DEFINITIONS unless Guidance::Operator.denied?
+        DEFINITIONS.reject { |d| d.name.starts_with?("burl_guidance_") }
       end
 
       # The table itself. A constant rather than a method because it is

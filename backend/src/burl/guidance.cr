@@ -187,9 +187,83 @@ module Burl
     # `guidance_hash` is nil on `Unreadable` for that reason: there is
     # no hash to report, and reporting a made-up one would be worse
     # than reporting none.
+
+    # #525's two OPERATOR refusals, and they belong to whoever launches
+    # the MCP server rather than to the notebook.
+    #
+    # ## Why the operator and not the file
+    #
+    # Everything else in this file is the notebook's answer or the
+    # person-at-the-screen's: `enable` is pinned in the file,
+    # acceptance is per-device and per-hash. Neither can express *"I am
+    # running an agent against somebody else's notebook and I do not
+    # want that notebook talking to it at all."* The server is launched
+    # from a client's config, so its environment is the one surface the
+    # operator already controls and the notebook cannot reach.
+    #
+    # ## They are INDEPENDENT, which is the whole reason there are two
+    #
+    #   BURL_GUIDANCE_TRUST=deny   fetched, reported, NOT to be followed
+    #   BURL_GUIDANCE=deny         the tools are not offered at all
+    #
+    # **Deny trust still returns the text**, with `trusted: false` on
+    # every response that carries guidance. That is the useful state
+    # for reading somebody else's notebook: you can see what it wanted
+    # to tell your agent -- which is the same information `enable` off
+    # preserves, for the same reason -- while the response says plainly
+    # that it is not an instruction. Withholding the text instead would
+    # make an untrusted notebook indistinguishable from an empty one.
+    #
+    # **Deny consumption removes the tools**, so there is nothing to
+    # call and no field describing a mechanism that is not there. That
+    # is the stronger answer and it is a different question: not "may
+    # this be believed" but "may this be reached".
+    #
+    # ## The default is permissive, and the direction is stated because
+    # this file asks every guard to
+    #
+    # Unset means trusted and offered, which is what every existing
+    # client does today. **The thing standing between a received
+    # notebook and an agent is ACCEPTANCE** -- per-device, per-hash,
+    # and unable to travel in the file. These two are an operator's
+    # switches on top of that, not the first line of it, and a
+    # misspelled value lands on the permissive answer rather than
+    # silently disarming a server somebody thought they had locked
+    # down. A spelling that fails closed would be worse: it would be a
+    # server that stopped offering guidance because of a typo, which
+    # looks exactly like the feature being broken.
+    module Operator
+      TRUST_VAR   = "BURL_GUIDANCE_TRUST"
+      CONSUME_VAR = "BURL_GUIDANCE"
+
+      # Read on every call rather than memoised in a class variable:
+      # the spec sets and unsets these between examples, and a constant
+      # folded at load time makes the second example measure the first
+      # one's environment.
+      def self.trusted? : Bool
+        ENV[TRUST_VAR]? != "deny"
+      end
+
+      def self.denied? : Bool
+        ENV[CONSUME_VAR]? == "deny"
+      end
+    end
+
     enum BlockedKind
       Unaccepted
       Unreadable
+      # #525's `enable` pin, off. The guidance is present, readable and
+      # possibly even accepted -- and withheld anyway, because somebody
+      # stated for this file that it may not instruct an agent.
+      #
+      # **A third kind rather than an empty cascade, and that is the
+      # whole design.** Paul: *"a received file can therefore tell you
+      # it wanted to instruct your agent, which is the information you
+      # need in order to decide about enabling."* An empty cascade
+      # would hide exactly that -- the file would look like one
+      # carrying no guidance, which is the state a person is trying to
+      # tell apart from this one.
+      Disabled
     end
 
     record Blocked,
@@ -206,6 +280,9 @@ module Burl
         in BlockedKind::Unreadable
           "#{note_title.inspect} carries guidance this build cannot read: its lines " \
           "are stored but the object naming them is not, so its content hash is unknown"
+        in BlockedKind::Disabled
+          "#{note_title.inspect} carries guidance, and this file's " \
+          "guidance_enable pin is off -- it is present and not in force"
         end
       end
     end
@@ -277,6 +354,34 @@ module Burl
       # and includes the note itself.
       line = notes.ancestors(note_id)
 
+      # Step 0: the `enable` pin, and it comes FIRST because it is the
+      # broadest refusal -- there is no point resolving a stop or an
+      # acceptance inside a file that may not instruct an agent at all.
+      #
+      # **Present-but-disabled, never absent.** The carrier is named so
+      # a person can see WHICH note wanted to instruct them, which is
+      # the information the decision about enabling is made from. A
+      # file with no guidance anywhere still answers the way it always
+      # did: the pin withholds guidance, it does not manufacture a
+      # refusal out of nothing.
+      #
+      # Fail-closed, and the direction is stated because this file asks
+      # every guard to: an unreadable pin, a pin this build cannot
+      # parse, or a `#get` that returns nil for a key a NEWER burl
+      # wrote all land on "enabled", which is the permissive answer.
+      # That is deliberate rather than an oversight -- the pin's job is
+      # to let somebody turn guidance off, and a build that cannot read
+      # it has not been told to. The thing standing between a received
+      # file and an agent is ACCEPTANCE, which is per-device and cannot
+      # travel in the file; the pin is a second switch on top of it,
+      # not the first one.
+      unless guidance_enabled?
+        if carrier = line.find { |note| !of(note.id).empty? }
+          return Cascade.new([] of Segment,
+            Blocked.new(carrier.stable_id, carrier.title, BlockedKind::Disabled), nil)
+        end
+      end
+
       # Step 1: the span. A note declaring a stop keeps its own guidance
       # -- "a subtree can be given its own rules" -- so the stop note is
       # the outermost member rather than the first one excluded.
@@ -325,6 +430,33 @@ module Burl
         segments << Segment.new(note.stable_id, note.title, body) unless body.empty?
       end
       Cascade.new(segments, nil, stopped_at)
+    end
+
+    # Whether this file's guidance may instruct an agent at all (#525).
+    #
+    # Absent means enabled, so every notebook written before the key
+    # behaves as it did. `"false"` and `"0"` both turn it off, because
+    # `file_settings` values are "the JSON scalar as text" and somebody
+    # hand-editing one will write whichever they think in.
+    #
+    # The row is read directly rather than through `FileSettings#get`
+    # because that class takes a `DB::Database` and this one holds a
+    # `Merkle::Session`, which is a `Database | Connection` -- building
+    # one here would work from a `Database` and raise from inside a
+    # transaction, which is where half of this file runs.
+    #
+    # **The allowlist is still consulted**, through the class method
+    # that needs no instance. Without it this would be the one reader
+    # in the codebase that answers for a key `FileSettings` has stopped
+    # honouring -- so removing the key from `PORTABLE_KEYS` silently
+    # turns the pin off everywhere except here, where it would keep
+    # working.
+    def guidance_enabled? : Bool
+      return true unless FileSettings.portable?("guidance_enable")
+      raw = @db.query_one?(
+        "SELECT value FROM file_settings WHERE key = 'guidance_enable'", as: String)
+      return true if raw.nil?
+      !(raw == "false" || raw == "0")
     end
 
     # The guidance object a note names, or nil for a note carrying none.

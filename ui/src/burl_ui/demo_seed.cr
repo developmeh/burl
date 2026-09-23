@@ -284,8 +284,24 @@ def seed_demo(db : Burl::Database)
   # what makes the accepted frame reproducible on any machine instead
   # of green only for whoever recorded it.
   guidance = Burl::Guidance.new(sql)
-  guidance.set(2_i64, ["Keep examples runnable.", "Prefer the shortest one that still fails."])
-  guidance.set(5_i64, ["Never widen a public type to make a spec pass."])
+  # Note 2 carries more than the box can show, on purpose: the section
+  # is capped at a third of the pane, so this is what makes
+  # `guidance-scrolled` a frame of a SCROLLED box rather than a frame
+  # of a box that happens to fit. A fixture whose content never exceeds
+  # the cap would let every scroll assertion pass against a build where
+  # scrolling does nothing.
+  guidance.set(2_i64, [
+    "Keep examples runnable.",
+    "Prefer the shortest one that still fails.",
+    "Name the population an enumeration is over, not just its members.",
+    "A green suite is not evidence that an assertion's premise still holds.",
+  ])
+  # The `[[Examples]]` is a PIN, not decoration: guidance renders it
+  # as literal text and follows nothing. A link here would make a rule
+  # depend on a note that may itself be unaccepted, which is the hole
+  # inversion arriving through a reference.
+  guidance.set(5_i64, ["Never widen a public type to make a spec pass.",
+                       "See [[Examples]] before adding one."])
   # Note 2 accepted, note 5 left unaccepted -- one of each, side by
   # side in the same tree, which is what makes the two marks
   # distinguishable in one frame rather than across two runs.

@@ -46,7 +46,56 @@ module Burl
     # Slice 1 (ADR-0040 §4). `theme` is pinnable by shipped id only; the
     # UI refuses to pin `custom`, whose seventeen colours live in
     # `settings.json` and would not travel with the name.
-    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme]
+    # `guidance_enable` (#525) meets this file's own test for a pin: it
+    # is a statement a person makes ABOUT THE FILE -- may this notebook
+    # instruct an agent at all -- rather than something the app
+    # observed. Paul chose per-file over per-device deliberately, and
+    # the consequence is that a disagreement about it drains as an
+    # ordinary file-setting conflict and is resolved by hand like any
+    # other.
+    #
+    # Absent means ENABLED, which is what makes every notebook written
+    # before this key behave as it did. The pin is how somebody turns
+    # guidance OFF for a file they received, and
+    # `Guidance#cascade` then reports it present-but-disabled rather
+    # than absent -- see `BlockedKind::Disabled`.
+    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme guidance_enable]
+
+    # Portable keys that are NOT settings values (#525).
+    #
+    # **`PORTABLE_KEYS` and `Burl::UI::Settings::PINNABLE` were equal by
+    # coincidence, and `guidance_enable` is the first key that breaks
+    # it.** `PINNABLE` is what the SETTINGS CHAIN honours from the file
+    # -- the file's pin winning over the person's field, degrading one
+    # step when unreadable -- so every member of it is a `Settings`
+    # value: a font size, a wrap column, a theme id. `guidance_enable`
+    # is a statement about the file that is not a rendering preference,
+    # and nothing in the settings chain reads it;
+    # `Guidance#guidance_enabled?` reads the row directly.
+    #
+    # Adding it to `PINNABLE` would have made that list a lie -- a key
+    # among settings-chain members that the settings chain has no field
+    # for -- and `settings_spec.cr` would have gone green over it.
+    #
+    # So the relation is named rather than the equality loosened to a
+    # subset check: `PINNABLE + NON_SETTINGS_KEYS == PORTABLE_KEYS`
+    # keeps the gate EXHAUSTIVE, and a new portable key has to be
+    # classified on purpose rather than falling into whichever list
+    # makes the spec pass.
+    # **The test for membership, so a new key is classified by a
+    # question rather than by which list clears the red:** a key
+    # belongs here when it is portable -- a statement a person makes
+    # about the file -- AND nothing in the settings chain reads it.
+    # `guidance_enable` qualifies because `Guidance#guidance_enabled?`
+    # reads the row directly and no `Settings` field backs it.
+    #
+    # **The assertion is exhaustive AND disjoint by construction**, and
+    # the second half is free: a key in both lists makes the
+    # concatenation one longer, so the equality fails just as it does
+    # for a key in neither. "Classified exactly once" comes out of the
+    # same line. The instinct on a red will be to append to whichever
+    # list clears it; that is what this paragraph is here to stop.
+    NON_SETTINGS_KEYS = %w[guidance_enable]
 
     # The one `theme` value `#set!` refuses. Spelled here rather than
     # read from `ui/`'s `Settings::THEME_OPTIONS` because this shard

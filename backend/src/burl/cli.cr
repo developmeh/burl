@@ -156,6 +156,7 @@ module Burl
              burl-backend conflicts PATH
              burl-backend resolve PATH ID (mine|theirs)
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
+             burl-backend guidance PATH NOTE (enable|disable)
              burl-backend copies PATH
              burl-backend forget PATH COPY_ID
              burl-backend stats PATH
@@ -725,7 +726,7 @@ module Burl
     # here is the shape, because a shape is a promise to a caller and
     # this is the only surface that has one.
 
-    # `burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)`.
+    # `burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop|enable|disable)`.
     #
     # `show` prints the cascade as a person would need to read it before
     # agreeing to it — every level, outermost first, with the note it
@@ -760,34 +761,97 @@ module Burl
           db.save
           stdout.puts "the cascade now stops at #{note.title.inspect}: " \
                       "its subtree inherits nothing above it"
+        when "enable", "disable"
+          # The `enable` pin (#525), set from the CLI for the same
+          # reason accepting was CLI-only before the UI landed: it is a
+          # decision about whether a notebook may instruct an agent,
+          # and an agent able to make it could turn itself on.
+          #
+          # **`FileSettings#set!` rather than a raw INSERT**, so the
+          # pin goes through the allowlist, moves the merkle root the
+          # way every other pin does, and drains as an ordinary file
+          # setting -- which is what makes a disagreement about it an
+          # ordinary conflict somebody resolves by hand, as Paul
+          # asked.
+          #
+          # The NOTE argument is unused here and is still required, for
+          # the reason this verb sits under `guidance` at all: every
+          # other guidance verb is about a note, and a sibling that
+          # silently ignored its positional argument would be a
+          # different command wearing the same shape. It is read and
+          # discarded, which at least means a typo'd note is refused
+          # rather than acted on.
+          value = verb == "enable" ? "true" : "false"
+          FileSettings.new(db.db, Merkle.new(db.db)).set!("guidance_enable", value)
+          db.save
+          stdout.puts verb == "enable" ? "this file's guidance may instruct an agent" : "this file's guidance is present and will not instruct an agent"
         when "unstop"
           guidance.unstop!(note.id)
           db.save
           stdout.puts "#{note.title.inspect} no longer stops the cascade"
         when "show"
-          result = guidance.cascade(note.id)
-          if blocked = result.blocked
-            stdout.puts "  blocked : #{blocked.note_title.inspect} has guidance this " \
-                        "machine has not accepted"
-            stdout.puts "          : accept it with " \
-                        "`burl-backend guidance #{path} <note> accept`"
-            # No text. Deliberately — see this method's header.
-          else
-            stdout.puts "  stops at: #{result.stopped_at}" if result.stopped_at
-            if result.segments.empty?
-              stdout.puts "  (no guidance governs this note)"
-            else
-              result.segments.each do |segment|
-                stdout.puts "  #{segment.note_title} |"
-                segment.text.each_line { |line| stdout.puts "           | #{line}" }
-              end
-            end
-          end
+          guidance_show(guidance, note, path, stdout)
         else
           stderr.puts "unknown guidance verb #{verb.inspect} " \
-                      "(show|accept|unaccept|stop|unstop)"
+                      "(show|accept|unaccept|stop|unstop|enable|disable)"
         end
       end
+    end
+
+    # What `guidance ... show` prints, extracted from the verb dispatch.
+    #
+    # **Extracted rather than excused.** `checks.burl-shape` refused
+    # `#guidance_verb` at over sixty code lines once #525's `enable`
+    # arm and the per-kind remedy below went in, and the gate was
+    # describing real growth rather than complaining about a number:
+    # reporting a cascade is a different job from dispatching a verb,
+    # and only one of them grows every time a `BlockedKind` is added.
+    #
+    # The contrast with the other baseline decision in this ticket is
+    # the useful part. `@mode` acquiring a 22nd writing file was a
+    # baseline RAISE, because `app_guidance.cr` transitions its own
+    # surface's mode exactly as twenty-one others do -- the new thing
+    # is genuinely like its peers. This is an EXTRACT, because the new
+    # thing is a second job wearing the first one's name. Two gates,
+    # two directions, both deliberate.
+    private def self.guidance_show(guidance : Guidance, note : Note, path : String,
+                                   stdout : IO) : Nil
+      result = guidance.cascade(note.id)
+      unless blocked = result.blocked
+        stdout.puts "  stops at: #{result.stopped_at}" if result.stopped_at
+        if result.segments.empty?
+          stdout.puts "  (no guidance governs this note)"
+        else
+          result.segments.each do |segment|
+            stdout.puts "  #{segment.note_title} |"
+            segment.text.each_line { |line| stdout.puts "           | #{line}" }
+          end
+        end
+        return
+      end
+      # `Blocked#reason`, not a sentence composed here. This arm used
+      # to say "has guidance this machine has not accepted" for every
+      # block, which was true while there were two kinds and one of
+      # them was `Unreadable`. #525's `enable` pin makes a third, and
+      # the hardcoded sentence would have told somebody to accept
+      # guidance that acceptance cannot turn on -- and sent them to a
+      # verb that would have silently succeeded while nothing changed.
+      #
+      # The record builds the sentence once so every surface says the
+      # same thing; this is the surface that had drifted.
+      stdout.puts "  blocked : #{blocked.reason}"
+      case blocked.kind
+      in Guidance::BlockedKind::Unaccepted
+        stdout.puts "          : accept it with " \
+                    "`burl-backend guidance #{path} <note> accept`"
+      in Guidance::BlockedKind::Disabled
+        stdout.puts "          : turn it on with " \
+                    "`burl-backend guidance #{path} <note> enable`"
+      in Guidance::BlockedKind::Unreadable
+        stdout.puts "          : nothing to accept -- the rows are stored and " \
+                    "the object naming them is not"
+      end
+      # No text. Deliberately — see `#guidance_verb`'s header.
     end
 
     private def self.stats(argv : Array(String), stdout : IO, stderr : IO) : Int32

@@ -1,0 +1,34 @@
+-- #525: this file's `guidance_enable` pin, off.
+--
+-- `Guidance#cascade` then reports every governed note as
+-- `BlockedKind::Disabled` -- PRESENT and not in force, never absent.
+-- Paul's reason for that shape: *"a received file can therefore tell
+-- you it wanted to instruct your agent, which is the information you
+-- need in order to decide about enabling."*
+--
+-- ## What the frame has to show
+--
+-- The header says `- disabled for this file` IN WORDS, and the rules
+-- stay in the colour they are in when the pin is on. Disabled is not
+-- greyed: `.dimmed` is `desaturated`, which this codebase's palette
+-- note says means "less than fully real", and disabled guidance is
+-- entirely real -- it is the one thing a person needs to read in order
+-- to decide about enabling. Paul asked specifically to watch this.
+--
+-- And the accept strip must NOT be up. There is something to accept
+-- and accepting it would change nothing, because the pin is a separate
+-- switch and is off. A button recording an agreement while the
+-- guidance stays out of force is worse than no button.
+--
+-- ## Raw SQL rather than the CLI verb
+--
+-- A seed cannot call `burl-backend guidance ... disable`, and a raw
+-- row is what a file arriving from somebody else looks like anyway.
+-- The key is in `FileSettings::PORTABLE_KEYS`, which is what makes it
+-- readable at all -- `Guidance#guidance_enabled?` consults the
+-- allowlist through the class method before reading the row.
+--
+-- `device` is the harness's pinned `BURL_DEVICE_ID` (harness.sh:403),
+-- so the row looks like one this machine wrote rather than one from a
+-- device the fixture never had.
+INSERT INTO file_settings (key, value, device) VALUES ('guidance_enable', 'false', 'burl-demo-fixture')

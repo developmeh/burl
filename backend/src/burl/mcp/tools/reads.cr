@@ -682,6 +682,21 @@ module Burl
         JSON.build do |json|
           json.object do
             json.field "note_id", note.id
+            # **On every response, not only the ones carrying text.**
+            # A client must be able to tell "this server is not to be
+            # believed" from a response that happens to be empty, and
+            # it must not have to have read a different response to
+            # know how to treat this one.
+            #
+            # `trusted: false` does NOT withhold the text. That is the
+            # useful state for reading somebody else's notebook: you
+            # can see what it wanted to tell your agent while the
+            # response says plainly that it is not an instruction.
+            # Withholding instead would make an untrusted notebook
+            # indistinguishable from an empty one -- the same reason
+            # `enable` off reports present-but-disabled rather than
+            # absent.
+            json.field "trusted", Guidance::Operator.trusted?
             json.field "complete", result.complete?
             json.field "stopped_at", result.stopped_at
             if blocked = result.blocked
