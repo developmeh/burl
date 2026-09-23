@@ -2507,31 +2507,32 @@ module Burl
       # a fact about rows — and because rows are what a seeded fixture
       # can write, which is what makes the mark photographable at all.
 
-      # #525's view of the SELECTED note's guidance, refreshed beside
-      # the tree marks and read by the section above the body text and
-      # by the accept strip at the bottom.
+      # #525's view of the SELECTED note's OWN guidance.
       #
-      # One record rather than four ivars, and refreshed in one place,
-      # because the section and the strip must never disagree about
-      # whether this note is accepted -- one of them says so in text and
-      # the other offers the button, and a frame where those two
-      # disagree is a person pressing Accept on a note that already is.
+      # **Own-only, and that is what makes Paul's rule structural.** He
+      # ruled the UI must not show the cascade -- *"the MCP sees the
+      # cascade but the user does not"* -- and the way that is enforced
+      # here is not care at eleven call sites but the absence of the
+      # data: `ui/` never calls `Guidance#cascade`, so it cannot show
+      # the cascade's text, its blocking or its precedence, and a
+      # future lane cannot reintroduce them by reading a field that
+      # happened to be left in place.
       #
-      # `own` is the note's OWN lines, in order, for the section to draw
-      # and edit. `inherits` says an ancestor carries guidance, which is
-      # what lets the empty case say "none of its own" rather than the
-      # false "no guidance".
+      # The CONTEXT column's "from above" links are NOT an exception.
+      # They are an ancestor walk plus "does this note have guidance of
+      # its own, and has this device accepted that note's own hash" --
+      # the same question `#refresh_guidance_marks!` already asks for
+      # the tree gutter. No stop resolution, no blocking, no text.
       #
-      # `blocked` is the cascade's, and it is the whole reason the strip
-      # can name a note that is not this one: the level standing between
-      # this note and a complete cascade may be three ancestors up, and
-      # accepting it is what unblocks reading here.
+      # `enabled` is the file's `guidance_enable` pin, carried here so
+      # the header's `- disabled` and the strip's shape read one
+      # answer per frame rather than asking twice.
       record GuidanceView,
         note_id : Int64,
         own : Array(String),
-        inherits : Bool,
-        blocked : Burl::Guidance::Blocked?,
-        accepted : Bool
+        own_hash : String?,
+        own_accepted : Bool,
+        enabled : Bool
 
       private def refresh_guidance_marks! : Nil
         guided = Set(Int64).new
@@ -2553,6 +2554,7 @@ module Burl
           unaccepted.delete(note_id) if guidance.accepted?(sid, object.hash)
         end
         @unaccepted_notes = unaccepted
+        @guidance_ancestors = compute_guidance_ancestors
         refresh_guidance_view!
       end
 
@@ -2600,26 +2602,114 @@ module Burl
       end
 
       private def build_guidance_view : GuidanceView?
+        # `@body_note_id` first, for `#guidance_ancestors`' reason: the
+        # empty state has a tree selection before the database has a
+        # schema, and every line below this one is a query.
+        return nil unless @body_note_id
         id = @tree.selected_row.try(&.item.id)
         return nil unless id
         guidance = Burl::Guidance.new(@db.db)
         own = guidance.of(id).map(&.text)
-        result = guidance.cascade(id)
-        # "Inherits" is about an ANCESTOR, so the note's own segment has
-        # to come out of the count. A cascade that is blocked reports no
-        # segments at all -- that is `#cascade`'s contract, not an
-        # oversight -- so a blocked note falls back to the blocker being
-        # somebody else, which is the same question asked of the only
-        # information left.
-        inherits =
-          if blocked = result.blocked
-            blocked.note_stable_id != @notes.find(id).try(&.stable_id)
-          else
-            result.segments.count { |s| s.note_stable_id != @notes.find(id).try(&.stable_id) } > 0
-          end
-        GuidanceView.new(
-          note_id: id, own: own, inherits: inherits,
-          blocked: result.blocked, accepted: result.complete?)
+        object = guidance.object_for(id)
+        sid = @notes.find(id).try(&.stable_id)
+        accepted = if (hash = object.try(&.hash)) && sid
+                     guidance.accepted?(sid, hash)
+                   else
+                     # No object means nothing to have accepted. Rows
+                     # with no object are a real state -- raw SQL, a
+                     # damaged file, a `#set` whose `touch!` raised --
+                     # and this answers the FAIL-CLOSED way: not
+                     # accepted, so the strip stays up and says so.
+                     false
+                   end
+        GuidanceView.new(note_id: id, own: own, own_hash: object.try(&.hash),
+          own_accepted: accepted, enabled: guidance.guidance_enabled?)
+      rescue ex : SQLite3::Exception
+        # **A database being swapped underneath a layout pass.**
+        # `#guidance_section_h` feeds `#body_text_top`, so this runs
+        # during LAYOUT as well as during drawing -- and
+        # `new-empty-database` closes one database before adopting
+        # another, which took the binary down with `no such table:
+        # notes` before this rescue existed.
+        #
+        # Nil is the right answer for THAT case: there is no view of a
+        # database that is not there, every consumer already handles
+        # nil as "nothing to show", and the next frame builds it
+        # properly.
+        #
+        # **But nil is also what a real error produces, and that is a
+        # miss in the direction nobody sees**: no view means no Accept
+        # strip, so a genuine failure would quietly stop telling
+        # somebody that guidance needs agreeing to. That is the
+        # fail-OPEN direction for this feature.
+        #
+        # So it is SAID, once per process, on stderr. Not raised --
+        # the swap case is legitimate and common and must not crash --
+        # and not silent. Once rather than per frame because this runs
+        # in layout: a real error would otherwise write sixty lines a
+        # second and bury itself.
+        unless @guidance_query_failed
+          @guidance_query_failed = true
+          STDERR.puts "burl: guidance could not be read (#{ex.message}); " \
+                      "the Accept strip will not appear until this clears"
+        end
+        nil
+      end
+
+      # Every ancestor of the selected note that carries guidance of its
+      # OWN, outermost first, with whether this device accepted it.
+      #
+      # **This is not the cascade and must not become it.** It is
+      # `#ancestors` filtered by "has own guidance", each asked the
+      # same question the tree gutter asks. No stops, no precedence, no
+      # text -- Paul's amendment allows the UI to say WHICH notes above
+      # you carry rules and let you jump to them, not what those rules
+      # say.
+      #
+      # Excludes the selected note itself: `#ancestors` includes it, and
+      # its own guidance is the box's subject rather than something
+      # "from above".
+      @guidance_ancestors = [] of Tuple(Int64, String, Bool)
+
+      # Set once when a guidance query fails, so the message above is
+      # written a single time rather than once per layout pass.
+      @guidance_query_failed = false
+
+      # The cached list the CONTEXT section reads.
+      #
+      # **Cached, because `#context_backlinks_top` chains off this
+      # section's height and therefore runs during LAYOUT.** A query
+      # there runs before the frame is drawn and outside
+      # `#refresh_from_database!`'s rescue -- and `empty-state-first-note`
+      # proved it, crashing the binary with `no such table: notes` while
+      # the database was being swapped for a new one. Every other CONTEXT
+      # section reads cached state (`@backlinks`, `@attachments`) for the
+      # same reason; this one was the odd member.
+      def guidance_ancestors : Array(Tuple(Int64, String, Bool))
+        @guidance_ancestors
+      end
+
+      private def compute_guidance_ancestors : Array(Tuple(Int64, String, Bool))
+        # `@body_note_id` as well as the selection, for
+        # `#guidance_context_titles`' reason: the empty state has a
+        # selection before it has a schema.
+        return [] of Tuple(Int64, String, Bool) unless @body_note_id
+        id = @tree.selected_row.try(&.item.id)
+        return [] of Tuple(Int64, String, Bool) unless id
+        guidance = Burl::Guidance.new(@db.db)
+        found = [] of Tuple(Int64, String, Bool)
+        @notes.ancestors(id).each do |note|
+          next if note.id == id
+          next if guidance.of(note.id).empty?
+          object = guidance.object_for(note.id)
+          accepted = if hash = object.try(&.hash)
+                       guidance.accepted?(note.stable_id, hash)
+                     else
+                       false
+                     end
+          found << {note.id, note.title, accepted}
+        end
+        found
       end
 
       private def refresh_queued_conflicts : Nil
@@ -3800,22 +3890,23 @@ module Burl
           # a jump" is what the handle is for (note 81 §3).
           hide_reference!
           handle_tree_click(px, py)
-          # #525's guidance header, BEFORE either body-pane arm.
+          # #525's guidance box, BEFORE either body-pane arm.
           #
-          # It has to come first because both arms below resolve a point
-          # into the note's text -- `#handle_virtual_click` into a row,
-          # the other into a caret position -- and the header's band
-          # sits inside the pane, above `#body_text_top`. Left to fall
-          # through, a press on it would put the caret on the note's
-          # first line, which is the click landing somewhere other than
-          # where it looks.
+          # It has to come first because both arms below resolve a
+          # point into the note's text, and the box sits inside the
+          # pane above `#body_text_top`. Left to fall through, a press
+          # on it would put the caret on the note's first line --
+          # the click landing somewhere other than where it looks.
           #
-          # A press anywhere in the band toggles: the whole header is
-          # the control, not a chevron inside it, because a one-glyph
-          # target for "let me read this" is the affordance failure
-          # #510 cost two days.
+          # **The header no longer toggles.** It is a plain label since
+          # the approved frames made the CONTEXT column's
+          # `[ show ]` / `[ hide ]` the only show/hide, so a press on
+          # the header is swallowed and does nothing. Swallowed rather
+          # than passed on: it is inside the box, and a label that
+          # dropped the caret into the note under it would be worse
+          # than one that ignores you.
         elsif guidance_header_at?(px, py)
-          toggle_guidance_section!
+          nil
           # ...and a press in the section's TEXT enters the editor.
           # Same reason the header arm is above both body-pane arms:
           # the box sits inside the pane, above `#body_text_top`, and a

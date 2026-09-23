@@ -473,6 +473,7 @@ module Burl
         # found again after you have gone somewhere else.
         list << searches_section if searches_section_visible?
         list << filters_section if filters_section_visible?
+        list << guidance_context_section
         list << backlinks_section
         list << attachments_section
         list << links_out_section
@@ -501,6 +502,99 @@ module Burl
       def backlinks_section : ContextSection
         context_section("context.backlinks", "BACKLINKS", @backlinks.size,
           bound: context_row_bound("context.backlinks"))
+      end
+
+      # --- #525's CONTEXT GUIDANCE section ---------------------------
+
+      # The section's own rows: the `[ show ]` / `[ hide ]` button,
+      # then -- when the selected note has guided ancestors -- a
+      # `from above:` label and one row per ancestor.
+      #
+      # **Outermost first**, which is `#ancestors`' own order and the
+      # order the rules would apply in. Paul's amendment: the UI may
+      # say WHICH notes above you carry rules and let you jump to
+      # them, not what those rules say.
+      def guidance_context_titles : Array(String)
+        # **No note open, no section.** `#draw_context_pane` and
+        # `#context_section_regions` both take `@body_note_id` as "is
+        # there anything to describe", and this has to agree with them:
+        # the empty state opens a database whose schema is not there
+        # yet, so ASKING is the failure. `empty-state-first-note`
+        # crashed with `no such table: notes` when this queried
+        # unguarded -- during LAYOUT, because `#context_backlinks_top`
+        # chains off this section's height, so it ran before anything
+        # drew and took the whole binary with it.
+        return [] of String unless @body_note_id
+        rows = [guidance_shown? ? "[ hide ]" : "[ show ]"]
+        ancestors = guidance_ancestors
+        return rows if ancestors.empty?
+        rows << "from above:"
+        ancestors.each { |(_, title, _)| rows << title }
+        rows
+      end
+
+      # Which of those rows is a link, and to which note. Nil for the
+      # button and the label.
+      #
+      # One list, built the same way as the titles, so the row a click
+      # resolves to and the row that was drawn cannot disagree -- the
+      # rule `#body_text_top` enforces for the body pane, applied to a
+      # list.
+      def guidance_context_targets : Array(Int64?)
+        targets = [nil.as(Int64?)]
+        ancestors = guidance_ancestors
+        return targets if ancestors.empty?
+        targets << nil
+        ancestors.each { |(id, _, _)| targets << id }
+        targets
+      end
+
+      def guidance_context_section : ContextSection
+        context_section("context.guidance", "GUIDANCE",
+          guidance_context_titles.size)
+      end
+
+      # Where the section starts. First in the column, above BACKLINKS,
+      # per the approved frame.
+      def context_guidance_top : Int32
+        return context_filters_top unless filters_section_visible?
+        context_filters_top + filters_section.height(ROW_HEIGHT) + CONTEXT_SECTION_GAP
+      end
+
+      # Is this point on one of the section's rows, and which?
+      def guidance_context_row_at(px : Int32, py : Int32) : Int32?
+        return nil unless px >= @context_pane_x
+        top = context_guidance_top + ROW_HEIGHT
+        titles = guidance_context_titles
+        titles.size.times do |i|
+          y = top + i * ROW_HEIGHT - context_scroll_offset
+          return i if py >= y && py < y + ROW_HEIGHT
+        end
+        nil
+      end
+
+      # A press: the button toggles, a link jumps.
+      #
+      # **A jump SELECTS the ancestor**, which is what makes the links
+      # an answer rather than a display: its own rules are then one
+      # `[ show ]` away, on its own note, where accepting them is the
+      # ordinary gesture. This note's view still never shows that
+      # note's text.
+      def handle_guidance_context_click(px : Int32, py : Int32) : Bool
+        row = guidance_context_row_at(px, py)
+        return false unless row
+        if row.zero?
+          toggle_guidance_box!
+          return true
+        end
+        target = guidance_context_targets[row]?
+        return true unless target
+        @tree.select_item(target)
+        # The box does not travel: `@guidance_shown_note` is compared
+        # against the selection, so arriving at the ancestor arrives
+        # with its box hidden. That is the no-memory rule doing its
+        # job rather than a special case for jumps.
+        true
       end
 
       # `trailing_rows: 1` is `+ add file`, which is an offer rather than
@@ -707,14 +801,13 @@ module Burl
       # absent. One expression rather than two that would have to be kept
       # equal.
       def context_backlinks_top : Int32
-        # #507 removed the `unless searches_section_visible?` line that
-        # stood here. It short-circuited to the column's origin when
-        # SEARCHES was absent, which was right while FILTERS could not
-        # be drawn without it -- and would now draw BACKLINKS straight
-        # over a saved view's FILTERS. `#context_filters_top` answers
-        # the same question one level down and answers it for both.
-        return context_filters_top unless filters_section_visible?
-        context_filters_top + filters_section.height(ROW_HEIGHT) + CONTEXT_SECTION_GAP
+        # **Chained off #525's GUIDANCE section**, which the approved
+        # frame puts first in the column. The section is drawn on every
+        # note -- it carries the `[ show ]` button whether or not there
+        # is anything above -- so unlike SEARCHES and FILTERS there is
+        # no absent case to short-circuit.
+        context_guidance_top + guidance_context_section.height(ROW_HEIGHT) +
+          CONTEXT_SECTION_GAP
       end
 
       # ATTACHMENTS' own top is `app_attachments.cr`'s
@@ -952,6 +1045,7 @@ module Burl
         case id
         when "context.searches"    then searches_section_visible? ? context_searches_top : nil
         when "context.filters"     then filters_section_visible? ? context_filters_top : nil
+        when "context.guidance"    then context_guidance_top
         when "context.backlinks"   then context_backlinks_top
         when "context.attachments" then context_attachments_top
         when "context.links_out"   then context_links_out_top
@@ -1750,6 +1844,7 @@ module Burl
         # #497 first, in the order `#context_sections` lists them.
         draw_searches_section(x)
         draw_filters_section(x)
+        draw_guidance_context_section(x)
         draw_context_section(x, context_backlinks_top, backlinks_section,
           @backlinks.map(&.title), CONTEXT_BACKLINK_MARKER, record: @drawn_backlinks)
         # The one section that is no longer a list of strings -- it has
@@ -2023,6 +2118,45 @@ module Burl
       # `ContextSection#header_text` rather than built here, so the two
       # sections that go through this method and the five that do not all
       # spell a header the same way.
+
+      # #525's GUIDANCE section, first in the column.
+      #
+      # Drawn through `#draw_context_section` -- the same primitive
+      # BACKLINKS and LINKS OUT use -- so the rows, their spacing and
+      # their band clipping are one implementation rather than a second
+      # that has to be kept in step. The marks are painted over the
+      # rows afterwards, because that primitive draws text and this is
+      # the only section with a glyph per row.
+      #
+      # `CONTEXT_BACKLINK_MARKER` is `<-` and points AT the selected
+      # note; these point away from it, at a note above, so they get
+      # `->`. The frame draws them that way and the direction is the
+      # meaning.
+      private def draw_guidance_context_section(x : Int32) : Nil
+        top = context_guidance_top
+        titles = guidance_context_titles
+        draw_context_section(x, top, guidance_context_section, titles, "->")
+        # The two shapes from the tree gutter, per ancestor row.
+        #
+        # **The same two shapes, drawn by the same helper**, because a
+        # person should learn one vocabulary: a small filled square is
+        # accepted, a tall thin bar is not. They differ by shape and
+        # size rather than by colour, which is #522's rule, and neither
+        # is dimmed -- unaccepted guidance is entirely real.
+        ancestors = guidance_ancestors
+        return if ancestors.empty?
+        # Row 0 is the button and row 1 is `from above:`, so the first
+        # ancestor is the third row of the section and the header is
+        # one row above that. Built from the same list the titles are,
+        # so a row added to one cannot fall out of step with the other.
+        first = top + ROW_HEIGHT * 3
+        ancestors.each_with_index do |(_, _, accepted), i|
+          y = first + i * ROW_HEIGHT - context_scroll_offset
+          next unless context_band_visible?(y, ROW_HEIGHT)
+          draw_guidance_state_mark(x + CONTEXT_PAD, y, accepted)
+        end
+      end
+
       private def draw_context_section(x : Int32, y : Int32,
                                        section : ContextSection,
                                        titles : Array(String), marker : String,

@@ -53,7 +53,7 @@ setting image_scale_percent 100
 # baseline `settings-small-window` and `settings-small-window-scrolled`
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
-settings_scroll 0 14 19
+settings_scroll 0 14 20
 
 # **Eight rows, and the ninth is deliberately absent.** This file used
 # to carry two more directives here:

@@ -27,7 +27,7 @@ attachments none
 # what is below it, and REFLOW is last in this frame, so the correct
 # answer is that three of these four numbers are unchanged from
 # `context-backlinks.rules`.
-region context.backlinks 580 28 220 66
-region context.attachments 580 100 220 66
-region context.links_out 580 172 220 44
-region context.reflow 580 222 220 22
+region context.backlinks 580 78 220 66
+region context.attachments 580 150 220 66
+region context.links_out 580 222 220 44
+region context.reflow 580 272 220 22

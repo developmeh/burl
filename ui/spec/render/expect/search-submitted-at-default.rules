@@ -28,8 +28,8 @@ region context 1219 0 221 798
 region context.searches 1220 28 220 44
 region context.filters 1220 78 220 44
 region context.filters.kinds 1220 100 220 22
-region context.backlinks 1220 128 220 44
-region context.tasks 1220 322 220 66
+region context.backlinks 1220 178 220 44
+region context.tasks 1220 372 220 66
 
 # #364: the tokens this document drew, each carrying the identity a
 # click reads. Asserted on this frame rather than only on the frames

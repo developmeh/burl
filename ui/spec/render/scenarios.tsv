@@ -596,7 +596,7 @@ body-visible-without-edit-action	expand-all,down
 # of 400, which is a few characters into "D2 tree spike." rather than at
 # column 0, so the caret this records would be visibly wrong if the
 # click -> column math regressed.
-body-click-to-edit	expand-all,click:100:35,click:445:36
+body-click-to-edit	expand-all,click:100:35,click:445:12
 
 # Flush-on-blur, the half of this that a screenshot can only show
 # indirectly. Types into "Welcome"'s body, then moves the selection away
@@ -1454,7 +1454,7 @@ richtext-toolbar	expand-all,down,down,down,down,edit-body
 # italic and coloured runs inside it keep their own colours, because
 # `RichText.apply` merges with what is there instead of replacing it.
 # A regression to "replace" renders this line one flat colour.
-richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:62:900:84,rich-bold
+richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold
 
 # ...and then Escape, which flushes and hands the caret back to the
 # tree, so the same note is now drawn by the read-only path
@@ -1462,7 +1462,7 @@ richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:62:900
 # one frame: a span that did not exist when the app started, made with
 # the toolbar, surviving into the view renderer. The toolbar is gone
 # again here, and the body's first line has moved back up a row with it.
-richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:62:900:84,rich-bold,escape
+richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold,escape
 
 # Footer bar (this item). The four save states of mockups.html rev 2 are
 # not equally reachable, and the split is a fact about `Burl::Database`
@@ -1546,7 +1546,7 @@ context-dangling-link	edit-body,type:points at [[No such note]],escape
 # scenario, so an expanded pair here would have been two more goldens
 # of pixels already committed under another name. Collapsed, these two
 # frames exist nowhere else.
-context-attachments	down,edit-body
+context-attachments	down,edit-body	4	800x520
 context-no-attachments	edit-body
 
 # Empty state / first launch (this item), docs/design/mockups.html rev 2
@@ -1782,7 +1782,7 @@ attachment-added	down,attach:%ATTACH%
 # BACKLINKS label takes 28-50 and its `(none)` row 50-72, another gap
 # lands ATTACHMENTS' label at 78-100, and the first attachment row at
 # 100-122. (700, 110) is the middle of it.
-attachment-arm-remove	down,right-click:700:110
+attachment-arm-remove	down,right-click:700:160
 
 # ...and the removal itself, through the same `#remove_attachment` the
 # second right-click calls. `outline.md` is gone from the column and the
@@ -1869,7 +1869,7 @@ link-followed-back	edit-body,type:see [[Getting started]],follow-link,nav-back
 # eyeballed: backlinks top 28 + an empty section 50 = attachments top
 # 78, + an empty section and its `+ add file` row 72 = LINKS OUT top
 # 150, + 22 for the section label = the first row at y 172..194.
-link-followed-by-click	expand-all,down,down,down,click:700:180
+link-followed-by-click	expand-all,down,down,down,click:700:230
 
 # Ctrl+V into the two fields that had no paste at all before ticket
 # #16: the tree's inline rename row and find-as-you-type's query box.
@@ -2197,7 +2197,7 @@ richtext-bound-link-hidden-in-view	expand-all,down,down,down,down,edit-body,type
 # stop at its edge. The clipping cases (a stored span that starts or
 # ends inside a hidden run) are reachable only from hand-edited
 # `rich_spans`, and are specced directly in `ui/spec/rich_text_spec.cr`.
-richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],select:400:62:900:106,rich-bold
+richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],select:400:40:900:84,rich-bold
 
 # Syntax highlighting inside a fenced code block, in the *structural*
 # view (ticket #85). Until this, rendering a markdown note lost colour
@@ -2416,7 +2416,7 @@ markdown-strikethrough-and-breaks	expand-all,down,down,edit-body,clipboard:Plain
 # `Getting started`, which is row 1. A click that missed would leave row
 # 4 selected and land in EditBody, which is precisely what it did before
 # this ticket.
-richtext-link-clicked-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started]] here,escape,click:480:62
+richtext-link-clicked-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started]] here,escape,click:480:40
 
 # Spellcheck (ADR-0022, tickets #114 and #117). `teh`, `recieve` and
 # `adn` are the three most-typed English misspellings and all three are
@@ -3073,7 +3073,7 @@ tasks-markdown-tag-filtered	expand-all,down,down,down,edit-body,select-all,clipb
 # their pixels: what matters is that a control rewrote the *token in the
 # sentence*, which `body_text` says exactly and a screenshot only
 # implies.
-todo-controls	expand-all,down,down,down,down,down,edit-body
+todo-controls	expand-all,down,down,down,down,down,edit-body	4	800x520
 
 # PRIORITY's `-next` verb, which is the only way a scenario reaches that
 # value at all: `GuiDropdownBox` reads the real mouse inside the draw,
@@ -3187,7 +3187,7 @@ todo-tag-removed	expand-all,down,down,down,down,down,edit-body,select-all,clipbo
 # above *and* from `#with_context(nil)`, which takes the first context
 # on the line -- so a hit test that resolved every chip to index 0 would
 # pass both of those and fail only this.
-todo-tag-chip-clicked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,click:650:360
+todo-tag-chip-clicked	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:Buy milk @errands +burl\n(A) Call Mom @phone @home +family +urgent,paste,todo-context-tags-toggle,click:650:410	4	800x520
 # The PROJECT row's editor, which is the other half of #183's "one
 # control or two": one panel, two rows, and which row it is serving is
 # state. Opened straight from the CONTEXT one being open, so this frame
@@ -3250,7 +3250,7 @@ todotxt-pairs-view	expand-all,down,down,down,down,down,edit-body,select-all,clip
 # row and `pri` *is* the PRIORITY row's `A` on this line. The count is
 # the same `(n)` the tag rows use, for the same reason -- whole tokens
 # or none, never `rec:1..`.
-todo-pairs-row	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste
+todo-pairs-row	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Call Mom @phone +family due:2026-09-01 rec:1m\nRead https://example.com t:2026-09-05\nx 2026-08-22 pri:A Email the list +burl due:2026-09-01 rec:1m id:7 t:2026-09-05,paste	4	800x520
 
 # --- ticket #285: the PAIRS row's editor ------------------------------
 #
@@ -4087,7 +4087,7 @@ body-image-in-table	expand-all,down,down,attach:%IMAGE%,edit-body,clipboard:| Sh
 # `toggle-completed-tasks` step for `todotxt-task-ticked`'s reason: the
 # named action is reachable either way and only the click passes
 # through the hit test.
-tasks-hidden	expand-all,down,down,down,down,down,click:600:277
+tasks-hidden	expand-all,down,down,down,down,down,click:600:327
 
 # **The scenario the ticket is actually about.**
 #
@@ -4103,7 +4103,7 @@ tasks-hidden	expand-all,down,down,down,down,down,click:600:277
 # through `body_text` that the third task is what got the `x`. A build
 # that renumbers passes every pixel rule in this file and fails that
 # one line.
-tasks-hidden-task-ticked	expand-all,down,down,down,down,down,click:600:277,click:406:54
+tasks-hidden-task-ticked	expand-all,down,down,down,down,down,click:600:327,click:406:54
 
 # The other grammar. `Burl::Tasks` reads GFM `- [ ]` items in a markdown
 # note as well as todo.txt lines (#273), #293's counts already say so,
@@ -4663,7 +4663,7 @@ calendar-too-small	expand-all,down,down,down,down,down,edit-body,select-all,clip
 # 800x450 window. The section collapses to its header and everything
 # under it moves up by two rows, which is the whole point of the
 # gesture and the thing a golden can show and a rule cannot.
-context-section-collapsed	expand-all,down,edit-body,click:650:35
+context-section-collapsed	expand-all,down,edit-body,click:650:85
 # The same click twice. This frame must be identical to
 # `context-backlinks` -- the toggle is its own inverse, and the two
 # goldens being byte-identical is the assertion.
@@ -4674,7 +4674,7 @@ context-section-toggled-back	expand-all,down,edit-body,click:650:35,click:650:35
 # they stop being hit-testable rather than merely stopping being
 # painted. REFLOW sits at y=222 on this note (see
 # `context-backlinks.rules`' region lines).
-context-section-controls-collapsed	expand-all,down,edit-body,click:650:229
+context-section-controls-collapsed	expand-all,down,edit-body,click:650:279
 
 # #494: the overflow row, which #493 shipped with no golden behind it
 # because the demo seed's longest CONTEXT list is two rows and nothing
@@ -4690,10 +4690,10 @@ links-out-overflow	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]
 # ...and the overflow row clicked, which expands in place. LINKS OUT is
 # the fourth row grid down; the `... 1 more` row sits under its five, at
 # y=172+6*22 on the frame above.
-links-out-overflow-expanded	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,click:650:307
+links-out-overflow-expanded	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,click:650:357	4	800x520
 # #494: the header's right-click menu, open. `Show 5 / 10 / 20 / all`
 # with `[x]` on the value in force, over the BACKLINKS header at y=28.
-context-rows-menu-open	expand-all,down,edit-body,right-click:650:35
+context-rows-menu-open	expand-all,down,edit-body,right-click:650:85
 # #494: the settings panel's half of the per-section row count.
 # Scrolled to the bottom, which is where the three `Rows:` spinners are
 # -- one per bounded CONTEXT section, in the order the column draws
@@ -4704,7 +4704,7 @@ settings-section-rows	settings,settings-scroll-down,settings-scroll-down,setting
 # default bound of 5, then `all` picked from its header's right-click --
 # the setting written, the bound gone, all six rows drawn and no
 # `... N more` under them. The end-to-end path section 14 Q5 asked for.
-links-out-rows-all	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,right-click:650:180,context-rows-all
+links-out-rows-all	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,right-click:650:230,context-rows-all	4	800x520
 # --- #496 / #499: the search drawer, and scope by pointing ---------
 #
 # A 58px strip across the bottom, above the shader offer and the
@@ -5494,7 +5494,7 @@ richtext-toolbar-mixed	expand-all,down,down,down,down,edit-body,select-all
 # so a build where pressing B with no selection did nothing would still
 # pass it if the caret happened to land inside "Bold". The first can
 # only be true if the press was recorded.
-richtext-pending-bold	expand-all,down,down,down,down,edit-body,click:555:150,rich-bold
+richtext-pending-bold	expand-all,down,down,down,down,edit-body,click:555:128,rich-bold
 
 # And the characters that land take it.
 #
@@ -5502,7 +5502,7 @@ richtext-pending-bold	expand-all,down,down,down,down,edit-body,click:555:150,ric
 # #102 is for -- press, type, and the new text is bold -- and it is
 # asserted on `rich_spans`, which is what the database would receive,
 # rather than on the picture of it.
-richtext-pending-typed	expand-all,down,down,down,down,edit-body,click:555:150,rich-bold,type:XY
+richtext-pending-typed	expand-all,down,down,down,down,edit-body,click:555:128,rich-bold,type:XY
 
 # --- #97: a dangling richtext link, and the pointer over it.
 
@@ -5623,11 +5623,17 @@ guidance-unreadable	expand-all
 # at the bottom. `demo_seed.cr` gives note 2 accepted guidance and note
 # 5 unaccepted, so `down` lands on the accepted one and four `down`s on
 # the blocked one -- which is the frame that carries the strip.
-guidance-section-collapsed	expand-all,down
-guidance-section-open	expand-all,down,toggle-guidance-section
+guidance-hidden-by-default	expand-all,down
+guidance-section-open	expand-all,down,toggle-guidance-box
 guidance-accept-offer	expand-all,down,down,down,down
-guidance-accept-offer-open	expand-all,down,down,down,down,toggle-guidance-section
-guidance-editing	expand-all,down,toggle-guidance-section,click:470:70
+guidance-accept-offer-open	expand-all,down,down,down,down,toggle-guidance-box
+guidance-editing	expand-all,down,toggle-guidance-box,click:470:70
 guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
-guidance-scrolled	expand-all,down,toggle-guidance-section,guidance-wheel:450:60:3
-guidance-disabled	expand-all,down,toggle-guidance-section
+guidance-scrolled	expand-all,down,toggle-guidance-box,guidance-wheel:450:60:3
+guidance-disabled	expand-all,down,toggle-guidance-box
+
+# #525: the `enable` pin in the settings panel's past-preferences band.
+# `settings-guidance-on` is the demo fixture, which carries guidance on
+# two notes; `settings-guidance-off` is the same panel after the button.
+settings-guidance-on	settings
+settings-guidance-off	settings,disable-guidance

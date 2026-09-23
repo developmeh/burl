@@ -33,8 +33,8 @@ todo_labels PRIORITY, DUE, PROJECT, CONTEXT, PAIRS
 # and the framebuffer is still the window's size with real contents in
 # it. Nothing in the corpus had crossed 1000px before this ticket.
 region context 1219 0 221 880
-region context.backlinks 1220 28 220 44
-region context.attachments 1220 78 220 88
-region context.links_out 1220 172 220 44
-region context.todo 1220 222 220 132
-region context.tasks 1220 360 220 66
+region context.backlinks 1220 78 220 44
+region context.attachments 1220 128 220 88
+region context.links_out 1220 222 220 44
+region context.todo 1220 272 220 132
+region context.tasks 1220 410 220 66

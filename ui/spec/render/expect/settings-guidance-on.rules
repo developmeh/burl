@@ -1,0 +1,34 @@
+# #525: the `enable` pin's row in the settings panel, on.
+#
+# ## Why the row is in this panel and not in the note's section
+#
+# The pin is about the NOTEBOOK; the guidance section is about a note.
+# A control sitting in the section that silently meant the whole file
+# would be indistinguishable from the two per-note gestures beside it
+# (expand, edit).
+#
+# It sits past `SETTINGS_ROW_PAST_PREFS`, the end of the preferences
+# a file can pin. The trust rows sit first in what follows.
+# The first member of that pair is the shader row -- *may this file's
+# GLSL run on my GPU* -- and this is the same question about a
+# different payload: *may this file's text instruct my agent*.
+#
+# **The shader row is dormant** (`ShaderFeature::ENABLED` is false), so
+# this is the only visible member of that pair. The rule above it
+# marks where the pinnable preferences stop, and it would move to the
+# shader row the day that flips.
+#
+# ## The message says the answer; it is never greyed
+#
+# Paul asked to watch this and the section answers it the same way.
+# Disabled guidance is entirely real, and a person deciding about
+# enabling has to READ the state rather than infer it from a colour.
+#
+# ## The button names what pressing it DOES
+#
+# "Turn off" beside "in force" is an action beside a state. A button
+# labelled "Disabled" beside a message saying "in force" would be two
+# statuses disagreeing. The shader row makes the same choice.
+mode Settings
+settings_guidance Guidance in force
+settings_guidance_button Turn off

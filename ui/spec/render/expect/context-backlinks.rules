@@ -41,7 +41,7 @@ attachments none
 # the vertical rule on its left edge, which belongs to the column rather
 # than to any section in it.
 region context 579 0 221 430
-region context.backlinks 580 28 220 66
-region context.attachments 580 100 220 66
-region context.links_out 580 172 220 44
-region context.reflow 580 222 220 66
+region context.backlinks 580 78 220 66
+region context.attachments 580 150 220 66
+region context.links_out 580 222 220 44
+region context.reflow 580 272 220 66

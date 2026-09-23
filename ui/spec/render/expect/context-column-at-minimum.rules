@@ -41,7 +41,7 @@ attachments none
 #
 # The pair with `context-column-widened` on the region side as well as
 # the pixel side: same sections, three widths, one layout.
-region context.backlinks 630 28 170 66
-region context.attachments 630 100 170 66
-region context.links_out 630 172 170 44
-region context.reflow 630 222 170 66
+region context.backlinks 630 78 170 66
+region context.attachments 630 150 170 66
+region context.links_out 630 222 170 44
+region context.reflow 630 272 170 66

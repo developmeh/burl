@@ -23,4 +23,4 @@ searches SEARCH "burl" .re  2 x
 filters titles, body, tasks, tags
 region context.searches 580 28 220 44
 region context.filters.kinds 580 100 220 22
-region context.backlinks 580 128 220 44
+region context.backlinks 580 178 220 44

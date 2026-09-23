@@ -565,9 +565,28 @@ module Burl
           # one somebody performs without meaning to. It is deliberately
           # NOT bound to a key either: `Enter` on a selected note would
           # accept instructions a model then follows.
-          "accept-guidance"         => -> { accept_guidance! },
-          "dismiss-guidance-offer"  => -> { dismiss_guidance_offer! },
-          "toggle-guidance-section" => -> { toggle_guidance_section! },
+          "accept-guidance"        => -> { accept_guidance! },
+          "dismiss-guidance-offer" => -> { dismiss_guidance_offer! },
+          # #525's `enable` pin, from the settings panel's past-prefs
+          # band. The CLI verb stays -- this adds a surface rather than
+          # moving one -- and both write the same `FileSettings` row
+          # through `#set!`, so the pin goes through the allowlist and
+          # moves the merkle root the way every other pin does. That is
+          # what makes a disagreement about it drain as an ordinary
+          # file-setting conflict, resolved by hand.
+          "enable-guidance"  => -> { set_guidance_enabled!(true) },
+          "disable-guidance" => -> { set_guidance_enabled!(false) },
+          # #525: the box is shown and hidden from the CONTEXT column
+          # and from nowhere else (rule 1 of the approved frames). The
+          # box header's own toggle was removed with this: one box, one
+          # show/hide.
+          "toggle-guidance-box" => -> { toggle_guidance_box! },
+          # What the strip's first press does. Its own verb rather than
+          # the toggle, because it must only ever SHOW: a person
+          # pressing "Show to accept" on a visible box would otherwise
+          # HIDE it, and their next press -- the one they think is
+          # accept -- would be the first one again.
+          "show-guidance-box" => -> { show_guidance_box! },
           # #525: entering the guidance editor. Its own verb rather than
           # a second meaning for `edit-body`, because they write to
           # different tables -- and a person who meant one and got the

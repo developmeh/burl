@@ -81,9 +81,44 @@ module Burl
 
       # --- state ----------------------------------------------------------
 
-      # Collapsed by default, per note. Expanding is how you READ it;
-      # agreeing is the strip, and Paul ruled those are two acts.
-      @guidance_expanded = Set(Int64).new
+      # Which note's guidance box is on screen, or nil.
+      #
+      # **One note id rather than a set, and that IS the "no memory"
+      # rule** (Paul: *"it doesn't need a memory so it can go away if I
+      # leave the note"*). `#guidance_shown?` compares it to the
+      # current selection, so moving to another note makes the box
+      # hidden without anything having to clear it, and coming back
+      # does not bring it back. There is no state to forget to reset.
+      #
+      # A `Set` would have held one entry per note visited and needed
+      # clearing on selection change -- the shape that produces "I left
+      # and came back and it was still open", which is the behaviour
+      # he ruled against.
+      #
+      # Not persisted anywhere: no `file_settings` row, no
+      # `settings.json` field. The persisted answer about guidance is
+      # the `enable` pin, and that is a different question.
+      @guidance_shown_note : Int64? = nil
+
+      def guidance_shown? : Bool
+        return false unless id = @tree.selected_row.try(&.item.id)
+        @guidance_shown_note == id
+      end
+
+      # The CONTEXT column's `[ show ]` / `[ hide ]`, and the ONLY
+      # show/hide there is. The box header's expand/collapse toggle was
+      # removed with it: shown means expanded.
+      def toggle_guidance_box! : Nil
+        return unless id = @tree.selected_row.try(&.item.id)
+        @guidance_shown_note = guidance_shown? ? nil : id
+      end
+
+      # Shows the box without ever hiding it -- the strip's first
+      # press, and `#enter_guidance_editor!`'s precondition.
+      def show_guidance_box! : Nil
+        return unless id = @tree.selected_row.try(&.item.id)
+        @guidance_shown_note = id
+      end
 
       # Waved away for this note, this session. Per NOTE rather than per
       # file, unlike `@shader_offer_dismissed`: the shader question is
@@ -98,49 +133,22 @@ module Burl
       # manifest can never claim a rectangle the frame does not carry.
       @drawn_guidance_offer_buttons = [] of ShaderOfferButton
 
-      # Expanded is keyed on the TREE's selection, not on
-      # `@guidance_view.note_id`, and that is not a stylistic choice.
-      #
-      # `@guidance_view` is refreshed in `#update_after_layout`, which
-      # runs inside the frame loop. `BURL_UI_SCRIPT` dispatches through
-      # `#build_actions` in `#run_script`, which completes BEFORE frame
-      # 1 -- so a scripted `toggle-guidance-section` fires while the
-      # view is still nil, returns early, and the frame photographs a
-      # section that was never opened.
-      #
-      # Measured rather than reasoned: the first run of
-      # `guidance-section-open` drew a collapsed header with the toggle
-      # in its script. It looked exactly like a toggle that does not
-      # work, which is what somebody would have gone looking for.
-      #
-      # The tree's selection is available at script time, so keying on
-      # it makes the scripted path and the pointer path the same path.
-      def guidance_expanded? : Bool
-        return false unless id = @tree.selected_row.try(&.item.id)
-        @guidance_expanded.includes?(id)
-      end
-
-      def toggle_guidance_section! : Nil
-        return unless id = @tree.selected_row.try(&.item.id)
-        if @guidance_expanded.includes?(id)
-          @guidance_expanded.delete(id)
-        else
-          @guidance_expanded << id
-        end
-      end
-
       # --- the section above the text --------------------------------------
 
-      # Shown when there is something true to say: this note carries
-      # guidance of its own, or it inherits some, or the cascade is
-      # blocked.
+      # The box is on screen **iff the CONTEXT column says so**.
       #
-      # Not shown for a note with nothing anywhere -- that frame has no
-      # question in it, and a section saying "no guidance" on every note
-      # in a notebook that uses none is chrome charging rent.
+      # This used to be a gate -- `own || inherits || blocked` -- and
+      # deleting it is the change Paul asked for: *"I don't want the
+      # slice perm, I want to only show when I press the button in
+      # context and go away when I toggle it off."*
+      #
+      # The gate is gone rather than inverted, and that matters for the
+      # add path. It answered "is there anything to show", which made
+      # the box unreachable on a note with no guidance -- the one note
+      # where you most need it, because the box is the only way into
+      # the editor. *"Show is the same as add when missing."*
       def guidance_section_shown? : Bool
-        return false unless view = guidance_view
-        !view.own.empty? || view.inherits || !view.blocked.nil?
+        guidance_shown?
       end
 
       # The lines the section draws when open, ALREADY WRAPPED to the
@@ -190,7 +198,6 @@ module Burl
       # in it, which is the caret disappearing as you type.
       def guidance_section_h : Int32
         return 0 unless guidance_section_shown?
-        return GUIDANCE_HEADER_H unless guidance_expanded?
         rows = @mode == Mode::EditGuidance ? guidance_edit_lines : guidance_section_lines
         want = GUIDANCE_HEADER_H + rows.size * ROW_HEIGHT + GUIDANCE_PAD
         {want, guidance_section_max_h}.min
@@ -258,7 +265,7 @@ module Burl
       # keeps the two acts apart the way Paul asked: the HEADER toggles
       # (reading), the BODY edits, and neither accepts.
       def guidance_body_at?(px : Int32, py : Int32) : Bool
-        return false unless guidance_section_shown? && guidance_expanded?
+        return false unless guidance_shown?
         x, y, w, h = guidance_header_bounds
         px >= x && px < x + w && py >= y + h && py < y + guidance_section_h
       end
@@ -288,59 +295,28 @@ module Burl
         guidance_header_at?(px, py) || guidance_body_at?(px, py)
       end
 
-      # What the header says. ASCII only, for `app_empty_state.cr`'s
-      # reason: `Fonts.load` rasterises raylib's default 95-glyph set
-      # and anything outside it draws as a tofu box.
+      # What the header says: **a plain label**, per the approved frame.
       #
-      # **Disabled is said in WORDS, not by greying.** Paul asked to
-      # watch this: disabled must not look actionable and must not look
-      # like a control that is merely broken. The tree mark solved the
-      # same shape by using two SHAPES rather than a colour and never
-      # dimming either, and this is that answer in the vocabulary this
-      # surface has -- the header is text, so the text says it. Greying
-      # the block would be `.dimmed`, which is `desaturated`, which
-      # this codebase's palette note says means "less than fully real"
-      # -- and disabled guidance is entirely real. It is the one thing
-      # a person needs to read in order to decide about enabling.
+      # It used to be the box's show/hide control (`>` / `v`) and to
+      # carry the cascade's verdict (`- accepted`, `- not accepted`).
+      # Both are gone:
       #
-      # The rules themselves stay in `Palette.muted`, the colour they
-      # are in when the pin is on. A block that changed colour when it
-      # stopped being in force would be saying the same thing twice,
-      # once in a way somebody can read and once in a way they have to
-      # be told.
+      # - the CONTEXT column's `[ show ]` / `[ hide ]` is now the only
+      #   show/hide, so shown means expanded and there is no second
+      #   control for one box;
+      # - `- accepted` / `- not accepted` came from the CASCADE, which
+      #   this surface is no longer allowed to show. Acceptance is the
+      #   strip's subject, and the strip speaks only about this note's
+      #   own guidance.
+      #
+      # `- disabled` stays, sourced from the file's `enable` pin rather
+      # than from a `BlockedKind`: the pin is a fact about the file,
+      # not about a cascade, and the frame keeps it.
+      #
+      # ASCII only, `app_empty_state.cr`'s rule.
       def guidance_header_text : String
         return "" unless view = guidance_view
-        marker = guidance_expanded? ? "v" : ">"
-        state = if (blocked = view.blocked) && blocked.kind.disabled?
-                  "disabled"
-                elsif view.blocked
-                  "not accepted"
-                elsif view.accepted
-                  "accepted"
-                else
-                  "" # nothing to accept: it inherits nothing and owns nothing unread
-                end
-        label = view.own.empty? ? "GUIDANCE - none of its own" : "GUIDANCE"
-        text = state.empty? ? "#{marker} #{label}" : "#{marker} #{label} - #{state}"
-        # **Truncated to the box, because the header is where the state
-        # word lives and a clipped state word is a wrong one.**
-        #
-        # Measured: `- disabled for this file` ran off the pane and
-        # drew as `- disabled for this`, with the noun that says WHAT
-        # is disabled missing. That is the half-a-sentence failure the
-        # rules themselves hit earlier in this ticket, in the one line
-        # a person reads to decide about enabling.
-        #
-        # The wording is short enough to fit now, so this truncation
-        # should never fire. It is here because the next state word
-        # will be written by somebody who cannot see this pane, and a
-        # header that clips silently is indistinguishable from one that
-        # says something shorter on purpose.
-        _, _, hw, _ = guidance_header_bounds
-        text = Footer.truncate(text, {hw - 2 * GUIDANCE_PAD, 0}.max) do |candidate|
-          measure_text(candidate, GUIDANCE_FONT)
-        end
-        text
+        view.enabled ? "GUIDANCE" : "GUIDANCE - disabled"
       end
 
       # --- drawing the section ---------------------------------------------
@@ -365,7 +341,6 @@ module Burl
         # appeared only when expanded would be missing from exactly the
         # frames where somebody is about to click it.
         record_region("body.guidance", x, y, w, guidance_section_h)
-        return unless guidance_expanded?
         line_y = y + h + 1
         editing = @mode == Mode::EditGuidance
         # **The one place the offset is applied**, and it is applied to
@@ -446,94 +421,78 @@ module Burl
 
       # --- the accept strip ------------------------------------------------
 
-      # Up when this note's cascade is blocked by something a person can
-      # DO something about, and not waved away.
+      # Up when the SELECTED note's OWN guidance is unaccepted, and not
+      # waved away.
       #
-      # `Unreadable` is deliberately included: there is nothing to
-      # accept, and the strip says so with only the dismiss button. A
-      # note whose guidance object cannot be read is the fail-closed
-      # case, and a surface that went quiet for it would be the one
-      # place this feature stops telling the truth.
-      def guidance_offer_visible? : Bool
-        return false unless view = guidance_view
-        return false unless view.blocked
-        !@guidance_dismissed.includes?(view.note_id)
-      end
 
       # Zero when absent, so `#content_h` is the expression it always
-      # was and no pane moves. One definition, so "the strip is showing"
-      # and "the layout is one strip shorter" cannot get out of step --
-      # `#shader_offer_h`'s rule and `#rich_toolbar_reserved?`'s.
+      # was and no pane moves. One definition, so "the strip is
+      # showing" and "the layout is one strip shorter" cannot get out
+      # of step.
       def guidance_offer_h : Int32
         guidance_offer_visible? ? GUIDANCE_OFFER_H : 0
       end
 
-      # `{x, y, w, h}` -- full width, stacked ABOVE the shader offer and
-      # the search drawer.
+      # `{x, y, w, h}` -- full width, stacked ABOVE the shader offer
+      # and the search drawer.
       #
       # Defined against `#footer_y` rather than `#content_h`, because
       # `#content_h` is defined against this and the loop would close.
       # The two strips below it are subtracted here for the same reason
       # `#search_drawer_bounds` subtracts `#shader_offer_h`: each strip
-      # sits above the ones nearer the footer, and the chain is written
-      # the same way on both ends of the window.
+      # sits above the ones nearer the footer.
       def guidance_offer_bounds : Tuple(Int32, Int32, Int32, Int32)
         {0, footer_y - shader_offer_h - search_drawer_h - GUIDANCE_OFFER_H,
          @window_w, GUIDANCE_OFFER_H}
       end
 
-      # What the strip says. It names the note whose guidance is
-      # blocking, which is often NOT the note on screen: the level
-      # standing between this note and a readable cascade may be three
-      # ancestors up, and accepting THAT is what unblocks reading here.
+      # **Own guidance only.** It used to fire on the cascade's
+      # `blocked`, which could be an ancestor three levels up -- so the
+      # strip named a note that was not on screen. Paul ruled the UI
+      # does not show the cascade, and the amendment's answer for
+      # ancestors is the CONTEXT links, which let you go and accept it
+      # where it lives.
       #
-      # `Blocked#reason` is built on the record in the backend so the
-      # sentence is written once for the CLI, the MCP and this.
-      def guidance_offer_message : String
-        return "" unless view = guidance_view
-        return "" unless blocked = view.blocked
-        blocked.reason
+      # Also down while the pin is off: `- disabled` is the header's
+      # job, and a strip offering an agreement that would change
+      # nothing is the control-that-does-nothing failure.
+      def guidance_offer_visible? : Bool
+        return false unless view = guidance_view
+        return false unless view.enabled
+        return false if view.own.empty?
+        return false if view.own_accepted
+        !@guidance_dismissed.includes?(view.note_id)
       end
 
-      # The buttons, right-aligned, laid out from the right edge inward
-      # -- `#shader_offer_buttons`'s layout exactly.
+      def guidance_offer_message : String
+        return "" unless view = guidance_view
+        title = @notes.find(view.note_id).try(&.title) || ""
+        "this machine has not accepted #{title.inspect}'s guidance"
+      end
+
+      # The buttons, right-aligned, and **the first one depends on
+      # whether the box is on screen**.
       #
-      # **"Not now" is the rightmost, and here it matters more than it
-      # does there.** The right-hand end is where a confirming click
-      # goes by reflex, and the confirming click is the one that tells a
-      # model it may act on somebody else's instructions. Putting the
-      # safe answer under the reflex costs a deliberate user one moment
-      # of aim.
+      # Hidden: `[Show to accept]`, which reveals the box. Shown:
+      # `[Accept guidance]`, which agrees.
       #
-      # An `Unreadable` block offers no Accept at all. There is nothing
-      # to accept -- the object behind the rows cannot be read -- and a
-      # button that could only fail is worse than its absence.
+      # **That is Paul's "reading and agreeing are separate acts",
+      # expressed as two gestures rather than as a refusal.** You
+      # cannot agree to rules you have not been shown, and rather than
+      # greying a button or refusing a press, the strip names the next
+      # action and then becomes the agreement. A person who means to
+      # accept presses twice; a person who presses once has read
+      # something.
+      #
+      # "Not now" stays rightmost -- the right-hand end is where a
+      # confirming click goes by reflex, and the confirming click here
+      # tells a model it may act on somebody else's instructions.
       def guidance_offer_buttons : Array(ShaderOfferButton)
-        return [] of ShaderOfferButton unless view = guidance_view
-        return [] of ShaderOfferButton unless blocked = view.blocked
+        return [] of ShaderOfferButton unless guidance_offer_visible?
         _, bar_y, bar_w, _ = guidance_offer_bounds
         y = bar_y + (GUIDANCE_OFFER_H - GUIDANCE_OFFER_BTN_H) // 2
         specs = [] of Tuple(String, String)
-        # **No Accept for `Unreadable` and none for `Disabled`, and the
-        # reasons are different.**
-        #
-        # Unreadable: there is nothing to accept -- the object behind
-        # the rows cannot be read, so there is no hash to record.
-        #
-        # Disabled: there is something to accept and accepting it would
-        # change nothing, because the pin is a separate switch and is
-        # off. A button that records an acceptance while the guidance
-        # stays out of force is the worst of the three states this
-        # feature has: the person has agreed, the strip goes away, and
-        # nothing they agreed to is in effect. Offering it would be the
-        # control-that-does-nothing failure #510 cost two days.
-        #
-        # What turns it on is pinning `guidance_enable`, which is a
-        # file setting and not this strip's business -- the strip's
-        # message names the pin so the next action is findable.
-        unless blocked.kind.unreadable? || blocked.kind.disabled?
-          specs << {"Accept guidance", "accept-guidance"}
-        end
+        specs << (guidance_shown? ? {"Accept guidance", "accept-guidance"} : {"Show to accept", "show-guidance-box"})
         specs << {"Not now", "dismiss-guidance-offer"}
         widths = specs.map do |spec|
           measure_text(spec[0], GUIDANCE_OFFER_FONT_SIZE) + 2 * GUIDANCE_OFFER_BTN_PAD
@@ -617,45 +576,30 @@ module Burl
 
       # --- the two decisions -------------------------------------------
 
-      # Accepts the BLOCKING level, which is often not the note on
-      # screen. `Guidance#accept!` reads the hash itself rather than
-      # taking one from here, so a stale view cannot accept a version
-      # nobody is looking at.
+      # Accepts **the selected note's own guidance**, and nothing else.
       #
-      # **Reads the database rather than the cached view, and the
-      # reason has CHANGED -- this paragraph is history, not a live
-      # justification.**
+      # It used to accept the cascade's BLOCKER, which could be an
+      # ancestor three levels up -- so pressing Accept here agreed to
+      # rules belonging to a note that was not on screen and whose text
+      # you had not been shown. Paul's design removes that: the UI does
+      # not show the cascade, and an ancestor's guidance is accepted by
+      # going there, which is what the CONTEXT "from above" links are
+      # for.
       #
-      # It was written because `@guidance_view` did not exist before
-      # frame 1, so a scripted run reached this and did nothing.
-      # `#guidance_view` builds on demand now, so that hazard is gone
-      # and reading it here would be correct.
+      # **This is the last `cascade` call that was left in `ui/`.** With
+      # it gone the rule is structural: the UI cannot show what it does
+      # not compute.
       #
-      # The direct read stays anyway, for a different and smaller
-      # reason: this method WRITES, and a write should act on what the
-      # database says at the moment of the press rather than on a view
-      # built for a frame that has already been drawn. The rows can
-      # have moved in between.
+      # `Guidance#accept!` reads the hash itself rather than taking one
+      # from here, so a stale view cannot accept a version nobody is
+      # looking at, and it returns nil if the object has gone.
       def accept_guidance! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
-        guidance = Burl::Guidance.new(@db.db)
-        return unless blocked = guidance.cascade(id).blocked
-        return if blocked.kind.unreadable?
-        return unless target = @notes.resolve_stable_id(blocked.note_stable_id)
-        guidance.accept!(target)
-        # Re-read rather than assume. `#accept!` can return nil -- the
-        # rows can have gone between the frame that drew the button and
-        # the press -- and a view patched by hand here would report
-        # accepted for a note the database does not.
-        refresh_guidance_marks!
-        # Same as `#leave_guidance_editor!`: a write that does not tell
-        # the tail autosaver never reaches the file. Found by running
-        # the question down the list of writers rather than waiting to
-        # meet it -- accepting is the one place where "it looked like
-        # it worked and did not persist" would be worst, because the
-        # strip goes away and the next launch brings it back with no
-        # explanation.
+        Burl::Guidance.new(@db.db).accept!(id)
         @tail_autosaver.edited
+        # Re-read rather than patch: the marks, the strip and the
+        # CONTEXT links all derive from the database.
+        refresh_guidance_marks!
       end
 
       # Waved away for this note, this session. Not persisted: a
@@ -698,7 +642,7 @@ module Burl
       # would write a copy while leaving the original still governing.
       def enter_guidance_editor! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
-        @guidance_expanded << id
+        @guidance_shown_note = id
         own = Burl::Guidance.new(@db.db).of(id).map(&.text)
         @guidance_editor = RaylibWidgets::TextEditor.new(own.join("\n"))
         @mode = Mode::EditGuidance
@@ -986,7 +930,7 @@ module Burl
       # swallowed by a box that had nothing to do with it.
       def handle_guidance_wheel(mx : Int32, my : Int32, wheel : Float32) : Bool
         return false if wheel == 0
-        return false unless guidance_section_shown? && guidance_expanded?
+        return false unless guidance_shown?
         x, y, w, _ = guidance_header_bounds
         h = guidance_section_h
         return false unless mx >= x && mx < x + w && my >= y && my < y + h

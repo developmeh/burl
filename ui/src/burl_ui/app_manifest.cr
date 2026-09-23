@@ -79,6 +79,21 @@ module Burl
               end
             end
             j.field "mode", @mode.to_s
+            # #525's guidance row. Emitted by `app_settings.cr` rather
+            # than written out here, because that is where this project
+            # puts a surface's manifest support -- "one surface's own
+            # state, drawing and manifest support in its own
+            # reopened-class file", the split `app_shader_offer.cr`
+            # states and `app_empty_state.cr` and `app_footer.cr`
+            # follow.
+            #
+            # It was written out here first and
+            # `checks.burl-shape` refused the file at 506 non-comment
+            # lines against a limit of 500. The gate was right about
+            # the file and the fix was not to raise it: the block was
+            # in the wrong file by the project's own rule, and moving
+            # it puts `app_manifest.cr` back at 491.
+            write_settings_guidance_manifest(j)
             # The shader-trust boundary's model side (ADR-0023 §5, ticket
             # #124). A manifest that predates it reads as "no shaders,
             # not trusted, no offer", which is what every frame recorded
