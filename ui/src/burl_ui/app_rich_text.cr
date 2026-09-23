@@ -145,23 +145,80 @@ module Burl
 
       # Where the body pane's first line of text starts.
       #
-      # Every consumer of this goes through this one method --
-      # `app_draw.cr`'s two draw loops and `App#body_position_at`'s
-      # click resolution -- for the same reason `#measure_text` is one
-      # method: an origin that drawing and hit-testing each computed for
-      # themselves is the cursor-misalignment bug this codebase already
-      # had to find by hand once, rotated ninety degrees.
+      # Every consumer of this goes through this one method -- 28 reader
+      # sites across 11 files, counted rather than remembered -- for the
+      # same reason `#measure_text` is one method: an origin that
+      # drawing and hit-testing each computed for themselves is the
+      # cursor-misalignment bug this codebase already had to find by
+      # hand once, rotated ninety degrees.
+      #
+      # ## It is a CHAIN, and that is what stops a fourth block needing
+      # a fourth edit here
+      #
+      # Each block above the text starts where the previous one ended,
+      # and this is the end of the chain:
+      #
+      #   TEXT_TOP
+      #     + the richtext toolbar's reserved strip
+      #     + the virtual note's header          = #guidance_section_top
+      #     + #525's guidance section            = #body_text_top
+      #
+      # So a block's height enters here through its own `_top`, and
+      # there is exactly one place that could be wrong. The failure this
+      # shape exists to prevent is a draw site writing
+      # `y = ... + body_text_top + guidance_h`, which is two sources
+      # wearing the single source's name -- and it is checkable by grep
+      # rather than by judgement: this stays the only definition and no
+      # `+ guidance_section_` appears at any draw or hit-test site.
+      #
+      # ## Three of those readers run the arithmetic BACKWARDS
+      #
+      # `app_body.cr:2438`, `app_matrix.cr:1055-57` and
+      # `app_results.cr:344-46` turn a screen y back into a row. A wrong
+      # origin there is not a visible misdraw -- it is a click landing
+      # on the wrong line, which gets debugged as an editor defect by
+      # somebody who never touched this file.
+      #
+      # ## And one reader SUBTRACTS it, which reads as the biggest risk
+      # and is the smallest
+      #
+      # `app_images.cr:471` computes `hidden = body_text_top - top` to
+      # sample only the part of a part-scrolled image still inside the
+      # pane. Two readers (a coordinator and a review seat) both had it
+      # as the site most likely to break, in the opposite direction from
+      # every other one. It cannot move at all, and the derivation is
+      # two lines: `app_structured_view.cr:545` places every span at
+      # `(i - offset) * ROW_HEIGHT + body_text_top`, so
+      #
+      #   hidden = body_text_top - ((i - offset) * ROW_HEIGHT
+      #                             + body_text_top + box.dy)
+      #          = -((i - offset) * ROW_HEIGHT + box.dy)
+      #
+      # `body_text_top` is not in the result. That site consumes the
+      # DISTANCE between a span and the origin, and both endpoints are
+      # anchored to it. What would break it is spans placing from
+      # something other than this method.
       def body_text_top : Int32
-        TEXT_TOP + (rich_toolbar_reserved? ? RICH_TOOLBAR_H : 0) +
-          virtual_header_rows * ROW_HEIGHT
+        guidance_section_top + guidance_section_rows * ROW_HEIGHT
       end
 
-      # How many body rows fit once the toolbar's row has been taken.
+      # How many body rows fit once everything above the text has been
+      # taken.
       # Read by the virtualised draw loops *and* by `Scrollbar#update`,
       # so a body long enough to scroll doesn't scroll one row further
       # than it can show.
+      #
+      # **This is the second edit every new block above the text needs,
+      # and it is the one that gets missed.** `#body_text_top` says
+      # where the text starts and this says how much room is left; a
+      # contributor added to the first and not to the second scrolls a
+      # body one row past what it can show, which looks like a scroll
+      # bug rather than like a layout one. The two subtract the same
+      # three things and they are written next to each other so that
+      # stays visible.
       def body_visible_rows : Int32
-        {@visible_rows - (rich_toolbar_reserved? ? 1 : 0) - virtual_header_rows, 1}.max
+        {@visible_rows - (rich_toolbar_reserved? ? 1 : 0) -
+          virtual_header_rows - guidance_section_rows, 1}.max
       end
 
       # Bold, italic, and two colours. A deliberately small fixed set:

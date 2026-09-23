@@ -93,6 +93,7 @@
 @mode ui/src/burl_ui/app_dictionary.cr multi-writer
 @mode ui/src/burl_ui/app_file_menu.cr multi-writer
 @mode ui/src/burl_ui/app_find.cr multi-writer
+@mode ui/src/burl_ui/app_guidance.cr multi-writer
 @mode ui/src/burl_ui/app_icon_picker.cr multi-writer
 @mode ui/src/burl_ui/app_matrix.cr multi-writer
 @mode ui/src/burl_ui/app_merge_editor.cr multi-writer

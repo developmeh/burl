@@ -106,7 +106,7 @@ module Burl
       # nothing is drawn under the strip and nothing has to be described
       # as occluded. See `app_shader_offer.cr`.
       def content_h : Int32
-        Math.max(footer_y - shader_offer_h - search_drawer_h, 1)
+        Math.max(footer_y - shader_offer_h - search_drawer_h - guidance_offer_h, 1)
       end
 
       # The footer's own top edge, which is a function of the window and

@@ -1,0 +1,30 @@
+# #525: the accept strip, on a note whose guidance this machine has
+# not accepted.
+#
+# Four `down`s from the opening selection is note 5 (`Another one`),
+# which `demo_seed.cr` gives guidance and deliberately does NOT accept.
+#
+# ## The strip is RESERVED, and that is what the row count proves
+#
+# `#content_h` shrinks by `GUIDANCE_OFFER_H` while the strip is up, so
+# every pane stops above it and nothing is drawn underneath. The tree
+# still lists six rows because six fit; on a shorter window the strip
+# would take a row off the tree, and it would take it rather than
+# covering it. An overlay would leave `rows 6` unchanged and paint over
+# the sixth, which is the state the render rules cannot assert ink for.
+#
+# ## `selected 4` is load-bearing
+#
+# The strip names the note whose guidance is blocking, which is not
+# always the note on screen. Here they are the same note, which is the
+# simple case -- an ancestor's unaccepted guidance blocking a
+# descendant is the interesting one and is asserted in
+# `backend/spec/guidance_cascade_spec.cr` rather than here, because it
+# needs a tree this fixture does not have.
+rows 6
+selected 4
+mode Tree
+row 4 title Another one
+
+# The strip, full width, in the band between the panes and the footer.
+region guidance_offer 0 402 800 28

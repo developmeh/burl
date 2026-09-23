@@ -1,0 +1,29 @@
+# #525: both surfaces in one frame -- the section open above the note's
+# text, and the accept strip at the bottom.
+#
+# They are photographed together deliberately. `App::GuidanceView` is
+# refreshed once per frame and both read it, and the failure that shape
+# exists to prevent is a frame where the section says accepted and the
+# strip still offers the button. Only a frame carrying both can show
+# they agree.
+rows 6
+selected 4
+mode Tree
+row 4 title Another one
+
+# Both, in one frame.
+#
+# **`y = 32` here and `y = 10` in `guidance-section-open`, and the
+# difference is the chain doing its job.** Note 5 is a richtext note,
+# so `#rich_toolbar_reserved?` takes `RICH_TOOLBAR_H` above the
+# section, and `#guidance_section_top` starts below it. The section
+# stacks under the toolbar strip rather than beside it, which is what
+# `#body_text_top` being the END of a chain buys -- the two blocks
+# never had to know about each other.
+#
+# `h = 92` against that file's `114` for the same reason one level
+# down: note 5 carries one rule wrapping to three rows, note 2 two
+# rules wrapping to four. Both are `GUIDANCE_HEADER_H + rows *
+# ROW_HEIGHT + GUIDANCE_PAD`, computed rather than typed.
+region body.guidance 400 32 160 92
+region guidance_offer 0 402 800 28

@@ -1,0 +1,40 @@
+# #525: the strip is GONE because the guidance was accepted.
+#
+# The same script as `guidance-accept-offer`, plus `accept-guidance`
+# through the action table. That file's frame carries the strip; this
+# one must not.
+#
+# ## This scenario could not have been written an hour ago
+#
+# `#accept_guidance!` read `@guidance_view`, which is built in
+# `#update_after_layout` -- after `#run_script` has finished. A
+# scripted `accept-guidance` returned early, did nothing, and would
+# have recorded a golden faithfully showing a strip that was never
+# dismissed. The action was not broken; it was UNTESTABLE, and the
+# difference is invisible from the outside.
+#
+# It was found by running "no guidance action may read a post-layout
+# view" against the list of new actions, rather than by looking for it.
+# Two earlier instances of the same bug were found by cropping frames
+# and noticing the surface had not changed.
+#
+# ## The absence is the assertion, so this pair is how it is measured
+#
+# "No strip" is satisfied by a frame where accept worked, by one where
+# the action did nothing, and by one where the note never had guidance.
+# `guidance-accept-offer` is the control for the first two: same
+# fixture, same selection, one action apart. The tree's mark is the
+# control for the third -- note 5 keeps a mark in the gutter either
+# way, because it still HAS guidance; what changed is that this machine
+# has now agreed to it.
+#
+# ## And the header says so
+#
+# `- accepted`, where `guidance-accept-offer-open` says `- not
+# accepted`. The strip's absence and the header's word come from one
+# `GuidanceView`, refreshed once per frame, which is what stops a frame
+# saying both.
+rows 6
+selected 4
+mode Tree
+row 4 title Another one

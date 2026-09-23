@@ -555,6 +555,24 @@ module Burl
           "dismiss-shader-offer" => -> { dismiss_shader_offer! },
           "reoffer-shaders"      => -> { reoffer_shaders! },
           "untrust-shaders"      => -> { revoke_shaders! },
+          # #525's three. Registered unconditionally like every other
+          # entry; what is gated is which surface offers them.
+          #
+          # `accept-guidance` has exactly ONE surface -- the strip -- and
+          # that is the point rather than an omission. Paul ruled that
+          # expanding the section is how you read it and agreeing is a
+          # separate act, and an agreement reachable from two places is
+          # one somebody performs without meaning to. It is deliberately
+          # NOT bound to a key either: `Enter` on a selected note would
+          # accept instructions a model then follows.
+          "accept-guidance"         => -> { accept_guidance! },
+          "dismiss-guidance-offer"  => -> { dismiss_guidance_offer! },
+          "toggle-guidance-section" => -> { toggle_guidance_section! },
+          # #525: entering the guidance editor. Its own verb rather than
+          # a second meaning for `edit-body`, because they write to
+          # different tables -- and a person who meant one and got the
+          # other would put a rule in a note or a note in a rule.
+          "edit-guidance" => -> { enter_guidance_editor! },
           # Ctrl+A / Cmd+A (ticket #99). Registered unconditionally like
           # every other entry; it is the *binding* that is mode-gated,
           # exactly as the clipboard verbs are.

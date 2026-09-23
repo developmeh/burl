@@ -5573,3 +5573,14 @@ richtext-image-not-attached	expand-all,down,down,down,down,edit-body,rich-image:
 # which must look identical to the unaccepted one.
 guidance-marks	expand-all
 guidance-unreadable	expand-all
+
+# #525: the guidance section above the body text, and the accept strip
+# at the bottom. `demo_seed.cr` gives note 2 accepted guidance and note
+# 5 unaccepted, so `down` lands on the accepted one and four `down`s on
+# the blocked one -- which is the frame that carries the strip.
+guidance-section-collapsed	expand-all,down
+guidance-section-open	expand-all,down,toggle-guidance-section
+guidance-accept-offer	expand-all,down,down,down,down
+guidance-accept-offer-open	expand-all,down,down,down,down,toggle-guidance-section
+guidance-editing	expand-all,down,edit-guidance
+guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance

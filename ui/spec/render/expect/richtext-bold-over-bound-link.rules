@@ -87,11 +87,26 @@ footer_save unsaved - autosave in 2s
 # bands" while the rule said three. Both numbers are named now, so a
 # third move is visible rather than quiet.
 #
-# Both probe pixels are still inside their bands: (410,36) in the
-# first, `400,30,113,22`, and (500,58) in the second, `400,52,121,22`.
+# Both probe pixels are still inside their bands: (410,58) in the
+# first, `400,52,113,22`, and (500,80) in the second, `400,74,121,22`.
+#
+# **They moved down 22px with #525, and the cause is worth naming
+# because it is not this scenario's subject.** Note 5 carries guidance
+# (`demo_seed.cr`), so the body pane reserves a collapsed guidance
+# header above the text -- one `ROW_HEIGHT` once rounded -- and
+# `#body_text_top` grew by it. Every band in the pane moved together;
+# the selection is the same selection over the same four rows.
+#
+# The section is drawn in `Mode::EditBody` too, deliberately, and this
+# frame is where that decision shows. `#rich_toolbar_reserved?`'s own
+# comment two files over is the argument: *"the layout simply never
+# moves"* -- a strip that appeared on entering the editor would shift
+# the text under a caret somebody had just placed, which is the bug
+# that comment was written to close. A section gated on mode would
+# reintroduce it one block higher.
 body_selection 4
-body_selection_covers 410 36
-body_selection_covers 500 58
+body_selection_covers 410 58
+body_selection_covers 500 80
 body_text see [[Getting started::0123456789abcdef0123456789abcdef]]Bold, italic, and coloured runs\n\nlive beside the plain text, not inside it.
 rich_spans [{"from":0,"to":63,"bold":true,"italic":false},{"from":63,"to":69,"bold":true,"italic":true},{"from":69,"to":75,"bold":true,"italic":false},{"from":75,"to":83,"bold":true,"italic":false,"color":[230,41,55]},{"from":83,"to":88,"bold":true,"italic":false},{"from":95,"to":101,"bold":false,"italic":false,"color":[0,121,241]}]
 

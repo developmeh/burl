@@ -84,6 +84,7 @@ require "./burl_ui/app_help"
 # §6's 2026-09-06 amendment for the guarantee it narrows.
 require "./burl_ui/app_serve"
 require "./burl_ui/app_rich_text"
+require "./burl_ui/app_guidance"
 require "./burl_ui/app_reflow"
 require "./burl_ui/app_code"
 require "./burl_ui/app_todo_context"
