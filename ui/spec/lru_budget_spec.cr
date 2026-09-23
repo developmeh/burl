@@ -58,11 +58,16 @@ describe Burl::UI::LruBudget do
     cache.released.should be_empty
   end
 
+  # Every fetch below is its own pass, which is what these examples are
+  # about: eviction *between* passes. A pass that fetches more than the
+  # budget is the describe after this one.
   describe "eviction" do
     it "evicts from the front until the budget is met, and releases what it evicted" do
       cache = CountingCache.new(100_i64)
       cache.fetch("a") { 40_i64 }
+      cache.begin_pass
       cache.fetch("b") { 40_i64 }
+      cache.begin_pass
       cache.released.should be_empty
       cache.fetch("c") { 40_i64 }
       cache.size.should eq 2
@@ -74,9 +79,10 @@ describe Burl::UI::LruBudget do
 
     it "evicts more than one entry when one insertion needs the room" do
       cache = CountingCache.new(100_i64)
-      cache.fetch("a") { 30_i64 }
-      cache.fetch("b") { 30_i64 }
-      cache.fetch("c") { 30_i64 }
+      %w(a b c).each do |k|
+        cache.fetch(k) { 30_i64 }
+        cache.begin_pass
+      end
       cache.fetch("big") { 90_i64 }
       cache.size.should eq 1
       cache.includes?("big").should be_true
@@ -87,24 +93,72 @@ describe Burl::UI::LruBudget do
     it "keeps an entry that was used again and drops the next-oldest instead" do
       cache = CountingCache.new(100_i64)
       cache.fetch("a") { 40_i64 }
+      cache.begin_pass
       cache.fetch("b") { 40_i64 }
+      cache.begin_pass
       cache.fetch("a") { raise "should not recompute" }
+      cache.begin_pass
       cache.fetch("c") { 40_i64 }
       cache.includes?("a").should be_true
       cache.includes?("b").should be_false
     end
 
-    # A single value larger than the whole budget is stored and then
-    # immediately evicted -- the loop terminates rather than spinning,
-    # and the value is handed back rather than leaked. It is the shape a
-    # 512x512 texture would take against an absurdly small budget, and
-    # the one case where "evict until under budget" has no answer.
-    it "does not loop forever on a value bigger than the budget" do
+    # A single value larger than the whole budget is held for as long as
+    # the pass that fetched it -- the caller is holding it -- and handed
+    # back at the next one rather than leaked. It is the shape a 512x512
+    # texture would take against an absurdly small budget, and the loop
+    # terminates rather than spinning on it either way.
+    it "holds a value bigger than the budget for its pass, then releases it" do
       cache = CountingCache.new(10_i64)
       cache.fetch("huge") { 100_i64 }
+      cache.size.should eq 1
+      cache.released.should be_empty
+      cache.begin_pass
       cache.size.should eq 0
       cache.cost_held.should eq 0
       cache.released.should eq [100_i64]
+    end
+  end
+
+  # #477. The caller keeps what `#fetch` returned -- the body view holds
+  # each texture in a span and draws it until its next rebuild -- so a
+  # value released while its pass is still using it is a value still on
+  # screen. Before passes existed, the thirty-third thumbnail of a note
+  # evicted the first one mid-build, the driver reused the freed id, and
+  # the first thumbnail drew a later picture.
+  describe "passes" do
+    it "never releases a value the current pass fetched, however far over budget" do
+      cache = CountingCache.new(100_i64)
+      cache.begin_pass
+      %w(a b c).each { |k| cache.fetch(k) { 40_i64 } }
+      cache.released.should be_empty
+      cache.size.should eq 3
+      cache.cost_held.should eq 120
+      %w(a b c).each { |k| cache.pinned?(k).should be_true }
+    end
+
+    # The two halves of the next pass: what it asks for again is kept,
+    # and the budget is met from what it did not ask for, oldest first.
+    it "gives the excess back from what the next pass does not ask for" do
+      cache = CountingCache.new(100_i64)
+      %w(a b c).each { |k| cache.fetch(k) { 40_i64 } }
+      cache.begin_pass
+      cache.released.should eq [40_i64]
+      cache.includes?("a").should be_false
+      cache.fetch("b") { raise "should not recompute" }
+      cache.fetch("d") { 40_i64 }
+      cache.includes?("b").should be_true
+      cache.includes?("c").should be_false
+      cache.includes?("d").should be_true
+      cache.released.should eq [40_i64, 40_i64]
+    end
+
+    it "releases pinned values on clear, and unpins them" do
+      cache = CountingCache.new(10_i64)
+      cache.fetch("a") { 40_i64 }
+      cache.clear
+      cache.released.should eq [40_i64]
+      cache.pinned?("a").should be_false
     end
   end
 

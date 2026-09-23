@@ -3725,6 +3725,26 @@ body-chip-openable	expand-all,down,down,attach:%ATTACH%,edit-body,type:See [The 
 body-chip-not-attached	expand-all,down,down,edit-body,type:See [Nope](nope.pdf) for details,escape
 body-image-inline	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card](test-card.png) after the picture,escape
 
+# --- #477: more thumbnails than the texture budget holds -------------
+#
+# Thirty-six distinct solid-colour 512x512 PNGs, seeded straight into
+# `sqlar` on Examples by `seed/body-image-over-budget.sql`. Each uploads
+# at 512x512x4 = 1 MiB, so the note needs 36 MiB against
+# `TextureCache::BUDGET_BYTES`' 32 -- the shape of note 83, the ~70-image
+# note Paul saw the wrong thumbnail on. Before #477 the cache evicted
+# (and unloaded) the first picture while the same body build was still
+# laying out the thirty-third, the span kept the freed `Texture2D` by
+# value, and the driver handed that id to a later upload: the first
+# thumbnail drew a later image. The frame is the assertion -- the top
+# thumbnail must be c01's colour.
+#
+# `-under-budget` is the absence control: the same note at thirty
+# images, 30 MiB, where nothing is ever evicted, drawing correctly on
+# the unfixed tree too. Without it the over-budget frame cannot say that
+# a wrong colour came from the budget rather than from the seed.
+body-image-over-budget	expand-all,down,down,edit-body,type:![](c01.png) ![](c02.png) ![](c03.png) ![](c04.png) ![](c05.png) ![](c06.png) ![](c07.png) ![](c08.png) ![](c09.png) ![](c10.png) ![](c11.png) ![](c12.png) ![](c13.png) ![](c14.png) ![](c15.png) ![](c16.png) ![](c17.png) ![](c18.png) ![](c19.png) ![](c20.png) ![](c21.png) ![](c22.png) ![](c23.png) ![](c24.png) ![](c25.png) ![](c26.png) ![](c27.png) ![](c28.png) ![](c29.png) ![](c30.png) ![](c31.png) ![](c32.png) ![](c33.png) ![](c34.png) ![](c35.png) ![](c36.png),escape
+body-image-under-budget	expand-all,down,down,edit-body,type:![](c01.png) ![](c02.png) ![](c03.png) ![](c04.png) ![](c05.png) ![](c06.png) ![](c07.png) ![](c08.png) ![](c09.png) ![](c10.png) ![](c11.png) ![](c12.png) ![](c13.png) ![](c14.png) ![](c15.png) ![](c16.png) ![](c17.png) ![](c18.png) ![](c19.png) ![](c20.png) ![](c21.png) ![](c22.png) ![](c23.png) ![](c24.png) ![](c25.png) ![](c26.png) ![](c27.png) ![](c28.png) ![](c29.png) ![](c30.png),escape
+
 # ...and the drop that attaches *and* tags in one gesture (#269), which
 # is the whole of that ticket: the file arrives through `drop:` -- the
 # step that reaches what a real OS drop reaches, `#drop_file!`, rather

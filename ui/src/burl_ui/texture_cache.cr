@@ -108,17 +108,32 @@ module Burl
     # feels like it, which is exactly the guarantee that cannot be made
     # about the window.
     class TextureCache < LruBudget(InlineImages::Key, ImageEntry)
-      # How much GPU memory the cache may hold before it starts giving
-      # textures back, in bytes.
+      # How much GPU memory the cache keeps *between* body rebuilds, in
+      # bytes -- not a ceiling on one rebuild (#477, and `LruBudget`'s
+      # header for the mechanism).
       #
       # A byte budget rather than an entry count, because the resource
       # being spent is memory and an entry is not a fixed amount of it --
       # `TEXTURE_MAX_DIM` bounds one entry at 512x512x4 = 1 MiB, but a
       # note full of thin banners costs a fraction of that each and there
       # is no reason to evict those at the same count. 32 MiB is roughly
-      # thirty full-size thumbnails, which is more images than any note
-      # this project has met, and unremarkable beside the two font
-      # atlases already resident.
+      # thirty full-size thumbnails.
+      #
+      # **This used to say that was "more images than any note this
+      # project has met", and that stopped being true** -- note 83 in this
+      # repo's own notebook carries about seventy. A note past the budget
+      # is where #477 lived: the rebuild evicted thumbnails it had already
+      # laid out, and the first one drew a later picture.
+      #
+      # **So the working set of one note is unbounded, on purpose.**
+      # Every texture the current rebuild fetched stays resident until
+      # the next rebuild begins: a note with N full-size images holds N
+      # MiB of texture while it is on screen -- 36 MiB for the #477
+      # scenario, about 70 for note 83, 200 MiB for a note of two hundred
+      # -- and drops back to this budget at the first rebuild that no
+      # longer asks for them. The alternative was a hard cap with a
+      # placeholder past it, which nobody has asked for; it is a line on
+      # the Open list rather than a guess made here.
       BUDGET_BYTES = 32_i64 * 1024 * 1024
 
       # The largest source an image is decoded from, in bytes.
