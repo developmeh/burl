@@ -1,0 +1,14 @@
+# #477's absence control: the same images, thirty of them, 30 MiB --
+# under the budget, so nothing is ever evicted and this frame drew the
+# right colours on the unfixed tree as well. It is what says a wrong
+# colour in body-image-over-budget came from the budget and not from the
+# seed. Its golden should match that scenario's thumbnails pixel for
+# pixel; only the CONTEXT column and the footer differ.
+#
+# body_lines is 30 images x 8 rows.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_lines 240
+body_images c01.png:drawn,c02.png:drawn,c03.png:drawn

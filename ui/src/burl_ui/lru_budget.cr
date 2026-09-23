@@ -38,12 +38,33 @@ module Burl
     # ## The policy, in three sentences
     #
     # Entries are held in a `Hash`, whose insertion order Crystal
-    # guarantees, so `#first_key?` is the least recently used one; a hit
+    # guarantees, so the first key is the least recently used one; a hit
     # deletes and reinserts, which is the entire LRU bookkeeping and
     # needs no second structure and no clock. After every insertion,
     # entries are evicted from the front until the total cost is back
-    # within budget. Eviction calls `#release`, and so does `#clear`,
-    # which is what a subclass overrides to give the resource back.
+    # within budget -- **skipping any entry fetched in the current
+    # pass**. Eviction calls `#release`, and so does `#clear`, which is
+    # what a subclass overrides to give the resource back.
+    #
+    # ## Passes, and why the budget is not a hard ceiling (#477)
+    #
+    # A value this cache hands out is *held by the caller* after `#fetch`
+    # returns: the body view's line builder stores each `Texture2D` in a
+    # span, by value, and draws it every frame until the next rebuild.
+    # So releasing an entry the current build already fetched does not
+    # free something unused -- it frees something still on screen. The
+    # driver then hands the freed id to the next upload and the earlier
+    # span draws the later picture. That was #477: on a note needing more
+    # than the budget, the thirty-third thumbnail's upload evicted the
+    # first, and the first thumbnail drew the thirty-fourth image while
+    # a click on it still opened the right file.
+    #
+    # So a caller brackets one build with `#begin_pass`, and every key
+    # fetched since the last `#begin_pass` is pinned: `#evict!` walks past
+    # it. That makes the budget a bound on what is kept *between* passes,
+    # not on what one pass may use -- one pass's working set is whatever
+    # it asks for, and the excess is trimmed at the start of the next
+    # pass, when the spans that held it are about to be replaced.
     abstract class LruBudget(K, V)
       # What one value costs against the budget. Free values (a cached
       # *failure*, say) may answer 0 and will then never be the reason
@@ -75,12 +96,31 @@ module Burl
         @entries.has_key?(key)
       end
 
+      # Keys fetched since the last `#begin_pass`; see the header.
+      @pinned = Set(K).new
+
+      def pinned?(key : K) : Bool
+        @pinned.includes?(key)
+      end
+
+      # Start a new pass: nothing is pinned any more, and whatever the
+      # last pass held over budget is given back now.
+      #
+      # Call it where the values the previous pass handed out stop being
+      # used -- in burl, at the top of the body view's rebuild, whose
+      # result replaces every span the last rebuild made.
+      def begin_pass : Nil
+        @pinned.clear
+        evict!
+      end
+
       # The value for `key`, computing it with the block on a miss.
       #
       # The block is *not* called on a hit, which is the property the
       # caller is buying: in burl's case it reads and inflates an
       # attachment's whole blob.
       def fetch(key : K, &block : -> V) : V
+        @pinned << key
         if hit = @entries.delete(key)
           @entries[key] = hit
           return hit
@@ -95,14 +135,24 @@ module Burl
       # Everything, given back. Idempotent: a second call has nothing
       # left to release, which matters because the one caller in burl is
       # a teardown path that several routes reach.
+      #
+      # Pinned entries go too. A caller clearing the cache is saying the
+      # values are finished with, and anything still holding one is
+      # holding a released resource -- which is the caller's to prevent,
+      # since this class cannot see who kept what.
       def clear : Nil
         @entries.each_value { |value| release(value) }
         @entries.clear
+        @pinned.clear
         @cost_held = 0_i64
       end
 
+      # Oldest first, never a pinned entry -- so this can stop over
+      # budget, when everything left was fetched by the current pass.
       private def evict! : Nil
-        while @cost_held > budget && (key = @entries.first_key?)
+        while @cost_held > budget
+          key = @entries.each_key.find { |k| !@pinned.includes?(k) }
+          break unless key
           value = @entries.delete(key)
           next unless value
           @cost_held -= cost(value)

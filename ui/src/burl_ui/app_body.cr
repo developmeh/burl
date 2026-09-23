@@ -3307,6 +3307,12 @@ module Burl
                @body_view, body_visible_rows, matrix_scroll_offsets,
                calendar_month_key, calendar_agenda_offset, @attachments}
         @body_structured_memo.get(@body_editor, key) do
+          # A new texture pass (#477): the lines this block returns
+          # replace every span the last build made, so the thumbnails
+          # those spans held stop being drawn here, and only here is it
+          # safe for the cache to give them back. Every texture this
+          # build fetches is pinned until the next one starts.
+          @textures.begin_pass
           # `body_text`, not `@body_editor.text`: the three renderers
           # want the joined buffer and the memo next door already has
           # it. Deliberately *not* the `lines` the block is handed --

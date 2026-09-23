@@ -1,0 +1,17 @@
+# #477: thirty-six 512x512 images on Examples, 36 MiB of texture against
+# TextureCache's 32 MiB budget.
+#
+# What these rules can say and what they cannot. body_images names the
+# attachment each drawn span RESOLVED, which was always right -- the
+# defect was the texture behind the span, and the manifest never sees a
+# texture. So the golden is the assertion that matters here: the top
+# thumbnail must be c01's colour, srgb(255,43,0). Before the fix it drew
+# c34's, srgb(255,0,85), with exactly these rules passing.
+#
+# body_lines is 36 images x 8 rows: every image laid out, none dropped.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_lines 288
+body_images c01.png:drawn,c02.png:drawn,c03.png:drawn
