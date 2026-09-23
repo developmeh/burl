@@ -1,0 +1,35 @@
+# #525: typing into the guidance section, which is what "editable in
+# place" means.
+#
+# `edit-guidance` through the action table, so this is the same path a
+# keypress takes.
+#
+# ## `mode EditGuidance` is the assertion
+#
+# Its own mode rather than a sub-state of `EditBody`, because the two
+# flush to different tables: `EditBody` writes `notes.body`, this
+# writes `guidance_blocks` through `Guidance#set`. A sub-state sharing
+# the body's flush would write the rules into the note.
+#
+# ## And entering EXPANDS, which this frame is the only proof of
+#
+# You cannot type into a section you cannot see. `#enter_guidance_editor!`
+# expands before it sets the mode, and the first run of this scenario
+# drew a COLLAPSED header with the editor supposedly open -- because
+# the method was gated on `@guidance_view`, which `#run_script` has not
+# built yet when it dispatches an action before frame 1. It looked
+# exactly like a toggle that does not work.
+#
+# `#toggle_guidance_section!` had the identical bug and was fixed
+# first. This one was written afterwards, one screen away, and
+# inherited it anyway.
+rows 6
+selected 1
+mode EditGuidance
+row 1 title Getting started
+
+# The section while the caret is in it. Same height as
+# `guidance-section-open` -- the buffer holds what the database does
+# until somebody types, and the height counts the same list either
+# way.
+region body.guidance 400 10 160 114

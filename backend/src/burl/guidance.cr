@@ -346,6 +346,43 @@ module Burl
     # guidance through `Guidance#set` moves the object too, so their
     # edit is visible the moment it is real; an edit that never became
     # an object is not guidance yet, and is not shown as such.
+    #
+    # ## The fourth producer is `#set` ITSELF, and it is the sanctioned path
+    #
+    # This comment used to say the divergent state came from raw SQL, a
+    # damaged file, or a future writer that forgets `touch!` -- three
+    # producers, all of them somebody else's mistake. There is a
+    # fourth, and it is the path everything sanctioned goes through.
+    #
+    # `#set` commits the rows in a `WriteTransaction` and calls
+    # `@merkle.touch!` **after it closes**. If that raises --
+    # `CheckpointBusy`, flock contention, a disk error -- the rows are
+    # already durable and the object is stale. Nobody made a mistake:
+    # the write half succeeded and the hash half did not.
+    #
+    # **And the consequence points the SAFE way, which is why it reads
+    # as harmless and is not.** The cascade returns the object's text,
+    # so a model gets the old, approved rules -- that is this method
+    # working. But `#accepted?` compares the stored hash against the
+    # same stale object, matches, and the accept strip does not come
+    # back. So the person sees their new text in the section and is
+    # told, by the absence of the strip, that it is in force and agreed
+    # to. **The feature's headline property -- editing un-accepts --
+    # silently does not hold there, because the editing did not
+    # finish.**
+    #
+    # The guard already catches the state; what was wrong was a list
+    # telling the next reader that the sanctioned path could not
+    # produce it.
+    #
+    # Not restructured here. `Blocks` ends every mutator in
+    # `#touch_or_defer!` (blocks.cr:65, :204) and that deferral exists
+    # precisely because the touch cannot always run inline, while
+    # `Guidance` calls `#touch!` directly at all three sites (:127,
+    # :140, :168). Whether this wants `touch_or_defer!`, the touch
+    # moved inside the transaction, or only this paragraph is a design
+    # call, and `blocks.cr`'s own deferral argument is what to read
+    # before choosing.
     private def accepted_text(object : Merkle::GuidanceObject) : String
       object.blocks.compact_map { |hash| @merkle.block_object(hash).text }.join("\n")
     end

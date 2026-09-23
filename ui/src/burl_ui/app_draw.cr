@@ -601,6 +601,10 @@ module Burl
         # offer's reason: every pane above stopped at `#content_h`.
         draw_search_drawer
         draw_shader_offer
+        # #525's accept strip, stacked above both and reserved out of
+        # `#content_h` the same way. Drawn after them so the chain reads
+        # bottom-up in the same order the geometry stacks.
+        draw_guidance_offer
 
         # After both panes and all three overlays, and before the file
         # browser: the footer owns pixels no other surface is allowed
@@ -1421,7 +1425,7 @@ module Burl
           #
           # So the modes that cover nothing say so by name. These seven
           # are whole-window modes with no panel at all.
-        in Mode::Tree, Mode::EditBody, Mode::Rename, Mode::Find,
+        in Mode::Tree, Mode::EditBody, Mode::EditGuidance, Mode::Rename, Mode::Find,
            Mode::Tasks, Mode::Dictionary, Mode::Search
           nil
         end

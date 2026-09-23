@@ -95,6 +95,18 @@ module Burl
         Tree
         Rename
         EditBody
+        # #525: typing into the guidance section above the note text.
+        #
+        # Its own mode rather than a sub-state of `EditBody`, on
+        # `SpellMenu`'s and `ViewMenu`'s reasoning: a different surface
+        # with a different buffer. `EditBody` writes `notes.body`
+        # through `BodyBlocks.flush!`; this writes `guidance_blocks`
+        # through `Guidance#set`, which re-hashes the guidance object --
+        # and that is the load-bearing consequence. **Editing guidance
+        # un-accepts it**, because the acceptance row names the hash and
+        # the hash has moved. A sub-state sharing the body's flush would
+        # have written the rules into the note.
+        EditGuidance
         Settings
         ContextMenu
         # The CONTEXT column's view-menu button (#403, #441): a small
@@ -1360,6 +1372,7 @@ module Burl
         # `#refresh_queued_conflicts` is the only writer.
         @queued_conflicts = 0
         @guided_notes = Set(Int64).new
+        @guidance_view = nil.as(GuidanceView?)
         @unaccepted_notes = Set(Int64).new
         # ADR-0015/ticket #30: the last `PRAGMA data_version` seen, and
         # the frame an external change was last adopted on (for the
@@ -2484,6 +2497,33 @@ module Burl
       # because the question is *does this note carry lines*, which is
       # a fact about rows — and because rows are what a seeded fixture
       # can write, which is what makes the mark photographable at all.
+
+      # #525's view of the SELECTED note's guidance, refreshed beside
+      # the tree marks and read by the section above the body text and
+      # by the accept strip at the bottom.
+      #
+      # One record rather than four ivars, and refreshed in one place,
+      # because the section and the strip must never disagree about
+      # whether this note is accepted -- one of them says so in text and
+      # the other offers the button, and a frame where those two
+      # disagree is a person pressing Accept on a note that already is.
+      #
+      # `own` is the note's OWN lines, in order, for the section to draw
+      # and edit. `inherits` says an ancestor carries guidance, which is
+      # what lets the empty case say "none of its own" rather than the
+      # false "no guidance".
+      #
+      # `blocked` is the cascade's, and it is the whole reason the strip
+      # can name a note that is not this one: the level standing between
+      # this note and a complete cascade may be three ancestors up, and
+      # accepting it is what unblocks reading here.
+      record GuidanceView,
+        note_id : Int64,
+        own : Array(String),
+        inherits : Bool,
+        blocked : Burl::Guidance::Blocked?,
+        accepted : Bool
+
       private def refresh_guidance_marks! : Nil
         guided = Set(Int64).new
         @db.db.query("SELECT DISTINCT note_id FROM guidance_blocks") do |rs|
@@ -2504,6 +2544,42 @@ module Burl
           unaccepted.delete(note_id) if guidance.accepted?(sid, object.hash)
         end
         @unaccepted_notes = unaccepted
+        refresh_guidance_view!
+      end
+
+      # The selected note's view, recomputed in the same pass as the
+      # marks so the gutter and the two guidance surfaces are answers
+      # about one frame.
+      #
+      # Nil when nothing is selected, which is the empty-state frame and
+      # every mode that has no note in the body pane. Both consumers
+      # return zero height on nil, so a frame with no selection is
+      # byte-identical to one from before this feature -- the same
+      # property `#shader_offer_h` was built for.
+      private def refresh_guidance_view! : Nil
+        id = @tree.selected_row.try(&.item.id)
+        unless id
+          @guidance_view = nil
+          return
+        end
+        guidance = Burl::Guidance.new(@db.db)
+        own = guidance.of(id).map(&.text)
+        result = guidance.cascade(id)
+        # "Inherits" is about an ANCESTOR, so the note's own segment has
+        # to come out of the count. A cascade that is blocked reports no
+        # segments at all -- that is `#cascade`'s contract, not an
+        # oversight -- so a blocked note falls back to the blocker being
+        # somebody else, which is the same question asked of the only
+        # information left.
+        inherits =
+          if blocked = result.blocked
+            blocked.note_stable_id != @notes.find(id).try(&.stable_id)
+          else
+            result.segments.count { |s| s.note_stable_id != @notes.find(id).try(&.stable_id) } > 0
+          end
+        @guidance_view = GuidanceView.new(
+          note_id: id, own: own, inherits: inherits,
+          blocked: result.blocked, accepted: result.complete?)
       end
 
       private def refresh_queued_conflicts : Nil
@@ -3684,6 +3760,22 @@ module Burl
           # a jump" is what the handle is for (note 81 §3).
           hide_reference!
           handle_tree_click(px, py)
+          # #525's guidance header, BEFORE either body-pane arm.
+          #
+          # It has to come first because both arms below resolve a point
+          # into the note's text -- `#handle_virtual_click` into a row,
+          # the other into a caret position -- and the header's band
+          # sits inside the pane, above `#body_text_top`. Left to fall
+          # through, a press on it would put the caret on the note's
+          # first line, which is the click landing somewhere other than
+          # where it looks.
+          #
+          # A press anywhere in the band toggles: the whole header is
+          # the control, not a chevron inside it, because a one-glyph
+          # target for "let me read this" is the affordance failure
+          # #510 cost two days.
+        elsif guidance_header_at?(px, py)
+          toggle_guidance_section!
         elsif @shown && in_body_pane?(px, py)
           # The main pane is a virtual note (#495): a lens, a chip, a
           # checkbox, a tag, or a row -- never a caret, because there is
@@ -4623,7 +4715,12 @@ module Burl
         # inside the `idle` guard rather than outside it (#324) because
         # an idle frame is by definition one in which nothing was
         # pressed, so there is no press for the offer to take.
-        unless update_shader_offer
+        # #525's strip takes a press before the shader offer, because it
+        # sits above it. Two reserved strips cannot overlap, so the
+        # order here is about which is ASKED first rather than about
+        # occlusion -- and each returns false for a press outside
+        # itself, so the chain is an ordering and not a priority.
+        unless update_guidance_offer || update_shader_offer
           case @mode
           in Mode::Rename
             update_rename
@@ -4669,6 +4766,8 @@ module Burl
             update_dictionary
           in Mode::LineConflict
             update_line_conflict
+          in Mode::EditGuidance
+            update_edit_guidance
           in Mode::Help
             update_help
           in Mode::Serve

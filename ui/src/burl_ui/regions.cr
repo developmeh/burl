@@ -207,6 +207,7 @@ module Burl
         body
         body.caret
         body.results
+        body.guidance
         context
         context.searches
         context.filters
@@ -239,6 +240,7 @@ module Burl
         empty_state
         file_browser
         shader_offer
+        guidance_offer
         settings_panel
         theme_editor
         conflict_panel

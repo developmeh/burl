@@ -1725,6 +1725,10 @@ module Burl
           # you type is exactly the failure this ticket is about.
           @body_scroll.follow!
           @body_editor.insert_char(ch)
+        when Mode::EditGuidance
+          # #525: straight into the guidance buffer. No `follow!` --
+          # the section does not scroll, it is capped.
+          @guidance_editor.insert_char(ch)
         when Mode::Find   then find_type_char(ch)
         when Mode::Search then search_type_char(ch)
         when Mode::Rename then rename_type_char(ch)
@@ -2709,6 +2713,17 @@ module Burl
       # --- drawing ----------------------------------------------------
 
       private def draw_body_pane : Nil
+        # #525's guidance section, above everything this pane draws and
+        # before either dispatch below -- a virtual note shows it too,
+        # because a smart view is a `notes` row (#500) and can carry
+        # guidance, and a model reading one should meet the same
+        # prohibition a person does.
+        #
+        # First, so that an early `return` further down cannot skip it:
+        # its height is already inside `#body_text_top`, so a frame that
+        # reserved the space and then did not draw the section would be
+        # a gap with nothing in it.
+        draw_guidance_section
         @body_lines = 0
         # #338's marks, cleared on the same terms as the drawn-link list
         # below and for the identical reason: the hit test answers off

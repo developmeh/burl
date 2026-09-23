@@ -1,0 +1,26 @@
+# #525: the same section, expanded. The positive control for
+# `guidance-section-collapsed`'s one-header-tall claim.
+#
+# The script is that file's plus `toggle-guidance-section`, which is
+# dispatched through `#build_actions` -- the same table the pointer
+# goes through, so this exercises the real toggle and not a test-only
+# path.
+#
+# ## The rules are drawn WRAPPED, and that is the assertion the region
+# below carries
+#
+# Note 2's two lines wrap to four drawn rows at this pane width. The
+# first frame of this section drew `Never widen a public` and stopped
+# at the pane edge -- a rule cut in half, which is worse than no rule
+# shown, because the surviving half can invert the meaning of the half
+# that does not. The section's height is `#guidance_section_lines`'
+# count, so a section that stopped wrapping would be SHORTER and this
+# region would shrink.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+
+# Taller than the collapsed frame by the four wrapped rows plus the
+# air under them.
+region body.guidance 400 10 160 114
