@@ -9,6 +9,7 @@ require "../import"
 require "./blobs"
 require "./gate"
 require "./host_key"
+require "./import_token"
 require "./web"
 
 module Burl
@@ -156,7 +157,7 @@ module Burl
       # `/receive` drains, and it is named here in full rather than as a
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
-                Web::SESSION_ROUTE, RECEIVE_ROUTE]
+                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE]
 
       # The subset of `ROUTES` that is not `GET`, checked by `#handle`
       # before the `GET`-only gate runs. Two, today: `POST /session`
@@ -248,6 +249,11 @@ module Burl
       end
 
       getter gate : Gate
+
+      # The import link's single-use tokens (#520). One per server, keyed
+      # off the gate's secret, so it dies with this process -- which is
+      # the purge-when-the-serve-stops Paul specified.
+      getter import_tokens : ImportToken
       getter host_key : HostKey
       getter address : Socket::IPAddress?
       getter? receive_enabled : Bool
@@ -292,6 +298,7 @@ module Burl
         # re-hydration of N handles costing N full passes over the
         # archive; see `Blobs`.
         @blobs = Blobs.new(@database)
+        @import_tokens = ImportToken.new(@gate.secret)
         @server = HTTP::Server.new { |context| handle(context) }
       end
 
@@ -377,6 +384,7 @@ module Burl
         when path == "/host"                then serve_host_key(context)
         when path == "/roots"               then serve_roots(context)
         when path == "/burl"                then serve_snapshot(context)
+        when path == Web::IMPORT_LINK_ROUTE then serve_import_link(context)
         when path.starts_with?(FILE_PREFIX) then serve_blob(context, path[FILE_PREFIX.size..])
         else                                     refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
         end
@@ -402,7 +410,21 @@ module Burl
       # `POST /session`, and re-billing it on every page would make
       # browsing three pages cost three of the six-digit budget nothing
       # else here ever charges a returning client for.
+      #
+      # An import link's bearer token (#520) is checked before either, and
+      # is the narrowest credential this server takes: it admits exactly
+      # one `GET /burl` and nothing else, and presenting it anywhere is
+      # final -- a bearer is never *also* tried as a code or a cookie, so
+      # a spent or foreign token is a 401 rather than a fall-through.
+      # Spent at admission, before a byte streams, which is Paul's
+      # ruling that the FETCH spends it: a pull that breaks halfway cannot
+      # resume on the same link, and getting another one is a click on
+      # the serve page.
       private def admit(context : HTTP::Server::Context) : Gate::Verdict
+        if bearer = bearer_token(context)
+          return Gate::Verdict::Denied unless context.request.path == "/burl"
+          return @import_tokens.spend?(bearer) ? Gate::Verdict::Admitted : Gate::Verdict::Denied
+        end
         return Gate::Verdict::Admitted if session_valid?(context)
         @gate.admit(context.request.headers[CODE_HEADER]?)
       end
@@ -667,6 +689,52 @@ module Burl
       # it exactly as before, and this page never touched that path --
       # only `.render_index`/`.render_page`, the two entry points this
       # correction adds nothing to replace, are gone.
+      # `Authorization: Bearer <token>`, or nil. Only the `Bearer` scheme;
+      # anything else in that header is not this server's to read.
+      private def bearer_token(context : HTTP::Server::Context) : String?
+        scheme, _, value = (context.request.headers["Authorization"]? || "").partition(' ')
+        return nil unless scheme == "Bearer"
+        value.strip.presence
+      end
+
+      # `GET /import-link` (#520): mint one token and send the browser to
+      # `burl://import/<host>:<port>/<token>`, which opens burl on the
+      # clicking device and asks before anything is merged.
+      #
+      # Minted HERE, at the click, rather than when `/` renders -- Paul's
+      # ruling 2, so a token exists only for a link somebody used. The
+      # plain anchor on the home page plus this 302 is what keeps the
+      # page free of JavaScript; both Chromium 149 and Firefox 152 were
+      # measured following a 302 into the handler, after the same
+      # confirmation prompt a direct `burl://` anchor gets (S0).
+      #
+      # The address is the request's own `Host` header: the one address
+      # this browser demonstrably reached this server by. Absent or
+      # malformed, the mint is refused rather than guessed.
+      private def serve_import_link(context : HTTP::Server::Context) : Nil
+        authority = import_authority(context.request.headers["Host"]?)
+        return refuse(context, 400, "no usable Host header, so there is no address to put in a link") unless authority
+        context.response.status_code = 302
+        context.response.headers["Location"] = "burl://import/#{authority}/#{@import_tokens.mint}"
+        context.response.headers["Cache-Control"] = "no-store"
+        log("302 #{Web::IMPORT_LINK_ROUTE} -> token minted (#{@import_tokens.outstanding} outstanding)")
+      end
+
+      # A `Host` header as `host:port`, the port always written out.
+      #
+      # A browser omits the port from `Host` exactly when it is 80, and
+      # `BurlUrl` reads a missing port as "the caller's default", which
+      # for burl is `DEFAULT_PORT` -- so passing the header through
+      # untouched would send a port-80 serve's link to 7373. Anything
+      # outside a host name, an IPv4 address or a bracketed IPv6 address
+      # is refused: this string becomes part of a URL another program
+      # parses.
+      private def import_authority(header : String?) : String?
+        return nil unless header
+        return nil unless header.matches?(/\A(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.\-]+)(:[0-9]{1,5})?\z/)
+        header.matches?(/:[0-9]+\z/) && !header.ends_with?(']') ? header : "#{header}:80"
+      end
+
       private def serve_home(context : HTTP::Server::Context) : Nil
         context.response.content_type = "text/html; charset=utf-8"
         context.response.print(Web.home_page(File.basename(@database.path)))

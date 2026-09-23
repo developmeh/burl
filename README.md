@@ -308,6 +308,13 @@ same drain, over an ordinary `multipart/form-data` upload rather than a
 raw body. That page used to be a read-only copy of every note; it
 answers this instead now, on the same reasoning §13 states in full.
 
+Above the download sits *Import into my burl* (#520): following it
+opens burl on the device that clicked, which fetches the notebook
+itself and asks before merging anything. The link carries a single-use
+token minted at the click, spent by that one fetch, and forgotten when
+the serve stops — see
+[ADR-0034 §14](docs/adr/0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md#14-the-signed-in-page-hands-out-an-import-link-spent-by-one-pull-520).
+
 The bounded claims, because they are the point rather than the small
 print: **the channel is not encrypted**, and anyone who can see the
 host's screen can fetch the whole database. The fingerprint above stops

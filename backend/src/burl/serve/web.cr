@@ -23,6 +23,11 @@ module Burl
       # rather than two copies of `"/session"` drifting apart.
       SESSION_ROUTE = "/session"
 
+      # Where the home page's import link points (#520). `Host` answers it
+      # with a 302 into `burl://import/...`, minting the token at the
+      # click; see `Host#serve_import_link`.
+      IMPORT_LINK_ROUTE = "/import-link"
+
       # The unauthenticated root: a title, the previous attempt's
       # refusal if there was one, and a form that posts the code as a
       # request *body* field rather than a query parameter --
@@ -65,6 +70,12 @@ module Burl
         name = HTML.escape(database_filename)
         body = String.build do |io|
           io << "<h1>" << name << "</h1>\n"
+          # #520, above the download and in addition to it -- a device
+          # without burl installed still needs the file. The second line
+          # is #149's promise stated where the click happens: the link
+          # opens burl and burl asks; nothing is merged by following it.
+          io << "<p><a href=\"" << IMPORT_LINK_ROUTE << "\">Import into my burl</a><br>\n"
+          io << "<span class=\"burl-meta\">Opens burl on this device and asks before anything is merged.</span></p>\n"
           io << "<p><a href=\"/burl\">Download " << name << "</a></p>\n"
           io << "<h2>Send a .burl back</h2>\n"
           io << "<form method=\"post\" action=\"/receive\" enctype=\"multipart/form-data\" class=\"burl-receive\">\n"
