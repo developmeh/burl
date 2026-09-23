@@ -320,6 +320,9 @@ class Manifest
   # `0` that means "the column fits" -- the distinction `matrix_scroll`
   # makes with `""` and for the same reason.
   getter context_scroll : Int32
+  getter guidance_scroll_offset : Int32
+  getter guidance_scroll_total : Int32
+  getter guidance_scroll_visible : Int32
   # `notes.rich_spans` as the app would write it (ticket #62). Empty for
   # a manifest that predates the field, and for every note that has
   # never been styled -- which is what those frames meant.
@@ -663,6 +666,10 @@ class Manifest
     @calendar_month = j["calendar_month"]?.try(&.as_s) || ""
     @calendar_scroll = j["calendar_scroll"]?.try(&.as_i) || -1
     @context_scroll = j["context_scroll"]?.try(&.as_i) || -1
+    gs = j["guidance_scroll"]?
+    @guidance_scroll_offset = gs.try(&.["offset"].as_i) || -1
+    @guidance_scroll_total = gs.try(&.["total"].as_i) || -1
+    @guidance_scroll_visible = gs.try(&.["visible"].as_i) || -1
     @rich_spans = j["rich_spans"]?.try(&.as_s) || ""
     @rich_toolbar = j["rich_toolbar"]?.try(&.as_s) || ""
     @rich_pending = j["rich_pending"]?.try(&.as_s) || ""
@@ -2370,6 +2377,25 @@ class Rules
         want = parts[1].to_i
         check "expected calendar_scroll #{want}, got #{@manifest.calendar_scroll}" do
           @manifest.calendar_scroll == want
+        end
+      when "guidance_scroll"
+        # `guidance_scroll <offset> <total> <visible>` -- #525's box,
+        # as numbers rather than as pixels.
+        #
+        # All three, because the interesting failure is not a wrong
+        # offset but a box that was never told it could scroll:
+        # `max_offset` is `total - visible`, so an offset of 0 with
+        # `total == visible` is a box with no choice, and an offset of
+        # 0 with room to move is a wheel that did nothing. Those look
+        # identical in a golden and #327 is the precedent -- two
+        # `context-wheel:` scenarios several notches apart recorded
+        # byte-identical PNGs, silently, until the offset became
+        # assertable.
+        want_scroll = parts[1..3].map(&.to_i)
+        got_scroll = [@manifest.guidance_scroll_offset, @manifest.guidance_scroll_total,
+                      @manifest.guidance_scroll_visible]
+        check "expected guidance_scroll #{want_scroll}, got #{got_scroll}" do
+          got_scroll == want_scroll
         end
       when "context_scroll"
         # `context_scroll <pixels>` -- how far #327's CONTEXT column is

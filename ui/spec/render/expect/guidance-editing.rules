@@ -1,8 +1,6 @@
 # #525: typing into the guidance section, which is what "editable in
 # place" means.
 #
-# `edit-guidance` through the action table, so this is the same path a
-# keypress takes.
 #
 # ## `mode EditGuidance` is the assertion
 #
@@ -32,4 +30,16 @@ row 1 title Getting started
 # `guidance-section-open` -- the buffer holds what the database does
 # until somebody types, and the height counts the same list either
 # way.
-region body.guidance 400 10 160 114
+region body.guidance 400 10 160 143
+#
+# ## The script drives the CLICK, not the action, and that is the point
+#
+# It used to be `...,edit-guidance` -- the action table entry. That
+# reached the editor and proved a path **no person has**: `edit-guidance`
+# is bound to no key and, until this was found, to no gesture either.
+# A scripted step dispatches actions directly, so a scenario cannot ask
+# whether anybody can get here.
+#
+# Found by driving the real binary on a real display. The click into
+# the section's text now enters the editor, and this scenario exercises
+# the same arm a pointer does.

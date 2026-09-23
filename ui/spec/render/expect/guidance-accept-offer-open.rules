@@ -25,5 +25,30 @@ row 4 title Another one
 # down: note 5 carries one rule wrapping to three rows, note 2 two
 # rules wrapping to four. Both are `GUIDANCE_HEADER_H + rows *
 # ROW_HEIGHT + GUIDANCE_PAD`, computed rather than typed.
-region body.guidance 400 32 160 92
+region body.guidance 400 32 160 134
 region guidance_offer 0 402 800 28
+
+# ## A `[[wiki link]]` in this frame draws as TEXT and resolves to
+# nothing
+#
+# Note 5's second rule is `See [[Examples]] before adding one.`, and
+# `Examples` is a real note in this fixture -- which is what makes it a
+# test rather than a picture. A link that resolved would have something
+# to resolve to.
+#
+# **The hazard the ticket names:** a link would make a rule depend on a
+# note that may itself be unaccepted -- the hole inversion arriving
+# through a reference. An agent following one would read rules from a
+# level the cascade deliberately withheld.
+#
+# `#draw_text` is a raw glyph draw with no parsing in it, and the
+# section's loop never adds to `@drawn_body_links`, which is the list
+# `#body_link_at` answers from -- so there is nothing to click and
+# nothing to follow. `guidance_cascade_spec.cr` holds the backend half;
+# this frame is the paint half, with the brackets on screen in the
+# guidance colour rather than the link colour.
+#
+# It lives here rather than in a scenario of its own because a
+# dedicated one would have had the identical script and recorded a
+# byte-identical golden -- a second picture of this frame, asserting
+# nothing this file cannot.

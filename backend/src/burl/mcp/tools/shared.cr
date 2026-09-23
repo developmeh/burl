@@ -597,6 +597,10 @@ module Burl
       # **Never the text, whatever the state.** Fetching is
       # `burl_guidance_read`, and that refuses on an unaccepted level.
       private def write_guidance_field(json : JSON::Builder, note : Note) : Nil
+        # Omitted entirely when the operator denied consumption: a field
+        # describing a mechanism whose tools are not offered is an
+        # invitation to go looking for them. See `Guidance::Operator`.
+        return if Guidance::Operator.denied?
         guidance = Guidance.new(@db.db)
         own = guidance.object_for(note.id)
         result = guidance.cascade(note.id)
@@ -607,6 +611,20 @@ module Burl
             json.field "own", !own.nil?
             json.field "hash", own.try(&.hash)
             json.field "accepted", result.complete?
+            # **Present-but-disabled says so HERE as well as in the UI.**
+            # Paul's reason: a received file can then tell you it wanted
+            # to instruct your agent, which is the information the
+            # decision about enabling is made from. Reported as its own
+            # field rather than left to be inferred from
+            # `accepted: false` -- those are different states and an
+            # agent that conflated them would ask somebody to accept
+            # guidance that acceptance cannot turn on.
+            json.field "enabled", guidance.guidance_enabled?
+            # And whether this server is allowed to be believed at all.
+            # Constant for the process, repeated per note deliberately:
+            # a client reading one response must not have to have read
+            # a different one to know how to treat this text.
+            json.field "trusted", Guidance::Operator.trusted?
           end
         end
       end

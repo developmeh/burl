@@ -1,0 +1,47 @@
+# #525: the guidance box, scrolled. Paul: *"this is idiotic make it
+# scroll."*
+#
+# ## The assertion that matters is that the BOX DID NOT MOVE
+#
+# `region body.guidance 400 10 160 143` is the identical rectangle
+# `guidance-section-open.rules` pins for the same note with the box
+# unscrolled. **That is the property the whole design rests on**: the
+# section's height feeds `#guidance_section_rows`, which feeds
+# `#body_text_top`, which 18 sites read -- so a height that moved while
+# you scrolled would drag the note's text, its caret and every hit test
+# in eleven files with it. You would scroll one box and watch a
+# different one move.
+#
+# It holds because of the CAP rather than a guard: below the cap
+# `max_offset` is 0 and nothing scrolls; at the cap the height IS the
+# cap, a constant. The moment scrolling becomes possible the height has
+# already stopped being able to change.
+#
+# ## And `guidance_scroll` is why this is a measurement
+#
+# `8 13 5` -- offset 8, thirteen rows of content, five visible. A
+# golden alone cannot tell a scrolled box from an unscrolled one
+# without a person reading the text in a PNG, and #327 is the
+# precedent: two `context-wheel:` scenarios several notches apart
+# recorded byte-identical goldens, silently, until the offset became
+# assertable. **That happened here too**, and this field is what ended
+# it -- the wheel was declining and the frame recorded a box at the
+# top, faithfully.
+#
+# All three numbers, not just the offset, because the interesting
+# failure is a box that was never told it could scroll: `max_offset` is
+# `total - visible`, so `0 13 5` is a wheel that did nothing and
+# `0 5 5` is a box with nothing to do.
+#
+# ## The offset is the MAXIMUM, on purpose
+#
+# Three notches at three rows each is nine, and `#max_offset` is eight,
+# so this frame is the bottom of the block. A scenario stopping halfway
+# would pass equally against a build that clamps wrongly at the far
+# end, which is the end `Scrollbar` exists to get right.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+region body.guidance 400 10 160 143
+guidance_scroll 8 13 5

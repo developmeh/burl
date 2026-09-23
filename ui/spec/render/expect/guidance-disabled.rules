@@ -1,0 +1,38 @@
+# #525: this file's `guidance_enable` pin, off.
+#
+# `seed/guidance-disabled.sql` writes the `file_settings` row. The
+# cascade then reports every governed note as `BlockedKind::Disabled`
+# -- PRESENT and not in force, never absent. Paul's reason: *"a
+# received file can therefore tell you it wanted to instruct your
+# agent, which is the information you need in order to decide about
+# enabling."*
+#
+# ## Said in WORDS, not by greying, and that is what to look at
+#
+# The header reads `- disabled`. The rules under it stay
+# in the colour they are in when the pin is on. Paul asked
+# specifically to watch this: disabled must not look actionable and
+# must not look like a control that is merely broken. Greying would be
+# `.dimmed`, which is `desaturated`, which this codebase's palette note
+# says means "less than fully real" -- and disabled guidance is
+# entirely real. It is the one thing a person needs to READ in order to
+# decide about enabling.
+#
+# The tree mark solved the same shape with two SHAPES rather than a
+# colour, and never dimmed either. This is that answer in the
+# vocabulary this surface has.
+#
+# ## The strip must be ABSENT, and its absence is a claim
+#
+# There is something to accept here and accepting it would change
+# nothing, because the pin is a separate switch and is off. A button
+# that records an agreement while the guidance stays out of force is
+# the worst state this feature has. `guidance-section-open` is the
+# control: same note, same script, no seed, and it carries no strip
+# either -- so the pair does NOT prove the absence. What proves it is
+# `guidance-accept-offer`, which is the same fixture with an
+# unaccepted note and DOES carry the strip.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started

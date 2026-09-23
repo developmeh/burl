@@ -596,7 +596,7 @@ body-visible-without-edit-action	expand-all,down
 # of 400, which is a few characters into "D2 tree spike." rather than at
 # column 0, so the caret this records would be visibly wrong if the
 # click -> column math regressed.
-body-click-to-edit	expand-all,click:100:35,click:445:12
+body-click-to-edit	expand-all,click:100:35,click:445:36
 
 # Flush-on-blur, the half of this that a screenshot can only show
 # indirectly. Types into "Welcome"'s body, then moves the selection away
@@ -1454,7 +1454,7 @@ richtext-toolbar	expand-all,down,down,down,down,edit-body
 # italic and coloured runs inside it keep their own colours, because
 # `RichText.apply` merges with what is there instead of replacing it.
 # A regression to "replace" renders this line one flat colour.
-richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold
+richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:62:900:84,rich-bold
 
 # ...and then Escape, which flushes and hands the caret back to the
 # tree, so the same note is now drawn by the read-only path
@@ -1462,7 +1462,7 @@ richtext-bold-applied	expand-all,down,down,down,down,edit-body,select:400:40:900
 # one frame: a span that did not exist when the app started, made with
 # the toolbar, surviving into the view renderer. The toolbar is gone
 # again here, and the body's first line has moved back up a row with it.
-richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold,escape
+richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:62:900:84,rich-bold,escape
 
 # Footer bar (this item). The four save states of mockups.html rev 2 are
 # not equally reachable, and the split is a fact about `Burl::Database`
@@ -2197,7 +2197,7 @@ richtext-bound-link-hidden-in-view	expand-all,down,down,down,down,edit-body,type
 # stop at its edge. The clipping cases (a stored span that starts or
 # ends inside a hidden run) are reachable only from hand-edited
 # `rich_spans`, and are specced directly in `ui/spec/rich_text_spec.cr`.
-richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],select:400:40:900:84,rich-bold
+richtext-bold-over-bound-link	expand-all,down,down,down,down,edit-body,type:see [[Getting started::0123456789abcdef0123456789abcdef]],select:400:62:900:106,rich-bold
 
 # Syntax highlighting inside a fenced code block, in the *structural*
 # view (ticket #85). Until this, rendering a markdown note lost colour
@@ -2416,7 +2416,7 @@ markdown-strikethrough-and-breaks	expand-all,down,down,edit-body,clipboard:Plain
 # `Getting started`, which is row 1. A click that missed would leave row
 # 4 selected and land in EditBody, which is precisely what it did before
 # this ticket.
-richtext-link-clicked-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started]] here,escape,click:480:40
+richtext-link-clicked-in-view	expand-all,down,down,down,down,edit-body,type:see [[Getting started]] here,escape,click:480:62
 
 # Spellcheck (ADR-0022, tickets #114 and #117). `teh`, `recieve` and
 # `adn` are the three most-typed English misspellings and all three are
@@ -5449,7 +5449,7 @@ richtext-toolbar-mixed	expand-all,down,down,down,down,edit-body,select-all
 # so a build where pressing B with no selection did nothing would still
 # pass it if the caret happened to land inside "Bold". The first can
 # only be true if the press was recorded.
-richtext-pending-bold	expand-all,down,down,down,down,edit-body,click:555:128,rich-bold
+richtext-pending-bold	expand-all,down,down,down,down,edit-body,click:555:150,rich-bold
 
 # And the characters that land take it.
 #
@@ -5457,7 +5457,7 @@ richtext-pending-bold	expand-all,down,down,down,down,edit-body,click:555:128,ric
 # #102 is for -- press, type, and the new text is bold -- and it is
 # asserted on `rich_spans`, which is what the database would receive,
 # rather than on the picture of it.
-richtext-pending-typed	expand-all,down,down,down,down,edit-body,click:555:128,rich-bold,type:XY
+richtext-pending-typed	expand-all,down,down,down,down,edit-body,click:555:150,rich-bold,type:XY
 
 # --- #97: a dangling richtext link, and the pointer over it.
 
@@ -5582,5 +5582,7 @@ guidance-section-collapsed	expand-all,down
 guidance-section-open	expand-all,down,toggle-guidance-section
 guidance-accept-offer	expand-all,down,down,down,down
 guidance-accept-offer-open	expand-all,down,down,down,down,toggle-guidance-section
-guidance-editing	expand-all,down,edit-guidance
+guidance-editing	expand-all,down,toggle-guidance-section,click:470:70
 guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
+guidance-scrolled	expand-all,down,toggle-guidance-section,guidance-wheel:450:60:3
+guidance-disabled	expand-all,down,toggle-guidance-section

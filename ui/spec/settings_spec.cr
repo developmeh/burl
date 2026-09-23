@@ -824,7 +824,15 @@ end
 # file, and degrades one step down when it cannot be read.
 describe "Burl::UI::Settings pins" do
   it "spells the same pinnable keys as the backend's PORTABLE_KEYS" do
-    Burl::UI::Settings::PINNABLE.should eq(Burl::FileSettings::PORTABLE_KEYS)
+    # `PINNABLE` is the settings chain's members; `NON_SETTINGS_KEYS` is
+    # the rest of what a file may pin. Their UNION is the portable set,
+    # and asserting the union rather than equality is what keeps this
+    # exhaustive: a new portable key must be classified deliberately
+    # instead of landing in whichever list makes this pass. #525's
+    # `guidance_enable` is the first key that is portable and is not a
+    # `Settings` value.
+    (Burl::UI::Settings::PINNABLE + Burl::FileSettings::NON_SETTINGS_KEYS)
+      .should eq(Burl::FileSettings::PORTABLE_KEYS)
     Burl::UI::Settings::CUSTOM_THEME_OPTION.should eq(Burl::FileSettings::CUSTOM_THEME)
     Burl::UI::Settings::THEME_OPTIONS.last.should eq(Burl::UI::Settings::CUSTOM_THEME_OPTION)
   end

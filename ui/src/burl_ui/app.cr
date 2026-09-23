@@ -2556,12 +2556,43 @@ module Burl
       # return zero height on nil, so a frame with no selection is
       # byte-identical to one from before this feature -- the same
       # property `#shader_offer_h` was built for.
-      private def refresh_guidance_view! : Nil
+      # The selected note's guidance view, built on demand and **keyed
+      # on the selection**.
+      #
+      # `@guidance_view ||= build` was wrong and the way it was wrong is
+      # worth keeping: `||=` is a memo with NO KEY, and the key here is
+      # which note is selected. `#recompute_layout!` runs before every
+      # scripted step and reaches `#body_text_top`, which reaches
+      # `#guidance_section_shown?` -- so the first step of
+      # `expand-all,down,...` built and cached a view for the note
+      # selected BEFORE the `down`. Every later step then read a view
+      # belonging to a different note, and a box whose note has
+      # guidance reported `shown=false`.
+      #
+      # It presented as the wheel doing nothing, which is the same
+      # symptom as the three before-frame-1 bugs -- and it is a
+      # different cause. That is why it survived the lazy build that
+      # fixed those: the view existed, it was simply the wrong note's.
+      #
+      # The frame loop still calls `#refresh_guidance_view!` once per
+      # frame; this is what makes a reader arriving between frames, or
+      # before the first one, get an answer about the note that is
+      # actually selected now.
+      private def guidance_view : GuidanceView?
         id = @tree.selected_row.try(&.item.id)
-        unless id
-          @guidance_view = nil
-          return
-        end
+        return nil unless id
+        cached = @guidance_view
+        return cached if cached && cached.note_id == id
+        @guidance_view = build_guidance_view
+      end
+
+      private def refresh_guidance_view! : Nil
+        @guidance_view = build_guidance_view
+      end
+
+      private def build_guidance_view : GuidanceView?
+        id = @tree.selected_row.try(&.item.id)
+        return nil unless id
         guidance = Burl::Guidance.new(@db.db)
         own = guidance.of(id).map(&.text)
         result = guidance.cascade(id)
@@ -2577,7 +2608,7 @@ module Burl
           else
             result.segments.count { |s| s.note_stable_id != @notes.find(id).try(&.stable_id) } > 0
           end
-        @guidance_view = GuidanceView.new(
+        GuidanceView.new(
           note_id: id, own: own, inherits: inherits,
           blocked: result.blocked, accepted: result.complete?)
       end
@@ -3776,6 +3807,13 @@ module Burl
           # #510 cost two days.
         elsif guidance_header_at?(px, py)
           toggle_guidance_section!
+          # ...and a press in the section's TEXT enters the editor.
+          # Same reason the header arm is above both body-pane arms:
+          # the box sits inside the pane, above `#body_text_top`, and a
+          # press left to fall through would put the caret on the
+          # note's first line instead.
+        elsif guidance_body_at?(px, py)
+          enter_guidance_editor!
         elsif @shown && in_body_pane?(px, py)
           # The main pane is a virtual note (#495): a lens, a chip, a
           # checkbox, a tag, or a row -- never a caret, because there is
@@ -5587,7 +5625,7 @@ module Burl
         # so the two arms are mutually exclusive by construction --
         # `notes.view` cannot be both values at once.
         wheel = Raylib.get_mouse_wheel_move
-        unless handle_context_wheel(mx, my, wheel)
+        unless handle_guidance_wheel(mx, my, wheel) || handle_context_wheel(mx, my, wheel)
           unless handle_matrix_wheel(mx, my, wheel) || handle_calendar_wheel(mx, my, wheel)
             if PressRoute.wheel_scrolls_body?(mx, my, wheel, @panes, !@body_note_id.nil?)
               @body_scroll.scroll(-(wheel * 3).to_i)

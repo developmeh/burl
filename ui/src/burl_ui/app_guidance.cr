@@ -139,7 +139,7 @@ module Burl
       # question in it, and a section saying "no guidance" on every note
       # in a notebook that uses none is chrome charging rent.
       def guidance_section_shown? : Bool
-        return false unless view = @guidance_view
+        return false unless view = guidance_view
         !view.own.empty? || view.inherits || !view.blocked.nil?
       end
 
@@ -165,7 +165,7 @@ module Burl
       # true. The gutter mark is deliberately silent about inheritance;
       # silence is not a denial.
       def guidance_section_lines : Array(String)
-        return [] of String unless view = @guidance_view
+        return [] of String unless view = guidance_view
         return ["(none of its own)"] if view.own.empty?
         _, _, w, _ = guidance_header_bounds
         width = {w - 2 * GUIDANCE_PAD, 1}.max
@@ -239,13 +239,81 @@ module Burl
         px >= x && px < x + w && py >= y && py < y + h
       end
 
+      # Is this point in the section's BODY -- inside the box, below
+      # the header -- with the box open?
+      #
+      # **This is the gesture that makes "editable in place" reachable
+      # by a person**, and it was missing. `edit-guidance` was in the
+      # action table with no key and no click on it, so the only way
+      # into the editor was a scripted step dispatching the action
+      # directly. The render scenario passed and proved a path nobody
+      # has.
+      #
+      # Found by driving the real binary on a real display, which is
+      # the only instrument that can see it: a scenario reaches the
+      # action table by construction, so "can a person do this" is not
+      # a question it asks.
+      #
+      # Clicking the text is the right gesture for editing text, and it
+      # keeps the two acts apart the way Paul asked: the HEADER toggles
+      # (reading), the BODY edits, and neither accepts.
+      def guidance_body_at?(px : Int32, py : Int32) : Bool
+        return false unless guidance_section_shown? && guidance_expanded?
+        x, y, w, h = guidance_header_bounds
+        px >= x && px < x + w && py >= y + h && py < y + guidance_section_h
+      end
+
+      # The section as a whole -- header or text -- for the one caller
+      # that needs to know the press is not the body's.
+      #
+      # **`Mode::EditBody` reaches presses through a different path than
+      # `Mode::Tree` does**, and the guidance arms live in
+      # `#handle_click`, which only the second one calls. Measured on a
+      # real display: clicking the section's text from the tree entered
+      # the editor; the identical click while editing the note's body
+      # changed nothing at all. A dead click, in the surface whose whole
+      # promise is "editable in place".
+      #
+      # That is #327's shape exactly -- a gesture wired into one of two
+      # press paths -- and it is the third time in this ticket that only
+      # the real binary could see it. A render scenario dispatches
+      # actions directly, so it cannot ask whether a person has a path.
+      #
+      # The fix is to tell `PressRoute` the press is not in the body
+      # pane, rather than to add an arm: the table already routes an
+      # outside-the-pane press to `LeaveAndClick`, which leaves the
+      # editor and calls `#handle_click` -- where the two guidance arms
+      # already are. One expression, and no second copy of the routing.
+      def guidance_at?(px : Int32, py : Int32) : Bool
+        guidance_header_at?(px, py) || guidance_body_at?(px, py)
+      end
+
       # What the header says. ASCII only, for `app_empty_state.cr`'s
       # reason: `Fonts.load` rasterises raylib's default 95-glyph set
       # and anything outside it draws as a tofu box.
+      #
+      # **Disabled is said in WORDS, not by greying.** Paul asked to
+      # watch this: disabled must not look actionable and must not look
+      # like a control that is merely broken. The tree mark solved the
+      # same shape by using two SHAPES rather than a colour and never
+      # dimming either, and this is that answer in the vocabulary this
+      # surface has -- the header is text, so the text says it. Greying
+      # the block would be `.dimmed`, which is `desaturated`, which
+      # this codebase's palette note says means "less than fully real"
+      # -- and disabled guidance is entirely real. It is the one thing
+      # a person needs to read in order to decide about enabling.
+      #
+      # The rules themselves stay in `Palette.muted`, the colour they
+      # are in when the pin is on. A block that changed colour when it
+      # stopped being in force would be saying the same thing twice,
+      # once in a way somebody can read and once in a way they have to
+      # be told.
       def guidance_header_text : String
-        return "" unless view = @guidance_view
+        return "" unless view = guidance_view
         marker = guidance_expanded? ? "v" : ">"
-        state = if view.blocked
+        state = if (blocked = view.blocked) && blocked.kind.disabled?
+                  "disabled"
+                elsif view.blocked
                   "not accepted"
                 elsif view.accepted
                   "accepted"
@@ -253,7 +321,26 @@ module Burl
                   "" # nothing to accept: it inherits nothing and owns nothing unread
                 end
         label = view.own.empty? ? "GUIDANCE - none of its own" : "GUIDANCE"
-        state.empty? ? "#{marker} #{label}" : "#{marker} #{label} - #{state}"
+        text = state.empty? ? "#{marker} #{label}" : "#{marker} #{label} - #{state}"
+        # **Truncated to the box, because the header is where the state
+        # word lives and a clipped state word is a wrong one.**
+        #
+        # Measured: `- disabled for this file` ran off the pane and
+        # drew as `- disabled for this`, with the noun that says WHAT
+        # is disabled missing. That is the half-a-sentence failure the
+        # rules themselves hit earlier in this ticket, in the one line
+        # a person reads to decide about enabling.
+        #
+        # The wording is short enough to fit now, so this truncation
+        # should never fire. It is here because the next state word
+        # will be written by somebody who cannot see this pane, and a
+        # header that clips silently is indistinguishable from one that
+        # says something shorter on purpose.
+        _, _, hw, _ = guidance_header_bounds
+        text = Footer.truncate(text, {hw - 2 * GUIDANCE_PAD, 0}.max) do |candidate|
+          measure_text(candidate, GUIDANCE_FONT)
+        end
+        text
       end
 
       # --- drawing the section ---------------------------------------------
@@ -280,36 +367,81 @@ module Burl
         record_region("body.guidance", x, y, w, guidance_section_h)
         return unless guidance_expanded?
         line_y = y + h + 1
-        limit = y + guidance_section_h
         editing = @mode == Mode::EditGuidance
-        # One list for both states. While editing it is the BUFFER, so
-        # a keystroke shows immediately; otherwise it is the database.
-        # Reading the note's rows mid-edit would draw the last saved
-        # version under a caret standing in the new one.
-        lines = editing ? guidance_edit_lines : guidance_section_lines
-        lines.each_with_index do |line, i|
-          # Clipped by the cap rather than scrolled: the section is
-          # capped at a third of the pane, and a line starting past the
-          # cap is not drawn. Scrolling inside the section is a second
-          # scrollable surface in a pane that already has one, and #525
-          # is not the ticket that buys it.
-          break if line_y + ROW_HEIGHT > limit
-          draw_text(line, x + GUIDANCE_PAD, line_y, @settings.font_size, Palette.muted)
-          # The caret, on the row the cursor's LOGICAL line maps to.
+        # **The one place the offset is applied**, and it is applied to
+        # WHAT IS DRAWN rather than to where anything is. The box, its
+        # header and its height are the same whatever this returns;
+        # only the text inside moves. That is what keeps the note's own
+        # text, its caret and eleven files of hit tests still while
+        # somebody scrolls the block above them.
+        rows = guidance_scrolled_rows
+        first = @guidance_scroll.offset
+        rows.each_with_index do |line, i|
+          # **A `[[wiki link]]` in guidance draws as TEXT and is not a
+          # link**, and this line is where that is true rather than
+          # where it is enforced. `#draw_text` is a raw glyph draw with
+          # no parsing in it, and this loop never adds to
+          # `@drawn_body_links`, which is the list `#body_link_at`
+          # answers from -- so there is nothing to click and nothing
+          # that resolves.
           #
-          # `guidance_edit_lines` wraps, so a logical line can occupy
-          # several drawn rows and this puts the caret on the first of
-          # them. That is a known coarseness rather than an oversight:
-          # the motions are logical-line motions for the reason
-          # `#update_edit_guidance` gives, so a caret drawn per visual
-          # row would be more precise than the thing it tracks.
-          if editing && i == guidance_caret_row
+          # Pinned rather than assumed because the hazard is specific
+          # and the ticket names it: a link would make guidance depend
+          # on a note that **may itself be unaccepted**, which is the
+          # hole inversion arriving through a reference. An agent
+          # following one would read rules from a level the cascade
+          # deliberately withheld.
+          #
+          # The backend half holds the same line: `#accepted_text`
+          # joins block objects' raw `.text`, and `Guidance#set` does
+          # not call `#sync_links!` the way a note body's write does.
+          # `guidance-wiki-link-as-text` is the frame.
+          draw_text(line, x + GUIDANCE_PAD, line_y, @settings.font_size, Palette.muted)
+          # The caret, on the row the cursor's LOGICAL line maps to --
+          # offset into the window, because `#guidance_caret_row`
+          # counts from the top of the whole block and this loop counts
+          # from the top of what is showing. Comparing the two directly
+          # would put the caret on the wrong row the moment the box is
+          # scrolled, which is the same one-arithmetic-per-consumer bug
+          # the section's own origin exists to prevent, one box in.
+          if editing && (first + i) == guidance_caret_row
             cx = x + GUIDANCE_PAD + measure_text(line[0, {guidance_caret_col, line.size}.min],
               @settings.font_size)
             Raylib.draw_rectangle(cx, line_y, 2, @settings.font_size, Palette.marker)
           end
           line_y += ROW_HEIGHT
         end
+        draw_guidance_scroll_hint(x, y + h + 1, w, guidance_section_h - h - 1)
+      end
+
+      # A 2px thumb down the right edge, showing which part of the block
+      # is on screen. Drawn only when the box can actually scroll, so a
+      # section that fits carries no furniture.
+      #
+      # **Without it a clipped block and a complete one look identical**,
+      # and the person is being asked to agree to the whole thing. That
+      # is the difference between a box that scrolls and a box that
+      # hides text, which is what Paul called idiotic, correctly.
+      #
+      # **The thumb alone, with no track behind it.** A track wants a
+      # fainter grey than `muted` and there is no such role: `.dimmed`
+      # is `desaturated`, which this file's own note says means "less
+      # than fully real" and is the wrong thing to say about a
+      # scrollbar. `palette.cr` is explicit that a colour outside the
+      # scheme is not derived by eye (#164/#172), so the choice is a
+      # thumb with no track rather than a new grey. It reads as a
+      # position indicator either way.
+      #
+      # Filled rectangles on integer bounds: `burl-gl-primitives`
+      # refuses anything whose coverage is decided by a device-space
+      # tie-break.
+      private def draw_guidance_scroll_hint(x : Int32, y : Int32, w : Int32,
+                                            track_h : Int32) : Nil
+        return if @guidance_scroll.max_offset.zero?
+        return if track_h <= 0
+        start, len = @guidance_scroll.thumb(track_h)
+        Raylib.draw_rectangle(x + w - GUIDANCE_PAD, y + start, 2, {len, 2}.max,
+          Palette.muted)
       end
 
       # --- the accept strip ------------------------------------------------
@@ -323,7 +455,7 @@ module Burl
       # case, and a surface that went quiet for it would be the one
       # place this feature stops telling the truth.
       def guidance_offer_visible? : Bool
-        return false unless view = @guidance_view
+        return false unless view = guidance_view
         return false unless view.blocked
         !@guidance_dismissed.includes?(view.note_id)
       end
@@ -358,7 +490,7 @@ module Burl
       # `Blocked#reason` is built on the record in the backend so the
       # sentence is written once for the CLI, the MCP and this.
       def guidance_offer_message : String
-        return "" unless view = @guidance_view
+        return "" unless view = guidance_view
         return "" unless blocked = view.blocked
         blocked.reason
       end
@@ -377,12 +509,29 @@ module Burl
       # to accept -- the object behind the rows cannot be read -- and a
       # button that could only fail is worse than its absence.
       def guidance_offer_buttons : Array(ShaderOfferButton)
-        return [] of ShaderOfferButton unless view = @guidance_view
+        return [] of ShaderOfferButton unless view = guidance_view
         return [] of ShaderOfferButton unless blocked = view.blocked
         _, bar_y, bar_w, _ = guidance_offer_bounds
         y = bar_y + (GUIDANCE_OFFER_H - GUIDANCE_OFFER_BTN_H) // 2
         specs = [] of Tuple(String, String)
-        unless blocked.kind.unreadable?
+        # **No Accept for `Unreadable` and none for `Disabled`, and the
+        # reasons are different.**
+        #
+        # Unreadable: there is nothing to accept -- the object behind
+        # the rows cannot be read, so there is no hash to record.
+        #
+        # Disabled: there is something to accept and accepting it would
+        # change nothing, because the pin is a separate switch and is
+        # off. A button that records an acceptance while the guidance
+        # stays out of force is the worst of the three states this
+        # feature has: the person has agreed, the strip goes away, and
+        # nothing they agreed to is in effect. Offering it would be the
+        # control-that-does-nothing failure #510 cost two days.
+        #
+        # What turns it on is pinning `guidance_enable`, which is a
+        # file setting and not this strip's business -- the strip's
+        # message names the pin so the next action is findable.
+        unless blocked.kind.unreadable? || blocked.kind.disabled?
           specs << {"Accept guidance", "accept-guidance"}
         end
         specs << {"Not now", "dismiss-guidance-offer"}
@@ -473,20 +622,20 @@ module Burl
       # taking one from here, so a stale view cannot accept a version
       # nobody is looking at.
       #
-      # **Reads the database, not `@guidance_view`, and the rule is
-      # general: no guidance action may read a post-layout view.**
-      # `@guidance_view` is built in `#update_after_layout`;
-      # `#run_script` finishes before frame 1, so anything gated on it
-      # returns early for every scripted run and the frame photographs a
-      # surface that was never touched.
+      # **Reads the database rather than the cached view, and the
+      # reason has CHANGED -- this paragraph is history, not a live
+      # justification.**
       #
-      # This one is not reachable from a script TODAY -- the only way in
-      # is a press on a strip that exists in a drawn frame -- so it was
-      # not broken, it was untestable. A scenario ending
-      # `...,accept-guidance` would have done nothing at all and
-      # recorded a golden faithfully showing that nothing happened.
-      # Two of these were found by cropping frames; these two were found
-      # by running the rule against the list of new actions instead.
+      # It was written because `@guidance_view` did not exist before
+      # frame 1, so a scripted run reached this and did nothing.
+      # `#guidance_view` builds on demand now, so that hazard is gone
+      # and reading it here would be correct.
+      #
+      # The direct read stays anyway, for a different and smaller
+      # reason: this method WRITES, and a write should act on what the
+      # database says at the moment of the press rather than on a view
+      # built for a frame that has already been drawn. The rows can
+      # have moved in between.
       def accept_guidance! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
         guidance = Burl::Guidance.new(@db.db)
@@ -499,6 +648,14 @@ module Burl
         # the press -- and a view patched by hand here would report
         # accepted for a note the database does not.
         refresh_guidance_marks!
+        # Same as `#leave_guidance_editor!`: a write that does not tell
+        # the tail autosaver never reaches the file. Found by running
+        # the question down the list of writers rather than waiting to
+        # meet it -- accepting is the one place where "it looked like
+        # it worked and did not persist" would be worst, because the
+        # strip goes away and the next launch brings it back with no
+        # explanation.
+        @tail_autosaver.edited
       end
 
       # Waved away for this note, this session. Not persisted: a
@@ -525,20 +682,18 @@ module Burl
       # cannot see, and an edit mode whose surface is collapsed is a
       # keystroke going somewhere invisible.
       #
-      # Loads from the DATABASE, not from `@guidance_view`, and this is
-      # the second method to need that correction. `@guidance_view` is
-      # built in `#update_after_layout`, inside the frame loop;
-      # `BURL_UI_SCRIPT` dispatches through `#build_actions` in
-      # `#run_script`, which finishes BEFORE frame 1. A method gated on
-      # the view returns early for every scripted run, and the frame
-      # photographs a surface that was never entered.
+      # Loads from the DATABASE, and the paragraph that used to be here
+      # explained that `@guidance_view` did not exist before frame 1.
+      # **That hazard is retired** -- `#guidance_view` builds on demand
+      # now, after the same bug turned up a third time in
+      # `#handle_guidance_wheel` and fixing it per-caller stopped being
+      # defensible.
       #
-      # `#toggle_guidance_section!` had the identical bug and was fixed
-      # first; this one was written afterwards, one screen away, and
-      # inherited it anyway. Both are keyed on the tree's selection now,
-      # which exists at script time and at pointer time alike.
+      # The direct read stays because this loads an EDITING BUFFER, and
+      # the buffer should start from what is stored rather than from a
+      # view assembled for a frame that has already been drawn.
       #
-      # Loading the note's OWN lines, never the cascade: an inherited
+      # Still the note's OWN lines, never the cascade: an inherited
       # rule belongs to the ancestor that wrote it, and editing it here
       # would write a copy while leaving the original still governing.
       def enter_guidance_editor! : Nil
@@ -570,9 +725,40 @@ module Burl
         # here would disagree with it until the next frame refreshed it
         # anyway.
         refresh_guidance_marks!
+        # **Tell the autosaver, or the edit never reaches the file.**
+        #
+        # `Guidance#set` commits to the connection; `Database#save` --
+        # the WAL checkpoint and the lean-tail rebuild -- is what the
+        # tail autosaver drives, and it only runs when something has
+        # said `edited`. Nothing here said it.
+        #
+        # Measured on a real display: typed into the section, pressed
+        # Escape, watched the new text appear in the box, and read the
+        # `.burl` from another process 45 seconds later. The row was
+        # unchanged. **The edit was visible and was not saved** -- which
+        # is the worst shape this could have taken, because the app
+        # tells you it worked.
+        #
+        # `#leave_body_editor!`'s path reaches the same saver through
+        # `#flush_body!`; this one had no such path and needed its own.
+        @tail_autosaver.edited
       end
 
       private def update_edit_guidance : Nil
+        # **The THIRD wheel site, and it is the one #327 is a warning
+        # about.** The CONTEXT column shipped scrolling everywhere
+        # except while editing, because an arm was added to one
+        # `Raylib.get_mouse_wheel_move` call and not the other -- and no
+        # scenario could see it, since a scripted `*-wheel:` step calls
+        # the handler directly and never reads the real wheel.
+        #
+        # This mode had no wheel read at all. A person scrolling the
+        # guidance box, then typing in it, would have found the box
+        # stopped scrolling at the moment they started editing it --
+        # which is the exact shape of that bug, in the surface that
+        # introduced the rule.
+        wheel = Raylib.get_mouse_wheel_move
+        handle_guidance_wheel(Raylib.get_mouse_x, Raylib.get_mouse_y, wheel)
         if Raylib::KeyboardKey::Escape.pressed?
           leave_guidance_editor!
           return
@@ -587,28 +773,63 @@ module Burl
         end
         @guidance_editor.move_left if Raylib::KeyboardKey::Left.pressed?
         @guidance_editor.move_right if Raylib::KeyboardKey::Right.pressed?
-        # **Up and down move by LOGICAL line, not by visual row, and
-        # that is a deliberate refusal of the widget's own motion.**
+        # **Up and down move by VISUAL ROW, matching the body editor.**
         #
-        # `TextEditor#move_up` takes a `WrapSpec`, and a bare `Int32`
-        # there means COLUMNS (`text_editor.cr:401` turns it into
-        # `WrapWidth.columns`). This section wraps by MEASURED PIXELS,
-        # through `#wrap_source_rows`, because burl's font is not
-        # monospace and a column wrap would draw ragged. So the two
-        # disagree about where a row ends, and a caret moved by one
-        # arithmetic over text drawn by another is the
-        # cursor-misalignment bug this codebase has found by hand twice.
+        # This was logical-line motion, and the reason was real:
+        # `TextEditor#move_up` takes a `WrapSpec` where a bare `Int32`
+        # means COLUMNS (`text_editor.cr:401`), while this box wraps by
+        # MEASURED PIXELS through `#wrap_source_rows`, because burl's
+        # font is not monospace. Handing the widget a column count would
+        # have been a caret moved by one arithmetic over text drawn by
+        # another.
         #
-        # Logical-line motion has no such disagreement: it does not ask
-        # where a row ends. It is also what a person expects in a block
-        # of three or four rules, each one a line.
+        # The box now owns its own wrap, so the mapping is ours to do
+        # and the divergence is not worth keeping: a caret that skips a
+        # whole wrapped rule on one press, in a box that looks exactly
+        # like the note under it where the same press moves one row, is
+        # a difference somebody notices long before they work out why.
+        #
+        # `#guidance_row_positions` is the one wrap both the drawing and
+        # this walk read -- the section's own version of the rule
+        # `#body_text_top` enforces one level up.
         if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed?
           step = Raylib::KeyboardKey::Up.pressed? ? -1 : 1
-          lines = @guidance_editor.text.lines
+          rows = guidance_row_positions
           cur = @guidance_editor.cursors.first.cursor
-          row = (cur.row + step).clamp(0, {lines.size - 1, 0}.max)
-          col = {cur.col, lines[row]?.try(&.size) || 0}.min
+          here = rows.index { |r| r[0] == cur.row && r[1] <= cur.col && cur.col <= r[2] }
+          here ||= rows.rindex { |r| r[0] == cur.row } || 0
+          want = (here + step).clamp(0, {rows.size - 1, 0}.max)
+          row, from, to = rows[want]
+          # The column is kept as an OFFSET INTO THE VISUAL ROW, so
+          # moving down a ragged block lands under the pointer rather
+          # than at the start of a line.
+          into = {cur.col - rows[here][1], 0}.max
+          col = {from + into, to}.min
           @guidance_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row: row, col: col))
+        end
+        follow_guidance_caret!
+        # **The character pump, and its absence is what made this mode
+        # unable to type.**
+        #
+        # `#type_char` has had a `Mode::EditGuidance` arm since this
+        # feature was written, and nothing called it: raylib queues
+        # typed characters separately from key-press events, and a mode
+        # that never drains the queue receives none of them.
+        # `GetCharPressed` returns 0 once it is empty.
+        #
+        # Measured on a real display with the window's focus asserted:
+        # typing five characters into the open editor changed ZERO
+        # pixels. The dispatch existed, the arm existed, the mode was
+        # live, and there was no pump.
+        #
+        # **This is `#draw_guidance_mark` again** -- written, reachable
+        # in principle, called by nothing -- in a second place in the
+        # same ticket. A typecheck cannot see it, a render scenario
+        # cannot see it (a `type:` step calls `#type_char` directly,
+        # which is the half that worked), and a golden records the text
+        # not changing. Only the real binary can.
+        while (ch = Raylib.get_char_pressed) != 0
+          type_char(ch.chr)
         end
       end
 
@@ -629,27 +850,160 @@ module Burl
         out.empty? ? [""] : out
       end
 
-      # Which DRAWN row the caret's logical line starts on, and the
-      # column within that logical line.
+      # Every visual row of the buffer as `{logical_row, from_col,
+      # to_col}` -- the SAME wrap `#guidance_edit_lines` draws and
+      # `#guidance_caret_row` counts.
       #
-      # Two methods rather than a tuple because they are read in
-      # different places and one of them is inside a loop; and computed
-      # from the same wrap the drawing uses, so they cannot disagree.
-      def guidance_caret_row : Int32
-        cur = @guidance_editor.cursors.first.cursor
+      # One walk, three consumers. The box's own instance of the rule
+      # `#body_text_top` enforces one level up: a caret placed by one
+      # wrap over text drawn by another is off by however much the two
+      # disagree, and they disagree exactly where a line is long.
+      #
+      # **The caret and the text share ONE wrap, and they share it only
+      # as long as nobody gives this box a second one.** That is the
+      # invariant to protect here, the same way the cap is what keeps
+      # `#guidance_section_h` invariant under scrolling. Three callers
+      # read this walk -- the drawing, the arrow keys, and
+      # `#guidance_caret_row` -- and the failure a fourth wrap would
+      # cause is a caret moved by one arithmetic over text drawn by
+      # another, off by exactly however much the two disagree, which is
+      # wherever a line is long. It is the trap this avoided rather
+      # than one it solved.
+      def guidance_row_positions : Array(Tuple(Int32, Int32, Int32))
         _, _, w, _ = guidance_header_bounds
         width = {w - 2 * GUIDANCE_PAD, 1}.max
         size = @settings.font_size
-        row = 0
-        @guidance_editor.text.lines.each_with_index do |line, i|
-          return row if i == cur.row
-          row += wrap_source_rows(line, width, size).size
+        out = [] of Tuple(Int32, Int32, Int32)
+        @guidance_editor.text.each_line.with_index do |line, row|
+          wrap_source_rows(line, width, size).each { |from, to| out << {row, from, to} }
         end
-        row
+        out << {0, 0, 0} if out.empty?
+        out
+      end
+
+      # Which VISUAL row the caret is on, counted from the top of the
+      # whole block -- the draw loop subtracts the scroll offset.
+      #
+      # Reads `#guidance_row_positions`, the same walk the arrows and
+      # the drawing read. It used to do its own pass over the same
+      # wrap, which is two implementations of one thing agreeing until
+      # somebody edits one -- and the disagreement would show as a
+      # caret one row off in a box where the text is right.
+      def guidance_caret_row : Int32
+        cur = @guidance_editor.cursors.first.cursor
+        rows = guidance_row_positions
+        rows.index { |r| r[0] == cur.row && r[1] <= cur.col && cur.col <= r[2] } ||
+          rows.rindex { |r| r[0] == cur.row } || 0
       end
 
       def guidance_caret_col : Int32
         @guidance_editor.cursors.first.cursor.col
+      end
+
+      # --- scrolling inside the box ----------------------------------------
+
+      # The section's own scroll, per note.
+      #
+      # **The offset is NEVER in `#guidance_section_h`'s arithmetic, and
+      # that is the load-bearing property of this whole file.** The
+      # height feeds `#guidance_section_rows`, which feeds
+      # `#body_text_top`, which 18 sites read -- so a height that moved
+      # while you scrolled would drag the note's text, its caret and
+      # every hit test in eleven files along with it. You would be
+      # scrolling one box and watching a different one move.
+      #
+      # It holds without a guard, and the cap is why:
+      #
+      #   below the cap  the box is exactly as tall as its content and
+      #                  `#max_offset` is 0, so there is nothing to
+      #                  scroll and nothing that could move
+      #   at the cap     the height IS the cap, a constant -- so the
+      #                  moment scrolling becomes possible the height
+      #                  has already stopped being able to change
+      #
+      # **The instinct that breaks it is making the box grow to fit its
+      # content.** That is the change to refuse; scrolling is what was
+      # bought instead of it.
+      #
+      # A `Scrollbar` rather than a bare `Int32` because clamping an
+      # offset by hand is a second implementation of `#max_offset` that
+      # gets one end wrong -- usually the end you reach by scrolling
+      # back up past the top.
+      @guidance_scroll = RaylibWidgets::Scrollbar.new
+
+      # Which note the offset belongs to, so arriving on another note
+      # does not inherit it.
+      #
+      # Scrolled to line 40 of a long block and then selecting a note
+      # with four lines of guidance would show an empty box with no
+      # gesture that explains it -- the wheel would work, but only
+      # upward, from a position nothing on screen accounts for.
+      @guidance_scroll_note : Int64? = nil
+
+      # How many rows of guidance the box can show at its current
+      # height. At least one: a box showing zero rows is one whose
+      # scroll cannot be understood from looking at it.
+      def guidance_visible_rows : Int32
+        {(guidance_section_h - GUIDANCE_HEADER_H - GUIDANCE_PAD) // ROW_HEIGHT, 1}.max
+      end
+
+      # The rows this frame draws, and the one place the offset is
+      # applied. Called by the draw loop and by nothing that computes a
+      # height.
+      def guidance_scrolled_rows : Array(String)
+        rows = @mode == Mode::EditGuidance ? guidance_edit_lines : guidance_section_lines
+        sync_guidance_scroll!(rows.size)
+        rows[@guidance_scroll.offset, guidance_visible_rows]? || [] of String
+      end
+
+      # Re-clamped every frame against what is actually there, and
+      # reset when the selection moves.
+      #
+      # `#update` is given the real totals rather than remembered ones:
+      # the content changes under this as somebody types, and a
+      # `max_offset` computed from a stale total is an offset that
+      # scrolls past the end of a block that just got shorter.
+      private def sync_guidance_scroll!(total : Int32) : Nil
+        id = @tree.selected_row.try(&.item.id)
+        if id != @guidance_scroll_note
+          @guidance_scroll_note = id
+          @guidance_scroll.scroll_to(0)
+        end
+        @guidance_scroll.update(total, guidance_visible_rows)
+      end
+
+      # The wheel, `#handle_context_wheel`'s contract exactly: true when
+      # this surface consumed it, so the caller can offer it onward.
+      #
+      # **Pointer-owned, not focus-owned or mode-owned.** The thing
+      # under your pointer moves, which is the one rule a person does
+      # not have to be told. A focus rule would mean the same gesture
+      # over the same pixels doing different things depending on where
+      # the caret is.
+      #
+      # False when the box cannot scroll, so a wheel over an unscrolled
+      # section falls through to the note's text rather than being
+      # swallowed by a box that had nothing to do with it.
+      def handle_guidance_wheel(mx : Int32, my : Int32, wheel : Float32) : Bool
+        return false if wheel == 0
+        return false unless guidance_section_shown? && guidance_expanded?
+        x, y, w, _ = guidance_header_bounds
+        h = guidance_section_h
+        return false unless mx >= x && mx < x + w && my >= y && my < y + h
+        rows = @mode == Mode::EditGuidance ? guidance_edit_lines : guidance_section_lines
+        sync_guidance_scroll!(rows.size)
+        return false if @guidance_scroll.max_offset.zero?
+        @guidance_scroll.scroll(-(wheel * 3).to_i)
+        true
+      end
+
+      # Keeps the caret in the box while typing. The caret's row, not
+      # the cursor's logical line: `#guidance_caret_row` already maps
+      # one to the other through the same wrap the drawing uses.
+      private def follow_guidance_caret! : Nil
+        return unless @mode == Mode::EditGuidance
+        sync_guidance_scroll!(guidance_edit_lines.size)
+        @guidance_scroll.ensure_visible(guidance_caret_row)
       end
     end
   end
