@@ -99,6 +99,11 @@ module Burl
             j.field "visible", @guidance_scroll.visible
           end
         end
+        # The guidance editor's buffer while it is up, empty otherwise.
+        # The box draws it wrapped and scrolled, so a frame shows only
+        # part of it as pixels; a paste or a cut is a claim about the
+        # whole text, and this is where a rule can read it.
+        j.field "guidance_edit", @mode == Mode::EditGuidance ? @guidance_editor.text : ""
         # The same, for LINKS OUT (D7, ticket #1) -- and it carries
         # a distinction no golden could: a dangling link is drawn in
         # the section colour with a `(new)` suffix, so a scenario

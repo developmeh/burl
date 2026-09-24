@@ -1,0 +1,7 @@
+# Select-all and copy inside the guidance editor, read back through the
+# rename field. `NOT COPIED` was on the clipboard before, so this
+# first line got there only by the copy.
+mode Rename
+rename_text Keep examples runnable.
+rows 6
+selected 1

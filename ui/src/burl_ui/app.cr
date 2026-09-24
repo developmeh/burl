@@ -5404,9 +5404,10 @@ module Burl
         # otherwise -- the same second question `#type_char`'s arm asks.
         when Mode::EditBody
           todo_pairs_panel_open? ? todo_pairs_paste! : @body_editor.paste
-        when Mode::Find   then find_paste!
-        when Mode::Search then search_paste!
-        when Mode::Rename then rename_paste!
+        when Mode::EditGuidance then @guidance_editor.paste
+        when Mode::Find         then find_paste!
+        when Mode::Search       then search_paste!
+        when Mode::Rename       then rename_paste!
           # #188. The hex field had no paste at all before it -- the
           # editor's Ctrl guard existed only to stop a Ctrl+V typing a
           # `v` into it -- and transcribing a scheme is exactly the

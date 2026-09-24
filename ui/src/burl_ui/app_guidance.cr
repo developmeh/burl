@@ -361,7 +361,31 @@ module Burl
         # somebody scrolls the block above them.
         rows = guidance_scrolled_rows
         first = @guidance_scroll.offset
+        # While editing, where each drawn row sits in the buffer, the
+        # selections, and a space's width for a band that runs past a
+        # line's end -- the body pane's three inputs to the same band.
+        positions = editing ? guidance_row_positions : [] of Tuple(Int32, Int32, Int32)
+        selections = editing ? @guidance_editor.selection_ranges : [] of {RaylibWidgets::TextEditor::Pos, RaylibWidgets::TextEditor::Pos}
+        eol_width = measure_text(" ", @settings.font_size)
         rows.each_with_index do |line, i|
+          pos = positions[first + i]?
+          # The selection, drawn first so it is behind the glyphs: the
+          # body editor's band (Paul, 2026-09-24), from the same
+          # `RaylibWidgets::BodySelection.band` and in the same
+          # `HIGHLIGHT`, with both edges measured as a prefix of the row.
+          if pos
+            row, from, _ = pos
+            wl = RaylibWidgets::TextEditor::WrappedLine.new(row, from, line)
+            last_segment = positions[first + i + 1]?.try(&.[0]) != row
+            selections.each do |(sel_from, sel_to)|
+              next unless band = RaylibWidgets::BodySelection.band(wl, sel_from, sel_to, last_segment)
+              band_from, band_to, band_eol = band
+              band_x = x + GUIDANCE_PAD + measure_text(line[0, band_from], @settings.font_size)
+              band_end = x + GUIDANCE_PAD + measure_text(line[0, band_to], @settings.font_size)
+              band_end += eol_width if band_eol
+              Raylib.draw_rectangle(band_x, line_y - 2, band_end - band_x, ROW_HEIGHT, HIGHLIGHT)
+            end
+          end
           # **A `[[wiki link]]` in guidance draws as TEXT and is not a
           # link**, and this line is where that is true rather than
           # where it is enforced. `#draw_text` is a raw glyph draw with
@@ -382,17 +406,28 @@ module Burl
           # not call `#sync_links!` the way a note body's write does.
           # `guidance-wiki-link-as-text` is the frame.
           draw_text(line, x + GUIDANCE_PAD, line_y, @settings.font_size, Palette.muted)
-          # The caret, on the row the cursor's LOGICAL line maps to --
+          # Every caret, on the row its LOGICAL position maps to --
           # offset into the window, because `#guidance_caret_row`
           # counts from the top of the whole block and this loop counts
           # from the top of what is showing. Comparing the two directly
           # would put the caret on the wrong row the moment the box is
           # scrolled, which is the same one-arithmetic-per-consumer bug
           # the section's own origin exists to prevent, one box in.
-          if editing && (first + i) == guidance_caret_row
-            cx = x + GUIDANCE_PAD + measure_text(line[0, {guidance_caret_col, line.size}.min],
-              @settings.font_size)
-            Raylib.draw_rectangle(cx, line_y, 2, @settings.font_size, Palette.marker)
+          #
+          # Measured from the SEGMENT's start, not the logical line's: a
+          # caret on a wrapped continuation row used to be measured from
+          # column 0 of the whole line, and drew that many characters too
+          # far right. Every caret rather than the first, because the box
+          # now has Ctrl+click and Ctrl+D.
+          if pos
+            _, from, _ = pos
+            @guidance_editor.cursors.each do |state|
+              cur = state.cursor
+              next unless guidance_visual_row(cur, positions) == first + i
+              upto = (cur.col - from).clamp(0, line.size)
+              cx = x + GUIDANCE_PAD + measure_text(line[0, upto], @settings.font_size)
+              Raylib.draw_rectangle(cx, line_y, 2, @settings.font_size, Palette.marker)
+            end
           end
           line_y += ROW_HEIGHT
         end
@@ -658,7 +693,10 @@ module Burl
         @mode = Mode::EditGuidance
       end
 
-      # Leaving, which is the only place the write happens.
+      # Leaving, which writes. So does Ctrl+S (`#save_guidance_in_place!`)
+      # since the box shares the body editor's keys -- Paul ruled it saves
+      # and stays, as it does in a note -- and the two go through the one
+      # `#write_guidance!` below, so neither can skip the autosaver.
       #
       # **`Guidance#set` re-hashes the guidance object, so an edit
       # UN-ACCEPTS it** -- the acceptance row names a hash and the hash
@@ -670,10 +708,23 @@ module Burl
       # rule is not one, and keeping them would make the object's hash
       # depend on trailing newlines somebody cannot see.
       def leave_guidance_editor! : Nil
-        return unless id = @tree.selected_row.try(&.item.id)
+        return unless write_guidance!
+        @mode = Mode::Tree
+      end
+
+      # Ctrl+S in the box: write the guidance now and keep editing, then
+      # save the file the way the body's Ctrl+S does.
+      private def save_guidance_in_place! : Nil
+        return unless write_guidance!
+        @actions["save"].call
+      end
+
+      # The write, shared by leaving and by Ctrl+S. False when no note is
+      # selected, so a caller knows nothing was written.
+      private def write_guidance! : Bool
+        return false unless id = @tree.selected_row.try(&.item.id)
         lines = @guidance_editor.text.lines.map(&.strip).reject(&.empty?)
         Burl::Guidance.new(@db.db).set(id, lines)
-        @mode = Mode::Tree
         # Re-read rather than patch: the marks, the section and the
         # strip all derive from the database, and a view edited by hand
         # here would disagree with it until the next frame refreshed it
@@ -696,113 +747,117 @@ module Burl
         # `#leave_body_editor!`'s path reaches the same saver through
         # `#flush_body!`; this one had no such path and needed its own.
         @tail_autosaver.edited
+        true
       end
 
+      # One frame of the box being edited.
+      #
+      # **The editing itself is `#update_editor_input`, the body editor's
+      # own code** (Paul, 2026-09-24): keys, clicks, drags, double-clicks,
+      # Shift-selection, Ctrl+A/C/X/V, undo, word moves, Home/End, Tab,
+      # Ctrl+D, the character pump and the wheel. This method used to
+      # carry its own smaller copy of each, and every gap in that copy
+      # was a gesture that silently did nothing here -- the wheel (#327's
+      # third site), typing (a pump nobody called), and Ctrl+C.
+      #
+      # What stays here is only what belongs to the box: Escape, the
+      # CONTEXT column's `[ hide ]`, and a press outside the box.
       private def update_edit_guidance : Nil
-        # **The THIRD wheel site, and it is the one #327 is a warning
-        # about.** The CONTEXT column shipped scrolling everywhere
-        # except while editing, because an arm was added to one
-        # `Raylib.get_mouse_wheel_move` call and not the other -- and no
-        # scenario could see it, since a scripted `*-wheel:` step calls
-        # the handler directly and never reads the real wheel.
-        #
-        # This mode had no wheel read at all. A person scrolling the
-        # guidance box, then typing in it, would have found the box
-        # stopped scrolling at the moment they started editing it --
-        # which is the exact shape of that bug, in the surface that
-        # introduced the rule.
-        wheel = Raylib.get_mouse_wheel_move
-        handle_guidance_wheel(Raylib.get_mouse_x, Raylib.get_mouse_y, wheel)
         if Raylib::KeyboardKey::Escape.pressed?
-          leave_guidance_editor!
+          # The body's order: extra carets go first, then the editor.
+          if @guidance_editor.cursors.size > 1
+            @guidance_editor.collapse_to_primary
+          else
+            leave_guidance_editor!
+          end
           return
         end
-        # **The CONTEXT column's `[ hide ]`, and only that row.** This mode
-        # read no press at all, so on a real display the button did
-        # nothing while the box was being edited: the Tree mode's
-        # `PressRoute` arm is what reaches `#handle_guidance_context_click`,
-        # and this mode never runs it. A scripted `toggle-guidance-box`
-        # dispatches by name and never came through here, which is why no
-        # scenario could see it.
-        #
-        # Not the section's other rows, which jump to an ancestor: a jump
-        # changes the selection, and `#leave_guidance_editor!` writes to
-        # whichever note is selected, so it would save this note's text
-        # under another one. Those stay unreachable while editing, as
-        # they were.
-        if Raylib::MouseButton::Left.pressed? &&
-           guidance_context_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y) == 0
-          toggle_guidance_box!
-          return
+        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        if Raylib::MouseButton::Left.pressed?
+          # **The CONTEXT column's `[ hide ]`, and only that row.** This
+          # mode once read no press at all, so on a real display the
+          # button did nothing while the box was being edited; a scripted
+          # `toggle-guidance-box` dispatches by name and never came
+          # through here, which is why no scenario could see it. The
+          # section's other rows jump to an ancestor, which changes the
+          # selection, and `#write_guidance!` writes to whichever note is
+          # selected -- so a jump here would save this text under another
+          # note. The click-away below leaves first, which is safe.
+          if guidance_context_row_at(mx, my) == 0
+            toggle_guidance_box!
+            return
+          end
+          # A press anywhere outside the box saves, leaves, and then does
+          # what was clicked (Paul, 2026-09-24, G2): what a press outside
+          # the body does while a note is being edited.
+          unless guidance_at?(mx, my)
+            leave_guidance_editor!
+            handle_click(mx, my)
+            return
+          end
         end
-        if Raylib::KeyboardKey::Enter.pressed?
-          @guidance_editor.insert_char('\n')
-          return
+        update_editor_input(mx, my)
+      end
+
+      # Up, Down, Home and End by VISUAL ROW, for every caret -- the box's
+      # half of `#input_move_visual`.
+      #
+      # By visual row because the box wraps by MEASURED PIXELS
+      # (`#wrap_source_rows`; burl's font is not monospace), while
+      # `TextEditor#move_up` takes a `WrapSpec` in which a bare `Int32`
+      # means COLUMNS. Handing the widget a column count would move a
+      # caret by one arithmetic over text drawn by another.
+      # `#guidance_row_positions` is the one wrap both the drawing and
+      # this walk read.
+      #
+      # The column is kept as an OFFSET INTO THE VISUAL ROW, so moving
+      # down a ragged block lands under the caret rather than at the
+      # start of a line; Home and End go to that row's ends.
+      private def guidance_move_visual(kind : Symbol, extending : Bool) : Nil
+        rows = guidance_row_positions
+        @guidance_editor.move_each do |state|
+          cur = state.cursor
+          here = guidance_visual_row(cur, rows)
+          row, from, to = rows[here]
+          target = case kind
+                   when :home then RaylibWidgets::TextEditor::Pos.new(row: row, col: from)
+                   when :end  then RaylibWidgets::TextEditor::Pos.new(row: row, col: to)
+                   else
+                     want = (here + (kind == :up ? -1 : 1)).clamp(0, {rows.size - 1, 0}.max)
+                     w_row, w_from, w_to = rows[want]
+                     into = {cur.col - from, 0}.max
+                     RaylibWidgets::TextEditor::Pos.new(row: w_row, col: {w_from + into, w_to}.min)
+                   end
+          RaylibWidgets::TextEditor::CursorState.new(target, extending ? (state.anchor || cur) : nil)
         end
-        if Raylib::KeyboardKey::Backspace.pressed?
-          @guidance_editor.delete_backward
-          return
+      end
+
+      # The buffer position under a pixel in the box, for a click, a drag,
+      # a Shift-click and a Ctrl-click; nil above the box's rows. Below the
+      # last row lands on it, the way a click under a note's text lands on
+      # its last line.
+      #
+      # Each boundary is measured as a PREFIX of the row, the rule the
+      # body's selection band states: the caret and the band are placed
+      # by measuring the same prefix, so a click and the caret it leaves
+      # land on the same pixel.
+      def guidance_position_at(mx : Int32, my : Int32) : RaylibWidgets::TextEditor::Pos?
+        x, y, _, h = guidance_header_bounds
+        top = y + h + 1
+        return nil if my < top
+        rows = guidance_row_positions
+        index = {@guidance_scroll.offset + (my - top) // ROW_HEIGHT, rows.size - 1}.min
+        row, from, to = rows[index]
+        line = @guidance_editor.line(row)
+        px = mx - (x + GUIDANCE_PAD)
+        col = from
+        while col < to
+          left = measure_text(line[from, col - from], @settings.font_size)
+          right = measure_text(line[from, col + 1 - from], @settings.font_size)
+          break if px < (left + right) // 2
+          col += 1
         end
-        @guidance_editor.move_left if Raylib::KeyboardKey::Left.pressed?
-        @guidance_editor.move_right if Raylib::KeyboardKey::Right.pressed?
-        # **Up and down move by VISUAL ROW, matching the body editor.**
-        #
-        # This was logical-line motion, and the reason was real:
-        # `TextEditor#move_up` takes a `WrapSpec` where a bare `Int32`
-        # means COLUMNS (`text_editor.cr:401`), while this box wraps by
-        # MEASURED PIXELS through `#wrap_source_rows`, because burl's
-        # font is not monospace. Handing the widget a column count would
-        # have been a caret moved by one arithmetic over text drawn by
-        # another.
-        #
-        # The box now owns its own wrap, so the mapping is ours to do
-        # and the divergence is not worth keeping: a caret that skips a
-        # whole wrapped rule on one press, in a box that looks exactly
-        # like the note under it where the same press moves one row, is
-        # a difference somebody notices long before they work out why.
-        #
-        # `#guidance_row_positions` is the one wrap both the drawing and
-        # this walk read -- the section's own version of the rule
-        # `#body_text_top` enforces one level up.
-        if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed?
-          step = Raylib::KeyboardKey::Up.pressed? ? -1 : 1
-          rows = guidance_row_positions
-          cur = @guidance_editor.cursors.first.cursor
-          here = rows.index { |r| r[0] == cur.row && r[1] <= cur.col && cur.col <= r[2] }
-          here ||= rows.rindex { |r| r[0] == cur.row } || 0
-          want = (here + step).clamp(0, {rows.size - 1, 0}.max)
-          row, from, to = rows[want]
-          # The column is kept as an OFFSET INTO THE VISUAL ROW, so
-          # moving down a ragged block lands under the pointer rather
-          # than at the start of a line.
-          into = {cur.col - rows[here][1], 0}.max
-          col = {from + into, to}.min
-          @guidance_editor.move_to(RaylibWidgets::TextEditor::Pos.new(row: row, col: col))
-        end
-        follow_guidance_caret!
-        # **The character pump, and its absence is what made this mode
-        # unable to type.**
-        #
-        # `#type_char` has had a `Mode::EditGuidance` arm since this
-        # feature was written, and nothing called it: raylib queues
-        # typed characters separately from key-press events, and a mode
-        # that never drains the queue receives none of them.
-        # `GetCharPressed` returns 0 once it is empty.
-        #
-        # Measured on a real display with the window's focus asserted:
-        # typing five characters into the open editor changed ZERO
-        # pixels. The dispatch existed, the arm existed, the mode was
-        # live, and there was no pump.
-        #
-        # **This is `#draw_guidance_mark` again** -- written, reachable
-        # in principle, called by nothing -- in a second place in the
-        # same ticket. A typecheck cannot see it, a render scenario
-        # cannot see it (a `type:` step calls `#type_char` directly,
-        # which is the half that worked), and a golden records the text
-        # not changing. Only the real binary can.
-        while (ch = Raylib.get_char_pressed) != 0
-          type_char(ch.chr)
-        end
+        RaylibWidgets::TextEditor::Pos.new(row: row, col: col)
       end
 
       # What the section shows while it is being edited: the buffer, not
@@ -862,14 +917,16 @@ module Burl
       # somebody edits one -- and the disagreement would show as a
       # caret one row off in a box where the text is right.
       def guidance_caret_row : Int32
-        cur = @guidance_editor.cursors.first.cursor
-        rows = guidance_row_positions
-        rows.index { |r| r[0] == cur.row && r[1] <= cur.col && cur.col <= r[2] } ||
-          rows.rindex { |r| r[0] == cur.row } || 0
+        guidance_visual_row(@guidance_editor.cursors.first.cursor, guidance_row_positions)
       end
 
-      def guidance_caret_col : Int32
-        @guidance_editor.cursors.first.cursor.col
+      # The visual row a buffer position is drawn on, among `rows` from
+      # `#guidance_row_positions`. One answer for the primary caret, every
+      # other caret, and the row walk, so they cannot disagree about
+      # where a position is.
+      def guidance_visual_row(cur : RaylibWidgets::TextEditor::Pos, rows : Array(Tuple(Int32, Int32, Int32))) : Int32
+        rows.index { |r| r[0] == cur.row && r[1] <= cur.col && cur.col <= r[2] } ||
+          rows.rindex { |r| r[0] == cur.row } || 0
       end
 
       # --- scrolling inside the box ----------------------------------------

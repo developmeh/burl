@@ -1,0 +1,7 @@
+# A paste into the guidance editor, at the caret (the start of the
+# buffer, where entering the editor puts it). The whole buffer, so a
+# paste that replaced the text, or landed at the end, reads as wrong.
+mode EditGuidance
+rows 6
+selected 1
+guidance_edit PASTED RULEKeep examples runnable.\nPrefer the shortest one that still fails.\nName the population an enumeration is over, not just its members.\nA green suite is not evidence that an assertion's premise still holds.

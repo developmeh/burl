@@ -269,6 +269,10 @@ class Manifest
   getter mode : String
   getter body_lines : Int32
   getter body_text : String
+  # The guidance editor's buffer while `Mode::EditGuidance` is up, and
+  # empty otherwise -- what the box is being edited to say, before it is
+  # written. See the `guidance_edit` rule.
+  getter guidance_edit : String
   # The text the *structured* view laid out, line by line (#309), or
   # empty for a frame that drew none -- the editing view, the plain
   # path, and every manifest recorded before the field existed. All
@@ -700,6 +704,7 @@ class Manifest
     # Older manifests predate this field; a missing one reads as "no
     # body", which is what those frames meant.
     @body_text = j["body_text"]?.try(&.as_s) || ""
+    @guidance_edit = j["guidance_edit"]?.try(&.as_s) || ""
     @body_drawn = j["body_drawn"]?.try(&.as_s) || ""
     @format = j["format"]?.try(&.as_s) || ""
     @extension = j["extension"]?.try(&.as_s) || ""
@@ -2276,6 +2281,17 @@ class Rules
         body_want = body_want.gsub("\\n", "\n")
         check "expected body text #{body_want.inspect}, got #{@manifest.body_text.inspect}" do
           @manifest.body_text == body_want
+        end
+      when "guidance_edit"
+        # The guidance editor's buffer, spelled like `body_text`: rest of
+        # line, `\n` for a newline, `none` for empty. Added for the
+        # clipboard gestures the box shares with the body editor, whose
+        # effect is on text the frame shows only as pixels.
+        guidance_want = line.split(' ', 2)[1]? || ""
+        guidance_want = "" if guidance_want == "none"
+        guidance_want = guidance_want.gsub("\\n", "\n")
+        check "expected guidance editor text #{guidance_want.inspect}, got #{@manifest.guidance_edit.inspect}" do
+          @manifest.guidance_edit == guidance_want
         end
       when "rich_toolbar"
         # `rich_toolbar bold:on italic:mixed color-red:off color-blue:off`
