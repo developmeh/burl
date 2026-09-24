@@ -206,6 +206,12 @@ module Burl
         if (notice = import_link_notice) && @db_file_size.nil?
           return notice
         end
+        # #563: this field's whole job is to say when this file was last
+        # written to, and on a read-only file the honest answer is that
+        # it will not be. `saved 14:22` beside a banner saying nothing
+        # can be edited is two sentences that disagree, and the footer is
+        # the one somebody glances at.
+        return "read-only" if read_only?
         Footer.save_state(
           writing: saving?,
           dirty: @body_autosaver.dirty? || @tail_autosaver.dirty?,

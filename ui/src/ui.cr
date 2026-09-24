@@ -111,6 +111,7 @@ require "./burl_ui/app_guidance"
 require "./burl_ui/app_reflow"
 require "./burl_ui/app_code"
 require "./burl_ui/app_todo_context"
+require "./burl_ui/app_read_only"
 
 # The entrypoint: env vars, window setup, and the frame loop's own
 # begin/end-drawing bracket. Everything else -- state, input, drawing,
@@ -1028,7 +1029,35 @@ until Raylib.close_window? || app.quit_requested?
   #
   # Deciding after `#update` costs the cheapest of the three gates and
   # makes the other two correct by construction.
-  app.update
+  #
+  # **The one rescue in this loop, and it is deliberately one class**
+  # (#563). A file written by a newer burl is open read-only: `Migrate`
+  # refuses to rewrite it and `WriteTransaction` refuses every write
+  # with `NewerFileRefused`. Without this, the first edit gesture takes
+  # the window, which is the crash this whole ticket is about wearing a
+  # different exception.
+  #
+  # **It is here, and not a list of disabled controls, on purpose.**
+  # Greying every edit affordance means enumerating them -- typing,
+  # Enter, F2, Delete, the context menu, the file menu, the drawer, the
+  # theme editor, guidance, settings, the icon picker, the matrix drag,
+  # the checkbox -- into a list nothing compares to the code. This repo
+  # has been bitten by that shape repeatedly, most recently by the
+  # twelve lists a shard's name has to appear in. So nothing is greyed:
+  # the gesture runs, the backend refuses it at the chokepoint it
+  # already refuses at, and the banner flashes. An edit affordance
+  # written next year is covered the day it is written, because it
+  # reaches the same `WriteTransaction`.
+  #
+  # Narrow on purpose: `NewerFileRefused` and nothing else. Whether this
+  # loop should rescue *broadly* is a live question on *Open* with its
+  # own tradeoffs, and answering it by accident here would be the wrong
+  # way to settle it.
+  begin
+    app.update
+  rescue Burl::NewerFileRefused
+    app.note_read_only_refusal!
+  end
 
   # #394. `App#start_serving!` is the first `spawn` this codebase has
   # ever put in `burl-ui`, and this loop is why it needed thinking about
