@@ -58,7 +58,7 @@ all emit spans. The seams are, with the reason each earns one:
 
 | span | seam | why |
 |---|---|---|
-| `burl.db.open` / `burl.db.close` | `Database#initialize`, `#close` | the handle whose age #563 could not measure |
+| `burl.db.open` / `burl.db.close` | `Database.open`, `.create`, `.in_memory`, `#close` | the handle whose age #563 could not measure |
 | `burl.db.save` | `Database#save` | checkpoint plus lean-tail rebuild, O(every note) |
 | `burl.db.compact` | `Database#compact!` | the full VACUUM |
 | `burl.db.migrate` | `Migrate.run`, one child per `to_vN` | #542's skew was invisible; this makes it a trace |
