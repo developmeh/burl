@@ -65,7 +65,7 @@ module Burl
       # Frame 3 as Paul approved it: `Sending. 1,284 spans, last batch 3s
       # ago.`
       private def self.working(health : Burl::OTel::Health, now : Time) : String
-        line = "Sending. #{count(health.sent)} spans"
+        line = "Sending. #{plural(health.sent, "span")}"
         if at = health.last_success_at
           line += ", last batch #{ago(now - at)}"
         end
@@ -80,7 +80,7 @@ module Burl
       # exporter deliberately does not do here.
       private def self.rejecting(health : Burl::OTel::Health) : String
         "Sending, but the collector refused #{count(health.rejected)} of them. " \
-        "#{count(health.sent)} spans accepted."
+        "#{plural(health.sent, "span")} accepted."
       end
 
       # The diagnosis, then what it cost — and **the second half is
@@ -181,7 +181,7 @@ module Burl
       # a person would actually act on.
       private def self.dropped_sentence(health : Burl::OTel::Health) : String
         return "" if health.dropped <= 0
-        "#{count(health.dropped)} spans dropped, retrying."
+        "#{plural(health.dropped, "span")} dropped, retrying."
       end
 
       # A sentence ends in a full stop, whoever wrote it. Three of the
@@ -196,6 +196,22 @@ module Burl
       # `1,284`. The delimiter is the wireframe's own.
       private def self.count(n : Int64) : String
         n.format(delimiter: ',')
+      end
+
+      # `1 span`, `2 spans`, `1,284 spans`.
+      #
+      # **Found by driving the real binary, and findable no other way.**
+      # The panel read `Sending. 1 spans, last batch 4s ago.` the first
+      # time a live tracer put a real `Health` in front of it — and no
+      # example anywhere had used a count of one, because every fixture
+      # reached for a plausible 512 or 1,284. One is the boundary nobody
+      # picks by accident, and a spec suite written from the wireframes
+      # inherits the wireframes' own numbers.
+      #
+      # Only the noun changes, never the number: `#count`'s thousands
+      # delimiter is what makes 1,284 readable and was already right.
+      private def self.plural(n : Int64, noun : String) : String
+        n == 1 ? "#{count(n)} #{noun}" : "#{count(n)} #{noun}s"
       end
 
       # `3s ago`, `4m ago`, `2h ago`. Coarse on purpose: this line is

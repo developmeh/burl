@@ -51,9 +51,9 @@ describe Burl::UI::TracingStatus do
       health.record_success(1)
       at = health.last_success_at.not_nil!
       Burl::UI::TracingStatus.line(health, enabled: true, now: at + 4.minutes)
-        .should eq("Sending. 1 spans, last batch 4m ago.")
+        .should eq("Sending. 1 span, last batch 4m ago.")
       Burl::UI::TracingStatus.line(health, enabled: true, now: at + 2.hours)
-        .should eq("Sending. 1 spans, last batch 2h ago.")
+        .should eq("Sending. 1 span, last batch 2h ago.")
     end
 
     # A working exporter that has *also* lost items to a full queue is the
@@ -78,6 +78,35 @@ describe Burl::UI::TracingStatus do
       line = Burl::UI::TracingStatus.line(health, enabled: true)
       line.should eq("Sending, but the collector refused 10 of them. 90 spans accepted.")
       line.should_not contain("retry")
+    end
+  end
+
+  # The boundary the wireframes never named. Every approved frame used a
+  # plausible 512 or 1,284, so every fixture written from them inherited
+  # a plural -- and the real binary read `Sending. 1 spans` the first
+  # time a live tracer put a count of one in front of the panel. Found
+  # by driving it, and unfindable from the frames.
+  describe "counts of exactly one" do
+    it "says 1 span, not 1 spans, while sending" do
+      health = Burl::OTel::Health.new
+      health.record_success(1)
+      Burl::UI::TracingStatus.line(health, enabled: true, now: health.last_success_at.not_nil!)
+        .should eq("Sending. 1 span, last batch 0s ago.")
+    end
+
+    it "still says spans for two" do
+      health = Burl::OTel::Health.new
+      health.record_success(2)
+      Burl::UI::TracingStatus.line(health, enabled: true, now: health.last_success_at.not_nil!)
+        .should contain("2 spans")
+    end
+
+    it "says 1 span dropped in the failure line" do
+      health = Burl::OTel::Health.new
+      health.record_dropped(1)
+      health.record_failure(Burl::OTel::FailureKind::ConnectionFailed, "refused")
+      Burl::UI::TracingStatus.line(health, enabled: true)
+        .should eq("Could not reach the collector. 1 span dropped, retrying.")
     end
   end
 
