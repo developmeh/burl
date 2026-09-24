@@ -73,6 +73,7 @@
 #       health.cr       sent/dropped/last-success/last-failure
 #       redact.cr       the exception allowlist
 #       transport.cr    TLS context, client, timeouts, backoff
+#       exporter.cr     the one fiber, the inter-batch backoff, flush
 #
 #     TRACES ONLY              `metrics.cr` would sit beside these
 #       span.cr         a span, its ids, its timing
@@ -80,6 +81,9 @@
 #       trace_encoder.cr spans -> an OTLP/JSON `/v1/traces` body,
 #                       PLUS `OtlpJson`, which is signal-agnostic and
 #                       is lodging in a traces file -- see below
+#       trace_exporter.cr the encoder closure and the `Tracer` sink,
+#                       which is all one signal has to supply the
+#                       runtime in `exporter.cr`
 #
 # A metrics exporter posts to `/v1/metrics` through the *same*
 # `Transport`, with the *same* `Resource`, `Queue` and `Health`. If a
@@ -126,6 +130,16 @@ require "./burl_otel/transport"
 require "./burl_otel/span"
 require "./burl_otel/tracer"
 require "./burl_otel/trace_encoder"
+
+# These two come last rather than each joining the column it belongs to,
+# and the ordering is a fact about requires rather than about the split:
+# `exporter.cr` is signal-agnostic and needs `transport.cr`, `queue.cr`
+# and `health.cr` behind it; `trace_exporter.cr` is traces-only and
+# needs both columns. The split above is about what a file may *know*,
+# and these are the two files that join the halves without either half
+# learning anything.
+require "./burl_otel/exporter"
+require "./burl_otel/trace_exporter"
 
 module Burl
   # :nodoc:

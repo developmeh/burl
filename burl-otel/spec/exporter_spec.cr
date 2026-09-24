@@ -1,0 +1,840 @@
+require "./spec_helper"
+require "http/server"
+require "socket"
+
+# The export runtime, hermetically.
+#
+# **Everything here talks to loopback and nothing here talks to a
+# collector.** Both servers below are bound on `127.0.0.1:0`, so the
+# suite runs inside nix's sandbox, where loopback is the only network
+# there is -- and so that nobody's real collector is ever the thing a
+# red spec is measuring.
+#
+# ## The suite is `Exporter(String)` and that is the seam assertion
+#
+# ADR-0044 §8 splits the shard along the signal boundary and
+# `exporter.cr` is on the signal-agnostic side. A suite written in spans
+# would compile against a runtime that had quietly grown a `Span` in its
+# signature; one written in `String` cannot. The one traces example at
+# the bottom goes through `TraceExporter`, which is where the word
+# belongs.
+#
+# ## Why almost nothing here asserts a wall-clock duration
+#
+# This box runs several `nix flake check`s at once by design, so a
+# millisecond threshold is a coin toss rather than a measurement. The
+# assertions are **ordering and progress** -- the counter advanced, the
+# call returned before the server had answered anything, the count went
+# up exactly once. The two places a bound is unavoidable say in a
+# comment which implementation they are sized to fail and by how much.
+private def wait_until(timeout : Time::Span, & : -> Bool) : Bool
+  deadline = Time.instant + timeout
+
+  until yield
+    return false if Time.instant >= deadline
+    sleep 1.millisecond
+  end
+
+  true
+end
+
+# A `Transport` sleeper that does not sleep.
+#
+# Within-post retry timing is `transport_spec.cr`'s subject and not
+# this file's; leaving it real would add tens of seconds to a suite
+# measuring something else entirely.
+private def no_sleep : Proc(Time::Span, Nil)
+  ->(_delay : Time::Span) { }
+end
+
+# The resolver seam, so that not one example in this file performs a
+# DNS lookup. `127.0.0.1` would resolve without one anyway; injecting
+# it is what makes that a property of the spec rather than a property
+# of the address somebody happened to type.
+private def fixed_resolver(calls : Array(URI)? = nil) : Proc(URI, Socket::IPAddress)
+  ->(uri : URI) do
+    calls << uri if calls
+    Socket::IPAddress.new("127.0.0.1", uri.port || 80)
+  end
+end
+
+private def string_encoder(skipped : Int32 = 0) : Proc(Array(String), Burl::OTel::EncodedBatch)
+  ->(items : Array(String)) do
+    Burl::OTel::EncodedBatch.new(items.join(','), items.size, skipped)
+  end
+end
+
+# Accepts the connection and never answers.
+#
+# A raw `TCPServer` rather than an `HTTP::Server` whose handler sleeps,
+# because the handler shape still reads the request and can still be
+# made to answer by a stray `ensure`; this one has no code path that
+# writes a byte. The accepted sockets are held so the kernel does not
+# reset them, which would turn "hung" into "refused" -- a different
+# failure with a different `FailureKind`, and the example would still
+# look green.
+private class HungServer
+  getter uri : URI
+  getter accepted = 0
+
+  def initialize
+    @server = TCPServer.new("127.0.0.1", 0)
+    address = @server.local_address
+    @uri = URI.parse("http://127.0.0.1:#{address.port}/v1/traces")
+    @held = [] of TCPSocket
+    @accepted = 0
+
+    spawn(name: "hung-server") do
+      loop do
+        socket = @server.accept?
+        break unless socket
+        @held << socket
+        @accepted += 1
+      end
+    rescue
+      # The close below is the ordinary way this fiber ends.
+    end
+  end
+
+  def close : Nil
+    @server.close
+    @held.each do |socket|
+      socket.close
+    rescue
+    end
+  end
+end
+
+# Answers with a fixed status and body, and keeps what it was sent.
+private class RecordingServer
+  getter uri : URI
+  getter bodies = [] of String
+
+  def initialize(status : Int32 = 200, body : String = %({"partialSuccess":{}}))
+    @bodies = [] of String
+    bodies = @bodies
+
+    @server = HTTP::Server.new do |context|
+      bodies << (context.request.body.try(&.gets_to_end) || "")
+      context.response.status_code = status
+      context.response.print body
+    end
+
+    address = @server.bind_unused_port("127.0.0.1")
+    @uri = URI.parse("http://127.0.0.1:#{address.port}/v1/traces")
+
+    spawn(name: "recording-server") { @server.listen }
+  end
+
+  def requests : Int32
+    @bodies.size
+  end
+
+  def close : Nil
+    @server.close
+  rescue
+  end
+end
+
+# An endpoint nothing is listening on. Bound and closed rather than
+# guessed, so the port is one the kernel has just confirmed is free.
+private def refused_endpoint : URI
+  server = TCPServer.new("127.0.0.1", 0)
+  port = server.local_address.port
+  server.close
+  URI.parse("http://127.0.0.1:#{port}/v1/traces")
+end
+
+describe Burl::OTel::Exporter do
+  describe "the calling fiber" do
+    # **ADR-0044's first property, and the one required red of this
+    # slice.** The coordinator's original framing was a burl-ui frame
+    # time, which needs a window and a display and would be measuring
+    # raylib; this is the property underneath it, hermetically.
+    #
+    # The positive control is the point of the shape: replace the
+    # `@queue.push` in `Exporter#export` with a synchronous
+    # `@transport.post` and this example goes red on the FIRST push,
+    # because that push waits out the transport's five-second read
+    # timeout against a server that never answers.
+    it "keeps making progress while the export fiber is stuck in a POST" do
+      server = HungServer.new
+      transport = Burl::OTel::Transport.new(
+        server.uri,
+        timeout: 5.seconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 4096, batch_size: 1),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        # Get the export fiber genuinely stuck before measuring
+        # anything. Without this the fiber has not run at all when the
+        # loop below starts -- `#export` does not yield -- and the
+        # example would be measuring an idle exporter, which is the
+        # "probe with no positive control" shape: green either way.
+        exporter.export("wedge")
+        wait_until(5.seconds) { server.accepted > 0 }.should be_true
+
+        pushes = 500
+        counter = 0
+        pushed = 0
+
+        # A self-bounding loop rather than a bare duration assertion.
+        # It makes the example fail FAST under the mutation -- one push
+        # of five hundred -- instead of taking five hundred read
+        # timeouts to report the same thing.
+        #
+        # Two seconds for 500 deque pushes is four milliseconds each,
+        # against a real cost in the tens of nanoseconds. It is sized
+        # to survive this box under seven concurrent builds, and a
+        # synchronous implementation blows it on the first push by more
+        # than two orders of magnitude.
+        wall = 2.seconds
+        started = Time.instant
+
+        pushes.times do |index|
+          break if Time.instant - started > wall
+          exporter.export("span-#{index}")
+          pushed += 1
+          counter += 1
+        end
+
+        elapsed = Time.instant - started
+
+        pushed.should eq pushes
+        counter.should eq pushes
+        elapsed.should be < wall
+
+        # And the far end never answered, so the fiber really was
+        # parked for the whole of that. Without this the example would
+        # pass against a collector that replied instantly, which is not
+        # the case it exists to cover.
+        server.accepted.should be >= 1
+        exporter.health.sent.should eq 0
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+  end
+
+  describe "a dead collector" do
+    # The second required red. A clean run in which nothing was dropped
+    # cannot tell "it handled the overflow" from "it never sent
+    # anything", so the assertion is on a NONZERO drop count and on the
+    # queue being pinned, not on the absence of an error.
+    it "drops, pins the queue at capacity, and counts what it lost" do
+      endpoint = refused_endpoint
+      transport = Burl::OTel::Transport.new(
+        endpoint,
+        timeout: 500.milliseconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      capacity = 64
+      queue = Burl::OTel::Queue(String).new(capacity: capacity, batch_size: 16)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: queue,
+        tick: 1.millisecond,
+        backoff_steps: [1.millisecond],
+        resolver: fixed_resolver,
+      )
+
+      begin
+        pushes = capacity * 5
+        pushes.times { |index| exporter.export("item-#{index}") }
+
+        # Checked before anything yields. `#export` does not yield, so
+        # the export fiber has not run yet and these two are exact
+        # rather than approximate -- which is the difference between
+        # asserting the bound and asserting that something was bounded.
+        #
+        # **This is the memory assertion.** The queue is the only path
+        # in this shard by which pushing more can cost more, so its size
+        # is the measurement; an RSS reading on a box running seven
+        # builds would be noise wearing a number's clothes.
+        queue.size.should eq capacity
+        queue.dropped.should eq(pushes - capacity)
+
+        wait_until(10.seconds) { exporter.health.dropped > 0 }.should be_true
+
+        exporter.health.dropped.should eq(pushes - capacity)
+        exporter.health.state.should eq Burl::OTel::State::Failing
+        exporter.health.last_failure_kind.should eq Burl::OTel::FailureKind::ConnectionFailed
+      ensure
+        exporter.stop
+      end
+    end
+
+    # `Outcome#retryable?` is FALSE for a refused connection, and
+    # correctly so -- `Transport` must not re-POST it three times inside
+    # one attempt. Whether the runtime should pause before building the
+    # next batch is a different question, and this is the example that
+    # stops somebody "simplifying" `#congested?` down to
+    # `outcome.retryable?`.
+    it "backs off between batches when the collector is unreachable" do
+      transport = Burl::OTel::Transport.new(
+        refused_endpoint,
+        timeout: 500.milliseconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 1),
+        tick: 1.millisecond,
+        random: Random.new(20260924),
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("one")
+        wait_until(10.seconds) { exporter.backing_off? }.should be_true
+
+        exporter.backoff_attempts.should eq 1
+
+        remaining = exporter.backoff_remaining
+        remaining.should_not be_nil
+        # The ladder's first step is 5 s and the jitter is full-width
+        # downward, so the pause lies in (2.5 s, 5 s]. Asserting the
+        # interval rather than a value is what keeps this an assertion
+        # about the policy instead of one about a random number.
+        remaining.not_nil!.should be <= 5.seconds
+        remaining.not_nil!.should be > 2.seconds
+      ensure
+        exporter.stop
+      end
+    end
+
+    # The ladder reaches its cap and stays there. Untestable in real
+    # time -- 5 + 10 + 30 s before the fourth step -- which is the whole
+    # reason `backoff_steps` is a parameter.
+    it "climbs the backoff ladder and stops at its last step" do
+      transport = Burl::OTel::Transport.new(
+        refused_endpoint,
+        timeout: 500.milliseconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 256, batch_size: 1),
+        tick: 1.millisecond,
+        backoff_steps: [2.milliseconds, 4.milliseconds, 6.milliseconds],
+        resolver: fixed_resolver,
+      )
+
+      begin
+        64.times { |index| exporter.export("item-#{index}") }
+
+        wait_until(10.seconds) { exporter.backoff_attempts >= 3 }.should be_true
+
+        # Still failing, still consuming the queue, and the count does
+        # not go to four. A `Math.min` nobody exercises is a `Math.min`
+        # nobody has run.
+        sleep 100.milliseconds
+        exporter.backoff_attempts.should eq 3
+      ensure
+        exporter.stop
+      end
+    end
+  end
+
+  describe "#flush" do
+    # Required red three. The bound is the contract, not an observation
+    # about how fast the code happens to be.
+    it "returns within its timeout while the export fiber is stuck in a POST" do
+      server = HungServer.new
+      transport = Burl::OTel::Transport.new(
+        server.uri,
+        timeout: 10.seconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 64, batch_size: 1),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("wedge")
+        wait_until(5.seconds) { server.accepted > 0 }.should be_true
+
+        exporter.export("queued-behind-the-wedge")
+
+        started = Time.instant
+        flushed = exporter.flush(200.milliseconds)
+        elapsed = Time.instant - started
+
+        # `false` is the honest answer: nothing was posted and the
+        # method says so. A `true` here would be the shape ADR-0044 §7
+        # is about -- a caller told its telemetry left when it did not.
+        flushed.should be_false
+
+        # Two seconds against a requested two hundred milliseconds, and
+        # against a ten-second read timeout the fiber is sitting in. A
+        # `#flush` that waited for the fiber rather than for its own
+        # deadline misses this by a factor of fifty.
+        elapsed.should be < 2.seconds
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    # The reason the method exists: three spans and an exit.
+    it "delivers what is queued even though it is neither a full batch nor a full window" do
+      server = RecordingServer.new
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        # A batch this small could never be reached by the count rule,
+        # and the time rule is five seconds away. Without `#flush` a
+        # CLI exiting here sends nothing at all.
+        queue: Burl::OTel::Queue(String).new(capacity: 64, batch_size: 512),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("a")
+        exporter.export("b")
+        exporter.export("c")
+
+        exporter.health.sent.should eq 0
+
+        exporter.flush(10.seconds).should be_true
+        exporter.health.sent.should eq 3
+        exporter.health.state.should eq Burl::OTel::State::Working
+        server.bodies.should eq ["a,b,c"]
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    it "is a no-op on an exporter that has never exported anything" do
+      transport = Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        resolver: fixed_resolver,
+      )
+
+      exporter.flush(1.second).should be_true
+      exporter.stage.should eq Burl::OTel::Exporter::Stage::Idle
+    end
+  end
+
+  describe "a non-retryable failure" do
+    # Required red four. A 400 is what a plain-`http` endpoint against a
+    # TLS-only collector returns (ADR-0044 §6, measured on Paul's
+    # collector): a configuration error, and pausing on it would slow
+    # down the loop that surfaces the typo.
+    it "is recorded without an inter-batch backoff" do
+      server = RecordingServer.new(status: 400, body: "Client sent an HTTP request to an HTTPS server.")
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 1),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("one")
+        wait_until(10.seconds) { exporter.health.ever_failed? }.should be_true
+
+        exporter.health.last_failure_kind.should eq Burl::OTel::FailureKind::HttpError
+        exporter.backing_off?.should be_false
+        exporter.backoff_attempts.should eq 0
+        exporter.backoff_remaining.should be_nil
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    # The other arm, so the example above is a discrimination rather
+    # than an assertion that nothing ever backs off.
+    it "is distinguished from a 503, which does back off" do
+      server = RecordingServer.new(status: 503, body: "")
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 1),
+        tick: 1.millisecond,
+        random: Random.new(20260924),
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("one")
+        wait_until(10.seconds) { exporter.backing_off? }.should be_true
+
+        exporter.health.last_failure_kind.should eq Burl::OTel::FailureKind::HttpError
+        exporter.backoff_attempts.should eq 1
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+  end
+
+  describe "the dropped count" do
+    # Required red five. `Queue#take_dropped` zeroes, so a reader that
+    # used `Queue#dropped` instead would report the same loss on every
+    # export for the rest of the process -- which reads exactly like a
+    # collector that keeps losing spans.
+    it "rides exactly one export, not every export after it" do
+      server = RecordingServer.new
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      capacity = 4
+      queue = Burl::OTel::Queue(String).new(capacity: capacity, batch_size: 2)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: queue,
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        pushes = 10
+        pushes.times { |index| exporter.export("item-#{index}") }
+        queue.dropped.should eq(pushes - capacity)
+
+        # Two successful exports of two items each -- which is what
+        # makes this a test of "exactly once" rather than of "at least
+        # once".
+        wait_until(10.seconds) { exporter.health.sent >= capacity }.should be_true
+        wait_until(10.seconds) { server.requests >= 2 }.should be_true
+
+        exporter.health.sent.should eq capacity
+        exporter.health.dropped.should eq(pushes - capacity)
+        exporter.health.state.should eq Burl::OTel::State::Working
+        queue.dropped.should eq 0
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    it "counts items the encoder refused, even when that empties the batch" do
+      server = RecordingServer.new
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      # An encoder that refuses everything it is handed: the traces
+      # case is a span that was never finished.
+      encoder = ->(items : Array(String)) do
+        Burl::OTel::EncodedBatch.new("", 0, items.size)
+      end
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 2),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("a")
+        exporter.export("b")
+
+        wait_until(10.seconds) { exporter.health.dropped > 0 }.should be_true
+        exporter.health.dropped.should eq 2
+
+        # And nothing was posted, because there was nothing to post. An
+        # empty body would be a request the collector has to answer for
+        # no reason.
+        server.requests.should eq 0
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+  end
+
+  describe "a partial success" do
+    it "records what was accepted and what was refused, and does not back off" do
+      server = RecordingServer.new(
+        body: %({"partialSuccess":{"rejectedSpans":"1","errorMessage":"one was bad"}}),
+      )
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 2),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("a")
+        exporter.export("b")
+
+        wait_until(10.seconds) { exporter.health.state.rejecting? }.should be_true
+
+        exporter.health.sent.should eq 1
+        exporter.health.rejected.should eq 1
+        # ADR-0044 §6: a 200 with `partialSuccess` is a working
+        # collector. Backing off on it would be a pause taken against
+        # something that is fine.
+        exporter.backing_off?.should be_false
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+  end
+
+  describe "the fourth property" do
+    # `Tracer#span` guards its sink, so the encoder is the caller-
+    # supplied thing the runtime meets unguarded. The assertion is not
+    # that the raise is swallowed -- it is that the loop is still
+    # running afterwards, which is the half a `rescue` alone does not
+    # give you.
+    it "keeps looping after the encoder raises, and records it" do
+      server = RecordingServer.new
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      calls = 0
+      encoder = ->(items : Array(String)) do
+        calls += 1
+        raise "the encoder is having a bad day" if calls == 1
+        Burl::OTel::EncodedBatch.new(items.join(','), items.size, 0)
+      end
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 1),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("boom")
+        wait_until(10.seconds) { exporter.health.last_failure_kind.internal? }.should be_true
+
+        exporter.export("fine")
+        wait_until(10.seconds) { exporter.health.sent > 0 }.should be_true
+
+        exporter.health.sent.should eq 1
+        server.bodies.should eq ["fine"]
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    # The detail is the class name and never the message. ADR-0044 §3
+    # has no exemption for the exporter's own errors, and an exception
+    # raised inside an encoder is raised while holding the items.
+    it "records the class name of an encoder failure and never its message" do
+      transport = Burl::OTel::Transport.new(refused_endpoint, max_attempts: 1, sleeper: no_sleep)
+      encoder = ->(_items : Array(String)) do
+        raise ArgumentError.new("a note title nobody should ever see")
+        Burl::OTel::EncodedBatch.new("", 0, 0)
+      end
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 1),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      begin
+        exporter.export("one")
+        wait_until(10.seconds) { exporter.health.ever_failed? }.should be_true
+
+        exporter.health.last_failure_detail.should eq "ArgumentError"
+      ensure
+        exporter.stop
+      end
+    end
+  end
+
+  describe "the lifecycle" do
+    it "starts no fiber until something is exported" do
+      transport = Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        resolver: fixed_resolver,
+      )
+
+      exporter.stage.should eq Burl::OTel::Exporter::Stage::Idle
+      exporter.export("one")
+      exporter.stage.should eq Burl::OTel::Exporter::Stage::Running
+
+      exporter.stop
+    end
+
+    it "does not queue or restart after #stop" do
+      transport = Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep)
+      queue = Burl::OTel::Queue(String).new(capacity: 16, batch_size: 512)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: queue,
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+      )
+
+      exporter.stop
+      exporter.export("one")
+
+      queue.size.should eq 0
+      exporter.stage.should eq Burl::OTel::Exporter::Stage::Stopped
+    end
+  end
+
+  describe "DNS" do
+    # ADR-0044's consequences: `getaddrinfo` blocks the thread, and the
+    # scheduler here is cooperative and single-threaded, so one on the
+    # export fiber stalls the frame loop. The property is "once, at
+    # construction", and the counting resolver is how it is asserted
+    # without owning a nameserver.
+    it "is resolved once, at construction, and never again on the export path" do
+      server = RecordingServer.new
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      calls = [] of URI
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 1),
+        tick: 1.millisecond,
+        resolver: fixed_resolver(calls),
+      )
+
+      begin
+        calls.size.should eq 1
+
+        5.times { |index| exporter.export("item-#{index}") }
+        wait_until(10.seconds) { exporter.health.sent >= 5 }.should be_true
+
+        calls.size.should eq 1
+        exporter.resolved_address.should_not be_nil
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    # Deliberately NOT ADR-0044 §7's refusal. A CA file that will not
+    # load is a typo; a name that will not resolve is very often a
+    # laptop whose VPN is not up, and refusing would mean tracing could
+    # not be enabled at boot and could not recover without a restart.
+    it "records a resolution failure rather than raising out of the constructor" do
+      transport = Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep)
+      # A real resolver raises `Socket::Addrinfo::Error`, which is an
+      # `IO::Error`. The constructor for it is deprecated in Crystal
+      # 1.19 in favour of a `.from_os_error` that wants an errno, and
+      # the class is not what is under test here: the constructor's
+      # rescue is unconditional, so every exception a resolver can raise
+      # takes the same path.
+      failing = ->(_uri : URI) : Socket::IPAddress do
+        raise IO::Error.new("Name or service not known")
+      end
+
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        resolver: failing,
+      )
+
+      exporter.resolved_address.should be_nil
+      exporter.health.last_failure_kind.should eq Burl::OTel::FailureKind::ConnectionFailed
+      exporter.health.state.should eq Burl::OTel::State::Failing
+    end
+  end
+
+  # ADR-0044's second property. A gate rather than a paragraph, in
+  # `transport_spec.cr`'s style: the export fiber is exactly where
+  # somebody reaches for a `puts` to work out why nothing is arriving,
+  # and in `burl-mcp` stdout is the JSON-RPC stream.
+  describe "stdout" do
+    it "is not written by the runtime, and neither is Log" do
+      {"src/burl_otel/exporter.cr", "src/burl_otel/trace_exporter.cr"}.each do |path|
+        source = File.read(File.join(__DIR__, "..", path))
+
+        # Comments are stripped first: this file's own header discusses
+        # `puts` at length, and a grep over prose counts mentions.
+        code = source.lines.reject(&.lstrip.starts_with?('#')).join('\n')
+
+        code.should_not match(/\bputs\b/)
+        code.should_not match(/\bprint\b/)
+        code.should_not match(/\bSTDOUT\b/)
+        code.should_not match(/\bLog\./)
+      end
+    end
+  end
+end
+
+describe Burl::OTel::TraceExporter do
+  # The one place in this suite that knows what a span is, which is the
+  # §8 seam stated as a fact about the files rather than as a comment.
+  it "wires a Tracer to the runtime and posts a conformant OTLP body" do
+    server = RecordingServer.new
+    transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String)
+
+    exporter = Burl::OTel::TraceExporter.build(
+      transport,
+      resource,
+      queue: Burl::OTel::Queue(Burl::OTel::Span).new(capacity: 64, batch_size: 512),
+      tick: 1.millisecond,
+    )
+    tracer = Burl::OTel::TraceExporter.tracer(exporter)
+
+    begin
+      tracer.span("database.save") { }
+      tracer.span("protocol.handle_line") { }
+
+      exporter.flush(10.seconds).should be_true
+      exporter.health.sent.should eq 2
+
+      server.bodies.size.should eq 1
+      document = JSON.parse(server.bodies.first)
+      spans = document["resourceSpans"][0]["scopeSpans"][0]["spans"]
+      spans.as_a.size.should eq 2
+      spans[0]["name"].as_s.should eq "database.save"
+      # The hex-id rule, which is the one ADR-0044 §6 measured Paul's
+      # collector actually rejecting.
+      spans[0]["traceId"].as_s.should match(/\A[0-9a-f]{32}\z/)
+    ensure
+      exporter.stop
+      server.close
+    end
+  end
+
+  it "gives the tracer the exporter's own health record and not a second one" do
+    transport = Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep)
+    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String)
+    exporter = Burl::OTel::TraceExporter.build(transport, resource)
+    tracer = Burl::OTel::TraceExporter.tracer(exporter)
+
+    # ADR-0044 §7 forbids a second source of truth about whether
+    # telemetry is working, and two records that disagree while each is
+    # internally consistent is exactly how that happens.
+    tracer.health.should be(exporter.health)
+
+    exporter.stop
+  end
+end
