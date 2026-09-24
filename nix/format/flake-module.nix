@@ -26,7 +26,7 @@
 # would cost this check its meaning.
 #
 # One derivation covering every path rather than one per shard, because
-# `crystal tool format backend todotxt plantuml raylib-widgets ui play.cr
+# `crystal tool format backend burl-otel todotxt plantuml raylib-widgets ui play.cr
 # seed_playground.cr` is the one invocation the ticket measured and
 # splitting it would mean re-deriving which paths travel together a
 # second time. `play.cr` and `seed_playground.cr` live at the repo root
@@ -42,6 +42,7 @@
         root = ../..;
         fileset = lib.fileset.unions [
           ../../backend
+          ../../burl-otel
           ../../todotxt
           ../../plantuml
           ../../raylib-widgets
@@ -64,7 +65,7 @@
           # note below could be printed -- and the note is the entire
           # point of catching it.
           set +e
-          crystal tool format --check backend todotxt plantuml raylib-widgets ui play.cr seed_playground.cr
+          crystal tool format --check backend burl-otel todotxt plantuml raylib-widgets ui play.cr seed_playground.cr
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then

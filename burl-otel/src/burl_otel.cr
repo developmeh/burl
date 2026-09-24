@@ -47,9 +47,12 @@
 #   `"SPAN_KIND_INTERNAL"`. The standard mapping permits the names;
 #   OTLP forbids them.
 # - **64-bit ints are JSON STRINGS.** `"timeUnixNano": "17..."`.
-# - **A 4xx/5xx body is PROTOBUF even for a JSON request** -- a
-#   `Status` message. Do not parse it as JSON, and do not report the
-#   parse failure as the reason the export failed.
+# - **Do not parse an error body at all.** The spec says every 4xx/5xx
+#   body is a protobuf `Status` message even for a JSON request;
+#   Paul's collector sends JSON (measured 2026-09-24). Neither format
+#   can be assumed, so read the status code and `Retry-After` and
+#   treat the body as opaque diagnostic text. Never report a failure to
+#   parse it as the reason the export failed.
 #
 # Retry only 429/502/503/504, honour `Retry-After`, and never retry any
 # other 4xx -- a 400 is what a plain-`http` endpoint against a TLS-only

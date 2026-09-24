@@ -24,4 +24,16 @@ homepage: https://sr.ht/~ninjapanzer/burl
 # Everything here is stdlib: `http/client`, `openssl`, `json`, `random`.
 # A dependency added below is a decision that has to answer §5's audit
 # on its own account.
-crystal: ">= 1.14.0"
+# **1.19.0, not the `>= 1.14.0` every other shard here declares**, and
+# the difference is real rather than tidiness: `Time::Instant` and
+# `Time.instant` arrived in Crystal 1.19.0 as the replacement for the
+# now-deprecated `Time.monotonic`, and `span.cr` times every span with
+# them. A shard resolving on 1.14 would install and then fail to
+# compile, which is the worst of the three possible outcomes.
+#
+# The siblings' floors are wrong for the same reason and are NOT fixed
+# here -- `backend/src/burl/database.cr` and `discovery/browser.cr`
+# already call `Time.instant` under a declared floor of 1.14.0. That is
+# a found-not-fixed for *Open* rather than something this shard should
+# change on its neighbours' behalf.
+crystal: ">= 1.19.0"
