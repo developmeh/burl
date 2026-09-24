@@ -123,6 +123,28 @@ grep -q 'InjectedFault' "$report" ||
 grep -qF "$work/notes.burl" "$report" ||
   fail "$report does not name the database that was open"
 
+# #563's section, and this is the only place it is asserted through the
+# real binary. The unit spec drives `CrashReport.render` with a
+# `Connection` it built itself, so it cannot tell a working
+# `App#crash_context` from one that hands over nil -- and nil renders a
+# section too, saying "Not recorded.". The greps below are the
+# difference: the heading, two rows only a real read produces, and the
+# refusal of the not-recorded text.
+#
+# It is the whole reason the section exists. burl crashed once with
+# `database disk image is malformed` and the report it wrote carried
+# nothing at all about the connection; thirteen reproduction arms exist
+# because of it.
+grep -q '### The database connection' "$report" ||
+  fail "$report has no section for the connection's own state"
+grep -q '^| saves issued | [0-9]' "$report" ||
+  fail "$report does not carry a counter read off the live handle"
+grep -q '^| inode at open | [0-9]' "$report" ||
+  fail "$report does not carry the inode this handle opened"
+if grep -q 'Not recorded\.' "$report"; then
+  fail "$report says the connection was not recorded, on a run that had one open"
+fi
+
 # Privacy, stated in the artifact itself rather than assumed. burl has no
 # telemetry and this file must not become the first of it, so the notice
 # has to be in the thing somebody is about to email.
