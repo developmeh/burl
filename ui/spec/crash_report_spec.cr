@@ -59,6 +59,7 @@ private def sample_context(
   unsaved_body : Bool = true,
   in_memory : Bool = false,
   database_path : String? = "/home/someone/notes.burl",
+  connection : Burl::UI::CrashReport::Connection? = nil,
 )
   Burl::UI::CrashReport::Context.new(
     version: "1.24.0",
@@ -70,6 +71,51 @@ private def sample_context(
     saving: true,
     unsaved_body: unsaved_body,
     buffer: buffer,
+    connection: connection,
+  )
+end
+
+# A connection in the ordinary mid-session shape (#563): open for hours,
+# saving, WAL and shm present, inode unmoved. Every example that matters
+# overrides one field of it and asserts the report *stops* saying the
+# ordinary thing -- which is the only way to tell a live field from a
+# field stuck on its boring answer.
+private def sample_connection(
+  current_inode : UInt64? = 4242_u64,
+  inode_replaced : Bool? = false,
+  wal_present : Bool? = true,
+  wal_bytes : Int64? = 4096_i64,
+  data_version : Int64? = 91_i64,
+  page_count : Int64? = 10_368_i64,
+  needs_compaction : Bool? = false,
+  unreadable : Array(String) = [] of String,
+)
+  Burl::UI::CrashReport::Connection.new(
+    opened_at: Time.local(2026, 9, 16, 9, 30, 0),
+    open_for: 3.hours + 12.minutes + 5.seconds,
+    external_changes_seen: 17,
+    saves_issued: 214,
+    compactions_issued: 2,
+    migrated_at_open: false,
+    opened_inode: 4242_u64,
+    current_inode: current_inode,
+    inode_replaced: inode_replaced,
+    data_version: data_version,
+    page_size: 4096_i64,
+    page_count: page_count,
+    freelist_count: 12_i64,
+    schema_cookie: 61_i64,
+    user_version: 25_i64,
+    file_bytes: 42_479_767_i64,
+    wal_present: wal_present,
+    wal_bytes: wal_bytes,
+    shm_present: true,
+    shm_bytes: 32_768_i64,
+    freelist_bytes: 49_152_i64,
+    garbage_bytes: 3_335_511_i64,
+    reclaimable_bytes: 3_384_663_i64,
+    needs_compaction: needs_compaction,
+    unreadable: unreadable,
   )
 end
 
@@ -236,6 +282,93 @@ describe Burl::UI::CrashReport do
       md.should contain "## What failed"
       md.should contain "nothing here to recover"
     end
+
+    # #563's section, and the acceptance question it is written against:
+    # if `database disk image is malformed` happened again tomorrow,
+    # would the report on disk let somebody name the cause? Every
+    # example below is a case where a field says something other than
+    # the boring answer, because the boring answer is also what a field
+    # that has stopped working says.
+    describe "the connection section" do
+      it "says plainly when nothing was recorded, rather than omitting the section" do
+        # An absent section and a section full of blanks read the same
+        # in a rendered table and are different findings: this one means
+        # burl never got as far as looking.
+        md = Burl::UI::CrashReport.render(raised, sample_context)
+        md.should contain "### The database connection"
+        md.should contain "Not recorded."
+      end
+
+      it "reports the handle's age and what it has issued" do
+        md = Burl::UI::CrashReport.render(raised, sample_context(connection: sample_connection))
+        md.should contain "| handle open for | 3h 12m 5s |"
+        md.should contain "| external changes seen | 17 |"
+        md.should contain "| saves issued | 214 |"
+        md.should contain "| compactions issued | 2 |"
+      end
+
+      it "calls out a file that was replaced under the open handle" do
+        # The one fact the #563 specimen turned on. A matching pair is
+        # rendered as "same file"; this is the other case, and without
+        # it the row is two integers a reader compares by eye.
+        md = Burl::UI::CrashReport.render(
+          raised,
+          sample_context(connection: sample_connection(
+            current_inode: 999_u64, inode_replaced: true)))
+        md.should contain "| inode at open | 4242 |"
+        md.should contain "**REPLACED**"
+      end
+
+      it "says a matching pair is the same file" do
+        md = Burl::UI::CrashReport.render(raised, sample_context(connection: sample_connection))
+        md.should contain "(same file)"
+        md.should_not contain "REPLACED"
+      end
+
+      it "calls out a sidecar that is gone from under the handle" do
+        md = Burl::UI::CrashReport.render(
+          raised, sample_context(connection: sample_connection(wal_present: false, wal_bytes: nil)))
+        md.should contain "unlinked from under an open handle"
+      end
+
+      it "reports sidecar sizes when they are there" do
+        md = Burl::UI::CrashReport.render(raised, sample_context(connection: sample_connection))
+        md.should contain "| -wal | 4096 bytes |"
+        md.should contain "| -shm | 32768 bytes |"
+      end
+
+      it "keeps the schema cookie and the user version apart" do
+        # They are different pragmas and `Burl::Stats` calls the second
+        # one `schema_version`, so a report that labelled them loosely
+        # would be read wrong by somebody holding both.
+        md = Burl::UI::CrashReport.render(raised, sample_context(connection: sample_connection))
+        md.should contain "| schema_version (cookie) | 61 |"
+        md.should contain "| user_version | 25 |"
+      end
+
+      it "distinguishes a gate that answered no from a gate nobody asked" do
+        asked = Burl::UI::CrashReport.render(
+          raised, sample_context(connection: sample_connection(needs_compaction: false)))
+        asked.should contain "| needs compaction (last answer) | no |"
+
+        never = Burl::UI::CrashReport.render(
+          raised, sample_context(connection: sample_connection(needs_compaction: nil)))
+        never.should contain "not asked this session"
+      end
+
+      it "names the reads that raised, beside the rows they left unknown" do
+        # The property that makes the whole section quotable: a nil
+        # because the database has stopped answering has to be
+        # distinguishable from a nil because there was nothing to say.
+        md = Burl::UI::CrashReport.render(
+          raised,
+          sample_context(connection: sample_connection(
+            data_version: nil, page_count: nil,
+            unreadable: ["data_version", "page_count"])))
+        md.should contain "| data_version | unknown |"
+        md.should contain "Could not be read: data_version, page_count."
+      end
+    end
   end
 
   describe ".write!" do
@@ -249,6 +382,35 @@ describe Burl::UI::CrashReport do
           File.basename(path).should eq "report.md"
           File.dirname(File.dirname(path)).should eq root
           File.read(path).should contain "half a sentence nobody has saved yet"
+        end
+      ensure
+        FileUtils.rm_rf(root) if Dir.exists?(root)
+      end
+    end
+
+    # #563's most important property, at the end it can be asserted from:
+    # the report still lands when nothing about the connection could be
+    # read. `Burl::ConnectionState.of` is the half that turns a raising
+    # PRAGMA into a nil field and a name in `unreadable`
+    # (`backend/spec/connection_state_spec.cr` builds a genuinely broken
+    # connection and asserts it); this is the half that proves such a
+    # record still becomes a file. The case it exists for is precisely a
+    # database that has stopped answering.
+    it "writes the report when nothing about the connection could be read" do
+      root = File.tempname("burl-crash-spec")
+      begin
+        with_env({"BURL_UI_CRASH_DIR" => root}) do
+          blank = Burl::UI::CrashReport::Connection.new(
+            unreadable: %w[data_version page_count user_version])
+          path = Burl::UI::CrashReport.write!(
+            raised, sample_context(connection: blank)).not_nil!
+          body = File.read(path)
+          # The buffer is the half the person wants back, and it is
+          # still there -- the connection failing must not cost them
+          # their unsaved text.
+          body.should contain "half a sentence nobody has saved yet"
+          body.should contain "| data_version | unknown |"
+          body.should contain "Could not be read: data_version, page_count, user_version."
         end
       ensure
         FileUtils.rm_rf(root) if Dir.exists?(root)

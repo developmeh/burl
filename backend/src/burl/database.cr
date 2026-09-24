@@ -161,8 +161,138 @@ module Burl
     # of a lineage in.
     getter? in_memory : Bool
 
+    # ## What this handle has been through (#563, ADR-0044 §2)
+    #
+    # Six pieces of connection state, and the reason they are here
+    # rather than in a tracing side table is the reason ADR-0044 §2
+    # gives: they are worth having with tracing switched off for ever.
+    # `Burl::ConnectionState` is the reader that assembles them, and
+    # `CrashReport::Context` is the consumer that exists today.
+    #
+    # The ticket is what decides the list. burl crashed once with
+    # `database disk image is malformed`, the report it wrote carried
+    # mode, selected note, frame, save-in-flight and body-unsaved --
+    # everything about the app and nothing about the connection -- and
+    # thirteen reproduction arms exist because no occurrence has ever
+    # carried these.
+    #
+    # All of them are plain fields on this object: no query, no lock, no
+    # allocation, and nothing here can raise. That matters because the
+    # one consumer reads them while something is already going wrong.
+
+    # When this handle was opened.
+    #
+    # **Wall clock, so a handle's age moves if the system clock does.**
+    # The alternative is `Time.monotonic`, which is immune to that and
+    # excludes time the machine spent suspended -- and "how many hours
+    # has this been open" is the question #563 asked about a laptop
+    # notebook, where the suspended hours are hours the handle was open.
+    # Neither answer is unconditionally right; this one is the one the
+    # ticket wanted, and this sentence is why.
+    getter opened_at : Time
+
+    # The inode at `@path` when this handle opened it, or nil for an
+    # `.in_memory` session and for a path that could not be `stat`ed.
+    #
+    # **It is a proxy for the inode SQLite holds, not that inode.** The
+    # honest read would be the descriptor inside SQLite, which Crystal
+    # cannot reach and `/proc` only reaches on Linux. What makes the
+    # proxy sound is that SQLite keeps the main database file open for
+    # the life of the connection and does not reopen it, so the inode it
+    # holds is the one that was at the path when `.connect` ran -- which
+    # is what this records.
+    #
+    # Compared against the inode *now* at the path, it answers the
+    # question the #563 specimen turned on: that file had its `-wal` and
+    # `-shm` marked `(deleted)` while the main database inode was
+    # unchanged, and that divergence is the single most diagnostic fact
+    # anybody recovered from it.
+    getter opened_inode : UInt64?
+
+    # How many times `App#detect_external_change!` has seen
+    # `PRAGMA data_version` move on this handle; `#note_external_change!`
+    # is the increment point.
+    #
+    # It counts *consumed* moves: the UI increments at the line where it
+    # adopts the new version, after the reload, so a poll that raised
+    # and will be retried next frame is counted once when it finally
+    # succeeds rather than once per attempt.
+    getter external_changes_seen : Int32 = 0
+
+    # How many times `#save` has been entered on this handle past its
+    # missing-file refusal.
+    #
+    # **"Issued", not "completed", and the difference is deliberate.** A
+    # save that found the lean tail already current did no file work; a
+    # save that raised `CheckpointBusy` wrote nothing at all. Both are
+    # counted, because what a diagnosis wants from this number is how
+    # hard this handle has been driven, and a save refused by a peer
+    # holding the WAL is a fact about the session rather than a
+    # non-event.
+    getter saves_issued : Int32 = 0
+
+    # :ditto: for `#compact!`, on the same "issued" reading.
+    getter compactions_issued : Int32 = 0
+
+    # Did `Migrate.run` write anything on the way in?
+    #
+    # **This is not the `migrated_by_version` ADR-0044 §2 names**, and
+    # the difference is that this one does not survive the process: it
+    # is a fact about *this* open, not about the file. The persistent
+    # field needs somewhere in the `.burl` to live and this file has no
+    # table it can honestly go in -- `file_settings` is ADR-0040's
+    # portable allowlist and is inside the Merkle hash -- so it is a
+    # schema decision rather than an implementation detail, and it is
+    # deliberately not taken here.
+    #
+    # What this buys in the meantime is the #542 shape: a report saying
+    # "migrated at open: yes" beside a `burl version` line names the
+    # binary that ran the ladder on the file this session is holding.
+    getter? migrated_at_open : Bool = false
+
+    # The answer `#needs_compaction?` last gave, or nil if it has never
+    # been asked on this handle.
+    #
+    # **Read back, never recomputed**, and that is the whole reason it
+    # exists: `#needs_compaction?` walks the object graph with a
+    # recursive CTE, and a crash report that re-ran it would be doing
+    # the most expensive read in this class against a database that has
+    # just stopped answering. "Never asked" and "asked, said no" stay
+    # different answers, which is what `nil` is for.
+    getter last_needs_compaction : Bool?
+
     private def initialize(@path, @db, @in_memory = false)
       @merkle = Merkle.new(@db)
+      @opened_at = Time.local
+      # Not for an in-memory session: `.in_memory`'s path names where the
+      # database *would* go, and `#in_memory?`'s own comment is the
+      # warning -- a file can perfectly well be sitting there already,
+      # and recording its inode would be recording a stranger's.
+      @opened_inode = @in_memory ? nil : self.class.inode_of(@path)
+    end
+
+    # The inode at `path`, or nil if it cannot be `stat`ed.
+    #
+    # `LibC.stat` rather than `File.info`, because `File::Info` exposes
+    # no inode -- measured on crystal 1.19.1, where `info.inode` is
+    # `undefined method` -- and reaching into its private `@stat` would
+    # be a worse way to say the same thing. See `#with_exclusive_file`,
+    # whose lock key wants the same number for a different reason.
+    def self.inode_of(path : String) : UInt64?
+      return nil unless LibC.stat(path, out stat).zero?
+      stat.st_ino.to_u64
+    end
+
+    # Record that `PRAGMA data_version` moved. `App#detect_external_change!`
+    # is the only production caller; see `#external_changes_seen`.
+    def note_external_change! : Int32
+      @external_changes_seen += 1
+    end
+
+    # Record that the migration ladder wrote to this file on the way in.
+    # `.open` is the only caller; see `#migrated_at_open?`.
+    protected def note_migration! : Nil
+      @migrated_at_open = true
     end
 
     # Opens an existing `.burl`. SQLite parses a file from the front and
@@ -230,6 +360,10 @@ module Burl
       # `Burl::SchemaKnowledge`'s header for why the schema is asked
       # instead of `PRAGMA user_version`.
       SchemaKnowledge.remember!(database.db)
+      # #563: recorded whether or not the save below succeeds. What a
+      # report wants to know is that the ladder wrote to this file under
+      # this binary; a busy checkpoint afterwards leaves that true.
+      database.note_migration! if migrated
       if migrated
         begin
           database.save
@@ -463,6 +597,15 @@ module Burl
     # until the pruning had already happened (ticket #446).
     def save : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
+      # #563, and the placement is the whole of what there is to say
+      # about it. `#rebuild_lean_tail` owns an ordering nothing may
+      # disturb -- the checkpoint's result row is read, and a blocked
+      # checkpoint raises *before* `page_count`, before the truncate,
+      # before a byte moves. This is a field write on this object above
+      # all of that: it takes no lock, touches no SQLite state, reads no
+      # file and cannot raise, so every statement below it runs in the
+      # order and the condition it ran in before.
+      @saves_issued += 1
       prune_checkpoints_if_due!
       prune_consumed_records_if_due!
       with_exclusive_file { |file| rebuild_lean_tail(file) }
@@ -558,6 +701,14 @@ module Burl
     # two hard links to one inode, which the kernel would treat as one
     # file and this treats as two — the honest key is device+inode, and
     # Crystal's `File::Info` does not expose either.
+    #
+    # **`File::Info` still does not, and the number is reachable anyway**
+    # (#563): `.inode_of` reads it through `LibC.stat`. That closes the
+    # stated obstacle and settles nothing else — changing this key
+    # changes which pairs of openers exclude each other, which is
+    # `backend/spec/concurrency_spec.cr`'s subject and not a thing to do
+    # in passing. Noted here so the sentence above is not read as "this
+    # cannot be done".
     #
     # ## What this gives up
     #
@@ -896,8 +1047,18 @@ module Burl
     # affordable once per autosave tick, which is tens of seconds apart,
     # and would not be per frame. `Merkle#garbage_bytes` documents the
     # phrasing that got it there from 87 ms.
+    #
+    # The answer is kept in `#last_needs_compaction` on the way out
+    # (#563). Only the answer -- the thresholds it was taken against are
+    # arguments, and a caller that passed its own would make a
+    # remembered pair of them a thing to keep in sync for no reader.
     def needs_compaction?(min_bytes : Int64 = COMPACT_MIN_BYTES,
                           min_ratio : Float64 = COMPACT_MIN_RATIO) : Bool
+      @last_needs_compaction = measure_needs_compaction?(min_bytes, min_ratio)
+    end
+
+    private def measure_needs_compaction?(min_bytes : Int64,
+                                          min_ratio : Float64) : Bool
       # Nothing on disk is nothing to compact -- an `.in_memory`
       # session, or a file deleted out from under a running app. Same
       # guard `#save` makes, and asked first so the PRAGMAs below are
@@ -1081,6 +1242,12 @@ module Burl
                  checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS,
                  consumed_keep_days : Int32 = CONSUMED_KEEP_DAYS) : Nil
       raise NotFoundError.new(@path) unless File.exists?(@path)
+      # #563, outside `#with_exclusive_file` for `#save`'s reason: the
+      # prune/prune/prune/gc/VACUUM/rebuild sequence inside the lock is
+      # one composition where each step is useless without the next, and
+      # a counter has no business between any two of them. Above the
+      # lock it cannot reorder anything, and it cannot raise.
+      @compactions_issued += 1
       with_exclusive_file do |file|
         @merkle.prune_history!(history_keep, history_max_age_days)
         @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,

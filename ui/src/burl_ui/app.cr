@@ -3123,6 +3123,17 @@ module Burl
         # Both only once the read came back whole. `@reload_incomplete`
         # is cleared inside `#reload_from_disk!`, at the end of the run
         # that finished.
+        #
+        # #563's counter goes on this line and not at the top of the
+        # method, and the placement is the whole of the decision. The
+        # early return above is `version == @db_data_version &&
+        # !@reload_incomplete`, so an *incomplete* reload falls through
+        # it with the version unmoved -- counting at entry would count
+        # those, and counting after the early return would count a torn
+        # read once per retrying frame. Here the question asked is the
+        # one the field's name claims: did `PRAGMA data_version` move,
+        # and did this session finish adopting the move.
+        @db.note_external_change! if version != @db_data_version
         @db_data_version = version
         @torn_read_since = nil
 
