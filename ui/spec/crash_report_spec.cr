@@ -56,6 +56,7 @@ end
 # the override it reads as.
 private def sample_context(
   buffer : String? = "half a sentence nobody has saved yet",
+  mode : String = "EditBody",
   unsaved_body : Bool = true,
   in_memory : Bool = false,
   database_path : String? = "/home/someone/notes.burl",
@@ -65,7 +66,7 @@ private def sample_context(
     version: "1.24.0",
     database_path: database_path,
     in_memory: in_memory,
-    mode: "EditBody",
+    mode: mode,
     selected_note_id: 42_i64,
     frame: 137,
     saving: true,
@@ -165,6 +166,19 @@ describe Burl::UI::CrashReport do
       state_at = md.index("## State at the crash").not_nil!
       buffer_at.should be < fault_at
       fault_at.should be < state_at
+    end
+
+    # ADR-0045 8: a crash while the guidance box is being edited keeps
+    # THAT buffer, under its own heading, and claims neither of the
+    # note's two sentences -- this file never reads the database, so
+    # it cannot know whether the guidance was already written.
+    it "keeps the guidance buffer under its own heading while guidance is edited" do
+      md = Burl::UI::CrashReport.render(raised, sample_context(buffer: "## Rules\n\n- never deploy on a Friday", mode: "EditGuidance"))
+      md.should contain "## The guidance being edited"
+      md.should contain "## Rules\n\n- never deploy on a Friday"
+      md.should_not contain "## The open note's text"
+      md.should_not contain "This is the only copy."
+      md.index("## The guidance being edited").not_nil!.should be < md.index("## What failed").not_nil!
     end
 
     it "keeps the buffer verbatim" do

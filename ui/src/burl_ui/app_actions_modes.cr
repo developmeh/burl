@@ -97,6 +97,14 @@ module Burl
             # of its callers.
             close_spell_menu if @mode == Mode::SpellMenu
             leave_body_editor! if @mode == Mode::EditBody
+            # The guidance box leaves the way the real Escape key leaves it
+            # (`#update_edit_guidance`), which WRITES the text. Without
+            # this arm the named action fell through to the mode reset
+            # below and threw the edit away -- so every scenario that
+            # typed into the box and pressed `escape` was asserting a
+            # discard the person at the keyboard never gets. Found by
+            # `guidance-markdown-kept` reading back the seed (ADR-0045).
+            leave_guidance_editor! if @mode == Mode::EditGuidance
             if @mode == Mode::Settings
               @settings_menu.close
               # Leaving the panel with the dropdown still flagged open
