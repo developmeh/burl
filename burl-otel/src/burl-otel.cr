@@ -112,6 +112,23 @@
 # That constraint costs nothing today and is the only thing that makes
 # the later work cheap.
 
+# **This file is `burl-otel.cr` with a HYPHEN while the directory beside
+# it is `burl_otel/` with an UNDERSCORE, and neither is free to change.**
+#
+# Crystal resolves a bare `require "burl-otel"` against
+# `lib/burl-otel/src/burl-otel.cr` -- the filename has to match the
+# SHARD NAME, hyphen included. `HANDOFF.md` records this rule and it was
+# hit anyway: the first `require "burl-otel"` from `backend/` failed
+# with `can't find file 'burl-otel'`, which reads as a missing
+# `shards install` rather than as a naming rule, and the nix build that
+# produced it reported `exit=0` because the status came off a `tail`.
+#
+# The subdirectory keeps the underscore because every relative
+# `require "./burl_otel/..."` below resolves by PATH rather than by
+# shard name, and because that is Crystal's own convention inside a
+# shard. The two spellings are both correct and are not a typo for
+# somebody to tidy into agreement.
+#
 # Stdlib only, and the list is short on purpose -- ADR-0044 §5 is that
 # this shard exists because the alternatives brought dependencies with
 # them. `uri` is here for `URI.decode`, which is what percent-decodes an

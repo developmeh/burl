@@ -77,6 +77,20 @@
           ../todotxt/shard.yml
         ];
       };
+      # burl-otel (#563), reached TRANSITIVELY: `ui/` does not require
+      # it, `backend/` does, and a vendored shard has to bring its own
+      # dependencies because a nix build has no working tree to walk
+      # up out of. Found by `burl-ui` failing with
+      # `can't find file 'burl-otel'` the moment backend/shard.yml
+      # grew the dependency -- the backend derivations were already
+      # green, because they vendor it themselves.
+      burlOtelSrc = lib.fileset.toSource {
+        root = ../burl-otel;
+        fileset = lib.fileset.unions [
+          ../burl-otel/src
+          ../burl-otel/shard.yml
+        ];
+      };
       widgetsSrc = lib.fileset.toSource {
         root = ../raylib-widgets;
         fileset = lib.fileset.unions [
@@ -511,10 +525,11 @@
       # of that list, and this is exactly the second copy it means.
       backendVendorShards = (import ../backend/shards.nix { inherit pkgs lib; }).vendorShards;
       vendorShardsHeadless = ''
-        mkdir -p lib/burl-backend lib/raylib-widgets lib/todotxt lib/db lib/sqlite3 lib/cmark lib/clay-cr
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/todotxt lib/burl-otel lib/db lib/sqlite3 lib/cmark lib/clay-cr
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
         cp -r ${todotxtSrc}/. lib/todotxt/
+        cp -r ${burlOtelSrc}/. lib/burl-otel/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/
