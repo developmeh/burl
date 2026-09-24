@@ -206,9 +206,9 @@ module Burl
       # would make the refusal describe a configuration nobody is in.
       #
       # An edit also clears the refusal, on `@tracing_refusal`'s own
-      # rule — and clears the test result, because `Sent. Trace id ...`
-      # names a span sent to the address that was in the field when the
-      # button was pressed.
+      # rule -- and clears the test result, because `Queued. Trace id ...`
+      # names a span queued for the address that was in the field when
+      # the button was pressed.
       def commit_tracing_fields! : Nil
         @settings.tracing_endpoint = @tracing_endpoint_field.text
         @settings.tracing_ca_file = @tracing_ca_field.text
@@ -293,11 +293,32 @@ module Burl
         Burl::Trace.tracer.span("burl.tracing.test") do |span|
           trace_id = span.trace_id.hexstring
         end
-        # "Sent" is what burl knows: the span reached the exporter's
-        # queue. Whether the collector took it is the status line's
-        # question, one line up, and answering it here would be this
-        # panel claiming a round trip it never made.
-        @tracing_test_result = "Sent. Trace id #{trace_id}."
+        # **"Queued", not "Sent", and the real-display pass is why.**
+        #
+        # The comment this replaces already conceded the point -- *"the
+        # span reached the exporter's queue"* -- and said `Sent.` anyway.
+        # Driven on a real display the two lines appear together, and
+        # they contradict each other in the panel:
+        #
+        #     On. Nothing has been sent yet.
+        #     Sent. Trace id c97da0c2df044e3e02f26deda89ab510.
+        #
+        # Both are true. The status line is `Health`, which knows what
+        # left the process; this line is the button, which knows what
+        # entered the queue. **Measured: nothing had reached a real sink
+        # at 2.5 s, and 733 bytes had at 9 s** -- the batch boundary is
+        # five seconds, so the gap is a design property rather than a
+        # race, and it is wide enough for a person to read both lines.
+        #
+        # Claiming a send burl has not made is ADR-0044 §7's shape in
+        # miniature, which is the one thing this panel exists not to do.
+        # The trace id is still printed, because printing it BEFORE
+        # anybody goes looking is the whole point of the button.
+        #
+        # **PROPOSED WORDING, pending Paul.** User-facing text is his
+        # call rather than mine; *Open* carries it beside the crash
+        # notice, with the measurement above.
+        @tracing_test_result = "Queued. Trace id #{trace_id}."
       end
 
       # What the panel says about whether telemetry is arriving.
