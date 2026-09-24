@@ -59,61 +59,45 @@ module Burl
       # a chord is for the person who already knows the verb exists, and
       # a menu row is how anyone finds out.
       #
-      # This row costs three render goldens — `context-menu-open`,
-      # `context-menu-over-row`, `context-menu-format-switched`, the
-      # only three that photograph this menu open. The menu is sized to
-      # exactly `rows * CONTEXT_MENU_ROW_H`, so a fifth verb makes it
-      # 22px taller and shifts the `Format:` header and its four entries
-      # down by the same amount; the harness allows zero differing
-      # pixels. They were re-recorded in their own commit, after this
-      # one, with the `.rules` checked first — the discipline `7f50ce1`
-      # used for the footer's size string, and the reason ticket #124
-      # gives for it: a golden re-recorded in the same commit as the
-      # change stops being evidence that the change was intentional.
+      # **`Delete` is the last row, and that is the one placement rule
+      # this list is built around.** It is the only entry with no prompt
+      # in front of it, so nothing may sit below it: a click that
+      # overshoots `Delete` downwards has to land on the menu's edge, not
+      # on another verb. `Archive` sits directly above it for the same
+      # reason in reverse -- the two verbs that take a note out of the
+      # tree are kept together, at the bottom, away from everything
+      # benign.
       #
-      # **Two of those three, since #374.** The `View:` section below is
-      # drawn only over a todotxt note, so `context-menu-open` and
-      # `context-menu-over-row` moved 88px worth and
-      # `context-menu-format-switched` -- which reopens the menu after
-      # switching the note to `plain` -- did not move at all. A row
-      # added to `CONTEXT_MENU_ENTRIES` still costs all three; a row
-      # added to the views costs two.
+      # The rule used to hold by accident and then stopped holding
+      # without anybody noticing. Under the flat `Format:` block the row
+      # below `Delete` was a heading, which is never hit-tested, so an
+      # overshoot cost nothing; `Search in X...` (#499) was then appended
+      # after the verbs and became a live row directly under `Delete`.
+      # Paul's W5 order (note 81, decided 2026-09-24 alongside the
+      # submenus) restores it by construction rather than by luck:
       #
-      # `Copy reference` (ticket #154) sits *above* `Delete` rather than
-      # after it, which is the only placement decision this row had, and
-      # it is about the row below it rather than the rows above. `Delete`
-      # is the one entry here with no undo prompt in front of it, and
-      # today the thing under it is `CONTEXT_MENU_FORMAT_HEADER` -- a
-      # `PopupMenu::Entry.heading`, which is never hit-tested, so a click
-      # that overshoots `Delete` downwards costs nothing. Adding a live
-      # row in that gap would have spent that accidental safety on the
-      # most benign verb in the menu. Grouped with `Rename` instead,
-      # which is where it belongs anyway: both act on the selected note
-      # without changing the tree.
+      #   New sibling, New child, Rename, Icon..., Copy reference >,
+      #   Format: <current> >, View: <current> >, Search in X...,
+      #   Archive, Delete
+      #
+      # Create above destroy and sibling before child, which is myBase's
+      # own outline order. The three `>` rows are the three that open a
+      # choice rather than act, so they sit together, and `Search in`
+      # follows them because it opens a surface too.
       #
       # `Copy reference`, not `Copy note reference`: the menu is 170px
       # wide (`CONTEXT_MENU_WIDTH`) and draws at `MENU_FONT_SIZE`, and
       # the longer label runs into that border. Every other verb here is
       # unqualified for the same reason `Rename` and `Delete` are -- the
       # menu acts on the row it was opened over, and saying "note" once
-      # per entry would be saying it four times.
+      # per entry would be saying it every time.
       #
-      # **Six verbs now, not five**, and each paragraph above was written
-      # when there were four. Both placements still hold: `Icon...` is
-      # between `Rename` and `Delete`, `Copy reference` is above
-      # `Delete`, and `Delete` is still the last live row with only a
-      # never-hit-tested heading beneath it. What changed is the
-      # arithmetic each of them quotes -- the menu is
-      # `rows * CONTEXT_MENU_ROW_H` tall, so the three frames that
-      # photograph it open are 44px taller than either branch alone
-      # recorded them, not 22.
-      #
-      # **Seven verbs now** (#538 added `Archive`), and the paragraph
-      # above was written at six. `Delete` is still the last live row
-      # with only a never-hit-tested heading beneath it, which is the
-      # placement that matters; `Archive` went in immediately above it,
-      # and the arithmetic moves again -- the three frames that
-      # photograph this menu open are 22px taller than at six rows.
+      # Any row added here moves every golden that photographs this menu
+      # open, because the menu is exactly `rows * CONTEXT_MENU_ROW_H`
+      # tall and the harness allows zero differing pixels. Re-record them
+      # in their own commit, after the change, with the `.rules` checked
+      # first: a golden re-recorded in the same commit as the change
+      # stops being evidence that the change was intentional (#124).
       #
       # ## Why `Archive` asks and `Delete` does not
       #
@@ -150,37 +134,32 @@ module Burl
       # thing a menu row cannot carry: a label long enough to say it
       # would not fit `CONTEXT_MENU_WIDTH`, and `Archive...` says "this
       # opens something", which is a different claim.
+      #
+      # Three labels here are only the start of what is drawn, and
+      # `#context_menu_label` finishes them at each open: the two
+      # submenu rows carry the selected note's current value, and
+      # `Search in` carries its title. `View:` is dropped entirely for a
+      # note that is not todo.txt (`#context_menu_entries`).
       CONTEXT_MENU_ENTRIES = [
         {label: "New sibling", action: "create-sibling"},
         {label: "New child", action: "create-child"},
         {label: "Rename", action: "rename"},
         {label: "Icon...", action: "icon"},
         {label: "Copy reference >", action: CONTEXT_MENU_COPY_REF_ACTION},
+        {label: CONTEXT_MENU_FORMAT_HEADER, action: CONTEXT_MENU_FORMAT_ACTION},
+        {label: CONTEXT_MENU_VIEW_HEADER, action: CONTEXT_MENU_VIEW_ACTION},
+        {label: SEARCH_IN_PREFIX, action: "search-in-note"},
         {label: "Archive", action: "archive"},
         {label: "Delete", action: "delete"},
       ]
 
       # `Copy reference`'s two shapes (#481), and the first submenu this
-      # menu has ever had.
+      # menu had.
       #
       # Paul asked for "either by info or a link so a expanding
-      # submenu". The two rows are genuinely alternatives -- one writes
-      # `NoteRef.clipboard_text`, the block a person or an agent reads,
-      # the other writes `NoteRef.link`, the URL something follows --
-      # and neither is a *current value*, which is the distinction that
-      # decides whether a submenu is the right shape at all.
-      #
-      # **That distinction is why this does not generalise to `Format:`
-      # and `View:`, and #481 says it should.** Those two groups exist
-      # to show which format and which view the note is *in*, with `[x]`
-      # markers; `CONTEXT_MENU_FORMATS`' own comment rejects a submenu
-      # for exactly that reason -- "a submenu would hide the one thing
-      # this feature exists to show behind a hover". Note 83 entry 5
-      # records the W5 wireframe drawing `View >`, so there are two
-      # documents disagreeing, and this file's is the one with a
-      # measured reason under it. The mechanism below is general enough
-      # to carry them if that argument is ever settled the other way; it
-      # is deliberately not a claim that it should be.
+      # submenu". One row writes `NoteRef.clipboard_text`, the block a
+      # person or an agent reads; the other writes `NoteRef.link`, the
+      # URL something follows.
       #
       # `as info` first: it is what the row did before #481, so a person
       # with the old muscle memory who opens the submenu and takes the
@@ -192,12 +171,36 @@ module Burl
         {label: "as link", action: "copy-note-ref-link"},
       ]
 
-      # Narrower than its parent because its rows are two words and the
-      # parent's are verbs with objects. Not `CONTEXT_MENU_WIDTH`
-      # halved or any other derivation of it: the two menus are sized by
-      # what they hold, and a submenu that inherited the parent's width
-      # would be a 170px box holding `as info`, drawn over the tree, for
-      # no reason but symmetry.
+      # `Format:` and `View:` as submenus -- Paul's decision of
+      # 2026-09-24, in the shape of note 81's W5 wireframe, and it
+      # overrules what this file used to argue.
+      #
+      # The flat list existed to show which format and which view the
+      # note is *in*, and a submenu hides its `[x]` behind a click. That
+      # cost was accepted and then mostly bought back: the parent row
+      # carries the current value itself (`Format: todotxt >`,
+      # `View: matrix >`), so the one fact the flat list was protecting
+      # is still on screen the moment the menu opens. What the flat list
+      # cost was height -- eighteen rows over a todo.txt note, enough to
+      # reach the footer at the harness's 800x450 -- and ten of those
+      # rows were a choice the person was not making most of the times
+      # they opened the menu.
+      #
+      # Both rows reuse `CONTEXT_MENU_FORMAT_HEADER`/`_VIEW_HEADER` as
+      # their prefix, so the word that named the section names the row.
+      CONTEXT_MENU_FORMAT_ACTION = "format-submenu"
+      CONTEXT_MENU_VIEW_ACTION   = "view-submenu"
+
+      # The narrowest a submenu is drawn. `Copy reference`'s rows are
+      # two words, and its box was sized to them rather than derived from
+      # the parent: a submenu that inherited `CONTEXT_MENU_WIDTH` would
+      # be a 170px box holding `as info`, drawn over the tree, for no
+      # reason but symmetry.
+      #
+      # A floor rather than the width because `[x] richtext` does not
+      # fit in it: `#open_context_submenu!` widens a submenu to its
+      # widest label, so each is still sized by what it holds and no
+      # second constant has to be kept in step with the format names.
       CONTEXT_SUBMENU_WIDTH = 96
 
       # The order `notes.format`'s values are offered in, and *only* the
@@ -230,29 +233,27 @@ module Burl
       # dropped from the schema leaves the menu without anyone editing
       # this file.
       #
-      # Flat entries rather than a nested submenu: a submenu would hide
-      # the one thing this feature exists to show (which format a note is
-      # in) behind a hover, and `PopupMenu` has no notion of one anyway.
-      # A cycling "Format: markdown >" entry was the other candidate and
-      # loses the same way -- it shows the current value but never the
-      # choices, so switching to `todotxt` from `plain` means clicking a
-      # menu entry twice and reading it in between.
+      # These are the rows of the `Format:` submenu. The parent row shows
+      # the current value and the submenu shows every choice, which is
+      # both halves of what the two rejected shapes each lacked: a
+      # cycling `Format: markdown >` entry showed the value but never the
+      # choices, and the flat list showed both at the price of five rows
+      # on every open.
       CONTEXT_MENU_FORMATS =
         CONTEXT_MENU_FORMAT_ORDER.select { |f| Burl::Note::FORMATS.includes?(f) } +
           Burl::Note::FORMATS.reject { |f| CONTEXT_MENU_FORMAT_ORDER.includes?(f) }
 
-      # The header those rows sit under. A `PopupMenu::Entry.heading`,
-      # which is a row the menu draws and lays out but never hit-tests
-      # (see `RaylibWidgets::PopupMenu::Entry`) -- exactly what a section
-      # header should do, and the gap this port had to close in the
-      # shared widget first. Without it, `[ ] plain` sitting directly
-      # under `Delete` reads as a fifth verb.
+      # The parent row's prefix, finished at each open as
+      # `Format: <current> >`. It was a non-clickable section heading
+      # until the submenu, and the word stayed because it is still the
+      # name of the choice.
       CONTEXT_MENU_FORMAT_HEADER = "Format:"
 
-      # --- #374: the views, under the formats --------------------------
+      # --- #374: the views, beside the formats -------------------------
       #
-      # **A menu section rather than a third button in the CONTEXT
-      # column's lens row**, and the arithmetic decided it before the
+      # **In this menu rather than a third button in the CONTEXT
+      # column's lens row** (a section at first, a submenu since
+      # 2026-09-24), and the arithmetic decided it before the
       # taste did. That row is `Settings::MIN_CONTEXT_PANE_W - 2 *
       # CONTEXT_PAD` = 158 at the column's narrowest (#451)
       # pixels wide and already carries #296's filter and #325's
@@ -262,9 +263,9 @@ module Burl
       # goldens to make room for a control that still could not name a
       # fourth view.
       #
-      # A section here scales the way the `Format:` block above it
-      # already does: #325's own consequences name "sorted by priority"
-      # and "grouped by +project" as the obvious next producers, and
+      # A submenu here scales the way the `Format:` one does: #325's own
+      # consequences name "sorted by priority" and "grouped by
+      # +project" as the obvious next producers, and
       # each is one more entry rather than one more button that does not
       # fit. It also shows the *set* -- which is the argument
       # `CONTEXT_MENU_FORMATS`' comment makes against a cycling entry,
@@ -310,7 +311,7 @@ module Burl
 
       # `[x] matrix` for the view the selected note is in, `[ ] list`
       # for the rest -- `#context_menu_format_label`'s markers, so the
-      # two sections of this menu read as one thing.
+      # two submenus read as one thing.
       #
       # An *unrecognised* value marks `list`, which is not a rounding
       # error: ADR-0033 part 7 says a file written by a build with one
@@ -318,10 +319,17 @@ module Burl
       # the marker has to agree with the pane or the menu is lying about
       # what is on screen.
       def context_menu_view_label(view : String?) : String
-        current = @tree.selected_row.try(&.item.view)
-        current = nil unless CONTEXT_MENU_VIEWS.includes?(current)
-        marker = view == current ? CONTEXT_MENU_FORMAT_ON : CONTEXT_MENU_FORMAT_OFF
+        marker = view == context_menu_current_view ? CONTEXT_MENU_FORMAT_ON : CONTEXT_MENU_FORMAT_OFF
         marker + (view || CONTEXT_MENU_VIEW_LIST)
+      end
+
+      # The selected note's view as this menu names it, with an
+      # unrecognised value read as `nil` for the reason above. One
+      # method, because the `View: <current> >` row and the `[x]` inside
+      # its submenu have to agree about which view is live.
+      private def context_menu_current_view : String?
+        current = @tree.selected_row.try(&.item.view)
+        CONTEXT_MENU_VIEWS.includes?(current) ? current : nil
       end
 
       # Draw the selected note as `view`, or in its format's own
@@ -446,47 +454,43 @@ module Burl
       # cached list would show whichever note was selected the first time
       # the menu was ever opened.
       private def context_menu_entries : Array(RaylibWidgets::PopupMenu::Entry)
-        entries = CONTEXT_MENU_ENTRIES.map do |entry|
-          RaylibWidgets::PopupMenu::Entry.new(entry[:label], entry[:action])
+        CONTEXT_MENU_ENTRIES.compact_map do |entry|
+          # #374's `View:` row, and **only for a todotxt note**. A view
+          # is a rendering of *tasks* -- `#matrix_view?` and
+          # `#calendar_view?` both ask the format before the value, and
+          # `#structured_body_lines` only consults `notes.view` in the
+          # todotxt arm -- so offering it over a markdown note would be
+          # offering a choice with no effect.
+          next if entry[:action] == CONTEXT_MENU_VIEW_ACTION && !selected_todotxt?
+          RaylibWidgets::PopupMenu::Entry.new(context_menu_label(entry[:label], entry[:action]), entry[:action])
         end
-        # `Search in X...` (#499): scope by pointing. A plain entry, not a
-        # submenu -- it takes an action and displays no current value --
-        # and an include only: exclusion is a chip's right-click in the
-        # drawer and never a row here (Paul, 2026-09-07). The title is
-        # cut to the menu's width with `..`, so a long name is ink inside
-        # the menu's region rather than over its edge.
-        entries << RaylibWidgets::PopupMenu::Entry.new(search_in_label, "search-in-note")
-        entries << RaylibWidgets::PopupMenu::Entry.heading(CONTEXT_MENU_FORMAT_HEADER)
-        CONTEXT_MENU_FORMATS.each do |format|
-          entries << RaylibWidgets::PopupMenu::Entry.new(
-            context_menu_format_label(format), App.format_action(format))
-        end
-        # #374's `View:` section, and **only for a todotxt note**, which
-        # is narrower than the `Format:` block above it and deliberately
-        # so. A view is a rendering of *tasks* -- `#matrix_view?` and
-        # `#calendar_view?` both ask the format before the value, and
-        # `#structured_body_lines` only consults `notes.view` in the
-        # todotxt arm -- so offering the section over a markdown note
-        # would be offering a choice with no effect. It also keeps the
-        # menu the height it has always been for every other note, which
-        # is what stops one feature from moving goldens that are about
-        # something else.
-        if @tree.selected_row.try(&.item.format) == Burl::Tasks::FORMAT
-          entries << RaylibWidgets::PopupMenu::Entry.heading(CONTEXT_MENU_VIEW_HEADER)
-          CONTEXT_MENU_VIEWS.each do |view|
-            entries << RaylibWidgets::PopupMenu::Entry.new(
-              context_menu_view_label(view), App.view_action(view))
-          end
-        end
-        entries
       end
 
-      # The action name for "make the selected note `format`". One
-      # function rather than two spellings, so the entry the menu builds
-      # and the entry `#build_actions` registers cannot drift apart --
-      # and if they ever do, `#update_context_menu`'s existing
-      # `@actions[action]?` guard raises by name instead of silently
-      # doing nothing.
+      private def selected_todotxt? : Bool
+        @tree.selected_row.try(&.item.format) == Burl::Tasks::FORMAT
+      end
+
+      # A row's label as drawn: `CONTEXT_MENU_ENTRIES`' own for every
+      # fixed verb, finished for the three that describe the note.
+      private def context_menu_label(label : String, action : String) : String
+        case action
+        when CONTEXT_MENU_FORMAT_ACTION
+          "#{label} #{@tree.selected_row.try(&.item.format)} >"
+        when CONTEXT_MENU_VIEW_ACTION
+          "#{label} #{context_menu_current_view || CONTEXT_MENU_VIEW_LIST} >"
+        when "search-in-note"
+          search_in_label
+        else
+          label
+        end
+      end
+
+      # `Search in X...` (#499): scope by pointing. A plain entry, not a
+      # submenu -- it takes an action and displays no current value --
+      # and an include only: exclusion is a chip's right-click in the
+      # drawer and never a row here (Paul, 2026-09-07). The title is
+      # cut to the menu's width with `..`, so a long name is ink inside
+      # the menu's region rather than over its edge.
       SEARCH_IN_PREFIX = "Search in "
       SEARCH_IN_SUFFIX = "..."
 
@@ -499,6 +503,12 @@ module Burl
         SEARCH_IN_PREFIX + cut + SEARCH_IN_SUFFIX
       end
 
+      # The action name for "make the selected note `format`". One
+      # function rather than two spellings, so the entry the menu builds
+      # and the entry `#build_actions` registers cannot drift apart --
+      # and if they ever do, `#update_context_menu`'s existing
+      # `@actions[action]?` guard raises by name instead of silently
+      # doing nothing.
       def self.format_action(format : String) : String
         "set-format-#{format}"
       end
@@ -534,8 +544,8 @@ module Burl
         # The two menus overlap wherever the submenu covers its parent's
         # rows, and a press in that overlap belongs to whatever the
         # person can see. Asking the parent first would dispatch the row
-        # *underneath* the submenu -- and since the submenu opens beside
-        # `Copy reference`, the row underneath is usually `Delete`.
+        # *underneath* the submenu, which is a verb the person never
+        # pointed at.
         #
         # A press that hits the submenu's box but no live row falls
         # through to the parent below by design: `PopupMenu#click`
@@ -562,7 +572,7 @@ module Burl
         # -- on a hit, on a miss, on a heading -- because for every
         # other row in this menu pressing one is leaving the menu. So
         # asking it about the submenu row dismissed the parent, and
-        # `#open_copy_ref_submenu!`'s `return unless @context_menu.open?`
+        # the opener's `return unless @context_menu.open?`
         # then found a closed menu and opened nothing. A real click on
         # `Copy reference >` did exactly nothing.
         #
@@ -587,12 +597,14 @@ module Burl
         # manifest field, which at least makes *what the submenu holds*
         # assertable on the frames that can reach it.
         #
-        # The submenu row is therefore the one row whose press is
-        # resolved before the menu is consulted about it, because it is
-        # the one row that does not mean "I am done with this menu".
+        # The submenu rows are therefore the rows whose press is resolved
+        # before the menu is consulted about it, because they are the
+        # rows that do not mean "I am done with this menu". All three go
+        # through the same check, so the fix above cannot be made for one
+        # of them and missed for the others.
         if index = @context_menu.index_at(mx, my)
-          if @context_menu.entries[index].action == CONTEXT_MENU_COPY_REF_ACTION
-            open_copy_ref_submenu!
+          if CONTEXT_SUBMENU_ACTIONS.includes?(row_action = @context_menu.entries[index].action)
+            open_context_submenu!(row_action)
             return
           end
         end
@@ -603,9 +615,7 @@ module Burl
         # app into `Mode::Rename`, and closing afterwards would stomp
         # that back to `Mode::Tree` and silently swallow the rename.
         #
-        # `nil` is a click-away -- or a press on the `Format:` header,
-        # which is indistinguishable from one and treated as one (see
-        # `PopupMenu#click`). Either dismisses with no side effect,
+        # `nil` is a click-away. Either dismisses with no side effect,
         # deliberately not routed on to the tree the way
         # `#update_edit_body`'s click-away is. Leaving a menu is its own
         # gesture; a click that also reselected a row would make
@@ -628,14 +638,52 @@ module Burl
         act.call
       end
 
-      # Open `Copy reference >`'s submenu beside its own row (#481).
+      # The parent rows that open a submenu rather than act, each named
+      # by the action a script uses to open it.
+      CONTEXT_SUBMENU_ACTIONS = [CONTEXT_MENU_COPY_REF_ACTION, CONTEXT_MENU_FORMAT_ACTION, CONTEXT_MENU_VIEW_ACTION]
+
+      # What each submenu holds, built at each open for the reason
+      # `#context_menu_entries` is: two of the three carry `[x]` markers
+      # read off the selected note.
+      private def context_submenu_entries(action : String) : Array(RaylibWidgets::PopupMenu::Entry)
+        case action
+        when CONTEXT_MENU_FORMAT_ACTION
+          CONTEXT_MENU_FORMATS.map do |format|
+            RaylibWidgets::PopupMenu::Entry.new(context_menu_format_label(format), App.format_action(format))
+          end
+        when CONTEXT_MENU_VIEW_ACTION
+          CONTEXT_MENU_VIEWS.map do |view|
+            RaylibWidgets::PopupMenu::Entry.new(context_menu_view_label(view), App.view_action(view))
+          end
+        else
+          CONTEXT_MENU_COPY_REF_ENTRIES.map do |entry|
+            RaylibWidgets::PopupMenu::Entry.new(entry[:label], entry[:action])
+          end
+        end
+      end
+
+      # Open the submenu whose row is `action`, beside that row (#481).
       #
       # The single entry point for both the click in
-      # `#update_context_menu` and the scripted `"copy-ref-submenu"`
-      # action, on `#open_context_menu_at`'s rule -- a scenario that
-      # reached this by clicking a literal pixel would be #464's bug,
-      # where a coordinate silently stops naming the thing it was
-      # aimed at.
+      # `#update_context_menu` and the scripted `"copy-ref-submenu"`,
+      # `"format-submenu"` and `"view-submenu"` actions, on
+      # `#open_context_menu_at`'s rule -- a scenario that reached this by
+      # clicking a literal pixel would be #464's bug, where a coordinate
+      # silently stops naming the thing it was aimed at.
+      #
+      # **The row is looked up in the menu as opened, not in
+      # `CONTEXT_MENU_ENTRIES`**, because the two stop agreeing the moment
+      # a row is dropped: `View:` is absent over every note that is not
+      # todo.txt, so a position read off the constant would place the
+      # submenu one row out -- and a scripted `"view-submenu"` over a
+      # markdown note finds no row and opens nothing, which is the "no
+      # back door" rule `#set_note_view!` states.
+      #
+      # **It is as wide as its widest label, and never narrower than
+      # `CONTEXT_SUBMENU_WIDTH`.** A `PopupMenu` is built with its width,
+      # so a submenu of a different width is a new widget rather than
+      # the old one resized; they hold no state between opens, so
+      # nothing is lost by building one.
       #
       # **It flips to the parent's left when the right will not fit.**
       # The parent is already clamped into the tree pane because ink
@@ -647,28 +695,29 @@ module Burl
       # until it fits would sit *over* its parent's labels, and the one
       # thing a person needs while choosing a branch is to see which
       # branch they came from.
-      def open_copy_ref_submenu! : Nil
+      def open_context_submenu!(action : String) : Nil
         return unless @context_menu.open?
-        return unless index = CONTEXT_MENU_ENTRIES.index { |e| e[:action] == CONTEXT_MENU_COPY_REF_ACTION }
+        return unless index = @context_menu.entries.index { |e| e.action == action }
 
         row = @context_menu.bounds_for(index)
-        entries = CONTEXT_MENU_COPY_REF_ENTRIES.map do |entry|
-          RaylibWidgets::PopupMenu::Entry.new(entry[:label], entry[:action])
-        end
+        entries = context_submenu_entries(action)
+        width = entries.max_of { |e| measure_text(e.label, MENU_FONT_SIZE) + 2 * TEXT_X }
+        width = {width, CONTEXT_SUBMENU_WIDTH}.max
 
         right = row.x + CONTEXT_MENU_WIDTH
-        x = if right + CONTEXT_SUBMENU_WIDTH <= @tree_pane_width
+        x = if right + width <= @tree_pane_width
               right
             else
-              row.x - CONTEXT_SUBMENU_WIDTH
+              row.x - width
             end
         # Still clamped after the flip: a tree pane narrower than the
         # submenu has no side that fits, and 0 is the only honest answer
         # left. `#menu_overflow` and the region rules are what would
         # catch it if that ever stopped being true.
-        x = x.clamp(0, {@tree_pane_width - CONTEXT_SUBMENU_WIDTH, 0}.max)
+        x = x.clamp(0, {@tree_pane_width - width, 0}.max)
         y = row.y.clamp(0, {content_h - entries.size * CONTEXT_MENU_ROW_H, 0}.max)
 
+        @context_submenu = RaylibWidgets::PopupMenu.new(row_height: CONTEXT_MENU_ROW_H, width: width)
         @context_submenu.open_at(x, y, entries)
       end
 

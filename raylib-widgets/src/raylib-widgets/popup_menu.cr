@@ -18,10 +18,11 @@ module RaylibWidgets
     #
     # A row that is *not* clickable still occupies its slot and is still
     # drawn -- it is skipped by the hit test alone. That split is the
-    # whole feature: a section header ("Format:") or a separator has to
-    # take up vertical space, or the rows under it would be laid out on
-    # top of it, and it has to be drawn, or it would be a mysterious gap.
-    # What it must never do is respond to a pointer, because a header
+    # whole feature: a section header, the spell menu's
+    # "(no suggestions)" row, or a separator has to take up vertical
+    # space, or the rows under it would be laid out on top of it, and it
+    # has to be drawn, or it would be a mysterious gap. What it must
+    # never do is respond to a pointer, because a header
     # that highlights on hover is claiming to be a verb.
     #
     # The alternative -- a separate `headings` array, or a nullable

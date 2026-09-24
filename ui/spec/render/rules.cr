@@ -413,6 +413,10 @@ class Manifest
   # recorded before the field existed. See the `context_submenu` rule
   # for why it is a field rather than something a golden covers.
   getter context_submenu : Array(String)
+  # The tree context menu's own rows, as drawn -- empty on every frame
+  # where it is shut, and for any manifest recorded before the field
+  # existed. See the `context_menu` rule.
+  getter context_menu : Array(String)
   # Labels any popup on this frame could not draw inside its own box
   # (#342), untruncated. Empty on a healthy frame -- and empty for every
   # manifest recorded before the field existed, which is the honest
@@ -743,6 +747,7 @@ class Manifest
     @todo_ike = todo_tags.try(&.["ike"]?.try(&.as_s)) || ""
     @menu = j["menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @context_submenu = j["context_submenu"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @context_menu = j["context_menu"]?.try(&.as_a.map(&.as_s)) || [] of String
     @menu_overflow = j["menu_overflow"]?.try(&.as_a.map(&.as_s)) || [] of String
     hint = j["browse_hint"]?
     @hint_full = hint.try(&.["full"].as_s) || ""
@@ -3671,6 +3676,23 @@ class Rules
         check "context_submenu: expected #{expected_sub.inspect}, " \
               "got #{@manifest.context_submenu.inspect}" do
           @manifest.context_submenu == expected_sub
+        end
+      when "context_menu"
+        # The tree context menu's own rows, in drawn order, spelled like
+        # `context_submenu` above -- or `context_menu none` for a frame
+        # with it shut.
+        #
+        # Whole-list equality, never membership, because the order is
+        # the thing being asserted: `Delete` has to be the last row
+        # (`CONTEXT_MENU_ENTRIES`), and a rule that only checked which
+        # rows exist would stay green through the regression that moved
+        # it.
+        want_ctx = line.split(' ', 2)[1]? || ""
+        want_ctx = "" if want_ctx == "none"
+        expected_ctx = want_ctx.split(',').map(&.strip).reject(&.empty?)
+        check "context_menu: expected #{expected_ctx.inspect}, " \
+              "got #{@manifest.context_menu.inspect}" do
+          @manifest.context_menu == expected_ctx
         end
       when "hint"
         # The file browser's hint line, as the panel holds it *before*

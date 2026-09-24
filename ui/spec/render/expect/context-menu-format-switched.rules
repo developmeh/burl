@@ -30,3 +30,7 @@ body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the
 # them on, and a fixture that silently stopped being attached should
 # fail more than one scenario.
 attachments outline.md (1.2 KB), talk.pdf (link)
+
+# The reopened parent (2026-09-24): `Format: plain >` is the marker
+# following the note, and there is no `View:` row over a plain note.
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: plain >, Search in Second ro....., Archive, Delete

@@ -36,3 +36,7 @@ row 0 rendered_as text
 # `context-menu-format-switched` -- the same menu reopened after
 # switching to `plain` -- did not move at all. That is the assertion
 # the pair makes for free.
+
+# The parent menu in drawn order (2026-09-24): W5's ten rows, `Delete`
+# last, and the note's current format and view on the two `>` rows.
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: list >, Search in Second ro....., Archive, Delete

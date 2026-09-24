@@ -1742,8 +1742,8 @@ module Burl
       # the menu together, and would otherwise paint a second border
       # through the middle of itself.
       #
-      # A non-clickable entry (`PopupMenu::Entry.heading` -- the context
-      # menu's `Format:`) is drawn in the border's grey rather than
+      # A non-clickable entry (`PopupMenu::Entry.heading` -- the spell
+      # menu's `(no suggestions)`) is drawn in the border's grey rather than
       # black. That is the only thing distinguishing it from the rows
       # around it, because this menu gives an entry no chrome of its own
       # to withhold: every row is text on the panel's one background.
