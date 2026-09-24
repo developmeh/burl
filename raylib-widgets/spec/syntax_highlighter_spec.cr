@@ -106,6 +106,18 @@ describe RaylibWidgets::SyntaxHighlighter do
   end
 
   describe "headings" do
+    it "reports the heading's level on its token, and 0 on every other kind" do
+      # burl draws h1-h2 bold and h3 and below regular (2026-09-24), in
+      # the editing view as in the reading one, and the editing view can
+      # only do that if the token says which level it is. Every level,
+      # so a level read off the wrong column or clamped would show.
+      (1..6).each do |level|
+        tokenize("#{"#" * level} Title").tokens.map(&.level).should eq([level])
+      end
+      tokenize("  ### Indented").tokens.map(&.level).should eq([3])
+      tokenize("**bold** and `code`").tokens.map(&.level).uniq.should eq([0])
+    end
+
     it "tokenizes the whole heading line, markers included" do
       spans("# Title").should eq([{0, 7, :heading}])
     end

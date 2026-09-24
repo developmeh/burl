@@ -1,0 +1,9 @@
+# The six heading levels in the SOURCE view, caret still in the note
+# (2026-09-24). h1-h2 bold, h3-h6 regular, all navy: the editing view
+# agreeing with the reading view by level. Faces are not in the
+# manifest, so the golden carries that half; this pins the text.
+rows 6
+selected 2
+mode EditBody
+row 2 title Examples
+body_text Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six

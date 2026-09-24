@@ -82,6 +82,13 @@ module Burl
       # everything below draws on the plain path's fixed 22px row grid.
       HEADING_BUMP = {1 => 2, 2 => 1}
 
+      # The deepest heading level drawn in the bold face; deeper ones are
+      # regular weight in `Palette.heading`. Two, by Paul's ruling of
+      # 2026-09-24 -- see `#append_block`'s heading arm for why it was
+      # every level before. The same two levels `HEADING_BUMP` enlarges,
+      # which is a coincidence of the ruling rather than a derivation.
+      BOLD_HEADING_MAX_LEVEL = 2
+
       # A GFM table's rules. The header separator is the darker of the
       # two because it is the one a reader uses to find the head of the
       # table; the column rules are chrome and should stay behind the
@@ -204,12 +211,18 @@ module Burl
         when Markdown.heading?(node)
           level = Markdown.heading_level(node) || 1
           heading_size = {size + (HEADING_BUMP[level]? || 0), ROW_HEIGHT, Fonts::BASE_FONT_SIZE}.min
-          # **Bold, at every level -- this is ticket #64's fix.** The
-          # bug was that `###` and deeper drew at exactly body-text
-          # size, leaving `Palette.heading`'s black-vs-darkgray as the only
-          # difference, which at a glance reads as "not formatted"; the
-          # reporter's words were that the view "is not showing its
-          # weight". Weight is now what it shows.
+          # **Bold for h1 and h2, regular weight from h3 down** (Paul,
+          # 2026-09-24, choosing from rendered alternatives on note 83
+          # entry 7b: "I just don't like the default ... bolding").
+          #
+          # This used to be bold at every level, which was ticket #64's
+          # fix: `###` and deeper drew at exactly body-text size,
+          # leaving `Palette.heading`'s colour against the body's as the
+          # only difference, and the reporter said the view "is not
+          # showing its weight". The ruling narrows that fix rather than
+          # undoing it: the two levels that carry a document's structure
+          # keep the weight, and below them the heading colour is the
+          # signal again, which is the trade #64 was about.
           #
           # `HEADING_BUMP` deliberately still has no h3-h6 entry. The
           # ticket offered that as direction 1 and called it a stopgap,
@@ -221,7 +234,8 @@ module Burl
           # or two larger than an h2 where there is room for it, which
           # is now a refinement on top of the weight rather than the
           # whole of the distinction.
-          append_wrapped(lines, inline_spans(node, Palette.heading, heading_size, face: Fonts::Face::Bold), indent)
+          face = level <= BOLD_HEADING_MAX_LEVEL ? Fonts::Face::Bold : Fonts::Face::Regular
+          append_wrapped(lines, inline_spans(node, Palette.heading, heading_size, face: face), indent)
         when Markdown.list?(node)
           append_list(lines, node, indent)
         when Markdown.code_block?(node)

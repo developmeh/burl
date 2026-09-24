@@ -2376,7 +2376,13 @@ code-block-indented-editing	expand-all,down,down,edit-body,clipboard:Above.\n\n 
 # `###` and deeper drew at *exactly* body-text size, leaving
 # `Palette::HEADING`'s black-against-darkgray as the only difference -- which
 # the reporter read, correctly, as the view not rendering the heading at
-# all. Every level is drawn in the bold atlas now.
+# all. Every level was drawn in the bold atlas after that.
+#
+# **Since 2026-09-24 only h1 and h2 are bold**, and every level is navy
+# (`#1d4e89`) rather than black: Paul's ruling on note 83 entry 7b.
+# The colour is what keeps h3-h6 distinguishable from the paragraph
+# now that the weight no longer does, so this frame's claim still
+# holds, by colour below h2.
 #
 # All six levels plus a body paragraph in one frame, because the claim
 # is comparative: h3 through h6 are indistinguishable *from each other*
@@ -2398,6 +2404,13 @@ code-block-indented-editing	expand-all,down,down,edit-body,clipboard:Above.\n\n 
 # `code-block-highlighted` gives: the one seeded note with an empty
 # body, so no other scenario's expectations move.
 markdown-heading-weight	expand-all,down,down,edit-body,clipboard:Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six,paste,escape
+
+# The same six levels, left in the editor (2026-09-24). The editing view
+# follows the same rule by level -- h1-h2 bold, h3-h6 regular, all navy
+# -- which the tokenizer now makes possible by reporting each heading's
+# level. The only frame with an h3 in the source view, so it is the only
+# witness that the two views still agree.
+markdown-heading-weight-editing	expand-all,down,down,edit-body,clipboard:Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six,paste
 
 # The two GFM inline gaps that had a rendering to give them (ticket
 # #86): `~~strikethrough~~` and a hard line break.

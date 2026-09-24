@@ -162,14 +162,20 @@ describe Burl::UI::Theme do
   # is that constraint written down: the eleven values #163 froze,
   # reached through the same slots `palette.cr` reaches them through.
   #
+  # **One of them has moved, by ruling rather than by drift**: the
+  # heading is navy `#1d4e89`, not `BLACK` (Paul, 2026-09-24, note 83
+  # entry 7b, with h3 and below losing the bold face). This example is
+  # still the written copy of the scheme, so it moved in the same
+  # commit and says so, which is what it exists to force.
+  #
   # The raylib constant each one is appears in the comment, matching
   # `theme.cr`'s own transcription note -- this is the second written
   # copy those bytes exist in, which is the point of having it.
-  it "maps burl's own scheme back onto the exact ten colours #163 named" do
+  it "maps burl's own scheme onto #163's ten colours, the heading's ruled navy aside" do
     t = Theme::BURL
     slot(t, MAPPING[:background]).should eq(Theme::RGB.new(245, 245, 245)) # RAYWHITE
     slot(t, MAPPING[:text]).should eq(Theme::RGB.new(80, 80, 80))          # DARKGRAY
-    slot(t, MAPPING[:heading]).should eq(Theme::RGB.new(0, 0, 0))          # BLACK
+    slot(t, MAPPING[:heading]).should eq(Theme::RGB.new(29, 78, 137))      # #1d4e89, was BLACK
     slot(t, MAPPING[:strong]).should eq(Theme::RGB.new(190, 33, 55))       # MAROON
     slot(t, MAPPING[:emphasis]).should eq(Theme::RGB.new(112, 31, 126))    # DARKPURPLE
     slot(t, MAPPING[:marker]).should eq(Theme::RGB.new(0, 82, 172))        # DARKBLUE
@@ -179,9 +185,8 @@ describe Burl::UI::Theme do
     slot(t, MAPPING[:code_string]).should eq(Theme::RGB.new(190, 33, 55))  # MAROON
     slot(t, MAPPING[:muted]).should eq(Theme::RGB.new(130, 130, 130))      # GRAY
     # The eleventh slot to be filled and the twelfth role, added by
-    # #173. Still one of burl's ten pigments -- `DARKBLUE`, which the
-    # scheme already held twice -- so "the exact ten colours" is still
-    # the right sentence for this example's name.
+    # #173. Still one of burl's ten raylib pigments -- `DARKBLUE`,
+    # which the scheme already held twice -- so it adds no colour.
     slot(t, MAPPING[:qualifier]).should eq(Theme::RGB.new(0, 82, 172)) # DARKBLUE
   end
 
@@ -376,7 +381,7 @@ describe Burl::UI::Theme do
     end
     # ...and the original is untouched, which is what makes a struct
     # the right shape for a live palette.
-    Theme::BURL.base0D.should eq(Theme::RGB.new(0, 0, 0))
+    Theme::BURL.base0D.should eq(Theme::RGB.new(29, 78, 137))
 
     # The seventeenth is editable like any other, which is the whole
     # reason it is a slot and not a constant somewhere. **And editing it

@@ -101,7 +101,14 @@ module RaylibWidgets
   module SyntaxHighlighter
     # A half-open `[start_col, end_col)` character range of one line.
     # Columns, not bytes, matching `TextEditor`'s own `Pos#col`.
-    record Token, start_col : Int32, end_col : Int32, kind : Symbol
+    #
+    # `level` is a `:heading`'s 1-6 and 0 on every other kind. A fact
+    # about the line rather than a styling decision: which levels are
+    # drawn bold is the caller's rule (burl's is
+    # `App::BOLD_HEADING_MAX_LEVEL`), and it can only apply one to the
+    # editing view if the tokenizer says which heading this is.
+    # Defaulted, so every other token is built exactly as before.
+    record Token, start_col : Int32, end_col : Int32, kind : Symbol, level : Int32 = 0
 
     # What a container block above this line can still be doing to it
     # (ticket #161).
@@ -325,8 +332,8 @@ module RaylibWidgets
       # covering one only makes the run boundaries harder to reason
       # about. An unindented heading is `{0, line.size}` exactly as it
       # always was.
-      if heading_level(line)
-        tokens << Token.new(indent_of(line), line.size, :heading)
+      if level = heading_level(line)
+        tokens << Token.new(indent_of(line), line.size, :heading, level)
         return Result.new(tokens, false, container: container)
       end
 
