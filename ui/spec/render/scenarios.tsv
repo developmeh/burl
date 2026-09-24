@@ -300,15 +300,19 @@ views-band-drag-hover	search,type:burl,search-submit,search-keep,escape,expand-a
 # pictures alone.
 context-menu-open	right-click:120:35
 
-# Format switching (ticket #2). The menu grew a `Format:` header and one
-# entry per `notes.format` value, with the selected note's own format
-# marked `[x]` -- so `context-menu-open` above is now also the "the
-# entries are there, and Second root note is todotxt" picture, and its
-# golden moved for that reason and no other.
+# **Since 2026-09-24 the menu is ten rows in W5's order** -- Format and
+# View became submenus, and the parent carries each one's current value
+# as `Format: todotxt >` / `View: list >`. Every menu frame in this
+# block moved for it, and each now asserts the parent's rows in order
+# through the `context_menu` manifest field, which is what says
+# `Delete` is last; a golden only says that something moved.
+#
+# Format switching (ticket #2). The selected note's own format is
+# marked, which since the submenu means the parent row's value.
 #
 # This one is the marker *following the note* rather than being a
 # constant: same right-click, one format action, then the same
-# right-click again. The reopened menu reads `[x] plain`, and the body
+# right-click again. The reopened menu reads `Format: plain >`, and the body
 # pane behind it has dropped from the todo.txt structural view to raw
 # source -- the same buffer, drawn by the plain path, which is the whole
 # of what switching a format does. A marker hardcoded to the fixture's
@@ -394,6 +398,32 @@ context-menu-copy-ref-submenu	right-click:10:31,copy-ref-submenu
 # divider position is off-pane at another, and only a golden says
 # which one this build chose.
 context-menu-copy-ref-submenu-flipped	right-click:120:35,copy-ref-submenu
+
+# **`Format: todotxt >` open (2026-09-24, Paul's W5 shape).** Opened from
+# the menu at x=120, so this is also the flipped placement: the submenu
+# is as wide as `[ ] markdown` needs, more than `Copy reference`'s 96, and
+# 290 plus that runs past the 380px tree pane. The `[x]` moved from the
+# flat list into this box and has to be on `todotxt` here.
+context-menu-format-submenu	right-click:120:35,format-submenu
+
+# **`View: matrix >` open, from the menu at x=10, so it opens on the
+# right.** The note is put in the matrix view first and the menu is
+# opened again, so the parent row has to say `matrix` and the `[x]`
+# has to sit on `matrix`: a label hard-coded to the default view reads
+# `View: list >` here and fails. The body pane behind is the matrix,
+# which is what the value is a claim about.
+context-menu-view-submenu	right-click:10:31,set-view-matrix,right-click:10:31,view-submenu
+
+# **No `View:` row over a note that is not todo.txt, and no back door to
+# its submenu either.** The same note switched to `plain`, the menu
+# reopened, and `view-submenu` dispatched by name. The row is absent, so
+# the opener finds nothing to open beside and opens nothing, which is
+# `#set_note_view!`'s "no back door" rule applied to the gesture that
+# leads to it. An opener that placed the submenu by position in
+# `CONTEXT_MENU_ENTRIES`, rather than by the row actually drawn, would
+# open the view list here beside `Search in` and fail on
+# `context_submenu none`.
+context-menu-view-submenu-refused	right-click:120:35,set-format-plain,right-click:120:35,view-submenu
 
 # **#481: what `as link` actually writes.** The submenu round trip,
 # the same shape `context-menu-copy-reference` uses for the other

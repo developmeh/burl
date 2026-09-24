@@ -299,6 +299,20 @@ module Burl
             @context_submenu.entries.each { |e| j.string e.label } if @context_submenu.open?
           end
         end
+        # The tree context menu itself, when it is open (2026-09-24).
+        #
+        # Until Format and View became submenus, the parent's rows were
+        # witnessed only by goldens -- which say whether a frame
+        # changed, never which row moved. Its order carries a rule now
+        # (`Delete` last, see `CONTEXT_MENU_ENTRIES`) and two of its
+        # labels carry the note's current format and view, and a rule
+        # can only name what the manifest publishes. Same contract as
+        # `context_submenu`: empty on every frame the menu is shut.
+        j.field "context_menu" do
+          j.array do
+            @context_menu.entries.each { |e| j.string e.label } if @context_menu.open?
+          end
+        end
         # The labels any popup this frame drew could not draw in
         # full (#342), untruncated. Empty on every healthy frame.
         #

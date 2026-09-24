@@ -189,15 +189,20 @@ module Burl
           #
           # `copy-ref-submenu` is in this table for the reason the
           # comment above gives about `copy-note-ref` -- being here is
-          # what makes it scriptable -- and it is the one entry whose
-          # effect is to leave a menu *open*. That is why
+          # what makes it scriptable -- and it is one of the three entries
+          # whose effect is to leave a menu *open*. That is why
           # `#update_context_menu` intercepts it before its
           # unconditional close rather than letting it arrive here on
           # the click path; a scenario reaches it through this name, a
           # person reaches it through the row, and both end in
-          # `#open_copy_ref_submenu!`.
+          # `#open_context_submenu!`.
           "copy-note-ref-link" => -> { copy_selected_note_link! },
-          "copy-ref-submenu"   => -> { open_copy_ref_submenu! },
+          "copy-ref-submenu"   => -> { open_context_submenu!(CONTEXT_MENU_COPY_REF_ACTION) },
+          # `Format: <current> >` and `View: <current> >` (2026-09-24),
+          # in this table for `copy-ref-submenu`'s reason and landing in
+          # the same opener.
+          "format-submenu" => -> { open_context_submenu!(CONTEXT_MENU_FORMAT_ACTION) },
+          "view-submenu"   => -> { open_context_submenu!(CONTEXT_MENU_VIEW_ACTION) },
 
           # #457. The footer's marked-line count is a click target now,
           # and this is where the gesture resolves: `#handle_click`

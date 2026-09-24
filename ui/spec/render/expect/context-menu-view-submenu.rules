@@ -1,0 +1,19 @@
+# **`View: matrix >` open, opened on the right (2026-09-24).**
+#
+# The note is put in the matrix view before the menu is reopened, so
+# three things have to agree and each is asserted on its own: `view
+# matrix` is the column, `View: matrix >` is the parent row's label,
+# and `[x] matrix` is the marker inside the submenu. All three read one
+# method (`#context_menu_current_view`); a parent label hard-coded to
+# the default view would read `View: list >` here.
+rows 2
+selected 1
+mode ContextMenu
+format todotxt
+view matrix
+row 1 title Second root note
+row 1 rendered_as occluded
+row 0 title Welcome
+row 0 rendered_as text
+context_menu New sibling, New child, Rename, Icon..., Copy reference >, Format: todotxt >, View: matrix >, Search in Second ro....., Archive, Delete
+context_submenu [ ] list, [x] matrix, [ ] calendar
