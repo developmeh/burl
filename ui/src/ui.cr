@@ -18,6 +18,7 @@ require "./burl_ui/external_write"
 require "./burl_ui/scenario_seed"
 require "./burl_ui/burl_url"
 require "./burl_ui/local_address"
+require "./burl_ui/mac_open"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
 require "./burl_ui/note_ref"
@@ -608,6 +609,12 @@ if (spec = window_override) && !spec.empty?
     STDERR.puts "burl: BURL_UI_WINDOW=#{spec.inspect} is not WIDTHxHEIGHT; using #{window_w}x#{window_h}"
   end
 end
+# #111 under #520: on macOS a double-clicked .burl, a Dock drop or a
+# clicked burl:// link arrives as an Apple Event to the app delegate,
+# never in argv, and a launch-time one arrives INSIDE `init_window` --
+# so the handlers are added to GLFW's delegate class here, before it.
+# A no-op everywhere else. UNVERIFIED ON macOS; see `mac_open.cr`.
+Burl::UI::MacOpen.install
 Raylib.init_window(window_w, window_h, "burl")
 
 # GLFW/GLX init failure leaves raylib's window handle unset; every raylib
@@ -847,6 +854,10 @@ until Raylib.close_window? || app.quit_requested?
   # *show me the one you have*. A mismatched path is a key collision and
   # is ignored rather than acted on: opening a database because a hash
   # collided is the failure that would justify all of this being wrong.
+  # What macOS delivered since the last frame (#111), through the same
+  # dispatch a Linux argv reaches. Empty on every other platform.
+  Burl::UI::MacOpen.take.each { |entry| app.receive_os_open!(entry) }
+
   if (listener = instance_listener) && (held = instance_identity)
     # `line` rather than `request`, which shadows the parsed-URL local
     # of the same name a few hundred lines up. Two different things --

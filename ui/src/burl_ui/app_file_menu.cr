@@ -949,6 +949,42 @@ module Burl
         open_menu_with(entries)
       end
 
+      # A document or link the operating system handed this running burl
+      # (#111 under #520: macOS delivers these to the app delegate, and
+      # `MacOpen` queues them for `ui.cr` to pass here once per frame).
+      #
+      # One dispatch for the three things that can arrive, so a Mac and a
+      # Linux argv end in the same places. An import link goes where it
+      # goes on Linux: to `#start_link_pull!` when this burl has a file
+      # open (S2), and to `#arrive_cold_import_link!` -- the picker --
+      # when it has none, which on a Mac is what a link that LAUNCHED
+      # burl looks like, since it arrives here rather than in argv (S3).
+      # A `burl://open/` link or a plain path or `file://` URL opens that
+      # database the way File > Open does, and anything else is refused
+      # rather than guessed at. UNVERIFIED ON macOS -- see `mac_open.cr`.
+      def receive_os_open!(entry : String) : Nil
+        if entry.starts_with?(BurlUrl::SCHEME + BurlUrl::IMPORT_VERB)
+          @db_file_size.nil? ? arrive_cold_import_link!(entry) : start_link_pull!(entry)
+          return
+        end
+        path = case request = BurlUrl.parse(entry)
+               when BurlUrl::OpenDatabase
+                 File.expand_path(request.path.starts_with?('/') ? request.path : "/#{request.path}")
+               when nil
+                 entry.starts_with?(BurlUrl::SCHEME) ? nil : BurlUrl.strip_file_scheme(entry)
+               end
+        unless path && File.exists?(path) && Burl::Database.database_file?(path)
+          reason = entry.starts_with?(BurlUrl::SCHEME) ? PULL_UNREADABLE_LINK : "not a burl database, so it was not opened"
+          STDERR.puts "burl: #{entry}: #{reason}"
+          return
+        end
+        begin
+          open_database!(path)
+        rescue ex
+          STDERR.puts "burl: could not open #{path}: #{ex.class}: #{ex.message}"
+        end
+      end
+
       # Opens the `index`th *existing* recent database -- the row drawn
       # at that position by `#recent_menu_entries`.
       #

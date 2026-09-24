@@ -474,14 +474,17 @@ own mechanism for surfacing a profile's applications where Finder can see
 them; consult their options rather than this README, which has already
 been wrong about this once.)
 
-Double-clicking a `.burl` in Finder does **not** open it in burl, and that
-is deliberate rather than missing. macOS delivers a document to a bundled
-app as an Apple Event, never as `argv`, and the delegate here is GLFW's
-inside raylib, which implements no `application:openFile:`. Claiming the
-type would open burl on an empty in-memory database while the clicked file
-sat untouched, which looks like data loss. The bundle declares the `.burl`
-type without claiming to handle it; use `☰ > Open database`, or
-`burl file.burl`. What still doesn't work on macOS is listed in
+**UNVERIFIED ON macOS** (#111 under #520): double-clicking a `.burl` in
+Finder, dropping one on the Dock icon, and clicking a `burl://` link are
+now claimed by the bundle and should reach burl. macOS delivers these to
+a bundled app as Apple Events, never as `argv`, and the delegate is
+GLFW's inside raylib, which implements no `application:openFiles:` or
+`application:openURLs:`; burl now adds both to that delegate at startup
+(`ui/src/burl_ui/mac_open.cr`). It was written and cross-compiled on
+Linux and has not been run on a Mac. If a double-click opens burl on an
+**empty** notebook, the install failed -- burl says so on stderr -- and
+`☰ > Open database` or `burl file.burl` still work. What still doesn't
+work on macOS is listed in
 `HANDOFF.md`'s Platform-reach section (attachments shell out to `xdg-open`, and the config dir is
 XDG rather than `~/Library`).
 
