@@ -95,6 +95,15 @@ module Burl
         @mutex.synchronize { !!@outstanding.delete(jti) }
       end
 
+      # Whether `token` is valid and still outstanding, WITHOUT spending
+      # it -- what lets the same link also ask the host who it is before
+      # the one pull (Paul's fork B, 2026-09-23).
+      def outstanding?(token : String?) : Bool
+        jti = verified_jti(token)
+        return false unless jti
+        @mutex.synchronize { @outstanding.includes?(jti) }
+      end
+
       # The token's id if its signature, header and session all check
       # out; nil for anything else. Never raises on hostile input.
       private def verified_jti(token : String?) : String?

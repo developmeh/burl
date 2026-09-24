@@ -412,18 +412,26 @@ module Burl
       # else here ever charges a returning client for.
       #
       # An import link's bearer token (#520) is checked before either, and
-      # is the narrowest credential this server takes: it admits exactly
-      # one `GET /burl` and nothing else, and presenting it anywhere is
-      # final -- a bearer is never *also* tried as a code or a cookie, so
-      # a spent or foreign token is a 401 rather than a fall-through.
-      # Spent at admission, before a byte streams, which is Paul's
-      # ruling that the FETCH spends it: a pull that breaks halfway cannot
+      # is the narrowest credential this server takes: it admits
+      # `GET /host` while it is outstanding, WITHOUT spending it, and
+      # exactly one `GET /burl`, which spends it -- and nothing else.
+      # Presenting it is final: a bearer is never *also* tried as a code
+      # or a cookie, so a spent or foreign token is a 401 rather than a
+      # fall-through. `/host` is Paul's fork B (2026-09-23): a link pull
+      # checks and pins the host's identity exactly as a typed pull does,
+      # for one read the gate already sells to anybody with a code.
+      # Spent at admission, before a byte streams, which is his ruling
+      # that the FETCH spends it: a pull that breaks halfway cannot
       # resume on the same link, and getting another one is a click on
       # the serve page.
       private def admit(context : HTTP::Server::Context) : Gate::Verdict
         if bearer = bearer_token(context)
-          return Gate::Verdict::Denied unless context.request.path == "/burl"
-          return @import_tokens.spend?(bearer) ? Gate::Verdict::Admitted : Gate::Verdict::Denied
+          admitted = case context.request.path
+                     when "/host" then @import_tokens.outstanding?(bearer)
+                     when "/burl" then @import_tokens.spend?(bearer)
+                     else              false
+                     end
+          return admitted ? Gate::Verdict::Admitted : Gate::Verdict::Denied
         end
         return Gate::Verdict::Admitted if session_valid?(context)
         @gate.admit(context.request.headers[CODE_HEADER]?)

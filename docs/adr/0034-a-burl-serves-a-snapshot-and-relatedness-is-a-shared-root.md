@@ -113,7 +113,8 @@ it -- the truth is narrower than both.
 **Amended 2026-09-23 (#520), adding §14: the signed-in page offers an
 import link, and the serve takes its first server-side state.** A click
 mints a single-use token and redirects into `burl://import/...`; that
-token admits exactly one `GET /burl` and is then gone. §7's gate is
+token admits `GET /host` while unspent and exactly one `GET /burl`, and
+is then gone. §7's gate is
 unchanged, and `Gate#mint_session` stays stateless -- the new state is a
 set of outstanding token ids beside it, not inside it.
 
@@ -1073,12 +1074,21 @@ on request and deleted on consumption."* So:
 - **Minted at the click, not when the page renders** -- so a token only
   exists for a link somebody used.
 - **The fetch spends it.** `Authorization: Bearer <token>` admits one
-  `GET /burl` and nothing else: presented anywhere else it is a 401 and
-  stays unspent, and a refused bearer never falls through to a code or
-  a cookie carried by the same request. Spent at admission, before a
+  `GET /burl`, which spends it, and `GET /host` for as long as it is
+  unspent -- nothing else: presented anywhere else it is a 401 and stays
+  unspent, and a refused bearer never falls through to a code or a
+  cookie carried by the same request. Spent at admission, before a
   byte streams, so a pull that breaks halfway cannot resume on the same
   link; another click mints another. Paul chose spend-on-fetch knowing
   that declining the import burns the link.
+- **`/host` is admitted so a link pull checks identity exactly as a
+  typed one does** (Paul's fork B, 2026-09-23): the receiving burl asks
+  `/host`, derives the fingerprint, pins or matches it in
+  `known_hosts`, and verifies the host's proof on the `/burl` response
+  (§10). The cost, stated when he chose it: until the token is spent,
+  whoever holds the link can read the host key -- exactly what a code
+  already buys, and §10 is explicit about what that key does and does
+  not prove.
 - **The serving side keeps the set of outstanding ids**, and a token is
   good exactly while its id is in it. This is the first state this
   server has held beyond one request, and it lives only in the process,
@@ -1095,6 +1105,17 @@ receiving burl's, not this route's: a click on the serving machine mints
 a perfectly good link naming loopback, and the device that opens it
 refuses. And how the receiving burl secures its own connection is its
 business -- the link only opens the app (Paul, 2026-09-23).
+
+**The receiving side, for completeness, since it is not a route.** The
+browser hands the link to burl; a burl already running takes it over
+the local handoff socket, and the one taking it is the MOST RECENTLY
+OPENED -- a deliberate guess, Paul's fork A over a picker, with the cost
+that two open notebooks can put the prompt in the one not meant. That
+burl refuses same-machine links (the literal loopback spellings, and any
+other address this machine holds, asked by trying to bind it), then
+authenticates with the token against `/host`, fetches once, and opens
+the ordinary *Import from a copy* preview. The prompt is the only place
+a merge can start.
 
 ## Security, as bounded claims
 

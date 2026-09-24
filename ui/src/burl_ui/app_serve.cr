@@ -274,6 +274,7 @@ module Burl
               focused_field.try(&.insert_char(ch.chr))
             end
           end
+          leave_link_pull_if_typed!
           # **An edit invalidates the check.** `related`'s answer -- how
           # many roots are shared, which base a merge would use, which
           # host was pinned -- belongs to the address that was checked.

@@ -922,18 +922,61 @@ describe Burl::Serve do
       end
     end
 
-    # A bearer is never also a code or a cookie, and it buys `/burl`
-    # only: shown elsewhere it is refused AND left unspent, so a client
-    # that asks `/host` first has not burnt its link.
-    it "refuses a token on any route but /burl, without spending it" do
+    # A bearer is never also a code or a cookie, and it buys one `/burl`
+    # plus `/host` while unspent (Paul's fork B): shown anywhere else it
+    # is refused AND left unspent.
+    it "refuses a token on any route but /host and /burl, without spending it" do
       with_host do |_db, host, gate|
         token = minted_token(host, gate)
         bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
-        {"/roots", "/host", "/import-link"}.each do |route|
+        {"/roots", "/import-link", "/file/#{"0" * 64}"}.each do |route|
           HTTP::Client.get("#{host.base_url}#{route}", headers: bearer).status_code.should eq(401)
         end
         host.import_tokens.outstanding.should eq(1)
         HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(200)
+      end
+    end
+
+    # Fork B: the link asks the host who it is first, as a typed pull
+    # does, and that costs the link nothing -- until the pull spends it,
+    # after which `/host` is refused like everything else.
+    it "admits /host while the token is outstanding, without spending it, and not after" do
+      with_host do |_db, host, gate|
+        token = minted_token(host, gate)
+        bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
+        2.times do
+          HTTP::Client.get("#{host.base_url}/host", headers: bearer).status_code.should eq(200)
+        end
+        host.import_tokens.outstanding.should eq(1)
+        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(200)
+        HTTP::Client.get("#{host.base_url}/host", headers: bearer).status_code.should eq(401)
+      end
+    end
+
+    # The client half S2 drives: authenticate with the link's bearer
+    # (identity checked and pinned exactly as for a code), then fetch
+    # once with the proof verified -- and a second fetch is refused with
+    # a status the receiving burl can read, not only a sentence.
+    it "lets the client identify, pin and pull once with a Bearer, and refuses the second pull with 401" do
+      with_config do
+        with_host do |_db, host, gate|
+          token = Burl::Serve::Client::Bearer.new(minted_token(host, gate))
+          identity, verdict = Burl::Serve::Client.authenticate(host.base_url, token)
+          identity.fingerprint.should eq(host.host_key.fingerprint)
+          verdict.should_not eq(Burl::Serve::KnownHosts::Verdict::Matched)
+          dir = File.tempname("burl-520-pull")
+          Dir.mkdir_p(dir)
+          begin
+            Burl::Serve::Client.fetch(host.base_url, token, File.join(dir, "a.burl"), identity: identity)
+            Burl::Database.database_file?(File.join(dir, "a.burl")).should be_true
+            error = expect_raises(Burl::Serve::Client::Refused) do
+              Burl::Serve::Client.fetch(host.base_url, token, File.join(dir, "b.burl"), identity: identity)
+            end
+            error.status.should eq(401)
+          ensure
+            FileUtils.rm_rf(dir)
+          end
+        end
       end
     end
 

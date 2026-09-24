@@ -17,6 +17,7 @@ require "./burl_ui/clay_render"
 require "./burl_ui/external_write"
 require "./burl_ui/scenario_seed"
 require "./burl_ui/burl_url"
+require "./burl_ui/local_address"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
 require "./burl_ui/note_ref"
@@ -240,16 +241,41 @@ end
 # to reach a burl that already has the right file open, and there is
 # no IPC to reach one with.
 #
-# `burl://import/<host>/<token>` is a third shape and is refused the
-# same way, for a reason one layer further out: it names a notebook on
-# **another machine**, and the channel to fetch one over is #406 and
-# deferred. Recognising it and refusing it is the whole point of the
-# verb existing here early -- without an arm of its own it would fall
-# through to the path branch and be expand_path`ed into nonsense,
-# which is the "bent into `open/`" failure `burl_url.cr` refuses at
-# the grammar and would then get back at the caller.
+# `burl://import/<host>/<token>` is a third shape, and it is not in the
+# `case` below at all: it is delivered to a running burl before `.parse`
+# is asked (#520 S2, the block directly under this comment says why).
 argument = ARGV[0]?
 path = nil.as(String?)
+
+# #520 S2: an import link is handed to a running burl rather than opened
+# here, and it is handled BEFORE `.parse` because `.parse` answers nil
+# for a link naming this machine -- which, falling into the path branch
+# below, used to become `Database.create("<cwd>/burl:/import/...")` and
+# crash with "unable to open database file". That is what clicking the
+# serve page's own link on the serving machine did.
+#
+# Delivered whole, as `import <url>`, to the most recently opened burl
+# (`Instance.deliver_to_most_recent`, Paul's fork A -- a deliberate
+# guess). The receiving burl does every refusal, same-machine included,
+# in its own panel where a person can see it; a browser-launched
+# process's stderr is read by nobody. Only when no burl answers does a
+# refusal land here.
+if argument && (import_link = Burl::UI::BurlUrl.import_source(argument))
+  delivered = begin
+    Burl::Instance.deliver_to_most_recent("import #{argument}")
+  rescue Burl::Instance::Error
+    false
+  end
+  exit 0 if delivered
+  STDERR.puts "burl: #{argument}"
+  if Burl::UI::BurlUrl.self_import?(argument) || Burl::UI::LocalAddress.this_machine?(import_link.host)
+    STDERR.puts "  #{Burl::UI::App::PULL_SAME_MACHINE}"
+  else
+    STDERR.puts "  no burl is running to take this import link; open burl on the notebook"
+    STDERR.puts "  to import into, then follow the link again."
+  end
+  exit 1
+end
 
 if argument
   case request = Burl::UI::BurlUrl.parse(argument)
@@ -272,19 +298,21 @@ if argument
       exit 1
     end
     path = candidate
-  when Burl::UI::BurlUrl::ImportSource
-    STDERR.puts "burl: #{argument}"
-    STDERR.puts "  a burl://import/ source names a notebook on another machine, and fetching"
-    STDERR.puts "  one needs a channel that does not exist yet (#406). The URL is understood;"
-    STDERR.puts "  there is nothing here to carry it."
-    exit 1
   when Burl::UI::BurlUrl::OpenNote
     STDERR.puts "burl: #{argument}"
     STDERR.puts "  a burl://note/ address names a note inside a database, not a file to open,"
     STDERR.puts "  so there is nothing for a fresh burl to resolve it against. Delivering one"
-    STDERR.puts "  to a running burl is #520's second slice and needs IPC that does not exist."
+    STDERR.puts "  to a running burl is not built."
     exit 1
   else
+    # A `burl://` URL that did not parse is REFUSED, never taken as a
+    # path (#520 S2): expanded, it named a file under a directory called
+    # `burl:` that does not exist, and `Database.create` crashed on it.
+    if argument.starts_with?(Burl::UI::BurlUrl::SCHEME)
+      STDERR.puts "burl: #{argument}"
+      STDERR.puts "  #{Burl::UI::App::PULL_UNREADABLE_LINK}"
+      exit 1
+    end
     # Not one of ours. A `file://` URL is what a file manager hands a
     # `%u` entry for an ordinary double-click, so it is unwrapped back
     # into the path it always was; anything else is taken verbatim,
@@ -809,8 +837,10 @@ until Raylib.close_window? || app.quit_requested?
   # manager owns and can change between the question and the answer.
   # Neither call does anything visible when the window is already up.
   #
-  # **What this deliberately does NOT do is open anything.** The only
-  # request the verb can carry is for the file this process already has
+  # **What `open` deliberately does NOT do is open anything.** (`import`,
+  # #520 S2, is the one verb that acts, and what it does is ask: it opens
+  # a panel and, after a fetch, a preview with Apply and Cancel.) The only
+  # request `open` can carry is for the file this process already has
   # open -- the socket is keyed by that file -- so "open" here means
   # *show me the one you have*. A mismatched path is a key collision and
   # is ignored rather than acted on: opening a database because a hash
@@ -822,8 +852,18 @@ until Raylib.close_window? || app.quit_requested?
     # collision before a reader had to.
     listener.take.each do |line|
       verb, _, wanted = line.partition(' ')
-      next unless verb == "open"
-      next unless wanted == held
+      case verb
+      when "open"
+        next unless wanted == held
+      when "import"
+        # #520 S2: an import link, delivered here because this is the
+        # most recently opened burl (fork A). It names no file, so
+        # `held` has nothing to be compared with. The app opens the
+        # Serve-or-pull panel onto it and does every refusal there.
+        app.start_link_pull!(wanted)
+      else
+        next
+      end
       Raylib.restore_window
       Raylib.set_window_focused
     end

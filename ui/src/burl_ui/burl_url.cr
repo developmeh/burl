@@ -187,6 +187,13 @@ module Burl
       # serve is up, the token spent or the host reachable are all
       # questions for later and none of them is asked.
       private def self.parse_import(rest : String) : ImportSource?
+        source = import_parts(rest)
+        return nil if source.nil? || SELF_HOSTS.includes?(source.host)
+        source
+      end
+
+      # The import grammar with every refusal but the self-host one.
+      private def self.import_parts(rest : String) : ImportSource?
         authority, slash, token = rest.partition('/')
         return nil if slash.empty?
         token = decode(token)
@@ -198,8 +205,31 @@ module Burl
         return nil unless split = split_authority(authority)
         host, port = split
         host = decode(host).downcase
-        return nil if host.empty? || SELF_HOSTS.includes?(host)
+        return nil if host.empty?
         ImportSource.new(host, port, token)
+      end
+
+      # A well-formed import link, whether or not it names this machine
+      # (#520 S2).
+      #
+      # `.parse` answers nil both for a link naming `localhost` and for
+      # one that is not a burl link at all, which is right for a parser
+      # and not enough for the caller that has to TELL the person which:
+      # "names this machine" and "cannot be read" are different
+      # sentences, and printing one for the other is a false reason half
+      # the time. So the caller asks this, and `.self_import?`.
+      def self.import_source(url : String) : ImportSource?
+        prefix = SCHEME + IMPORT_VERB
+        return nil unless url.starts_with?(prefix)
+        import_parts(url[prefix.size..])
+      end
+
+      # Whether `url` is a well-formed import link whose host is one of
+      # `SELF_HOSTS` -- the half of Paul's ruling 3 the URL alone can
+      # answer. The other half, a LAN name for this machine, is
+      # `LocalAddress.this_machine?`, asked by the receiving burl.
+      def self.self_import?(url : String) : Bool
+        import_source(url).try { |source| SELF_HOSTS.includes?(source.host) } || false
       end
 
       # `<host>` or `<host>:<port>`, into the two of them.
