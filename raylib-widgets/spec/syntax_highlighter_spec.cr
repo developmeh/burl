@@ -106,6 +106,18 @@ describe RaylibWidgets::SyntaxHighlighter do
   end
 
   describe "headings" do
+    it "reports the heading's level on its token, and 0 on every other kind" do
+      # burl draws h1-h2 bold and h3 and below regular (2026-09-24), in
+      # the editing view as in the reading one, and the editing view can
+      # only do that if the token says which level it is. Every level,
+      # so a level read off the wrong column or clamped would show.
+      (1..6).each do |level|
+        tokenize("#{"#" * level} Title").tokens.map(&.level).should eq([level])
+      end
+      tokenize("  ### Indented").tokens.map(&.level).should eq([3])
+      tokenize("**bold** and `code`").tokens.map(&.level).uniq.should eq([0])
+    end
+
     it "tokenizes the whole heading line, markers included" do
       spans("# Title").should eq([{0, 7, :heading}])
     end
@@ -172,6 +184,16 @@ describe RaylibWidgets::SyntaxHighlighter do
       # The space after the hashes is required at every indent: the
       # scan moved, the rule did not.
       spans("   #hashtag").should be_empty
+    end
+
+    it "reads hashes alone on a line as an empty heading (#264)" do
+      # CommonMark's opening sequence is followed by a space *or the end
+      # of the line*, and cmark draws `#` and `###` as empty h1 and h3.
+      # The #hashtag rule is untouched: there a character follows.
+      spans("#").should eq([{0, 1, :heading}])
+      spans("###").should eq([{0, 3, :heading}])
+      spans("  ##").should eq([{2, 4, :heading}])
+      spans("#######").should be_empty
     end
   end
 
@@ -329,6 +351,41 @@ describe RaylibWidgets::SyntaxHighlighter do
 
     it "flips the state back off on the closing fence" do
       tokenize("```", in_code_block: true).in_code_block.should be_false
+    end
+
+    it "does not open a fence indented four spaces under a paragraph (#264)" do
+      # `#indented_code?` claims four spaces first at the top level, but
+      # it declines under a paragraph (indented code may not interrupt
+      # one), and then nothing else guarded the indent. cmark reads
+      # `Foo` / `    ```crystal` / `bar baz` as ONE paragraph: a fence
+      # may interrupt a paragraph but not from four spaces in, so the
+      # line is a lazy continuation. Opening a fence here coloured every
+      # line below it as code, to the end of the note.
+      tokenize("    ```crystal", after_paragraph: true).in_code_block.should be_false
+      tokenize("   ```crystal", after_paragraph: true).in_code_block.should be_true
+    end
+
+    it "does not close a fence on a delimiter indented four spaces (#264)" do
+      # The same limit on the other end, and cmark agrees: `    ```` is
+      # content of the block, since a closing fence may be indented at
+      # most three spaces, and the block is still open below it.
+      tokenize("    ```", in_code_block: true).in_code_block.should be_true
+      tokenize("   ```", in_code_block: true).in_code_block.should be_false
+    end
+
+    it "still opens and closes a fence indented four spaces inside a list item (#264)" do
+      # The limit above is CommonMark's for the top level, and inside a
+      # container the indent is measured from the item's own content
+      # column, which this module does not track. cmark reads
+      # `- step one` / `    ```sh` / `    make` / `    ```` as a fenced
+      # block inside the item, so a container open above the line keeps
+      # the old reading: a fence at any indent. Applying the limit here
+      # would colour every list-nested block as prose while the reading
+      # view drew code.
+      [Container::Open, Container::AfterBlank].each do |container|
+        tokenize("    ```sh", container: container).in_code_block.should be_true
+        tokenize("    ```", in_code_block: true, container: container).in_code_block.should be_false
+      end
     end
 
     it "tags a whole line inside the block as code" do

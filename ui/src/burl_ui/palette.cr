@@ -280,7 +280,9 @@ module Burl
       # formats has learnt the others, and a caret appearing is not
       # supposed to look like the document being swapped out.
 
-      # Headings, at every level. Also drawn in the bold atlas. Colour
+      # Headings, at every level. h1 and h2 are also drawn in the bold
+      # atlas, h3 and below are not (`App::BOLD_HEADING_MAX_LEVEL`), so
+      # below h2 this colour is the whole signal. Colour
       # rather than size does most of the work at `MAX_FONT_SIZE`, where
       # `HEADING_BUMP` has run out of atlas to magnify (see
       # `app_markdown.cr`), and *all* of it in the editing view, which
@@ -652,7 +654,7 @@ module Burl
         @@token_colors ||= build_token_colors
       end
 
-      # Mapping the editing view's ten kinds onto the roles above: the
+      # Mapping the editing view's eleven kinds onto the roles above: the
       # eight prose/code roles plus `text` for `:plain` -- there is no
       # `:background` kind, because a kind is ink.
       #
@@ -664,16 +666,19 @@ module Burl
       # prevent, one level up.
       private def self.build_token_colors : Hash(Symbol, Raylib::Color)
         {
-          :heading  => heading,
-          :strong   => strong,
-          :emphasis => emphasis,
-          :marker   => marker,
-          :code     => code,
-          :link     => link,
-          :plain    => text,
-          :keyword  => code_keyword,
-          :string   => code_string,
-          :comment  => muted,
+          :heading => heading,
+          # A heading below `App::BOLD_HEADING_MAX_LEVEL`: the same role,
+          # drawn at regular weight (see `App#run_kind`).
+          :minor_heading => heading,
+          :strong        => strong,
+          :emphasis      => emphasis,
+          :marker        => marker,
+          :code          => code,
+          :link          => link,
+          :plain         => text,
+          :keyword       => code_keyword,
+          :string        => code_string,
+          :comment       => muted,
         }
       end
 

@@ -176,6 +176,14 @@ module Burl
       # what close the gap without touching any of that, and the gap
       # they leave (a heading is not *bigger* while you edit it) is the
       # cost, stated rather than rediscovered.
+      #
+      # **The two views still agree, and since 2026-09-24 they agree BY
+      # LEVEL**: h1 and h2 bold, h3 and below regular weight in the
+      # heading colour (`BOLD_HEADING_MAX_LEVEL`, Paul's ruling on note
+      # 83 entry 7b). `:heading` here is therefore h1-h2 only. A deeper
+      # heading reaches the draw loop as `:minor_heading`, which is not
+      # in this set (`#run_kind`), and the tokenizer reports the level so
+      # that this pane can tell the two apart at all.
       TOKEN_BOLD = Set{:heading, :strong}
 
       # And which are drawn in an oblique atlas (ticket #96), on exactly
@@ -3499,6 +3507,16 @@ module Burl
       # as `:plain`. Complete coverage is the point: the draw loop walks
       # these instead of the segment text, so a gap would be text that
       # silently never got drawn.
+      # A token's kind as the draw loop reads it. The one translation is
+      # a heading deeper than `BOLD_HEADING_MAX_LEVEL`, which becomes
+      # `:minor_heading`: the same colour, and not in `TOKEN_BOLD`. Made
+      # here, where a token becomes a run, because a run carries a kind
+      # and nothing else -- so this is the last place the level exists.
+      private def run_kind(token : RaylibWidgets::SyntaxHighlighter::Token) : Symbol
+        return token.kind unless token.kind == :heading && token.level > BOLD_HEADING_MAX_LEVEL
+        :minor_heading
+      end
+
       private def token_runs(wl : RaylibWidgets::TextEditor::WrappedLine,
                              tokens : Array(RaylibWidgets::SyntaxHighlighter::Token)) : Array({Int32, Int32, Symbol})
         runs = [] of {Int32, Int32, Symbol}
@@ -3512,7 +3530,7 @@ module Burl
           from = {token.start_col, seg_start}.max
           to = {token.end_col, seg_end}.min
           runs << {at - seg_start, from - seg_start, :plain} if from > at
-          runs << {from - seg_start, to - seg_start, token.kind}
+          runs << {from - seg_start, to - seg_start, run_kind(token)}
           at = to
         end
         runs << {at - seg_start, seg_end - seg_start, :plain} if at < seg_end

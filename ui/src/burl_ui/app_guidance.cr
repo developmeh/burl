@@ -108,8 +108,18 @@ module Burl
       # The CONTEXT column's `[ show ]` / `[ hide ]`, and the ONLY
       # show/hide there is. The box header's expand/collapse toggle was
       # removed with it: shown means expanded.
+      #
+      # **Hiding the box while it is being edited SAVES first** (Paul,
+      # 2026-09-24: "I cannot hide guidance if guidance is being
+      # edited"). It leaves through `#leave_guidance_editor!`, the exit
+      # Escape takes, so the write and the autosaver's `edited` happen
+      # exactly as they do there -- including un-accepting the guidance
+      # when the text changed, which he accepted as the cost. Hiding
+      # without leaving would strand the mode on a box nobody can see,
+      # and leaving without saving would discard what was typed.
       def toggle_guidance_box! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
+        leave_guidance_editor! if @mode == Mode::EditGuidance
         @guidance_shown_note = guidance_shown? ? nil : id
       end
 
@@ -705,6 +715,24 @@ module Burl
         handle_guidance_wheel(Raylib.get_mouse_x, Raylib.get_mouse_y, wheel)
         if Raylib::KeyboardKey::Escape.pressed?
           leave_guidance_editor!
+          return
+        end
+        # **The CONTEXT column's `[ hide ]`, and only that row.** This mode
+        # read no press at all, so on a real display the button did
+        # nothing while the box was being edited: the Tree mode's
+        # `PressRoute` arm is what reaches `#handle_guidance_context_click`,
+        # and this mode never runs it. A scripted `toggle-guidance-box`
+        # dispatches by name and never came through here, which is why no
+        # scenario could see it.
+        #
+        # Not the section's other rows, which jump to an ancestor: a jump
+        # changes the selection, and `#leave_guidance_editor!` writes to
+        # whichever note is selected, so it would save this note's text
+        # under another one. Those stay unreachable while editing, as
+        # they were.
+        if Raylib::MouseButton::Left.pressed? &&
+           guidance_context_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y) == 0
+          toggle_guidance_box!
           return
         end
         if Raylib::KeyboardKey::Enter.pressed?

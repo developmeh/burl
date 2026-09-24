@@ -2376,7 +2376,13 @@ code-block-indented-editing	expand-all,down,down,edit-body,clipboard:Above.\n\n 
 # `###` and deeper drew at *exactly* body-text size, leaving
 # `Palette::HEADING`'s black-against-darkgray as the only difference -- which
 # the reporter read, correctly, as the view not rendering the heading at
-# all. Every level is drawn in the bold atlas now.
+# all. Every level was drawn in the bold atlas after that.
+#
+# **Since 2026-09-24 only h1 and h2 are bold**, and every level is navy
+# (`#1d4e89`) rather than black: Paul's ruling on note 83 entry 7b.
+# The colour is what keeps h3-h6 distinguishable from the paragraph
+# now that the weight no longer does, so this frame's claim still
+# holds, by colour below h2.
 #
 # All six levels plus a body paragraph in one frame, because the claim
 # is comparative: h3 through h6 are indistinguishable *from each other*
@@ -2398,6 +2404,13 @@ code-block-indented-editing	expand-all,down,down,edit-body,clipboard:Above.\n\n 
 # `code-block-highlighted` gives: the one seeded note with an empty
 # body, so no other scenario's expectations move.
 markdown-heading-weight	expand-all,down,down,edit-body,clipboard:Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six,paste,escape
+
+# The same six levels, left in the editor (2026-09-24). The editing view
+# follows the same rule by level -- h1-h2 bold, h3-h6 regular, all navy
+# -- which the tokenizer now makes possible by reporting each heading's
+# level. The only frame with an h3 in the source view, so it is the only
+# witness that the two views still agree.
+markdown-heading-weight-editing	expand-all,down,down,edit-body,clipboard:Body text for contrast.\n\n# Heading one\n## Heading two\n### Heading three\n#### Heading four\n##### Heading five\n###### Heading six,paste
 
 # The two GFM inline gaps that had a rendering to give them (ticket
 # #86): `~~strikethrough~~` and a hard line break.
@@ -5739,6 +5752,21 @@ guidance-section-open	expand-all,down,toggle-guidance-box
 guidance-accept-offer	expand-all,down,down,down,down
 guidance-accept-offer-open	expand-all,down,down,down,down,toggle-guidance-box
 guidance-editing	expand-all,down,toggle-guidance-box,click:470:70
+
+# `[ hide ]` pressed while the box is being edited (Paul, 2026-09-24:
+# "I cannot hide guidance if guidance is being edited"). Ruled: hide
+# SAVES and then hides, through the exit Escape takes. The first frame
+# is the box gone and the mode back to Tree -- before the fix the mode
+# stayed `EditGuidance` on a box nobody could see. The second presses
+# `[ show ]` again, and the box has to show the typed `HIDE-PROBE`
+# rule: the text was written, not dropped.
+#
+# These drive the named action, which is not the path that was broken
+# on a real display -- `#update_edit_guidance` read no press at all, and
+# a script never goes through it. That half was proved with `xdotool`
+# and the `.burl` read back from another process; these pin the verb.
+guidance-hidden-while-editing	expand-all,down,toggle-guidance-box,click:470:70,type:HIDE-PROBE ,toggle-guidance-box
+guidance-saved-by-hide	expand-all,down,toggle-guidance-box,click:470:70,type:HIDE-PROBE ,toggle-guidance-box,toggle-guidance-box
 guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
 guidance-scrolled	expand-all,down,toggle-guidance-box,guidance-wheel:450:60:3
 guidance-disabled	expand-all,down,toggle-guidance-box

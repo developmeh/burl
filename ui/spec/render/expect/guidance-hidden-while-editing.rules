@@ -1,0 +1,8 @@
+# `[ hide ]` while editing: the editor is left, saving on the way out,
+# and the box is hidden. `mode Tree` is the assertion that was red --
+# before the fix the box hid and the mode stayed `EditGuidance`. The
+# accept strip appears because the edit un-accepted the guidance.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started

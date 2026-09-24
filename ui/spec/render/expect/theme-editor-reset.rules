@@ -8,5 +8,8 @@
 # which is exactly the case the manifest field was added for.
 mode ThemeEditor
 theme burl
-theme_slot 13 #000000
-theme_hex #000000
+theme_slot 13 #1d4e89
+theme_hex #1d4e89
+#
+# `#1d4e89` is burl's heading slot since 2026-09-24 (it was `#000000`),
+# so reset lands back on it; the ruling is on note 83 entry 7b.

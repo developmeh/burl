@@ -101,7 +101,14 @@ module RaylibWidgets
   module SyntaxHighlighter
     # A half-open `[start_col, end_col)` character range of one line.
     # Columns, not bytes, matching `TextEditor`'s own `Pos#col`.
-    record Token, start_col : Int32, end_col : Int32, kind : Symbol
+    #
+    # `level` is a `:heading`'s 1-6 and 0 on every other kind. A fact
+    # about the line rather than a styling decision: which levels are
+    # drawn bold is the caller's rule (burl's is
+    # `App::BOLD_HEADING_MAX_LEVEL`), and it can only apply one to the
+    # editing view if the tokenizer says which heading this is.
+    # Defaulted, so every other token is built exactly as before.
+    record Token, start_col : Int32, end_col : Int32, kind : Symbol, level : Int32 = 0
 
     # What a container block above this line can still be doing to it
     # (ticket #161).
@@ -256,7 +263,9 @@ module RaylibWidgets
       # line's colour: `#fence?` would flip `in_code_block` on a fence
       # that never opened, and every line below it to the end of the
       # buffer would be coloured code until some other backtick run put
-      # the state back.
+      # the state back. That ordering only covers the lines this branch
+      # claims, and it declines under a paragraph; `#fence?` carries the
+      # same limit itself for the rest (#264).
       #
       # `in_code_block` still wins over both, because inside a fence
       # nothing is markup at all.
@@ -267,9 +276,9 @@ module RaylibWidgets
 
       # A fence line belongs to the block either way -- opening or
       # closing -- so it is coloured as code and flips the state for
-      # whatever comes next. Leading whitespace is allowed before it
-      # (an indented fence inside a list item is still a fence).
-      if fence?(line)
+      # whatever comes next. Up to three spaces of indent at the top
+      # level, and any indent inside a container (see `#fence?`).
+      if fence?(line, container)
         tokens << Token.new(0, line.size, :code) unless line.empty?
         return Result.new(tokens, !in_code_block, container: container_after(line, container))
       end
@@ -323,8 +332,8 @@ module RaylibWidgets
       # covering one only makes the run boundaries harder to reason
       # about. An unindented heading is `{0, line.size}` exactly as it
       # always was.
-      if heading_level(line)
-        tokens << Token.new(indent_of(line), line.size, :heading)
+      if level = heading_level(line)
+        tokens << Token.new(indent_of(line), line.size, :heading, level)
         return Result.new(tokens, false, container: container)
       end
 
@@ -1305,14 +1314,44 @@ module RaylibWidgets
       c.ascii_alphanumeric? || c == '_'
     end
 
-    private def self.fence?(line : String) : Bool
+    # A fence delimiter, opening or closing.
+    #
+    # **At most `MAX_BLOCK_INDENT` spaces in, when no container is open**
+    # (#264), which is CommonMark's rule for an opening and a closing
+    # fence alike. Without it, `Foo` / `    ```crystal` opened a fence
+    # that cmark never opens -- a fence may interrupt a paragraph, but
+    # not from four spaces in, so the line is a lazy continuation --
+    # and every line below it was coloured code to the end of the note.
+    # `#indented_code?` claims four spaces first at the top level and
+    # was the only guard, and it declines under a paragraph by design.
+    #
+    # **Inside a container the limit is not applied, on purpose.** There
+    # CommonMark measures the indent from the list item's content
+    # column, not from the margin, and `Container` records only that a
+    # container may be open, never where its content starts (see its
+    # comment). A list item's fence at four spaces is a real fence --
+    # cmark reads `- step one` / `    ```sh` as a code block in the item
+    # -- and a limit applied here would colour every list-nested block
+    # as prose while the reading view drew code. Paul chose this
+    # trade-off on 2026-09-24 over applying the limit everywhere.
+    #
+    # **What that leaves wrong**: a lone ``` indented four or more
+    # columns past a list item's content column is indented code to
+    # cmark, and here it still opens a fence. If nothing closes it, the
+    # rest of the note is coloured code. Only knowing the content column
+    # would fix it, and that is the block parser this module is defined
+    # by not being.
+    private def self.fence?(line : String, container : Container = Container::None) : Bool
+      return false if container.none? && indent_of(line) > MAX_BLOCK_INDENT
       line.lstrip.starts_with?("```")
     end
 
-    # `#` through `######` followed by a space. The trailing space is
-    # required, so `#hashtag` stays prose -- CommonMark says the same,
-    # and it is the difference between colouring a heading and
-    # colouring every tag someone writes mid-sentence.
+    # `#` through `######` followed by a space or by the end of the line
+    # (#264: cmark draws a bare `#` as an empty h1). The space is
+    # required when anything follows, so `#hashtag` stays prose --
+    # CommonMark says the same, and it is the difference between
+    # colouring a heading and colouring every tag someone writes
+    # mid-sentence.
     #
     # **The scan starts at `#indent_of`, not at column zero** (ticket
     # #257). Up to `MAX_BLOCK_INDENT` spaces before a block marker is
@@ -1346,7 +1385,8 @@ module RaylibWidgets
         hashes += 1
       end
       return nil if hashes == 0 || hashes > MAX_HEADING_LEVEL
-      return nil unless start + hashes < line.size && line[start + hashes] == ' '
+      return hashes if start + hashes == line.size
+      return nil unless line[start + hashes] == ' '
       hashes
     end
 

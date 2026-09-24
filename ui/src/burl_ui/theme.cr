@@ -691,15 +691,24 @@ module Burl
       # -- not against its reputation, and not against a downstream port
       # that asserts a licence on the original author's behalf.
 
-      # Burl's own ten colours, and the default (`Settings::DEFAULT_THEME`).
+      # Burl's own colours -- ten raylib pigments and one navy -- and the
+      # default (`Settings::DEFAULT_THEME`).
       #
-      # **This is what burl has always looked like**, expressed in the
+      # **This was what burl had always looked like**, expressed in the
       # new format rather than changed by it: the mapping in
-      # `palette.cr` applied to this scheme yields exactly the eleven
-      # values #163 froze, which is why all 133 goldens hold.
+      # `palette.cr` applied to this scheme yielded exactly the eleven
+      # values #163 froze, which is why all 133 goldens held.
       #
-      # Every value is a stock raylib colour, and the name it goes by is
-      # in the comment beside it. They are transcribed rather than
+      # **One slot has moved since, on purpose: `base0D`, the heading,
+      # is navy `#1d4e89` rather than `BLACK`** (Paul, 2026-09-24, note
+      # 83 entry 7b). It came with h3 and below losing the bold face
+      # (`App::BOLD_HEADING_MAX_LEVEL`): a regular-weight heading in
+      # black against dark-grey prose is the "not showing its weight"
+      # view #64 was filed about, and the colour is what keeps it a
+      # heading. It is the one value here that is not a raylib constant.
+      #
+      # Every other value is a stock raylib colour, and the name it goes
+      # by is in the comment beside it. They are transcribed rather than
       # referenced -- see this file's header for why raylib is not in
       # scope here, and what stops a transcription error from being
       # silent. Read out of
@@ -774,7 +783,7 @@ module Burl
         base0A: RGB.new(190, 33, 55),   # MAROON     -- `**strong**`; equal to base09 by coincidence
         base0B: RGB.new(0, 117, 44),    # DARKGREEN  -- `code`
         base0C: RGB.new(112, 31, 126),  # DARKPURPLE -- `*emphasis*`
-        base0D: RGB.new(0, 0, 0),       # BLACK      -- a heading
+        base0D: RGB.new(29, 78, 137),   # #1d4e89    -- a heading; navy since 2026-09-24, was BLACK
         base0E: RGB.new(0, 82, 172),    # DARKBLUE   -- a keyword; equal to base0F and burl00 by coincidence
         base0F: RGB.new(0, 82, 172),    # DARKBLUE   -- a list bullet; equal to base0E by coincidence
         burl00: RGB.new(0, 82, 172),    # DARKBLUE   -- a `@context`; equal to base0E/base0F by coincidence (#173)
