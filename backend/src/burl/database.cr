@@ -15,6 +15,10 @@ require "./write_transaction"
 require "./migrate"
 require "./schema_knowledge"
 require "./device_id"
+# #563, ADR-0044 §1: the `burl.db.*` seams. Requiring it switches
+# nothing on -- `Burl::Trace.tracer` is `Tracer.disabled` until an entry
+# point says otherwise, and its `#span` yields and returns.
+require "./trace_db"
 
 module Burl
   # A `.burl` file, opened or freshly created (ADR-0011: SQLite database +
@@ -349,63 +353,93 @@ module Burl
     # here is the same three steps `#save` always does, taken at the one
     # moment we know the tail is wrong.
     def self.open(path : String) : Database
-      raise NotFoundError.new(path) unless File.exists?(path)
-      database = new(path, connect(path))
-      migrated = Migrate.run(database.db)
-      # Ticket #108, after ADR-0025's amendment: computed once, here,
-      # after the migration ladder has done whatever repair it is going
-      # to do and before this `Database` is handed to any caller that
-      # might write through it. `Burl::WriteTransaction.open` reads the
-      # cached answer rather than asking again -- see
-      # `Burl::SchemaKnowledge`'s header for why the schema is asked
-      # instead of `PRAGMA user_version`.
-      SchemaKnowledge.remember!(database.db)
-      # #563: recorded whether or not the save below succeeds. What a
-      # report wants to know is that the ladder wrote to this file under
-      # this binary; a busy checkpoint afterwards leaves that true.
-      database.note_migration! if migrated
-      if migrated
+      Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "open"}) do |span|
+        # The identity goes on before anything can raise, so a refused
+        # open still names which notebook was refused -- hashed, per
+        # ADR-0044 §3.
+        Trace::Db.identify(span, path, false)
+        raise NotFoundError.new(path) unless File.exists?(path)
+        database = new(path, connect(path))
         begin
-          database.save
-        rescue CheckpointBusy
-          # The tail refresh here is opportunistic, not a durability
-          # boundary, and #320's raise must not turn "somebody else is
-          # reading this file" into "your notes will not open".
-          #
-          # The migration itself is committed; what a busy checkpoint
-          # costs is a stale ZIP tail, which is the ordinary state of
-          # every `.burl` between saves anyway. `#unflushed?` answers
-          # `true` for it, and the first save of the session that
-          # follows puts it right. Narrow on purpose -- every other
-          # failure out of `#save` still aborts the open, which is what
-          # `.create`'s save and this one always did.
+          # Parented explicitly, because this shard has no ambient current
+          # span (ADR-0044 §6 propagates no context) and a migration that
+          # was not a child of the open it happened inside would be a
+          # separate trace nobody could join.
+          migrated = Migrate.run(database.db, parent: span)
+          # Ticket #108, after ADR-0025's amendment: computed once, here,
+          # after the migration ladder has done whatever repair it is going
+          # to do and before this `Database` is handed to any caller that
+          # might write through it. `Burl::WriteTransaction.open` reads the
+          # cached answer rather than asking again -- see
+          # `Burl::SchemaKnowledge`'s header for why the schema is asked
+          # instead of `PRAGMA user_version`.
+          SchemaKnowledge.remember!(database.db)
+          # #563: recorded whether or not the save below succeeds. What a
+          # report wants to know is that the ladder wrote to this file under
+          # this binary; a busy checkpoint afterwards leaves that true.
+          database.note_migration! if migrated
+          if migrated
+            begin
+              database.save
+            rescue CheckpointBusy
+              # The tail refresh here is opportunistic, not a durability
+              # boundary, and #320's raise must not turn "somebody else is
+              # reading this file" into "your notes will not open".
+              #
+              # The migration itself is committed; what a busy checkpoint
+              # costs is a stale ZIP tail, which is the ordinary state of
+              # every `.burl` between saves anyway. `#unflushed?` answers
+              # `true` for it, and the first save of the session that
+              # follows puts it right. Narrow on purpose -- every other
+              # failure out of `#save` still aborts the open, which is what
+              # `.create`'s save and this one always did.
+            end
+          end
+          # ADR-0044 §2: the connection fields attach here and to
+          # `burl.db.close`, and to any span that ends in an error -- hence
+          # the same call in both arms. A failed open is the case #563 was
+          # filed about, and it is the one where a `user_version` read off
+          # the file is worth the most (#542's skew).
+          Trace::Db.attach(span, database)
+          database
+        rescue exception
+          Trace::Db.attach(span, database)
+          raise exception
         end
       end
-      database
     end
 
     # Creates a brand-new `.burl`: a fresh SQLite database with
     # `schema.sql` applied, then an initial lean tail so the file is a
     # valid polyglot from the moment `create` returns (see `#save`).
     def self.create(path : String) : Database
-      raise AlreadyExistsError.new(path) if File.exists?(path)
-      apply_schema(path)
-      database = new(path, connect(path))
-      # Freshly written from `schema.sql` itself, so this is trivially
-      # empty -- computed anyway rather than assumed, for the same reason
-      # `.open` computes it after a migration that turned out to change
-      # nothing: the cost is one comparison against a schema this build
-      # already has to build once for its own reference copy.
-      SchemaKnowledge.remember!(database.db)
-      # An empty forest still has a root hash, and a database that has one
-      # from its first instant is one `Merkle#consistent?` can be asked
-      # about immediately. Without this the honest answer for a brand-new
-      # `.burl` would be "not yet hashed", which is indistinguishable from
-      # "something wrote behind `Burl::Notes`' back" -- the one state that
-      # check exists to catch.
-      database.merkle.update_root!
-      database.save
-      database
+      Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "create"}) do |span|
+        Trace::Db.identify(span, path, false)
+        raise AlreadyExistsError.new(path) if File.exists?(path)
+        apply_schema(path)
+        database = new(path, connect(path))
+        begin
+          # Freshly written from `schema.sql` itself, so this is trivially
+          # empty -- computed anyway rather than assumed, for the same reason
+          # `.open` computes it after a migration that turned out to change
+          # nothing: the cost is one comparison against a schema this build
+          # already has to build once for its own reference copy.
+          SchemaKnowledge.remember!(database.db)
+          # An empty forest still has a root hash, and a database that has one
+          # from its first instant is one `Merkle#consistent?` can be asked
+          # about immediately. Without this the honest answer for a brand-new
+          # `.burl` would be "not yet hashed", which is indistinguishable from
+          # "something wrote behind `Burl::Notes`' back" -- the one state that
+          # check exists to catch.
+          database.merkle.update_root!
+          database.save
+          Trace::Db.attach(span, database)
+          database
+        rescue exception
+          Trace::Db.attach(span, database)
+          raise exception
+        end
+      end
     end
 
     # A brand-new database that has never been written to disk: a real,
@@ -453,15 +487,18 @@ module Burl
     # in-memory database survives the process either way, which is
     # precisely what the footer says about it the whole time it is open.
     def self.in_memory(path : String) : Database
-      db = DB.open("sqlite3::memory:?foreign_keys=1" \
-                   "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
-                   "&checkout_timeout=0.5&retry_attempts=0")
-      WriteAudit.install(db) # a no-op unless armed (#322)
-      apply_schema_to(db)
-      SchemaKnowledge.remember!(db) # see `.create`'s own call for why this runs anyway
-      database = new(path, db, in_memory: true)
-      database.merkle.update_root! # see `.create` for why an empty tree still gets one
-      database
+      Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "in_memory"}) do |span|
+        db = DB.open("sqlite3::memory:?foreign_keys=1" \
+                     "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
+                     "&checkout_timeout=0.5&retry_attempts=0")
+        WriteAudit.install(db) # a no-op unless armed (#322)
+        apply_schema_to(db)
+        SchemaKnowledge.remember!(db) # see `.create`'s own call for why this runs anyway
+        database = new(path, db, in_memory: true)
+        database.merkle.update_root! # see `.create` for why an empty tree still gets one
+        Trace::Db.attach(span, database)
+        database
+      end
     end
 
     # Closing survives a connection that met a refused write (#316).
@@ -491,14 +528,29 @@ module Burl
     # holding more than the one connection burl's query patterns
     # actually use.
     def close : Nil
-      WriteTransaction.clear_refusals(@db)
-      @db.close
-    rescue SQLite3::Exception
-    ensure
-      # Ticket #108: drops the cached schema verdict this pool's identity
-      # keyed, so a process opening many `.burl` files in turn -- or a
-      # spec suite opening thousands -- does not grow that table forever.
-      SchemaKnowledge.forget(@db)
+      Trace.tracer.span("burl.db.close") do |span|
+        # #563: read *before* the handle goes away, because every field
+        # below is a question only a live connection can answer and this
+        # span's whole value (ADR-0044 §2) is the state at the moment of
+        # closing -- handle age, `data_version`, the WAL that did or did
+        # not get flushed.
+        #
+        # It cannot disturb what follows: `ConnectionState.of` never
+        # raises (its own contract), takes no lock and writes nothing, so
+        # the reset/rescue/forget sequence below runs in the order and the
+        # condition it ran in before.
+        Trace::Db.attach(span, self)
+        begin
+          WriteTransaction.clear_refusals(@db)
+          @db.close
+        rescue SQLite3::Exception
+        ensure
+          # Ticket #108: drops the cached schema verdict this pool's identity
+          # keyed, so a process opening many `.burl` files in turn -- or a
+          # spec suite opening thousands -- does not grow that table forever.
+          SchemaKnowledge.forget(@db)
+        end
+      end
     end
 
     # A counter that moves when **another connection** commits, and stays
@@ -596,19 +648,37 @@ module Burl
     # it, the only caller was `#compact!`, whose own gate could not open
     # until the pruning had already happened (ticket #446).
     def save : Nil
-      raise NotFoundError.new(@path) unless File.exists?(@path)
-      # #563, and the placement is the whole of what there is to say
-      # about it. `#rebuild_lean_tail` owns an ordering nothing may
-      # disturb -- the checkpoint's result row is read, and a blocked
-      # checkpoint raises *before* `page_count`, before the truncate,
-      # before a byte moves. This is a field write on this object above
-      # all of that: it takes no lock, touches no SQLite state, reads no
-      # file and cannot raise, so every statement below it runs in the
-      # order and the condition it ran in before.
-      @saves_issued += 1
-      prune_checkpoints_if_due!
-      prune_consumed_records_if_due!
-      with_exclusive_file { |file| rebuild_lean_tail(file) }
+      # ADR-0044 §1: the span is at the METHOD BOUNDARY, bracketing the
+      # whole body rather than sitting between any two statements of it.
+      # That is what makes it unable to disturb the ordering the
+      # paragraph below spends ten lines on -- there is nowhere for it to
+      # go except outside, so the refusal is still the first thing that
+      # runs, the counter is still after the refusal and above
+      # `#with_exclusive_file`, and the lock is still taken and released
+      # inside a span that was already open.
+      #
+      # It is also the reason a later auto-instrumentation layer can
+      # delete this line: it wraps `#save`, and a span wrapping `#save`
+      # is what this is.
+      #
+      # No connection state on the success path. ADR-0044 §2: eight
+      # PRAGMAs on every save would be an instrument that changed what it
+      # measured. `Trace::Db.span` attaches them on the error path only.
+      Trace::Db.span("burl.db.save", self) do |_span|
+        raise NotFoundError.new(@path) unless File.exists?(@path)
+        # #563, and the placement is the whole of what there is to say
+        # about it. `#rebuild_lean_tail` owns an ordering nothing may
+        # disturb -- the checkpoint's result row is read, and a blocked
+        # checkpoint raises *before* `page_count`, before the truncate,
+        # before a byte moves. This is a field write on this object above
+        # all of that: it takes no lock, touches no SQLite state, reads no
+        # file and cannot raise, so every statement below it runs in the
+        # order and the condition it ran in before.
+        @saves_issued += 1
+        prune_checkpoints_if_due!
+        prune_consumed_records_if_due!
+        with_exclusive_file { |file| rebuild_lean_tail(file) }
+      end
     end
 
     # Is there committed state that the `.burl` at `@path`, **on its
@@ -1241,25 +1311,43 @@ module Burl
                  checkpoint_daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
                  checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS,
                  consumed_keep_days : Int32 = CONSUMED_KEEP_DAYS) : Nil
-      raise NotFoundError.new(@path) unless File.exists?(@path)
-      # #563, outside `#with_exclusive_file` for `#save`'s reason: the
-      # prune/prune/prune/gc/VACUUM/rebuild sequence inside the lock is
-      # one composition where each step is useless without the next, and
-      # a counter has no business between any two of them. Above the
-      # lock it cannot reorder anything, and it cannot raise.
-      @compactions_issued += 1
-      with_exclusive_file do |file|
-        @merkle.prune_history!(history_keep, history_max_age_days)
-        @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
-          checkpoint_monthly_keep_days)
-        # #392's age bound, here as well as on `#save` for
-        # `#prune_history!`'s reason: this is already the moment the
-        # file is being rewritten, and a name dropped anywhere else
-        # frees nothing until a `gc!`/`VACUUM` follows it.
-        @merkle.prune_consumed_records!(consumed_keep_days)
-        @merkle.gc!
-        @db.exec "VACUUM"
-        rebuild_lean_tail(file)
+      # `#save`'s argument, in a method whose composition is even less
+      # tolerant of an insertion: the span brackets the whole body, so
+      # the refusal, the counter and the six-step sequence inside the
+      # lock are in the order and the condition they were in before.
+      Trace::Db.span("burl.db.compact", self) do |span|
+        raise NotFoundError.new(@path) unless File.exists?(@path)
+        # #563, outside `#with_exclusive_file` for `#save`'s reason: the
+        # prune/prune/prune/gc/VACUUM/rebuild sequence inside the lock is
+        # one composition where each step is useless without the next, and
+        # a counter has no business between any two of them. Above the
+        # lock it cannot reorder anything, and it cannot raise.
+        @compactions_issued += 1
+        # Two `stat`s rather than the eight PRAGMAs §2 rations, and they
+        # are the measurement this span exists for: what the VACUUM gave
+        # back. Read here and below rather than through
+        # `ConnectionState`, which reports one state and not a
+        # difference. Outside the lock for the counter's reason -- it
+        # takes nothing, touches no SQLite state and cannot raise on a
+        # file the refusal above has just proved exists.
+        before = span.recording? ? File.size(@path).to_i64 : nil
+        with_exclusive_file do |file|
+          @merkle.prune_history!(history_keep, history_max_age_days)
+          @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
+            checkpoint_monthly_keep_days)
+          # #392's age bound, here as well as on `#save` for
+          # `#prune_history!`'s reason: this is already the moment the
+          # file is being rewritten, and a name dropped anywhere else
+          # frees nothing until a `gc!`/`VACUUM` follows it.
+          @merkle.prune_consumed_records!(consumed_keep_days)
+          @merkle.gc!
+          @db.exec "VACUUM"
+          rebuild_lean_tail(file)
+        end
+        if start_bytes = before
+          span.attributes["burl.db.file_bytes_before"] = start_bytes
+          span.attributes["burl.db.file_bytes_after"] = File.size(@path).to_i64
+        end
       end
     end
 
@@ -1455,15 +1543,36 @@ module Burl
     # working. Nothing is lost by the missing stamp: the session does not
     # stay behind to be drained into, it *becomes* the file.
     def save_copy_to(path : String) : String?
-      raise AlreadyExistsError.new(path) if File.exists?(path)
-      # `return write_polyglot_copy(path)` until #333 gave that method a
-      # return value: an in-memory database has no lineage to stamp, and
-      # this verb's `String?` is the copy id or nothing.
-      if in_memory?
-        write_polyglot_copy(path)
-        return nil
+      Trace::Db.span("burl.db.snapshot", self,
+        Burl::OTel::Attributes{"burl.db.verb" => "save_copy"}) do |span|
+        raise AlreadyExistsError.new(path) if File.exists?(path)
+        # `return write_polyglot_copy(path)` until #333 gave that method a
+        # return value: an in-memory database has no lineage to stamp, and
+        # this verb's `String?` is the copy id or nothing.
+        if in_memory?
+          write_polyglot_copy(path)
+          # The size is written in both arms rather than once after the
+          # `if`, because the early `return` is load-bearing here (#333)
+          # and rewriting it into an expression to save a line would be
+          # changing control flow for a telemetry field. A `return` out
+          # of this block still ends the span: `Tracer#span` finishes and
+          # sinks it in an `ensure`.
+          note_snapshot_bytes(span, path)
+          return nil
+        end
+        copy_id = stamp_fork!(path) { |id| write_polyglot_copy(path, mark_copy: id) }
+        note_snapshot_bytes(span, path)
+        copy_id
       end
-      stamp_fork!(path) { |copy_id| write_polyglot_copy(path, mark_copy: copy_id) }
+    end
+
+    # The one measurement a `burl.db.snapshot` span is for: how big the
+    # file it just wrote is. A `stat`, not a PRAGMA, so it is nothing
+    # like ADR-0044 §2's rationed connection state -- and it is skipped
+    # entirely when the span is not recording.
+    private def note_snapshot_bytes(span : Burl::OTel::Span, path : String) : Nil
+      return unless span.recording?
+      span.attributes["burl.db.snapshot_bytes"] = File.size(path).to_i64
     end
 
     # Mint a copy id, record the fork point, pin the tree it names, and
@@ -1664,9 +1773,13 @@ module Burl
     # Returns the path, so a caller that generated the name does not have
     # to hold on to two things.
     def publish_snapshot_to(path : String) : String
-      refuse_publishing_onto_self!(path)
-      publish_atomically(path, mark_copy: nil)
-      path
+      Trace::Db.span("burl.db.snapshot", self,
+        Burl::OTel::Attributes{"burl.db.verb" => "publish_snapshot"}) do |span|
+        refuse_publishing_onto_self!(path)
+        publish_atomically(path, mark_copy: nil)
+        note_snapshot_bytes(span, path)
+        path
+      end
     end
 
     # The same snapshot with **every embedded attachment's bytes left
