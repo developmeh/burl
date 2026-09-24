@@ -609,6 +609,35 @@ class Manifest
   # what the row lets you do.
   getter settings_shader_message : String
   getter settings_shader_button : String
+  # The Tracing panel's three settings, the exporter's state, and -- in
+  # `Mode::Tracing` only -- the sentence it drew and which field has the
+  # keyboard (#563 S6b, ADR-0044 §7).
+  #
+  # `tracing_state` is `"none"` for a process with no tracer installed,
+  # which is a **different fact** from `tracing_enabled` being false: one
+  # says the person turned it off, the other says there is nothing
+  # running to turn on. Every burl binary reports `"none"` today, and
+  # the day one does not is the day this field starts varying.
+  #
+  # `tracing_status` is `""` when the key was absent, which is every
+  # frame outside the panel. A rules file naming it there asserts
+  # against `""` and says so, on `settings_shader_message`'s own
+  # convention directly above.
+  # The settings panel's popup strip, as `label=action` pairs in drawn
+  # order, empty outside `Mode::Settings` (#563 S6b).
+  #
+  # The pairing is the point rather than the labels: the two arguments to
+  # `PopupMenu::Entry.new` are positional, so `ui/action-names-check.sh`
+  # -- which reads `action:` keywords and `@actions[...]` lookups -- is
+  # structurally unable to see them, and a typo in one is #561's defect
+  # exactly (a lit row that raises `KeyError` on click).
+  getter settings_menu : Array(String)
+  getter tracing_enabled : Bool
+  getter tracing_endpoint : String
+  getter tracing_ca_file : String
+  getter tracing_state : String
+  getter tracing_status : String
+  getter tracing_focus : String
   # The live palette, and the theme editor's selection (ticket #166).
   # `theme_slot` is -1 and `theme_hex` empty on every frame the editor
   # is not up, which is the same "empty means it was not there"
@@ -864,6 +893,22 @@ class Manifest
     settings_row = j["shaders"]?.try(&.["settings_row"]?)
     @settings_shader_message = settings_row.try(&.["message"].as_s) || ""
     @settings_shader_button = settings_row.try(&.["button"]?).try(&.["label"].as_s) || "none"
+    @settings_menu = (j["settings_menu"]?.try(&.as_a) || [] of JSON::Any).map do |e|
+      "#{e["label"].as_s}=#{e["action"].as_s}"
+    end
+    tracing = j["tracing"]?
+    @tracing_enabled = tracing.try(&.["enabled"].as_bool) || false
+    @tracing_endpoint = tracing.try(&.["endpoint"].as_s) || ""
+    @tracing_ca_file = tracing.try(&.["ca_file"].as_s) || ""
+    @tracing_state = tracing.try(&.["state"].as_s) || "none"
+    # `["status"]?` rather than `["status"]`: the key is deliberately
+    # absent outside `Mode::Tracing` (`#manifest_tracing` says why), and
+    # "present and null" is not the case here -- it is simply not
+    # written. The whole object is read tolerantly too, so a manifest
+    # recorded before this field existed reads as an all-off default
+    # rather than raising, exactly as `settings_row` above does.
+    @tracing_status = tracing.try(&.["status"]?).try(&.as_s) || ""
+    @tracing_focus = tracing.try(&.["focus"]?).try(&.as_s) || ""
     @regions = j["regions"].as_a.map do |r|
       Region.new(name: r["name"].as_s, bbox: r["bbox"].as_a.map(&.as_i))
     end
@@ -1675,6 +1720,47 @@ class Rules
           "(#{m.menu_overflow.size} did not: #{m.menu_overflow.inspect})" do
       m.menu_overflow.empty?
     end
+
+    # ...and the Tracing panel may not say it is on while it is saying
+    # nothing is being sent (#563 S6b, ADR-0044 §7).
+    #
+    # §7's whole subject is *"a silent non-export is the failure nobody
+    # sees"*, and its one concrete rule is that a configuration error
+    # refuses at the moment it is made: **"The honest rendering of that
+    # is *not enabled* -- the checkbox does not latch on. A checkbox
+    # showing on while nothing is exported is the exact failure this
+    # section exists to forbid."** That is a statement about two fields
+    # of one frame, so it is checkable here rather than trusted.
+    #
+    # ## Gated on the mode, and that gate is the point
+    #
+    # **This rule has no standing on a frame with no panel.** Outside
+    # `Mode::Tracing` the manifest writes no `status` at all, so the
+    # sentence is `""`, the guard is silent, and it stays silent across
+    # every other scenario in this corpus -- which is the *second*
+    # failure mode a guard has, and the one a test built around "does it
+    # fire when it should" cannot see. It was run against the whole
+    # corpus for exactly that: silence everywhere but the four frames
+    # that draw this panel.
+    #
+    # ## Why it reads the sentence rather than the refusal
+    #
+    # The refusal is `App`'s ivar and never reaches the manifest; the
+    # *sentence* does, and it is the thing a person actually reads. So
+    # the frame is failed on what it told them, which is also what makes
+    # this survive a future refusal arriving from somewhere other than
+    # `#toggle_tracing_enabled!` -- a `Health` record carrying
+    # `FailureKind::CaUnreadable` produces the identical sentence from
+    # `TracingStatus` and would be caught by the identical check.
+    if m.mode == "Tracing"
+      check "the tracing panel drew a status sentence" do
+        !m.tracing_status.empty?
+      end
+      check "tracing is not reported on while the panel says nothing is being sent " \
+            "(enabled #{m.tracing_enabled}, status #{m.tracing_status.inspect})" do
+        !(m.tracing_enabled && m.tracing_status.includes?("Nothing is being sent"))
+      end
+    end
   end
 
   # Per-scenario expectations: a small line-based DSL, so composing a new
@@ -1749,6 +1835,13 @@ class Rules
   #   row 2 text v Examples
   #   settings_shaders No shaders in this file
   #   settings_shader_button none
+  #   settings_menu Edit theme...=theme-editor, Tracing...=tracing, Close=escape
+  #   tracing_enabled false
+  #   tracing_endpoint https://192.168.1.180:4318
+  #   tracing_ca_file ~/.config/burl/observability-ca.crt
+  #   tracing_state none
+  #   tracing_status Off
+  #   tracing_focus ca
   def expectations(path : String)
     File.read_lines(path).each_with_index(1) do |line, lineno|
       line = line.strip
@@ -3219,6 +3312,63 @@ class Rules
         check "expected settings shader button #{shader_btn_want.inspect}, " \
               "got #{@manifest.settings_shader_button.inspect}" do
           @manifest.settings_shader_button == shader_btn_want
+        end
+      when "settings_menu"
+        # The settings panel's popup strip, comma-separated and in drawn
+        # order, each row spelled `label=action` -- `settings_menu Edit
+        # theme...=theme-editor, Tracing...=tracing, Close=escape`.
+        #
+        # Split on comma rather than on the whole line, like `menu` and
+        # `backlinks`: a label contains spaces (`Edit theme...`) and
+        # never a comma.
+        want_strip = line.split(' ', 2)[1]? || ""
+        want_strip = "" if want_strip == "none"
+        expected_strip = want_strip.split(',').map(&.strip).reject(&.empty?)
+        check "settings_menu: expected #{expected_strip.inspect}, " \
+              "got #{@manifest.settings_menu.inspect}" do
+          @manifest.settings_menu == expected_strip
+        end
+      when "tracing_enabled"
+        # The checkbox, as a **setting** rather than as pixels -- and it
+        # is the assertion ADR-0044 §7 is entirely about. A ticked box
+        # and an unticked one are twelve pixels apart to a diff, and the
+        # difference between them is whether this editor is talking to
+        # the network.
+        tracing_on_want = parts[1] == "true"
+        check "expected tracing_enabled #{tracing_on_want}, " \
+              "got #{@manifest.tracing_enabled}" do
+          @manifest.tracing_enabled == tracing_on_want
+        end
+      when "tracing_endpoint", "tracing_ca_file", "tracing_status"
+        # Rest of line, unquoted, and "none" for the empty value -- the
+        # same convention `row N title` and `footer_file` use. All three
+        # contain spaces, slashes or both by nature.
+        #
+        # `tracing_status` is the sentence the panel **drew**, so it is
+        # `""` outside `Mode::Tracing` and a rule naming it elsewhere
+        # fails on the value rather than on a missing key.
+        tracing_want = line.split(' ', 2)[1]? || ""
+        tracing_want = "" if tracing_want == "none"
+        tracing_got = case parts[0]
+                      when "tracing_endpoint" then @manifest.tracing_endpoint
+                      when "tracing_ca_file"  then @manifest.tracing_ca_file
+                      else                         @manifest.tracing_status
+                      end
+        check "#{parts[0]}: expected #{tracing_want.inspect}, " \
+              "got #{tracing_got.inspect}" do
+          tracing_got == tracing_want
+        end
+      when "tracing_state", "tracing_focus"
+        # One token each. `tracing_state` is `none` for a process with no
+        # tracer installed and a `Burl::OTel::State` member otherwise;
+        # `tracing_focus` is `endpoint`, `ca`, or empty outside the
+        # panel, spelled `none` here like every other empty value.
+        tracing_tok_want = parts[1]? || "none"
+        tracing_tok_want = "" if tracing_tok_want == "none" && parts[0] == "tracing_focus"
+        tracing_tok_got = parts[0] == "tracing_state" ? @manifest.tracing_state : @manifest.tracing_focus
+        check "#{parts[0]}: expected #{tracing_tok_want.inspect}, " \
+              "got #{tracing_tok_got.inspect}" do
+          tracing_tok_got == tracing_tok_want
         end
       when "footer_file", "footer_save", "footer_chip"
         # Rest of line, unquoted, like `row N title` -- these strings

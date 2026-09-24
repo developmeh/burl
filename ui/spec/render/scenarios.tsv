@@ -3977,6 +3977,69 @@ file-menu-dictionary	edit-body,type:teh.,right-click:405:17,spell-learn,escape,f
 # report rather than in a frame nothing here can hold still.
 serve-panel-open	file-menu,serve	4	1000x700
 
+# --- the Tracing panel (#563 S6b, ADR-0044 §4 and §7) ----------------
+#
+# Reached the way a person reaches it: the settings panel, then its
+# popup strip's `Tracing...` row. `settings-open` is this feature's
+# *closed* frame -- it asserts the strip now carries that row, paired
+# with the action it dispatches, and that the three tracing settings
+# read as off from a frame with no panel in it.
+#
+# **1000x700, on `serve-panel-open`'s own precedent and for its
+# reason.** This panel is 380 tall like that one, and at 800x450 a
+# 380px overlay leaves the pane divider's region under the built-in
+# invariant's 0.25 ink floor (#241). The alternative was making the
+# panel shorter to suit a test, which this suite has twice declined.
+#
+# **What these four can and cannot photograph, stated because the gap
+# is structural rather than an omission.** Nothing in any burl binary
+# calls `Burl::Trace.tracer=` yet, so `Burl::Trace.tracer.health` is
+# `nil` in every frame here and `State::Working`, `State::Rejecting`
+# and six of the eight `FailureKind`s are unreachable from a script at
+# all. Those sentences are asserted in `ui/spec/tracing_status_spec.cr`
+# instead, which drives a real `Burl::OTel::Health` through its own
+# `#record_*` verbs -- and that split is why `tracing_status.cr` is a
+# raylib-free file rather than a private method on `App`.
+#
+# The one failure a scenario *can* reach is `tracing-ca-missing`, and
+# it is the important one: ADR-0044 §7 makes an unreadable CA refuse at
+# the moment it is typed, before any socket exists, so it needs no
+# collector and no network.
+#
+# No scenario names a real collector. `collector.example` rather than
+# the address on Paul's LAN: a golden is a committed artefact and his
+# endpoint is not this suite's to carry.
+
+# The panel as it opens: nothing typed, nothing on, and the honest
+# `Off`.
+tracing-panel-open	settings,tracing	4	1000x700
+
+# An endpoint typed and the checkbox actually ticked -- which is the
+# frame that proves `#toggle_tracing_enabled!` latches when there is
+# nothing to refuse. Its status is `On. Takes effect the next time burl
+# starts.` rather than `Sending`, and that sentence is ADR-0044 §7
+# applied to the one state the ADR did not have to imagine: the setting
+# is on, no tracer is installed in this process, and a panel claiming
+# to send would be the failure that section forbids.
+tracing-enabled	settings,tracing,type:https://collector.example:4318,tracing-toggle	4	1000x700
+
+# Frame 4 as approved, and the required red: a CA path that will not
+# load, the checkbox **not** latched, and the refusal in place of the
+# status.
+#
+# `~/nope.crt` expands against the harness's own `HOME` (the scenario's
+# temp directory), so the file provably does not exist on any machine
+# this runs on -- and the field still shows the `~`, because the panel
+# holds what was typed and `Settings#tracing_ca_file` expands only on
+# the way out to OpenSSL.
+tracing-ca-missing	settings,tracing,type:https://collector.example:4318,tracing-focus-next,type:~/nope.crt,tracing-toggle	4	1000x700
+
+# Tab has moved the keyboard to the second field and a path is half
+# typed. The frame a golden cannot read: a caret is two pixels of drawn
+# geometry with no glyph behind it, and `field_caret` is the model
+# saying where it meant to be.
+tracing-field-focused	settings,tracing,tracing-focus-next,type:~/.config/burl/obs	4	1000x700
+
 # --- the smallest window burl can be (#191, #256) ---------------------
 #
 # Three frames at 500x300, which is `ui.cr`'s `set_window_min_size` and

@@ -728,6 +728,25 @@ module Burl
         self.class.expand_tilde(@tracing_ca_file)
       end
 
+      # What was actually typed, before the expansion above (#563 S6b).
+      #
+      # The Tracing panel's field is the way *in* to this setting and the
+      # getter above is the way out, so the panel seeds from the raw
+      # value: a person who typed `~/.config/burl/observability-ca.crt`
+      # and reopened the panel would otherwise find their home directory
+      # spelled out in the box, and the panel's next save would persist
+      # that -- the expansion leaking back into the very file it was
+      # written to keep out of. `#to_json` writes `@tracing_ca_file` for
+      # the same reason.
+      #
+      # There is no counterpart for `tracing_endpoint`, which is not
+      # expanded at all, and none for `font_size`, whose override is a
+      # *pin* -- a different effective value rather than a rendering of
+      # the same one.
+      def tracing_ca_file_typed : String
+        @tracing_ca_file
+      end
+
       def self.expand_tilde(path : String) : String
         return path if path.empty?
         return path unless path == "~" || path.starts_with?("~/")

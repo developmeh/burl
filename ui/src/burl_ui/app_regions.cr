@@ -292,6 +292,18 @@ module Burl
           vx, vy, vw, vh = import_pick_bounds
           emit.call("import_pick", vx - 1, vy - 1, vw + 2, vh + 2)
         end
+        # #563 S6b's Tracing panel, on exactly the serve panel's terms
+        # above -- bounds from the method that actually draws it, and
+        # declared here so that "no ink outside the declared regions"
+        # catches a panel that forgot to declare itself rather than the
+        # panel quietly painting over whatever the manifest still
+        # believes is underneath. Its arm in `#modal_overlay`
+        # (`app_draw.cr`) is the *other* list, and #514 is what being in
+        # one and not the other costs.
+        if @mode == Mode::Tracing
+          vx, vy, vw, vh = tracing_panel_bounds
+          emit.call("tracing_panel", vx - 1, vy - 1, vw + 2, vh + 2)
+        end
         # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
         # declared on exactly the condition `#draw_shader_offer` paints on
         # -- the same "declaring the region without drawing into it (or

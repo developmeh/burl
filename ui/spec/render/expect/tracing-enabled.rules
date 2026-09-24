@@ -1,0 +1,38 @@
+# The checkbox actually latching on (#563 S6b), with an endpoint typed
+# and no CA to refuse.
+#
+# **This is the positive control for `tracing-ca-missing`.** That frame
+# asserts an absence -- the box did not tick -- and an absence is only a
+# finding if the same gesture produces a presence somewhere. The two
+# scripts differ by exactly the CA path and by nothing else.
+
+mode Tracing
+
+# Typed, committed and read back out of `settings.json`, which is where
+# ADR-0044 §4 puts it: beside `font_size`, never in the `.burl`, never
+# pinnable.
+tracing_enabled true
+tracing_endpoint https://collector.example:4318
+tracing_ca_file none
+tracing_state none
+
+# **The sentence that is not in the approved wireframes, and is the
+# honest one.** Frame 3 shows `Sending. 1,284 spans, last batch 3s
+# ago.`, which requires a live exporter; nothing in any burl binary
+# installs one yet (`Burl::Trace.tracer=` has no caller), so the record
+# this panel reads is `nil`. ADR-0044 §7's rule is that a checkbox
+# showing on while nothing is exported is the failure it exists to
+# forbid -- so the panel says what is true instead. Frame 3's own
+# sentence is asserted in `ui/spec/tracing_status_spec.cr`, against a
+# `Health` driven through its own verbs.
+tracing_status On. Takes effect the next time burl starts.
+
+# The keyboard never left the address field: `tracing-toggle` is a named
+# action and not a click, so nothing moved focus.
+tracing_focus endpoint
+field_text https://collector.example:4318
+field_caret 30
+
+region tracing_panel 279 149 442 382
+rows 2
+selected 0

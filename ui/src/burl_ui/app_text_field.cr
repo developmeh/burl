@@ -127,6 +127,12 @@ module Burl
           # step down and needs no second mechanism.
         when Mode::Serve
           @pull_focus == "code" ? @pull_code_field : @pull_url_field
+          # The eighth (#563 S6b), and the second two-field mode, picked
+          # by `@tracing_focus` on exactly `Mode::Serve`'s terms above.
+          # An address and a filesystem path are as unguessable from each
+          # other as an address and a code are.
+        when Mode::Tracing
+          @tracing_focus == "ca" ? @tracing_ca_field : @tracing_endpoint_field
         end
       end
 
@@ -266,6 +272,12 @@ module Burl
           # The pairs editor's refusal is about the text that was refused
           # (#285), and this is an edit to that text.
         when Mode::EditBody then @todo_pairs_error = nil
+          # #563 S6b, on the theme editor's reasoning exactly: the field
+          # and `settings.json` are two views of one value, and the
+          # checkbox validates the *setting*. A Backspace that left the
+          # setting holding the old path would make the panel's refusal
+          # describe a CA file nobody is pointing at any more.
+        when Mode::Tracing then commit_tracing_fields!
         end
       end
 

@@ -1,0 +1,37 @@
+# Tab has moved the keyboard to the second field and a path is half
+# typed (#563 S6b).
+#
+# **The frame a golden structurally cannot read.** A caret is two pixels
+# of drawn geometry -- there is no glyph for one -- so a caret in the
+# wrong place is an image diff indistinguishable from noise, and a
+# *focus outline* on the wrong box is a rectangle of about the right
+# size in about the right place. Both facts are here instead.
+#
+# It is also the only frame that proves `Mode::Tracing` reaches
+# `App#type_char`'s router at all. `Mode::Serve` has two fields and no
+# arm there -- it drains `GetCharPressed` inside its own update -- which
+# is why `serve-panel-open` photographs two empty boxes and why a
+# scenario cannot type into that panel today.
+
+mode Tracing
+
+tracing_focus ca
+field_text ~/.config/burl/obs
+field_caret 18
+
+# Committed on every keystroke rather than on some later "apply": the
+# checkbox validates the *setting*, so a field holding text the settings
+# do not have would make a refusal describe a path nobody is pointing
+# at. This line is that contract, read back off the frame.
+tracing_ca_file ~/.config/burl/obs
+
+# Nothing was ticked, and the address was never touched -- so the panel
+# is still saying `Off` while somebody is mid-way through configuring
+# it, which is the state this feature spends most of its life in.
+tracing_enabled false
+tracing_endpoint none
+tracing_status Off
+
+region tracing_panel 279 149 442 382
+rows 2
+selected 0

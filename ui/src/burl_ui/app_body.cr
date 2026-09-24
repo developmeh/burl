@@ -1776,6 +1776,16 @@ module Burl
           # `Mode::Tree` arm above has, where the mode alone does not
           # decide whether there is anywhere for a character to go.
         when Mode::FileBrowser then browse_type_char(ch)
+          # #563 S6b's collector address and CA path, here for
+          # `Mode::ThemeEditor`'s reason one arm up and not for
+          # symmetry: `Mode::Serve` drains `GetCharPressed` into its own
+          # fields inside `#update_serve` and therefore has no arm here,
+          # which is exactly why no scenario can type into the serve
+          # panel and why `serve-panel-open` photographs two empty
+          # boxes. A field a script cannot type into is a field nothing
+          # verifies, and this panel's whole subject is a value somebody
+          # types.
+        when Mode::Tracing then tracing_type_char(ch)
         end
       end
 

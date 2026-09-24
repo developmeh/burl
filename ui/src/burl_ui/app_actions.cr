@@ -67,6 +67,13 @@ module Burl
         actions.merge!(file_actions)
         actions.merge!(merge_actions)
         actions.merge!(export_actions)
+        # #563 S6b's Tracing panel (`app_tracing.cr`). Merged **here**
+        # rather than merely defined, because `ui/action-names-check.sh`
+        # reads this method's own `actions.merge!` lines to work out
+        # which tables define keys at all: a table nothing merges is a
+        # table no dispatch can reach, and reading it as defined would
+        # let exactly the typo that check exists for pass.
+        actions.merge!(tracing_actions)
 
         # "Open recent" (ticket #11), one entry per row the recent menu
         # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up
