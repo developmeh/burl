@@ -35,6 +35,19 @@ let
       ../todotxt/shard.yml
     ];
   };
+
+  # burl-otel (#563), the second `path:` dependency, narrowed on
+  # exactly `todotxtSrc`'s reasoning: `${../burl-otel}` would hash
+  # that shard's `spec/` too, so editing an exporter spec would
+  # relink both binaries to produce identical bytes -- #168's bug,
+  # one directory over.
+  burlOtelSrc = lib.fileset.toSource {
+    root = ../burl-otel;
+    fileset = lib.fileset.unions [
+      ../burl-otel/src
+      ../burl-otel/shard.yml
+    ];
+  };
   crystal-db-src = pkgs.fetchFromGitHub {
     owner = "crystal-lang";
     repo = "crystal-db";
@@ -73,11 +86,12 @@ in
   # all relative for that reason -- `checks.burl-coverage` runs it
   # after a `cd backend` from a repo-rooted source.
   vendorShards = ''
-    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt
+    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel
     cp -r ${crystal-db-src}/. lib/db/
     cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
     cp -r ${cmark-gfm-src}/. lib/cmark/
     cp -r ${todotxtSrc}/. lib/todotxt/
+    cp -r ${burlOtelSrc}/. lib/burl-otel/
     chmod -R u+w lib/cmark
     mkdir -p lib/cmark/ext
     cp ${pkgs.cmark-gfm}/lib/libcmark-gfm.a lib/cmark/ext/

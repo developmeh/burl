@@ -38,6 +38,7 @@
         fileset = lib.fileset.unions [
           ../../.ameba.yml
           ../../backend/src
+          ../../burl-otel/src
           ../../todotxt/src
           ../../plantuml/src
           ../../raylib-widgets/src

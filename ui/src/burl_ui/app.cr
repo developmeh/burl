@@ -310,6 +310,22 @@ module Burl
         # `app_serve.cr`, and ADR-0034 §6's 2026-09-06 amendment for why
         # this mode is allowed to exist at all.
         Serve
+        # #563 S6b: the Tracing panel the settings popup's `Tracing...`
+        # row opens -- the "send traces to a collector" checkbox, the
+        # collector address and CA file, what the exporter's health
+        # record currently says, and a button that sends one span and
+        # prints its trace id (ADR-0044 §4 and §7).
+        #
+        # A modal overlay over the tree, taking the `ThemeEditor` shape
+        # whole rather than `Serve`'s: `#editing_body?` gets no arm (the
+        # keyboard was never in the body), it leaves by the one
+        # `"escape"` action every other mode leaves by, it gets a
+        # `#modal_overlay_bounds` arm, and -- unlike `Serve` -- **nothing
+        # it starts outlives it**, because this panel starts nothing. It
+        # writes `settings.json` and reads `Burl::Trace.tracer.health`;
+        # installing a tracer is an entry point's job (`Burl::Trace`'s
+        # own header). See `app_tracing.cr`.
+        Tracing
       end
 
       ROW_HEIGHT = 22
@@ -2350,8 +2366,31 @@ module Burl
       # No guard of its own: both call sites have already established
       # `db_on_disk?`, and `#needs_compaction?` answers `false` for a
       # database with nothing at `path` anyway rather than trusting them.
+      #
+      # #563: `burl.ui.autosave` is ADR-0044 §1's *"the save an
+      # `Autosaver#tick` fires"*, and this method is that save -- its one
+      # live caller is `#write_to_database!`'s announced write. Ctrl+S
+      # goes through `#save_now!` and deliberately carries no span of
+      # this name: the question #563 asks is what the app did on its own,
+      # and a save somebody pressed a key for is already dated by the
+      # keypress.
+      #
+      # **The whole body is the span and the span is the whole body**
+      # (ADR-0044 §1, §8): a later auto-instrumentation layer wraps named
+      # methods and cannot replace a span buried inside one.
+      #
+      # `burl.ui.compacted` is the one thing a duration cannot separate.
+      # A VACUUM and a save differ by an order of magnitude and are
+      # otherwise the same span, so without this the slow occurrences
+      # read as a pathology rather than as a reclaim. It is a boolean
+      # about the file and not content (§3), and it is read from the same
+      # call the branch below uses rather than asked twice.
       private def save_or_compact! : Nil
-        @db.needs_compaction? ? @db.compact! : @db.save
+        Burl::Trace.tracer.span("burl.ui.autosave") do |span|
+          compacting = @db.needs_compaction?
+          span.attributes["burl.ui.compacted"] = compacting
+          compacting ? @db.compact! : @db.save
+        end
       end
 
       # `BURL_UI_FRAME_TIME` pins how much time `#update` believes has
@@ -2716,7 +2755,38 @@ module Burl
         @queued_conflicts = @db.pending_conflict_count
       end
 
+      # #563: `burl.ui.flush_body` (ADR-0044 §1) -- *"the cheap `UPDATE`
+      # that is not gated on save-on-close"*, and the one write burl
+      # makes while somebody is still typing.
+      #
+      # **The span is this method and the work is `#write_body!`**, which
+      # is the shape ADR-0044 §1 requires rather than a preference: a
+      # span goes at a named method boundary because the later
+      # auto-instrumentation layer §8 describes wraps names, and cannot
+      # reach into a body. Splitting rather than wrapping the existing
+      # body in place also keeps this file's diff readable -- the work
+      # below is unchanged, line for line.
+      #
+      # Both attributes are read **before** the write, so they describe
+      # what this flush was asked to do rather than what it left behind,
+      # and both are booleans about the app's own state. Neither is
+      # content (§3): `body_open` is whether a note is loaded at all --
+      # the early return in `#write_body!` -- and `body_dirty` is the
+      # autosaver's predicate, which is what makes a flush that had
+      # nothing to write distinguishable from one that did.
       def flush_body! : Nil
+        Burl::Trace.tracer.span("burl.ui.flush_body") do |span|
+          span.attributes["burl.ui.body_open"] = !@body_note_id.nil?
+          span.attributes["burl.ui.body_dirty"] = @body_autosaver.dirty?
+          write_body!
+        end
+      end
+
+      # The body of `#flush_body!`, unchanged, living one method down so
+      # that method can be a boundary. Nothing else calls it, and nothing
+      # else should: the span is not optional instrumentation of this
+      # work, it is where #563 learns the work happened at all.
+      private def write_body! : Nil
         return unless id = @body_note_id
         # Per block, not per body (ticket #46). The editor has carried an
         # id per line since the first half of that ticket landed, so this
@@ -3062,6 +3132,54 @@ module Burl
           return
         end
 
+        adopt_external_change!(version)
+      rescue SQLite3::Exception
+        # The other writer is mid-save and the file is briefly not a
+        # polyglot (ADR-0011 accepts that; ADR-0017's title concedes it).
+        # Nothing is consumed, so the next frame retries.
+        #
+        # Still on this method rather than on the one below, and that is
+        # the placement rather than an accident of where the code was:
+        # `@db.data_version` above can raise for the identical reason,
+        # and one rescue covering both is what the paragraph headed "Why
+        # the version is consumed *after* the reload" already argues for.
+        note_torn_read!
+      end
+
+      # #563: `burl.ui.detect_external_change` (ADR-0044 §1), and **this
+      # method exists so that the span can be conditional and still sit
+      # at a boundary.**
+      #
+      # The poll above runs every frame. ADR-0044 §1 names this as its
+      # one conditional emitter in as many words -- *"a span per frame is
+      # not instrumentation, it is a denial of service against the
+      # collector"* -- so the span cannot go on `#detect_external_change!`
+      # itself, and putting it after that method's early return would
+      # bury it in a body, which §1 forbids for the auto-instrumentation
+      # reason §8 gives.
+      #
+      # A method is the resolution of those two. The name an
+      # auto-instrumentation layer would wrap is this one, and wrapping
+      # it produces exactly the spans this hand-written call does --
+      # which is not true of any arrangement that leaves the gate and the
+      # span in one method.
+      #
+      # `burl.ui.reload_incomplete` is read at entry because it is the
+      # other way in: the gate above falls through on an unmoved version
+      # when the *previous* run did not finish, so a span with this true
+      # is a retry rather than a fresh write, and the two would otherwise
+      # be indistinguishable in a trace.
+      private def adopt_external_change!(version : Int64) : Nil
+        Burl::Trace.tracer.span("burl.ui.detect_external_change") do |span|
+          span.attributes["burl.ui.reload_incomplete"] = @reload_incomplete
+          adopt_external_change_work!(version)
+        end
+      end
+
+      # The body `#detect_external_change!` used to carry, unchanged,
+      # moved down so the method above can be the boundary. `#write_body!`
+      # sits under `#flush_body!` for the same reason.
+      private def adopt_external_change_work!(version : Int64) : Nil
         # The write may have been to `shaders` rather than to `notes`,
         # and `#reload_from_disk!` compares notes -- so it would answer
         # "nothing differed" for a shader that had just been added,
@@ -3123,6 +3241,17 @@ module Burl
         # Both only once the read came back whole. `@reload_incomplete`
         # is cleared inside `#reload_from_disk!`, at the end of the run
         # that finished.
+        #
+        # #563's counter goes on this line and not at the top of the
+        # method, and the placement is the whole of the decision. The
+        # early return above is `version == @db_data_version &&
+        # !@reload_incomplete`, so an *incomplete* reload falls through
+        # it with the version unmoved -- counting at entry would count
+        # those, and counting after the early return would count a torn
+        # read once per retrying frame. Here the question asked is the
+        # one the field's name claims: did `PRAGMA data_version` move,
+        # and did this session finish adopting the move.
+        @db.note_external_change! if version != @db_data_version
         @db_data_version = version
         @torn_read_since = nil
 
@@ -3139,11 +3268,6 @@ module Burl
         @ctl.clear_history! if notes_moved
         return unless notes_moved || shaders_moved
         @external_change_frame = @frame
-      rescue SQLite3::Exception
-        # The other writer is mid-save and the file is briefly not a
-        # polyglot (ADR-0011 accepts that; ADR-0017's title concedes it).
-        # Nothing is consumed, so the next frame retries.
-        note_torn_read!
       end
 
       # A frame in which the database could not be read, opening a run if
@@ -3186,7 +3310,41 @@ module Burl
       # arriving from a write *it* just made must flush before making it,
       # not leave the flush on line 3 of this method to land on the far
       # side of its own change.
+      #
+      # **Everything above describes the work, and the work is now
+      # `#adopt_database_rows!` one method down.** This method is the
+      # span boundary and nothing else.
+      #
+      # #563: `burl.ui.reload_from_disk` (ADR-0044 §1), and the ticket's
+      # own reason for it -- *"the UI didn't update" is #563's one
+      # unexplained phrase*. It is the only seam that can say whether a
+      # reload was reached, whether it found anything, and how long it
+      # took.
+      #
+      # Unconditional, unlike `#detect_external_change!`'s: the three
+      # callers are a version bump and two conflict resolutions, none of
+      # them per frame, so there is no flood to gate against. A span on
+      # the run that takes the equality guard and returns `false` is the
+      # *interesting* one for the ticket's phrase -- "reached, compared,
+      # found nothing" is a different answer from "never called", and
+      # only one of those two is a picture that should have updated.
+      #
+      # `burl.ui.changed` is that answer, and `burl.ui.note_count` is
+      # read after the work so it describes the tree the frame will draw.
+      # Both are counts (§3); neither names a note.
       private def reload_from_disk! : Bool
+        Burl::Trace.tracer.span("burl.ui.reload_from_disk") do |span|
+          changed = adopt_database_rows!
+          span.attributes["burl.ui.changed"] = changed
+          span.attributes["burl.ui.note_count"] = @tree.items.size
+          changed
+        end
+      end
+
+      # The body of `#reload_from_disk!`, unchanged, one method down for
+      # the boundary reason `#write_body!` and
+      # `#adopt_external_change_work!` are.
+      private def adopt_database_rows! : Bool
         fresh = @notes.all
         # `Note` is a struct, so this is a value comparison of every
         # column of every row. Sorted because neither side promises an
@@ -4961,6 +5119,8 @@ module Burl
             update_merge_preview
           in Mode::ImportPick
             update_import_pick
+          in Mode::Tracing
+            update_tracing
             # **`in Mode::Tree` with no `else`, and that is a guard
             # rather than a tidy-up (#510).**
             #
@@ -5272,6 +5432,21 @@ module Burl
           # keyboard takes it, so neither is the one that mysteriously
           # does not paste.
         when Mode::Serve then focused_field.try &.insert(clipboard_single_line)
+          # #563's tracing panel, and the argument is the serve panel's
+          # with more force rather than a new one. Its main field is a
+          # **URL** and its other a **filesystem path to a certificate**
+          # -- two things nobody types from memory, and both of which
+          # arrive on a clipboard from a terminal or a README. A panel of
+          # two pasteable fields where Ctrl+V does nothing is the inert
+          # control this panel's own precedent refuses, one layer along:
+          # the gesture is bound on every other field in the app, so its
+          # silence here reads as broken rather than as unimplemented.
+          #
+          # Added at merge rather than by the panel's slice, which
+          # stopped at the edge of its declared `app.cr` exception and
+          # handed this over instead of widening it. That was the right
+          # call; this is the other half of it.
+        when Mode::Tracing then focused_field.try &.insert(clipboard_single_line)
         end
       end
 

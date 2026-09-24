@@ -662,6 +662,98 @@ module Burl
       property composite_frames : Bool = DEFAULT_COMPOSITE_FRAMES
       property idle_fps : Int32 = DEFAULT_IDLE_FPS
 
+      # #563, ADR-0044 §4: the collector's address is per machine and
+      # never in the `.burl`. These three live here, beside `font_size`
+      # and the rest of what follows the person rather than the
+      # document, and defaults are on the declarations for the same
+      # `JSON::Serializable` reason given above -- without them, the
+      # first run after this change would fail to parse every
+      # `settings.json` written before it.
+      #
+      # **Deliberately absent from `PINNABLE` below, and from
+      # `Burl::FileSettings::PORTABLE_KEYS`/`NON_SETTINGS_KEYS`, and that
+      # is a decision rather than a thing not yet done.** ADR-0040 §1's
+      # boundary clause is what `PORTABLE_KEYS` enforces: a pin is *"a
+      # statement a person makes about the file"*, and its own stated
+      # refusals -- "a pane width the app observed... a frame rate that
+      # belongs to this GPU" (`file_settings.cr`) -- are exactly the
+      # category a collector's LAN address and a path to a private CA
+      # fall into. Either would point at nothing on the next machine,
+      # which is the same half-working key ADR-0040 §4 refuses
+      # `theme = "custom"` for. `settings_spec.cr`'s
+      # `PINNABLE + NON_SETTINGS_KEYS == PORTABLE_KEYS` assertion stays
+      # green precisely because nothing here was added to any of the
+      # three lists -- that is confirmation, not an oversight for a
+      # later commit to fix.
+      #
+      # `tracing_endpoint` is the collector's OTLP/HTTP address (Paul's
+      # own example is `http://lenovo-server:4318`). Resolving it
+      # against the OpenTelemetry environment variables and burl's own
+      # `BURL_TRACE*` overrides is `Burl::Trace::Resolution`
+      # (`backend/src/burl/trace_resolution.cr`), not this class --
+      # `Settings` holds only what a person typed into the
+      # not-yet-built panel row, on the same terms `wrap_at` holds only
+      # what a person picked from its dropdown.
+      #
+      # `tracing_ca_file`'s `~` is expanded by the getter below, the way
+      # `#record_recent!` expands a database path on the way in --
+      # `#expand_tilde`'s own comment says why.
+      property tracing_enabled : Bool = false
+      property tracing_endpoint : String = ""
+      property tracing_ca_file : String = ""
+
+      # `~` and `~/...` expand against the real home directory; anything
+      # else -- absolute, relative, empty -- passes through untouched.
+      #
+      # `File.expand_path` does **not** do this (checked against
+      # `crystal eval`, not assumed: it resolves `.`/`..` against the
+      # current directory and leaves a leading `~` exactly as typed), so
+      # a hand-typed `~/certs/ca.pem` would otherwise reach OpenSSL's
+      # loader as a literal path that exists on no machine at all. This
+      # overrides the plain getter `property` generated above, the same
+      # way `#font_size` below overrides its own for a different reason
+      # (a pin); the setter it generated is untouched, so `@tracing_ca_file`
+      # still holds exactly what was typed and `#to_json` still writes
+      # that, not the expansion.
+      #
+      # `backend/src/burl/trace_settings.cr` spells this same nine-line
+      # method a second time, because it cannot see this class
+      # (`backend/` depends on neither `ui/` nor raylib) and reads the
+      # identical `settings.json` for `burl-mcp`. `ui/spec/trace_settings_spec.cr`
+      # holds the two path rules together; nothing holds these two
+      # method bodies together beyond both being nine lines copied from
+      # the same ADR-0044 §4 sentence, on `THEME_OPTIONS`'s terms for
+      # `Theme::ALL`.
+      def tracing_ca_file : String
+        self.class.expand_tilde(@tracing_ca_file)
+      end
+
+      # What was actually typed, before the expansion above (#563 S6b).
+      #
+      # The Tracing panel's field is the way *in* to this setting and the
+      # getter above is the way out, so the panel seeds from the raw
+      # value: a person who typed `~/.config/burl/observability-ca.crt`
+      # and reopened the panel would otherwise find their home directory
+      # spelled out in the box, and the panel's next save would persist
+      # that -- the expansion leaking back into the very file it was
+      # written to keep out of. `#to_json` writes `@tracing_ca_file` for
+      # the same reason.
+      #
+      # There is no counterpart for `tracing_endpoint`, which is not
+      # expanded at all, and none for `font_size`, whose override is a
+      # *pin* -- a different effective value rather than a rendering of
+      # the same one.
+      def tracing_ca_file_typed : String
+        @tracing_ca_file
+      end
+
+      def self.expand_tilde(path : String) : String
+        return path if path.empty?
+        return path unless path == "~" || path.starts_with?("~/")
+        home = Path.home.to_s
+        path == "~" ? home : File.join(home, path[2..])
+      end
+
       # ## Pinned for this file (ADR-0040 §4, ticket #49)
       #
       # The top of the chain `file > settings.json > default`, kept as an
@@ -869,7 +961,10 @@ module Burl
                      @image_scale_percent : Int32 = DEFAULT_IMAGE_SCALE_PERCENT,
                      @spellcheck : Bool = DEFAULT_SPELLCHECK,
                      @composite_frames : Bool = DEFAULT_COMPOSITE_FRAMES,
-                     @idle_fps : Int32 = DEFAULT_IDLE_FPS)
+                     @idle_fps : Int32 = DEFAULT_IDLE_FPS,
+                     @tracing_enabled : Bool = false,
+                     @tracing_endpoint : String = "",
+                     @tracing_ca_file : String = "")
       end
 
       # `BURL_UI_SETTINGS` overrides the real path the same way

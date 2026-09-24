@@ -26,6 +26,9 @@
         ./db/flake-module.nix
         # Before backend/, which depends on it by path.
         ./todotxt/flake-module.nix
+        # Likewise: backend/ takes burl-otel as a path dependency, and
+        # ui/ reaches it transitively (ADR-0044).
+        ./burl-otel/flake-module.nix
         ./backend/flake-module.nix
         ./plantuml/flake-module.nix
         ./raylib-widgets/flake-module.nix

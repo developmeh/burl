@@ -1,5 +1,7 @@
 require "db"
 require "./sort_key"
+# #563, ADR-0044 §1: `burl.db.migrate` and its per-step children.
+require "./trace"
 require "./device_id"
 require "./wiki_links"
 require "./rich_spans"
@@ -249,398 +251,448 @@ module Burl
     # ZIP lean tail needs rebuilding, since a migration is a write and
     # ADR-0011's iron rule is that any write that grows the database
     # clobbers the tail.
-    def self.run(db : DB::Database, device : String = DeviceId.current) : Bool
-      migrated = false
-      db.using_connection do |conn|
-        # `PRAGMA foreign_keys` is a no-op inside a transaction, so this
-        # has to happen before `BEGIN` — and it has to happen at all,
-        # because step 6 below drops `notes`, which is the target of
-        # `ON DELETE CASCADE` from `links`, `sqlar`, `note_files` and
-        # `shortcuts`. With foreign keys on, that one statement would take
-        # every link and every attachment in the file with it. That is not
-        # a hypothetical: flipping this one word to ON fails five of
-        # `migrate_spec.cr`'s eight examples, which is how it was checked
-        # rather than assumed.
-        conn.exec "PRAGMA foreign_keys = OFF"
-        begin
-          conn.exec "BEGIN IMMEDIATE"
+    #
+    # `parent` is #563's one concession to the absence of ambient
+    # context (ADR-0044 §6 propagates none): `Database.open` hands its
+    # own `burl.db.open` span in so the ladder is a child of the open it
+    # happened inside rather than a trace nobody can join to it. Nil
+    # everywhere else, including every spec that drives this directly,
+    # and a nil parent is a root span rather than an error.
+    def self.run(db : DB::Database, device : String = DeviceId.current,
+                 parent : Burl::OTel::Span? = nil) : Bool
+      Trace.tracer.span("burl.db.migrate", parent: parent) do |span|
+        migrated = false
+        db.using_connection do |conn|
+          # `PRAGMA foreign_keys` is a no-op inside a transaction, so this
+          # has to happen before `BEGIN` — and it has to happen at all,
+          # because step 6 below drops `notes`, which is the target of
+          # `ON DELETE CASCADE` from `links`, `sqlar`, `note_files` and
+          # `shortcuts`. With foreign keys on, that one statement would take
+          # every link and every attachment in the file with it. That is not
+          # a hypothetical: flipping this one word to ON fails five of
+          # `migrate_spec.cr`'s eight examples, which is how it was checked
+          # rather than assumed.
+          conn.exec "PRAGMA foreign_keys = OFF"
           begin
-            # `version` is read for one purpose only, and it is worth
-            # saying which now that no step branches on it: the stamp at
-            # the bottom. Every guard below asks the *schema* what it is
-            # missing (ADR-0025, ticket #162). See the module comment for
-            # why the number stopped being control flow.
-            version = conn.scalar("PRAGMA user_version").as(Int64)
-            if !stable_id_column?(conn)
-              to_v1(conn, device)
-              migrated = true
-            end
-            # After v1, not instead of it: v2 writes `stable_id`s into
-            # body text, so it needs the column v1 adds. A 0.x file gets
-            # every step in one pass, in this order.
-            #
-            # The left half of that `&&` is **not** a number wearing a
-            # probe's clothes, and the distinction is the one thing in
-            # this file that has to be read carefully rather than
-            # pattern-matched. `#bodies_are_stored_text?` does not claim
-            # "this step has already run"; it claims "this step's write
-            # path is still this file's write path". v2 writes
-            # `notes.body` with an UPDATE, and from v5 onwards
-            # `notes.body` is a trigger-maintained concatenation of
-            # `blocks.text` -- so on a file with `blocks`, that UPDATE
-            # does not merely do unnecessary work, it desynchronises the
-            # column from the rows it is derived from, and the next block
-            # edit silently throws the binding away. The question of
-            # whether the step is *needed* is answered where it belongs,
-            # inside `#to_v2`, which computes exactly the set of bindings
-            # missing and returns false when it is empty.
-            migrated = true if bodies_are_stored_text?(conn) && to_v2(conn)
-            # v3 before v4, and this order is load-bearing rather than
-            # incidental: v2 rewrites body text and v3 hashes body text.
-            # Building the tree first would record hashes for bodies that
-            # are about to change, leaving every note's hash wrong on a
-            # file that has never synced -- and wrong *silently*, since
-            # nothing compares a hash until a second device exists.
-            #
-            # The guard used to be `version < 3 && !table?(conn,
-            # "objects")` and that combination had a live bug in it,
-            # named in #169's report: a file with `objects` missing and a
-            # `user_version` of 3 or more short-circuits on the number,
-            # so the step never runs, `#live_tree_current?` sees no
-            # `objects` table and answers "current", and the file reaches
-            # the end of `.run` with no object store at all and nothing
-            # saying so. The probes now live inside the step, one per
-            # table -- see `#to_v3`.
-            migrated = true if to_v3(conn)
-            # v4 is a bare `CREATE INDEX`, so unlike the three above it
-            # has nothing to report: it rewrites no row and cannot change
-            # a byte anybody could read back. `migrated` is only used to
-            # decide whether ADR-0011's lean ZIP tail has to be rebuilt,
-            # and an index does grow the file -- so it is deliberately
-            # *not* left out of that flag.
-            migrated = true if to_v4(conn)
-            # v5 after v2, for the same reason v3 is: it hashes
-            # body text, and v2 rewrites it. It also *re-*hashes what v3
-            # hashed, because the serialisation moved to `burl-note-v2` --
-            # so on a 0.x file v3 builds a v1 tree that v5 immediately
-            # replaces. Left that way rather than made conditional: each
-            # step has to keep producing its own version, and a v3 that
-            # skipped its rebuild "because v5 is coming" would be wrong
-            # for the file that is already at 3.
-            migrated = true if to_v5(conn, device)
-            # v6 is a bare `CREATE INDEX`, so v4's note above applies to it
-            # unchanged -- including the part that matters: an index still
-            # sets `migrated`, because it grows the file and ADR-0011's
-            # lean tail has to be rebuilt even though no row moved.
-            migrated = true if to_v6(conn)
-            # v9 (ticket #160), and **the probe is the whole guard here
-            # -- there is deliberately no `version < 9` beside it.**
-            #
-            # This was the first step written that way and the argument
-            # is kept here, in full, because it is the argument every
-            # guard above now rests on (#162). The shape it replaced --
-            #
-            #     if version < 3 && !table?(conn, "objects")
-            #     if version < 8 && !column?(conn, "merkle_roots", "kind")
-            #
-            # -- reads as "probe-guarded", but the `&&` means the *number*
-            # still decides. The probe only narrows: it stops a step
-            # running on a file whose schema already has the thing under
-            # a version that says otherwise, which is what every
-            # `Burl::SqlExport` restore produced until #55 and what any
-            # `.sql` file written before it still produces (current
-            # schema, stamp 0, because a `sqlite_schema` dump carries no
-            # header pragma and the export emitted none of its own). It
-            # does nothing at all for the opposite disagreement.
-            #
-            # And the opposite disagreement is this ticket's whole
-            # subject. Two unpushed lineages have allocated numbers off
-            # master's line and stamped them into `.burl` files in daily
-            # use -- 7 by the shader branch, 8 by history-153. Taking 9
-            # happens to clear both, since 7 and 8 are still below it. It
-            # does not clear the *next* one: a branch cut from here reads
-            # `CURRENT_VERSION = 9` and takes 10, and a file it stamps
-            # would arrive at this line with `version < 9` false and no
-            # `extension` column, and be skipped in silence. Nothing
-            # errors; the column simply never appears, on somebody's
-            # notes.
-            #
-            # Asking the schema and only the schema costs one
-            # `pragma_table_info` per open and removes the ordering
-            # question entirely: the step runs when `notes` lacks
-            # `extension`, whatever number the file carries, and does
-            # nothing when it does not. `migrate_spec.cr` asserts both
-            # directions, at 8 and at 12.
-            #
-            # Generalising this to *every* step is ticket #162 and is now
-            # done: nothing above branches on `version` either. What is
-            # left here is the paragraph's original point, which the
-            # generalisation did not change -- this step is guarded by
-            # asking `notes` for a column, and that is the whole guard.
-            if !column?(conn, "notes", "extension")
-              to_v9(conn)
-              migrated = true
-            end
-            # Retention and reintegration (tickets #153 and #149):
-            # `merkle_roots` gains `kind` and `reason`, and the three
-            # provenance tables arrive beside it.
-            #
-            # **Above the tree rebuild, and that is load-bearing.**
-            # `Merkle#rebuild!` writes its live row with an explicit
-            # `kind` column, so on a file whose `merkle_roots` is still
-            # the pre-`kind` shape this is not a question of migrating in
-            # a tidy order -- the INSERT fails outright on a column that
-            # is not there. The rule this file acquired in #169, that the
-            # tree is built last, is untouched by moving this above it:
-            # the step hashes nothing and adds no column `Merkle`
-            # serialises.
-            #
-            # Guarded by a probe and nothing else (ADR-0026, ticket
-            # #162). It arrived here reading `version < 8 && !column?(...)`
-            # and that `&&` is the exact shape #162 exists to remove: the
-            # number was 8 when this branch was the only thing past 6,
-            # master reached 9 first, and the step now sits under 10. A
-            # version gate would need rewriting every time the branch
-            # moved -- and in between would skip in silence on any file
-            # already stamped higher. Asking `merkle_roots` for its
-            # column is true at every number.
-            if !column?(conn, "merkle_roots", "kind")
-              to_v10(conn)
-              migrated = true
-            end
-            # v11 (ADR-0026's proposed fourth kind, ticket #195): widen
-            # `merkle_roots.kind`'s CHECK to admit `'checkpoint'`. Guarded
-            # after v10 rather than folded into it -- a file that arrives
-            # here missing `kind` entirely gets both rebuilds in one open
-            # (v10 first, which leaves the CHECK still short one value;
-            # v11 second, which is what actually widens it), and a file
-            # that already has `kind` from a previous open only needs
-            # this one. Reading the stored DDL is what tells the two
-            # apart; see `#merkle_roots_allows_checkpoint?`.
-            if !merkle_roots_allows_checkpoint?(conn)
-              to_v11(conn)
-              migrated = true
-            end
-            # v12 (ADR-0022, ticket #116): the personal dictionary. One
-            # empty table, so this is `#to_v4`'s and `#to_v6`'s shape
-            # rather than a rebuild -- including the part that is easy to
-            # read as pedantry and is not: an empty table still grows the
-            # file, so it still sets `migrated` and ADR-0011's lean tail
-            # is still rebuilt behind it.
-            #
-            # It hashes nothing and invalidates no tree, so its position
-            # relative to the rehash below is free -- it sits above it
-            # with everything else that touches the schema, which is the
-            # rule the rehash's own comment states from the other side.
-            if !table?(conn, "dictionary")
-              to_v12(conn)
-              migrated = true
-            end
-            # v13 (ADR-0023 section 1, ticket #121): the `shaders` table.
-            #
-            # Additive DDL, so v4's note applies to it unchanged --
-            # including the part that matters: a new table grows the file,
-            # so ADR-0011's lean tail has to be rebuilt and this still sets
-            # `migrated` even though no row moved.
-            #
-            # Independent of everything around it: `shaders` is referenced
-            # by nothing and references nothing (see its comment in
-            # schema.sql for why `notes.icon` carries no foreign key), so
-            # unlike v3/v5 there is no ordering constraint to get wrong.
-            # It sits above the rehash rather than below it only to keep
-            # that rule -- "the tree is built last" -- literally true.
-            #
-            # **This step arrived here reading `version < 7 && to_v7(conn)`,
-            # and that is precisely the shape #162 exists to delete.** The
-            # branch that wrote it was the *other* lineage in #160's
-            # story: it stamped 7, master then took 7 through 12, and a
-            # `.burl` any recent master has opened now reads 12. Left as
-            # written, this line would test `12 < 7`, skip, and leave the
-            # file with no `shaders` table and nothing saying so -- the
-            # failure the number was blamed for, landing on the branch
-            # that caused it. The probe lives inside `#to_v13`, which
-            # returns false when the table is already there, so this is
-            # `#to_v4`'s and `#to_v6`'s shape and true at every number --
-            # including at 12, which some builds of this branch stamped
-            # before `dictionary` took that number.
-            migrated = true if to_v13(conn)
-            # v14 (ticket #325): `notes.view`, which rendering a note
-            # opens in.
-            #
-            # Guarded by asking `notes` for the column and by nothing
-            # else, which is `#to_v9`'s shape one column over and the
-            # rule every step here now keeps. It is above the rehash for
-            # the reason `#to_v12` is: it touches the schema, and the
-            # tree is built last.
-            #
-            # And it is *only* above the rehash for tidiness rather than
-            # for correctness, which is the difference from step 9 worth
-            # noticing. Step 9 had to run before the rebuild because
-            # `burl-note-v3` hashes `extension`, so the serialiser would
-            # have asked for a column that was not there yet. `view` is
-            # deliberately outside the hash -- schema.sql's comment on
-            # the column argues that at length -- so `Merkle` neither
-            # reads it nor cares when it arrives.
-            if !column?(conn, "notes", "view")
-              to_v14(conn)
-              migrated = true
-            end
-            # v15 (ticket #338): `write_conflicts`, where a
-            # concurrent-write collision is queued instead of being
-            # written into the body twice.
-            #
-            # `#to_v13`'s shape rather than `#to_v14`'s -- the step owns
-            # its own probes and reports whether it wrote -- because
-            # there are two things to probe for and one call site cannot
-            # hold both guards without the `&&` #162 exists to delete.
-            # Above the rehash for `#to_v12`'s reason: it touches the
-            # schema, and the tree is built last. It could sit anywhere;
-            # `write_conflicts` is outside the Merkle tree by
-            # construction (it records what a merge decided, not what a
-            # note says), so `Merkle` neither reads it nor is disturbed
-            # by it arriving.
-            migrated = true if to_v15(conn)
-            # v16 (ticket #398): `file_chunks.size_raw` and the index
-            # that makes reading it free, so a ranged read of a tier-2
-            # attachment can seek to the chunk it wants instead of
-            # inflating every chunk before it.
-            #
-            # `#to_v15`'s shape and for `#to_v15`'s reason: two things to
-            # probe for, and one call site cannot hold both guards
-            # without the `&&` #162 exists to delete. Also `#to_v15`'s
-            # placement argument -- above the rehash because it touches
-            # the schema, and free to sit anywhere because attachments
-            # are outside the Merkle tree, so `Merkle` neither reads this
-            # column nor notices it arriving.
-            migrated = true if to_v16(conn)
-            # v17 (ticket #447): `object_edges` becomes `WITHOUT ROWID`.
-            # `#to_v16`'s shape and for the same reason -- one probe
-            # inside the step rather than a version guard beside it
-            # (#162) -- and free to sit here rather than anywhere in
-            # particular: `object_edges` is data the tree rebuild below
-            # reads (`Merkle::NOTE_TAG`'s reachability walk) but never
-            # writes, so reordering this against the rehash changes
-            # nothing either way.
-            migrated = true if to_v17(conn)
-            # v18 (ticket #49, ADR-0040): `file_settings`, a fourth
-            # `objects.kind`, and the live root dropped so the rehash
-            # below rebuilds it under `burl-tree-v2`. Three probes inside
-            # the step (#162). It sits *directly above the rehash* and
-            # that is load-bearing: the rebuild reads `file_settings`
-            # (`Merkle#compute` folds the pins into the root), so the
-            # table has to exist before it runs, and the drop has to
-            # happen before `#live_tree_current?` is asked.
-            migrated = true if to_v18(conn)
-            # #500: `view` joins the format CHECK (a smart view is a note of
-            # that format, hidden from every selection surface), and the
-            # three FTS triggers stop indexing it. The CHECK is a snapshot
-            # (see the comment on `to_v9`), so this is that rebuild again.
-            # Above the rehash for the same reason `to_v18` is: nothing
-            # here changes a hash, but a rebuilt `notes` must exist before
-            # `#live_tree_current?` reads it.
-            migrated = true if to_v19(conn)
-            # v20 (#60, ADR-0042): `sqlar.content_hash`, so the note
-            # rehash below can cover attachments without inflating one
-            # on every edit. Above the rehash and not optional about
-            # it: the rehash reads that column, so the step that fills
-            # it has to have run.
-            migrated = true if to_v20(conn)
-            # v21 (#542): binary hashes everywhere and the v5/v3
-            # serialisation. It empties the store the rehash refills,
-            # and it must run after every step that rewrites a row the
-            # hash covers.
-            #
-            # It used to say "last before the rehash" and is not any
-            # more: #538's v22 sits between the two. That is safe for
-            # the reason the sentence above is the operative one --
-            # v22 adds a column and rewrites no row, so it cannot
-            # invalidate anything v21 cleared.
-            migrated = true if to_v21(conn)
-            # v22 (#538): `notes.archived`. Above the rehash and not
-            # optional about it -- `Merkle.serialize_note` reads
-            # this column, so the step that adds it has to have run
-            # before the tree is built, which is `#to_v9`'s reason for
-            # sitting where it does rather than `#to_v14`'s.
-            if !column?(conn, "notes", "archived")
-              to_v22(conn)
-              migrated = true
-            end
-            # ...and the trigger half of v22, with a probe of its own --
-            # see `#to_v22_trigger` for why one guard cannot cover both.
-            migrated = true if to_v22_trigger(conn)
-            # v23 (#525): `guidance_blocks` and `'guidance'` in
-            # `objects.kind`. Above the rehash for `to_v18`'s reason
-            # exactly -- `Merkle#compute` reads `guidance_blocks` to
-            # build a note's guidance object, so the table has to exist
-            # before the tree is built. The note tag moves to
-            # `burl-note-v7` in the same step, and that needs no drop of
-            # its own: `#live_tree_current?` reads a *note's* tag, which
-            # is the case it was written for.
-            migrated = true if to_v23(conn)
-            # v24 (#525): `merge_conflicts.block_set`. Below v23 because
-            # the column exists to describe rows about the set v23 adds,
-            # and **anywhere relative to the rehash**, unlike its two
-            # neighbours: `merge_conflicts` is not a table
-            # `Merkle.serialize_note` reads, so this step cannot
-            # invalidate a tree or need one. It is here rather than lower
-            # only so the version steps stay in one run.
-            migrated = true if to_v24(conn)
-            # v25 (#525): guidance acceptance and the cascade stop.
-            # Neither table is hashed, so it sits anywhere before the
-            # rehash without interacting with it.
-            migrated = true if to_v25(conn)
-            # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
-            # and **it has no version number at all** -- not even a
-            # skipped one. See `#live_tree_current?` for why the tag on
-            # the live tree is a better guard here than any number could
-            # be, and `Merkle::NOTE_TAG` for why the tag is where the
-            # serialisation version has always lived.
-            #
-            # **This is now the only thing in the file that builds the
-            # tree**, and it is last for two reasons that turned out to
-            # be the same reason. It hashes rows, so every step that
-            # rewrites one has to have run first -- and since v3 the hash
-            # covers `notes.extension`, so every step that *adds a column
-            # it hashes* has to have run first too. Step 5 used to end
-            # with the rebuild and now cannot: it would be asking
-            # `Merkle` for a column step 9 has not added yet, and it
-            # failed exactly that way. See `#to_v5`.
-            #
-            # So a 0.x file arrives here with no tree, and gets one. A
-            # file already carrying a `burl-note-v2` tree gets it
-            # replaced. A file already current is read, found current,
-            # and left alone -- which is what makes this affordable to
-            # run unconditionally on every open.
-            if !live_tree_current?(conn)
-              # On `conn` for `#to_v5`'s reason: this is inside the
-              # migration's `BEGIN IMMEDIATE` and a pooled checkout would
-              # be a second connection outside it.
-              Merkle.new(conn).rebuild!
-              migrated = true
-            end
-            conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
-            # Step 10 of SQLite's procedure, and it earns its place here
-            # rather than being ceremony: foreign keys were off for the
-            # whole rebuild, so nothing checked them, and this is the only
-            # thing standing between a botched copy and a file whose links
-            # point at rows that are not there.
-            check_foreign_keys(conn)
-            conn.exec "COMMIT"
-          rescue ex
+            conn.exec "BEGIN IMMEDIATE"
             begin
-              conn.exec "ROLLBACK"
-            rescue
-              # A failure that already aborted the transaction leaves
-              # nothing to roll back; the original exception is the
-              # interesting one and must not be replaced by this.
+              # `version` is read for one purpose only, and it is worth
+              # saying which now that no step branches on it: the stamp at
+              # the bottom. Every guard below asks the *schema* what it is
+              # missing (ADR-0025, ticket #162). See the module comment for
+              # why the number stopped being control flow.
+              version = conn.scalar("PRAGMA user_version").as(Int64)
+              # #563: the number the file ARRIVED at. `to_version` below
+              # is a constant of this binary, so on its own it says
+              # nothing; the pair is what makes #542's skew -- a file
+              # stamped at one version under a binary expecting another
+              # -- a thing a trace can show.
+              span.attributes["burl.db.migrate.from_version"] = version
+              if !stable_id_column?(conn)
+                step(span, "v1") { to_v1(conn, device) }
+                migrated = true
+              end
+              # After v1, not instead of it: v2 writes `stable_id`s into
+              # body text, so it needs the column v1 adds. A 0.x file gets
+              # every step in one pass, in this order.
+              #
+              # The left half of that `&&` is **not** a number wearing a
+              # probe's clothes, and the distinction is the one thing in
+              # this file that has to be read carefully rather than
+              # pattern-matched. `#bodies_are_stored_text?` does not claim
+              # "this step has already run"; it claims "this step's write
+              # path is still this file's write path". v2 writes
+              # `notes.body` with an UPDATE, and from v5 onwards
+              # `notes.body` is a trigger-maintained concatenation of
+              # `blocks.text` -- so on a file with `blocks`, that UPDATE
+              # does not merely do unnecessary work, it desynchronises the
+              # column from the rows it is derived from, and the next block
+              # edit silently throws the binding away. The question of
+              # whether the step is *needed* is answered where it belongs,
+              # inside `#to_v2`, which computes exactly the set of bindings
+              # missing and returns false when it is empty.
+              migrated = true if bodies_are_stored_text?(conn) && step(span, "v2") { to_v2(conn) }
+              # v3 before v4, and this order is load-bearing rather than
+              # incidental: v2 rewrites body text and v3 hashes body text.
+              # Building the tree first would record hashes for bodies that
+              # are about to change, leaving every note's hash wrong on a
+              # file that has never synced -- and wrong *silently*, since
+              # nothing compares a hash until a second device exists.
+              #
+              # The guard used to be `version < 3 && !table?(conn,
+              # "objects")` and that combination had a live bug in it,
+              # named in #169's report: a file with `objects` missing and a
+              # `user_version` of 3 or more short-circuits on the number,
+              # so the step never runs, `#live_tree_current?` sees no
+              # `objects` table and answers "current", and the file reaches
+              # the end of `.run` with no object store at all and nothing
+              # saying so. The probes now live inside the step, one per
+              # table -- see `#to_v3`.
+              migrated = true if step(span, "v3") { to_v3(conn) }
+              # v4 is a bare `CREATE INDEX`, so unlike the three above it
+              # has nothing to report: it rewrites no row and cannot change
+              # a byte anybody could read back. `migrated` is only used to
+              # decide whether ADR-0011's lean ZIP tail has to be rebuilt,
+              # and an index does grow the file -- so it is deliberately
+              # *not* left out of that flag.
+              migrated = true if step(span, "v4") { to_v4(conn) }
+              # v5 after v2, for the same reason v3 is: it hashes
+              # body text, and v2 rewrites it. It also *re-*hashes what v3
+              # hashed, because the serialisation moved to `burl-note-v2` --
+              # so on a 0.x file v3 builds a v1 tree that v5 immediately
+              # replaces. Left that way rather than made conditional: each
+              # step has to keep producing its own version, and a v3 that
+              # skipped its rebuild "because v5 is coming" would be wrong
+              # for the file that is already at 3.
+              migrated = true if step(span, "v5") { to_v5(conn, device) }
+              # v6 is a bare `CREATE INDEX`, so v4's note above applies to it
+              # unchanged -- including the part that matters: an index still
+              # sets `migrated`, because it grows the file and ADR-0011's
+              # lean tail has to be rebuilt even though no row moved.
+              migrated = true if step(span, "v6") { to_v6(conn) }
+              # v9 (ticket #160), and **the probe is the whole guard here
+              # -- there is deliberately no `version < 9` beside it.**
+              #
+              # This was the first step written that way and the argument
+              # is kept here, in full, because it is the argument every
+              # guard above now rests on (#162). The shape it replaced --
+              #
+              #     if version < 3 && !table?(conn, "objects")
+              #     if version < 8 && !column?(conn, "merkle_roots", "kind")
+              #
+              # -- reads as "probe-guarded", but the `&&` means the *number*
+              # still decides. The probe only narrows: it stops a step
+              # running on a file whose schema already has the thing under
+              # a version that says otherwise, which is what every
+              # `Burl::SqlExport` restore produced until #55 and what any
+              # `.sql` file written before it still produces (current
+              # schema, stamp 0, because a `sqlite_schema` dump carries no
+              # header pragma and the export emitted none of its own). It
+              # does nothing at all for the opposite disagreement.
+              #
+              # And the opposite disagreement is this ticket's whole
+              # subject. Two unpushed lineages have allocated numbers off
+              # master's line and stamped them into `.burl` files in daily
+              # use -- 7 by the shader branch, 8 by history-153. Taking 9
+              # happens to clear both, since 7 and 8 are still below it. It
+              # does not clear the *next* one: a branch cut from here reads
+              # `CURRENT_VERSION = 9` and takes 10, and a file it stamps
+              # would arrive at this line with `version < 9` false and no
+              # `extension` column, and be skipped in silence. Nothing
+              # errors; the column simply never appears, on somebody's
+              # notes.
+              #
+              # Asking the schema and only the schema costs one
+              # `pragma_table_info` per open and removes the ordering
+              # question entirely: the step runs when `notes` lacks
+              # `extension`, whatever number the file carries, and does
+              # nothing when it does not. `migrate_spec.cr` asserts both
+              # directions, at 8 and at 12.
+              #
+              # Generalising this to *every* step is ticket #162 and is now
+              # done: nothing above branches on `version` either. What is
+              # left here is the paragraph's original point, which the
+              # generalisation did not change -- this step is guarded by
+              # asking `notes` for a column, and that is the whole guard.
+              if !column?(conn, "notes", "extension")
+                step(span, "v9") { to_v9(conn) }
+                migrated = true
+              end
+              # Retention and reintegration (tickets #153 and #149):
+              # `merkle_roots` gains `kind` and `reason`, and the three
+              # provenance tables arrive beside it.
+              #
+              # **Above the tree rebuild, and that is load-bearing.**
+              # `Merkle#rebuild!` writes its live row with an explicit
+              # `kind` column, so on a file whose `merkle_roots` is still
+              # the pre-`kind` shape this is not a question of migrating in
+              # a tidy order -- the INSERT fails outright on a column that
+              # is not there. The rule this file acquired in #169, that the
+              # tree is built last, is untouched by moving this above it:
+              # the step hashes nothing and adds no column `Merkle`
+              # serialises.
+              #
+              # Guarded by a probe and nothing else (ADR-0026, ticket
+              # #162). It arrived here reading `version < 8 && !column?(...)`
+              # and that `&&` is the exact shape #162 exists to remove: the
+              # number was 8 when this branch was the only thing past 6,
+              # master reached 9 first, and the step now sits under 10. A
+              # version gate would need rewriting every time the branch
+              # moved -- and in between would skip in silence on any file
+              # already stamped higher. Asking `merkle_roots` for its
+              # column is true at every number.
+              if !column?(conn, "merkle_roots", "kind")
+                step(span, "v10") { to_v10(conn) }
+                migrated = true
+              end
+              # v11 (ADR-0026's proposed fourth kind, ticket #195): widen
+              # `merkle_roots.kind`'s CHECK to admit `'checkpoint'`. Guarded
+              # after v10 rather than folded into it -- a file that arrives
+              # here missing `kind` entirely gets both rebuilds in one open
+              # (v10 first, which leaves the CHECK still short one value;
+              # v11 second, which is what actually widens it), and a file
+              # that already has `kind` from a previous open only needs
+              # this one. Reading the stored DDL is what tells the two
+              # apart; see `#merkle_roots_allows_checkpoint?`.
+              if !merkle_roots_allows_checkpoint?(conn)
+                step(span, "v11") { to_v11(conn) }
+                migrated = true
+              end
+              # v12 (ADR-0022, ticket #116): the personal dictionary. One
+              # empty table, so this is `#to_v4`'s and `#to_v6`'s shape
+              # rather than a rebuild -- including the part that is easy to
+              # read as pedantry and is not: an empty table still grows the
+              # file, so it still sets `migrated` and ADR-0011's lean tail
+              # is still rebuilt behind it.
+              #
+              # It hashes nothing and invalidates no tree, so its position
+              # relative to the rehash below is free -- it sits above it
+              # with everything else that touches the schema, which is the
+              # rule the rehash's own comment states from the other side.
+              if !table?(conn, "dictionary")
+                step(span, "v12") { to_v12(conn) }
+                migrated = true
+              end
+              # v13 (ADR-0023 section 1, ticket #121): the `shaders` table.
+              #
+              # Additive DDL, so v4's note applies to it unchanged --
+              # including the part that matters: a new table grows the file,
+              # so ADR-0011's lean tail has to be rebuilt and this still sets
+              # `migrated` even though no row moved.
+              #
+              # Independent of everything around it: `shaders` is referenced
+              # by nothing and references nothing (see its comment in
+              # schema.sql for why `notes.icon` carries no foreign key), so
+              # unlike v3/v5 there is no ordering constraint to get wrong.
+              # It sits above the rehash rather than below it only to keep
+              # that rule -- "the tree is built last" -- literally true.
+              #
+              # **This step arrived here reading `version < 7 && to_v7(conn)`,
+              # and that is precisely the shape #162 exists to delete.** The
+              # branch that wrote it was the *other* lineage in #160's
+              # story: it stamped 7, master then took 7 through 12, and a
+              # `.burl` any recent master has opened now reads 12. Left as
+              # written, this line would test `12 < 7`, skip, and leave the
+              # file with no `shaders` table and nothing saying so -- the
+              # failure the number was blamed for, landing on the branch
+              # that caused it. The probe lives inside `#to_v13`, which
+              # returns false when the table is already there, so this is
+              # `#to_v4`'s and `#to_v6`'s shape and true at every number --
+              # including at 12, which some builds of this branch stamped
+              # before `dictionary` took that number.
+              migrated = true if step(span, "v13") { to_v13(conn) }
+              # v14 (ticket #325): `notes.view`, which rendering a note
+              # opens in.
+              #
+              # Guarded by asking `notes` for the column and by nothing
+              # else, which is `#to_v9`'s shape one column over and the
+              # rule every step here now keeps. It is above the rehash for
+              # the reason `#to_v12` is: it touches the schema, and the
+              # tree is built last.
+              #
+              # And it is *only* above the rehash for tidiness rather than
+              # for correctness, which is the difference from step 9 worth
+              # noticing. Step 9 had to run before the rebuild because
+              # `burl-note-v3` hashes `extension`, so the serialiser would
+              # have asked for a column that was not there yet. `view` is
+              # deliberately outside the hash -- schema.sql's comment on
+              # the column argues that at length -- so `Merkle` neither
+              # reads it nor cares when it arrives.
+              if !column?(conn, "notes", "view")
+                step(span, "v14") { to_v14(conn) }
+                migrated = true
+              end
+              # v15 (ticket #338): `write_conflicts`, where a
+              # concurrent-write collision is queued instead of being
+              # written into the body twice.
+              #
+              # `#to_v13`'s shape rather than `#to_v14`'s -- the step owns
+              # its own probes and reports whether it wrote -- because
+              # there are two things to probe for and one call site cannot
+              # hold both guards without the `&&` #162 exists to delete.
+              # Above the rehash for `#to_v12`'s reason: it touches the
+              # schema, and the tree is built last. It could sit anywhere;
+              # `write_conflicts` is outside the Merkle tree by
+              # construction (it records what a merge decided, not what a
+              # note says), so `Merkle` neither reads it nor is disturbed
+              # by it arriving.
+              migrated = true if step(span, "v15") { to_v15(conn) }
+              # v16 (ticket #398): `file_chunks.size_raw` and the index
+              # that makes reading it free, so a ranged read of a tier-2
+              # attachment can seek to the chunk it wants instead of
+              # inflating every chunk before it.
+              #
+              # `#to_v15`'s shape and for `#to_v15`'s reason: two things to
+              # probe for, and one call site cannot hold both guards
+              # without the `&&` #162 exists to delete. Also `#to_v15`'s
+              # placement argument -- above the rehash because it touches
+              # the schema, and free to sit anywhere because attachments
+              # are outside the Merkle tree, so `Merkle` neither reads this
+              # column nor notices it arriving.
+              migrated = true if step(span, "v16") { to_v16(conn) }
+              # v17 (ticket #447): `object_edges` becomes `WITHOUT ROWID`.
+              # `#to_v16`'s shape and for the same reason -- one probe
+              # inside the step rather than a version guard beside it
+              # (#162) -- and free to sit here rather than anywhere in
+              # particular: `object_edges` is data the tree rebuild below
+              # reads (`Merkle::NOTE_TAG`'s reachability walk) but never
+              # writes, so reordering this against the rehash changes
+              # nothing either way.
+              migrated = true if step(span, "v17") { to_v17(conn) }
+              # v18 (ticket #49, ADR-0040): `file_settings`, a fourth
+              # `objects.kind`, and the live root dropped so the rehash
+              # below rebuilds it under `burl-tree-v2`. Three probes inside
+              # the step (#162). It sits *directly above the rehash* and
+              # that is load-bearing: the rebuild reads `file_settings`
+              # (`Merkle#compute` folds the pins into the root), so the
+              # table has to exist before it runs, and the drop has to
+              # happen before `#live_tree_current?` is asked.
+              migrated = true if step(span, "v18") { to_v18(conn) }
+              # #500: `view` joins the format CHECK (a smart view is a note of
+              # that format, hidden from every selection surface), and the
+              # three FTS triggers stop indexing it. The CHECK is a snapshot
+              # (see the comment on `to_v9`), so this is that rebuild again.
+              # Above the rehash for the same reason `to_v18` is: nothing
+              # here changes a hash, but a rebuilt `notes` must exist before
+              # `#live_tree_current?` reads it.
+              migrated = true if step(span, "v19") { to_v19(conn) }
+              # v20 (#60, ADR-0042): `sqlar.content_hash`, so the note
+              # rehash below can cover attachments without inflating one
+              # on every edit. Above the rehash and not optional about
+              # it: the rehash reads that column, so the step that fills
+              # it has to have run.
+              migrated = true if step(span, "v20") { to_v20(conn) }
+              # v21 (#542): binary hashes everywhere and the v5/v3
+              # serialisation. It empties the store the rehash refills,
+              # and it must run after every step that rewrites a row the
+              # hash covers.
+              #
+              # It used to say "last before the rehash" and is not any
+              # more: #538's v22 sits between the two. That is safe for
+              # the reason the sentence above is the operative one --
+              # v22 adds a column and rewrites no row, so it cannot
+              # invalidate anything v21 cleared.
+              migrated = true if step(span, "v21") { to_v21(conn) }
+              # v22 (#538): `notes.archived`. Above the rehash and not
+              # optional about it -- `Merkle.serialize_note` reads
+              # this column, so the step that adds it has to have run
+              # before the tree is built, which is `#to_v9`'s reason for
+              # sitting where it does rather than `#to_v14`'s.
+              if !column?(conn, "notes", "archived")
+                step(span, "v22") { to_v22(conn) }
+                migrated = true
+              end
+              # ...and the trigger half of v22, with a probe of its own --
+              # see `#to_v22_trigger` for why one guard cannot cover both.
+              migrated = true if step(span, "v22_trigger") { to_v22_trigger(conn) }
+              # v23 (#525): `guidance_blocks` and `'guidance'` in
+              # `objects.kind`. Above the rehash for `to_v18`'s reason
+              # exactly -- `Merkle#compute` reads `guidance_blocks` to
+              # build a note's guidance object, so the table has to exist
+              # before the tree is built. The note tag moves to
+              # `burl-note-v7` in the same step, and that needs no drop of
+              # its own: `#live_tree_current?` reads a *note's* tag, which
+              # is the case it was written for.
+              migrated = true if step(span, "v23") { to_v23(conn) }
+              # v24 (#525): `merge_conflicts.block_set`. Below v23 because
+              # the column exists to describe rows about the set v23 adds,
+              # and **anywhere relative to the rehash**, unlike its two
+              # neighbours: `merge_conflicts` is not a table
+              # `Merkle.serialize_note` reads, so this step cannot
+              # invalidate a tree or need one. It is here rather than lower
+              # only so the version steps stay in one run.
+              migrated = true if step(span, "v24") { to_v24(conn) }
+              # v25 (#525): guidance acceptance and the cascade stop.
+              # Neither table is hashed, so it sits anywhere before the
+              # rehash without interacting with it.
+              migrated = true if step(span, "v25") { to_v25(conn) }
+              # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
+              # and **it has no version number at all** -- not even a
+              # skipped one. See `#live_tree_current?` for why the tag on
+              # the live tree is a better guard here than any number could
+              # be, and `Merkle::NOTE_TAG` for why the tag is where the
+              # serialisation version has always lived.
+              #
+              # **This is now the only thing in the file that builds the
+              # tree**, and it is last for two reasons that turned out to
+              # be the same reason. It hashes rows, so every step that
+              # rewrites one has to have run first -- and since v3 the hash
+              # covers `notes.extension`, so every step that *adds a column
+              # it hashes* has to have run first too. Step 5 used to end
+              # with the rebuild and now cannot: it would be asking
+              # `Merkle` for a column step 9 has not added yet, and it
+              # failed exactly that way. See `#to_v5`.
+              #
+              # So a 0.x file arrives here with no tree, and gets one. A
+              # file already carrying a `burl-note-v2` tree gets it
+              # replaced. A file already current is read, found current,
+              # and left alone -- which is what makes this affordable to
+              # run unconditionally on every open.
+              if !live_tree_current?(conn)
+                # On `conn` for `#to_v5`'s reason: this is inside the
+                # migration's `BEGIN IMMEDIATE` and a pooled checkout would
+                # be a second connection outside it.
+                step(span, "rebuild_tree") { Merkle.new(conn).rebuild! }
+                migrated = true
+              end
+              conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
+              # Step 10 of SQLite's procedure, and it earns its place here
+              # rather than being ceremony: foreign keys were off for the
+              # whole rebuild, so nothing checked them, and this is the only
+              # thing standing between a botched copy and a file whose links
+              # point at rows that are not there.
+              check_foreign_keys(conn)
+              conn.exec "COMMIT"
+            rescue ex
+              begin
+                conn.exec "ROLLBACK"
+              rescue
+                # A failure that already aborted the transaction leaves
+                # nothing to roll back; the original exception is the
+                # interesting one and must not be replaced by this.
+              end
+              raise ex
             end
-            raise ex
+          ensure
+            conn.exec "PRAGMA foreign_keys = ON"
           end
-        ensure
-          conn.exec "PRAGMA foreign_keys = ON"
         end
+        # #563: the version the file arrived at, and whether anything was
+        # written. #542's skew was invisible because nothing recorded it;
+        # this is that record. Both are integers and a boolean -- ADR-0044
+        # §3's permitted list -- and nothing here reads a row.
+        # No `if span.recording?` around these two, unlike every other
+        # attribute in this slice: both values are already computed, so
+        # there is nothing to save by skipping them, and a disabled
+        # span's `Attributes.discard` throws the writes away without
+        # allocating. That guard is for values that cost something to
+        # produce -- `ConnectionState`'s eight PRAGMAs, a `stat`.
+        span.attributes["burl.db.migrate.to_version"] = CURRENT_VERSION
+        span.attributes["burl.db.migrate.migrated"] = migrated
+        migrated
       end
-      migrated
+    end
+
+    # One child span per ladder step (ADR-0044 §1's `burl.db.migrate`
+    # row), parented on the `burl.db.migrate` span `run` opened.
+    #
+    # **Unconditional, not gated on whether the step wrote.** A step that
+    # probes and declines is the overwhelmingly common case -- every open
+    # of an up-to-date file runs the whole ladder -- and its duration is
+    # the thing #542 would have been named by, since a probe that is
+    # suddenly expensive is a schema that is suddenly not what it was.
+    # `detect_external_change!` is ADR-0044's one conditional emitter and
+    # it is conditional because it fires per *frame*; a ladder fires per
+    # open.
+    #
+    # `name` is a version label burl invents, never a row and never a
+    # column value.
+    private def self.step(parent : Burl::OTel::Span, name : String, &)
+      Trace.tracer.span("burl.db.migrate.step",
+        Burl::OTel::Attributes{"burl.db.migrate.step" => name},
+        parent: parent) do |_span|
+        yield
+      end
     end
 
     # A database restored from `Burl::SqlExport`'s output has the current

@@ -1,0 +1,46 @@
+# **Frame 4, and the assertion this slice exists to make** (#563 S6b,
+# ADR-0044 §7).
+#
+# A CA path that cannot be loaded is refused at the moment it is typed
+# -- `OpenSSL::SSL::Context::Client#ca_certificates=` is
+# `SSL_CTX_load_verify_locations` and raises unless it returns 1, so
+# there is no object to enable and no socket has been opened. §7's own
+# words: *"The honest rendering of that is not enabled -- the checkbox
+# does not latch on. A checkbox showing on while nothing is exported is
+# the exact failure this section exists to forbid."*
+#
+# `tracing-enabled` is the positive control: the identical script minus
+# the CA path ticks the box. Without it, `tracing_enabled false` here is
+# satisfied by a checkbox that never works at all.
+
+mode Tracing
+
+# **The box did not tick**, and the endpoint beside it is what says the
+# script got as far as pressing it.
+tracing_enabled false
+tracing_endpoint https://collector.example:4318
+
+# The path **as typed**, `~` and all. `Settings#tracing_ca_file` expands
+# it on the way out to OpenSSL -- which is how it came to be refused --
+# and `#tracing_ca_file_typed` is what the field and this line read, so
+# the frame does not carry the home directory of whoever ran the
+# harness. `HOME` is the scenario's own temp directory under
+# `harness.sh`, so the file provably exists nowhere.
+tracing_ca_file ~/nope.crt
+tracing_state none
+
+# The refusal stands in place of the status, and it is a refusal rather
+# than a failure report: nothing was sent, nothing was dropped, and
+# nothing is being retried. `TracingStatus` omits the drop clause rather
+# than emptying it for exactly that reason -- `Nothing is being sent.
+# Retrying.` would contradict itself in one line.
+tracing_status Cannot read that certificate file. Nothing is being sent.
+
+# Tab moved the keyboard to the CA field and left it there.
+tracing_focus ca
+field_text ~/nope.crt
+field_caret 10
+
+region tracing_panel 279 149 442 382
+rows 2
+selected 0

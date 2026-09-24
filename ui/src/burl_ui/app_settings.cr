@@ -1268,9 +1268,22 @@ module Burl
       # row would push every dropdown 26px further down the budget the
       # note beside `SETTINGS_ROW_THEME` is about. It is also the honest
       # shape -- every form row *is* a value, and this one is a door.
+      #
+      # **"Tracing..." is the second door, on that same test** (#563 S6b,
+      # ADR-0044 §4). `tracing_enabled` alone would make a perfectly good
+      # eighth form row; the endpoint, the CA path, the health sentence
+      # and the test button are not values, and a form whose rows are six
+      # different shapes is a panel that has not admitted it yet. The
+      # popup costs 22px and overhangs nothing, exactly as the row above
+      # it does.
+      #
+      # It sits **above** `Close` rather than below it, because `Close`
+      # is the way out and a way out in the middle of a list is a row
+      # people stop reading past.
       private def settings_entries : Array(RaylibWidgets::PopupMenu::Entry)
         [
           RaylibWidgets::PopupMenu::Entry.new("Edit theme...", "theme-editor"),
+          RaylibWidgets::PopupMenu::Entry.new("Tracing...", "tracing"),
           RaylibWidgets::PopupMenu::Entry.new("Close", "escape"),
         ]
       end

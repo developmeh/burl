@@ -77,6 +77,20 @@
           ../todotxt/shard.yml
         ];
       };
+      # burl-otel (#563), reached TRANSITIVELY: `ui/` does not require
+      # it, `backend/` does, and a vendored shard has to bring its own
+      # dependencies because a nix build has no working tree to walk
+      # up out of. Found by `burl-ui` failing with
+      # `can't find file 'burl-otel'` the moment backend/shard.yml
+      # grew the dependency -- the backend derivations were already
+      # green, because they vendor it themselves.
+      burlOtelSrc = lib.fileset.toSource {
+        root = ../burl-otel;
+        fileset = lib.fileset.unions [
+          ../burl-otel/src
+          ../burl-otel/shard.yml
+        ];
+      };
       widgetsSrc = lib.fileset.toSource {
         root = ../raylib-widgets;
         fileset = lib.fileset.unions [
@@ -511,10 +525,11 @@
       # of that list, and this is exactly the second copy it means.
       backendVendorShards = (import ../backend/shards.nix { inherit pkgs lib; }).vendorShards;
       vendorShardsHeadless = ''
-        mkdir -p lib/burl-backend lib/raylib-widgets lib/todotxt lib/db lib/sqlite3 lib/cmark lib/clay-cr
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/todotxt lib/burl-otel lib/db lib/sqlite3 lib/cmark lib/clay-cr
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
         cp -r ${todotxtSrc}/. lib/todotxt/
+        cp -r ${burlOtelSrc}/. lib/burl-otel/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/
@@ -1706,11 +1721,27 @@
         # burl's own editing/undo/autosave logic (EditController, Autosaver)
         # — the actual widget algorithms (tree flattening, text cursor/
         # selection/wrap) moved to raylib-widgets/ and are checked by
-        # checks.raylib-widgets-spec instead. Kept independent of raylib so
-        # this runs in `nix flake check` with no display and no GPU, the
-        # same way pglite-embed-spec does. No raylib-cr vendoring needed:
-        # nothing under spec/ requires it. burl-ui-render below covers the
-        # half this cannot: the pixels.
+        # checks.raylib-widgets-spec instead. It runs in `nix flake check`
+        # with no display and no GPU, the same way pglite-embed-spec does,
+        # and burl-ui-render below covers the half this cannot: the
+        # pixels.
+        #
+        # **raylib-cr is vendored and raylib is linked, and this paragraph
+        # used to say the opposite** -- *"no raylib-cr vendoring needed:
+        # nothing under spec/ requires it"*, which was true until #563's
+        # `app_trace_spec.cr` became the first spec here to compile `App`.
+        # The premise that expired is *what is under `spec/`*, not
+        # anything about displays: **no display or GPU is needed, then or
+        # now.** `App` links raylib because it draws, and `App.new`
+        # touches it exactly once (`GetFontDefault`, which returns a
+        # zeroed struct with no context rather than failing); nothing in
+        # this check opens a window. Linking a library is not the same
+        # question as needing a framebuffer, and conflating the two is
+        # what would send the next reader to look for an Xvfb that this
+        # derivation has never wanted.
+        #
+        # What it costs is a compile: `App` plus sixty `app_*.cr` files,
+        # the same code `packages.burl-ui` builds, without `--release`.
         #
         # cmark *is* vendored here, unlike raylib-cr: markdown_spec.cr
         # exercises the markdown wrapper, and that wrapper's whole point
@@ -1766,9 +1797,17 @@
           };
           nativeBuildInputs = [ pkgs.crystal pkgs.sqlite pkgs.cmark-gfm pkgs.pkg-config pkgs.gnumake pkgs.scdoc pkgs.mandoc ]
             ++ hunspellInputs;
+          # `raylib` and `raygui-lib` are here on `packages.burl-ui`'s
+          # terms exactly -- `raylib-cr` declares an unconditional
+          # `@[Link("raygui")]` and nixpkgs' `raygui` ships only the
+          # header, so the one compiled translation unit that package
+          # builds is what any consumer links. Copied rather than shared
+          # because these two derivations differ in everything else.
+          buildInputs = [ pkgs.raylib ];
+          LIBRARY_PATH = "${raygui-lib}/lib:${pkgs.cmark-gfm}/lib";
           buildPhase = ''
             export HOME=$TMPDIR
-            ${vendorShardsHeadless}
+            ${vendorShards}
             # spell_spec.cr's Checker examples need a real dictionary;
             # without one they skip themselves and the interesting half
             # (`Spell.words`) still runs. Setting it means the suite

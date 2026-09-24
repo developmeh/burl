@@ -1,0 +1,39 @@
+name: burl-otel
+version: 0.1.0
+
+description: >
+  An OpenTelemetry exporter sized for a desktop application: it never
+  blocks the caller, never writes stdout, drops rather than grows, and
+  carries a redaction boundary.
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+license: MIT
+
+# The canonical repository, which is burl's while this shard lives
+# inside it -- `todotxt`'s own comment says the same thing for the same
+# reason. It is a `path:` dependency from `backend/`, so nothing
+# resolves against this URL yet; it is here because `repository` is the
+# key a person and shardbox read to find the source.
+repository: https://git.sr.ht/~ninjapanzer/burl
+homepage: https://sr.ht/~ninjapanzer/burl
+
+# **Zero dependencies, and that is the whole reason this shard exists**
+# rather than a `fetchFromGitHub` of somebody else's (ADR-0044 §5).
+# Everything here is stdlib: `http/client`, `openssl`, `json`, `random`.
+# A dependency added below is a decision that has to answer §5's audit
+# on its own account.
+# **1.19.0, not the `>= 1.14.0` every other shard here declares**, and
+# the difference is real rather than tidiness: `Time::Instant` and
+# `Time.instant` arrived in Crystal 1.19.0 as the replacement for the
+# now-deprecated `Time.monotonic`, and `span.cr` times every span with
+# them. A shard resolving on 1.14 would install and then fail to
+# compile, which is the worst of the three possible outcomes.
+#
+# The siblings' floors are wrong for the same reason and are NOT fixed
+# here -- `backend/src/burl/database.cr` and `discovery/browser.cr`
+# already call `Time.instant` under a declared floor of 1.14.0. That is
+# a found-not-fixed for *Open* rather than something this shard should
+# change on its neighbours' behalf.
+crystal: ">= 1.19.0"

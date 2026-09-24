@@ -26,7 +26,7 @@
 # SCOPE, AND WHAT IS DELIBERATELY OUTSIDE IT
 #
 # `Globs` below is the same path list `checks.burl-format` uses (the
-# four shards' `src/`, plus the two root scripts that belong to no
+# five shards' `src/`, plus the two root scripts that belong to no
 # shard), so "what is formatted" and "what is linted" are one answer
 # rather than two that drift.
 #
@@ -40,6 +40,7 @@
 
 Globs:
   - backend/src/**/*.cr
+  - burl-otel/src/**/*.cr
   - todotxt/src/**/*.cr
   - plantuml/src/**/*.cr
   - raylib-widgets/src/**/*.cr

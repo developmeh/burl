@@ -104,6 +104,7 @@
 @mode ui/src/burl_ui/app_spell_menu.cr multi-writer
 @mode ui/src/burl_ui/app_tasks.cr multi-writer
 @mode ui/src/burl_ui/app_theme_editor.cr multi-writer
+@mode ui/src/burl_ui/app_tracing.cr multi-writer
 @mode ui/src/burl_ui/app_write_conflicts.cr multi-writer
 @press_in_views_band ui/src/burl_ui/app.cr multi-writer
 @press_in_views_band ui/src/burl_ui/app_views_band.cr multi-writer
@@ -190,6 +191,7 @@
 @theme_dropdown_open ui/src/burl_ui/app_actions_modes.cr multi-writer
 @theme_dropdown_open ui/src/burl_ui/app_settings.cr multi-writer
 @theme_dropdown_open ui/src/burl_ui/app_theme_editor.cr multi-writer
+@theme_dropdown_open ui/src/burl_ui/app_tracing.cr multi-writer
 @theme_press_swallowed ui/src/burl_ui/app.cr multi-writer
 @theme_press_swallowed ui/src/burl_ui/app_theme_editor.cr multi-writer
 @theme_slot ui/src/burl_ui/app.cr multi-writer
@@ -210,3 +212,4 @@
 @wrap_dropdown_open ui/src/burl_ui/app_actions_modes.cr multi-writer
 @wrap_dropdown_open ui/src/burl_ui/app_settings.cr multi-writer
 @wrap_dropdown_open ui/src/burl_ui/app_theme_editor.cr multi-writer
+@wrap_dropdown_open ui/src/burl_ui/app_tracing.cr multi-writer

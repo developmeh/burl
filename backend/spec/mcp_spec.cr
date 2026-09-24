@@ -865,6 +865,307 @@ describe Burl::MCP::Server do
   end
 end
 
+# An endpoint nothing is listening on, bound and closed rather than
+# guessed -- the kernel has just confirmed the port is free, and a
+# `Transport` pointed at it fails every POST with `ConnectionFailed`
+# rather than a timeout, which is the fast and deterministic arrangement
+# `burl-otel/spec/exporter_spec.cr`'s own `refused_endpoint` uses for the
+# identical reason.
+private def refused_traces_endpoint : String
+  server = TCPServer.new("127.0.0.1", 0)
+  port = server.local_address.port
+  server.close
+  "http://127.0.0.1:#{port}/v1/traces"
+end
+
+private SESSION_LINES = %({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n) +
+                        %({"jsonrpc":"2.0","method":"notifications/initialized"}\n) +
+                        %({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"burl_search","arguments":{"query":"x"}}}\n) +
+                        %({"jsonrpc":"2.0","id":3,"method":"ping"}\n)
+
+# `spec/support/mcp_trace_stdout_probe.cr`'s own header explains why the
+# two stdout-hygiene reds below run this as a compiled SUBPROCESS rather
+# than asserting on `Burl::MCP::Server`'s injected `@output`: a stray
+# write from the export path never touches that `IO::Memory` at all, so
+# an assertion built on it cannot fail on the one defect ADR-0044 exists
+# to prevent (measured while writing this slice -- see that file's
+# header for the mutation that exposed it). Compiled once, here, rather
+# than once per example: a `crystal build` of the whole backend is
+# ~10s, and `crystal spec` only pays it the first time this file's
+# top-level code runs.
+private MCP_TRACE_STDOUT_PROBE = begin
+  binary = File.tempname("burl-mcp-trace-stdout-probe")
+  source = File.join(__DIR__, "support", "mcp_trace_stdout_probe.cr")
+  status = Process.run("crystal", ["build", "--no-debug", "-o", binary, source])
+  raise "could not build #{source}" unless status.success?
+  binary
+end
+
+# Runs the probe against a fresh throwaway `.burl`, feeding it
+# `SESSION_LINES` on stdin. `endpoint` is a full `.../v1/traces` URL to
+# trace against, or `nil` to leave tracing off entirely -- the same
+# binary, the same session, one argument apart.
+private def run_stdout_probe(endpoint : String?, &)
+  path = File.tempname("burl-mcp-stdout-probe", ".burl")
+  Burl::Database.create(path).close
+  begin
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+    status = Process.run(MCP_TRACE_STDOUT_PROBE, [path, endpoint || ""],
+      input: IO::Memory.new(SESSION_LINES), output: stdout, error: stderr)
+    status.success?.should be_true
+    yield stdout.to_s, stderr.to_s
+  ensure
+    File.delete(path) if File.exists?(path)
+  end
+end
+
+# #563 S4 -- ADR-0044's two MCP spans (`burl.mcp.request`,
+# `burl.mcp.tool`), and the stdout-hygiene guarantee they must never
+# cost. `burl-mcp`'s stdout IS the JSON-RPC protocol; every example here
+# is either proving that stays true under tracing, or proving §3's
+# refusal of tool arguments in a span.
+#
+# #563 S7 adds to the same block rather than starting its own, because
+# both of its subjects are properties of THIS binary rather than of
+# `burl-otel/`: the §7 stderr transition line, which `burl-mcp` has
+# instead of a panel, and `burl.mcp.request.method`.
+describe "ADR-0044 tracing (#563 S4, S7)" do
+  it "writes only protocol lines to stdout with tracing enabled against an unreachable collector" do
+    # The arrangement that actually catches a stray write: tracing OFF
+    # never reaches the export path at all, so a clean run with it off
+    # proves nothing about this. Tracing ON, pointed at a closed port,
+    # forces every span through encode-and-POST -- including the
+    # `ensure`/rescue paths inside `burl-otel/` -- while this SUBPROCESS's
+    # own real stdout is what gets read back, not an injected buffer.
+    run_stdout_probe(refused_traces_endpoint) do |stdout, _stderr|
+      lines = stdout.lines
+      # Four lines in, one notification -- three responses out. Same
+      # count the "tracing off" example below asserts; tracing being
+      # ENABLED and FAILING changes none of it.
+      lines.size.should eq(3)
+      lines.each { |line| JSON.parse(line)["jsonrpc"].should eq("2.0") }
+    end
+  end
+
+  # ADR-0044 §7's third rendering (#563 S7): *a stderr line on each
+  # working/failing transition for `burl-mcp` and the CLI, which have no
+  # panel*. `burl-otel/spec/exporter_spec.cr` owns the edge itself --
+  # including the no-flap control over forty failed exports, which needs
+  # a collector this probe does not have. What is only assertable HERE
+  # is the pair of properties a real process has: the line lands on
+  # stderr, and stdout is still nothing but protocol.
+  it "writes one stderr line for a failing collector, and nothing of it to stdout" do
+    run_stdout_probe(refused_traces_endpoint) do |stdout, stderr|
+      transitions = stderr.lines.select(&.starts_with?("burl-mcp-spec-probe: tracing "))
+
+      # **One line, and the probe posts once per span** (see the comment
+      # on its queue) -- so this session makes several failed export
+      # attempts and a per-batch printer would report one line for each
+      # of them rather than one for the outage.
+      transitions.size.should eq 1
+      transitions.first.should contain("tracing failing")
+      transitions.first.should contain("ConnectionFailed")
+
+      # And the stdout guarantee, taken again rather than inherited from
+      # the example above: the transition reporter is a NEW writer in
+      # this process, on the export fiber, which is the exact place
+      # ADR-0044 §5 found both rejected shards writing onto a client's
+      # JSON-RPC stream.
+      lines = stdout.lines
+      lines.size.should eq 3
+      lines.each { |line| JSON.parse(line)["jsonrpc"].should eq("2.0") }
+      stdout.should_not contain("tracing")
+    end
+  end
+
+  it "emits nothing when tracing is off" do
+    # `nil` leaves `Burl::Trace.tracer` at its untouched `Tracer.disabled`
+    # default inside the probe -- the same binary and the same session as
+    # the example above, one argument apart, so this is a same-instrument
+    # comparison rather than two differently-built claims.
+    run_stdout_probe(nil) do |stdout, stderr|
+      lines = stdout.lines
+      lines.size.should eq(3)
+      lines.each { |line| JSON.parse(line)["jsonrpc"].should eq("2.0") }
+
+      # #563 S7: **nothing is written at all when tracing is off**, and
+      # that includes the transition reporter. The positive control for
+      # this assertion is the example directly above, which drives the
+      # identical session one argument apart and finds a line -- without
+      # it, "no transition lines" would be satisfied by a reporter that
+      # never worked in either arm.
+      stderr.lines.select(&.includes?(": tracing ")).should be_empty
+    end
+  end
+
+  # #563 S7. A JSON-RPC method name is protocol vocabulary -- the client
+  # writes it, and nothing out of the person's notebook can reach it --
+  # so ADR-0044 §3 permits it on the same terms as `burl.mcp.tool.name`.
+  # `params` is the opposite: §3's refusal list names *MCP tool
+  # arguments* explicitly, and a note's title, body and search query all
+  # arrive in there.
+  it "carries the JSON-RPC method on burl.mcp.request and never the params" do
+    with_tools do |tools|
+      spans = [] of Burl::OTel::Span
+      sink = ->(span : Burl::OTel::Span) { spans << span; nil }
+      tracer = Burl::OTel::Tracer.new(sink)
+
+      # Planted inside `params` and nowhere else, so finding it in ANY
+      # attribute of ANY span can only mean the params leaked. Long and
+      # arbitrary rather than a word, because a short marker could
+      # plausibly be a substring of something the encoder writes anyway.
+      marker = "vqhw-params-are-content-not-protocol-vocabulary-4b81e2"
+
+      Burl::Trace.with_tracer(tracer) do
+        protocol = Burl::MCP::Protocol.new(tools)
+        protocol.handle_line(%({"jsonrpc":"2.0","id":1,"method":"tools/call",) +
+                             %("params":{"name":"burl_search","arguments":{"query":#{marker.to_json}}}}))
+      end
+
+      request_spans = spans.select { |span| span.name == "burl.mcp.request" }
+      request_spans.size.should eq 1
+      request_spans.first.attributes["burl.mcp.request.method"].should eq("tools/call")
+
+      # The whole span set, attributes and events both: the attribute
+      # this example adds is on the request span, and the leak it is
+      # guarding against could land on either span.
+      spans.each do |span|
+        span.attributes.each { |_, value| value.to_s.should_not contain(marker) }
+        span.events.each { |event| event.attributes.each { |_, value| value.to_s.should_not contain(marker) } }
+      end
+    end
+  end
+
+  # The method name is whatever a client sent -- `Protocol#handle`'s
+  # `case` has an `else`, on purpose -- so it is bounded rather than
+  # trusted. Not a §3 leak (nothing of the person's reaches `method`),
+  # and still an unbounded client string in a span attribute.
+  it "bounds a method name a client made up" do
+    with_tools do |tools|
+      spans = [] of Burl::OTel::Span
+      sink = ->(span : Burl::OTel::Span) { spans << span; nil }
+      tracer = Burl::OTel::Tracer.new(sink)
+
+      Burl::Trace.with_tracer(tracer) do
+        protocol = Burl::MCP::Protocol.new(tools)
+        protocol.handle_line(%({"jsonrpc":"2.0","id":1,"method":#{("z" * 5000).to_json}}))
+      end
+
+      value = spans.first.attributes["burl.mcp.request.method"].to_s
+      value.size.should be <= 200
+
+      # And the ordinary case is untouched by the bounding, which is
+      # what makes the clamp a clamp rather than a mangler.
+      spans.clear
+      Burl::Trace.with_tracer(tracer) do
+        Burl::MCP::Protocol.new(tools).handle_line(%({"jsonrpc":"2.0","id":1,"method":"ping"}))
+      end
+      spans.first.attributes["burl.mcp.request.method"].should eq("ping")
+    end
+  end
+
+  # The negative half, and it is the one that stops `"unknown"` being
+  # invented for a line that named no method. A collector can group by
+  # an absent attribute; it cannot un-group a placeholder.
+  it "leaves burl.mcp.request.method absent on a line that names no method" do
+    with_tools do |tools|
+      spans = [] of Burl::OTel::Span
+      sink = ->(span : Burl::OTel::Span) { spans << span; nil }
+      tracer = Burl::OTel::Tracer.new(sink)
+
+      Burl::Trace.with_tracer(tracer) do
+        protocol = Burl::MCP::Protocol.new(tools)
+        protocol.handle_line(%({"jsonrpc":"2.0","id":1}))
+        protocol.handle_line("not json at all")
+      end
+
+      spans.size.should eq 2
+      spans.each { |span| span.attributes.has_key?("burl.mcp.request.method").should be_false }
+    end
+  end
+
+  it "carries the tool name on burl.mcp.tool and never its arguments" do
+    with_tools do |tools|
+      spans = [] of Burl::OTel::Span
+      sink = ->(span : Burl::OTel::Span) { spans << span; nil }
+      tracer = Burl::OTel::Tracer.new(sink)
+
+      # A value the argument carries and nothing else does, so finding it
+      # anywhere in a span's attributes can only mean the argument leaked.
+      marker = "zqxj-note-title-should-never-reach-a-span-7f3c1a"
+
+      Burl::Trace.with_tracer(tracer) do
+        protocol = Burl::MCP::Protocol.new(tools)
+        protocol.handle_line(%({"jsonrpc":"2.0","id":1,"method":"tools/call",) +
+                             %("params":{"name":"burl_note_create","arguments":{"title":#{marker.to_json}}}}))
+      end
+
+      tool_spans = spans.select { |span| span.name == "burl.mcp.tool" }
+      tool_spans.size.should eq(1)
+      tool_spans.first.attributes["burl.mcp.tool.name"].should eq("burl_note_create")
+
+      spans.each do |span|
+        span.attributes.each do |_, value|
+          value.to_s.should_not contain(marker)
+        end
+      end
+    end
+  end
+
+  it "is silent about a tool's arguments across a whole request/tool pair" do
+    with_tools do |tools|
+      spans = [] of Burl::OTel::Span
+      sink = ->(span : Burl::OTel::Span) { spans << span; nil }
+      tracer = Burl::OTel::Tracer.new(sink)
+
+      marker = "burl-note-body-is-content-not-a-measurement-9d20"
+
+      Burl::Trace.with_tracer(tracer) do
+        protocol = Burl::MCP::Protocol.new(tools)
+        protocol.handle_line(%({"jsonrpc":"2.0","id":1,"method":"tools/call",) +
+                             %("params":{"name":"burl_note_create","arguments":{"title":"t","body":#{marker.to_json}}}}))
+      end
+
+      spans.map(&.name).should contain("burl.mcp.request")
+      spans.map(&.name).should contain("burl.mcp.tool")
+      spans.each do |span|
+        span.attributes.each { |_, value| value.to_s.should_not contain(marker) }
+        span.events.each { |event| event.attributes.each { |_, value| value.to_s.should_not contain(marker) } }
+      end
+    end
+  end
+
+  # The positive control for ADR-0044 §5's trap: `Log.setup(sources,
+  # level, backend)` -- the single-argument form -- calls `builder.clear`
+  # and silently unbinds every OTHER source in the process, so a redirect
+  # that silences the whole process looks identical to one that works
+  # unless something OTHER than the redirected source is checked. Run in
+  # a subprocess (`crystal eval`) because `Log.setup` is global,
+  # unscoped, process-wide state with no way to snapshot and restore it
+  # -- calling it for real in this process would rebind every other
+  # example in the suite for the rest of the run.
+  it "Log.setup's block form with two binds leaves an unrelated source logging, to stderr" do
+    code = <<-CODE
+      require "log"
+      Log.setup do |c|
+        stderr = Log::IOBackend.new(STDERR)
+        c.bind "*", :info, stderr
+        c.bind "burl-otel.*", :warn, stderr
+      end
+      Log.for("some.other.source").info { "POSITIVE_CONTROL_MARKER" }
+      CODE
+
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+    status = Process.run("crystal", ["eval"], input: IO::Memory.new(code), output: stdout, error: stderr)
+
+    status.success?.should be_true
+    stdout.to_s.should_not contain("POSITIVE_CONTROL_MARKER")
+    stderr.to_s.should contain("POSITIVE_CONTROL_MARKER")
+  end
+end
+
 describe Burl::MCP::Tools do
   describe "reads" do
     it "searches by full text, regexp and title" do

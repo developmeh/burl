@@ -1,4 +1,5 @@
 require "json"
+require "../trace"
 
 module Burl
   # A Model Context Protocol server over the burl data library, so an
@@ -57,6 +58,18 @@ module Burl
       INVALID_PARAMS   = -32602
       INTERNAL_ERROR   = -32603
 
+      # The `burl.mcp.request` span currently open, or `nil` outside one.
+      #
+      # ADR-0044 §1: `burl.mcp.tool` is a *child* of `burl.mcp.request`,
+      # and `Tracer#span` takes an explicit `parent : Span?` rather than
+      # reading one off a fiber-local context -- so the parent has to be
+      # reachable from `#tools_call_response` some other way.  A single
+      # `Protocol` is driven by exactly one `Server#run` loop, one line
+      # at a time (never two lines concurrently), so an instance
+      # variable set for the duration of one `#handle_line` and restored
+      # on the way out is the whole of what threading it through needs.
+      @request_span : Burl::OTel::Span? = nil
+
       def initialize(@tools : Tools, @server_name : String = "burl",
                      @server_version : String = "0.1.0")
       end
@@ -70,7 +83,29 @@ module Burl
       # because there is no id to reply *to*. And a notification naming a
       # method we do not have is still a notification — silence, not a
       # `-32601` addressed to nobody.
+      #
+      # `burl.mcp.request` (ADR-0044 §1) wraps the whole of this method's
+      # former body -- one span per line in, at the method boundary and
+      # never inside it, so a later auto-instrumentation layer could wrap
+      # this method outright. `Burl::Trace.tracer` is `Tracer.disabled`
+      # unless a binary's entry point installed a live one, and its
+      # `#span` costs a block call and nothing else -- there is
+      # deliberately no `if tracing_enabled?` here.
       def handle_line(line : String) : String?
+        Burl::Trace.tracer.span("burl.mcp.request") do |span|
+          span.attributes["burl.mcp.request.bytes"] = line.bytesize
+
+          previous_span = @request_span
+          @request_span = span
+          begin
+            handle_line!(line)
+          ensure
+            @request_span = previous_span
+          end
+        end
+      end
+
+      private def handle_line!(line : String) : String?
         line = line.strip
         return nil if line.empty?
 
@@ -112,6 +147,38 @@ module Burl
 
         id = object["id"]?
         method = object["method"]?.try(&.as_s?)
+
+        # `burl.mcp.request.method` (#563 S7). Set here rather than in
+        # `#handle_line` because this is where the line has already been
+        # parsed, and parsing it twice to name the span would be the
+        # instrument changing what it measures.
+        #
+        # **A method name is protocol vocabulary and ADR-0044 §3 permits
+        # it, on the same terms as `burl.mcp.tool.name`.** What makes it
+        # not content is where it comes from: the *client* writes it, and
+        # there is no path by which anything out of the person's notebook
+        # reaches it. `params` is the opposite and stays out -- §3's
+        # refusal list names *MCP tool arguments* explicitly, and a
+        # note's title, body and search query all arrive in there.
+        #
+        # **It is scrubbed and clamped, because it is NOT from a fixed
+        # set.** The `case` twenty lines down has an `else`, and that arm
+        # exists precisely so an unrecognised method is answered rather
+        # than dropped -- so this string is whatever a client sent, of
+        # whatever length, with whatever bytes in it. A legitimate
+        # `tools/call` passes through unchanged; a megabyte of control
+        # characters becomes two hundred printable ones. The same
+        # scrubber a `Health` detail goes through, so a span attribute
+        # and a panel row cannot disagree about what bounding means.
+        #
+        # An unparsed or method-less line leaves the attribute absent
+        # rather than setting it to a placeholder. A span with no
+        # `method` is a line that never named one, which is a true
+        # statement; `"unknown"` would be a value a collector could
+        # group by.
+        if (named = method) && (request_span = @request_span)
+          request_span.attributes["burl.mcp.request.method"] = Burl::OTel::Transport.scrub(named)
+        end
 
         unless method
           return nil unless id
@@ -391,27 +458,41 @@ module Burl
 
         arguments = object.try(&.["arguments"]?) || JSON::Any.new({} of String => JSON::Any)
 
-        # The two error channels, and the whole reason they are separate.
-        #
-        # `UnknownTool` is a *protocol* failure — the client sent a name
-        # that was never in `tools/list`, which is a bug in the client,
-        # not something the model can act on. It goes back as a JSON-RPC
-        # error, which the model never sees.
-        #
-        # Everything else is a *tool* failure: no note with that id, a
-        # move that would make a cycle, a format the schema rejects. Those
-        # come back as a **successful** result carrying `isError: true`,
-        # because that is the only channel whose text reaches the model —
-        # and every one of them is something it can read and recover from
-        # by calling again differently. Returning a JSON-RPC error here
-        # would hide the failure from the one party able to fix it.
-        begin
-          text = @tools.call(name, arguments)
-          tool_result(id, text, is_error: false)
-        rescue e : Tools::UnknownTool
-          error_response(id, INVALID_PARAMS, e.message || "Unknown tool")
-        rescue e : Exception
-          tool_result(id, e.message || e.class.name, is_error: true)
+        # `burl.mcp.tool` (ADR-0044 §1): a child of the request span
+        # above, carrying the tool NAME and a result byte count. Never
+        # `arguments` -- ADR-0044 §3 is explicit that tool params hold
+        # note text by definition, and nothing derived from them beyond
+        # a plain byte count of the finished response text may reach an
+        # attribute here.
+        Burl::Trace.tracer.span("burl.mcp.tool", parent: @request_span) do |span|
+          span.attributes["burl.mcp.tool.name"] = name
+
+          # The two error channels, and the whole reason they are separate.
+          #
+          # `UnknownTool` is a *protocol* failure — the client sent a name
+          # that was never in `tools/list`, which is a bug in the client,
+          # not something the model can act on. It goes back as a JSON-RPC
+          # error, which the model never sees.
+          #
+          # Everything else is a *tool* failure: no note with that id, a
+          # move that would make a cycle, a format the schema rejects. Those
+          # come back as a **successful** result carrying `isError: true`,
+          # because that is the only channel whose text reaches the model —
+          # and every one of them is something it can read and recover from
+          # by calling again differently. Returning a JSON-RPC error here
+          # would hide the failure from the one party able to fix it.
+          response =
+            begin
+              text = @tools.call(name, arguments)
+              tool_result(id, text, is_error: false)
+            rescue e : Tools::UnknownTool
+              error_response(id, INVALID_PARAMS, e.message || "Unknown tool")
+            rescue e : Exception
+              tool_result(id, e.message || e.class.name, is_error: true)
+            end
+
+          span.attributes["burl.mcp.tool.result_bytes"] = response.bytesize
+          response
         end
       end
 

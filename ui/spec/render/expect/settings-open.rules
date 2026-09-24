@@ -109,4 +109,42 @@ settings_scroll 0 14 20
 # pulls a panel taller than its 60px anchor allows up to fit. Both
 # numbers were read off the recorded frame; the settings_scroll line
 # above (0 14 16) is the same fact from the scroll's side.
-region settings_panel 39 21 302 410
+# **410 -> 432, and y 21 -> -1 -- #563 S6b added a second popup row.**
+# `Tracing...` is 22px of `PopupMenu` and `#settings_panel_h` is
+# `settings_form_h + settings_menu_h`, so a strip row is part of the
+# panel's height. `overlay_budget.top_for` pulled the panel up by the
+# same 22 to keep it above the footer, and -1 is the 1px of border slack
+# over a panel whose top edge is now y=0: **it ends exactly on the
+# footer and there is no room left at this window.** The next row added
+# to that strip does not fit here, and `settings-small-window` is where
+# it stops fitting first.
+region settings_panel 39 -1 302 432
+
+# The popup strip under the form, each row paired with the action it
+# dispatches (#563 S6b).
+#
+# **The pairing is what a golden and `action-names-check.sh` both miss.**
+# `PopupMenu::Entry.new` takes its label and its action as positional
+# arguments, so that script -- which reads `action:` keywords and
+# `@actions[...]` lookups -- is structurally unable to see either one,
+# and #561's defect is precisely a lit row whose action string is a typo:
+# it draws, it hit-tests, and `@actions[name]` raises `KeyError` at the
+# moment somebody clicks it. Nothing in this corpus could fail that way
+# before this line, because `mode`, `rows` and every settings field read
+# identically with a row present and absent.
+settings_menu Edit theme...=theme-editor, Tracing...=tracing, Close=escape
+
+# ...and this frame is the Tracing panel's *closed* state (#563 S6b).
+#
+# The three keys are emitted in every mode on the same contract the
+# `setting` lines above keep: "tracing is off and no collector is
+# configured" is a true and assertable statement about a frame with no
+# tracing panel in it, and a field that only existed on some frames is
+# one nobody could rely on. `tracing_status` is deliberately *not*
+# asserted here -- the panel drew no sentence, so the manifest omits the
+# key rather than reporting an empty one, and a rule naming it would
+# fail loudly, which is the right answer.
+tracing_enabled false
+tracing_endpoint none
+tracing_ca_file none
+tracing_state none

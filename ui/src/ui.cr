@@ -98,6 +98,14 @@ require "./burl_ui/app_help"
 # it here. See `app_serve.cr`'s header for what it means and ADR-0034
 # §6's 2026-09-06 amendment for the guarantee it narrows.
 require "./burl_ui/app_serve"
+
+# #563 S6b's Tracing panel, on `app_serve`'s terms: the settings
+# popup strip is the door into it, and every `app_*.cr` is required from
+# here. It lived in `app_settings.cr` while S6b and the
+# span-instrumentation slice were in parallel worktrees, because this
+# file was the other lane's -- moved here at the merge, which is what
+# the paragraph it carried asked for.
+require "./burl_ui/app_tracing"
 require "./burl_ui/app_rich_text"
 require "./burl_ui/app_guidance"
 require "./burl_ui/app_reflow"
@@ -810,6 +818,105 @@ if ENV["BURL_UI_NO_LAUNCH"]?
   }
 end
 
+# **Resolved BEFORE `BURL_UI_SCRIPT` runs, and that ordering is a
+# correctness rule rather than tidiness (#563).** The panel says
+# `On. Takes effect the next time burl starts.` because installing a
+# tracer is startup's job -- so a toggle inside a session must not
+# install one, and reading `app.settings` after the script has run
+# means a scripted `tracing-toggle` configures the exporter of the
+# very process it was supposed to have no effect on.
+#
+# Found by the render suite: `tracing-enabled` types an endpoint,
+# toggles tracing on, and its frame then reported
+# `state: Failing, status: Could not reach the collector.` -- a
+# scenario performing a DNS lookup and a TCP connect for
+# `collector.example`, in a suite whose whole value is being
+# hermetic and byte-reproducible.
+
+# #563/ADR-0044: tracing, resolved and installed here and nowhere else.
+#
+# ## Why this line is above the loop and below the window
+#
+# **`Socket::Addrinfo.resolve` is a blocking `getaddrinfo` on the calling
+# thread** (ADR-0044's consequences, and `exporter.cr`'s own header).
+# Crystal's fibers are cooperative and this binary is not built
+# `-Dpreview_mt`, so a lookup anywhere on the frame's path stalls the
+# frame for as long as the resolver takes -- and burl's whole frame loop
+# yields to the scheduler exactly **once**, at the `Fiber.yield` below,
+# which #394 added after a spawned listener was measured never running.
+# `Exporter` pays the resolve once, at construction, on whichever fiber
+# constructs it; constructing it here is what makes that fiber this one
+# and that moment this moment.
+#
+# Below `init_window` so a collector behind a VPN that is not up yet
+# delays the *exporter* rather than the window: a person watching burl
+# start sees their notes either way.
+#
+# **It adds no yield and moves none.** The export fiber is spawned lazily
+# by `Exporter#export`, on the first span, and gets its turn at the one
+# `Fiber.yield` this loop already has. `ui/spec/app_trace_spec.cr`
+# asserts that count off this file's source, because nothing in a
+# compiled binary can be asked how many times it yields.
+#
+# ## The configuration, and what a wrong one does
+#
+# `Burl::Trace::Resolution` is the whole of ADR-0044 §4's precedence
+# chain, and it hands back a **finished URL** -- so `Transport` is given
+# it as `per_signal:`, the keyword that appends nothing. One layer
+# appends `/v1/traces` and it is that one.
+#
+# Read off `app.settings` rather than a second `Burl::Trace::Settings.read`,
+# for the reason the window-size block above gives: a second load is a
+# second answer, free to disagree with the panel the person is looking
+# at. `burl-mcp` has no panel and so reads the file itself; this binary
+# has one.
+#
+# A refusal is a stderr line and tracing stays off (ADR-0044 §7's *a
+# silent non-export is the failure nobody sees*). It is never fatal:
+# burl opening somebody's notes does not depend on a collector, and a
+# `ConfigurationError` here -- a CA file that will not load, an `http://`
+# endpoint with a CA supplied -- is a setting that is wrong, not a
+# database that is.
+trace_config = Burl::Trace::FileConfig.new(
+  enabled: app.settings.tracing_enabled,
+  endpoint: app.settings.tracing_endpoint,
+  ca_file: app.settings.tracing_ca_file,
+)
+trace_resolved = Burl::Trace::Resolution.resolve(trace_config)
+STDERR.puts "burl: tracing is off -- #{trace_resolved.refusal}" if trace_resolved.refusal
+trace_exporter = nil.as(Burl::OTel::Exporter(Burl::OTel::Span)?)
+if trace_resolved.enabled && (trace_endpoint = trace_resolved.endpoint)
+  begin
+    transport = Burl::OTel::Transport.new(
+      Burl::OTel::Transport.endpoint(
+        Burl::OTel::Transport::TRACES_SIGNAL_PATH,
+        per_signal: trace_endpoint,
+      ),
+      ca_file: trace_resolved.ca_file,
+      timeout: trace_resolved.timeout_seconds.seconds,
+    )
+    exporter = Burl::OTel::TraceExporter.build(
+      transport,
+      Burl::OTel::Resource.new(
+        service_name: "burl-ui",
+        service_version: Burl::UI::VERSION,
+      ),
+      # ADR-0044 §3's redaction boundary, supplied rather than defaulted:
+      # `Tracer::DEFAULT_REDACTOR` withholds every message, and
+      # `Redact.redactor`'s allowlist is what widens it to the classes
+      # #563 cares about -- all of them class-and-shape rather than
+      # content.
+    )
+    Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(
+      exporter,
+      Burl::OTel::Redact.redactor,
+    )
+    trace_exporter = exporter
+  rescue error : Burl::OTel::ConfigurationError
+    STDERR.puts "burl: tracing is off -- #{error.message}"
+  end
+end
+
 # BURL_UI_SCRIPT replays a comma-separated action list before the first
 # frame is drawn, which is how a render scenario reaches a specific view
 # without an interactive user -- see Burl::UI::App#run_script.
@@ -1017,6 +1124,38 @@ Raylib.close_window
 # close is a tidiness, not a correctness requirement. A seam that needed
 # its own cleanup to have run would be broken by the first crash.
 instance_listener.try(&.close)
+
+# #563: drain and stop the export fiber, and **the ordering above it is
+# what decides this line's position rather than anything about tracing.**
+#
+# `app.shutdown!` is the last thing in this process that emits a span --
+# it flushes the body and saves, so `burl.ui.flush_body` and
+# `burl.ui.autosave` can both be minted inside it -- and it is pinned
+# above `Raylib.close_window` by a GL constraint this file has carried
+# since #87: `App#shutdown!` ends by unloading textures, and
+# `UnloadTexture` after the context is gone corrupts or crashes on the
+# way out, occasionally rather than loudly. So the flush cannot move up
+# past it without either losing those spans or being placed between two
+# lines whose adjacency is the constraint.
+#
+# Below `close_window` rather than between the two, which is a choice and
+# not a consequence. `Exporter#shutdown` waits up to five seconds against
+# a collector that may not answer, and it does that by polling with
+# `sleep` -- real Crystal IO, on this fiber, with the frame loop over.
+# Holding a window on screen for five seconds after the person closed it
+# would be tracing changing what it measures; holding a process with no
+# window is what every other program does on the way out.
+#
+# It touches no GL and no database, so nothing above it depends on it,
+# and nothing below it does either: the manifest write is the render
+# harness's and has never known about this.
+#
+# A `false` return means the deadline expired with a POST still in
+# flight, which loses those spans because this process is about to
+# leave. It is not reported: this is the exit path, the person has
+# closed their notebook, and ADR-0044 §7's answer to a non-export is the
+# panel and the health record rather than a line on the way out.
+trace_exporter.try(&.shutdown)
 
 # Written after the loop, from the records captured on the frame that was
 # actually photographed, so the manifest and the PNG describe the same

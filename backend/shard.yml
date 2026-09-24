@@ -29,6 +29,19 @@ dependencies:
   todotxt:
     path: ../todotxt
 
+  # burl-otel (#563, ADR-0044). The OpenTelemetry exporter, a `path:`
+  # dependency on exactly `todotxt`'s terms: zero dependencies of its
+  # own, plain Crystal, specs that run outside nix.
+  #
+  # **Depending on it switches nothing on.** `Burl::Trace.tracer`
+  # defaults to `Tracer.disabled`, a singleton whose `#span` yields and
+  # returns, so a build that never resolves a configuration never opens
+  # a socket, never spawns a fiber and never allocates a span. That is
+  # what makes it safe for the backend -- which `burl-mcp` links, and
+  # whose stdout is a protocol -- to depend on an exporter at all.
+  burl-otel:
+    path: ../burl-otel
+
 targets:
   burl-backend:
     main: src/backend.cr

@@ -549,6 +549,10 @@ module Burl
         draw_merge_preview_panel if @mode == Mode::MergePreview
         # #520 S3's picker, same gating.
         draw_import_pick if @mode == Mode::ImportPick
+        # #563 S6b's Tracing panel, same gating: a run that never opens
+        # it draws not one pixel of it, reads no health record and sends
+        # no span.
+        draw_tracing_panel if @mode == Mode::Tracing
 
         # #494's section-header menu, **after the column rather than with
         # the other menus above**, and this is the one line of it that a
@@ -1428,6 +1432,14 @@ module Burl
           {"merge_preview", merge_preview_bounds}
         in Mode::ImportPick
           {"import_pick", import_pick_bounds}
+        in Mode::Tracing
+          # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic
+          # (#563 S6b). It fills its rectangle with `Palette.background`
+          # and outlines it, which is this method's own test for a
+          # covering panel; `app_regions.cr` declares the same rectangle
+          # from the same method, which is the *other* list #514 found a
+          # panel missing from.
+          {"tracing_panel", tracing_panel_bounds}
           # --- the modes that cover nothing, named rather than defaulted ---
           #
           # **`in` with no `else`, and it is the guard this method's own

@@ -15,6 +15,10 @@ require "./write_transaction"
 require "./migrate"
 require "./schema_knowledge"
 require "./device_id"
+# #563, ADR-0044 §1: the `burl.db.*` seams. Requiring it switches
+# nothing on -- `Burl::Trace.tracer` is `Tracer.disabled` until an entry
+# point says otherwise, and its `#span` yields and returns.
+require "./trace_db"
 
 module Burl
   # A `.burl` file, opened or freshly created (ADR-0011: SQLite database +
@@ -161,8 +165,138 @@ module Burl
     # of a lineage in.
     getter? in_memory : Bool
 
+    # ## What this handle has been through (#563, ADR-0044 §2)
+    #
+    # Six pieces of connection state, and the reason they are here
+    # rather than in a tracing side table is the reason ADR-0044 §2
+    # gives: they are worth having with tracing switched off for ever.
+    # `Burl::ConnectionState` is the reader that assembles them, and
+    # `CrashReport::Context` is the consumer that exists today.
+    #
+    # The ticket is what decides the list. burl crashed once with
+    # `database disk image is malformed`, the report it wrote carried
+    # mode, selected note, frame, save-in-flight and body-unsaved --
+    # everything about the app and nothing about the connection -- and
+    # thirteen reproduction arms exist because no occurrence has ever
+    # carried these.
+    #
+    # All of them are plain fields on this object: no query, no lock, no
+    # allocation, and nothing here can raise. That matters because the
+    # one consumer reads them while something is already going wrong.
+
+    # When this handle was opened.
+    #
+    # **Wall clock, so a handle's age moves if the system clock does.**
+    # The alternative is `Time.monotonic`, which is immune to that and
+    # excludes time the machine spent suspended -- and "how many hours
+    # has this been open" is the question #563 asked about a laptop
+    # notebook, where the suspended hours are hours the handle was open.
+    # Neither answer is unconditionally right; this one is the one the
+    # ticket wanted, and this sentence is why.
+    getter opened_at : Time
+
+    # The inode at `@path` when this handle opened it, or nil for an
+    # `.in_memory` session and for a path that could not be `stat`ed.
+    #
+    # **It is a proxy for the inode SQLite holds, not that inode.** The
+    # honest read would be the descriptor inside SQLite, which Crystal
+    # cannot reach and `/proc` only reaches on Linux. What makes the
+    # proxy sound is that SQLite keeps the main database file open for
+    # the life of the connection and does not reopen it, so the inode it
+    # holds is the one that was at the path when `.connect` ran -- which
+    # is what this records.
+    #
+    # Compared against the inode *now* at the path, it answers the
+    # question the #563 specimen turned on: that file had its `-wal` and
+    # `-shm` marked `(deleted)` while the main database inode was
+    # unchanged, and that divergence is the single most diagnostic fact
+    # anybody recovered from it.
+    getter opened_inode : UInt64?
+
+    # How many times `App#detect_external_change!` has seen
+    # `PRAGMA data_version` move on this handle; `#note_external_change!`
+    # is the increment point.
+    #
+    # It counts *consumed* moves: the UI increments at the line where it
+    # adopts the new version, after the reload, so a poll that raised
+    # and will be retried next frame is counted once when it finally
+    # succeeds rather than once per attempt.
+    getter external_changes_seen : Int32 = 0
+
+    # How many times `#save` has been entered on this handle past its
+    # missing-file refusal.
+    #
+    # **"Issued", not "completed", and the difference is deliberate.** A
+    # save that found the lean tail already current did no file work; a
+    # save that raised `CheckpointBusy` wrote nothing at all. Both are
+    # counted, because what a diagnosis wants from this number is how
+    # hard this handle has been driven, and a save refused by a peer
+    # holding the WAL is a fact about the session rather than a
+    # non-event.
+    getter saves_issued : Int32 = 0
+
+    # :ditto: for `#compact!`, on the same "issued" reading.
+    getter compactions_issued : Int32 = 0
+
+    # Did `Migrate.run` write anything on the way in?
+    #
+    # **This is not the `migrated_by_version` ADR-0044 §2 names**, and
+    # the difference is that this one does not survive the process: it
+    # is a fact about *this* open, not about the file. The persistent
+    # field needs somewhere in the `.burl` to live and this file has no
+    # table it can honestly go in -- `file_settings` is ADR-0040's
+    # portable allowlist and is inside the Merkle hash -- so it is a
+    # schema decision rather than an implementation detail, and it is
+    # deliberately not taken here.
+    #
+    # What this buys in the meantime is the #542 shape: a report saying
+    # "migrated at open: yes" beside a `burl version` line names the
+    # binary that ran the ladder on the file this session is holding.
+    getter? migrated_at_open : Bool = false
+
+    # The answer `#needs_compaction?` last gave, or nil if it has never
+    # been asked on this handle.
+    #
+    # **Read back, never recomputed**, and that is the whole reason it
+    # exists: `#needs_compaction?` walks the object graph with a
+    # recursive CTE, and a crash report that re-ran it would be doing
+    # the most expensive read in this class against a database that has
+    # just stopped answering. "Never asked" and "asked, said no" stay
+    # different answers, which is what `nil` is for.
+    getter last_needs_compaction : Bool?
+
     private def initialize(@path, @db, @in_memory = false)
       @merkle = Merkle.new(@db)
+      @opened_at = Time.local
+      # Not for an in-memory session: `.in_memory`'s path names where the
+      # database *would* go, and `#in_memory?`'s own comment is the
+      # warning -- a file can perfectly well be sitting there already,
+      # and recording its inode would be recording a stranger's.
+      @opened_inode = @in_memory ? nil : self.class.inode_of(@path)
+    end
+
+    # The inode at `path`, or nil if it cannot be `stat`ed.
+    #
+    # `LibC.stat` rather than `File.info`, because `File::Info` exposes
+    # no inode -- measured on crystal 1.19.1, where `info.inode` is
+    # `undefined method` -- and reaching into its private `@stat` would
+    # be a worse way to say the same thing. See `#with_exclusive_file`,
+    # whose lock key wants the same number for a different reason.
+    def self.inode_of(path : String) : UInt64?
+      return nil unless LibC.stat(path, out stat).zero?
+      stat.st_ino.to_u64
+    end
+
+    # Record that `PRAGMA data_version` moved. `App#detect_external_change!`
+    # is the only production caller; see `#external_changes_seen`.
+    def note_external_change! : Int32
+      @external_changes_seen += 1
+    end
+
+    # Record that the migration ladder wrote to this file on the way in.
+    # `.open` is the only caller; see `#migrated_at_open?`.
+    protected def note_migration! : Nil
+      @migrated_at_open = true
     end
 
     # Opens an existing `.burl`. SQLite parses a file from the front and
@@ -219,59 +353,93 @@ module Burl
     # here is the same three steps `#save` always does, taken at the one
     # moment we know the tail is wrong.
     def self.open(path : String) : Database
-      raise NotFoundError.new(path) unless File.exists?(path)
-      database = new(path, connect(path))
-      migrated = Migrate.run(database.db)
-      # Ticket #108, after ADR-0025's amendment: computed once, here,
-      # after the migration ladder has done whatever repair it is going
-      # to do and before this `Database` is handed to any caller that
-      # might write through it. `Burl::WriteTransaction.open` reads the
-      # cached answer rather than asking again -- see
-      # `Burl::SchemaKnowledge`'s header for why the schema is asked
-      # instead of `PRAGMA user_version`.
-      SchemaKnowledge.remember!(database.db)
-      if migrated
+      Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "open"}) do |span|
+        # The identity goes on before anything can raise, so a refused
+        # open still names which notebook was refused -- hashed, per
+        # ADR-0044 §3.
+        Trace::Db.identify(span, path, false)
+        raise NotFoundError.new(path) unless File.exists?(path)
+        database = new(path, connect(path))
         begin
-          database.save
-        rescue CheckpointBusy
-          # The tail refresh here is opportunistic, not a durability
-          # boundary, and #320's raise must not turn "somebody else is
-          # reading this file" into "your notes will not open".
-          #
-          # The migration itself is committed; what a busy checkpoint
-          # costs is a stale ZIP tail, which is the ordinary state of
-          # every `.burl` between saves anyway. `#unflushed?` answers
-          # `true` for it, and the first save of the session that
-          # follows puts it right. Narrow on purpose -- every other
-          # failure out of `#save` still aborts the open, which is what
-          # `.create`'s save and this one always did.
+          # Parented explicitly, because this shard has no ambient current
+          # span (ADR-0044 §6 propagates no context) and a migration that
+          # was not a child of the open it happened inside would be a
+          # separate trace nobody could join.
+          migrated = Migrate.run(database.db, parent: span)
+          # Ticket #108, after ADR-0025's amendment: computed once, here,
+          # after the migration ladder has done whatever repair it is going
+          # to do and before this `Database` is handed to any caller that
+          # might write through it. `Burl::WriteTransaction.open` reads the
+          # cached answer rather than asking again -- see
+          # `Burl::SchemaKnowledge`'s header for why the schema is asked
+          # instead of `PRAGMA user_version`.
+          SchemaKnowledge.remember!(database.db)
+          # #563: recorded whether or not the save below succeeds. What a
+          # report wants to know is that the ladder wrote to this file under
+          # this binary; a busy checkpoint afterwards leaves that true.
+          database.note_migration! if migrated
+          if migrated
+            begin
+              database.save
+            rescue CheckpointBusy
+              # The tail refresh here is opportunistic, not a durability
+              # boundary, and #320's raise must not turn "somebody else is
+              # reading this file" into "your notes will not open".
+              #
+              # The migration itself is committed; what a busy checkpoint
+              # costs is a stale ZIP tail, which is the ordinary state of
+              # every `.burl` between saves anyway. `#unflushed?` answers
+              # `true` for it, and the first save of the session that
+              # follows puts it right. Narrow on purpose -- every other
+              # failure out of `#save` still aborts the open, which is what
+              # `.create`'s save and this one always did.
+            end
+          end
+          # ADR-0044 §2: the connection fields attach here and to
+          # `burl.db.close`, and to any span that ends in an error -- hence
+          # the same call in both arms. A failed open is the case #563 was
+          # filed about, and it is the one where a `user_version` read off
+          # the file is worth the most (#542's skew).
+          Trace::Db.attach(span, database)
+          database
+        rescue exception
+          Trace::Db.attach(span, database)
+          raise exception
         end
       end
-      database
     end
 
     # Creates a brand-new `.burl`: a fresh SQLite database with
     # `schema.sql` applied, then an initial lean tail so the file is a
     # valid polyglot from the moment `create` returns (see `#save`).
     def self.create(path : String) : Database
-      raise AlreadyExistsError.new(path) if File.exists?(path)
-      apply_schema(path)
-      database = new(path, connect(path))
-      # Freshly written from `schema.sql` itself, so this is trivially
-      # empty -- computed anyway rather than assumed, for the same reason
-      # `.open` computes it after a migration that turned out to change
-      # nothing: the cost is one comparison against a schema this build
-      # already has to build once for its own reference copy.
-      SchemaKnowledge.remember!(database.db)
-      # An empty forest still has a root hash, and a database that has one
-      # from its first instant is one `Merkle#consistent?` can be asked
-      # about immediately. Without this the honest answer for a brand-new
-      # `.burl` would be "not yet hashed", which is indistinguishable from
-      # "something wrote behind `Burl::Notes`' back" -- the one state that
-      # check exists to catch.
-      database.merkle.update_root!
-      database.save
-      database
+      Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "create"}) do |span|
+        Trace::Db.identify(span, path, false)
+        raise AlreadyExistsError.new(path) if File.exists?(path)
+        apply_schema(path)
+        database = new(path, connect(path))
+        begin
+          # Freshly written from `schema.sql` itself, so this is trivially
+          # empty -- computed anyway rather than assumed, for the same reason
+          # `.open` computes it after a migration that turned out to change
+          # nothing: the cost is one comparison against a schema this build
+          # already has to build once for its own reference copy.
+          SchemaKnowledge.remember!(database.db)
+          # An empty forest still has a root hash, and a database that has one
+          # from its first instant is one `Merkle#consistent?` can be asked
+          # about immediately. Without this the honest answer for a brand-new
+          # `.burl` would be "not yet hashed", which is indistinguishable from
+          # "something wrote behind `Burl::Notes`' back" -- the one state that
+          # check exists to catch.
+          database.merkle.update_root!
+          database.save
+          Trace::Db.attach(span, database)
+          database
+        rescue exception
+          Trace::Db.attach(span, database)
+          raise exception
+        end
+      end
     end
 
     # A brand-new database that has never been written to disk: a real,
@@ -319,15 +487,18 @@ module Burl
     # in-memory database survives the process either way, which is
     # precisely what the footer says about it the whole time it is open.
     def self.in_memory(path : String) : Database
-      db = DB.open("sqlite3::memory:?foreign_keys=1" \
-                   "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
-                   "&checkout_timeout=0.5&retry_attempts=0")
-      WriteAudit.install(db) # a no-op unless armed (#322)
-      apply_schema_to(db)
-      SchemaKnowledge.remember!(db) # see `.create`'s own call for why this runs anyway
-      database = new(path, db, in_memory: true)
-      database.merkle.update_root! # see `.create` for why an empty tree still gets one
-      database
+      Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "in_memory"}) do |span|
+        db = DB.open("sqlite3::memory:?foreign_keys=1" \
+                     "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1" \
+                     "&checkout_timeout=0.5&retry_attempts=0")
+        WriteAudit.install(db) # a no-op unless armed (#322)
+        apply_schema_to(db)
+        SchemaKnowledge.remember!(db) # see `.create`'s own call for why this runs anyway
+        database = new(path, db, in_memory: true)
+        database.merkle.update_root! # see `.create` for why an empty tree still gets one
+        Trace::Db.attach(span, database)
+        database
+      end
     end
 
     # Closing survives a connection that met a refused write (#316).
@@ -357,14 +528,29 @@ module Burl
     # holding more than the one connection burl's query patterns
     # actually use.
     def close : Nil
-      WriteTransaction.clear_refusals(@db)
-      @db.close
-    rescue SQLite3::Exception
-    ensure
-      # Ticket #108: drops the cached schema verdict this pool's identity
-      # keyed, so a process opening many `.burl` files in turn -- or a
-      # spec suite opening thousands -- does not grow that table forever.
-      SchemaKnowledge.forget(@db)
+      Trace.tracer.span("burl.db.close") do |span|
+        # #563: read *before* the handle goes away, because every field
+        # below is a question only a live connection can answer and this
+        # span's whole value (ADR-0044 §2) is the state at the moment of
+        # closing -- handle age, `data_version`, the WAL that did or did
+        # not get flushed.
+        #
+        # It cannot disturb what follows: `ConnectionState.of` never
+        # raises (its own contract), takes no lock and writes nothing, so
+        # the reset/rescue/forget sequence below runs in the order and the
+        # condition it ran in before.
+        Trace::Db.attach(span, self)
+        begin
+          WriteTransaction.clear_refusals(@db)
+          @db.close
+        rescue SQLite3::Exception
+        ensure
+          # Ticket #108: drops the cached schema verdict this pool's identity
+          # keyed, so a process opening many `.burl` files in turn -- or a
+          # spec suite opening thousands -- does not grow that table forever.
+          SchemaKnowledge.forget(@db)
+        end
+      end
     end
 
     # A counter that moves when **another connection** commits, and stays
@@ -462,10 +648,37 @@ module Burl
     # it, the only caller was `#compact!`, whose own gate could not open
     # until the pruning had already happened (ticket #446).
     def save : Nil
-      raise NotFoundError.new(@path) unless File.exists?(@path)
-      prune_checkpoints_if_due!
-      prune_consumed_records_if_due!
-      with_exclusive_file { |file| rebuild_lean_tail(file) }
+      # ADR-0044 §1: the span is at the METHOD BOUNDARY, bracketing the
+      # whole body rather than sitting between any two statements of it.
+      # That is what makes it unable to disturb the ordering the
+      # paragraph below spends ten lines on -- there is nowhere for it to
+      # go except outside, so the refusal is still the first thing that
+      # runs, the counter is still after the refusal and above
+      # `#with_exclusive_file`, and the lock is still taken and released
+      # inside a span that was already open.
+      #
+      # It is also the reason a later auto-instrumentation layer can
+      # delete this line: it wraps `#save`, and a span wrapping `#save`
+      # is what this is.
+      #
+      # No connection state on the success path. ADR-0044 §2: eight
+      # PRAGMAs on every save would be an instrument that changed what it
+      # measured. `Trace::Db.span` attaches them on the error path only.
+      Trace::Db.span("burl.db.save", self) do |_span|
+        raise NotFoundError.new(@path) unless File.exists?(@path)
+        # #563, and the placement is the whole of what there is to say
+        # about it. `#rebuild_lean_tail` owns an ordering nothing may
+        # disturb -- the checkpoint's result row is read, and a blocked
+        # checkpoint raises *before* `page_count`, before the truncate,
+        # before a byte moves. This is a field write on this object above
+        # all of that: it takes no lock, touches no SQLite state, reads no
+        # file and cannot raise, so every statement below it runs in the
+        # order and the condition it ran in before.
+        @saves_issued += 1
+        prune_checkpoints_if_due!
+        prune_consumed_records_if_due!
+        with_exclusive_file { |file| rebuild_lean_tail(file) }
+      end
     end
 
     # Is there committed state that the `.burl` at `@path`, **on its
@@ -558,6 +771,14 @@ module Burl
     # two hard links to one inode, which the kernel would treat as one
     # file and this treats as two — the honest key is device+inode, and
     # Crystal's `File::Info` does not expose either.
+    #
+    # **`File::Info` still does not, and the number is reachable anyway**
+    # (#563): `.inode_of` reads it through `LibC.stat`. That closes the
+    # stated obstacle and settles nothing else — changing this key
+    # changes which pairs of openers exclude each other, which is
+    # `backend/spec/concurrency_spec.cr`'s subject and not a thing to do
+    # in passing. Noted here so the sentence above is not read as "this
+    # cannot be done".
     #
     # ## What this gives up
     #
@@ -896,8 +1117,18 @@ module Burl
     # affordable once per autosave tick, which is tens of seconds apart,
     # and would not be per frame. `Merkle#garbage_bytes` documents the
     # phrasing that got it there from 87 ms.
+    #
+    # The answer is kept in `#last_needs_compaction` on the way out
+    # (#563). Only the answer -- the thresholds it was taken against are
+    # arguments, and a caller that passed its own would make a
+    # remembered pair of them a thing to keep in sync for no reader.
     def needs_compaction?(min_bytes : Int64 = COMPACT_MIN_BYTES,
                           min_ratio : Float64 = COMPACT_MIN_RATIO) : Bool
+      @last_needs_compaction = measure_needs_compaction?(min_bytes, min_ratio)
+    end
+
+    private def measure_needs_compaction?(min_bytes : Int64,
+                                          min_ratio : Float64) : Bool
       # Nothing on disk is nothing to compact -- an `.in_memory`
       # session, or a file deleted out from under a running app. Same
       # guard `#save` makes, and asked first so the PRAGMAs below are
@@ -1080,19 +1311,43 @@ module Burl
                  checkpoint_daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
                  checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS,
                  consumed_keep_days : Int32 = CONSUMED_KEEP_DAYS) : Nil
-      raise NotFoundError.new(@path) unless File.exists?(@path)
-      with_exclusive_file do |file|
-        @merkle.prune_history!(history_keep, history_max_age_days)
-        @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
-          checkpoint_monthly_keep_days)
-        # #392's age bound, here as well as on `#save` for
-        # `#prune_history!`'s reason: this is already the moment the
-        # file is being rewritten, and a name dropped anywhere else
-        # frees nothing until a `gc!`/`VACUUM` follows it.
-        @merkle.prune_consumed_records!(consumed_keep_days)
-        @merkle.gc!
-        @db.exec "VACUUM"
-        rebuild_lean_tail(file)
+      # `#save`'s argument, in a method whose composition is even less
+      # tolerant of an insertion: the span brackets the whole body, so
+      # the refusal, the counter and the six-step sequence inside the
+      # lock are in the order and the condition they were in before.
+      Trace::Db.span("burl.db.compact", self) do |span|
+        raise NotFoundError.new(@path) unless File.exists?(@path)
+        # #563, outside `#with_exclusive_file` for `#save`'s reason: the
+        # prune/prune/prune/gc/VACUUM/rebuild sequence inside the lock is
+        # one composition where each step is useless without the next, and
+        # a counter has no business between any two of them. Above the
+        # lock it cannot reorder anything, and it cannot raise.
+        @compactions_issued += 1
+        # Two `stat`s rather than the eight PRAGMAs §2 rations, and they
+        # are the measurement this span exists for: what the VACUUM gave
+        # back. Read here and below rather than through
+        # `ConnectionState`, which reports one state and not a
+        # difference. Outside the lock for the counter's reason -- it
+        # takes nothing, touches no SQLite state and cannot raise on a
+        # file the refusal above has just proved exists.
+        before = span.recording? ? File.size(@path).to_i64 : nil
+        with_exclusive_file do |file|
+          @merkle.prune_history!(history_keep, history_max_age_days)
+          @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
+            checkpoint_monthly_keep_days)
+          # #392's age bound, here as well as on `#save` for
+          # `#prune_history!`'s reason: this is already the moment the
+          # file is being rewritten, and a name dropped anywhere else
+          # frees nothing until a `gc!`/`VACUUM` follows it.
+          @merkle.prune_consumed_records!(consumed_keep_days)
+          @merkle.gc!
+          @db.exec "VACUUM"
+          rebuild_lean_tail(file)
+        end
+        if start_bytes = before
+          span.attributes["burl.db.file_bytes_before"] = start_bytes
+          span.attributes["burl.db.file_bytes_after"] = File.size(@path).to_i64
+        end
       end
     end
 
@@ -1288,15 +1543,36 @@ module Burl
     # working. Nothing is lost by the missing stamp: the session does not
     # stay behind to be drained into, it *becomes* the file.
     def save_copy_to(path : String) : String?
-      raise AlreadyExistsError.new(path) if File.exists?(path)
-      # `return write_polyglot_copy(path)` until #333 gave that method a
-      # return value: an in-memory database has no lineage to stamp, and
-      # this verb's `String?` is the copy id or nothing.
-      if in_memory?
-        write_polyglot_copy(path)
-        return nil
+      Trace::Db.span("burl.db.snapshot", self,
+        Burl::OTel::Attributes{"burl.db.verb" => "save_copy"}) do |span|
+        raise AlreadyExistsError.new(path) if File.exists?(path)
+        # `return write_polyglot_copy(path)` until #333 gave that method a
+        # return value: an in-memory database has no lineage to stamp, and
+        # this verb's `String?` is the copy id or nothing.
+        if in_memory?
+          write_polyglot_copy(path)
+          # The size is written in both arms rather than once after the
+          # `if`, because the early `return` is load-bearing here (#333)
+          # and rewriting it into an expression to save a line would be
+          # changing control flow for a telemetry field. A `return` out
+          # of this block still ends the span: `Tracer#span` finishes and
+          # sinks it in an `ensure`.
+          note_snapshot_bytes(span, path)
+          return nil
+        end
+        copy_id = stamp_fork!(path) { |id| write_polyglot_copy(path, mark_copy: id) }
+        note_snapshot_bytes(span, path)
+        copy_id
       end
-      stamp_fork!(path) { |copy_id| write_polyglot_copy(path, mark_copy: copy_id) }
+    end
+
+    # The one measurement a `burl.db.snapshot` span is for: how big the
+    # file it just wrote is. A `stat`, not a PRAGMA, so it is nothing
+    # like ADR-0044 §2's rationed connection state -- and it is skipped
+    # entirely when the span is not recording.
+    private def note_snapshot_bytes(span : Burl::OTel::Span, path : String) : Nil
+      return unless span.recording?
+      span.attributes["burl.db.snapshot_bytes"] = File.size(path).to_i64
     end
 
     # Mint a copy id, record the fork point, pin the tree it names, and
@@ -1497,9 +1773,13 @@ module Burl
     # Returns the path, so a caller that generated the name does not have
     # to hold on to two things.
     def publish_snapshot_to(path : String) : String
-      refuse_publishing_onto_self!(path)
-      publish_atomically(path, mark_copy: nil)
-      path
+      Trace::Db.span("burl.db.snapshot", self,
+        Burl::OTel::Attributes{"burl.db.verb" => "publish_snapshot"}) do |span|
+        refuse_publishing_onto_self!(path)
+        publish_atomically(path, mark_copy: nil)
+        note_snapshot_bytes(span, path)
+        path
+      end
     end
 
     # The same snapshot with **every embedded attachment's bytes left
