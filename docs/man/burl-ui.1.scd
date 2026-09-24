@@ -22,6 +22,19 @@ opens an in-memory database that is never written anywhere on its own --
 *File > Save as...* gives it a file and carries on editing there, so an
 in-memory session can become a real one at any point.
 
+The argument may also be a *burl://* link, which is how a browser or a
+file manager hands one over. *burl://open/*_PATH_ opens that file, and
+raises the burl that already has it open rather than starting a second.
+*burl://import/*_HOST_:_PORT_/_TOKEN_ is what a serve page's *Import into
+my burl* link produces: it goes to the most recently opened running
+burl, which checks the host, fetches the notebook once, and shows the
+*Import from a copy* preview -- nothing is merged until *Apply*. A link
+naming this machine, a link already used, and a link this version cannot
+read are each refused with their own sentence. With no burl running, the
+link starts one with no notebook open and asks *Import into which
+notebook?* -- recent notebooks first, *Browse...* under them -- and a
+link naming this machine opens an empty window that says so.
+
 *-v*, *--version*
 	Print the version and exit. Answers with no display and no GPU
 	touched, since it is the first question a packaged build gets

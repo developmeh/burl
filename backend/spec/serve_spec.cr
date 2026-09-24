@@ -42,6 +42,21 @@ private def with_host(&)
   end
 end
 
+# The headers a browser holds after signing in: a code traded for the
+# session cookie at `POST /session`.
+private def signed_in_cookie(host, gate) : HTTP::Headers
+  exchange = HTTP::Client.post("#{host.base_url}/session", form: {"code" => gate.code})
+  token = exchange.cookies[Burl::Serve::Host::SESSION_COOKIE].value
+  HTTP::Headers{"Cookie" => "#{Burl::Serve::Host::SESSION_COOKIE}=#{token}"}
+end
+
+# One import token, minted the way the page mints it -- by following the
+# link -- and read back out of the 302.
+private def minted_token(host, gate) : String
+  location = HTTP::Client.get("#{host.base_url}/import-link", headers: signed_in_cookie(host, gate)).headers["Location"]
+  location.split('/').last
+end
+
 # A config directory that is not the person's own.
 #
 # **This is not tidiness, it is a bug that already happened.** `HostKey`
@@ -240,9 +255,18 @@ describe Burl::Serve do
       # unnoticed, which is why "answers only the routes it names" is
       # asserted twice below: this table, and then that dispatch cannot
       # answer a `POST` outside `NON_GET_ROUTES` (next example).
+      #
+      # `/import-link` (#520) trips the filter below on purpose and is
+      # excused BY NAME rather than renamed around it, which is the
+      # dodge the paragraph above warns about. It imports nothing: it
+      # mints a token and redirects, and the drain it leads to happens
+      # on ANOTHER device, in that person's burl, behind a prompt --
+      # Paul's ruling that the link prompts and never imports (#149).
+      # What it may do here is `GET` and write no row, and the specs
+      # under "the import link" hold it to that.
       Burl::Serve::Host::ROUTES.should eq(
-        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive"])
-      Burl::Serve::Host::ROUTES.each do |route|
+        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link"])
+      (Burl::Serve::Host::ROUTES - ["/import-link"]).each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
     end
@@ -804,6 +828,219 @@ describe Burl::Serve do
           drained.close
         end
       end
+    end
+  end
+
+  # #520's serve half: the page offers a link, the click mints a
+  # single-use HS256 JWT and 302s into `burl://import/...`, and the one
+  # pull of `/burl` that token buys is the thing that spends it.
+  describe "the import link (#520)" do
+    it "offers the link on the signed-in page, above the download it does not replace" do
+      with_host do |_db, host, gate|
+        cookie = signed_in_cookie(host, gate)
+        home = HTTP::Client.get("#{host.base_url}/", headers: cookie).body
+        home.should contain(%(href="/import-link">Import into my burl</a>))
+        home.should contain("asks before anything is merged")
+        home.index!(%(href="/import-link")).should be < home.index!(%(href="/burl"))
+      end
+    end
+
+    it "refuses to mint for somebody who has not signed in" do
+      with_host do |_db, host, _gate|
+        response = HTTP::Client.get("#{host.base_url}/import-link")
+        response.status_code.should eq(401)
+        response.headers["Location"]?.should be_nil
+        host.import_tokens.outstanding.should eq(0)
+      end
+    end
+
+    # The loopback case, pinned because it is the one a person meets by
+    # clicking the link on the serving machine itself. The minted URL
+    # names exactly the Host this browser used -- here 127.0.0.1 -- and
+    # this slice deliberately does NOT refuse it: whether an address is
+    # this machine is a question for the device that RECEIVES the link
+    # (Paul's ruling 3, owned by the receiving burl -- `BurlUrl` refuses
+    # the literal loopback spellings, and the receiving caller refuses
+    # the rest). The serving side cannot know which device will click.
+    it "mints at the click and sends the browser to burl://import at the address it was reached by" do
+      with_host do |_db, host, gate|
+        cookie = signed_in_cookie(host, gate)
+        response = HTTP::Client.get("#{host.base_url}/import-link", headers: cookie)
+        response.status_code.should eq(302)
+        response.headers["Cache-Control"].should eq("no-store")
+        port = host.address.not_nil!.port
+        location = response.headers["Location"]
+        location.should match(%r{\Aburl://import/127\.0\.0\.1:#{port}/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\z})
+        host.import_tokens.outstanding.should eq(1)
+
+        localhost = HTTP::Client.get("#{host.base_url}/import-link",
+          headers: cookie.merge!({"Host" => "localhost:#{port}"}))
+        localhost.headers["Location"].should start_with("burl://import/localhost:#{port}/")
+      end
+    end
+
+    it "writes the port out when the Host header leaves it implied, and refuses a Host it cannot use" do
+      with_host do |_db, host, gate|
+        cookie = signed_in_cookie(host, gate)
+        {"studio.local" => "studio.local:80", "[::1]" => "[::1]:80",
+         "[fe80::1]:7373" => "[fe80::1]:7373", "10.0.0.4:8080" => "10.0.0.4:8080"}.each do |header, authority|
+          response = HTTP::Client.get("#{host.base_url}/import-link", headers: cookie.dup.merge!({"Host" => header}))
+          response.headers["Location"].should start_with("burl://import/#{authority}/")
+        end
+        {"evil.test/x", "a b", "host:port", "::1"}.each do |header|
+          response = HTTP::Client.get("#{host.base_url}/import-link", headers: cookie.dup.merge!({"Host" => header}))
+          response.status_code.should eq(400)
+        end
+
+        # No Host at all: HTTP/1.0 lets a client omit it, and
+        # `HTTP::Client` would fill one in, so this is written by hand.
+        socket = TCPSocket.new("127.0.0.1", host.address.not_nil!.port)
+        socket << "GET /import-link HTTP/1.0\r\nCookie: #{cookie["Cookie"]}\r\n\r\n"
+        socket.flush
+        socket.gets.to_s.should contain("400")
+        socket.close
+      end
+    end
+
+    it "admits exactly one pull of /burl per token, and then refuses it" do
+      with_host do |db, host, gate|
+        copies_before = db.published_copies.size
+        roots_before = db.merkle.roots.size
+        token = minted_token(host, gate)
+        bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
+        first = HTTP::Client.get("#{host.base_url}/burl", headers: bearer)
+        first.status_code.should eq(200)
+        first.body.bytesize.should be > 0
+        host.import_tokens.outstanding.should eq(0)
+
+        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(401)
+
+        # The mint and the pull together wrote nothing to the served
+        # file -- the same property the code-authenticated `/burl` holds.
+        db.published_copies.size.should eq(copies_before)
+        db.merkle.roots.size.should eq(roots_before)
+      end
+    end
+
+    # A bearer is never also a code or a cookie, and it buys one `/burl`
+    # plus `/host` while unspent (Paul's fork B): shown anywhere else it
+    # is refused AND left unspent.
+    it "refuses a token on any route but /host and /burl, without spending it" do
+      with_host do |_db, host, gate|
+        token = minted_token(host, gate)
+        bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
+        {"/roots", "/import-link", "/file/#{"0" * 64}"}.each do |route|
+          HTTP::Client.get("#{host.base_url}#{route}", headers: bearer).status_code.should eq(401)
+        end
+        host.import_tokens.outstanding.should eq(1)
+        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(200)
+      end
+    end
+
+    # Fork B: the link asks the host who it is first, as a typed pull
+    # does, and that costs the link nothing -- until the pull spends it,
+    # after which `/host` is refused like everything else.
+    it "admits /host while the token is outstanding, without spending it, and not after" do
+      with_host do |_db, host, gate|
+        token = minted_token(host, gate)
+        bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
+        2.times do
+          HTTP::Client.get("#{host.base_url}/host", headers: bearer).status_code.should eq(200)
+        end
+        host.import_tokens.outstanding.should eq(1)
+        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(200)
+        HTTP::Client.get("#{host.base_url}/host", headers: bearer).status_code.should eq(401)
+      end
+    end
+
+    # The client half S2 drives: authenticate with the link's bearer
+    # (identity checked and pinned exactly as for a code), then fetch
+    # once with the proof verified -- and a second fetch is refused with
+    # a status the receiving burl can read, not only a sentence.
+    it "lets the client identify, pin and pull once with a Bearer, and refuses the second pull with 401" do
+      with_config do
+        with_host do |_db, host, gate|
+          token = Burl::Serve::Client::Bearer.new(minted_token(host, gate))
+          identity, verdict = Burl::Serve::Client.authenticate(host.base_url, token)
+          identity.fingerprint.should eq(host.host_key.fingerprint)
+          verdict.should_not eq(Burl::Serve::KnownHosts::Verdict::Matched)
+          dir = File.tempname("burl-520-pull")
+          Dir.mkdir_p(dir)
+          begin
+            Burl::Serve::Client.fetch(host.base_url, token, File.join(dir, "a.burl"), identity: identity)
+            Burl::Database.database_file?(File.join(dir, "a.burl")).should be_true
+            error = expect_raises(Burl::Serve::Client::Refused) do
+              Burl::Serve::Client.fetch(host.base_url, token, File.join(dir, "b.burl"), identity: identity)
+            end
+            error.status.should eq(401)
+          ensure
+            FileUtils.rm_rf(dir)
+          end
+        end
+      end
+    end
+
+    # A spent or foreign bearer must not fall through to the cookie or
+    # the code that the same request also carries.
+    it "does not fall back to a code or a cookie when a bearer is refused" do
+      with_host do |_db, host, gate|
+        headers = signed_in_cookie(host, gate)
+        headers["Authorization"] = "Bearer not.a.token"
+        headers[Burl::Serve::Host::CODE_HEADER] = gate.code
+        HTTP::Client.get("#{host.base_url}/burl", headers: headers).status_code.should eq(401)
+      end
+    end
+
+    it "dies with the serve: another session's token is refused" do
+      with_host do |_db, host, gate|
+        other = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+        foreign = HTTP::Headers{"Authorization" => "Bearer #{other.mint}"}
+        HTTP::Client.get("#{host.base_url}/burl", headers: foreign).status_code.should eq(401)
+      end
+    end
+  end
+
+  describe Burl::Serve::ImportToken do
+    it "is a three-part HS256 JWT carrying this session's id and a token id" do
+      tokens = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+      header, payload, signature = tokens.mint.split('.')
+      JSON.parse(String.new(Base64.decode(header))).should eq(JSON.parse(%({"alg":"HS256","typ":"JWT"})))
+      claims = JSON.parse(String.new(Base64.decode(payload)))
+      claims["sid"].as_s.should eq(tokens.sid)
+      claims["jti"].as_s.size.should eq(32)
+      claims["exp"]?.should be_nil
+      signature.should_not be_empty
+    end
+
+    it "spends a token once, and never a second time" do
+      tokens = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+      token = tokens.mint
+      tokens.spend?(token).should be_true
+      tokens.spend?(token).should be_false
+      tokens.outstanding.should eq(0)
+    end
+
+    # The JWT trap that matters: a verifier that believes the header can
+    # be handed `alg: none` and an empty signature.
+    it "refuses alg none, a tampered payload, and garbage, without raising" do
+      tokens = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+      header, payload, signature = tokens.mint.split('.')
+      none = Base64.urlsafe_encode(%({"alg":"none","typ":"JWT"}), padding: false)
+      tokens.spend?("#{none}.#{payload}.").should be_false
+      tokens.spend?("#{none}.#{payload}.#{signature}").should be_false
+      forged = Base64.urlsafe_encode(%({"sid":"#{tokens.sid}","jti":"#{"0" * 32}","iat":0}), padding: false)
+      tokens.spend?("#{header}.#{forged}.#{signature}").should be_false
+      ["", "a", "a.b", "a.b.c.d", "#{header}.!!!.#{signature}", "#{header}.W10.#{signature}"].each do |junk|
+        tokens.spend?(junk).should be_false
+      end
+      tokens.spend?(nil).should be_false
+      tokens.outstanding.should eq(1)
+      tokens.spend?("#{header}.#{payload}.#{signature}").should be_true
+    end
+
+    it "does not accept the gate's session cookie as a token, though both sign with one secret" do
+      gate = Burl::Serve::Gate.new
+      Burl::Serve::ImportToken.new(gate.secret).spend?(gate.mint_session).should be_false
     end
   end
 

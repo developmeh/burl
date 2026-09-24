@@ -3745,6 +3745,31 @@ body-image-inline	expand-all,down,down,attach:%IMAGE%,edit-body,type:![Test card
 body-image-over-budget	expand-all,down,down,edit-body,type:![](c01.png) ![](c02.png) ![](c03.png) ![](c04.png) ![](c05.png) ![](c06.png) ![](c07.png) ![](c08.png) ![](c09.png) ![](c10.png) ![](c11.png) ![](c12.png) ![](c13.png) ![](c14.png) ![](c15.png) ![](c16.png) ![](c17.png) ![](c18.png) ![](c19.png) ![](c20.png) ![](c21.png) ![](c22.png) ![](c23.png) ![](c24.png) ![](c25.png) ![](c26.png) ![](c27.png) ![](c28.png) ![](c29.png) ![](c30.png) ![](c31.png) ![](c32.png) ![](c33.png) ![](c34.png) ![](c35.png) ![](c36.png),escape
 body-image-under-budget	expand-all,down,down,edit-body,type:![](c01.png) ![](c02.png) ![](c03.png) ![](c04.png) ![](c05.png) ![](c06.png) ![](c07.png) ![](c08.png) ![](c09.png) ![](c10.png) ![](c11.png) ![](c12.png) ![](c13.png) ![](c14.png) ![](c15.png) ![](c16.png) ![](c17.png) ![](c18.png) ![](c19.png) ![](c20.png) ![](c21.png) ![](c22.png) ![](c23.png) ![](c24.png) ![](c25.png) ![](c26.png) ![](c27.png) ![](c28.png) ![](c29.png) ![](c30.png),escape
 
+# --- #520 S3: an import link that no running burl took ---------------
+#
+# `cold-import-link:` runs exactly what ui.cr does with such a link
+# (`App#arrive_cold_import_link!`). `studio.invalid` never resolves, so
+# the same-machine check answers "not this machine" in any sandbox.
+#
+# The picker (frame A as Paul approved it): the recent notebooks the
+# harness has -- this scenario's own file -- then Browse, first row
+# selected. Frame B, the empty list, is not reachable here (the harness
+# always has a recent file) and was witnessed on the real binary with a
+# fresh config instead.
+import-pick-recent	cold-import-link:burl://import/studio.invalid:7373/tok
+# Browse (frame C): the Open database browser, titled for the import
+# and carrying the link's address under the title.
+import-pick-browse	cold-import-link:burl://import/studio.invalid:7373/tok,import-pick-down,import-pick-open
+# Esc out of Browse goes BACK to the picker, not out of the import.
+import-pick-browse-back	cold-import-link:burl://import/studio.invalid:7373/tok,import-pick-down,import-pick-open,browse-back
+# F2, as Paul approved it: a link naming this machine at cold start opens
+# the empty window and says so in the footer, in full. In-memory first,
+# because the notice is only shown while the session has no file.
+import-link-refused	new-empty-database,cold-import-link:burl://import/127.0.0.1:7373/tok
+# Cancel is the only way out of the picker, and the footer says the link
+# went unused -- nothing was fetched, so its token is still unspent.
+import-link-unused	new-empty-database,cold-import-link:burl://import/studio.invalid:7373/tok,import-pick-cancel
+
 # ...and the drop that attaches *and* tags in one gesture (#269), which
 # is the whole of that ticket: the file arrives through `drop:` -- the
 # step that reaches what a real OS drop reaches, `#drop_file!`, rather

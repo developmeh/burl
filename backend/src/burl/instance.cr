@@ -200,6 +200,36 @@ module Burl
       exchange(db_path, request)
     end
 
+    # Deliver `request` to the MOST RECENTLY OPENED running burl, whatever
+    # file it has open; true when one acknowledged (#520 S2).
+    #
+    # For a request that names no file -- an import link names a SOURCE on
+    # another machine, and whoever made it cannot know which notebook is
+    # open here -- so there is no per-file socket to address. **This is a
+    # deliberate guess, and Paul picked it over the alternative** (fork A,
+    # 2026-09-23): a picker whenever a burl is running would always ask
+    # which notebook, and he chose not to be asked, with the stated cost
+    # that with two notebooks open the import prompt can land in the
+    # window he did not mean. The prompt still asks before anything is
+    # merged, so the wrong window costs a Cancel, not a merge.
+    #
+    # "Most recently opened" is the socket file's mtime: a socket is
+    # bound when its burl opens a file, and nothing touches it after.
+    # The directory is read only to ORDER the candidates; whether one is
+    # running is still the connect, on this file's own rule -- a stale
+    # socket fails to answer and the next newest is tried.
+    def self.deliver_to_most_recent(request : String, dir : String = Database.lock_dir) : Bool
+      sockets = Dir.glob(File.join(dir, "*.sock")).compact_map do |path|
+        {path, File.info(path).modification_time}
+      rescue File::Error
+        nil
+      end
+      sockets.sort_by { |(_, mtime)| mtime }.reverse_each do |(path, _)|
+        return true if exchange_at(path, request)
+      end
+      false
+    end
+
     # The one round trip both public questions are made of. Connect,
     # send a line, wait for the ack.
     #

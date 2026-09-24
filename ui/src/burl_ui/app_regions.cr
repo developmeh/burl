@@ -287,6 +287,11 @@ module Burl
           vx, vy, vw, vh = merge_preview_bounds
           emit.call("merge_preview", vx - 1, vy - 1, vw + 2, vh + 2)
         end
+        # #520 S3's import picker, on the same terms.
+        if @mode == Mode::ImportPick
+          vx, vy, vw, vh = import_pick_bounds
+          emit.call("import_pick", vx - 1, vy - 1, vw + 2, vh + 2)
+        end
         # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
         # declared on exactly the condition `#draw_shader_offer` paints on
         # -- the same "declaring the region without drawing into it (or

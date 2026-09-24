@@ -398,7 +398,16 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   #
   # Seeded with `$name`, so the stream is distinct per scenario and
   # identical between two runs of the same one.
-  if ! BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
+  #
+  # `HOME` is this scenario's own directory (#520 S3), for two reasons.
+  # The import picker draws a notebook's folder with the home directory
+  # as `~`, and the only notebook a scenario has lives in `$demo_tmp`, a
+  # fresh `mktemp -d` whose name no golden could match twice -- under
+  # this HOME it draws as `~` on every run, in the sandbox and out. And
+  # a local `just render` used to inherit the real HOME, so anything
+  # burl-ui writes under an unset XDG_* landed in the person's own
+  # config; now it lands beside the scenario and is removed with it.
+  if ! HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
        BURL_STABLE_ID_SEED="$name" \

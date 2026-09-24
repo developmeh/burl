@@ -308,6 +308,13 @@ same drain, over an ordinary `multipart/form-data` upload rather than a
 raw body. That page used to be a read-only copy of every note; it
 answers this instead now, on the same reasoning §13 states in full.
 
+Above the download sits *Import into my burl* (#520): following it
+opens burl on the device that clicked, which fetches the notebook
+itself and asks before merging anything. The link carries a single-use
+token minted at the click, spent by that one fetch, and forgotten when
+the serve stops — see
+[ADR-0034 §14](docs/adr/0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md#14-the-signed-in-page-hands-out-an-import-link-spent-by-one-pull-520).
+
 The bounded claims, because they are the point rather than the small
 print: **the channel is not encrypted**, and anyone who can see the
 host's screen can fetch the whole database. The fingerprint above stops
@@ -467,14 +474,17 @@ own mechanism for surfacing a profile's applications where Finder can see
 them; consult their options rather than this README, which has already
 been wrong about this once.)
 
-Double-clicking a `.burl` in Finder does **not** open it in burl, and that
-is deliberate rather than missing. macOS delivers a document to a bundled
-app as an Apple Event, never as `argv`, and the delegate here is GLFW's
-inside raylib, which implements no `application:openFile:`. Claiming the
-type would open burl on an empty in-memory database while the clicked file
-sat untouched, which looks like data loss. The bundle declares the `.burl`
-type without claiming to handle it; use `☰ > Open database`, or
-`burl file.burl`. What still doesn't work on macOS is listed in
+**UNVERIFIED ON macOS** (#111 under #520): double-clicking a `.burl` in
+Finder, dropping one on the Dock icon, and clicking a `burl://` link are
+now claimed by the bundle and should reach burl. macOS delivers these to
+a bundled app as Apple Events, never as `argv`, and the delegate is
+GLFW's inside raylib, which implements no `application:openFiles:` or
+`application:openURLs:`; burl now adds both to that delegate at startup
+(`ui/src/burl_ui/mac_open.cr`). It was written and cross-compiled on
+Linux and has not been run on a Mac. If a double-click opens burl on an
+**empty** notebook, the install failed -- burl says so on stderr -- and
+`☰ > Open database` or `burl file.burl` still work. What still doesn't
+work on macOS is listed in
 `HANDOFF.md`'s Platform-reach section (attachments shell out to `xdg-open`, and the config dir is
 XDG rather than `~/Library`).
 

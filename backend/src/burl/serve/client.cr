@@ -23,8 +23,28 @@ module Burl
     module Client
       class Error < Exception; end
 
+      # An import link's single-use token (#520), sent as
+      # `Authorization: Bearer`. What the host lets it buy is the host's
+      # decision (`Host#admit`); this only says how to present it.
+      record Bearer, token : String
+
+      # What authenticates a request: a six-digit code, as every caller
+      # before #520 passes it, or an import link's `Bearer`. A plain
+      # `String` stays a code so no existing caller changes.
+      alias Credential = String | Bearer
+
       # The host answered, and the answer was no.
-      class Refused < Error; end
+      #
+      # `status` is the HTTP status when the refusal was one, so a caller
+      # can tell "your link was already used" (401 on a bearer) from the
+      # host's other sentences without parsing them (#520).
+      class Refused < Error
+        getter status : Int32?
+
+        def initialize(message : String, @status : Int32? = nil)
+          super(message)
+        end
+      end
 
       # The bytes arrived and are not what the host said they were.
       class Corrupt < Error; end
@@ -81,7 +101,7 @@ module Burl
       #
       # Behind the gate, so the code goes first -- `HostKey`'s comment
       # argues why that ordering is the right one and what it costs.
-      def self.identify(base_url : String, code : String) : Identity
+      def self.identify(base_url : String, code : Credential) : Identity
         nonce = Random::Secure.hex(16)
         response = get(base_url, "/host", code, nonce)
         parsed = JSON.parse(response.body)
@@ -106,7 +126,7 @@ module Burl
       # empty -- which is precisely the case SSH's own trust-on-first-use
       # cannot cover and burl's can, because burl's out-of-band channel
       # (the screen showing the code) is already part of the ritual.
-      def self.authenticate(base_url : String, code : String,
+      def self.authenticate(base_url : String, code : Credential,
                             expect : String? = nil,
                             known_hosts : String = KnownHosts.path) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
@@ -119,7 +139,7 @@ module Burl
       end
 
       # What a host names. Cheap: no snapshot is taken to answer it.
-      def self.roots(base_url : String, code : String,
+      def self.roots(base_url : String, code : Credential,
                      identity : Identity? = nil) : Roots
         nonce = identity ? Random::Secure.hex(16) : nil
         response = get(base_url, "/roots", code, nonce)
@@ -190,7 +210,7 @@ module Burl
       # says the gate lives and where it stays. `Rehydrate` throws the
       # partial away on that refusal so the next attempt is not the same
       # attempt; nothing here decides anything from a digest.
-      def self.blob?(base_url : String, code : String, hash : String,
+      def self.blob?(base_url : String, code : Credential, hash : String,
                      identity : Identity? = nil,
                      spool : String? = nil,
                      expected_size : Int64? = nil) : Bytes?
@@ -379,7 +399,7 @@ module Burl
       # host sent no length. Optional, and the CLI passes nothing: see
       # `#stream_body` for why a raising hook cannot take the transfer
       # down with it.
-      def self.fetch(base_url : String, code : String, destination : String,
+      def self.fetch(base_url : String, code : Credential, destination : String,
                      resume : Bool = true, identity : Identity? = nil,
                      progress : Proc(Int64, Int64?, Nil)? = nil) : Fetched
         refuse_existing!(destination)
@@ -708,7 +728,7 @@ module Burl
         {first: first, last: last, total: total}
       end
 
-      private def self.get(base_url : String, path : String, code : String,
+      private def self.get(base_url : String, path : String, code : Credential,
                            nonce : String? = nil) : HTTP::Client::Response
         uri = URI.parse(base_url)
         response = HTTP::Client.new(uri) { |http| http.get(path, headers: headers(code, nonce)) }
@@ -716,8 +736,11 @@ module Burl
         response
       end
 
-      private def self.headers(code : String, nonce : String? = nil) : HTTP::Headers
-        built = HTTP::Headers{Host::CODE_HEADER => code}
+      private def self.headers(code : Credential, nonce : String? = nil) : HTTP::Headers
+        built = case code
+                in Bearer then HTTP::Headers{"Authorization" => "Bearer #{code.token}"}
+                in String then HTTP::Headers{Host::CODE_HEADER => code}
+                end
         built[Host::NONCE_HEADER] = nonce if nonce
         built
       end
@@ -755,7 +778,7 @@ module Burl
       # the host knows.
       private def self.refused(status_code : Int32, description : String?, detail : String) : Refused
         said = detail.empty? ? (description || "") : detail
-        Refused.new("the host answered #{status_code}: #{said}")
+        Refused.new("the host answered #{status_code}: #{said}", status_code)
       end
     end
   end

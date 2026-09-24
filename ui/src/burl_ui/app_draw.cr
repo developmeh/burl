@@ -547,6 +547,8 @@ module Burl
         # #434's merge preview, same gating: a run that never imports
         # a copy draws not one pixel of it.
         draw_merge_preview_panel if @mode == Mode::MergePreview
+        # #520 S3's picker, same gating.
+        draw_import_pick if @mode == Mode::ImportPick
 
         # #494's section-header menu, **after the column rather than with
         # the other menus above**, and this is the one line of it that a
@@ -1407,6 +1409,8 @@ module Burl
           # list is in the other.
         in Mode::MergePreview
           {"merge_preview", merge_preview_bounds}
+        in Mode::ImportPick
+          {"import_pick", import_pick_bounds}
           # --- the modes that cover nothing, named rather than defaulted ---
           #
           # **`in` with no `else`, and it is the guard this method's own

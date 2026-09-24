@@ -110,6 +110,14 @@ at the owner's screen is still the only one who answers. Read §13
 before assuming either the old prohibition or an unbounded reversal of
 it -- the truth is narrower than both.
 
+**Amended 2026-09-23 (#520), adding §14: the signed-in page offers an
+import link, and the serve takes its first server-side state.** A click
+mints a single-use token and redirects into `burl://import/...`; that
+token admits `GET /host` while unspent and exactly one `GET /burl`, and
+is then gone. §7's gate is
+unchanged, and `Gate#mint_session` stays stateless -- the new state is a
+set of outstanding token ids beside it, not inside it.
+
 Amends [0017](0017-atomic-publication-not-an-atomic-save.md) by naming a
 new observer rather than changing its rule, and amends
 [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) in the
@@ -1029,6 +1037,90 @@ The size cap's own spec sends a real,
 small oversized body rather than a synthetic gigabyte: `Host` takes
 `max_receive_bytes` as a constructor argument for exactly this reason,
 the same shape `@spool` already had.
+
+### 14. The signed-in page hands out an import link, spent by one pull (#520)
+
+**What a person can do.** On the signed-in `/`, above the download link
+and in addition to it, sits *Import into my burl*. Following it opens
+burl on the device that clicked, which fetches the snapshot itself and
+asks before merging anything -- #149's line, stated on the page in one
+sentence under the link. Download stays for a device with no burl.
+
+**The route.** `GET /import-link`, behind the same cookie/code gate as
+every other route. It mints a token and answers a 302 to
+`burl://import/<host>:<port>/<token>`, where `<host>:<port>` is the
+request's own `Host` header -- the one address this browser
+demonstrably reached the server by -- with the port written out even
+when the header implied 80, because the receiving parser reads a missing
+port as its own default. A missing or malformed `Host` is a 400 rather
+than a guess. No JavaScript: a plain anchor plus the 302. Chromium 149
+and Firefox 152 were both measured following that 302 into a registered
+`burl://` handler, each behind the same confirmation prompt a direct
+`burl://` anchor gets.
+
+**The token, as Paul specified it** (2026-09-14, and a literal JWT on
+2026-09-23): *"the host [mints] a jwt and pass[es] it along as a bearer
+token that has the sessions identity. it should be single use, minted
+on request and deleted on consumption."* So:
+
+- **HS256, header exactly `{"alg":"HS256","typ":"JWT"}`**, which the
+  verifier requires byte for byte rather than reading `alg` to choose
+  anything -- the `alg: none` trap closes by construction. Signed with a
+  key derived from the gate secret under its own label, so a session
+  cookie can never verify as a token or the reverse.
+- **Claims `sid`, `jti`, `iat`, and no `exp`.** `sid` names the SERVING
+  burl's session, not the browser's. There is no expiry because a
+  lifecycle was specified instead of a TTL.
+- **Minted at the click, not when the page renders** -- so a token only
+  exists for a link somebody used.
+- **The fetch spends it.** `Authorization: Bearer <token>` admits one
+  `GET /burl`, which spends it, and `GET /host` for as long as it is
+  unspent -- nothing else: presented anywhere else it is a 401 and stays
+  unspent, and a refused bearer never falls through to a code or a
+  cookie carried by the same request. Spent at admission, before a
+  byte streams, so a pull that breaks halfway cannot resume on the same
+  link; another click mints another. Paul chose spend-on-fetch knowing
+  that declining the import burns the link.
+- **`/host` is admitted so a link pull checks identity exactly as a
+  typed one does** (Paul's fork B, 2026-09-23): the receiving burl asks
+  `/host`, derives the fingerprint, pins or matches it in
+  `known_hosts`, and verifies the host's proof on the `/burl` response
+  (§10). The cost, stated when he chose it: until the token is spent,
+  whoever holds the link can read the host key -- exactly what a code
+  already buys, and §10 is explicit about what that key does and does
+  not prove.
+- **The serving side keeps the set of outstanding ids**, and a token is
+  good exactly while its id is in it. This is the first state this
+  server has held beyond one request, and it lives only in the process,
+  so a serve that stops has purged every link it minted -- the specified
+  behaviour, not a gap. Paul on its cost: *"we will never hold enough of
+  these to merit any concern."* One consequence stated rather than
+  argued: a browser prompt the person cancels leaves a minted token
+  nobody fetches, outstanding until the serve stops.
+
+**What this section does not decide.** Whether an address in a link is
+the receiving machine itself is a question only the receiving device can
+answer, so refusing a same-machine import (Paul's ruling 3) is the
+receiving burl's, not this route's: a click on the serving machine mints
+a perfectly good link naming loopback, and the device that opens it
+refuses. And how the receiving burl secures its own connection is its
+business -- the link only opens the app (Paul, 2026-09-23).
+
+**The receiving side, for completeness, since it is not a route.** The
+browser hands the link to burl; a burl already running takes it over
+the local handoff socket, and the one taking it is the MOST RECENTLY
+OPENED -- a deliberate guess, Paul's fork A over a picker, with the cost
+that two open notebooks can put the prompt in the one not meant. That
+burl refuses same-machine links (the literal loopback spellings, and any
+other address this machine holds, asked by trying to bind it), then
+authenticates with the token against `/host`, fetches once, and opens
+the ordinary *Import from a copy* preview. The prompt is the only place
+a merge can start. With no burl running, the link starts one with no
+notebook open and asks which to import into -- recent notebooks first,
+Browse under them (Paul's ruling 1 and his choice of list) -- and then
+takes the same path; a same-machine link at a cold start opens the
+empty window with the refusal in its footer. Cancelling the picker
+fetches nothing, so the token is left unspent.
 
 ## Security, as bounded claims
 

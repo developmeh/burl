@@ -234,6 +234,12 @@ module Burl
         # would queue, and which base it diffed from. See
         # `app_merge_preview.cr`.
         MergePreview
+        # #520 S3: an import link arrived with no burl running, so this
+        # one started with no notebook, and the person picks which one
+        # to import into -- recent notebooks first, Browse under them.
+        # Paul's ruling 1 ("launch, then let the person pick"). See
+        # `app_import_pick.cr`.
+        ImportPick
         # The personal dictionary's word list (#252): what this `.burl`
         # has learned, and the only place a word can be taken back out.
         # The **third** mode that is not an overlay -- it replaces the
@@ -1436,7 +1442,10 @@ module Burl
         }
         @shift_down = -> { Raylib::KeyboardKey::LeftShift.down? || Raylib::KeyboardKey::RightShift.down? }
         @alt_down = -> { Raylib::KeyboardKey::LeftAlt.down? || Raylib::KeyboardKey::RightAlt.down? }
-        @actions = build_actions
+        # `#import_pick_actions` (#520 S3) are the picker's own names,
+        # kept beside the picker rather than in the 429-line table --
+        # the direction Paul chose for that table on 2026-09-22.
+        @actions = build_actions.merge(import_pick_actions)
 
         reset_to!(@notes, @db)
       end
@@ -4812,6 +4821,8 @@ module Burl
             update_serve
           in Mode::MergePreview
             update_merge_preview
+          in Mode::ImportPick
+            update_import_pick
             # **`in Mode::Tree` with no `else`, and that is a guard
             # rather than a tidy-up (#510).**
             #

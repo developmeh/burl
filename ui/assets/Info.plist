@@ -72,18 +72,21 @@
     `sub-class-of application/vnd.sqlite3` — a .burl really is a SQLite
     database (ADR-0011).
 
-    Note what is deliberately *not* here: CFBundleDocumentTypes, the key
-    that would make burl the handler a double-clicked .burl opens in.
-    macOS hands a bundled app its documents as an 'odoc' Apple Event to
-    the NSApplication delegate, never as argv — and the delegate here is
-    GLFW's, inside raylib, which implements applicationShouldTerminate,
-    applicationDidFinishLaunching and applicationDidHide and no
-    application:openFile: at all (checked in raylib's bundled
-    src/external/glfw/src/cocoa_init.m, not assumed). Claiming the type
-    would therefore make a double-click open burl on an empty in-memory
-    database while the file the user clicked sat untouched — worse than
-    not claiming it, because it looks like data loss. Use ☰ > Open
-    database, or `burl file.burl`, until burl can receive that event.
+    UNVERIFIED ON macOS (#111 under #520, written blind on Paul's
+    instruction and tested by him on a Mac). The document type and the
+    burl:// scheme are claimed below, at the bottom of this dict.
+
+    Until #520 they were deliberately NOT claimed. macOS hands a bundled
+    app its documents as an 'odoc' Apple Event to the NSApplication
+    delegate, never as argv, and the delegate is GLFW's, inside raylib,
+    which implements no application:openFile: or application:openURLs:
+    (checked in raylib's bundled src/external/glfw/src/cocoa_init.m).
+    Claiming the type then would have made a double click open burl on an
+    empty in-memory database while the clicked file sat untouched, which
+    looks like data loss. src/burl_ui/mac_open.cr now adds both methods
+    to GLFW's delegate class before InitWindow. If a double click opens
+    an EMPTY burl on a Mac, that install failed: burl says so on stderr,
+    and these two claims are the thing to take back out.
   -->
   <key>UTExportedTypeDeclarations</key>
   <array>
@@ -106,6 +109,43 @@
           <string>burl</string>
         </array>
       </dict>
+    </dict>
+  </array>
+  <!--
+    burl is the Owner and Editor of its own type, so a double-clicked
+    .burl and a Dock drop reach application:openFiles: (see the comment
+    above UTExportedTypeDeclarations, and src/burl_ui/mac_open.cr).
+  -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>burl knowledge base</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>ht.sr.ninjapanzer.burl.database</string>
+      </array>
+      <key>CFBundleTypeIconFile</key>
+      <string>burl.icns</string>
+    </dict>
+  </array>
+  <!--
+    The burl:// scheme, the macOS counterpart of burl.desktop's
+    x-scheme-handler/burl. A clicked link reaches application:openURLs:.
+  -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>ht.sr.ninjapanzer.burl.link</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>burl</string>
+      </array>
     </dict>
   </array>
 </dict>

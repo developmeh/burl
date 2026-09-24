@@ -157,7 +157,121 @@ module Burl
       @pull_done : Bool = false
       @pull_failed : String? = nil
 
+      # ## An import link, delivered from outside (#520 S2)
+      #
+      # The serve page's "Import into my burl" becomes
+      # `burl://import/<host>:<port>/<token>`, which `ui.cr` hands to the
+      # most recently opened burl as `import <url>`. It lands here: the
+      # panel opens straight into its fetching stage, and when the fetch
+      # is whole the existing "Import from a copy" preview opens -- the
+      # same `#preview_copy!` a typed pull reaches, so the link can only
+      # ever ASK (#149). Nothing here applies anything.
+      #
+      # The link replaces the address field and the code: the address is
+      # the link's, and its token is the credential. Host identity is
+      # checked and pinned exactly as for a typed pull -- the token admits
+      # `GET /host` unspent (Paul's fork B) -- and the one `GET /burl`
+      # spends it (his ruling that the FETCH spends it).
+      @pull_via_link : Bool = false
+      @pull_link_address : String = ""
+
+      # The three refusals a link can meet, in Paul's approved words
+      # (2026-09-23). Constants because `ui.cr` prints the first two on
+      # stderr when no burl is running to show them.
+      PULL_SAME_MACHINE    = "this link names this machine; a notebook is never imported into itself"
+      PULL_UNREADABLE_LINK = "this is not a burl link this version can read"
+      PULL_LINK_SPENT      = "this link has been used; ask the serve page for a new one"
+
+      # Open the panel onto `url` and start its pull. Every refusal lands
+      # in the panel's error line, where a person clicking a link in a
+      # browser will actually see it.
+      def start_link_pull!(url : String) : Nil
+        # Through the "serve" action rather than by assigning `@mode`
+        # here: that action is what opening this panel means, and
+        # `@mode`'s writers are a counted population (nix/arch's
+        # app-state rule), not something a new file adds to quietly.
+        @actions["serve"].call
+        @pull_error = nil
+        @pull_failed = nil
+        @pull_via_link = true
+        @pull_identity = nil
+        @pull_fingerprint = nil
+        @pull_url_field.clear
+        @pull_code_field.clear
+        @pull_stage = "ask"
+
+        source = BurlUrl.import_source(url)
+        unless source
+          @pull_error = PULL_UNREADABLE_LINK
+          return
+        end
+        host = source.host
+        port = source.port || Burl::Serve::Host::DEFAULT_PORT
+        @pull_link_address = "#{host}:#{port}"
+        # Ruling 3, both halves: the literal spellings the URL alone can
+        # answer, and any other name for this machine.
+        if BurlUrl::SELF_HOSTS.includes?(host) || LocalAddress.this_machine?(host)
+          @pull_error = PULL_SAME_MACHINE
+          return
+        end
+
+        # An IPv6 literal needs its brackets back in a URL; `BurlUrl`
+        # keeps them when the link carried a port and cannot have them
+        # when it did not.
+        url_host = host.includes?(':') && !host.starts_with?('[') ? "[#{host}]" : host
+        base = "http://#{url_host}:#{port}"
+        bearer = Burl::Serve::Client::Bearer.new(source.token)
+        destination = pull_destination_for(base)
+        @pull_destination = destination
+        @pull_bytes = 0
+        @pull_total = nil
+        @pull_done = false
+        @pull_stage = "fetching"
+        Dir.mkdir_p(File.dirname(destination))
+        spawn do
+          begin
+            identity, verdict = Burl::Serve::Client.authenticate(base, bearer)
+            @pull_identity = identity
+            @pull_fingerprint = identity.fingerprint
+            @pull_verdict = pull_verdict_label(verdict)
+            Burl::Serve::Client.fetch(base, bearer, destination,
+              identity: identity,
+              progress: ->(so_far : Int64, total : Int64?) do
+                @pull_bytes = so_far
+                @pull_total = total
+                Fiber.yield
+                nil
+              end)
+          rescue ex : Burl::Serve::Client::Refused
+            @pull_failed = ex.status == 401 ? PULL_LINK_SPENT : ex.message
+          rescue ex
+            @pull_failed = "#{ex.class}: #{ex.message}"
+          ensure
+            @pull_done = true
+          end
+        end
+      end
+
+      # A link pull draws its link where the fields are. Typing means the
+      # person has moved on to a typed pull, so the fields come back
+      # rather than taking keystrokes invisibly. Called by the panel's
+      # key handling (`app_serve.cr`) after it has fed the fields.
+      private def leave_link_pull_if_typed! : Nil
+        return unless @pull_via_link
+        return if @pull_url_field.text.empty? && @pull_code_field.text.empty?
+        @pull_via_link = false
+      end
+
+      private def pull_verdict_label(verdict : Burl::Serve::KnownHosts::Verdict) : String
+        case verdict
+        in Burl::Serve::KnownHosts::Verdict::Matched    then "pinned"
+        in Burl::Serve::KnownHosts::Verdict::Pinned     then "new; pinned now"
+        in Burl::Serve::KnownHosts::Verdict::Unpinnable then "not pinned: that address names no host"
+        end
+      end
+
       def pull_check! : Nil
+        @pull_via_link = false
         @pull_error = nil
         url = @pull_url_field.text.strip
         code = @pull_code_field.text.strip
@@ -179,11 +293,7 @@ module Burl
           identity, verdict = Burl::Serve::Client.authenticate(url, code)
           @pull_identity = identity
           @pull_fingerprint = identity.fingerprint
-          @pull_verdict = case verdict
-                          in Burl::Serve::KnownHosts::Verdict::Matched    then "pinned"
-                          in Burl::Serve::KnownHosts::Verdict::Pinned     then "new; pinned now"
-                          in Burl::Serve::KnownHosts::Verdict::Unpinnable then "not pinned: that address names no host"
-                          end
+          @pull_verdict = pull_verdict_label(verdict)
           answer = Burl::Serve::Client.roots(url, code, identity)
           @pull_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
           @pull_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash))
@@ -281,6 +391,7 @@ module Burl
       end
 
       private def draw_pull_ask(left : Int32, row : Int32, text_w : Int32) : Int32
+        return draw_pull_link(left, row, text_w) if @pull_via_link
         # A label per field rather than one caption over both. The first
         # golden had "Address of the host, and the code it is showing:"
         # above a wide box and a narrow one, and nothing said which was
@@ -297,6 +408,24 @@ module Burl
         row += PULL_FIELD_H + 4
         draw_text("Tab moves between them", left, row, MENU_FONT_SIZE, Palette.muted)
         row + PULL_LINE_H
+      end
+
+      # What stands where the fields do while a link is being pulled
+      # (#520 S2, frame (1) as Paul approved it): where it came from, the
+      # address it named, and -- once `/host` has answered -- which host
+      # that is and whether it was already pinned. The fetching stage's
+      # own "N of M" and "into ..." lines follow underneath, unchanged.
+      private def draw_pull_link(left : Int32, row : Int32, text_w : Int32) : Int32
+        draw_text("Importing from an import link", left, row, MENU_FONT_SIZE, Palette.text)
+        row += PULL_LINE_H
+        unless @pull_link_address.empty?
+          draw_text(@pull_link_address, left, row, MENU_FONT_SIZE, Palette.muted)
+          row += PULL_LINE_H
+        end
+        if fingerprint = @pull_fingerprint
+          row = draw_pull_wrapped("host #{fingerprint} (#{@pull_verdict})", left, row, text_w)
+        end
+        row
       end
 
       # `#draw_theme_hex_field`'s shape, plus a focus outline, because
@@ -396,7 +525,11 @@ module Burl
       private def pull_handoff? : Bool
         return false unless @pull_stage == "fetching" && @pull_done
         if failure = @pull_failed
-          @pull_stage = "related"
+          # A link pull has no "related" answer to go back to -- it never
+          # ran the check a typed pull runs -- so it fails back to "ask",
+          # where the error sits under the link it is about and the
+          # fields are one keystroke away (#520 S2).
+          @pull_stage = @pull_via_link ? "ask" : "related"
           @pull_error = failure
           return false
         end

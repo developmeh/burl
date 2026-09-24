@@ -469,6 +469,16 @@ module Burl
           drop_file!(step[5..])
           return
         end
+        # "cold-import-link:burl://import/..." (#520 S3) -- what `ui.cr`
+        # does with an import link when no running burl took it: the
+        # picker, or the same-machine refusal in the footer. The same
+        # method `ui.cr` calls, so a scenario photographs the real
+        # outcome rather than a harness-only copy of it. The link may
+        # contain colons and slashes; the whole remainder is the URL.
+        if step.starts_with?("cold-import-link:")
+          arrive_cold_import_link!(step["cold-import-link:".size..])
+          return
+        end
         # "remote-write:row:text" (#338) -- ADR-0015's *second* writer,
         # in this process, against the note the body pane has open.
         #

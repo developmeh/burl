@@ -199,6 +199,50 @@ describe Burl::UI::BurlUrl do
   # ordinary double-click from a path into a `file://` URL -- so
   # without this, adding the scheme would have broken the file-type
   # association that landed in v1.46.1.
+  # #520 S2: `.parse` answers nil for a self-host link AND for a link
+  # that is not one at all. The caller has to say which, so these are
+  # the two questions it asks instead -- and the reasons must never be
+  # swapped, which is what the paired examples hold.
+  describe ".import_source and .self_import?" do
+    it "reads a self-host link's parts, which .parse refuses to" do
+      url = "burl://import/127.0.0.1:7373/a.b.c"
+      BU.parse(url).should be_nil
+      source = BU.import_source(url).not_nil!
+      source.host.should eq("127.0.0.1")
+      source.port.should eq(7373)
+      source.token.should eq("a.b.c")
+      BU.self_import?(url).should be_true
+    end
+
+    it "answers the same as .parse for a link naming another machine" do
+      url = "burl://import/studio.local:7373/a.b.c"
+      BU.import_source(url).should eq(BU.parse(url))
+      BU.self_import?(url).should be_false
+    end
+
+    # The distinction the two refusal sentences rest on: malformed is
+    # neither an import source nor a self-import.
+    it "is nil and false for a burl:// URL that is not a readable import link" do
+      {"burl://import/", "burl://import/localhost", "burl://import/h:0/t",
+       "burl://nonsense/x", "burl://import/h/t/extra"}.each do |url|
+        BU.import_source(url).should be_nil
+        BU.self_import?(url).should be_false
+      end
+    end
+
+    # What S1's host mints, parsed by what S2 reads: the two slices must
+    # agree about the one URL shape that crosses between them. A loopback
+    # Host header mints a loopback link, and this side calls it a self
+    # import -- the refusal is the receiver's, as ADR-0034 SS14 says.
+    it "reads the exact shape the serve page's /import-link mints" do
+      jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzaWQiOiJ4In0.c2ln"
+      BU.self_import?("burl://import/127.0.0.1:7373/#{jwt}").should be_true
+      BU.self_import?("burl://import/localhost:7373/#{jwt}").should be_true
+      BU.import_source("burl://import/studio.local:80/#{jwt}").not_nil!.port.should eq(80)
+      BU.import_source("burl://import/[fe80::1]:7373/#{jwt}").not_nil!.host.should eq("[fe80::1]")
+    end
+  end
+
   describe ".strip_file_scheme" do
     it "unwraps the form a file manager actually sends" do
       BU.strip_file_scheme("file:///home/paul/notes.burl")

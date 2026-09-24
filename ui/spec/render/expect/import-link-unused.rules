@@ -1,0 +1,7 @@
+# #520 S3: Cancel on the picker leaves the empty session and says the
+# link went unused. Nothing was fetched, so the token is still unspent on
+# the serving side -- which no frame can show, and the serve spec does.
+mode Tree
+rows 0
+footer_file no file - in-memory
+footer_save import link not used; nothing was fetched

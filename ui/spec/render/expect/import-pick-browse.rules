@@ -1,0 +1,7 @@
+# #520 S3, frame (C): Browse is the Open database browser, titled for the
+# import and carrying "from studio.invalid:7373" under the title. Mode
+# FileBrowser, because it IS that browser with a purpose of its own.
+mode FileBrowser
+overlay file_browser 160 65 480 300
+region file_browser 159 64 482 302
+footer_save saved 14:32

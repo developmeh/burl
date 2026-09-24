@@ -298,6 +298,54 @@ describe Burl::Instance do
     end
   end
 
+  # #520 S2: an import link names no file, so it goes to the most
+  # recently opened running burl -- Paul's fork A, a deliberate guess.
+  describe ".deliver_to_most_recent" do
+    it "reaches the newest listener, and only it" do
+      with_instance_db do |older|
+        with_scratch_path do |newer|
+          Burl::Database.create(newer).close
+          listening(older) do |old_listener|
+            listening(newer) do |new_listener|
+              File.touch(Burl::Instance.socket_path_for(older), Time.utc - 1.minute)
+              File.touch(Burl::Instance.socket_path_for(newer), Time.utc)
+              Burl::Instance.deliver_to_most_recent("import burl://import/h:1/t").should be_true
+              new_listener.take.should eq(["import burl://import/h:1/t"])
+              old_listener.take.should be_empty
+
+              # And the order is the mtime's, not creation's: swap them.
+              File.touch(Burl::Instance.socket_path_for(older), Time.utc + 1.minute)
+              Burl::Instance.deliver_to_most_recent("again").should be_true
+              old_listener.take.should eq(["again"])
+              new_listener.take.should be_empty
+            end
+          end
+        end
+      end
+    end
+
+    # A socket file outlives a crashed burl. The newest being debris must
+    # not swallow the link: the connect fails and the next is tried.
+    it "skips a stale newest socket and reaches the next one down" do
+      with_instance_db do |path|
+        listening(path) do |listener|
+          File.touch(Burl::Instance.socket_path_for(path), Time.utc - 1.minute)
+          debris = File.join(Burl::Database.lock_dir, "#{"f" * 32}.sock")
+          File.write(debris, "")
+          File.touch(debris, Time.utc)
+          Burl::Instance.deliver_to_most_recent("import x").should be_true
+          listener.take.should eq(["import x"])
+        end
+      end
+    end
+
+    it "is false when no burl is running, and does not raise" do
+      with_isolated_cache do
+        Burl::Instance.deliver_to_most_recent("import x").should be_false
+      end
+    end
+  end
+
   describe ".holder?" do
     it "is false with nothing listening and true with a listener" do
       with_instance_db do |path|
