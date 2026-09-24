@@ -454,10 +454,11 @@ describe Burl::UI::Theme do
     t.slot_contrast(6).should be_nil
     t.slot_contrast(7).should be_nil
 
-    # BLACK on RAYWHITE, which is burl's heading on burl's page --
-    # nearly the 21:1 maximum, and computed rather than eyeballed for
-    # the reason the WCAG examples next door are.
-    t.slot_contrast(13).not_nil!.should be_close(19.3, 0.1)
+    # Navy #1d4e89 on RAYWHITE, which is burl's heading on burl's page
+    # since 2026-09-24 (it was BLACK, 19.3:1) -- 7.7:1, well above the
+    # 4.5:1 WCAG line for body text, and computed rather than eyeballed
+    # for the reason the WCAG examples next door are.
+    t.slot_contrast(13).not_nil!.should be_close(7.7, 0.1)
     t.slot_contrast(13).should eq(t.base0D.contrast(t.base00))
 
     # And the seventeenth answers like the rest, which is #173's
