@@ -69,15 +69,15 @@ name against every list. Re-run it rather than trusting it; the point of
 printing the whole grid instead of a checklist is that you can see which
 absences are decisions and which are drift.
 
-| shard | flake | fmt set | fmt cmd | `just` | ameba | lint | arch | cov set | cov run | cov floor | docs |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| backend | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| raylib-widgets | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| ui | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ |
-| todotxt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| plantuml | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
-| burl-otel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — |
-| pglite-embed | ✓ | — | — | — | — | — | — | ✓ | ✓ | ✓ | — |
+| shard | flake | fmt set | fmt cmd | `just` | ameba | lint | arch set | arch find | cov set | cov run | cov floor | docs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| backend | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| raylib-widgets | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| ui | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ |
+| todotxt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| plantuml | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
+| burl-otel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — |
+| pglite-embed | ✓ | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — |
 
 Where each column lives:
 
@@ -96,12 +96,20 @@ Where each column lives:
 6. **lint** — the fileset in `nix/lint/flake-module.nix`. Adding 5
    without 6 is a **silent no-op**: a glob pointing at a directory the
    sandbox was never given matches nothing and reports success.
-7. **arch** — the fileset in `nix/arch/flake-module.nix`, plus rows in
-   the committed baselines under `nix/arch/store/`.
-8–10. **coverage** — three places in `nix/coverage/flake-module.nix`:
+7–8. **arch** — **two places, and this said one until it was measured.**
+   The fileset in `nix/arch/flake-module.nix`, *and* the `find` at
+   `nix/arch/shape-check.sh:56`, which names its five source directories
+   one at a time. A shard in one and not the other is silent in both
+   directions: absent from the fileset, the `find` matches nothing;
+   absent from the `find`, the sandbox carries source that nothing
+   walks. (That line's own comment claimed the opposite — "found rather
+   than listed" — directly above the list; it is corrected in place.)
+   Plus rows in the committed baselines under `nix/arch/store/`, when
+   the shard has any violations to record.
+9–11. **coverage** — three places in `nix/coverage/flake-module.nix`:
    the fileset, a `measure <shard>` line, and a `floors` entry with a
    percentage and a line count.
-11. **docs** — a `cp` and an `<li>` in `nix/docs/flake-module.nix`.
+12. **docs** — a `cp` and an `<li>` in `nix/docs/flake-module.nix`.
    Note this is the *aggregate site*; a shard may also define its own
    `packages.<shard>-docs` and `checks.<shard>-docs`, and `burl-otel`
    does while being absent from the site.

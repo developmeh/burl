@@ -50,9 +50,29 @@ trap 'rm -rf "$work"' EXIT
 
 cd "$root" || exit 2
 
-# Found rather than listed, so a new source directory is covered the day
-# it is written. Repo-relative, because a baseline keyed by an absolute
-# path is unusable anywhere but the machine that recorded it.
+# **LISTED, not found, and this comment used to claim the opposite.** It
+# read "Found rather than listed, so a new source directory is covered
+# the day it is written" -- directly above a `find` naming five
+# directories one at a time. A new shard's `src/` is covered the day
+# somebody adds it *here*, and until then this rule reports green about
+# a tree it has never opened.
+#
+# That is worse than a wrong word, because this is one of the files
+# whose job is to catch drift and the sentence promised a property it
+# does not have. Measured 2026-09-24 by adding `burl-otel/src` to the
+# line below: 251 files became 263 and 3668 defs became 3793, none of
+# which this check had ever seen. (It found no new violations -- no
+# burl-otel file is over 500 non-comment lines and no def over 60 -- so
+# the silence was harmless here and would not be next time.)
+#
+# **It is also the SECOND place `nix/arch` names its shards**, the first
+# being the fileset in `flake-module.nix`. A directory in one and not
+# the other is silent in both directions: absent from the fileset, this
+# `find` matches nothing; absent here, the sandbox carries source that
+# nothing walks. See CONTRIBUTING.md's "Adding a shard".
+#
+# Repo-relative, because a baseline keyed by an absolute path is
+# unusable anywhere but the machine that recorded it.
 find backend/src ui/src raylib-widgets/src todotxt/src plantuml/src \
   -name '*.cr' 2>/dev/null | sort >"$work/files"
 arch_population "Crystal source files" "$work/files"

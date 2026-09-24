@@ -692,7 +692,7 @@ first and hit anyway:
   needed; the check prints the sentence and stays a single `--check`,
   because one that reformats to decide whether reformatting is needed
   can never fail.
-- **A new shard's name goes in eleven hand-kept lists and nothing
+- **A new shard's name goes in twelve hand-kept lists and nothing
   compares any two of them (2026-09-24).** The grid — which shard is in
   which list, measured rather than recalled — is in
   [`CONTRIBUTING.md`](CONTRIBUTING.md) under *Adding a shard*, and it is
