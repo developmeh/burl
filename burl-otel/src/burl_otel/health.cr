@@ -93,6 +93,35 @@ module Burl
       Failing
     end
 
+    # Told that `Health#state` has just CHANGED, and handed the record
+    # that changed.
+    #
+    # **ADR-0044 §7's third rendering, and the only one of the three with
+    # nowhere to draw.** The panel and the footer are read off `Health`
+    # whenever somebody looks; `burl-mcp` and the CLI have no panel and
+    # no footer, so the only moment either of them can say anything is
+    # the moment the answer changes. Hence an edge and not a poll.
+    #
+    # **It is an EDGE, and that is the property most easily got wrong.**
+    # A collector that is down stays down: a hook called per failed
+    # export would print a line every few seconds for as long as the
+    # outage lasted, which is a log rather than a signal. The edge is
+    # `#transition`'s own comparison and nothing else -- this record is
+    # the single source of truth ADR-0044 §7 forbids a second of, and
+    # nothing keeps a parallel copy of the last state to compare
+    # against.
+    #
+    # It is handed the whole `Health` rather than a state, a kind and a
+    # detail, for the same reason: three arguments assembled at the call
+    # site would be a second, lossier copy of a record the callee can
+    # already read.
+    #
+    # It runs on whichever fiber recorded -- the export fiber for an
+    # export, the caller's own fiber for a `Tracer#guard` failure. A
+    # sink that blocks stalls that fiber and nothing else; a sink that
+    # raises is caught, in `#transition`.
+    alias TransitionSink = Proc(Health, Nil)
+
     # Sent, dropped, rejected, when it last worked, when it last did
     # not, and why.
     #
@@ -149,6 +178,38 @@ module Burl
       getter last_failure_status : Int32? = nil
 
       getter state : State = State::Unused
+
+      # Called once on each change of `#state`, with this record.
+      #
+      # **It lives here rather than on `Exporter`, and moving it was a
+      # bug fix rather than tidying.** `Exporter` used to own the sink
+      # and fire it from `#record`, which is right for every transition
+      # an *export* causes and reaches none of the others -- and there
+      # is a second writer. `Tracer#guard` records a
+      # `FailureKind::Internal` against this same record when a redactor
+      # or a span sink throws, through `TraceExporter.tracer`, which
+      # hands the tracer `exporter.health` precisely so there is one
+      # record. So a broken redactor moved `#state` to `Failing` with no
+      # stderr line and no panel transition: the record knew, and the
+      # only thing that tells anybody was wired to the other writer.
+      #
+      # Hanging it on the record makes *every transition is reported* a
+      # property of `#transition` rather than of five call sites
+      # remembering to write `report_transition if`. The next writer
+      # gets it without knowing it exists -- which is the point, since
+      # `Tracer` was the second writer and arrived in the same lane as
+      # the first.
+      #
+      # It is a `property` as well as a constructor argument because
+      # `Exporter` is routinely handed a `Health` somebody else built
+      # (`TraceExporter.build` takes one) while the sink is supplied to
+      # the *exporter*. `Exporter#initialize` installs it before
+      # anything that can record, so the constructor's own
+      # unresolvable-name transition is still reported.
+      property on_transition : TransitionSink? = nil
+
+      def initialize(@on_transition : TransitionSink? = nil)
+      end
 
       # The longest a detail string may be. A failure detail is read in
       # a footer line and a panel row, both of which are one line.
@@ -224,9 +285,41 @@ module Burl
         detail[0, DETAIL_LIMIT]
       end
 
+      # The one edge in the shard, and the one place `on_transition`
+      # fires. Every `#record_*` that can change `#state` goes through
+      # here, which is what makes "exactly once per change" a property
+      # of this method rather than of every caller's care.
+      #
+      # **A sink that raises is swallowed, and the two alternatives were
+      # both worse.** Letting it out would make a *reporter's* failure
+      # into a fact about the thing it reports -- on the export path it
+      # would kill the export fiber, and on `Tracer#guard`'s path it
+      # would escape into somebody's traced block, replacing their
+      # exception with the telemetry's. Recording a
+      # `FailureKind::Internal` instead would make this record say
+      # tracing is failing when exports are arriving perfectly well,
+      # and §7's whole subject is that record not lying about whether
+      # telemetry gets through. There is nowhere else for it to go:
+      # there is no logging in this shard, on purpose (`burl-mcp`'s
+      # stdout is a protocol).
+      #
+      # The sinks this is written for are one `IO#puts` each.
+      #
+      # `@state` is assigned before the sink runs, so a sink reading
+      # `health.state` sees the state it is being told about, and a sink
+      # that raises still leaves the record correct.
       private def transition(to : State) : Bool
         changed = @state != to
         @state = to
+
+        if changed && (sink = @on_transition)
+          begin
+            sink.call(self)
+          rescue
+            # Deliberately empty -- see above.
+          end
+        end
+
         changed
       end
     end

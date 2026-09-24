@@ -1100,4 +1100,54 @@ describe Burl::OTel::TraceExporter do
 
     exporter.stop
   end
+
+  # The companion to the example above, and the half that was missing.
+  #
+  # Sharing the record is worth nothing on its own if only one of the
+  # two writers can reach the sink. `Tracer#guard` records a
+  # `FailureKind::Internal` for a redactor or a span sink that throws,
+  # and that record moves `Health#state` to `Failing` exactly as an
+  # export failure does -- so a binary whose redactor is broken has a
+  # tracer that is not working and, before this, no stderr line and no
+  # panel transition saying so.
+  #
+  # The redactor is the trigger rather than the span sink because it is
+  # the case ADR-0044 §3 puts a person's own code into: `DEFAULT_REDACTOR`
+  # can be replaced, and the replacement runs against every exception a
+  # traced block raises.
+  #
+  # `tick: 1.hour` so the export fiber never posts during the example.
+  # The endpoint would refuse, that refusal would record a *second*
+  # failure, and a reader would not be able to tell which of the two
+  # writers the sink had heard from -- the whole subject here.
+  it "reports a transition the TRACER caused, not only one the exporter caused" do
+    states = [] of Burl::OTel::State
+    transport = Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep)
+    resource = Burl::OTel::Resource.new("burl-spec", "0.0.0", "instance", env: {} of String => String)
+    exporter = Burl::OTel::TraceExporter.build(
+      transport,
+      resource,
+      tick: 1.hour,
+      on_transition: ->(health : Burl::OTel::Health) { states << health.state; nil },
+    )
+    exploding = ->(_exception : Exception) : Burl::OTel::Attributes { raise "the redactor is broken" }
+    tracer = Burl::OTel::TraceExporter.tracer(exporter, exploding)
+
+    begin
+      states.should be_empty
+
+      expect_raises(Exception, "the traced block") do
+        tracer.span("burl.db.save") { raise "the traced block" }
+      end
+
+      # Both halves matter, and only the second was ever asserted.
+      # The state moving is what `tracer_spec.cr` already checks; the
+      # sink hearing about it is what nothing did.
+      exporter.health.state.should eq Burl::OTel::State::Failing
+      exporter.health.last_failure_kind.should eq Burl::OTel::FailureKind::Internal
+      states.should eq [Burl::OTel::State::Failing]
+    ensure
+      exporter.stop
+    end
+  end
 end

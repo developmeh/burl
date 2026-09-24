@@ -109,4 +109,76 @@ describe Burl::OTel::Health do
 
     health.last_failure_detail.size.should eq(Burl::OTel::Health::DETAIL_LIMIT)
   end
+
+  # The sink used to hang off `Exporter`, which is one of two writers to
+  # this record; `Tracer#guard` is the other and could not reach it. The
+  # seam example that proves the fix is in `exporter_spec.cr`; these are
+  # the unit properties it rests on.
+  describe "#on_transition" do
+    it "fires once per change, with this record, after the state is set" do
+      seen = [] of Burl::OTel::State
+      health = Burl::OTel::Health.new
+      health.on_transition = ->(reported : Burl::OTel::Health) do
+        # The record is handed over, not a copy of three of its fields,
+        # and `#state` already reads as the state being reported.
+        reported.should be(health)
+        seen << reported.state
+        nil
+      end
+
+      health.record_success(1)
+      health.record_failure(Burl::OTel::FailureKind::Timeout, "10s")
+      health.record_success(1)
+
+      seen.should eq [
+        Burl::OTel::State::Working,
+        Burl::OTel::State::Failing,
+        Burl::OTel::State::Working,
+      ]
+    end
+
+    # **The example that makes the one above mean something.** ADR-0044
+    # §7's hook is an EDGE: a collector that is down stays down, and a
+    # sink called per failed export is a log rather than a signal. That
+    # used to be enforced by five call sites each writing
+    # `report_transition if`; `#transition` enforces it now, and this is
+    # the assertion that goes red if the `changed &&` is dropped --
+    # which the example above would not.
+    it "does not fire when a record changes nothing" do
+      calls = 0
+      health = Burl::OTel::Health.new(->(_reported : Burl::OTel::Health) { calls += 1; nil })
+
+      health.record_success(1)
+      calls.should eq 1
+
+      10.times { health.record_success(1) }
+      calls.should eq 1
+
+      health.record_failure(Burl::OTel::FailureKind::Timeout, "10s")
+      calls.should eq 2
+
+      10.times { health.record_failure(Burl::OTel::FailureKind::Timeout, "10s") }
+      calls.should eq 2
+    end
+
+    # A reporter's failure must not become a fact about the thing it
+    # reports. On the export path letting it out would kill the export
+    # fiber; on `Tracer#guard`'s path it would escape into somebody's
+    # traced block and replace their exception with the telemetry's.
+    it "swallows a sink that raises, and still records correctly" do
+      health = Burl::OTel::Health.new(->(_reported : Burl::OTel::Health) : Nil { raise "the sink is broken" })
+
+      health.record_success(7).should be_true
+      health.state.should eq(Burl::OTel::State::Working)
+      health.sent.should eq 7
+    end
+
+    it "is silent with no sink, which is every Health nobody wired one to" do
+      health = Burl::OTel::Health.new
+
+      health.on_transition.should be_nil
+      health.record_success(1).should be_true
+      health.state.should eq(Burl::OTel::State::Working)
+    end
+  end
 end
