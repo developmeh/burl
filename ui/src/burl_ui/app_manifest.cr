@@ -50,6 +50,9 @@ module Burl
             manifest_context_pane(j)
             manifest_todo(j)
             manifest_settings(j)
+            # Beside it, because the three keys it reports live in
+            # `settings.json` beside `font_size` (ADR-0044 §4).
+            manifest_tracing(j)
             manifest_find_and_tasks(j)
             manifest_search(j)
             manifest_pickers(j)

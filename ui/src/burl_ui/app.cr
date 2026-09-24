@@ -310,6 +310,22 @@ module Burl
         # `app_serve.cr`, and ADR-0034 §6's 2026-09-06 amendment for why
         # this mode is allowed to exist at all.
         Serve
+        # #563 S6b: the Tracing panel the settings popup's `Tracing...`
+        # row opens -- the "send traces to a collector" checkbox, the
+        # collector address and CA file, what the exporter's health
+        # record currently says, and a button that sends one span and
+        # prints its trace id (ADR-0044 §4 and §7).
+        #
+        # A modal overlay over the tree, taking the `ThemeEditor` shape
+        # whole rather than `Serve`'s: `#editing_body?` gets no arm (the
+        # keyboard was never in the body), it leaves by the one
+        # `"escape"` action every other mode leaves by, it gets a
+        # `#modal_overlay_bounds` arm, and -- unlike `Serve` -- **nothing
+        # it starts outlives it**, because this panel starts nothing. It
+        # writes `settings.json` and reads `Burl::Trace.tracer.health`;
+        # installing a tracer is an entry point's job (`Burl::Trace`'s
+        # own header). See `app_tracing.cr`.
+        Tracing
       end
 
       ROW_HEIGHT = 22
@@ -4972,6 +4988,8 @@ module Burl
             update_merge_preview
           in Mode::ImportPick
             update_import_pick
+          in Mode::Tracing
+            update_tracing
             # **`in Mode::Tree` with no `else`, and that is a guard
             # rather than a tidy-up (#510).**
             #

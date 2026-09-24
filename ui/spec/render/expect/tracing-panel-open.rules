@@ -1,0 +1,53 @@
+# The Tracing panel as it opens (#563 S6b, ADR-0044 §4 and §7), reached
+# the way a person reaches it: `settings` then the popup strip's
+# `Tracing...` row, dispatched by the very name that row carries.
+#
+# **Frame 2 of the approved wireframes**, and the baseline the three
+# frames beside it are read as deltas from.
+
+mode Tracing
+
+# The three settings at their shipped defaults, said out loud so that
+# `tracing-enabled` and `tracing-ca-missing` are assertions about a
+# *change* rather than about whatever the panel happened to hold. Off is
+# also the only honest default: ADR-0044 §3 spends a section refusing to
+# start exporting because something ambient looked like permission.
+tracing_enabled false
+tracing_endpoint none
+tracing_ca_file none
+
+# **`none` is not `false`.** The state is what `Burl::Trace.tracer.health`
+# says, and there is no tracer in this process at all -- which is a
+# different fact from the setting being off, and collapsing the two is
+# exactly the confusion ADR-0044 §7 exists to prevent. Every burl binary
+# reports `none` today; the day one does not is the day this line has to
+# change on purpose.
+tracing_state none
+
+# The sentence the panel actually drew. A golden proves a line of text
+# is there; only this says it reads `Off` rather than `Sending`, and the
+# two are the same handful of pixels wide.
+tracing_status Off
+
+# The address field has the keyboard on the way in -- it is the field
+# somebody came here to fill -- and Tab moves to the CA path.
+# `tracing-field-focused` is the other half of this claim.
+tracing_focus endpoint
+field_text none
+field_caret 0
+
+# The panel's own rectangle. The "no ink outside the declared regions"
+# invariant reads only the *union*, so a panel that grew would satisfy
+# it perfectly well by widening its own declaration -- which is why the
+# box is pinned here as well. `app_regions.cr`'s serve-panel arm records
+# what a missing declaration costs: `just goldens` refusing to record,
+# with `found ink at {381, 65}`.
+region tracing_panel 279 149 442 382
+
+# The tree is still underneath, two rows with the first selected -- the
+# same claim `serve-panel-open` and every other modal-overlay golden in
+# this suite makes about itself.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note

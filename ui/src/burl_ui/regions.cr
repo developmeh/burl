@@ -250,6 +250,7 @@ module Burl
         merge_preview
         serve_panel
         import_pick
+        tracing_panel
       ]
 
       # **Names that are decided but have no pixels yet** (#492).

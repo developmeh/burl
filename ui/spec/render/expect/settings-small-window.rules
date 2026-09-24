@@ -45,9 +45,23 @@
 # and `settings-open.rules`' `region settings_panel 39 59 302 306` is
 # the same panel with all ten of its rows and 126 more pixels of window
 # under it.
+# **432, 276 and one fewer visible row -- #563 S6b added a second popup
+# row.** `Tracing...` is 22px of `PopupMenu`, and `#settings_panel_h` is
+# `settings_form_h + settings_menu_h`, so the strip is part of the
+# panel's height and therefore part of what `Overlay::Budget` has to fit
+# and what `#settings_visible_rows` gets to spend. Here that is 9 rows
+# down to 8; in `settings-open` it is the panel growing 410 -> 432 and
+# being pulled to y=-1, which is flush with the top of the content area.
+#
+# `app_settings.cr` argues that a popup row "overhangs nothing", and
+# that is true of the *drawn box* and not of the budget. Worth reading
+# as a cost rather than as a surprise: the next row added to that strip
+# takes a tenth row off this window, and at `settings-open`'s geometry
+# there is no slack left at all -- the panel already ends exactly on the
+# footer.
 mode Settings
-region settings_panel 39 1 302 280
-settings_scroll 0 9 20
+region settings_panel 39 5 302 276
+settings_scroll 0 8 20
 
 # The rows themselves, at their shipped defaults, exactly as
 # `settings-open.rules` pins them at the larger window. Restated rather

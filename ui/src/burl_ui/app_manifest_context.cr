@@ -389,6 +389,91 @@ module Burl
               j.field "total", scroll.total
             end
           end
+          # The popup strip under the form -- its rows and **the action
+          # each one dispatches** (#563 S6b).
+          #
+          # `menu` (`app_manifest_menus`) has carried the File menu's
+          # labels since #11 and this strip has never been in the
+          # manifest at all, which is why adding a row to it could not be
+          # asserted by anything: `mode`, `rows` and every settings field
+          # read identically with the row present and absent, and the
+          # only witness was a golden.
+          #
+          # **The action string is emitted beside the label, and that is
+          # the half a labels-only field could not carry.** #561's whole
+          # subject is a drawn control whose `action:` is a typo -- lit,
+          # hit-testable, and a `KeyError` at the moment somebody clicks
+          # it -- and `ui/action-names-check.sh` cannot read these two,
+          # because they are positional arguments to
+          # `PopupMenu::Entry.new` rather than an `action:` keyword. So
+          # this is where that pairing becomes checkable for this menu.
+          #
+          # Emitted in `Mode::Settings` alone, on `settings_scroll`'s own
+          # contract directly above: outside that mode the key is absent
+          # rather than stale.
+          j.field "settings_menu" do
+            j.array do
+              settings_entries.each do |entry|
+                j.object do
+                  j.field "label", entry.label
+                  j.field "action", entry.action
+                end
+              end
+            end
+          end
+        end
+      end
+
+      # The Tracing panel's model-side ground truth (#563 S6b,
+      # ADR-0044 §7).
+      #
+      # **Beside `manifest_settings` because these three keys live in
+      # `settings.json` beside `font_size`** (ADR-0044 §4), and emitted
+      # in *every* mode on exactly the contract that object keeps:
+      # "tracing is off and the endpoint is empty" is a true and
+      # assertable statement about a frame whose panel is shut, and a
+      # field that only exists on some frames is one nobody can rely on.
+      #
+      # ## `state`, and why `"none"` is not `"off"`
+      #
+      # `Burl::Trace.tracer.health` is `nil` when no tracer has been
+      # installed in this process, which is **every** burl binary as of
+      # this commit -- nothing calls `Trace.tracer=` yet. That is a
+      # different fact from `enabled: false`, and collapsing the two
+      # would make the manifest unable to tell "the person turned it
+      # off" from "the setting is on and nothing is running", which is
+      # precisely the confusion ADR-0044 §7 exists to prevent.
+      #
+      # ## `status`, and why it is gated on the mode
+      #
+      # It is the sentence **as it was drawn**, wrapped and truncated by
+      # the panel, recorded during the draw the way
+      # `@drawn_settings_shader_message` is -- so the manifest cannot
+      # disagree with the pixels about what the panel says. Outside
+      # `Mode::Tracing` nothing drew it, so the key is *absent* rather
+      # than stale: a rule naming it against a frame with no panel fails
+      # loudly instead of matching whatever the panel last said.
+      private def manifest_tracing(j : JSON::Builder) : Nil
+        j.field "tracing" do
+          j.object do
+            j.field "enabled", @settings.tracing_enabled
+            j.field "endpoint", @settings.tracing_endpoint
+            # The **typed** path rather than the expanded one, matching
+            # the field the panel draws: `Settings#tracing_ca_file`
+            # expands `~` on the way out to OpenSSL, and a rule
+            # asserting the expansion would be asserting the home
+            # directory of whoever ran the harness.
+            j.field "ca_file", @settings.tracing_ca_file_typed
+            j.field "state", (health = Burl::Trace.tracer.health) ? health.state.to_s : "none"
+            if @mode == Mode::Tracing
+              j.field "status", @drawn_tracing_status
+              # Which field has the keyboard. `text_field` (earlier in
+              # the manifest) already says what that field *holds*; this
+              # says **which of the two it is**, and the two fields'
+              # contents can legitimately be equal.
+              j.field "focus", @tracing_focus
+            end
+          end
         end
       end
 
