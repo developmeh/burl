@@ -538,7 +538,7 @@ module Burl
     # build cannot read. It is not a corrupt file and it is not anyone's
     # text going anywhere -- the note itself still draws from its rows.
     #
-    # `Merkle#superseded?` rather than a rescue, and its own header
+    # `Merkle#object_tag` rather than a rescue, and its own header
     # argues that at length: catching `Merkle::Error` here would also
     # swallow a missing object and a truncated body, which ADR-0016
     # rule 4 wants loud. This asks the one question it is entitled to.

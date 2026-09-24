@@ -1113,35 +1113,6 @@ module Burl
       @db.query_one?("SELECT kind FROM objects WHERE hash = :hash", Merkle.bin(hash), as: String)
     end
 
-    # Does the object at `hash` open with a tag this build cannot read?
-    #
-    # **A question, deliberately, rather than a rescue** (#563). The
-    # caller that needs this -- `Guidance#object_for` -- has to survive
-    # a note object a stale writer left in an older `NOTE_TAG`, and the
-    # obvious way to do that is to catch `Merkle::Error` around the
-    # parse. That would be wrong: `Error` is also how a missing object,
-    # a truncated body, a wrong-kind hash and a miscounted edge list
-    # report themselves, and swallowing the tag case means swallowing
-    # those with it. ADR-0016 rule 4's whole value is that a tag
-    # mismatch is **loud**, and this keeps it loud everywhere it is not
-    # explicitly asked about.
-    #
-    # `false` for a hash naming nothing: absence is not a tag problem,
-    # and a caller that must tell those apart already has
-    # `#object_kind`.
-    #
-    # An unknown `kind` reads as superseded rather than as fine, which
-    # is the direction `Merkle#tag_mismatches` already chose for it.
-    def superseded?(hash : String) : Bool
-      row = @db.query_one?("SELECT kind, substr(body, 1, instr(body, ',')) FROM objects WHERE hash = :hash",
-        Merkle.bin(hash), as: {String, String})
-      return false unless row
-      kind, head = row
-      expected = Merkle.tag_prefix(kind)
-      return true if expected.nil?
-      head != expected
-    end
-
     # Is `tag` an EARLIER version of the note tag -- `burl-note-v6` to
     # this build's `burl-note-v7`?
     #
@@ -1165,13 +1136,30 @@ module Burl
     # The bare tag the object at `hash` opens with -- `burl-note-v6` --
     # or nil for a hash naming nothing.
     #
-    # It exists so a caller can tell the two halves of `#superseded?`
-    # apart, and they want opposite treatment (#563). An **older** tag
-    # is residue: the object is unreadable, the file is fine, and a
-    # reader that can go without it should. A **newer** tag means the
-    # whole file was written by a build ahead of this one, and the right
-    # answer is to say so rather than to quietly degrade -- which is
-    # what `.refuse_tag` raising `FromTheFuture` does.
+    # **A question, deliberately, rather than a rescue** (#563). The
+    # caller that needs it -- `Guidance#object_for` -- has to survive a
+    # note object a stale writer left in an older `NOTE_TAG`, and the
+    # obvious way to do that is to catch `Merkle::Error` around the
+    # parse. That would be wrong: `Error` is also how a missing object,
+    # a truncated body, a wrong-kind hash and a miscounted edge list
+    # report themselves, and swallowing the tag case swallows those with
+    # it. ADR-0016 rule 4's whole value is that a tag mismatch is
+    # **loud**, and returning the tag keeps it loud everywhere nobody
+    # has explicitly asked about it.
+    #
+    # It hands back the tag rather than a verdict because the two kinds
+    # of mismatch want opposite treatment. An **older** tag is residue:
+    # the object is unreadable, the file is fine, and a reader that can
+    # go without it should -- `.superseded_note_tag?` is that test. A
+    # **newer** tag means the whole file was written by a build ahead of
+    # this one, and the right answer is to say so rather than to quietly
+    # degrade, which is what `.refuse_tag` raising `FromTheFuture` does.
+    #
+    # An earlier draft returned a `superseded?` boolean instead, and it
+    # could not express that split: it answered true for a `burl-block-v1`
+    # in a note's slot, which is a wrong hash rather than an old note and
+    # has to keep raising. A spec caught it, and the fix was to stop
+    # collapsing the answer.
     def object_tag(hash : String) : String?
       body_head = @db.query_one?("SELECT substr(body, 1, instr(body, ',')) FROM objects WHERE hash = :hash",
         Merkle.bin(hash), as: String)
