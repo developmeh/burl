@@ -26,6 +26,7 @@ module Burl
         health : Health = Health.new,
         tick : Time::Span = Exporter::DEFAULT_TICK,
         random : Random = Random.new,
+        on_transition : TransitionSink? = nil,
       ) : Exporter(Span)
         Exporter(Span).new(
           transport,
@@ -34,6 +35,7 @@ module Burl
           health: health,
           tick: tick,
           random: random,
+          on_transition: on_transition,
         )
       end
 

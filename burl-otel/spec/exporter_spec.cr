@@ -136,6 +136,49 @@ private class RecordingServer
   end
 end
 
+# A collector whose answer can be changed under a running exporter, and
+# which counts how many times it was asked (#563 S7).
+#
+# **The count is the instrument, not a convenience.** The no-flap
+# example below asserts that *one* line is written while *many* exports
+# are attempted, and a suite that did not measure the second number
+# would pass identically against an exporter that attempted one export
+# and against one that attempted forty -- which is the whole distinction
+# between a transition reporter and a failure printer.
+#
+# `500` rather than `503` on purpose: ADR-0044 §6's retry list is
+# 429/502/503/504, so a 500 is not retried inside a POST and is not
+# congestion between batches either. That keeps `Exporter#congested?`
+# out of the arrangement, so attempts happen once per tick and the
+# population is the one the example says it is.
+private class FlippingServer
+  getter uri : URI
+  property status : Int32
+
+  def initialize(@status : Int32 = 500)
+    @requests = 0
+    @server = HTTP::Server.new do |context|
+      @requests += 1
+      context.response.status_code = @status
+      context.response.print(@status == 200 ? %({"partialSuccess":{}}) : "refused")
+    end
+
+    address = @server.bind_unused_port("127.0.0.1")
+    @uri = URI.parse("http://127.0.0.1:#{address.port}/v1/traces")
+
+    spawn(name: "flipping-server") { @server.listen }
+  end
+
+  def requests : Int32
+    @requests
+  end
+
+  def close : Nil
+    @server.close
+  rescue
+  end
+end
+
 # An endpoint nothing is listening on. Bound and closed rather than
 # guessed, so the port is one the kernel has just confirmed is free.
 private def refused_endpoint : URI
@@ -762,6 +805,226 @@ describe Burl::OTel::Exporter do
       exporter.resolved_address.should be_nil
       exporter.health.last_failure_kind.should eq Burl::OTel::FailureKind::ConnectionFailed
       exporter.health.state.should eq Burl::OTel::State::Failing
+    end
+  end
+
+  # ADR-0044 §7's third rendering (#563 S7): *a stderr line on each
+  # working/failing transition for `burl-mcp` and the CLI, which have no
+  # panel*. This suite owns the EDGE; `backend/spec/trace_transition_spec.cr`
+  # owns what the line says and `backend/spec/mcp_spec.cr` owns the fact
+  # that it lands on stderr in a real process.
+  describe "the transition sink" do
+    # **The no-flap control, and the reason this slice is not one line.**
+    #
+    # A collector that is down stays down. A suite that only ever drove
+    # ONE export attempt would return "exactly one line" from a
+    # transition reporter and from a per-batch failure printer alike --
+    # so the population is measured (`server.requests`) and asserted to
+    # be large, and only then is the line count asserted to be one.
+    #
+    # The mutation it is sized to fail: replace `#record`'s
+    # `report_transition if @health.record_failure(...)` with an
+    # unconditional `report_transition`, and this goes red with forty
+    # lines instead of one.
+    it "reports a steadily failing collector exactly once, across many failed exports" do
+      server = FlippingServer.new(500)
+      transport = Burl::OTel::Transport.new(
+        server.uri,
+        timeout: 5.seconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      states = [] of Burl::OTel::State
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 512, batch_size: 1),
+        tick: 1.millisecond,
+        backoff_steps: [1.millisecond],
+        resolver: fixed_resolver,
+        on_transition: ->(health : Burl::OTel::Health) { states << health.state; nil },
+      )
+
+      begin
+        attempts = 40
+        attempts.times { |index| exporter.export("item-#{index}") }
+
+        wait_until(60.seconds) { server.requests >= attempts }.should be_true
+
+        # The population, first and separately. Without this line the
+        # assertion below is satisfiable by an exporter that gave up
+        # after one attempt.
+        server.requests.should be >= attempts
+
+        states.size.should eq 1
+        states.first.should eq Burl::OTel::State::Failing
+        exporter.health.last_failure_kind.should eq Burl::OTel::FailureKind::HttpError
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    # The strict working->failing edge ADR-0044 §7 names, with a real
+    # `Working` before it rather than the `Unused` a cold exporter
+    # starts in. The two are both "a transition to failing" and only one
+    # of them is the sentence in the ADR.
+    it "reports working, then failing, when a live collector goes away" do
+      server = FlippingServer.new(200)
+      transport = Burl::OTel::Transport.new(
+        server.uri,
+        timeout: 5.seconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      states = [] of Burl::OTel::State
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 512, batch_size: 1),
+        tick: 1.millisecond,
+        backoff_steps: [1.millisecond],
+        resolver: fixed_resolver,
+        on_transition: ->(health : Burl::OTel::Health) { states << health.state; nil },
+      )
+
+      begin
+        exporter.export("first")
+        wait_until(60.seconds) { states.size >= 1 }.should be_true
+        states.should eq [Burl::OTel::State::Working]
+
+        # More successes must add nothing: `Working` -> `Working` is not
+        # an edge, and a reporter that printed one line per accepted
+        # batch would be as wrong as one that printed per failure.
+        before = server.requests
+        10.times { |index| exporter.export("more-#{index}") }
+        wait_until(60.seconds) { server.requests >= before + 10 }.should be_true
+        states.should eq [Burl::OTel::State::Working]
+
+        server.status = 500
+        before_failing = server.requests
+        20.times { |index| exporter.export("after-#{index}") }
+        wait_until(60.seconds) { states.size >= 2 }.should be_true
+        # Waiting on `states.size >= 2` alone would return on the FIRST
+        # failing line and read `[Working, Failing]` even from a
+        # per-batch reporter that was about to write nineteen more. The
+        # wait is on the far end's own count, so every one of the twenty
+        # attempts has happened before the equality below is taken.
+        wait_until(60.seconds) { server.requests >= before_failing + 20 }.should be_true
+
+        states.should eq [Burl::OTel::State::Working, Burl::OTel::State::Failing]
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    # Recovery is a transition too, and it is the half a reporter built
+    # out of "log the error" never has.
+    it "reports the recovery when the collector comes back" do
+      server = FlippingServer.new(500)
+      transport = Burl::OTel::Transport.new(
+        server.uri,
+        timeout: 5.seconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      states = [] of Burl::OTel::State
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 512, batch_size: 1),
+        tick: 1.millisecond,
+        backoff_steps: [1.millisecond],
+        resolver: fixed_resolver,
+        on_transition: ->(health : Burl::OTel::Health) { states << health.state; nil },
+      )
+
+      begin
+        20.times { |index| exporter.export("down-#{index}") }
+        wait_until(60.seconds) { states.size >= 1 }.should be_true
+        states.should eq [Burl::OTel::State::Failing]
+
+        server.status = 200
+        before_working = server.requests
+        20.times { |index| exporter.export("up-#{index}") }
+        wait_until(60.seconds) { states.size >= 2 }.should be_true
+        # As above: all twenty recovered exports, not just the first, so
+        # a reporter that wrote a line per accepted batch cannot satisfy
+        # the equality by arriving late.
+        wait_until(60.seconds) { server.requests >= before_working + 20 }.should be_true
+
+        states.should eq [Burl::OTel::State::Failing, Burl::OTel::State::Working]
+        exporter.health.sent.should be > 0
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    # ADR-0044's fourth property, applied to the reporter itself. A
+    # binary's sink is an `IO#puts` and an `IO` can raise; the export
+    # fiber must survive it, which means the swallow in
+    # `#report_transition` is load-bearing rather than defensive.
+    it "survives a sink that raises, and keeps exporting" do
+      server = FlippingServer.new(200)
+      transport = Burl::OTel::Transport.new(
+        server.uri,
+        timeout: 5.seconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      calls = 0
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 512, batch_size: 1),
+        tick: 1.millisecond,
+        backoff_steps: [1.millisecond],
+        resolver: fixed_resolver,
+        on_transition: ->(_health : Burl::OTel::Health) { calls += 1; raise "the sink is broken" },
+      )
+
+      begin
+        exporter.export("first")
+        wait_until(60.seconds) { calls > 0 }.should be_true
+
+        # The export fiber is still running and still posting after the
+        # sink threw, which is the property. Measured off the far end
+        # rather than off `#stage`, because a stopped fiber leaves the
+        # stage at `Running`.
+        before = server.requests
+        10.times { |index| exporter.export("after-#{index}") }
+        wait_until(60.seconds) { server.requests >= before + 10 }.should be_true
+
+        exporter.health.sent.should be >= 11
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    # The constructor's own transition, which is why `on_transition` is
+    # a constructor argument and not a setter. A name that will not
+    # resolve is recorded inside `#initialize`, and a sink attached
+    # afterwards would be silent about tracing that was never going to
+    # work at all.
+    it "reports a transition recorded during construction" do
+      states = [] of Burl::OTel::State
+      failing = ->(_uri : URI) : Socket::IPAddress do
+        raise IO::Error.new("Name or service not known")
+      end
+
+      exporter = Burl::OTel::Exporter(String).new(
+        Burl::OTel::Transport.new(refused_endpoint, sleeper: no_sleep),
+        string_encoder,
+        resolver: failing,
+        on_transition: ->(health : Burl::OTel::Health) { states << health.state; nil },
+      )
+
+      states.should eq [Burl::OTel::State::Failing]
+      exporter.health.last_failure_kind.should eq Burl::OTel::FailureKind::ConnectionFailed
+      exporter.stop
     end
   end
 

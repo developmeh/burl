@@ -81,7 +81,23 @@ if resolved.enabled
       timeout: resolved.timeout_seconds.seconds,
     )
     resource = Burl::OTel::Resource.new("burl-mcp", Burl::VERSION)
-    exporter = Burl::OTel::TraceExporter.build(transport, resource)
+    # ADR-0044 §7's third rendering (#563 S7). `burl-mcp` is the surface
+    # where a silent non-export is most invisible: there is no panel to
+    # open, no footer to read, and the person who ticked the box in
+    # burl-ui's Tracing panel is not looking at this process at all. So
+    # one line on each edge -- the collector stopped answering, the
+    # collector came back -- and nothing in between, however long an
+    # outage lasts.
+    #
+    # **STDERR, and the `Log.setup` above is not what protects this one.**
+    # `Burl::Trace.transition_sink` writes to the `IO` it is handed and
+    # this is the call site that chooses; stdout here is the JSON-RPC
+    # stream, and a line on it corrupts the session silently.
+    exporter = Burl::OTel::TraceExporter.build(
+      transport,
+      resource,
+      on_transition: Burl::Trace.transition_sink("burl-mcp"),
+    )
     Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(exporter)
   rescue exception : Burl::OTel::ConfigurationError
     # ADR-0044 §7: a configuration error refuses at the moment it is
