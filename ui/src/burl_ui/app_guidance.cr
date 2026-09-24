@@ -172,29 +172,30 @@ module Burl
       # since the half that survives can invert the meaning of the half
       # that does not.
       #
-      # `#wrap_source_rows` is the body pane's own wrapper, reused
-      # rather than reimplemented -- a second wrapper is a second set of
-      # break decisions, and the guidance would then wrap differently
-      # from the note under it in the same pane at the same width.
+      # **Rendered as markdown since ADR-0045**, by
+      # `#guidance_markdown_rows` (its own file): muted, hard line breaks,
+      # links as text. The wrap is the body's own face-aware `#wrap_rows`,
+      # so a rule still breaks at a word and never at the pane edge.
       #
       # **"None of its own", never "no guidance".** A note that inherits
       # a prohibition from three levels up is governed by it, and "no
       # guidance" would be the note view actively denying something
       # true. The gutter mark is deliberately silent about inheritance;
       # silence is not a denial.
-      def guidance_section_lines : Array(String)
-        return [] of String unless view = guidance_view
-        return ["(none of its own)"] if view.own.empty?
-        _, _, w, _ = guidance_header_bounds
-        width = {w - 2 * GUIDANCE_PAD, 1}.max
-        size = @settings.font_size
-        out = [] of String
-        view.own.each do |line|
-          wrap_source_rows(line, width, size).each do |from, to|
-            out << line[from...to]
-          end
+      def guidance_reading_rows : Array(StyledLine)
+        return [] of StyledLine unless view = guidance_view
+        if view.own.empty?
+          return [StyledLine.new([StyledSpan.new("(none of its own)", Palette.muted, @settings.font_size)], 0)]
         end
-        out
+        _, _, w, _ = guidance_header_bounds
+        guidance_markdown_rows(view.own.join("\n"), {w - 2 * GUIDANCE_PAD, 1}.max)
+      end
+
+      # How many rows the box holds this frame: the source's wrapped rows
+      # while it is being edited, the rendered rows otherwise. The one
+      # count the height, the scroll and the wheel all read.
+      def guidance_row_count : Int32
+        @mode == Mode::EditGuidance ? guidance_edit_lines.size : guidance_reading_rows.size
       end
 
       # The section's height: the header, the lines when it is open, and
@@ -208,8 +209,7 @@ module Burl
       # in it, which is the caret disappearing as you type.
       def guidance_section_h : Int32
         return 0 unless guidance_section_shown?
-        rows = @mode == Mode::EditGuidance ? guidance_edit_lines : guidance_section_lines
-        want = GUIDANCE_HEADER_H + rows.size * ROW_HEIGHT + GUIDANCE_PAD
+        want = GUIDANCE_HEADER_H + guidance_row_count * ROW_HEIGHT + GUIDANCE_PAD
         {want, guidance_section_max_h}.min
       end
 
@@ -359,6 +359,11 @@ module Burl
         # only the text inside moves. That is what keeps the note's own
         # text, its caret and eleven files of hit tests still while
         # somebody scrolls the block above them.
+        unless editing
+          draw_guidance_reading(x + GUIDANCE_PAD, line_y)
+          draw_guidance_scroll_hint(x, y + h + 1, w, guidance_section_h - h - 1)
+          return
+        end
         rows = guidance_scrolled_rows
         first = @guidance_scroll.offset
         # While editing, where each drawn row sits in the buffer, the
@@ -367,6 +372,9 @@ module Burl
         positions = editing ? guidance_row_positions : [] of Tuple(Int32, Int32, Int32)
         selections = editing ? @guidance_editor.selection_ranges : [] of {RaylibWidgets::TextEditor::Pos, RaylibWidgets::TextEditor::Pos}
         eol_width = measure_text(" ", @settings.font_size)
+        # The source's markdown tokens, one list per logical line: the
+        # note editor's colouring (ADR-0045, wireframe W3).
+        source_tokens = BodyTokens.for_lines(@guidance_editor.text.split('\n'))
         rows.each_with_index do |line, i|
           pos = positions[first + i]?
           # The selection, drawn first so it is behind the glyphs: the
@@ -405,7 +413,11 @@ module Burl
           # joins block objects' raw `.text`, and `Guidance#set` does
           # not call `#sync_links!` the way a note body's write does.
           # `guidance-wiki-link-as-text` is the frame.
-          draw_text(line, x + GUIDANCE_PAD, line_y, @settings.font_size, Palette.muted)
+          if pos
+            draw_guidance_source_row(line, pos[0], pos[1], x + GUIDANCE_PAD, line_y, source_tokens)
+          else
+            draw_text(line, x + GUIDANCE_PAD, line_y, @settings.font_size, Palette.text)
+          end
           # Every caret, on the row its LOGICAL position maps to --
           # offset into the window, because `#guidance_caret_row`
           # counts from the top of the whole block and this loop counts
@@ -704,9 +716,12 @@ module Burl
       # person who agreed to one set of instructions has not agreed to
       # the next one, and the strip comes back on its own to say so.
       #
-      # Blank lines are dropped. A guidance line is a rule, an empty
-      # rule is not one, and keeping them would make the object's hash
-      # depend on trailing newlines somebody cannot see.
+      # **Written as the document it is (ADR-0045)**: blank lines and
+      # leading whitespace are kept, because guidance is markdown and a
+      # paragraph break, a nested list and an indented code block are all
+      # made of them. Only TRAILING blank lines are trimmed, so the
+      # object's hash does not depend on newlines nobody can see. It used
+      # to strip every line and drop every blank, when a line was a rule.
       def leave_guidance_editor! : Nil
         return unless write_guidance!
         @mode = Mode::Tree
@@ -723,8 +738,19 @@ module Burl
       # selected, so a caller knows nothing was written.
       private def write_guidance! : Bool
         return false unless id = @tree.selected_row.try(&.item.id)
-        lines = @guidance_editor.text.lines.map(&.strip).reject(&.empty?)
-        Burl::Guidance.new(@db.db).set(id, lines)
+        lines = @guidance_editor.text.split('\n')
+        while lines.last?.try(&.blank?)
+          lines.pop
+        end
+        # **Unchanged text is not written.** `Guidance#set` re-mints every
+        # line's identity, and the object's hash moves with it, so writing
+        # the same text UN-ACCEPTED the guidance: opening the editor and
+        # pressing Escape without typing put the accept strip back. Found
+        # when the scripted `escape` started writing (ADR-0045); the real
+        # key had done it all along.
+        guidance = Burl::Guidance.new(@db.db)
+        return true if guidance.of(id).map(&.text) == lines
+        guidance.set(id, lines)
         # Re-read rather than patch: the marks, the section and the
         # strip all derive from the database, and a view edited by hand
         # here would disagree with it until the next frame refreshed it
@@ -980,9 +1006,16 @@ module Burl
       # applied. Called by the draw loop and by nothing that computes a
       # height.
       def guidance_scrolled_rows : Array(String)
-        rows = @mode == Mode::EditGuidance ? guidance_edit_lines : guidance_section_lines
+        rows = guidance_edit_lines
         sync_guidance_scroll!(rows.size)
         rows[@guidance_scroll.offset, guidance_visible_rows]? || [] of String
+      end
+
+      # The same window over the READ-ONLY rendering (ADR-0045).
+      def guidance_scrolled_reading_rows : Array(StyledLine)
+        rows = guidance_reading_rows
+        sync_guidance_scroll!(rows.size)
+        rows[@guidance_scroll.offset, guidance_visible_rows]? || [] of StyledLine
       end
 
       # Re-clamped every frame against what is actually there, and
@@ -1019,8 +1052,7 @@ module Burl
         x, y, w, _ = guidance_header_bounds
         h = guidance_section_h
         return false unless mx >= x && mx < x + w && my >= y && my < y + h
-        rows = @mode == Mode::EditGuidance ? guidance_edit_lines : guidance_section_lines
-        sync_guidance_scroll!(rows.size)
+        sync_guidance_scroll!(guidance_row_count)
         return false if @guidance_scroll.max_offset.zero?
         @guidance_scroll.scroll(-(wheel * 3).to_i)
         true

@@ -290,6 +290,15 @@ module Burl
       # "this is the only copy" and "this is a convenience copy of a
       # note you still have".
       private def self.render_buffer(io : IO, ctx : Context) : Nil
+        # The guidance box's buffer when that was being edited
+        # (ADR-0045 8). It is written only on leave and on Ctrl+S, and
+        # this file never reads the database, so it cannot know whether
+        # the text differs from what was stored -- and says exactly that
+        # rather than either of the note's two sentences below.
+        if ctx.mode == "EditGuidance"
+          render_guidance_buffer(io, ctx.buffer)
+          return
+        end
         io << "## The open note's text\n\n"
         buffer = ctx.buffer
         if buffer.nil? || buffer.empty?
@@ -303,6 +312,21 @@ module Burl
           io << "burl had already flushed this to the database; it is here as a\n"
           io << "convenience copy, not as the only one.\n\n"
         end
+        fence = fence_for(buffer)
+        io << fence << "markdown\n"
+        io << buffer
+        io << '\n' unless buffer.ends_with?('\n')
+        io << fence << "\n\n"
+      end
+
+      private def self.render_guidance_buffer(io : IO, buffer : String?) : Nil
+        io << "## The guidance being edited\n\n"
+        if buffer.nil? || buffer.empty?
+          io << "The guidance editor was open and empty when burl died.\n\n"
+          return
+        end
+        io << "Guidance is written when its editor is left or on Ctrl+S. If this\n"
+        io << "differs from the note's guidance, this is the only copy.\n\n"
         fence = fence_for(buffer)
         io << fence << "markdown\n"
         io << buffer

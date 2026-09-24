@@ -1,0 +1,5 @@
+# The same document as source in the note editor's colours (W3).
+mode EditGuidance
+rows 6
+selected 1
+guidance_edit ## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.

@@ -1,0 +1,7 @@
+# Written and reopened: the blank line between the list and the
+# paragraph survived the write (ADR-0045 decision 1). Before, the write
+# stripped and dropped blanks, and this read back without it.
+mode EditGuidance
+rows 6
+selected 1
+guidance_edit ## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.

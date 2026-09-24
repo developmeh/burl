@@ -5780,6 +5780,16 @@ guidance-paste	expand-all,down,toggle-guidance-box,click:470:70,clipboard:PASTED
 # Select-all inside the box, drawn: the body editor's selection band
 # (Paul, 2026-09-24), across every wrapped row the box shows.
 guidance-select-all	expand-all,down,toggle-guidance-box,click:470:70,select-all
+
+# Guidance is markdown (ADR-0045, wireframes W2 and W3). A document with
+# a heading, a list, a blank line, bold and italic is pasted over the
+# seeded rules. Reading: muted, markdown shown by weight, slant and
+# layout (W2). Editing: the same source in the note editor's colours
+# (W3). Kept: the editor reopened after Escape wrote it, and the buffer
+# still has its blank line -- the write used to drop every blank.
+guidance-markdown-reading	expand-all,down,toggle-guidance-box,click:470:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape
+guidance-markdown-editing	expand-all,down,toggle-guidance-box,click:470:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste
+guidance-markdown-kept	expand-all,down,toggle-guidance-box,click:470:70,select-all,clipboard:## Examples\n- Keep examples runnable.\n- Prefer the shortest one.\n\nA **green** suite is *not* evidence.,paste,escape,click:470:70
 guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
 guidance-scrolled	expand-all,down,toggle-guidance-box,guidance-wheel:450:60:3
 guidance-disabled	expand-all,down,toggle-guidance-box

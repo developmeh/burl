@@ -1,0 +1,6 @@
+# Guidance rendered as markdown, read-only (ADR-0045, W2): muted grey,
+# the heading bold, list markers hanging, bold and italic by face.
+# Pixels are the golden's half; the editor has been left.
+mode Tree
+rows 6
+selected 1

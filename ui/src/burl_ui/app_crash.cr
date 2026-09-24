@@ -70,7 +70,11 @@ module Burl
           # leaving the editor does not by itself answer it. Same
           # distinction `#flush_body!`'s callers make.
           unsaved_body: @body_autosaver.dirty?,
-          buffer: @body_editor.text,
+          # The guidance buffer while it is being edited (ADR-0045 8):
+          # it is written only on leave and on Ctrl+S, so a crash in
+          # between loses exactly what is in it, and this file is the
+          # one place those words survive.
+          buffer: @mode == Mode::EditGuidance ? @guidance_editor.text : @body_editor.text,
           connection: connection_state,
         )
       end
