@@ -8,6 +8,10 @@ require "./sort_key"
 require "./device_id"
 require "./notes"
 require "./migrate"
+# #563, ADR-0044 §1: `burl.import.report` and `burl.import.apply`.
+# **Counts only** -- see `.note_report` and `.note_result` at the bottom
+# of this file for what a drain is allowed to say out loud.
+require "./trace_db"
 
 module Burl
   # The reintegration engine (#149, ADR-0026): drain a published copy's
@@ -608,177 +612,187 @@ module Burl
     # did.
     def self.apply!(db : Database, source_path : String,
                     device : String = DeviceId.current) : Result
-      check_source_file!(db.path, source_path)
-      prepared = prepare(db, source_path)
-      source = prepared.source
-      base = prepared.base
-      if detail = prepared.consumed_detail
-        return Result.new(nil, nil, 0, nothing_to_do: true, detail: detail)
-      end
+      Trace::Db.span("burl.import.apply", db) do |span|
+        check_source_file!(db.path, source_path)
+        prepared = prepare(db, source_path)
+        source = prepared.source
+        base = prepared.base
+        if detail = prepared.consumed_detail
+          # `detail` is a prose sentence about this person's files and
+          # never reaches the span; `.note_result` emits the counts and
+          # the booleans. A `return` out of this block still ends the
+          # span -- `Tracer#span` finishes and sinks it in an `ensure`.
+          already = Result.new(nil, nil, 0, nothing_to_do: true, detail: detail)
+          note_result(span, already)
+          return already
+        end
 
-      import_id = UUID.random.hexstring
-      conflicts = [] of Conflict
-      declined = [] of String
-      merged_root = ""
+        import_id = UUID.random.hexstring
+        conflicts = [] of Conflict
+        declined = [] of String
+        merged_root = ""
 
-      db.db.using_connection do |conn|
-        conn.exec "BEGIN IMMEDIATE"
-        begin
-          store = Merkle.new(conn)
-          require_base!(conn, base)
+        db.db.using_connection do |conn|
+          conn.exec "BEGIN IMMEDIATE"
+          begin
+            store = Merkle.new(conn)
+            require_base!(conn, base)
 
-          home_live = store.root_hash
-          store.retain!("import #{import_id}", home_live)
-          conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
+            home_live = store.root_hash
+            store.retain!("import #{import_id}", home_live)
+            conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
             INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
             VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
             SQL
 
-          pass = plan(conn, store, source, base, home_live, device, import_id)
-          pass.apply!
-          conflicts = pass.conflicts
-          declined = pass.declined_reorders
+            pass = plan(conn, store, source, base, home_live, device, import_id)
+            pass.apply!
+            conflicts = pass.conflicts
+            declined = pass.declined_reorders
 
-          merged_root = store.rebuild!
-          conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
+            merged_root = store.rebuild!
+            conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
             UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL}
             WHERE import_id = :import_id
             SQL
 
-          # The pin advance — to theirs' drained root, never the merged
-          # root; the module comment carries the argument. A conflicted
-          # import additionally pins base and theirs under its own name,
-          # so both whole trees survive this pin moving again on the next
-          # drain — which is what `Checkout.unwind_imports` needs. It is
-          # *not* what keeps a queued row's three hashes resolvable: the
-          # unresolved row is its own GC root (#361), which is the only
-          # phrasing that also covers mine.
-          #
-          # **Every drain leaves exactly one consumed record, and it is
-          # never one of those two (#375).** For a stamped copy that
-          # record is `fork:<copy_id>`; for a discovered one it is
-          # `import:<id>:consumed`, below. The two conflict pins are a
-          # different lifetime with a different retirer — the table in
-          # `Conflicts.retire_pins_if_drained` is the whole list.
-          if copy_id = source.copy_id
-            store.pin!("fork:#{copy_id}", source.theirs_root)
-          else
-            # A discovered source has no id, so `published_copies` has
-            # nowhere to record what was consumed — the tree has to be
-            # the key instead (#195). This pin is that record: it names
-            # theirs' drained root here, which makes it a root both files
-            # name, so the next discovery over the same bytes finds it,
-            # and `.prepare` answers `nothing_to_do` rather than
-            # replaying the merge. It is also what keeps that tree alive
-            # to be found.
+            # The pin advance — to theirs' drained root, never the merged
+            # root; the module comment carries the argument. A conflicted
+            # import additionally pins base and theirs under its own name,
+            # so both whole trees survive this pin moving again on the next
+            # drain — which is what `Checkout.unwind_imports` needs. It is
+            # *not* what keeps a queued row's three hashes resolvable: the
+            # unresolved row is its own GC root (#361), which is the only
+            # phrasing that also covers mine.
             #
-            # **Its own name, and #375 is why it is no longer
-            # `import:<id>:theirs`.** Sharing that name was the original
-            # choice and the argument for it was about revert:
-            # `Checkout.unwind_imports` already deletes it, and a
-            # reverted discovered import has to become re-drainable
-            # exactly the way a stamped one does. That was right about
-            # revert and silent about the *other* retirement.
-            # `Conflicts.retire_pins_if_drained` drops
-            # `import:<id>:theirs` the moment the last row of this import
-            # resolves — so a discovered source whose drain queued
-            # anything lost this record as soon as somebody answered the
-            # question, and the next drain of the same bytes fell back to
-            # the fork point and asked it again. One name cannot carry a
-            # conflict lifetime and a consumption lifetime; this is the
-            # second name, and `unwind_imports` deletes it alongside the
-            # other two, which is what keeps the revert argument true.
-            #
-            # **And it advances rather than accumulating (#392).** A
-            # pinned root is a GC root (#361), so a record per drain is
-            # a *retained tree* per drain -- a `cp` workflow draining
-            # the same file daily accretes one tree a day and
-            # `Database#compact!` quietly stops being able to reclaim
-            # anything they reach. The obvious lever is to retire this
-            # pin eagerly, and it is exactly #375: delete the name and
-            # the next drain replays a merge it already did.
-            #
-            # The way out is that a discovered source **does** have an
-            # identity, derived rather than stamped: the tree it was
-            # last drained at. That is what `.discover_base` just
-            # resolved `base` to, on the same "a tree both files name"
-            # test that makes a base honest at all -- so if `base` is
-            # itself a consumed record, it is *this source's* previous
-            # one, and the pin written above supersedes it. Deleting it
-            # here is not eager retirement: the fact it stated is still
-            # recorded, one tree further along, by the row that replaced
-            # it. Nothing is retired at the moment of consumption, which
-            # is the property #375 needs.
-            #
-            # One record per source rather than one per drain, on the
-            # same terms `fork:<copy_id>` already carries for a stamped
-            # lineage -- including the cost, which is the same cost:
-            # a `cp` sibling left behind at the superseded tree drains
-            # from an older base when it comes back. That was accepted
-            # for stamped lineages when the fork pin was made to advance
-            # (this ADR's #218/#224 amendments) and it is accepted here
-            # for the same reason, by Paul 2026-09-08.
-            #
-            # `name <> :self` cannot fire -- `.prepare` returns
-            # `nothing_to_do` when `theirs_root == base`, so the pin
-            # just written never names `base` -- and is there because a
-            # statement that deletes the row it just wrote would be a
-            # very quiet bug.
-            store.pin!("import:#{import_id}:consumed", source.theirs_root)
-            conn.exec(<<-SQL, Merkle.bin(base), "import:#{import_id}:consumed")
+            # **Every drain leaves exactly one consumed record, and it is
+            # never one of those two (#375).** For a stamped copy that
+            # record is `fork:<copy_id>`; for a discovered one it is
+            # `import:<id>:consumed`, below. The two conflict pins are a
+            # different lifetime with a different retirer — the table in
+            # `Conflicts.retire_pins_if_drained` is the whole list.
+            if copy_id = source.copy_id
+              store.pin!("fork:#{copy_id}", source.theirs_root)
+            else
+              # A discovered source has no id, so `published_copies` has
+              # nowhere to record what was consumed — the tree has to be
+              # the key instead (#195). This pin is that record: it names
+              # theirs' drained root here, which makes it a root both files
+              # name, so the next discovery over the same bytes finds it,
+              # and `.prepare` answers `nothing_to_do` rather than
+              # replaying the merge. It is also what keeps that tree alive
+              # to be found.
+              #
+              # **Its own name, and #375 is why it is no longer
+              # `import:<id>:theirs`.** Sharing that name was the original
+              # choice and the argument for it was about revert:
+              # `Checkout.unwind_imports` already deletes it, and a
+              # reverted discovered import has to become re-drainable
+              # exactly the way a stamped one does. That was right about
+              # revert and silent about the *other* retirement.
+              # `Conflicts.retire_pins_if_drained` drops
+              # `import:<id>:theirs` the moment the last row of this import
+              # resolves — so a discovered source whose drain queued
+              # anything lost this record as soon as somebody answered the
+              # question, and the next drain of the same bytes fell back to
+              # the fork point and asked it again. One name cannot carry a
+              # conflict lifetime and a consumption lifetime; this is the
+              # second name, and `unwind_imports` deletes it alongside the
+              # other two, which is what keeps the revert argument true.
+              #
+              # **And it advances rather than accumulating (#392).** A
+              # pinned root is a GC root (#361), so a record per drain is
+              # a *retained tree* per drain -- a `cp` workflow draining
+              # the same file daily accretes one tree a day and
+              # `Database#compact!` quietly stops being able to reclaim
+              # anything they reach. The obvious lever is to retire this
+              # pin eagerly, and it is exactly #375: delete the name and
+              # the next drain replays a merge it already did.
+              #
+              # The way out is that a discovered source **does** have an
+              # identity, derived rather than stamped: the tree it was
+              # last drained at. That is what `.discover_base` just
+              # resolved `base` to, on the same "a tree both files name"
+              # test that makes a base honest at all -- so if `base` is
+              # itself a consumed record, it is *this source's* previous
+              # one, and the pin written above supersedes it. Deleting it
+              # here is not eager retirement: the fact it stated is still
+              # recorded, one tree further along, by the row that replaced
+              # it. Nothing is retired at the moment of consumption, which
+              # is the property #375 needs.
+              #
+              # One record per source rather than one per drain, on the
+              # same terms `fork:<copy_id>` already carries for a stamped
+              # lineage -- including the cost, which is the same cost:
+              # a `cp` sibling left behind at the superseded tree drains
+              # from an older base when it comes back. That was accepted
+              # for stamped lineages when the fork pin was made to advance
+              # (this ADR's #218/#224 amendments) and it is accepted here
+              # for the same reason, by Paul 2026-09-08.
+              #
+              # `name <> :self` cannot fire -- `.prepare` returns
+              # `nothing_to_do` when `theirs_root == base`, so the pin
+              # just written never names `base` -- and is there because a
+              # statement that deletes the row it just wrote would be a
+              # very quiet bug.
+              store.pin!("import:#{import_id}:consumed", source.theirs_root)
+              conn.exec(<<-SQL, Merkle.bin(base), "import:#{import_id}:consumed")
               DELETE FROM merkle_roots
               WHERE name LIKE 'import:%:consumed'
                 AND hash = :base
                 AND name <> :self
               SQL
-          end
-          unless conflicts.empty?
-            store.pin!("import:#{import_id}:base", base)
-            store.pin!("import:#{import_id}:theirs", source.theirs_root)
-          end
-          if copy_id = source.copy_id
-            # `AND is_copy = 0`: the home-side row of the lineage, never
-            # home's record of being somebody else's copy (#219). An
-            # unscoped update here is what let one sibling drain stamp a
-            # copy's own row consumed and sever it from its publisher.
-            conn.exec(<<-SQL, Merkle.bin(source.theirs_root), copy_id)
+            end
+            unless conflicts.empty?
+              store.pin!("import:#{import_id}:base", base)
+              store.pin!("import:#{import_id}:theirs", source.theirs_root)
+            end
+            if copy_id = source.copy_id
+              # `AND is_copy = 0`: the home-side row of the lineage, never
+              # home's record of being somebody else's copy (#219). An
+              # unscoped update here is what let one sibling drain stamp a
+              # copy's own row consumed and sever it from its publisher.
+              conn.exec(<<-SQL, Merkle.bin(source.theirs_root), copy_id)
               UPDATE published_copies
               SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
               WHERE copy_id = :copy_id AND is_copy = 0
               SQL
+            end
+            conn.exec "COMMIT"
+          rescue ex
+            begin
+              conn.exec "ROLLBACK"
+            rescue
+              # A failure that already aborted the transaction leaves
+              # nothing to roll back; the original exception is the
+              # interesting one and must not be replaced by this.
+            end
+            raise ex
           end
-          conn.exec "COMMIT"
-        rescue ex
-          begin
-            conn.exec "ROLLBACK"
-          rescue
-            # A failure that already aborted the transaction leaves
-            # nothing to roll back; the original exception is the
-            # interesting one and must not be replaced by this.
-          end
-          raise ex
         end
+
+        # Links after commit, titles all in place first — the ordering
+        # ADR-0016 §6 requires of any merge-shaped write, and the same
+        # discipline `Checkout.revert!` follows. Every note rather than a
+        # computed subset: a renamed note changes which *other* bodies
+        # resolve to it, so the honest touched-set is the file.
+        notes = Notes.new(db.db)
+        notes.all(including_views: true).each { |note| notes.sync_links!(note.id, note.body) }
+
+        # Only a stamped copy gets a consumed record written back into it:
+        # there is no row to update in a file burl did not stamp, and
+        # minting one would be this database writing its bookkeeping into
+        # somebody else's file to key a drain the home side already keys
+        # on the tree.
+        if copy_id = source.copy_id
+          record_consumption_on_copy(source_path, copy_id, source.theirs_root)
+        end
+
+        result = Result.new(import_id, merged_root, conflicts.size,
+          reorders_declined: declined.size)
+        note_result(span, result)
+        result
       end
-
-      # Links after commit, titles all in place first — the ordering
-      # ADR-0016 §6 requires of any merge-shaped write, and the same
-      # discipline `Checkout.revert!` follows. Every note rather than a
-      # computed subset: a renamed note changes which *other* bodies
-      # resolve to it, so the honest touched-set is the file.
-      notes = Notes.new(db.db)
-      notes.all(including_views: true).each { |note| notes.sync_links!(note.id, note.body) }
-
-      # Only a stamped copy gets a consumed record written back into it:
-      # there is no row to update in a file burl did not stamp, and
-      # minting one would be this database writing its bookkeeping into
-      # somebody else's file to key a drain the home side already keys
-      # on the tree.
-      if copy_id = source.copy_id
-        record_consumption_on_copy(source_path, copy_id, source.theirs_root)
-      end
-
-      Result.new(import_id, merged_root, conflicts.size,
-        reorders_declined: declined.size)
     end
 
     # What draining `source_path` into `home` **would** do, having
@@ -798,40 +812,79 @@ module Burl
     # to prevent.
     def self.report(home : Database, source_path : String,
                     device : String = DeviceId.current) : Report
-      # Asked of the real database before anything is copied. It is the
-      # one gate that is about *which file this is*, and the mirror below
-      # has a different path, so it cannot be asked down there.
-      check_source_file!(home.path, source_path)
+      Trace::Db.span("burl.import.report", home) do |span|
+        # Asked of the real database before anything is copied. It is the
+        # one gate that is about *which file this is*, and the mirror below
+        # has a different path, so it cannot be asked down there.
+        check_source_file!(home.path, source_path)
 
-      mirror_path = File.tempname("burl-dry-run", ".burl")
-      begin
-        # `VACUUM INTO` rather than `File.copy`: `wal_autocheckpoint=0`
-        # (see `Database.connect`) means home's WAL routinely holds
-        # committed pages the main file does not, so copying the bytes
-        # of `home.path` would mirror a database missing whatever has
-        # not been checkpointed — including, quite likely, the changes
-        # somebody is asking about. `VACUUM INTO` runs from a read
-        # transaction on the live connection and sees all of it.
-        #
-        # Not `Database#save_copy_to`, which is the same statement plus a
-        # lean tail: the tail is a markdown export of every note in the
-        # file, and this mirror is deleted a few milliseconds from now.
-        home.db.exec "VACUUM INTO :path", mirror_path
-        mirror = Database.open(mirror_path)
+        mirror_path = File.tempname("burl-dry-run", ".burl")
         begin
-          report_on(mirror, source_path, device)
+          # `VACUUM INTO` rather than `File.copy`: `wal_autocheckpoint=0`
+          # (see `Database.connect`) means home's WAL routinely holds
+          # committed pages the main file does not, so copying the bytes
+          # of `home.path` would mirror a database missing whatever has
+          # not been checkpointed — including, quite likely, the changes
+          # somebody is asking about. `VACUUM INTO` runs from a read
+          # transaction on the live connection and sees all of it.
+          #
+          # Not `Database#save_copy_to`, which is the same statement plus a
+          # lean tail: the tail is a markdown export of every note in the
+          # file, and this mirror is deleted a few milliseconds from now.
+          home.db.exec "VACUUM INTO :path", mirror_path
+          mirror = Database.open(mirror_path)
+          begin
+            report = report_on(mirror, source_path, device)
+            note_report(span, report)
+            report
+          ensure
+            mirror.close
+          end
         ensure
-          mirror.close
-        end
-      ensure
-        # `-journal` beside the WAL pair: `VACUUM INTO` writes a database
-        # in SQLite's default rollback-journal mode and `Database.open`
-        # flips it, so both shapes of sidecar can have existed here.
-        {mirror_path, "#{mirror_path}-wal", "#{mirror_path}-shm",
-         "#{mirror_path}-journal"}.each do |leftover|
-          File.delete(leftover) if File.exists?(leftover)
+          # `-journal` beside the WAL pair: `VACUUM INTO` writes a database
+          # in SQLite's default rollback-journal mode and `Database.open`
+          # flips it, so both shapes of sidecar can have existed here.
+          {mirror_path, "#{mirror_path}-wal", "#{mirror_path}-shm",
+           "#{mirror_path}-journal"}.each do |leftover|
+            File.delete(leftover) if File.exists?(leftover)
+          end
         end
       end
+    end
+
+    # What a `burl.import.report` span is allowed to say (ADR-0044 §3).
+    #
+    # **Counts and booleans, and that is the entire list.** `Report`
+    # carries a `NoteChange` per touched note with its `title` and its
+    # `stable_id` in it, a `BlockChange` per touched block, two merkle
+    # roots, a `copy_id` and a `detail` sentence -- and every one of
+    # those is either a person's words or an identifier §3's permitted
+    # list does not name. `Import` is the seam where that rule is
+    # hardest, because it is the one that handles note bodies and
+    # conflict text, so the sizes of those arrays are taken and the
+    # arrays themselves are not touched.
+    private def self.note_report(span : Burl::OTel::Span, report : Report) : Nil
+      return unless span.recording?
+      span.attributes["burl.import.notes_changed"] = report.notes.size
+      span.attributes["burl.import.blocks_changed"] = report.blocks.size
+      span.attributes["burl.import.conflict_count"] = report.conflict_count
+      span.attributes["burl.import.nothing_to_do"] = report.nothing_to_do
+      span.attributes["burl.import.clean"] = report.clean?
+      span.attributes["burl.import.empty"] = report.empty?
+    end
+
+    # The same rule over a drain's `Result`.
+    #
+    # `import_id` and `merged_root` are **whether**, not **which**:
+    # `burl.import.applied` says a merge was written without naming the
+    # import or the tree it produced. `detail` never appears at all --
+    # it is a sentence about this person's files.
+    private def self.note_result(span : Burl::OTel::Span, result : Result) : Nil
+      return unless span.recording?
+      span.attributes["burl.import.applied"] = !result.import_id.nil?
+      span.attributes["burl.import.conflict_count"] = result.conflict_count
+      span.attributes["burl.import.nothing_to_do"] = result.nothing_to_do
+      span.attributes["burl.import.reorders_declined"] = result.reorders_declined
     end
 
     # The dry run, on a database that is already a throwaway: prepare,
