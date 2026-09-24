@@ -49,6 +49,16 @@ F10, or the footer's menu button, opens the menu. The accelerator key
 (Cmd on macOS, Ctrl elsewhere) combined with *F* finds, *,* opens
 settings, and *S* saves.
 
+In a note's reading view (*nav* in the footer), a click puts a grey
+caret under the pointer and gives the text the keyboard -- the tree's
+highlight dims -- until *Escape* or a click on the tree. The arrows move
+the caret, with Shift they select, and with the accelerator key they
+step by word; a drag selects too. The accelerator key with *C* copies the
+selection as its source, markup included. *Enter* or a double-click
+edits the note with the caret, or the selection, where it was. A link,
+an image or a checkbox still acts on a single click. In a todo.txt
+matrix a click selects a task's whole line, and a drag still moves it.
+
 # PREFERENCES
 
 Everything a person configures -- font size, theme, autosave interval,

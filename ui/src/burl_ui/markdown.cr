@@ -209,6 +209,36 @@ module Burl
         # Read on the tasklist branch of `#snapshot` and nowhere else,
         # so an ordinary bullet costs nothing.
         getter tasklist_item_line : Int32
+        # `Text`, `Code` and `CodeBlock`, and the inline containers
+        # `.markup?` names: the characters of the source this
+        # node was parsed from, as a half-open range of *character*
+        # offsets into the string `.parse` was given. -1 for every
+        # other node -- not 0, which is a real offset.
+        #
+        # The third source position in this tree, and unlike the two
+        # above it is general over inline text, so it needs its own
+        # argument rather than borrowing theirs (#476). The reading
+        # view puts a caret under a click and copies the *source* of a
+        # selection, and both need to know which characters a drawn
+        # glyph came from. cmark is one-way, the literal is not the
+        # source (`&amp;` is `&`, `\*` is `*`, a code span loses its
+        # backticks), and nothing after `.parse` can recover it -- so,
+        # as with `table_row_line`, it is read while the C node is
+        # alive or not at all.
+        #
+        # Scoped to the three leaf types that carry drawn text, which is
+        # the whole population a glyph can come from; a container's
+        # range is its children's. A fenced block's range includes its
+        # fences, and the renderer skips them. Measured against the vendored
+        # cmark-gfm rather than assumed, and the measurement is what
+        # shaped this: a text node's range is exact at its ends but
+        # *not* one column per character inside -- `soft &amp; broken `
+        # is one node, 18 source columns for 14 drawn characters --
+        # and a code span's range excludes its backticks. So this is a
+        # range and deliberately not a mapping: the renderer aligns the
+        # drawn text against it (`App#attach_source`).
+        getter source_start : Int32
+        getter source_end : Int32
 
         def initialize(@type : Cmark::NodeType,
                        @literal : String,
@@ -224,7 +254,9 @@ module Burl
                        @table_header_row : Bool = false,
                        @table_row_line : Int32 = 0,
                        @url : String = "",
-                       @tasklist_item_line : Int32 = 0)
+                       @tasklist_item_line : Int32 = 0,
+                       @source_start : Int32 = -1,
+                       @source_end : Int32 = -1)
         end
 
         # This node with `literal` replaced, everything else carried
@@ -241,7 +273,7 @@ module Burl
           Node.new(@type, text, @heading_level, @list_type, @list_start,
             @fence_info, @tasklist_item, @tasklist_item_checked, @children,
             @table_columns, @table_alignments, @table_header_row,
-            @table_row_line, @url, @tasklist_item_line)
+            @table_row_line, @url, @tasklist_item_line, @source_start, @source_end)
         end
 
         # :ditto: — for `children`, which is the rest of the same edit:
@@ -251,7 +283,7 @@ module Burl
           Node.new(@type, @literal, @heading_level, @list_type, @list_start,
             @fence_info, @tasklist_item, @tasklist_item_checked, kids,
             @table_columns, @table_alignments, @table_header_row,
-            @table_row_line, @url, @tasklist_item_line)
+            @table_row_line, @url, @tasklist_item_line, @source_start, @source_end)
         end
       end
 
@@ -274,7 +306,7 @@ module Burl
       def self.parse(source : String) : Node
         root = parse_to_c(source)
         begin
-          snapshot(root)
+          snapshot(root, SourceIndex.new(source))
         ensure
           Cmark::LibCmark.cmark_node_free(root)
         end
@@ -316,12 +348,12 @@ module Burl
       # returns a benign zero for the rest, but this is once per node on a
       # tree with tens of thousands of them, and `cmark_node_get_fence_info`
       # in particular returns NULL off a non-code-block.
-      private def self.snapshot(p : Cmark::LibCmark::CmarkNode*) : Node
+      private def self.snapshot(p : Cmark::LibCmark::CmarkNode*, index : SourceIndex) : Node
         children = EMPTY_CHILDREN
         child_p = Cmark::LibCmark.cmark_node_first_child(p)
         until child_p.null?
           children = [] of Node if children.same?(EMPTY_CHILDREN)
-          children << snapshot(child_p)
+          children << snapshot(child_p, index)
           child_p = Cmark::LibCmark.cmark_node_next(child_p)
         end
 
@@ -339,6 +371,8 @@ module Burl
         table_header_row = false
         table_row_line = 0
         url = ""
+        source_start = -1
+        source_end = -1
 
         case type
         when .heading?
@@ -418,10 +452,71 @@ module Burl
           table_row_line = Cmark::LibCmark.cmark_node_get_start_line(p).to_i
         end
 
+        if type.text? || type.code? || type.code_block? || markup?(type)
+          # #476's range -- see `Node#source_start`. cmark counts
+          # 1-based lines and 1-based *byte* columns, end inclusive.
+          source_start, source_end = index.range(
+            Cmark::LibCmark.cmark_node_get_start_line(p).to_i,
+            Cmark::LibCmark.cmark_node_get_start_column(p).to_i,
+            Cmark::LibCmark.cmark_node_get_end_line(p).to_i,
+            Cmark::LibCmark.cmark_node_get_end_column(p).to_i)
+        end
+
         Node.new(type, literal, heading_level, list_type, list_start,
           fence_info, tasklist_item, tasklist_item_checked, children,
           table_columns, table_alignments, table_header_row, table_row_line, url,
-          tasklist_item_line)
+          tasklist_item_line, source_start, source_end)
+      end
+
+      # The inline containers whose markers are source nobody sees drawn
+      # -- `*`, `**`, `~~`, `[`...`](url)` -- and so the ones a reading-
+      # view copy widens over whole (#476): their range is the span of
+      # source from the opening marker to the closing one.
+      private def self.markup?(type : Cmark::NodeType) : Bool
+        type.emph? || type.strong? || type.strikethrough? || type.link? || type.image?
+      end
+
+      # cmark's (line, byte column) pairs as character offsets into the
+      # source, for `Node#source_start` (#476).
+      #
+      # Built once per `.parse` and asked once per text node, so the
+      # line table is the whole cost; the byte-to-character step is a
+      # no-op for an ASCII body, which is nearly every note, and a
+      # `char_index`-free walk of the one line otherwise.
+      private struct SourceIndex
+        def initialize(@source : String)
+          @ascii = @source.ascii_only?
+          @line_bytes = [0]
+          @source.each_byte.with_index { |b, i| @line_bytes << i + 1 if b == '\n'.ord }
+        end
+
+        # A half-open character range, or {-1, -1} when cmark has no
+        # position to give (a node it synthesised) or the position is
+        # outside the source.
+        def range(start_line : Int32, start_col : Int32,
+                  end_line : Int32, end_col : Int32) : {Int32, Int32}
+          a = offset(start_line, start_col)
+          b = offset(end_line, end_col)
+          return {-1, -1} unless a && b && b >= a
+          {a, b + 1}
+        end
+
+        private def offset(line : Int32, col : Int32) : Int32?
+          return nil if line < 1 || col < 1
+          base = @line_bytes[line - 1]?
+          return nil unless base
+          byte = base + col - 1
+          return nil if byte > @source.bytesize
+          return byte if @ascii
+          # An end column can name the *last* byte of a multi-byte
+          # character, which is not a character boundary; step back to
+          # the one it belongs to.
+          bytes = @source.to_slice
+          while byte > 0 && byte < bytes.size && bytes[byte] & 0xC0 == 0x80
+            byte -= 1
+          end
+          @source.byte_index_to_char_index(byte)
+        end
       end
 
       private def self.literal_of(p : Cmark::LibCmark::CmarkNode*) : String

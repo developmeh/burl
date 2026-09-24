@@ -1,0 +1,7 @@
+# #476: the reading caret in a rich-text note -- a click before "the"
+# (after the link "beside", which a click would follow) stands the caret
+# there, in the note's own characters.
+mode Tree
+read_focus yes
+read_caret before the plain text
+body_drawn Bold, italic, and\ncoloured runs\n\nlive beside the plain\ntext, not inside it.

@@ -23,6 +23,9 @@
 rows 2
 selected 0
 mode Tree
+# #476: the followed link takes no reading caret -- the half of the pair
+# `url-refused-clicked-in-view` differs on.
+read_caret none
 row 0 title Welcome
 format markdown
 body_links https://ex.test/a

@@ -153,6 +153,40 @@ module Burl
         end
       end
 
+      # The two click-and-drag selection steps, split out of
+      # `#run_script_step` only to keep that method's branch count under
+      # ameba's ceiling (#476 added the second). Says whether `step` was
+      # one of them.
+      #
+      # "select:x1:y1:x2:y2" -- a click-and-drag selection in the
+      # body pane, which is two calls to the very same
+      # `#position_body_cursor` a real press and the frames of hold
+      # that follow it make (see `#update_edit_body`: a drag is
+      # nothing more than "move with extending: true"). Not a new
+      # capability, and not a call into `TextEditor`'s selection
+      # internals -- there was simply no way to reach a *selected
+      # range* from a script before, which left the one thing the
+      # rich-text toolbar acts on unscriptable.
+      #
+      # "read-select:x1:y1:x2:y2" -- its twin for the reading view
+      # (#476): the press a real drag starts with, then one frame of
+      # hold at the far end and the release, through the same methods
+      # the mouse goes through. A press that finds no body text is a
+      # no-op, as it is for the mouse.
+      private def run_select_step(step : String) : Bool
+        reading = step.starts_with?("read-select:")
+        return false unless reading || step.starts_with?("select:")
+        x1_s, y1_s, x2_s, y2_s = step.partition(':')[2].split(':')
+        if !reading
+          position_body_cursor(x1_s.to_i, y1_s.to_i, extending: false)
+          position_body_cursor(x2_s.to_i, y2_s.to_i, extending: true)
+        elsif read_press!(x1_s.to_i, y1_s.to_i)
+          read_drag!(x2_s.to_i, y2_s.to_i, held: true)
+          read_drag!(x2_s.to_i, y2_s.to_i, held: false)
+        end
+        true
+      end
+
       # One step of the list `#run_script` replays, dispatched.
       #
       # Its own method only so that the per-step bookkeeping above
@@ -544,21 +578,9 @@ module Burl
           script_remote_write!(row_s.to_i, text.gsub("\\n", "\n"))
           return
         end
-        # "select:x1:y1:x2:y2" -- a click-and-drag selection in the
-        # body pane, which is two calls to the very same
-        # `#position_body_cursor` a real press and the frames of hold
-        # that follow it make (see `#update_edit_body`: a drag is
-        # nothing more than "move with extending: true"). Not a new
-        # capability, and not a call into `TextEditor`'s selection
-        # internals -- there was simply no way to reach a *selected
-        # range* from a script before, which left the one thing the
-        # rich-text toolbar acts on unscriptable.
-        if step.starts_with?("select:")
-          x1_s, y1_s, x2_s, y2_s = step[7..].split(':')
-          position_body_cursor(x1_s.to_i, y1_s.to_i, extending: false)
-          position_body_cursor(x2_s.to_i, y2_s.to_i, extending: true)
-          return
-        end
+        # "select:x1:y1:x2:y2" and "read-select:x1:y1:x2:y2" -- see
+        # `#run_select_step`.
+        return if run_select_step(step)
         # "add-cursor:x:y" -- Ctrl+click, through the same
         # `#add_body_cursor` a real Ctrl+click in the body pane goes
         # through (see `#update_edit_body`). Same colon-separated

@@ -1,0 +1,9 @@
+# #476: Shift+Right five times from a caret before "claim" selects it --
+# the arrows move over the DRAWN text, one glyph a press, and a reading
+# selection is the editor's same blue band.
+mode Tree
+read_focus yes
+read_caret before , an *italic*
+read_selection claim
+body_selection 1
+body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\nputs "hello"

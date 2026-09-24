@@ -1,0 +1,10 @@
+# #476, Paul's matrix gesture: a single click on a task's text selects
+# that task's whole SOURCE line -- ready for Ctrl+C, and not truncated
+# the way the drawn cell is ("due:202.."). No caret: the matrix selects
+# lines, and a drag here still moves the task.
+mode Tree
+read_focus yes
+view matrix
+read_caret none
+read_selection (A) Ship the release due:2026-09-04 ike:do
+body_selection 5

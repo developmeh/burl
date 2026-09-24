@@ -1,0 +1,6 @@
+# #476: a double-click on a matrix task edits it, and the line the first
+# click selected is still selected in the editor (Paul, Q-D) -- three
+# bands, because the source line takes three rows in the editor.
+mode EditBody
+body_selection 3
+body_caret before \n(A) 2026-08-23 Write

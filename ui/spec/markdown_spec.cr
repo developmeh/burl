@@ -394,3 +394,45 @@ describe "Burl::UI::Markdown task items" do
     Burl::UI::Markdown.text(items[0]).should eq "2026-09-02 Call Mom"
   end
 end
+
+# #476's source ranges. What is pinned is the property the reading view
+# leans on -- slicing the source by a text or code node's range gives the
+# characters that node was parsed from -- rather than cmark's columns,
+# which are an implementation detail this file converts away.
+private def inline_leaves(node : Burl::UI::Markdown::Node, into = [] of Burl::UI::Markdown::Node)
+  into << node if node.type.text? || node.type.code?
+  node.children.each { |child| inline_leaves(child, into) }
+  into
+end
+
+private def source_of(source : String) : Array({String, String})
+  inline_leaves(Burl::UI::Markdown.parse(source)).map do |leaf|
+    {leaf.literal, source[leaf.source_start...leaf.source_end]}
+  end
+end
+
+describe "Burl::UI::Markdown source ranges" do
+  it "slices each text and code node's own characters out of the source" do
+    source_of("Some *emph* and **bold** text,\nsoft &amp; broken `code` [link](http://x) end\n")
+      .should eq [
+        {"Some ", "Some "}, {"emph", "emph"}, {" and ", " and "}, {"bold", "bold"},
+        {" text,", " text,"},
+        # One node across an entity: exact at the ends and NOT one
+        # column per character inside, which is why the renderer aligns
+        # rather than indexes.
+        {"soft & broken ", "soft &amp; broken "},
+        # A code span's range excludes its backticks.
+        {"code", "code"}, {" ", " "}, {"link", "link"}, {" end", " end"},
+      ]
+  end
+
+  it "counts characters, not bytes, after a multi-byte character" do
+    source_of("é *ü* x\n").should eq [{"é ", "é "}, {"ü", "ü"}, {" x", " x"}]
+  end
+
+  it "leaves every other node at -1" do
+    doc = Burl::UI::Markdown.parse("# Head\n\ntext\n")
+    doc.source_start.should eq -1
+    Burl::UI::Markdown.blocks(doc).each { |block| block.source_start.should eq -1 }
+  end
+end

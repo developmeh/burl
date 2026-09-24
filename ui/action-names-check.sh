@@ -84,20 +84,27 @@ resolve() { # stdin: one name per line, possibly a CONSTANT -> stdout: literals
 }
 
 # --- side A: the keys `build_actions` defines -------------------------
-# The hash literal runs from `actions = {` to the line that closes it.
+# `build_actions` holds no literal of its own since the 2026-09-23
+# split: it merges one table per surface (`editing_actions`,
+# `mode_actions`, ... in `app_actions_*.cr`) with `actions.merge!(...)`
+# and then registers the indexed families. Its own text is still read,
+# to EOF, for any entry written there directly.
 {
-  awk '/private def build_actions/{f=1} f' "$actions_cr"
-  # A second table beside its feature (#520 S3's `import_pick_actions`)
-  # defines keys ONLY if `App#initialize` merges it into `@actions` --
-  # a table nothing merges is a table no dispatch can reach, and reading
-  # it as defined would let exactly the typo this check exists for pass.
-  # Each such table runs from its `def` to the first line that is only
-  # `end` at the def's own indentation.
-  for table in $(grep -oP '@actions = build_actions(\.merge\([a-z_]+_actions\))+' src/burl_ui/app.cr \
+  awk '/private def build_actions/{f=1} f' "$actions_cr" > "$work/build-actions"
+  cat "$work/build-actions"
+  # Every table read below defines keys ONLY because something merges it
+  # into `@actions`: `build_actions`' own `actions.merge!(...)` lines, or
+  # `App#initialize`'s chain for a table beside its feature (#520 S3's
+  # `import_pick_actions`). A table nothing merges is a table no dispatch
+  # can reach, and reading it as defined would let exactly the typo this
+  # check exists for pass. Each runs from its `def` to the first line
+  # that is only `end` at the def's own indentation.
+  for table in $(grep -oP '^\s*actions\.merge!\(\K[a-z_]+_actions(?=\)\s*$)' "$work/build-actions") \
+               $(grep -oP '@actions = build_actions(\.merge\([a-z_]+_actions\))+' src/burl_ui/app.cr \
                  | grep -oP '\.merge\(\K[a-z_]+_actions(?=\))'); do
     file="$(grep -rlP "^\s*private def ${table} : Hash\(String, Proc\(Nil\)\)" src/burl_ui/ | head -1)"
     if [ -z "$file" ]; then
-      echo "action-names-check: app.cr merges ${table} and nothing under src/burl_ui defines it" >&2
+      echo "action-names-check: ${table} is merged into @actions and nothing under src/burl_ui defines it" >&2
       rc=1
       continue
     fi
@@ -143,7 +150,7 @@ comm -23 "$work/used" "$work/defined" > "$work/missing"
 if [ -s "$work/missing" ]; then
   while read -r name; do
     [ -z "$name" ] && continue
-    echo "action-names-check: $name is named as an action and $actions_cr defines no such key" >&2
+    echo "action-names-check: $name is named as an action and no table merged into @actions defines it" >&2
     # Say where, so the message is a repair rather than a riddle.
     grep -rn "\"$name\"" src/ 2>/dev/null | head -3 | sed 's/^/    /' >&2
   done < "$work/missing"

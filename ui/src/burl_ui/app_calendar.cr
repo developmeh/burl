@@ -779,7 +779,7 @@ module Burl
       private def calendar_task_rows(entry : CalendarEntry, label : String,
                                      gutter : Int32, width : Int32,
                                      size : Int32) : Array(Array(StyledSpan))
-        wrapped = wrap_rows(todo_spans(entry.todo, size, entry.index), width)
+        wrapped = wrap_rows(todo_spans_with_source(entry.todo, size, entry.index, body_text), width)
         wrapped = [[] of StyledSpan] if wrapped.empty?
         wrapped.map_with_index do |spans, i|
           row = [] of StyledSpan

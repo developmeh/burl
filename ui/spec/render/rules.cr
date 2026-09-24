@@ -254,6 +254,10 @@ class Manifest
   getter window_w : Int32, window_h : Int32
   getter panel : Array(Int32)
   getter background : RGB, highlight : RGB
+  # The selected tree row's fill: `highlight`, except while the reading
+  # view has the keys and the row is dimmed (#476). Falls back to
+  # `highlight` for a manifest that predates it.
+  getter tree_highlight : RGB
   getter selected : Int32
   getter rows : Array(Row)
   getter regions : Array(Region)
@@ -583,6 +587,15 @@ class Manifest
   # Empty for a manifest that predates it, which is what those frames
   # meant -- the body pane drew no band for any selection at all.
   getter body_selection : Array(Array(Int32))
+  # #476: the source text following the reading caret (nil when none was
+  # drawn), the source a reading selection covers, and the source text
+  # following the editor's caret (nil outside the editor). A caret is
+  # asserted by what it stands before, not by where it was painted.
+  getter read_caret_after : String?
+  getter read_selection_text : String
+  getter body_caret_after : String?
+  # #476: whether the reading view has the keys (the tree row dims).
+  getter? read_focus : Bool
   # The settings panel's shader-trust row (ticket #128): the sentence it
   # drew, and its button's label, or "none" for the two states that draw
   # no button. Empty/"none" for a manifest that predates the row, and for
@@ -643,6 +656,7 @@ class Manifest
     @panel = ["x", "y", "w", "h"].map { |k| j["panel"][k].as_i }
     @background = RGB.from_json_array(j["colors"]["background"])
     @highlight = RGB.from_json_array(j["colors"]["highlight"])
+    @tree_highlight = j["colors"]["tree_highlight"]?.try { |c| RGB.from_json_array(c) } || @highlight
     @selected = j["selected"].as_i
     @mode = j["mode"].as_s
     @body_lines = j["body_lines"].as_i
@@ -821,6 +835,10 @@ class Manifest
       BodyChip.new(name: c["name"].as_s, state: c["state"].as_s)
     }) || [] of BodyChip
     @body_selection = j["body_selection"]?.try(&.as_a.map(&.as_a.map(&.as_i))) || [] of Array(Int32)
+    @read_caret_after = j["read_caret_after"]?.try(&.as_s?)
+    @read_selection_text = j["read_selection_text"]?.try(&.as_s) || ""
+    @body_caret_after = j["body_caret_after"]?.try(&.as_s?)
+    @read_focus = j["read_focus"]?.try(&.as_bool) || false
     theme = j["theme"]?
     @theme_id = theme.try(&.["id"].as_s) || ""
     @theme_slots = theme.try(&.["slots"].as_a.map(&.as_s)) || [] of String
@@ -917,7 +935,7 @@ class Rules
   # drawn here" report the highlight itself as ink.
   private def row_background(row : Row) : RGB
     return @manifest.background if row.rendered_as == "drag_outline"
-    row.selected ? @manifest.highlight : @manifest.background
+    row.selected ? @manifest.tree_highlight : @manifest.background
   end
 
   # Invariants that hold for every scenario, so they never have to be
@@ -1242,8 +1260,8 @@ class Rules
           outline_ratio > 0.0
         end
       else
-        check "selected row #{row.index} is painted #{m.highlight} (got #{actual})" do
-          actual == m.highlight
+        check "selected row #{row.index} is painted #{m.tree_highlight} (got #{actual})" do
+          actual == m.tree_highlight
         end
       end
     end
@@ -2823,6 +2841,37 @@ class Rules
         end
         check "expected a selection band over (#{cover_x},#{cover_y}), got #{@manifest.body_selection.inspect}" do
           band_hit
+        end
+      when "read_caret", "body_caret"
+        # #476: `read_caret before claim, an` -- the reading caret stands
+        # before that source text; `read_caret none` -- none was drawn.
+        # `body_caret` the same of the editor's caret. The text is the
+        # rest of the line, spaces included, so it can say exactly which
+        # characters follow; newlines in the source read as `\n`.
+        caret_after_got = parts[0] == "read_caret" ? @manifest.read_caret_after : @manifest.body_caret_after
+        if parts[1]? == "none"
+          check "expected no #{parts[0]}, got one before #{caret_after_got.inspect}" { caret_after_got.nil? }
+        else
+          caret_want = line.partition("before ")[2]
+          check "expected #{parts[0]} before #{caret_want.inspect}, got #{caret_after_got.inspect}" do
+            !caret_want.empty? && !!caret_after_got.try(&.starts_with?(caret_want))
+          end
+        end
+      when "read_focus"
+        # #476: `read_focus yes` -- the reading view has the keys and the
+        # tree row is dimmed; `read_focus no` -- the tree has them.
+        focus_want = parts[1] == "yes"
+        check "expected read_focus #{parts[1]}, got #{@manifest.read_focus?}" do
+          @manifest.read_focus? == focus_want
+        end
+      when "read_selection"
+        # #476: `read_selection *italic* aside` -- the source the reading
+        # selection covers, which is exactly what Ctrl+C copies;
+        # `read_selection none` for no selection.
+        selection_want = line.partition(" ")[2]
+        selection_want = "" if selection_want == "none"
+        check "expected read_selection #{selection_want.inspect}, got #{@manifest.read_selection_text.inspect}" do
+          @manifest.read_selection_text == selection_want
         end
       when "find_results"
         # The hit count, which is deliberately *not* the drawn-row count

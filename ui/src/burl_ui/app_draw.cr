@@ -711,7 +711,10 @@ module Burl
             if dragging_this_row
               draw_thin_outline(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Raylib::GRAY)
             else
-              Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
+              # #476: dimmed while the reading view has the keys, so it is
+              # visible which pane the arrows go to (Paul's F5).
+              Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT,
+                read_focus? ? TREE_DIMMED_HIGHLIGHT : HIGHLIGHT)
             end
           end
           renaming = @mode == Mode::Rename && i == selected

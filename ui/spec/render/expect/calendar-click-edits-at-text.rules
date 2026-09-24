@@ -1,0 +1,6 @@
+# #476, the calendar (Paul, Q-K): a click still enters the editor, as it
+# always has -- and the caret now lands before the clicked word, "File",
+# through the source map, not wherever that pixel falls in the source's
+# own wrap.
+mode EditBody
+body_caret before File the receipts

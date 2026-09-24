@@ -1,0 +1,7 @@
+# #476: the reading caret in a todo.txt list -- a click before "Call"
+# stands it before "Call" in the task's source line. The "[ ]" is drawn,
+# not written, and is never a caret stop.
+mode Tree
+read_focus yes
+read_caret before Call Mom @phone
+body_text (A) Call Mom @phone +family\nx 2026-08-01 Buy milk @errands\nWrite the +burl design addendum @desk, see [[Getting started]]\n(B) Review the render goldens +burl

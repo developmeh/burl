@@ -1,7 +1,10 @@
-# A click in the body pane hands it the caret: same tree selection as
+# A double-click in the body pane hands it the caret (#476: one click
+# now only reads -- it used to be one): same tree selection as
 # `body-visible-without-edit-action`, same body text, but EditBody --
 # the only difference between the two frames is the caret, which is
 # exactly the difference the modes are now supposed to mean.
+# The note has no markup, so where the caret lands is not witnessed here:
+# read-caret-double-click is the frame for that (#476).
 rows 6
 selected 1
 mode EditBody

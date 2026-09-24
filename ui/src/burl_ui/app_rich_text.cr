@@ -1043,6 +1043,9 @@ module Burl
         # compiling rather than silently misbehaving.
         display_spans = rich_display_spans
         base = 0
+        # #476: where each raw line starts in `source`, which `base` is not
+        # -- `base` counts the *displayed* text, ids gone.
+        raw_start = 0
         source.split('\n').each_with_index do |raw, row|
           line = BodyDisplay.visible(raw, hidden[row]? || BodyDisplay::NONE)
           before_count = lines.size
@@ -1082,6 +1085,9 @@ module Burl
               end
               append_rich_run(spans, line, from, to, rich_color(span), size, links, rich_face(span))
             end
+            # #476: the source each drawn character came from, before the
+            # wrap splits the runs -- see `StyledSpan#src`.
+            attach_source(spans, (0...spans.size).to_a, raw_start, raw_start + raw.size, source)
             append_wrapped(lines, spans, 0)
           end
           # A blank line -- or one of nothing but spaces, which
@@ -1094,6 +1100,7 @@ module Burl
           # `display_spans` counts the *drawn* body, which is these
           # visible lines joined by the newlines the deletion left alone.
           base += line.size + 1
+          raw_start += raw.size + 1
         end
         lines
       end

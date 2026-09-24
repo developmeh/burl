@@ -305,6 +305,14 @@ module Burl
       # built on, which is that the answer is seeded from them.
       private def copy_to_clipboard! : Nil
         case @mode
+        when Mode::Tree
+          # #476: the reading view's selection, as source -- and otherwise
+          # whatever field has focus, which is what `Tree` answered before.
+          if text = read_selection_source
+            RaylibWidgets::Clipboard.write(text)
+          else
+            focused_field.try &.copy
+          end
         when Mode::EditBody
           todo_pairs_panel_open? ? focused_field.try(&.copy) : @body_editor.copy
         when Mode::MergeEditor
