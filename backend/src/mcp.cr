@@ -8,6 +8,7 @@
 # (`.mcp.json`) is where a person chooses which `.burl` an assistant can
 # reach, which is a decision that belongs there rather than in a tool an
 # assistant could call.
+require "log"
 require "./burl"
 require "./burl/mcp"
 
@@ -16,6 +17,31 @@ require "./burl/mcp"
 # a single stray line silently corrupts the stream for the rest of the
 # session. Usage, errors and any future logging go to stderr, which the
 # spec blesses and clients capture without reading as failure.
+#
+# This is now load-bearing for more than our own `STDERR.puts` calls
+# (ADR-0044 §5, §7 consequences). Crystal's unconfigured `Log` backend
+# is `Log::IOBackend.new(@io = STDOUT)` -- measured, not assumed -- and
+# `burl-otel/`'s own audit of the two rejected shards found exactly this
+# bug: a dead collector logging its exception and backtrace straight
+# onto a client's JSON-RPC stream. So every `Log` source in this process
+# is bound to stderr before anything else runs, including before the
+# tracing configuration below is resolved.
+#
+# The BLOCK form with two binds, never the single-argument
+# `Log.setup(sources, level, backend)`. That form documents itself as
+# "discarding all previous configurations" and calls `builder.clear`,
+# so a targeted `Log.setup("burl-otel.*", :warn, stderr)` looks like a
+# narrower, more careful redirect and instead silently unbinds every
+# *other* source in the process -- measured with `crystal eval`: the
+# single-argument form leaves an unrelated `Log.for("x").info` producing
+# no output anywhere, stdout or stderr, which is indistinguishable from
+# "nothing happened to log" until something needs that source's output.
+Log.setup do |c|
+  stderr = Log::IOBackend.new(STDERR)
+  c.bind "*", :info, stderr
+  c.bind "burl-otel.*", :warn, stderr
+end
+
 def usage
   STDERR.puts "usage: burl-mcp PATH.burl"
   STDERR.puts
@@ -33,16 +59,68 @@ unless File.exists?(path)
   exit 1
 end
 
+# #563, ADR-0044 §4: `burl-mcp` follows the machine's `settings.json` --
+# the same file burl-ui's (not yet built) Tracing panel writes, resolved
+# through the identical `BURL_TRACE*`/`OTEL_*`/file precedence chain.
+# `exporter` stays `nil` whenever tracing is off or refused, which is
+# what keeps `Burl::Trace.tracer` at `Tracer.disabled` -- ADR-0044's
+# whole point that a binary which never resolves a live tracer never
+# opens a socket, never spawns a fiber and never allocates a span.
+exporter = nil
+
+resolved = Burl::Trace::Resolution.resolve(Burl::Trace::Settings.read)
+if resolved.enabled
+  begin
+    endpoint = Burl::OTel::Transport.endpoint(
+      Burl::OTel::Transport::TRACES_SIGNAL_PATH,
+      per_signal: resolved.endpoint,
+    )
+    transport = Burl::OTel::Transport.new(
+      endpoint,
+      ca_file: resolved.ca_file,
+      timeout: resolved.timeout_seconds.seconds,
+    )
+    resource = Burl::OTel::Resource.new("burl-mcp", Burl::VERSION)
+    exporter = Burl::OTel::TraceExporter.build(transport, resource)
+    Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(exporter)
+  rescue exception : Burl::OTel::ConfigurationError
+    # ADR-0044 §7: a configuration error refuses at the moment it is
+    # made, not at export time. `burl-mcp` has no panel for a checkbox
+    # to fail to latch on, so the honest rendering here is the one
+    # line it has -- stderr -- and tracing stays off, i.e.
+    # `Burl::Trace.tracer` is left at `Tracer.disabled`.
+    STDERR.puts "burl-mcp: tracing not enabled: #{exception.message}"
+  end
+elsif refusal = resolved.refusal
+  STDERR.puts "burl-mcp: tracing not enabled: #{refusal}"
+end
+
 database = Burl::Database.open(path)
 begin
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database)
   Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION)).run
 ensure
-  # Reached on EOF, which is the ordinary end of a session rather than an
-  # exceptional one. Closing here matters more than it looks: with WAL
-  # auto-checkpointing off (ADR-0015) an unclosed connection can leave the
-  # `-wal` sidecar holding rows the `.burl` itself does not, and every
-  # mutating tool has already saved, so this is the last chance to leave
-  # the file in the self-contained state ADR-0010 promises.
-  database.close
+  # A live exporter is flushed before the process exits. Without this a
+  # short session -- list some tools, exit -- can close before its
+  # batch's own tick fires, and the spans that described it never leave
+  # the machine; `Exporter#shutdown` is flush-then-stop, on the export
+  # fiber, never blocking this one past its own timeout.
+  #
+  # In its own `begin/ensure` so a failure here -- there should not be
+  # one; `Exporter#shutdown` does not raise in the paths this shard
+  # exercises, but "should not" is not "cannot" -- still reaches the
+  # database close below rather than skipping it.
+  begin
+    exporter.try(&.shutdown)
+  rescue exception
+    STDERR.puts "burl-mcp: could not flush tracing: #{exception.class}: #{exception.message}"
+  ensure
+    # Reached on EOF, which is the ordinary end of a session rather than an
+    # exceptional one. Closing here matters more than it looks: with WAL
+    # auto-checkpointing off (ADR-0015) an unclosed connection can leave the
+    # `-wal` sidecar holding rows the `.burl` itself does not, and every
+    # mutating tool has already saved, so this is the last chance to leave
+    # the file in the self-contained state ADR-0010 promises.
+    database.close
+  end
 end
