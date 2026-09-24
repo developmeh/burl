@@ -10,7 +10,7 @@
 # fast loop fast.
 { ... }:
 {
-  perSystem = { pkgs, lib, ... }:
+  perSystem = { config, pkgs, lib, ... }:
     let
       # This shard's version comes from its own `shard.yml`, not from
       # `VERSION`. `todotxt/flake-module.nix` argues that exception to
@@ -116,5 +116,25 @@
           cp -r generated-docs/. $out/
         '';
       };
+
+      # The docs package, gated. `nix/docs/flake-module.nix` does exactly
+      # this for the aggregate -- `checks.burl-docs =
+      # config.packages.burl-docs` -- and the reason is the same: a docs
+      # build that nothing in `nix flake check` evaluates is a build that
+      # breaks silently, and `crystal docs` is a second compiler front end
+      # over the same source, so it catches things a spec run does not.
+      #
+      # A line rather than a derivation: the package IS the check, and
+      # wrapping it in a `runCommand` that touches `$out` would add a
+      # layer that can only fail for reasons of its own.
+      #
+      # **This shard is NOT in the aggregated docs site**, which is a
+      # separate omission and deliberately not fixed from here --
+      # `nix/docs/flake-module.nix` copies `burl-backend`, `ui` and
+      # `raylib-widgets` into one tree and adding a fourth is that
+      # module's decision. See *Open* for the full list of places a new
+      # shard has to register itself, which is longer than anybody
+      # expects and is written down nowhere.
+      checks.burl-otel-docs = config.packages.burl-otel-docs;
     };
 }
