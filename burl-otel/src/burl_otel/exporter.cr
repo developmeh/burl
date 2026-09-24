@@ -505,7 +505,17 @@ module Burl
         # `outcome.status` has always been here; it used to stop at this
         # line and be re-derived downstream from the detail string's
         # `HTTP nnn` prefix. See `Health#last_failure_status`.
-        @health.record_failure(outcome.kind, outcome.detail, outcome.status)
+        #
+        # `lost:` is `encoded.count` and is only ever passed here. These
+        # items left the queue, were encoded and were POSTed, and the
+        # POST failed after `Transport` exhausted its own retries --
+        # `Queue#drain` took them and nothing puts them back, so this is
+        # the one and only moment they can be counted. `encoded.count`
+        # rather than `items.size`: the encoder may have skipped some,
+        # and those are already in `#dropped` by way of
+        # `encoded.skipped` a few lines up in `#export_batch`. Counting
+        # them here too would report one span lost twice.
+        @health.record_failure(outcome.kind, outcome.detail, outcome.status, lost: encoded.count)
 
         congested?(outcome) ? advance_backoff : clear_backoff
       end

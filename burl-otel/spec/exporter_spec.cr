@@ -318,6 +318,56 @@ describe Burl::OTel::Exporter do
       end
     end
 
+    # The third loss, and the example is written so the other two cannot
+    # be what it is reading.
+    #
+    # The queue is 64 deep and three items are pushed, so **nothing
+    # overflows** and `#dropped` must stay 0. The collector is not there
+    # at all, so nothing is accepted and `#rejected` must stay 0. What
+    # is left is three spans that left the queue, were encoded, were
+    # POSTed and did not arrive -- which before this counter showed only
+    # as `State::Failing` and a `last_failure`, understating the outage
+    # by the entire cost of it.
+    #
+    # `batch_size: 1` so each export is its own POST and the arithmetic
+    # is three failures of one rather than one failure of an amount the
+    # test would have to predict.
+    it "counts a batch drained, POSTed and lost, separately from an overflow" do
+      transport = Burl::OTel::Transport.new(
+        refused_endpoint,
+        timeout: 500.milliseconds,
+        max_attempts: 1,
+        sleeper: no_sleep,
+      )
+      queue = Burl::OTel::Queue(String).new(capacity: 64, batch_size: 1)
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: queue,
+        tick: 1.millisecond,
+        backoff_steps: [1.millisecond],
+        resolver: fixed_resolver,
+      )
+
+      begin
+        3.times { |index| exporter.export("item-#{index}") }
+
+        wait_until(10.seconds) { exporter.health.lost >= 3 }.should be_true
+
+        exporter.health.lost.should eq 3
+        # The discrimination, and the reason this is a separate example
+        # rather than two more lines on the overflow one above: a
+        # counter that moved when any loss happened would satisfy
+        # `lost == 3` here by accident.
+        exporter.health.dropped.should eq 0
+        exporter.health.rejected.should eq 0
+        exporter.health.sent.should eq 0
+        queue.dropped.should eq 0
+      ensure
+        exporter.stop
+      end
+    end
+
     # `Outcome#retryable?` is FALSE for a refused connection, and
     # correctly so -- `Transport` must not re-POST it three times inside
     # one attempt. Whether the runtime should pause before building the

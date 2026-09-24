@@ -143,6 +143,31 @@ module Burl
       # Items the collector itself refused, from `partialSuccess`.
       getter rejected : Int64 = 0_i64
 
+      # Items that left the queue, were encoded, were POSTed, and did
+      # not arrive -- because the POST failed after `Transport` had
+      # exhausted its own retries.
+      #
+      # **It is a third loss, and the other two could not carry it.**
+      # `#dropped` is what the *queue* discarded for want of room, which
+      # is a loss that happens before anything is sent; `#rejected` is
+      # what a *working* collector refused out of a batch it accepted.
+      # A batch drained and then lost to a refused connection is neither,
+      # and before this it showed only as `State::Failing` plus a
+      # `last_failure` -- so "tracing stopped working" was reportable
+      # and "and took 4,096 spans with it" was not.
+      #
+      # That gap is ADR-0044 §7's own subject one layer in. §7 is about
+      # the record not lying about whether telemetry gets through, and a
+      # record that can say *failing* but not *how much was lost while
+      # failing* understates every outage by exactly the amount that
+      # matters.
+      #
+      # Counted once per batch, on the failure arm of `Exporter#record`
+      # only. The items are gone at that point: `Queue#drain` removed
+      # them and nothing puts them back, so there is no later arm that
+      # could count the same span twice.
+      getter lost : Int64 = 0_i64
+
       getter last_success_at : Time? = nil
       getter last_failure_at : Time? = nil
       getter last_failure_kind : FailureKind = FailureKind::None
@@ -241,8 +266,16 @@ module Burl
         transition(State::Rejecting)
       end
 
+      # `lost` is how many items this failure took with it -- a batch
+      # already drained, encoded and POSTed. **It is a parameter here
+      # rather than a `#record_lost` beside `#record_dropped`, and that
+      # is deliberate**: a separate call makes it possible to record the
+      # failure and forget the loss, which is precisely the shape of the
+      # gap this field closes. Every failure that lost nothing says so
+      # by leaving it at its default, and there is no arm that can
+      # silently mean 0 without having written it.
       def record_failure(kind : FailureKind, detail : String = "",
-                         status : Int32? = nil) : Bool
+                         status : Int32? = nil, lost : Int = 0) : Bool
         @last_failure_at = Time.utc
         @last_failure_kind = kind
         @last_failure_detail = Health.clamp(detail)
@@ -251,6 +284,7 @@ module Burl
         # connection-refused, would be a field describing one failure and
         # a kind describing another -- and a panel would render the pair.
         @last_failure_status = status
+        @lost += lost.to_i64
         transition(State::Failing)
       end
 
