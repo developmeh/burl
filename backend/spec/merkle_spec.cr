@@ -1594,7 +1594,19 @@ describe Burl::Merkle do
 
         reopened = Burl::Database.open(path)
         begin
-          reopened.merkle.tag_mismatches.size.should eq(1)
+          # **Zero, and this read `eq(1)` until #563.** The object is
+          # still planted and the open still succeeds; what changed is
+          # that `Migrate` now *drops* a superseded object on the way in
+          # (ADR-0016 rule 4, enforced at every bump) rather than
+          # carrying it, so the mismatch does not survive its own reopen.
+          #
+          # The property this example is named for is untouched, and the
+          # rest of the block is what asserts it: a database that held
+          # one **opens, reads and saves**. The paragraph above rejected
+          # a *refusal* on the open path for turning a latent defect into
+          # an outage, and that argument still stands -- dropping is not
+          # refusing, and the file below is fully usable.
+          reopened.merkle.tag_mismatches.size.should eq(0)
           Burl::Notes.new(reopened.db).all.map(&.title).should eq(["Alpha"])
           Burl::Notes.new(reopened.db).create(nil, "Beta", body: "two")
           reopened.save

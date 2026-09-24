@@ -519,10 +519,59 @@ module Burl
       object.blocks.compact_map { |hash| @merkle.block_object(hash).text }.join("\n")
     end
 
+    # **This is the line #563 killed burl through, and the guard below
+    # is why it no longer can.**
+    #
+    # `#hash_of` reads `note_hashes`, which a **stale writer** can
+    # repoint at an object in an older `NOTE_TAG`: a long-lived
+    # `burl-mcp` pins its build at process start, and one several
+    # releases behind writes notes in *its* serialisation into a file a
+    # newer build has migrated. Reproduced -- `burl-mcp` 1.53.0
+    # (`burl-note-v6`) appending one line while `burl-ui` 1.55.0 has the
+    # file open used to kill the UI here, because the guidance box is
+    # drawn for the selected note every frame and this ran on it:
+    # `#note_guidance` -> `#note_object` -> `.parse_note` -> raise, past
+    # every rescue in the app.
+    #
+    # **Drawing no guidance is the right answer; losing the window is
+    # not.** An old-tag note object is a note whose *guidance edge* this
+    # build cannot read. It is not a corrupt file and it is not anyone's
+    # text going anywhere -- the note itself still draws from its rows.
+    #
+    # `Merkle#superseded?` rather than a rescue, and its own header
+    # argues that at length: catching `Merkle::Error` here would also
+    # swallow a missing object and a truncated body, which ADR-0016
+    # rule 4 wants loud. This asks the one question it is entitled to.
     def object_for(note_id : Int64) : Merkle::GuidanceObject?
       hash = @merkle.hash_of(note_id)
       return nil unless hash
+      if @merkle.superseded?(hash)
+        Guidance.warn_superseded_once(hash)
+        return nil
+      end
       @merkle.note_guidance(hash)
+    end
+
+    # Said once per process, not once per frame.
+    #
+    # The UI calls `#object_for` on the selected note every frame, so an
+    # unguarded `STDERR.puts` is thousands of lines a second -- and
+    # `Guidance` is constructed per call at several sites, so the flag
+    # cannot live on an instance.
+    #
+    # Worth saying at all because the failure is otherwise **silent and
+    # wrong-looking**: somebody who has just written guidance sees no
+    # guidance, with nothing anywhere connecting that to the stale
+    # server that caused it.
+    @@warned_superseded = false
+
+    def self.warn_superseded_once(hash : String) : Nil
+      return if @@warned_superseded
+      @@warned_superseded = true
+      STDERR.puts "burl: note #{hash[0, 12]}... is recorded against an object written in an " \
+                  "older serialisation, so its guidance is not shown."
+      STDERR.puts "burl: this usually means an older burl or burl-mcp still has this file open. " \
+                  "Restart it, then reopen this file."
     end
 
     # **Unknown is NOT accepted.** A missing row, a row for another

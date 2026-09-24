@@ -1674,14 +1674,26 @@ describe Burl::Migrate do
         notes.merkle.consistent?.should be_true
         notes.merkle.stale_notes.should be_empty
 
-        # The old generation is still there, unreachable, waiting for
-        # `Merkle#gc!` -- `to_v5` left `burl-note-v1` objects the same way
-        # and for the same reason, and `#gc!` walks `object_edges` rather
-        # than parsing bodies precisely so it never has to understand
-        # what it is freeing.
+        # **The old generation is GONE, and this assertion used to say
+        # the exact opposite** (#563, Paul 2026-09-24). It read:
+        #
+        #     The old generation is still there, unreachable, waiting
+        #     for `Merkle#gc!` -- `to_v5` left `burl-note-v1` objects
+        #     the same way and for the same reason
+        #
+        # -- and it was accurate about the code and is the policy that
+        # produced the crash. Leaving a superseded object in the store
+        # leaves something `.parse_note` refuses, and every reader that
+        # reaches one raises past every rescue. So ADR-0016 rule 4 is
+        # enforced at every bump now, not only at migration 21, and the
+        # rehash above is followed by a drop.
+        #
+        # It is quoted rather than deleted because this is the second
+        # half of the answer to "how did old-tag objects come to exist
+        # in a migrated file": the migration kept them **by design**,
+        # and this example is where that design was written down.
         scalar_i(db.db, "SELECT COUNT(*) FROM objects WHERE body LIKE '12:burl-note-v2,%'")
-          .should be > 0
-        notes.merkle.garbage_count.should be > 0
+          .should eq 0
       ensure
         db.close
       end
@@ -2995,6 +3007,123 @@ describe "Burl::Migrate, merge_conflicts.block_set (#525)" do
         db.db.exec "INSERT INTO merge_conflicts " \
                    "(import_id, note_stable_id, block_stable_id, theirs_hash, block_set) " \
                    "VALUES ('i1', 'n1', 'b1', x'00', 'settings')"
+      end
+    end
+  end
+end
+
+# ADR-0016 rule 4 at every bump (#563): an object in a superseded tag is
+# dropped on open, and so is anything that names one.
+#
+# **The fixture is built rather than borrowed, and it carries nobody's
+# notes.** #563's crash was diagnosed against Paul's own notebook; what
+# reproduces the *shape* is three rows — a note object in a superseded
+# tag, a current-tag root that names it, and a `merkle_roots` checkpoint
+# pinning that root. That is exactly the state his file was in, minus
+# every word of his.
+#
+# The stale body is a real current note object with its leading tag
+# netstring swapped, rather than bytes invented here: a hand-written
+# body would stop resembling a note the day the serialisation moves,
+# and the thing under test is the *tag*, which is the one part this
+# keeps honest by spelling a superseded literal.
+private def plant_superseded_object(db : DB::Database) : {String, String}
+  body = db.query_one("SELECT body FROM objects WHERE kind = 'note' LIMIT 1", as: String)
+  stale_body = "16:burl-note-v6,x" + body.byte_slice(body.index(',').not_nil! + 1)
+  stale_hash = Burl::Merkle.digest(stale_body)
+
+  root = Burl::Merkle::Blob.of("root", Burl::Merkle.serialize_root(1, false), [stale_hash])
+
+  db.exec "INSERT INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
+    Burl::Merkle.bin(stale_hash), stale_body.bytesize, stale_body
+  db.exec "INSERT INTO objects (hash, kind, size, body) VALUES (?, 'root', ?, ?)",
+    Burl::Merkle.bin(root.hash), root.text.bytesize, root.text
+  db.exec "INSERT INTO object_edges (parent_hash, child_hash, seq) VALUES (?, ?, 0)",
+    Burl::Merkle.bin(root.hash), Burl::Merkle.bin(stale_hash)
+  db.exec "INSERT INTO merkle_roots (name, hash, kind, created_at) " \
+          "VALUES ('checkpoint:superseded', ?, 'checkpoint', '2026-01-01T00:00:00.000Z')",
+    Burl::Merkle.bin(root.hash)
+
+  {stale_hash, root.hash}
+end
+
+private def object_count(path : String, hash : String) : Int64
+  raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+  begin
+    raw.scalar("SELECT COUNT(*) FROM objects WHERE hash = ?", Burl::Merkle.bin(hash)).as(Int64)
+  ensure
+    raw.close
+  end
+end
+
+describe "superseded objects" do
+  it "drops an old-tag object, the root that names it, and that root's pin" do
+    with_v0_db do |path|
+      Burl::Database.open(path).close
+
+      stale_hash = ""
+      root_hash = ""
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        stale_hash, root_hash = plant_superseded_object(raw)
+        # The red arm. Without this the example would pass on a tree that
+        # never planted anything, which is the one way a drop test can be
+        # green for the wrong reason.
+        raw.scalar("SELECT COUNT(*) FROM objects WHERE hash = ?",
+          Burl::Merkle.bin(stale_hash)).as(Int64).should eq 1
+      ensure
+        raw.close
+      end
+
+      Burl::Database.open(path).close
+
+      object_count(path, stale_hash).should eq 0
+      # The upward closure, and the half that matters most: the root is
+      # in the CURRENT root tag, so a drop that swept only old-tag
+      # objects would leave it behind naming nothing -- turning
+      # "is not a burl-note-v7 object" into "no object ..." from the
+      # same reader.
+      object_count(path, root_hash).should eq 0
+
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name = 'checkpoint:superseded'")
+          .as(Int64).should eq 0
+        # And the live tree is untouched. A drop that took the file's
+        # own tree with it would satisfy every assertion above.
+        raw.scalar("SELECT COUNT(*) FROM merkle_roots WHERE name = 'live'").as(Int64).should eq 1
+        raw.scalar("SELECT COUNT(*) FROM notes").as(Int64).should be > 0
+      ensure
+        raw.close
+      end
+    end
+  end
+
+  it "leaves a file with nothing superseded in it completely alone" do
+    # The no-standing case. Every assertion above is satisfiable by a
+    # drop that fires on everything, and this is what says it does not.
+    with_v0_db do |path|
+      Burl::Database.open(path).close
+
+      before = {} of String => Int64
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        before["objects"] = raw.scalar("SELECT COUNT(*) FROM objects").as(Int64)
+        before["edges"] = raw.scalar("SELECT COUNT(*) FROM object_edges").as(Int64)
+        before["roots"] = raw.scalar("SELECT COUNT(*) FROM merkle_roots").as(Int64)
+      ensure
+        raw.close
+      end
+
+      Burl::Database.open(path).close
+
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.scalar("SELECT COUNT(*) FROM objects").as(Int64).should eq before["objects"]
+        raw.scalar("SELECT COUNT(*) FROM object_edges").as(Int64).should eq before["edges"]
+        raw.scalar("SELECT COUNT(*) FROM merkle_roots").as(Int64).should eq before["roots"]
+      ensure
+        raw.close
       end
     end
   end

@@ -61,6 +61,11 @@ dependencies:
     git: https://git.sr.ht/~ninjapanzer/clay-cr
     commit: 6c49a50c913a1420863d5007f5256aeddaf3d483
 
-crystal: ">= 1.14.0"
+# **1.19.0, and it said 1.14.0 until #563's lane measured it.** Same
+# two reasons `backend/shard.yml` states at its own floor:
+# `src/burl_ui/app.cr` calls `Time.instant` (Crystal 1.19.0), and
+# `burl-backend` above declares `>= 1.19.0`, which this cannot honour
+# from under a lower floor.
+crystal: ">= 1.19.0"
 
 license: MIT

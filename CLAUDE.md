@@ -692,6 +692,19 @@ first and hit anyway:
   needed; the check prints the sentence and stays a single `--check`,
   because one that reformats to decide whether reformatting is needed
   can never fail.
+- **A new shard's name goes in eleven hand-kept lists and nothing
+  compares any two of them (2026-09-24).** The grid — which shard is in
+  which list, measured rather than recalled — is in
+  [`CONTRIBUTING.md`](CONTRIBUTING.md) under *Adding a shard*, and it is
+  worth reading before touching any of them, because **every miss is
+  silent and most of them are silent in the reassuring direction**: an
+  `.ameba.yml` glob for a directory the lint sandbox was never given
+  matches nothing and reports success; a `just format` that skips a
+  shard prints *clean after one pass*. Prove a gate saw the shard by
+  planting the defect it exists to catch and requiring it to name your
+  file — re-reading the configuration cannot distinguish an extended
+  gate from a quiet one.
+
 - **The two gates the fast loop cannot reach (#452).** `crystal spec`
   does not lint and does not read the formatter, so `just spec` being
   green is no evidence about either — and both findings that cost a

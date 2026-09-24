@@ -25,10 +25,32 @@
 #
 # SCOPE, AND WHAT IS DELIBERATELY OUTSIDE IT
 #
-# `Globs` below is the same path list `checks.burl-format` uses (the
-# five shards' `src/`, plus the two root scripts that belong to no
-# shard), so "what is formatted" and "what is linted" are one answer
-# rather than two that drift.
+# `Globs` below used to be described here as "the same path list
+# `checks.burl-format` uses (the five shards' `src/`, plus the two root
+# scripts), so what is formatted and what is linted are one answer
+# rather than two that drift". **Three things in that sentence were
+# wrong, and they were wrong in the direction that stops anyone
+# checking** -- measured 2026-09-24:
+#
+#   - it is **six** shards' `src/` now, not five. `burl-otel` arrived
+#     with #563. A count in a comment is a fact about the world with a
+#     date on it.
+#   - `checks.burl-format` does **not** use this path list. Its fileset
+#     and its `crystal tool format --check` argument list both name
+#     whole shard directories, so the formatter reads `spec/` too --
+#     which the very next paragraph here says ameba deliberately does
+#     not. The two lists agree on *which shards*, never on *which
+#     files*.
+#   - nothing makes them agree even on the shards. They are two
+#     hand-kept lists, and #563 S1 put `burl-otel` in one of them and
+#     not the other; `just format`'s own `paths=()` is a third.
+#
+# The shard-by-shard grid, and the rest of the lists a shard has to be
+# added to, are in [CONTRIBUTING.md](CONTRIBUTING.md) under "Adding a
+# shard". **Adding a path here alone is a silent no-op** -- ameba is
+# given its sources by `nix/lint/flake-module.nix`' fileset, and a glob
+# pointing at a directory the sandbox was never handed matches nothing
+# and reports success.
 #
 # `spec/` is **not** in it, and that is a decision rather than an
 # oversight -- stated here because an unstated one is exactly the #205

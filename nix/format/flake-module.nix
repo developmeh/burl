@@ -34,6 +34,16 @@
 # `nix/` rather than beside one of them -- the same placement
 # `nix/adr/` and `nix/diagrams/` use for a check that reads more than
 # one directory.
+#
+# **The fileset below and the argument list above are two lists, and a
+# shard has to be in both.** A fileset entry without a matching argument
+# copies the source into the sandbox and never opens it; an argument
+# without a fileset entry fails on a path that is not there. `just
+# format`'s `paths=()` is a third copy of the same list, and it is the
+# *fixer* to these two's detector -- the asymmetry that let #563 S1
+# report "clean after one pass" over a shard it had never read.
+# CONTRIBUTING.md's "Adding a shard" has the full grid of which
+# instrument holds which list.
 { ... }:
 {
   perSystem = { pkgs, lib, ... }:

@@ -166,7 +166,7 @@ if ARGV.includes?("--help") || ARGV.includes?("-h")
       -v, --version   print the version and exit
       -h, --help      print this and exit
 
-    Keys: F10 or the footer's menu button opens the menu, #{Burl::UI::ACCEL}-F find, Shift-#{Burl::UI::ACCEL}-F search, #{Burl::UI::ACCEL}-, settings, #{Burl::UI::ACCEL}-S save.
+    Keys: F10 or the footer's menu button opens the menu, #{Burl::UI::ACCEL}-F find, Shift-#{Burl::UI::ACCEL}-F search, #{Burl::UI::ACCEL}-, settings, #{Burl::UI::ACCEL}-S save, click the body text to place a caret in it and Escape to return to the tree.
     USAGE
   exit 0
 end

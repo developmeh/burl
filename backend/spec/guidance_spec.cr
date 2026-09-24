@@ -560,3 +560,59 @@ describe "#525: guidance as an object hung off a note" do
     end
   end
 end
+
+# #563: a stale writer repoints `note_hashes` at an object in an older
+# `NOTE_TAG`, and `#object_for` used to hand that straight to
+# `.parse_note`, which refuses it -- killing burl-ui, because the
+# guidance box is drawn for the selected note on every frame.
+describe "a note recorded against a superseded object" do
+  it "draws no guidance instead of raising" do
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+      Burl::Guidance.new(db.db).set(note.id, ["keep it short"])
+
+      # The stale writer, in one row. A real 1.53.0 `burl-mcp` does this
+      # by serialising the note with its own tag and repointing
+      # `note_hashes`; the effect on this reader is exactly the row
+      # below, and building it here means the example needs no second
+      # binary.
+      body = db.db.query_one("SELECT body FROM objects WHERE kind = 'note' LIMIT 1", as: String)
+      stale_body = "16:burl-note-v6,x" + body.byte_slice(body.index(',').not_nil! + 1)
+      stale_hash = Burl::Merkle.digest(stale_body)
+      db.db.exec "INSERT INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
+        Burl::Merkle.bin(stale_hash), stale_body.bytesize, stale_body
+      db.db.exec "UPDATE note_hashes SET hash = ? WHERE note_id = ?",
+        Burl::Merkle.bin(stale_hash), note.id
+
+      # The red arm: without the guard this raises
+      # `Burl::Merkle::Error: ... is not a burl-note-v7 object`.
+      Burl::Guidance.new(db.db).object_for(note.id).should be_nil
+    end
+  end
+
+  it "still raises when the recorded hash names the wrong KIND of object" do
+    # **The half that keeps ADR-0016 rule 4 loud, and the reason the
+    # guard is a question rather than a rescue.** `rescue Merkle::Error`
+    # around the parse would have swallowed this too, and a hash naming
+    # a *block* is not a version that expired -- it is a caller or a
+    # writer that is wrong, which `Merkle#note_object?`'s own header
+    # says must keep raising.
+    #
+    # Reachable, unlike "names nothing": `note_hashes.hash REFERENCES
+    # objects(hash)`, so a dangling row is refused by the foreign key
+    # and this reader can never meet one. A block object is the nearest
+    # fault it can actually be handed, and its tag is *current*, so
+    # `#superseded?` correctly declines to excuse it.
+    with_test_db do |db|
+      note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
+      block_hash = db.db.query_one("SELECT hex(hash) FROM objects WHERE kind = 'block' LIMIT 1",
+        as: String).downcase
+      db.db.exec "UPDATE note_hashes SET hash = ? WHERE note_id = ?",
+        Burl::Merkle.bin(block_hash), note.id
+
+      expect_raises(Burl::Merkle::Error, /is not a #{Burl::Merkle::NOTE_TAG} object/) do
+        Burl::Guidance.new(db.db).object_for(note.id)
+      end
+    end
+  end
+end

@@ -24,16 +24,26 @@ homepage: https://sr.ht/~ninjapanzer/burl
 # Everything here is stdlib: `http/client`, `openssl`, `json`, `random`.
 # A dependency added below is a decision that has to answer §5's audit
 # on its own account.
-# **1.19.0, not the `>= 1.14.0` every other shard here declares**, and
-# the difference is real rather than tidiness: `Time::Instant` and
-# `Time.instant` arrived in Crystal 1.19.0 as the replacement for the
-# now-deprecated `Time.monotonic`, and `span.cr` times every span with
-# them. A shard resolving on 1.14 would install and then fail to
-# compile, which is the worst of the three possible outcomes.
+# **1.19.0.** `Time::Instant` and `Time.instant` arrived in Crystal
+# 1.19.0 as the replacement for the now-deprecated `Time.monotonic`,
+# and `span.cr` times every span with them. A shard resolving on 1.14
+# would install and then fail to compile, which is the worst of the
+# three possible outcomes.
 #
-# The siblings' floors are wrong for the same reason and are NOT fixed
-# here -- `backend/src/burl/database.cr` and `discovery/browser.cr`
-# already call `Time.instant` under a declared floor of 1.14.0. That is
-# a found-not-fixed for *Open* rather than something this shard should
-# change on its neighbours' behalf.
+# **This used to add "not the `>= 1.14.0` every other shard here
+# declares", and that has stopped being true** -- #563's lane fixed the
+# siblings it named. The enumeration, measured over all seven
+# `shard.yml` in the repo by grepping `Time.instant|Time::Instant`
+# against each shard's `src/`, so a reader can re-run it rather than
+# trust it:
+#
+#   1.19.0, and calls the API:  burl-otel, backend, ui, pglite-embed
+#   1.14.0, and does not:       todotxt, plantuml, raylib-widgets
+#
+# The second row is **not** a claim that 1.14.0 is right for those
+# three. It is the narrower thing that was actually measured: none of
+# them makes a 1.19-only call that this probe can see. Nobody has built
+# them on 1.14, and no gate compares a declared floor against the API a
+# shard uses -- that pair is an instance of the paired-lists class on
+# *Open*, deliberately not built here.
 crystal: ">= 1.19.0"

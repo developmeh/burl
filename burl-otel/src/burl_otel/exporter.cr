@@ -119,32 +119,14 @@ module Burl
       end
     end
 
-    # Told that `Health#state` has just CHANGED, and handed the record
-    # that changed.
-    #
-    # **ADR-0044 §7's third rendering, and the only one of the three with
-    # nowhere to draw.** The panel and the footer are read off `Health`
-    # whenever somebody looks; `burl-mcp` and the CLI have no panel and
-    # no footer, so the only moment either of them can say anything is
-    # the moment the answer changes. Hence an edge and not a poll.
-    #
-    # **It is an EDGE, and that is the property most easily got wrong.**
-    # A collector that is down stays down: a hook called per failed
-    # export would print a line every few seconds for as long as the
-    # outage lasted, which is a log rather than a signal. The edge is
-    # `Health#record_*`'s own `Bool` return and nothing else -- that
-    # record is the single source of truth ADR-0044 §7 forbids a second
-    # of, and this file deliberately keeps no parallel copy of the last
-    # state to compare against.
-    #
-    # It is handed the whole `Health` rather than a state, a kind and a
-    # detail, for the same reason: three arguments assembled here would
-    # be a second, lossier copy of a record the callee can already read.
-    #
-    # It runs on the export fiber. A sink that blocks stalls exporting
-    # and nothing else -- `#export` is still a bounded `Deque` push -- and
-    # a sink that raises is caught; see `#report_transition`.
-    alias TransitionSink = Proc(Health, Nil)
+    # `TransitionSink` and the argument for it now live in `health.cr`,
+    # beside the `#transition` that fires it. It moved there with the
+    # sink itself: `Exporter` was one of two writers to a shared
+    # `Health` and the only one that could reach a sink, which is the
+    # defect that move fixes. `on_transition:` is still an `Exporter`
+    # constructor argument, because that is where every binary supplies
+    # it and because the first transition can happen inside
+    # `#initialize`; it is installed on `@health` there.
 
     # The fiber that exports, and everything about when it runs.
     class Exporter(T)
@@ -212,12 +194,18 @@ module Burl
       # is a `Math.min` nobody has ever run.
       #
       # `on_transition` is the only one of the parameters that is not
-      # for the specs. It is a constructor argument rather than a setter
-      # because **the first transition can happen inside this method**:
-      # a name that will not resolve is recorded below, and a binary that
-      # attached its sink afterwards would be silent about exactly the
-      # failure a person most needs telling about -- tracing that was
-      # never going to work at all.
+      # for the specs. It stays an argument *here*, rather than moving
+      # to `Health.new` with the sink itself, because this is where
+      # every binary supplies it and because **the first transition can
+      # happen inside this method**: a name that will not resolve is
+      # recorded below, and a binary that attached its sink afterwards
+      # would be silent about exactly the failure a person most needs
+      # telling about -- tracing that was never going to work at all.
+      #
+      # What it does now is *install* it on `@health`, first thing, so
+      # the ordering above still holds and the other writer to that same
+      # record -- `Tracer#guard`, via `TraceExporter.tracer` -- is
+      # reported through the same sink. See `Health#on_transition`.
       def initialize(
         @transport : Transport,
         @encode : Proc(Array(T), EncodedBatch),
@@ -227,9 +215,11 @@ module Burl
         @random : Random = Random.new,
         @backoff_steps : Array(Time::Span) = BACKOFF_STEPS,
         resolver : Proc(URI, Socket::IPAddress)? = nil,
-        @on_transition : TransitionSink? = nil,
+        on_transition : TransitionSink? = nil,
       )
         raise ArgumentError.new("backoff_steps must not be empty") if @backoff_steps.empty?
+
+        @health.on_transition = on_transition if on_transition
 
         resolve = resolver || ->(uri : URI) { Exporter.resolve(uri) }
 
@@ -241,10 +231,10 @@ module Burl
           # an unresolvable name usually is. `Health`'s detail is read in
           # a panel row, so it is the class name and the host and never a
           # resolver's prose.
-          report_transition if @health.record_failure(
-                                 FailureKind::ConnectionFailed,
-                                 "could not resolve #{@transport.endpoint.hostname}: #{exception.class.name}"
-                               )
+          @health.record_failure(
+            FailureKind::ConnectionFailed,
+            "could not resolve #{@transport.endpoint.hostname}: #{exception.class.name}"
+          )
         end
       end
 
@@ -469,17 +459,25 @@ module Burl
       # It zeroes, so a second reader would see nothing and a path that
       # skipped it would carry a fortnight-old count for ever.
       #
-      # **It is also the only place `on_transition` fires from on the
-      # ordinary path, and each fire is gated on the `Bool` the record
-      # itself returned.** Writing `report_transition` unconditionally
-      # under any of the three branches below is the defect ADR-0044 §7
-      # exists to prevent: a collector that is down stays down, and this
-      # method runs once per export attempt.
+      # **This used to be the only place `on_transition` fired from on
+      # the ordinary path, with each fire hand-gated on the `Bool` the
+      # record returned** -- and the comment here warned that writing
+      # `report_transition` unconditionally under any branch below would
+      # be the defect ADR-0044 §7 exists to prevent, because a collector
+      # that is down stays down and this method runs once per attempt.
+      #
+      # The edge is now `Health#transition`'s, so the gate is structural
+      # and there is nothing here to get wrong. The warning survives as
+      # history because the thing it warns about is still true; what
+      # changed is that no call site can commit it. The `Bool` returns
+      # are kept -- the specs read them, and they say something the
+      # caller may want -- but nothing in this file branches on one any
+      # more.
       private def record(outcome : Transport::Outcome, encoded : EncodedBatch) : Nil
         dropped = @queue.take_dropped
 
         if outcome.accepted?
-          report_transition if @health.record_success(encoded.count, dropped)
+          @health.record_success(encoded.count, dropped)
           clear_backoff
           return
         end
@@ -491,8 +489,7 @@ module Burl
           # sent would otherwise make `Health#sent` go backwards.
           rejected = outcome.rejected
           rejected = encoded.count.to_i64 if rejected > encoded.count
-          changed = @health.record_partial_success(encoded.count.to_i64 - rejected, rejected, outcome.detail, dropped)
-          report_transition if changed
+          @health.record_partial_success(encoded.count.to_i64 - rejected, rejected, outcome.detail, dropped)
           # ADR-0044 §6: a 200 with `partialSuccess` is a *working*
           # collector, and pausing on it would be backing off from
           # something that is fine.
@@ -508,46 +505,32 @@ module Burl
         # `outcome.status` has always been here; it used to stop at this
         # line and be re-derived downstream from the detail string's
         # `HTTP nnn` prefix. See `Health#last_failure_status`.
-        report_transition if @health.record_failure(outcome.kind, outcome.detail, outcome.status)
+        #
+        # `lost:` is `encoded.count` and is only ever passed here. These
+        # items left the queue, were encoded and were POSTed, and the
+        # POST failed after `Transport` exhausted its own retries --
+        # `Queue#drain` took them and nothing puts them back, so this is
+        # the one and only moment they can be counted. `encoded.count`
+        # rather than `items.size`: the encoder may have skipped some,
+        # and those are already in `#dropped` by way of
+        # `encoded.skipped` a few lines up in `#export_batch`. Counting
+        # them here too would report one span lost twice.
+        @health.record_failure(outcome.kind, outcome.detail, outcome.status, lost: encoded.count)
 
         congested?(outcome) ? advance_backoff : clear_backoff
       end
 
-      # A failure of this shard's own, recorded and reported on the same
-      # terms as any other. Extracted only because there are three
-      # sites and the third of three copies is the one that forgets the
-      # edge.
+      # A failure of this shard's own, recorded on the same terms as any
+      # other. Extracted because there are three sites, and when the
+      # reporting was done by hand the third copy was the one that
+      # forgot the edge. It is one line now for the same reason that
+      # risk is gone.
       #
       # The class name and nothing else, on `DEFAULT_REDACTOR`'s terms:
       # ADR-0044 §3 has no exemption for the exporter's own exceptions,
       # and this detail reaches a stderr line as well as a panel row.
       private def record_internal(exception : Exception) : Nil
-        report_transition if @health.record_failure(FailureKind::Internal, exception.class.name)
-      end
-
-      # Hands the record to the binary's sink, if it has one.
-      #
-      # **A sink that raises is swallowed, and the two alternatives were
-      # both worse.** Letting it out kills the export fiber -- this is
-      # called from inside `#record`, whose caller is `#tick`, whose
-      # rescue would then call this again -- which is ADR-0044's fourth
-      # property broken by the thing reporting on it. Recording a
-      # `FailureKind::Internal` instead would make `Health` say tracing
-      # is failing when exports are arriving perfectly well, and §7's
-      # whole subject is that record not lying about whether telemetry
-      # gets through. So the failure of a *reporter* is not allowed to
-      # become a fact about the *export*, and there is nowhere else in
-      # this shard for it to go: there is no logging here at all, on
-      # purpose (`burl-mcp`'s stdout is a protocol).
-      #
-      # The sinks this is written for are one `IO#puts` each.
-      private def report_transition : Nil
-        sink = @on_transition
-        return if sink.nil?
-
-        sink.call(@health)
-      rescue
-        # Deliberately empty -- see above.
+        @health.record_failure(FailureKind::Internal, exception.class.name)
       end
 
       # Is this the collector being busy or absent, or is it the

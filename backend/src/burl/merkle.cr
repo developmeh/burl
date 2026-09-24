@@ -1072,6 +1072,35 @@ module Burl
       @db.query_one?("SELECT kind FROM objects WHERE hash = :hash", Merkle.bin(hash), as: String)
     end
 
+    # Does the object at `hash` open with a tag this build cannot read?
+    #
+    # **A question, deliberately, rather than a rescue** (#563). The
+    # caller that needs this -- `Guidance#object_for` -- has to survive
+    # a note object a stale writer left in an older `NOTE_TAG`, and the
+    # obvious way to do that is to catch `Merkle::Error` around the
+    # parse. That would be wrong: `Error` is also how a missing object,
+    # a truncated body, a wrong-kind hash and a miscounted edge list
+    # report themselves, and swallowing the tag case means swallowing
+    # those with it. ADR-0016 rule 4's whole value is that a tag
+    # mismatch is **loud**, and this keeps it loud everywhere it is not
+    # explicitly asked about.
+    #
+    # `false` for a hash naming nothing: absence is not a tag problem,
+    # and a caller that must tell those apart already has
+    # `#object_kind`.
+    #
+    # An unknown `kind` reads as superseded rather than as fine, which
+    # is the direction `Merkle#tag_mismatches` already chose for it.
+    def superseded?(hash : String) : Bool
+      row = @db.query_one?("SELECT kind, substr(body, 1, instr(body, ',')) FROM objects WHERE hash = :hash",
+        Merkle.bin(hash), as: {String, String})
+      return false unless row
+      kind, head = row
+      expected = Merkle.tag_prefix(kind)
+      return true if expected.nil?
+      head != expected
+    end
+
     # The tag `#serialize_*` writes first inside an object of this
     # `objects.kind`, or nil for a kind this file does not know.
     #
