@@ -1,0 +1,9 @@
+# #476 (Paul, Q-I and Q-L): Escape out of the editor gives the tree the
+# keys in one press and draws no caret, but keeps the position; Ctrl+E
+# (`edit-body`) re-enters the editor there -- before "claim", where the
+# double-click put it -- rather than at the top of the note. Via a trip
+# to the next note and back, which reloads the editor: without that the
+# editor still holds its own cursor and this would pass with or without
+# the kept position.
+mode EditBody
+body_caret before claim, an *italic*

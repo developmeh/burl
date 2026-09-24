@@ -3,6 +3,7 @@ require "./app"
 require "./app_structured_view"
 require "./body_display"
 require "./markdown"
+require "./source_align"
 require "./table_source"
 
 module Burl
@@ -116,6 +117,15 @@ module Burl
       # top-level blocks, matching how the source itself reads and
       # keeping the line count roughly comparable to the raw view, so
       # toggling between the two doesn't jump the scroll position around.
+      # The body `#markdown_lines` is laying out, for `#attach_source`
+      # (#476). Set at the top of every pass, like the counters beside it.
+      @md_source = ""
+      # And the source ranges of its inline markup -- every emphasis, strong,
+      # strikethrough, link, image and code span, markers included -- which
+      # a reading-view copy widens over whole so the paste is valid
+      # markdown (#476, Paul's answer: whole tokens).
+      @md_markup = [] of {Int32, Int32}
+
       private def markdown_lines(source : String) : Array(StyledLine)
         lines = [] of StyledLine
         # `document` is a plain Crystal object tree holding Crystal
@@ -147,6 +157,9 @@ module Burl
         @md_table_index = 0
         @md_table_cell_ordinal = 0
         @md_source_lines = source.split('\n')
+        # #476: what `#attach_source` aligns drawn text against.
+        @md_source = source
+        @md_markup = markup_ranges(document, source)
         # #522's ordinals, armed here for the two counters' reason and
         # then *not* counted: `#append_list` looks a box's number up by
         # its source line rather than incrementing as it walks, so the
@@ -258,11 +271,13 @@ module Burl
           # handed instead of finding them.
           language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
           open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
+          first_line = lines.size
           BodyDisplay.strip(node.literal).chomp('\n').split('\n').each do |code|
             result = RaylibWidgets::SyntaxHighlighter.tokenize_code(code, language, open)
             open = result.open
             lines << StyledLine.new(code_spans(code, size, result.tokens), indent + STRUCT_INDENT_PX)
           end
+          attach_code_block_source(lines, first_line, node)
         when Markdown.table?(node)
           append_table(lines, node, indent)
         when node.type.block_quote?
@@ -1042,15 +1057,19 @@ module Burl
         node.children.each do |child|
           case
           when child.type.text?
+            first = spans.size
             append_text_with_links(spans, child.literal, color, size, face, strike)
+            attach_source(spans, first, child)
           when child.type.code?
             # Stripped for the same reason a fenced block is; see there.
             # Regular weight even inside a `**bold**` run: inline code is
             # a quotation of source, and the one thing that must stay
             # true of it is that it looks like the characters that were
             # typed.
+            first = spans.size
             spans << StyledSpan.new(BodyDisplay.strip(child.literal), Palette.code, size,
               strike: strike)
+            attach_source(spans, first, child)
           when Markdown.strong?(child)
             # Bold is *weight* now, not only a colour (ticket #64). The
             # `Palette.strong` colour stays alongside it rather than being
@@ -1299,6 +1318,85 @@ module Burl
           at = ref.end_index
         end
         spans << StyledSpan.new(text[at..], color, size, face: face, strike: strike) if at < text.size
+      end
+
+      # Gives the spans `spans[first..]` -- everything one text or code
+      # node just produced -- the source offset of each character (#476).
+      #
+      # After the fact rather than threaded through
+      # `#append_text_with_links`, because that method and
+      # `BodyDisplay.strip` are what make the drawn text differ from the
+      # source, and `SourceAlign` exists so that neither has to report
+      # what it removed.
+      private def attach_source(spans : Array(StyledSpan), first : Int32, node : Markdown::Node) : Nil
+        return if node.source_start < 0 || first >= spans.size
+        attach_source(spans, (first...spans.size).to_a, node.source_start, node.source_end)
+      end
+
+      # The general case: `indices` of `spans`, in drawn order, share one
+      # source range.
+      private def attach_source(spans : Array(StyledSpan), indices : Enumerable(Int32),
+                                from : Int32, to : Int32, source : String = @md_source) : Nil
+        drawn = String.build { |io| indices.each { |i| io << spans[i].text } }
+        offsets = SourceAlign.align(drawn, source, from, to)
+        at = 0
+        indices.each do |i|
+          n = spans[i].text.size
+          spans[i] = spans[i].copy_with(src: offsets[at, n])
+          at += n
+        end
+      end
+
+      # A code block's lines are built straight into `lines` rather than
+      # as one run of spans, and its source range starts at the opening
+      # fence -- whose info string (`crystal`) is exactly the text a
+      # greedy alignment would wrongly match first. So the fence line is
+      # stepped over here, and each drawn line is aligned against its own
+      # source line.
+      private def attach_code_block_source(lines : Array(StyledLine), first_line : Int32,
+                                           node : Markdown::Node) : Nil
+        from, to = node.source_start, node.source_end
+        return if from < 0
+        head = @md_source[from...to].lstrip(' ')
+        if head.starts_with?("```") || head.starts_with?("~~~")
+          newline = @md_source.index('\n', from)
+          return unless newline && newline < to
+          from = newline + 1
+        end
+        # One drawn line per source line, so each is aligned against its
+        # own line only: a blank line or an indent can then never borrow
+        # a neighbour's whitespace.
+        (first_line...lines.size).each do |k|
+          break if from >= to
+          stop = @md_source.index('\n', from) || to
+          stop = to if stop > to
+          spans = lines[k].spans
+          attach_source(spans, (0...spans.size).to_a, from, stop) unless spans.empty?
+          from = stop + 1
+        end
+      end
+
+      # `@md_markup`'s ranges, depth first. A code span's range from cmark
+      # stops inside its backticks, so it is grown over them here; every
+      # other kind already runs from marker to marker.
+      private def markup_ranges(node : Markdown::Node, source : String,
+                                into = [] of {Int32, Int32}) : Array({Int32, Int32})
+        node.children.each do |child|
+          a, b = child.source_start, child.source_end
+          if a >= 0 && !child.type.text? && !child.type.code_block?
+            if child.type.code?
+              while a > 0 && source[a - 1] == '`'
+                a -= 1
+              end
+              while b < source.size && source[b] == '`'
+                b += 1
+              end
+            end
+            into << {a, b}
+          end
+          markup_ranges(child, source, into)
+        end
+        into
       end
     end
   end

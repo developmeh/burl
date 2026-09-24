@@ -1,0 +1,13 @@
+# #476: a click on reading-view text puts a caret under it and stays in
+# the reading view. Before this ticket the same click entered the editor
+# and resolved the pixel against the *source* wrap, landing the caret
+# before `**bold**` -- whatever sat at that pixel in the other layout.
+#
+# The caret is asserted by the source it stands before, which is what a
+# caret means; the golden is what shows it was drawn before "claim".
+mode Tree
+read_focus yes
+read_caret before claim, an *italic*
+read_selection none
+body_caret none
+body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\nputs "hello"

@@ -1,0 +1,6 @@
+# #476: Enter with a reading selection opens the editor with the same
+# source range selected (Paul, Q-D): "claim", caret at its end.
+mode EditBody
+body_caret before , an *italic*
+body_selection 1
+read_caret none

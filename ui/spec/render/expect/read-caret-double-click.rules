@@ -1,0 +1,8 @@
+# #476: the second press of a double-click on reading-view text enters
+# the editor with the caret before the same *text* -- "claim", which the
+# source wraps onto a different row and column from the one clicked
+# (compare body-open-nested's golden). The first press is
+# read-caret-click.
+mode EditBody
+body_caret before claim, an *italic*
+read_caret none

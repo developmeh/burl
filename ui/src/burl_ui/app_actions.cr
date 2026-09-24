@@ -272,7 +272,12 @@ module Burl
           # reason, and a second call is a no-op once the ids agree.
           "edit-body" => -> {
             sync_body_to_selection!
-            @mode = Mode::EditBody if @tree.selected_row
+            if @tree.selected_row
+              @mode = Mode::EditBody
+              # #476: at the reading caret if there is one, else where the
+              # last Escape out of the editor left it (Paul, Q-L).
+              read_resume_in_editor!
+            end
             nil
           },
 
@@ -296,6 +301,13 @@ module Burl
           "nav-back"    => -> { navigate_back! },
 
           "escape" => -> {
+            # #476: a reading caret with the keys is the innermost layer in
+            # `Tree`, so Escape gives the keys back to the tree first and
+            # does nothing else.
+            if @mode == Mode::Tree && read_focus?
+              read_blur!
+              return
+            end
             # #285: the pairs editor is a layer of its own inside
             # `EditBody`, and Escape unwinds one layer at a time -- the
             # key's own branch in `#update_edit_body` says the same of
