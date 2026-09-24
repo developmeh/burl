@@ -1820,3 +1820,44 @@ describe Burl::Merkle do
     end
   end
 end
+
+# #563: `Migrate` has to tell "older than me, rehash it forward" from
+# "newer than me, do not touch it", and `#live_tree_current?` answers
+# false to both.
+describe "Burl::Merkle.tag_from_the_future?" do
+  it "says no to the tags this build writes" do
+    Burl::Merkle::ALL_TAGS.each do |tag|
+      Burl::Merkle.tag_from_the_future?(tag).should be_false
+    end
+  end
+
+  it "says no to an OLDER tag, which is residue and not a newer file" do
+    # The half that must not refuse: every one of these is a tag some
+    # release of burl really wrote, and a file holding them is a file
+    # this build cleans up rather than one it should back away from.
+    Burl::Merkle.tag_from_the_future?("burl-note-v5").should be_false
+    Burl::Merkle.tag_from_the_future?("burl-note-v6").should be_false
+    Burl::Merkle.tag_from_the_future?("burl-tree-v1").should be_false
+  end
+
+  it "says yes to a later version of a tag it knows" do
+    Burl::Merkle.tag_from_the_future?("burl-note-v8").should be_true
+    Burl::Merkle.tag_from_the_future?("burl-block-v2").should be_true
+  end
+
+  it "fails CLOSED on anything it cannot read" do
+    # Deliberately asymmetric, and the header says why: a false yes is a
+    # refusal somebody can read, a false no is a notebook rewritten
+    # backwards.
+    Burl::Merkle.tag_from_the_future?("burl-parsnip-v1").should be_true
+    Burl::Merkle.tag_from_the_future?("burl-note").should be_true
+    Burl::Merkle.tag_from_the_future?("burl-note-vX").should be_true
+    Burl::Merkle.tag_from_the_future?("").should be_true
+  end
+
+  it "compares numerically, not as text" do
+    # `"10" < "9"` as strings, and a tenth bump is not far off.
+    Burl::Merkle.split_tag("burl-note-v10").should eq({"burl-note", 10})
+    Burl::Merkle.tag_from_the_future?("burl-note-v10").should be_true
+  end
+end

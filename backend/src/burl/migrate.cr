@@ -927,6 +927,31 @@ module Burl
     private def self.settle_object_store!(span : Burl::OTel::Span,
                                           conn : DB::Connection) : Bool
       moved = false
+
+      # **The refusal, and it comes before both writes** (#563, Paul's
+      # ruling 2026-09-24).
+      #
+      # `#live_tree_current?` answers false for a tree that is older
+      # than this build *and* for one that is newer, and the two want
+      # opposite treatment. Rehashing the newer one rewrites somebody's
+      # notebook backwards into a serialisation their own build cannot
+      # read -- measured: a 1.53.0 `burl-mcp` merely *opening* a v7 file
+      # turned 93 notes into `burl-note-v6`, with no tool call and
+      # nothing on stderr, and the schema gate could not see it because
+      # a tag bump carries no schema change.
+      #
+      # **The drop is skipped too, and that is not caution.** It sweeps
+      # every object whose tag is not this build's current one -- which,
+      # on a file from the future, is the file. Running it here would
+      # delete the live tree it just declined to rewrite.
+      if Merkle.new(conn).live_tree_from_the_future?
+        STDERR.puts "burl: this file was written by a NEWER burl than this one. " \
+                    "Opening it read-only -- nothing here will modify it."
+        STDERR.puts "burl: upgrade burl, or restart a long-running burl-mcp so it " \
+                    "picks up the current build, then reopen this file."
+        return false
+      end
+
       unless live_tree_current?(conn)
         # On `conn` for `#to_v5`'s reason: this is inside the
         # migration's `BEGIN IMMEDIATE` and a pooled checkout would be a

@@ -66,19 +66,45 @@ module Burl
   # pool's own identity -- not re-run per connection and never per write.
   # `Burl::WriteTransaction.open` reads the cached answer, which costs a
   # hash lookup.
+  # **It caches two facts now, not one** (#563). The second is whether
+  # the file's live tree was written by a *newer* burl, which the schema
+  # cannot answer: a tag bump deliberately carries no schema change, so
+  # a `burl-note-v8` notebook has a schema this build recognises down to
+  # the last column and a tree it cannot read a word of.
+  #
+  # They live together rather than in a second module because they are
+  # one question -- *may this build write to this file* -- asked of one
+  # pool, computed at one moment, and dropped by one `#forget`. A
+  # sibling module would need its own `remember!` at each of the three
+  # open paths, which is a call somebody eventually forgets to add.
   module SchemaKnowledge
     @@unknown = {} of UInt64 => Array(String)
+    @@from_the_future = {} of UInt64 => Bool
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
 
     # Computes and remembers whether `db`'s current schema holds anything
-    # this build's `schema.sql` does not declare. Called once, from
+    # this build's `schema.sql` does not declare, and whether its live
+    # tree was written by a newer burl. Called once, from
     # `Burl::Database.open`/`.create`/`.in_memory`, after any migration
     # has already run -- calling this before that would ask the question
     # of a schema that is about to change and cache the wrong answer for
     # the rest of this database's life.
     def self.remember!(db : DB::Database) : Nil
-      db.using_connection { |conn| @@unknown[db.object_id] = unknown_objects(conn) }
+      db.using_connection do |conn|
+        @@unknown[db.object_id] = unknown_objects(conn)
+        @@from_the_future[db.object_id] = Merkle.new(conn).live_tree_from_the_future?
+      end
+    end
+
+    # Was this file's live tree written by a newer burl than this one?
+    #
+    # `false` for a pool nobody asked, which is the same default
+    # `#unknown_objects_for` takes and for the same reason: a caller
+    # that skipped `#remember!` has a bug, and refusing every write in
+    # the process because of it would be a worse one.
+    def self.from_the_future?(db : DB::Database) : Bool
+      @@from_the_future[db.object_id]? || false
     end
 
     # What `#remember!` found, or an empty list if `db` was never asked
@@ -94,6 +120,7 @@ module Burl
     # opening thousands -- does not grow this table forever.
     def self.forget(db : DB::Database) : Nil
       @@unknown.delete(db.object_id)
+      @@from_the_future.delete(db.object_id)
     end
 
     # The `(type, name)` pairs and per-table column names this build's

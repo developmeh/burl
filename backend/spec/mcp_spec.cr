@@ -7656,3 +7656,73 @@ describe Burl::MCP::Tools do
     end
   end
 end
+
+# #563: the whole tool surface, against a file written by a NEWER burl.
+#
+# **This exists instead of a list of "safe reads", and that is the
+# point.** The obvious way to implement read-only-on-a-newer-file is to
+# decide per tool which reads are allowed. That list is hand-kept, it is
+# not compared to anything, and this repo has been bitten by exactly
+# that shape more than once. So the gates went at the chokepoints --
+# `WriteTransaction` for every write, `Merkle.refuse_tag` for every
+# parse -- and this walks `tools/list` and holds all of them to one
+# rule. A tool added next year is covered without anybody remembering.
+describe "the MCP surface on a file from the future" do
+  it "answers every tool without crashing, without writing, and without calling it damage" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Alpha", body: "one")
+
+      future = "burl-note-v#{Burl::Merkle.split_tag(Burl::Merkle::NOTE_TAG).not_nil![1] + 1}"
+      db.db.query_all("SELECT hex(hash), body FROM objects WHERE kind = 'note'",
+        as: {String, String}).each do |(hex, body)|
+        ahead = "#{future.bytesize}:#{future}," + body.byte_slice(body.index(',').not_nil! + 1)
+        hash = Burl::Merkle.digest(ahead)
+        db.db.exec "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
+          Burl::Merkle.bin(hash), ahead.bytesize, ahead
+        db.db.exec "UPDATE note_hashes SET hash = ? WHERE hex(hash) = ?", Burl::Merkle.bin(hash), hex
+      end
+      # What `Database.open` does after a migration; done by hand here
+      # because the winding-forward happened after this file was opened.
+      Burl::SchemaKnowledge.remember!(db.db)
+      Burl::SchemaKnowledge.from_the_future?(db.db).should be_true
+
+      protocol = Burl::MCP::Protocol.new(Burl::MCP::Tools.new(notes, db))
+      listed = JSON.parse(protocol.handle_line(
+        %({"jsonrpc":"2.0","id":1,"method":"tools/list"})).not_nil!)
+      names = listed["result"]["tools"].as_a.map { |t| t["name"].as_s }
+      names.size.should be > 20
+
+      counts = -> do
+        %w[notes blocks objects note_hashes merkle_roots].map do |table|
+          db.db.scalar("SELECT COUNT(*) FROM #{table}").as(Int64)
+        end
+      end
+      before = counts.call
+
+      names.each do |name|
+        line = protocol.handle_line(
+          %({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"#{name}","arguments":{"id":1}}}))
+        # ADR-0015's rule, and it has to hold on this path too: one
+        # compact line per request, or a client hangs with no error on
+        # either side.
+        line.should_not be_nil
+        text = line.not_nil!
+        text.count('\n').should eq(0)
+
+        # The rule every tool is held to. A raw tag refusal reads as
+        # "your file is corrupt" and sends somebody looking for a
+        # backup; on this file that is false, and `Merkle::FromTheFuture`
+        # is what says so.
+        if text.includes?("is not a #{Burl::Merkle::NOTE_TAG} object")
+          text.should contain("NEWER burl")
+        end
+      end
+
+      # **Nothing wrote.** Every tool that reaches `WriteTransaction`
+      # refused, and this is the assertion that says so without naming
+      # which tools those are.
+      counts.call.should eq(before)
+    end
+  end
+end

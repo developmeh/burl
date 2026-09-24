@@ -437,12 +437,22 @@ module Burl
       # ## `state`, and why `"none"` is not `"off"`
       #
       # `Burl::Trace.tracer.health` is `nil` when no tracer has been
-      # installed in this process, which is **every** burl binary as of
-      # this commit -- nothing calls `Trace.tracer=` yet. That is a
-      # different fact from `enabled: false`, and collapsing the two
-      # would make the manifest unable to tell "the person turned it
-      # off" from "the setting is on and nothing is running", which is
-      # precisely the confusion ADR-0044 §7 exists to prevent.
+      # installed in this process. That is a different fact from
+      # `enabled: false`, and collapsing the two would make the manifest
+      # unable to tell "the person turned it off" from "the setting is
+      # on and nothing is running", which is precisely the confusion
+      # ADR-0044 §7 exists to prevent.
+      #
+      # **This used to add "which is *every* burl binary as of this
+      # commit -- nothing calls `Trace.tracer=` yet", and that stopped
+      # being true in the commit that merged #563.** `ui.cr`, `mcp.cr`
+      # and `backend.cr` all install one when the settings say so. What
+      # is still true is the part this field rests on: no *render
+      # scenario* has one, because the harness hands each scenario a
+      # fresh empty settings file and `ui.cr` resolves tracing above the
+      # script replay. `tracing_status.cr` carries that argument in
+      # full; the distinction drawn here holds either way, and would be
+      # worth drawing on a machine where a tracer *is* installed.
       #
       # ## `status`, and why it is gated on the mode
       #

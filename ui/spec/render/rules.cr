@@ -600,6 +600,10 @@ class Manifest
   getter body_caret_after : String?
   # #476: whether the reading view has the keys (the tree row dims).
   getter? read_focus : Bool
+  # #563: open read-only because a newer burl wrote this file, and the
+  # banner's current sentence (nil when there is no banner).
+  getter? read_only : Bool
+  getter read_only_message : String?
   # The settings panel's shader-trust row (ticket #128): the sentence it
   # drew, and its button's label, or "none" for the two states that draw
   # no button. Empty/"none" for a manifest that predates the row, and for
@@ -873,6 +877,8 @@ class Manifest
     @read_selection_text = j["read_selection_text"]?.try(&.as_s) || ""
     @body_caret_after = j["body_caret_after"]?.try(&.as_s?)
     @read_focus = j["read_focus"]?.try(&.as_bool) || false
+    @read_only = j["read_only"]?.try(&.as_bool) || false
+    @read_only_message = j["read_only_message"]?.try(&.as_s?)
     theme = j["theme"]?
     @theme_id = theme.try(&.["id"].as_s) || ""
     @theme_slots = theme.try(&.["slots"].as_a.map(&.as_s)) || [] of String
@@ -2961,6 +2967,25 @@ class Rules
         focus_want = parts[1] == "yes"
         check "expected read_focus #{parts[1]}, got #{@manifest.read_focus?}" do
           @manifest.read_focus? == focus_want
+        end
+      when "read_only"
+        # #563: `read_only yes` -- this file was written by a newer burl
+        # and the banner is up; `read_only no` -- it was not.
+        only_want = parts[1] == "yes"
+        check "expected read_only #{parts[1]}, got #{@manifest.read_only?}" do
+          @manifest.read_only? == only_want
+        end
+      when "read_only_message"
+        # #563: the banner's sentence, which is how a scenario tells the
+        # resting wording from the refusal flash. **That distinction is
+        # the whole reason this is a separate directive**: an edit
+        # gesture that changes nothing looks exactly like one that was
+        # never delivered, and the wording is the only thing on screen
+        # that can tell them apart.
+        message_want = line.partition(" ")[2]
+        check "expected read_only_message #{message_want.inspect}, " \
+              "got #{@manifest.read_only_message.inspect}" do
+          @manifest.read_only_message == message_want
         end
       when "read_selection"
         # #476: `read_selection *italic* aside` -- the source the reading

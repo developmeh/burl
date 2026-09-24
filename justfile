@@ -590,7 +590,7 @@ format:
     # silently skips a directory reads exactly like a directory with
     # nothing to fix.
     #
-    # This is one of eleven hand-kept lists a shard's name has to appear
+    # This is one of twelve hand-kept lists a shard's name has to appear
     # in, and no two of them are compared by anything. The grid of which
     # shard is in which, measured rather than recalled, is in
     # CONTRIBUTING.md under "Adding a shard".

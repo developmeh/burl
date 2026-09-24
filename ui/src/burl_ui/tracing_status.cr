@@ -10,12 +10,34 @@ module Burl
     # `find.cr` is find's raylib-free half and `task_list.cr` is the task
     # list's, for a reason this file needs more than either of them: the
     # states this sentence exists to describe are states **no render
-    # scenario can reach**. Nothing in burl installs a tracer yet
-    # (`Burl::Trace.tracer` is the disabled singleton in every binary as
-    # of this commit), so `State::Working`, `State::Rejecting` and every
-    # `FailureKind` but `CaUnreadable` are unreachable from a scripted
-    # frame — and `CaUnreadable` only because the panel calls
+    # scenario can reach**, so `State::Working`, `State::Rejecting` and
+    # every `FailureKind` but `CaUnreadable` are unreachable from a
+    # scripted frame — and `CaUnreadable` only because the panel calls
     # `Transport.tls_context` itself, before any socket exists.
+    #
+    # **The conclusion above is unchanged and the reason for it is not.**
+    # This used to say *"Nothing in burl installs a tracer yet
+    # (`Burl::Trace.tracer` is the disabled singleton in every binary as
+    # of this commit)"*, which was true when written and stopped being
+    # true in the commit that merged #563: `ui.cr` installs one, and so
+    # do `mcp.cr` and `backend.cr`.
+    #
+    # What keeps a *scenario* out of those states now is two facts
+    # neither of which is about the binaries. The harness gives each
+    # scenario a **fresh, nonexistent** `BURL_UI_SETTINGS`, so tracing
+    # starts off; and `ui.cr` resolves tracing **above** the
+    # `BURL_UI_SCRIPT` replay, on purpose, so a scripted
+    # `tracing-toggle` writes `settings.json` and cannot install a
+    # tracer in the process it is running in. That ordering is a
+    # correctness rule with its own paragraph in `ui.cr`, and
+    # `tracing-enabled` is the scenario that found it — it used to
+    # perform a real DNS lookup for `collector.example` from inside a
+    # suite whose whole value is being hermetic.
+    #
+    # So: still unreachable, for a reason that now lives in the harness
+    # and in one line's position rather than in the absence of a
+    # feature. If either of those moves, this paragraph is what expires
+    # next.
     #
     # A golden therefore cannot be the instrument here. A spec can:
     # `Health` is a plain object with `#record_success`,

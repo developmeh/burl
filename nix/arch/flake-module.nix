@@ -38,6 +38,18 @@
           ../../ui/src
           ../../todotxt/src
           ../../plantuml/src
+          # #563: burl-otel joins the shape rules. **Measured free
+          # before it was added** -- 251 files became 263 and 3668 defs
+          # became 3793, with **zero** new baseline rows, because no
+          # burl-otel file is over 500 non-comment lines (the largest is
+          # `transport.cr` at 306) and no def is over 60 code lines.
+          #
+          # This is one of arch's **two** lists; the other is the `find`
+          # in `shape-check.sh`. A shard in one and not the other is
+          # silent both ways -- without this line that `find` matches
+          # nothing, and without the `find` entry the source arrives in
+          # the sandbox and nothing walks it.
+          ../../burl-otel/src
         ];
       };
     in

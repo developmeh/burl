@@ -602,7 +602,7 @@ describe "a note recorded against a superseded object" do
     # objects(hash)`, so a dangling row is refused by the foreign key
     # and this reader can never meet one. A block object is the nearest
     # fault it can actually be handed, and its tag is *current*, so
-    # `#superseded?` correctly declines to excuse it.
+    # `.superseded_note_tag?` correctly declines to excuse it.
     with_test_db do |db|
       note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
       block_hash = db.db.query_one("SELECT hex(hash) FROM objects WHERE kind = 'block' LIMIT 1",

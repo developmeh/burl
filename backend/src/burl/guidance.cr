@@ -538,14 +538,31 @@ module Burl
     # build cannot read. It is not a corrupt file and it is not anyone's
     # text going anywhere -- the note itself still draws from its rows.
     #
-    # `Merkle#superseded?` rather than a rescue, and its own header
+    # `Merkle#object_tag` rather than a rescue, and its own header
     # argues that at length: catching `Merkle::Error` here would also
     # swallow a missing object and a truncated body, which ADR-0016
     # rule 4 wants loud. This asks the one question it is entitled to.
     def object_for(note_id : Int64) : Merkle::GuidanceObject?
       hash = @merkle.hash_of(note_id)
       return nil unless hash
-      if @merkle.superseded?(hash)
+      # **Only an OLDER tag is tolerated here, and the split is the
+      # point.** A superseded tag is residue a stale writer left behind:
+      # this note's guidance edge is unreadable, the rest of the file is
+      # fine, and drawing no guidance is the proportionate answer.
+      #
+      # A tag from the **future** is not residue -- it means the whole
+      # file was written by a newer burl -- and degrading quietly there
+      # would be the wrong kindness: the person needs to know their
+      # build is old, which is what `.refuse_tag`'s `FromTheFuture`
+      # says. So that case is deliberately left to raise, and the UI's
+      # read-only banner is what catches it.
+      # And **only an older NOTE tag**, not merely "not the current
+      # one". A `burl-block-v1` in this slot is a wrong hash rather than
+      # an old note and has to keep raising; `.superseded_note_tag?`
+      # is the predicate that says so, and a spec caught this being too
+      # broad the first time it was written.
+      tag = @merkle.object_tag(hash)
+      if tag && Merkle.superseded_note_tag?(tag)
         Guidance.warn_superseded_once(hash)
         return nil
       end

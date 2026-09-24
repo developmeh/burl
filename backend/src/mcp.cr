@@ -112,6 +112,35 @@ elsif refusal = resolved.refusal
 end
 
 database = Burl::Database.open(path)
+
+# #563: this build cannot write to this file, and the path it was
+# launched through may since have become a build that can.
+#
+# **It happens here, before `Server#run`, and that is why there is no
+# session to carry across.** The check needs the file open -- the answer
+# is a fact about its tags, cached by `Database.open` -- and `open` runs
+# before a single byte of JSON-RPC has been read or written. So the
+# handover costs no protocol state: the client's `initialize` has not
+# arrived, nothing is pending, and stdout is untouched. That is a
+# property of where the check sits rather than luck, and moving the
+# check later would cost exactly the complexity it currently avoids.
+#
+# If the launch path is already this build, there is nothing to hand
+# over to and the refusal below is the whole answer -- `Migrate` has
+# already declined to rewrite anything, and `WriteTransaction` will
+# refuse every write with a sentence naming the fix.
+if Burl::SchemaKnowledge.from_the_future?(database.db)
+  if newer = Burl::Relaunch.superseding_build
+    database.close
+    exporter.try(&.shutdown)
+    Burl::Relaunch.exec!(newer, ARGV)
+  end
+  STDERR.puts "burl-mcp: this file was written by a NEWER burl than this build. " \
+              "Serving it READ-ONLY; every write will be refused."
+  STDERR.puts "burl-mcp: upgrade burl, or restart this server so it picks up the " \
+              "current build."
+end
+
 begin
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database)
   Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION)).run

@@ -58,6 +58,47 @@ module Burl
     class Error < Exception
     end
 
+    # The refusal every parser makes when an object does not open with
+    # the tag that parser reads -- **one place, five callers** (#563).
+    #
+    # It exists to route that refusal to the right class, and it is a
+    # chokepoint rather than five edits precisely so the routing cannot
+    # drift apart. A tag *later* than this build's is a file from the
+    # future and gets `FromTheFuture`, which says "upgrade". Everything
+    # else -- an older tag, a tag of the wrong kind, bytes that are not
+    # a tag at all -- keeps the plain `Error` this has always raised,
+    # because those are a file or a caller that really is wrong and
+    # ADR-0016 rule 4 wants them loud.
+    #
+    # `hash` is `""` from `.parse_root_object`, which has never had one
+    # to quote and whose message has always said so.
+    private def self.refuse_tag(hash : String, expected : String, tag : String) : NoReturn
+      where = hash.empty? ? "" : "#{hash} is "
+      detail = "#{where}not a #{expected} object (tag #{tag.inspect})"
+      raise Error.new(detail) unless tag_from_the_future?(tag)
+      raise FromTheFuture.new(
+        "#{detail} -- this file was written by a NEWER burl than this one. " \
+        "Your notes are fine; this build is old. Upgrade burl, or restart a " \
+        "long-running burl-mcp so it picks up the current build.")
+    end
+
+    # An object written by a **newer** burl than this one (#563).
+    #
+    # A subclass of `Error` rather than a sibling, deliberately: every
+    # existing `rescue Merkle::Error` keeps catching it, so nothing that
+    # already handles a bad object starts crashing instead. What the
+    # separate class buys is that a caller which *can* say something
+    # useful -- the MCP server, the UI's banner -- can match on it and
+    # tell a person "upgrade" rather than "your file is corrupt".
+    #
+    # **That distinction is the whole point.** Before this, an old build
+    # meeting a new file reported `is not a burl-note-v7 object (tag
+    # "burl-note-v8")`, which reads as damage and sends somebody looking
+    # for a backup. It is not damage. Their file is fine and their burl
+    # is old.
+    class FromTheFuture < Error
+    end
+
     # The `merkle_roots` row naming the current tree. Every other name in
     # that table is a pin somebody else put there (a peer's fork point, a
     # snapshot), and GC treats them all alike.
@@ -867,7 +908,7 @@ module Burl
       reader = Reader.new(text)
       tag = reader.net
       unless tag == NOTE_TAG
-        raise Error.new("#{hash} is not a #{NOTE_TAG} object (tag #{tag.inspect})")
+        refuse_tag(hash, NOTE_TAG, tag)
       end
       stable_id = reader.net
       parent_stable_id = reader.opt
@@ -942,7 +983,7 @@ module Burl
       reader = Reader.new(text)
       tag = reader.net
       unless tag == GUIDANCE_TAG
-        raise Error.new("#{hash} is not a #{GUIDANCE_TAG} object (tag #{tag.inspect})")
+        refuse_tag(hash, GUIDANCE_TAG, tag)
       end
       block_count = reader.net.to_i? || raise Error.new("block count is not a number")
       reader.done!
@@ -955,7 +996,7 @@ module Burl
     def self.parse_block(hash : String, text : String) : BlockObject
       reader = Reader.new(text)
       tag = reader.net
-      raise Error.new("#{hash} is not a #{BLOCK_TAG} object (tag #{tag.inspect})") unless tag == BLOCK_TAG
+      refuse_tag(hash, BLOCK_TAG, tag) unless tag == BLOCK_TAG
       stable_id = reader.net
       block_text = reader.net
       rich_spans = reader.opt
@@ -971,7 +1012,7 @@ module Burl
     def self.parse_root_object(text : String, edges : Array(String)) : RootObject
       reader = Reader.new(text)
       tag = reader.net
-      raise Error.new("not a #{ROOT_TAG} object (tag #{tag.inspect})") unless tag == ROOT_TAG
+      refuse_tag("", ROOT_TAG, tag) unless tag == ROOT_TAG
       has_settings = reader.flag
       child_count = reader.net.to_i? || raise Error.new("child count is not a number")
       reader.done!
@@ -987,7 +1028,7 @@ module Burl
     def self.parse_settings(hash : String, text : String) : SettingsObject
       reader = Reader.new(text)
       tag = reader.net
-      raise Error.new("#{hash} is not a #{SETTINGS_TAG} object (tag #{tag.inspect})") unless tag == SETTINGS_TAG
+      refuse_tag(hash, SETTINGS_TAG, tag) unless tag == SETTINGS_TAG
       count = reader.net.to_i? || raise Error.new("pair count is not a number")
       pairs = Array({String, String}).new(count) do
         key = reader.net
@@ -1072,33 +1113,59 @@ module Burl
       @db.query_one?("SELECT kind FROM objects WHERE hash = :hash", Merkle.bin(hash), as: String)
     end
 
-    # Does the object at `hash` open with a tag this build cannot read?
+    # Is `tag` an EARLIER version of the note tag -- `burl-note-v6` to
+    # this build's `burl-note-v7`?
+    #
+    # Narrower than "not the current tag" in the two ways that matter,
+    # and both were found by a spec rather than by care (#563):
+    #
+    #   - a tag of another **kind** (`burl-block-v1` in a note's slot)
+    #     is not an old note, it is a wrong hash, and it must keep
+    #     raising;
+    #   - a **later** note tag is a file from the future and gets
+    #     `FromTheFuture` rather than a shrug.
+    #
+    # So the one caller allowed to shrug -- `Guidance#object_for` --
+    # shrugs at exactly the case it was given, and nothing else.
+    def self.superseded_note_tag?(tag : String) : Bool
+      theirs = split_tag(tag) || return false
+      mine = split_tag(NOTE_TAG).not_nil!
+      theirs[0] == mine[0] && theirs[1] < mine[1]
+    end
+
+    # The bare tag the object at `hash` opens with -- `burl-note-v6` --
+    # or nil for a hash naming nothing.
     #
     # **A question, deliberately, rather than a rescue** (#563). The
-    # caller that needs this -- `Guidance#object_for` -- has to survive
-    # a note object a stale writer left in an older `NOTE_TAG`, and the
+    # caller that needs it -- `Guidance#object_for` -- has to survive a
+    # note object a stale writer left in an older `NOTE_TAG`, and the
     # obvious way to do that is to catch `Merkle::Error` around the
     # parse. That would be wrong: `Error` is also how a missing object,
     # a truncated body, a wrong-kind hash and a miscounted edge list
-    # report themselves, and swallowing the tag case means swallowing
-    # those with it. ADR-0016 rule 4's whole value is that a tag
-    # mismatch is **loud**, and this keeps it loud everywhere it is not
-    # explicitly asked about.
+    # report themselves, and swallowing the tag case swallows those with
+    # it. ADR-0016 rule 4's whole value is that a tag mismatch is
+    # **loud**, and returning the tag keeps it loud everywhere nobody
+    # has explicitly asked about it.
     #
-    # `false` for a hash naming nothing: absence is not a tag problem,
-    # and a caller that must tell those apart already has
-    # `#object_kind`.
+    # It hands back the tag rather than a verdict because the two kinds
+    # of mismatch want opposite treatment. An **older** tag is residue:
+    # the object is unreadable, the file is fine, and a reader that can
+    # go without it should -- `.superseded_note_tag?` is that test. A
+    # **newer** tag means the whole file was written by a build ahead of
+    # this one, and the right answer is to say so rather than to quietly
+    # degrade, which is what `.refuse_tag` raising `FromTheFuture` does.
     #
-    # An unknown `kind` reads as superseded rather than as fine, which
-    # is the direction `Merkle#tag_mismatches` already chose for it.
-    def superseded?(hash : String) : Bool
-      row = @db.query_one?("SELECT kind, substr(body, 1, instr(body, ',')) FROM objects WHERE hash = :hash",
-        Merkle.bin(hash), as: {String, String})
-      return false unless row
-      kind, head = row
-      expected = Merkle.tag_prefix(kind)
-      return true if expected.nil?
-      head != expected
+    # An earlier draft returned a `superseded?` boolean instead, and it
+    # could not express that split: it answered true for a `burl-block-v1`
+    # in a note's slot, which is a wrong hash rather than an old note and
+    # has to keep raising. A spec caught it, and the fix was to stop
+    # collapsing the answer.
+    def object_tag(hash : String) : String?
+      body_head = @db.query_one?("SELECT substr(body, 1, instr(body, ',')) FROM objects WHERE hash = :hash",
+        Merkle.bin(hash), as: String)
+      return nil unless body_head
+      index = body_head.index(':') || return nil
+      body_head[(index + 1)..].rchop(",")
     end
 
     # The tag `#serialize_*` writes first inside an object of this
@@ -1115,6 +1182,82 @@ module Burl
       when "settings" then SETTINGS_TAG
       when "guidance" then GUIDANCE_TAG
       end
+    end
+
+    # Every tag this build writes, for a reader that has a tag in hand
+    # and no kind to look it up by.
+    ALL_TAGS = {NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG}
+
+    # A tag split into its stem and its version -- `burl-note-v7` into
+    # `{"burl-note", 7}` -- or nil for anything not of that shape.
+    #
+    # The stem rather than the `objects.kind` because **the two do not
+    # agree**: a root object's kind is `'root'` and its tag is
+    # `burl-tree-v3`. Any mapping from one to the other would be a sixth
+    # place the kind/tag correspondence is written down, and
+    # `.expected_tag` is already the fifth.
+    def self.split_tag(tag : String) : {String, Int32}?
+      index = tag.rindex("-v") || return nil
+      version = tag[(index + 2)..].to_i? || return nil
+      {tag[0...index], version}
+    end
+
+    # Was `tag` written by a build **newer** than this one?
+    #
+    # The question `Migrate` has to ask before it rehashes, and the
+    # distinction one predicate could not make (#563). `live_tree_current?`
+    # answers "is the live tree in my tag" and returns false in two
+    # opposite situations: a tree older than this build, which must be
+    # rehashed forward, and a tree **newer**, which must not be touched
+    # at all. Rebuilding the second is how a 1.53.0 `burl-mcp` rewrote a
+    # v7 notebook down to `burl-note-v6` -- 93 objects, on open, with no
+    # tool call and nothing on stderr.
+    #
+    # **Fails closed in every direction it cannot read.** An unparseable
+    # tag, a stem this build has no tag for, and a version it cannot
+    # compare all answer `true`, because the cost of a false `true` is a
+    # refusal somebody can read and act on, while the cost of a false
+    # `false` is a notebook silently rewritten backwards. Those are not
+    # symmetric and this is not the place to be even-handed about them.
+    def self.tag_from_the_future?(tag : String) : Bool
+      theirs = split_tag(tag) || return true
+      mine = ALL_TAGS.each.compact_map { |t| split_tag(t) }.find { |s| s[0] == theirs[0] }
+      return true unless mine
+      theirs[1] > mine[1]
+    end
+
+    # Was this file's *live* tree written by a build newer than this one?
+    #
+    # **The question `#live_tree_current?` cannot answer** (#563). That
+    # method asks "is the live tree in my tag" and returns false in two
+    # opposite situations -- a tree older than this build, which
+    # `Migrate` must rehash forward, and a tree newer, which it must not
+    # touch at all. Rebuilding the second is how a 1.53.0 `burl-mcp`
+    # rewrote a v7 notebook down to `burl-note-v6`: 93 objects, on open,
+    # with no tool call and nothing on stderr.
+    #
+    # Read off `note_hashes` and the live root object rather than by
+    # walking the tree, which is what the coordinator's rule asks for and
+    # is also the cheap answer: `note_hashes` is one row per note with a
+    # direct join, where the walk is recursive and runs on every open.
+    # The two together cover a pure tag bump in either a note tag or the
+    # root tag, which is the case a schema check misses entirely --
+    # a tag bump deliberately carries no schema change.
+    def live_tree_from_the_future? : Bool
+      tags = [] of String
+      @db.query(<<-SQL) do |rs|
+        SELECT DISTINCT substr(o.body, instr(o.body, ':') + 1,
+                               instr(o.body, ',') - instr(o.body, ':') - 1)
+          FROM note_hashes nh JOIN objects o ON o.hash = nh.hash
+         UNION
+        SELECT DISTINCT substr(o.body, instr(o.body, ':') + 1,
+                               instr(o.body, ',') - instr(o.body, ':') - 1)
+          FROM merkle_roots r JOIN objects o ON o.hash = r.hash
+         WHERE r.name = '#{LIVE_ROOT}'
+        SQL
+        rs.each { tags << rs.read(String) }
+      end
+      tags.any? { |tag| Merkle.tag_from_the_future?(tag) }
     end
 
     # Every tag a reader of `kind` accepts: the current one, plus any

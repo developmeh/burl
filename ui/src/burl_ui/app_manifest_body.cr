@@ -172,6 +172,14 @@ module Burl
         j.field "read_caret_after", @drawn_read_caret ? read_caret.try { |o| source_after(o) } : nil
         j.field "read_selection_text", read_selection_source || ""
         j.field "read_focus", read_focus?
+        # #563: is this notebook open read-only because a newer burl
+        # wrote it, and what is the banner saying right now. Two fields
+        # rather than one because the *flash* is a state a scenario has
+        # to be able to assert separately -- an edit gesture that
+        # changes nothing is indistinguishable from one that was never
+        # delivered unless the banner's wording is readable.
+        j.field "read_only", read_only?
+        j.field "read_only_message", read_only? ? read_only_message : nil
         j.field "body_caret_after", editing_body? ? source_after(body_offset_of(@body_editor.cursor)) : nil
         j.field "body_lines", @body_lines
         # The text the body pane is showing. Model-side (the editor's
