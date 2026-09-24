@@ -394,6 +394,34 @@ behind an env var. An escape hatch is what the next surface inherits by
 copying its neighbour, and a tracing feature that can be talked into not
 verifying is worse than one that refuses.
 
+**But "refuse at the moment it is made" does not cover every setting,
+and the line is whether the fact is static or dynamic.** A CA path that
+will not load is a **typo**: it is a statement about the local
+filesystem, it is false the instant it is typed, and it will never
+become true on its own. Refusing it is right. A hostname that will not
+resolve is a statement about **the network**, and the overwhelmingly
+likely cause is a VPN that is not up *yet*. Refusing that would mean
+tracing cannot be enabled at boot before the tunnel comes up, and cannot
+recover without restarting burl — so a resolution failure is **recorded
+into `Trace.health` and retried**, not refused.
+
+The test for the next setting that has to choose: **can this become true
+without anybody typing anything?** If yes, record and retry. If no,
+refuse while the person is still looking at the panel.
+
+**One residual is known, narrow, and unfixed.** The address is resolved
+once at enable time, on the fiber that enables tracing, which is what
+this document's consequences require. It does **not** stop
+`HTTP::Client` calling `getaddrinfo` again when it reconnects — there is
+no hook on it that takes a resolved address, and rewriting the URI's
+host to the IP would break TLS hostname verification. So for a
+**hostname** endpoint a reconnect can stall the frame for as long as the
+resolver takes. It is a per-outage event rather than a per-batch one,
+`Transport` holds one long-lived client, and Paul's endpoint is an IP —
+which is a fact about his configuration and not about this code. Closing
+it means `Transport` growing a resolved-address parameter and a separate
+TLS hostname, and that is a decision rather than a tidy-up.
+
 **And the expiry worry this raised is bounded, which is worth recording
 because the unbounded version of it was reported first.** The collector's
 *leaf* certificate expires 2026-12-20 and cert-manager renews it, which
