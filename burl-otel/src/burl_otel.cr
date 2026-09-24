@@ -107,8 +107,11 @@ require "./burl_otel/attributes"
 require "./burl_otel/resource"
 require "./burl_otel/queue"
 require "./burl_otel/health"
+require "./burl_otel/redact"
+require "./burl_otel/transport"
 require "./burl_otel/span"
 require "./burl_otel/tracer"
+require "./burl_otel/trace_encoder"
 
 module Burl
   # :nodoc:
