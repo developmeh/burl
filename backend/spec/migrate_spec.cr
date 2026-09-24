@@ -3029,7 +3029,15 @@ end
 # keeps honest by spelling a superseded literal.
 private def plant_superseded_object(db : DB::Database) : {String, String}
   body = db.query_one("SELECT body FROM objects WHERE kind = 'note' LIMIT 1", as: String)
-  stale_body = "16:burl-note-v6,x" + body.byte_slice(body.index(',').not_nil! + 1)
+  # **The prefix is derived, never spelled** -- `wind_tree_forward`
+  # below has always done this and this did not. It read
+  # `"16:burl-note-v6,x"`, and `burl-note-v6` is **12** bytes, so the
+  # netstring declared a length four too long. It passed because the
+  # drop reads the tag through SQL and never parses the object, which
+  # is green for a reason the example is not about; a render seed
+  # copied the same `16:` and died with `netstring is not terminated`.
+  stale = "burl-note-v6"
+  stale_body = "#{stale.bytesize}:#{stale}," + body.byte_slice(body.index(',').not_nil! + 1)
   stale_hash = Burl::Merkle.digest(stale_body)
 
   root = Burl::Merkle::Blob.of("root", Burl::Merkle.serialize_root(1, false), [stale_hash])

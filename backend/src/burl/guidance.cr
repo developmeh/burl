@@ -550,19 +550,27 @@ module Burl
       # this note's guidance edge is unreadable, the rest of the file is
       # fine, and drawing no guidance is the proportionate answer.
       #
-      # A tag from the **future** is not residue -- it means the whole
-      # file was written by a newer burl -- and degrading quietly there
-      # would be the wrong kindness: the person needs to know their
-      # build is old, which is what `.refuse_tag`'s `FromTheFuture`
-      # says. So that case is deliberately left to raise, and the UI's
-      # read-only banner is what catches it.
-      # And **only an older NOTE tag**, not merely "not the current
-      # one". A `burl-block-v1` in this slot is a wrong hash rather than
-      # an old note and has to keep raising; `.superseded_note_tag?`
-      # is the predicate that says so, and a spec caught this being too
-      # broad the first time it was written.
+      # **A tag from the future is tolerated here too, and that is a
+      # correction.** The first version left it to raise, reasoning that
+      # somebody whose whole file is ahead of their build needs telling
+      # rather than a shrug. True, and not this method's job:
+      # `#object_for` runs on the selected note *every frame*, so
+      # raising meant burl-ui could not open such a file at all -- it
+      # died on frame one with `FromTheFuture`, which is #563's crash
+      # again wearing a better message. The telling belongs to the
+      # footer, said once and calmly; this is a draw path, and a draw
+      # path must not throw.
+      #
+      # Found by driving a `burl-note-v8` fixture through the real
+      # binary. **No spec could have**: they exercise the SQL path and
+      # never reach a frame.
+      #
+      # Still **only a NOTE tag**, not merely "not the current one". A
+      # `burl-block-v1` in this slot is a wrong hash rather than a note
+      # of any version and keeps raising -- a spec caught that the first
+      # time this predicate was written too broad.
       tag = @merkle.object_tag(hash)
-      if tag && Merkle.superseded_note_tag?(tag)
+      if tag && Merkle.other_note_tag?(tag)
         Guidance.warn_superseded_once(hash)
         return nil
       end

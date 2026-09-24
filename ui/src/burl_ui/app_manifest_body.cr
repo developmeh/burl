@@ -173,13 +173,23 @@ module Burl
         j.field "read_selection_text", read_selection_source || ""
         j.field "read_focus", read_focus?
         # #563: is this notebook open read-only because a newer burl
-        # wrote it, and what is the banner saying right now. Two fields
-        # rather than one because the *flash* is a state a scenario has
-        # to be able to assert separately -- an edit gesture that
-        # changes nothing is indistinguishable from one that was never
-        # delivered unless the banner's wording is readable.
-        j.field "read_only", read_only?
-        j.field "read_only_message", read_only? ? read_only_message : nil
+        # wrote it, and what the footer said about it. Two fields rather
+        # than one because the *flash* is a state a scenario has to
+        # assert separately -- an edit gesture that changes nothing is
+        # indistinguishable from one that was never delivered unless the
+        # wording is readable.
+        #
+        # **As drawn, not as asked**, and the difference is not
+        # pedantry: `#write_manifest` runs after the window has closed,
+        # `Database#close` has by then called `SchemaKnowledge.forget`,
+        # and a live `#read_only?` therefore answers `false` for every
+        # file. A real frame showed the footer reading
+        # `read-only: written by a newer burl, upgrade to edit` beside
+        # `"read_only": false` in its own manifest -- the two halves of
+        # one frame disagreeing, with the half a `.rules` file reads
+        # being the wrong one. Same contract as `footer.save`.
+        j.field "read_only", drawn_read_only?
+        j.field "read_only_message", drawn_read_only_message
         j.field "body_caret_after", editing_body? ? source_after(body_offset_of(@body_editor.cursor)) : nil
         j.field "body_lines", @body_lines
         # The text the body pane is showing. Model-side (the editor's

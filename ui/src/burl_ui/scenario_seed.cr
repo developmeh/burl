@@ -108,11 +108,35 @@ module Burl
       # app down before `InitWindow` and reach the harness as "burl-ui
       # exited nonzero", a long way from a bad line of SQL.
       def self.apply!(database : Burl::Database, spec : String? = ENV[ENV_VAR]?) : Nil
-        parse(spec).each do |statement|
+        statements = parse(spec)
+        return if statements.empty?
+
+        statements.each do |statement|
           database.db.exec(statement)
         rescue ex
           STDERR.puts "burl: #{ENV_VAR} could not run #{statement.inspect}: #{ex.message}"
         end
+
+        # **A seed changes the file, so the facts cached *about* the file
+        # have to be recomputed** (#563).
+        #
+        # `SchemaKnowledge.remember!` runs once inside `Database.open` --
+        # before this -- and caches two answers for the life of the pool:
+        # whether the schema holds anything this build does not
+        # recognise, and whether the live tree was written by a newer
+        # burl. A seed can make either true.
+        #
+        # Without this, a scenario planting a `burl-note-v8` object gets
+        # a frame whose footer says the file is fine while
+        # `WriteTransaction` refuses every write -- the two halves of the
+        # app disagreeing, which is worse than either answer alone and
+        # exactly the state #563 is about.
+        #
+        # Unconditional rather than "only when the seed touched
+        # `objects`": deciding which statements could matter is another
+        # hand-kept list of the kind this repo keeps being caught by, and
+        # the recompute is two queries against a fixture-sized database.
+        SchemaKnowledge.remember!(database.db)
       end
     end
   end
