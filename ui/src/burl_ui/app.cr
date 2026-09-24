@@ -5432,6 +5432,21 @@ module Burl
           # keyboard takes it, so neither is the one that mysteriously
           # does not paste.
         when Mode::Serve then focused_field.try &.insert(clipboard_single_line)
+          # #563's tracing panel, and the argument is the serve panel's
+          # with more force rather than a new one. Its main field is a
+          # **URL** and its other a **filesystem path to a certificate**
+          # -- two things nobody types from memory, and both of which
+          # arrive on a clipboard from a terminal or a README. A panel of
+          # two pasteable fields where Ctrl+V does nothing is the inert
+          # control this panel's own precedent refuses, one layer along:
+          # the gesture is bound on every other field in the app, so its
+          # silence here reads as broken rather than as unimplemented.
+          #
+          # Added at merge rather than by the panel's slice, which
+          # stopped at the edge of its declared `app.cr` exception and
+          # handed this over instead of widening it. That was the right
+          # call; this is the other half of it.
+        when Mode::Tracing then focused_field.try &.insert(clipboard_single_line)
         end
       end
 

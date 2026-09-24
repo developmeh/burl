@@ -98,6 +98,14 @@ require "./burl_ui/app_help"
 # it here. See `app_serve.cr`'s header for what it means and ADR-0034
 # §6's 2026-09-06 amendment for the guarantee it narrows.
 require "./burl_ui/app_serve"
+
+# #563 S6b's Tracing panel, on `app_serve`'s terms: the settings
+# popup strip is the door into it, and every `app_*.cr` is required from
+# here. It lived in `app_settings.cr` while S6b and the
+# span-instrumentation slice were in parallel worktrees, because this
+# file was the other lane's -- moved here at the merge, which is what
+# the paragraph it carried asked for.
+require "./burl_ui/app_tracing"
 require "./burl_ui/app_rich_text"
 require "./burl_ui/app_guidance"
 require "./burl_ui/app_reflow"

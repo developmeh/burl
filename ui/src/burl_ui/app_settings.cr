@@ -4,13 +4,6 @@ require "./shader_feature"
 # `Footer.truncate`, for the shader row's sentence -- the same shortener
 # the offer strip measures its own message with.
 require "./footer"
-# #563 S6b's Tracing panel, which this file's popup strip is the door
-# into. **Every other `app_*.cr` is required from `ui.cr` and this one is
-# not**, which is a lane boundary rather than a decision: S6b and the
-# span-instrumentation slice were built in parallel and `ui.cr` is the
-# other one's file. It belongs in `ui.cr`'s list beside `app_serve` --
-# move it there when the two land, and delete this paragraph with it.
-require "./app_tracing"
 
 module Burl
   module UI
