@@ -89,26 +89,53 @@ module Burl
         )
       end
 
-      # `BURL_TRACE_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
-      # name a *trace* endpoint specifically and are used **as-is**, no
-      # path appended -- the same rule the spec states for the
-      # per-signal variable (ADR-0044 §6). `OTEL_EXPORTER_OTLP_ENDPOINT`
-      # is the one **base**, and `/v1/traces` is appended to it; getting
-      # this backwards is, in the ADR's own words, "the most likely
-      # thing to get wrong". `settings.json`'s `tracing_endpoint` is
-      # named the same way burl's own env override is (a *trace*
-      # endpoint, not a generic OTLP base) and is treated identically:
-      # as-is.
+      # **Two vocabularies meet here, and which one a value belongs to
+      # is decided by who wrote it rather than by what it is called.**
+      #
+      # The two `OTEL_*` variables follow the OpenTelemetry spec exactly,
+      # because somebody exporting them is speaking that spec and expects
+      # its rules: `OTEL_EXPORTER_OTLP_ENDPOINT` is a **base** and
+      # `/v1/traces` is appended to it, while
+      # `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is **per-signal** and is
+      # used as-is. Getting those two backwards is, in ADR-0044 §6's own
+      # words, the most likely thing to get wrong, and the spec holds
+      # both directions.
+      #
+      # **burl's own two are bases**, and that is a decision about the
+      # panel rather than about the names. The approved wireframe's
+      # field is captioned *"Collector address"* and hinted
+      # `https://host:4318` -- a person types where the collector lives,
+      # not a URL path. So `settings.json`'s `tracing_endpoint`, and
+      # `BURL_TRACE_ENDPOINT` which exists to override it, get the
+      # treatment the person typing them expects.
+      #
+      # **This reverses S6a's own reading and the reversal is recorded
+      # rather than quietly applied**, because the names really do point
+      # the other way: that slice inferred from "a *trace* endpoint"
+      # that these must be per-signal, which is sound about the names
+      # and wrong about the product. The next person to read this will
+      # have the identical thought.
+      #
+      # **What none of it may do is flatten the distinction.**
+      # `Transport.endpoint` takes `generic:` and `per_signal:` and
+      # decides for itself, so a resolver handing back a bare string
+      # would leave the append happening in one of two layers depending
+      # on which keyword its caller happened to pick -- one rule, half
+      # implemented in each of two places, which is the drift shape this
+      # repo keeps paying for. Everything below returns a **finished
+      # URL**, and the wiring hands it to `Transport` as `per_signal:`
+      # precisely because the decision is already made. One place
+      # appends, and both sides say so.
       #
       # A blank string at any tier does not stop the search -- an empty
       # `BURL_TRACE_ENDPOINT=""` is indistinguishable from an unset one
       # to every other reader of this environment, and falling through
       # to the next tier is what `String#presence` gives for free.
       private def self.resolve_endpoint(file_endpoint : String) : String?
-        ENV["BURL_TRACE_ENDPOINT"]?.presence ||
+        ENV["BURL_TRACE_ENDPOINT"]?.presence.try { |base| append_traces_path(base) } ||
           ENV["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"]?.presence ||
           ENV["OTEL_EXPORTER_OTLP_ENDPOINT"]?.presence.try { |base| append_traces_path(base) } ||
-          file_endpoint.presence
+          file_endpoint.presence.try { |base| append_traces_path(base) }
       end
 
       private def self.append_traces_path(base : String) : String

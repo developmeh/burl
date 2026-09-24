@@ -167,6 +167,27 @@ all, since no panel is ever opened for it:
       > settings.json
       > off
 
+**An ambient `OTEL_*` endpoint does not switch tracing on by itself.**
+The gate is `BURL_TRACE` when that variable is present at all, and
+`settings.json`'s `tracing_enabled` otherwise. Those `OTEL_*` variables
+are routinely exported for a whole machine or container by something
+that is not burl — a service mesh, a cluster-wide sidecar convention —
+and starting to export because an ambient variable happens to exist is
+the kind of thing §3 spends a section refusing to do quietly. They
+answer *where to send*, never *whether to send*.
+
+**And burl's own endpoint keys are bases, while the `OTEL_*` pair
+follows the spec.** `OTEL_EXPORTER_OTLP_ENDPOINT` is a base and
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is per-signal, because somebody
+exporting those is speaking that spec and expects its rules.
+`settings.json`'s `tracing_endpoint` and `BURL_TRACE_ENDPOINT` get
+`/v1/traces` appended, because the panel's field is captioned *Collector
+address* and hinted `https://host:4318` — **the wireframe decides this,
+not the key's name**, and the name argues the other way. One layer
+appends and hands `Transport` a finished URL; splitting that decision
+across the resolver and the transport would be one rule half-implemented
+in two places.
+
 **`burl-mcp` follows the machine's settings**, per Paul's ruling — the
 same `settings.json`, found by the same resolution, so enabling tracing
 in burl-ui's panel enables it for MCP on that machine. That resolution is

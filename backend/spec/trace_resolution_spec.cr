@@ -87,21 +87,53 @@ describe Burl::Trace::Resolution do
   end
 
   describe "precedence: BURL_TRACE_ENDPOINT > OTEL_EXPORTER_OTLP_ENDPOINT > settings.json" do
-    it "settings.json's tracing_endpoint is used when nothing else is set" do
-      resolve(enabled: true, endpoint: "http://from-file:4318").endpoint.should eq("http://from-file:4318")
+    # The panel's field is captioned "Collector address" and hinted
+    # `https://host:4318`, so what a person types is a BASE and burl
+    # appends the path. Asserting the appended form is what makes Paul's
+    # own configuration -- `https://192.168.1.180:4318` typed into that
+    # field -- reach `/v1/traces` rather than the collector's root.
+    it "settings.json's tracing_endpoint is a base and gets /v1/traces appended" do
+      resolve(enabled: true, endpoint: "http://from-file:4318").endpoint.should eq("http://from-file:4318/v1/traces")
     end
 
-    it "OTEL_EXPORTER_OTLP_ENDPOINT overrides settings.json" do
+    it "OTEL_EXPORTER_OTLP_ENDPOINT overrides settings.json, and is a base too" do
       with_env(OTEL_EXPORTER_OTLP_ENDPOINT: "http://from-env:4318") do
         resolve(enabled: true, endpoint: "http://from-file:4318").endpoint.should eq("http://from-env:4318/v1/traces")
       end
     end
 
-    it "BURL_TRACE_ENDPOINT overrides OTEL_EXPORTER_OTLP_ENDPOINT, which overrides settings.json" do
-      with_env(BURL_TRACE_ENDPOINT: "http://from-burl-env:4318/v1/traces",
+    # `BURL_TRACE_ENDPOINT` exists to override the panel's field, so it
+    # takes the panel's treatment rather than the spec's per-signal one
+    # -- `resolve_endpoint`'s comment records why the names argue the
+    # other way and lose.
+    it "BURL_TRACE_ENDPOINT overrides OTEL_EXPORTER_OTLP_ENDPOINT, and is a base too" do
+      with_env(BURL_TRACE_ENDPOINT: "http://from-burl-env:4318",
         OTEL_EXPORTER_OTLP_ENDPOINT: "http://from-otel-env:4318") do
         resolve(enabled: true, endpoint: "http://from-file:4318").endpoint.should eq("http://from-burl-env:4318/v1/traces")
       end
+    end
+
+    # The failure the base/per-signal split exists to prevent, in the
+    # direction nobody tests for. A rule that appended EVERYWHERE would
+    # satisfy all three examples above and produce `/v1/traces/v1/traces`
+    # here; the spec's per-signal variable is the one value that must
+    # come through untouched.
+    it "does NOT append to the per-signal variable, so a full path is not doubled" do
+      with_env(OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "http://per-signal:4318/v1/traces") do
+        resolve(enabled: true, endpoint: "http://from-file:4318").endpoint.should eq("http://per-signal:4318/v1/traces")
+      end
+    end
+
+    # And the same hazard from burl's own side: somebody who pastes a
+    # full URL into the panel rather than an address. `#chomp('/')` makes
+    # a trailing slash harmless; a path is not a slash. This case stays
+    # wrong, and asserting it makes that a recorded decision rather than
+    # a surprise -- the panel hint is the mitigation, and if it turns out
+    # not to be enough the fix belongs in the field's validation rather
+    # than in guessing here about what somebody meant.
+    it "appends to a panel value that already carries the path, which is the accepted cost" do
+      resolve(enabled: true, endpoint: "http://pasted:4318/v1/traces")
+        .endpoint.should eq("http://pasted:4318/v1/traces/v1/traces")
     end
   end
 
