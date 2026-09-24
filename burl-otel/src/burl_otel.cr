@@ -77,12 +77,26 @@
 #     TRACES ONLY              `metrics.cr` would sit beside these
 #       span.cr         a span, its ids, its timing
 #       tracer.cr       `Tracer`, the disabled no-op, `#span`
-#       trace_encoder.cr spans -> an OTLP/JSON `/v1/traces` body
+#       trace_encoder.cr spans -> an OTLP/JSON `/v1/traces` body,
+#                       PLUS `OtlpJson`, which is signal-agnostic and
+#                       is lodging in a traces file -- see below
 #
 # A metrics exporter posts to `/v1/metrics` through the *same*
 # `Transport`, with the *same* `Resource`, `Queue` and `Health`. If a
 # change makes one of the six signal-agnostic files know the word
 # "span", that is the seam closing and it should be resisted.
+#
+# **One thing is in the wrong column today and this says so rather than
+# letting the map quietly disagree with the territory.** `OtlpJson` --
+# the `KeyValue`/`AnyValue` mapping every OTLP signal shares -- lives
+# inside `trace_encoder.cr`. It is signal-agnostic and both that file's
+# header and its own comment say so. It is not extracted yet because a
+# `json_encoding.cr` with exactly one caller is speculative generality,
+# and §8 is direction rather than scope.
+#
+# **The day a second encoder exists it MOVES rather than being copied.**
+# That is the whole instruction, and it is written here rather than only
+# beside the code because this block is the map somebody reads first.
 #
 # ## The auto-instrumentation seam
 #
