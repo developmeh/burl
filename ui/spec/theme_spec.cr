@@ -458,6 +458,16 @@ describe Burl::UI::Theme do
     # since 2026-09-24 (it was BLACK, 19.3:1) -- 7.7:1, well above the
     # 4.5:1 WCAG line for body text, and computed rather than eyeballed
     # for the reason the WCAG examples next door are.
+    #
+    # **A pin of the exact value, not a readability floor.** The line
+    # below compares the slot's contrast with the same formula, so this
+    # is the only assertion that checks the COMPUTATION against a number
+    # known independently; a floor would pass a wrong computation that
+    # happened to land above it. A change to burl's heading colour is
+    # meant to trip it, and that is the cost of the independence.
+    # 7.7 was worked by hand from WCAG's formula, not read off a run:
+    # #1d4e89 has luminance 0.0752, RAYWHITE 0.9130, and
+    # (0.9130 + 0.05) / (0.0752 + 0.05) = 7.69.
     t.slot_contrast(13).not_nil!.should be_close(7.7, 0.1)
     t.slot_contrast(13).should eq(t.base0D.contrast(t.base00))
 
