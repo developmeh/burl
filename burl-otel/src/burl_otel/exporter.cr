@@ -505,7 +505,10 @@ module Burl
         # alternative is reporting "it stopped working and lost
         # nothing".
         @health.record_dropped(dropped) if dropped > 0
-        report_transition if @health.record_failure(outcome.kind, outcome.detail)
+        # `outcome.status` has always been here; it used to stop at this
+        # line and be re-derived downstream from the detail string's
+        # `HTTP nnn` prefix. See `Health#last_failure_status`.
+        report_transition if @health.record_failure(outcome.kind, outcome.detail, outcome.status)
 
         congested?(outcome) ? advance_backoff : clear_backoff
       end

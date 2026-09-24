@@ -121,7 +121,7 @@ module Burl
         in Burl::OTel::FailureKind::ConnectionFailed
           "Could not reach the collector."
         in Burl::OTel::FailureKind::HttpError
-          http_sentence(health.last_failure_detail)
+          http_sentence(health.last_failure_status, health.last_failure_detail)
         in Burl::OTel::FailureKind::Timeout
           "The collector did not answer in time."
         in Burl::OTel::FailureKind::PartialSuccess
@@ -144,20 +144,24 @@ module Burl
       # Frame 6: `The collector answered 400. Check the address scheme is
       # https.`
       #
-      # **The status code is read out of the detail string, and that is a
-      # gap in `Health` rather than a style choice.** `Transport::Outcome`
-      # carries `status : Int32?`; `Health#record_failure` takes a kind
-      # and a detail and drops it, so the only place the code survives is
-      # the `HTTP nnn` prefix `Transport#http_detail` puts at the front.
-      # Matching on prose is what `FailureKind`'s own header warns
-      # against, so this does the narrowest possible version of it — an
-      # anchored three-digit match — and falls back to the whole detail
-      # when it does not match, rather than dropping the one fact a
-      # person needs. Giving `Health` a `last_failure_status` would delete
-      # this method, and is a decision for whoever owns that record.
-      private def self.http_sentence(detail : String) : String
-        if match = detail.match(/\AHTTP (\d{3})/)
-          "The collector answered #{match[1]}. Check the address scheme is https."
+      # **The status is a field now, and this method used to parse it out
+      # of prose.** S6b read it back with an anchored `/\AHTTP (\d{3})/`
+      # against the prefix `Transport#http_detail` writes, flagged it as
+      # a gap in `Health` rather than a style choice, and said so. It was
+      # right: `Transport::Outcome` had carried `status : Int32?` all
+      # along and `#record_failure` discarded it, so a fact the record
+      # already held was being re-derived by one of its readers — a
+      # second *derivation*, which is the shape ADR-0044 §7 forbids in
+      # the place it is hardest to see. `Health#last_failure_status`
+      # carries it and the regex is gone.
+      #
+      # **The `nil` arm is not a fallback for a match that failed** —
+      # there is no match to fail any more. It is the honest rendering of
+      # a failure that had no HTTP status at all, which is most of them:
+      # a refused connection, a TLS verification failure, a timeout.
+      private def self.http_sentence(status : Int32?, detail : String) : String
+        if status
+          "The collector answered #{status}. Check the address scheme is https."
         elsif detail.empty?
           "The collector refused the batch."
         else

@@ -109,28 +109,57 @@ describe Burl::UI::TracingStatus do
       line.should_not eq(Burl::UI::TracingStatus.line(unreadable, enabled: true))
     end
 
-    # Frame 6 as approved, including the status code -- which exists in
-    # the sentence only because `Transport#http_detail` writes `HTTP nnn`
-    # at the front of the detail. See `#http_sentence` for why that is a
-    # gap in `Health` rather than a preference.
-    it "reads the status code out of the detail" do
+    # Frame 6 as approved, and the status now comes off `Health` rather
+    # than out of the detail string. S6b parsed it back with an anchored
+    # regex and flagged that as a gap in the record rather than a
+    # preference; the field exists, so the parse is gone.
+    #
+    # **The detail here still says `HTTP 400` while the status is passed
+    # separately, and that is deliberate** -- it is what `Transport`
+    # actually records, so it is also the case in which a regex would
+    # quietly go on working after the field arrived. The example after
+    # this one is the one that cannot be satisfied that way.
+    it "renders the status code off Health" do
       health = Burl::OTel::Health.new
       health.record_dropped(512)
-      health.record_failure(Burl::OTel::FailureKind::HttpError, "HTTP 400: bad request")
+      health.record_failure(Burl::OTel::FailureKind::HttpError, "HTTP 400: bad request", 400)
       Burl::UI::TracingStatus.line(health, enabled: true)
         .should eq("The collector answered 400. Check the address scheme is https. " \
                    "512 spans dropped, retrying.")
     end
 
-    # The fallback, and it is the half that decides whether the regex
-    # above is safe to have written: a detail that does not carry the
-    # prefix must lose the code and keep the diagnosis, never the other
-    # way round.
-    it "keeps the whole detail when the status prefix is not there" do
+    # The one a regex over the detail CANNOT pass: no `HTTP nnn` anywhere
+    # in the prose, the code supplied only as a field. A reader that went
+    # back to parsing would say "the collector refused the batch:
+    # upstream closed" and this goes red.
+    it "renders a status the detail string does not mention" do
+      health = Burl::OTel::Health.new
+      health.record_failure(Burl::OTel::FailureKind::HttpError, "upstream closed", 502)
+      Burl::UI::TracingStatus.line(health, enabled: true)
+        .should eq("The collector answered 502. Check the address scheme is https.")
+    end
+
+    # The `nil` arm, which is no longer a fallback for a failed match --
+    # there is no match to fail. It is a failure that genuinely had no
+    # HTTP status, which is most of them, and the diagnosis must survive.
+    it "keeps the whole detail when there was no status at all" do
       health = Burl::OTel::Health.new
       health.record_failure(Burl::OTel::FailureKind::HttpError, "proxy ate it")
+      health.last_failure_status.should be_nil
       Burl::UI::TracingStatus.line(health, enabled: true)
         .should eq("The collector refused the batch: proxy ate it.")
+    end
+
+    # A status left over from an earlier HTTP failure must not be
+    # rendered beside a fresh failure of another kind. `#record_failure`
+    # assigns the field unconditionally, including the nil; this is that
+    # rule seen from the reader's side, where it would actually mislead.
+    it "does not carry a stale status into the next failure" do
+      health = Burl::OTel::Health.new
+      health.record_failure(Burl::OTel::FailureKind::HttpError, "HTTP 503", 503)
+      health.record_failure(Burl::OTel::FailureKind::ConnectionFailed, "connection refused")
+      health.last_failure_status.should be_nil
+      Burl::UI::TracingStatus.line(health, enabled: true).should_not contain("503")
     end
 
     it "names an unreachable collector" do

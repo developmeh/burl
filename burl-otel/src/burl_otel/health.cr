@@ -126,6 +126,28 @@ module Burl
       # row stays a row.
       getter last_failure_detail : String = ""
 
+      # The HTTP status of the last failure, when it had one.
+      #
+      # **This field exists because its absence forced a reader to parse
+      # prose.** `Transport::Outcome` has carried `status : Int32?` all
+      # along; `#record_failure` took a kind and a detail and dropped it,
+      # so the only surviving copy of the code was the `HTTP nnn` prefix
+      # `Transport#http_detail` writes at the front of the detail string
+      # -- and the Tracing panel was reading it back out with an anchored
+      # regex in order to say *"the collector answered 400"*.
+      #
+      # That is the shape ADR-0044 §7 forbids, in the place it is hardest
+      # to see: not a second record, but a second **derivation** of a
+      # fact this record already had and discarded. A detail string is
+      # for a person to read; a number a UI branches on is a field.
+      #
+      # `nil` for every failure that is not an HTTP response -- a refused
+      # connection, a TLS verification failure, a timeout, an internal
+      # error -- which is most of them, and is why it is nilable rather
+      # than zero. A zero would have to mean "no status" while sorting
+      # and comparing as one.
+      getter last_failure_status : Int32? = nil
+
       getter state : State = State::Unused
 
       # The longest a detail string may be. A failure detail is read in
@@ -158,10 +180,16 @@ module Burl
         transition(State::Rejecting)
       end
 
-      def record_failure(kind : FailureKind, detail : String = "") : Bool
+      def record_failure(kind : FailureKind, detail : String = "",
+                         status : Int32? = nil) : Bool
         @last_failure_at = Time.utc
         @last_failure_kind = kind
         @last_failure_detail = Health.clamp(detail)
+        # Assigned unconditionally, INCLUDING the nil. A status left over
+        # from an earlier HTTP failure, sitting beside a fresh
+        # connection-refused, would be a field describing one failure and
+        # a kind describing another -- and a panel would render the pair.
+        @last_failure_status = status
         transition(State::Failing)
       end
 
