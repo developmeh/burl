@@ -819,6 +819,131 @@ describe Burl::UI::Settings do
   end
 end
 
+# #563, ADR-0044 §4: the collector's address is per machine and never in
+# the `.burl`, so these three follow every other per-person preference's
+# rules rather than getting rules of their own.
+describe "Burl::UI::Settings tracing" do
+  it "defaults to off with a blank endpoint and CA file" do
+    settings = Burl::UI::Settings.new
+    settings.tracing_enabled.should be_false
+    settings.tracing_endpoint.should eq("")
+    settings.tracing_ca_file.should eq("")
+  end
+
+  it "loads a settings.json written before these three keys existed" do
+    # Every file on disk before #563, which is every file on disk today.
+    # `JSON::Serializable` falls back to the declaration default for a
+    # missing key rather than raising, so an old file still parses and
+    # still answers "off" for tracing -- the same consequence
+    # `context_pane_width`'s identical test states two tickets earlier.
+    with_temp_path do |path|
+      File.write(path, %({"font_size":14}))
+      settings = Burl::UI::Settings.load(path)
+      settings.font_size.should eq(14)
+      settings.tracing_enabled.should be_false
+      settings.tracing_endpoint.should eq("")
+      settings.tracing_ca_file.should eq("")
+    end
+  end
+
+  it "round-trips a saved tracing configuration" do
+    with_temp_path do |path|
+      settings = Burl::UI::Settings.new(
+        tracing_enabled: true,
+        tracing_endpoint: "http://lenovo-server:4318",
+        tracing_ca_file: "/etc/ssl/observability-ca.crt")
+      settings.save(path)
+
+      reloaded = Burl::UI::Settings.load(path)
+      reloaded.tracing_enabled.should be_true
+      reloaded.tracing_endpoint.should eq("http://lenovo-server:4318")
+      reloaded.tracing_ca_file.should eq("/etc/ssl/observability-ca.crt")
+    end
+  end
+
+  it "expands a leading ~ in tracing_ca_file, the way #record_recent! expands a path" do
+    settings = Burl::UI::Settings.new(tracing_ca_file: "~/certs/ca.pem")
+    settings.tracing_ca_file.should eq(File.join(Path.home.to_s, "certs", "ca.pem"))
+  end
+
+  it "expands a bare ~ to the home directory" do
+    settings = Burl::UI::Settings.new(tracing_ca_file: "~")
+    settings.tracing_ca_file.should eq(Path.home.to_s)
+  end
+
+  it "leaves an absolute path untouched" do
+    settings = Burl::UI::Settings.new(tracing_ca_file: "/etc/ssl/ca.pem")
+    settings.tracing_ca_file.should eq("/etc/ssl/ca.pem")
+  end
+
+  it "leaves a blank tracing_ca_file untouched" do
+    settings = Burl::UI::Settings.new
+    settings.tracing_ca_file.should eq("")
+  end
+
+  it "does not expand ~ in the stored field, only in the getter" do
+    # `#to_json` writes `@tracing_ca_file` directly, never the expanded
+    # getter -- so a settings.json written on this machine still reads
+    # `~/...` literally, and the expansion travels with the reader
+    # rather than being baked into the file.
+    settings = Burl::UI::Settings.new(tracing_ca_file: "~/certs/ca.pem")
+    settings.to_json.should contain(%q(~/certs/ca.pem))
+  end
+
+  it "is not in PINNABLE, and the exhaustive PORTABLE_KEYS assertion above stays green because of it" do
+    Burl::UI::Settings::PINNABLE.should_not contain("tracing_enabled")
+    Burl::UI::Settings::PINNABLE.should_not contain("tracing_endpoint")
+    Burl::UI::Settings::PINNABLE.should_not contain("tracing_ca_file")
+    Burl::FileSettings::NON_SETTINGS_KEYS.should_not contain("tracing_enabled")
+    Burl::FileSettings::PORTABLE_KEYS.should_not contain("tracing_endpoint")
+  end
+end
+
+# The two implementations of "where is settings.json" -- `ui/`'s own
+# `Burl::UI::Settings.default_path` and the backend reader's
+# `Burl::Trace::Settings.default_path`, spelled twice because
+# `backend/` cannot see `ui/` (ADR-0044 §4) -- on `theme_spec.cr`'s
+# terms for `THEME_OPTIONS`: a spec that CAN see both holds them
+# together, because nothing else will notice if they drift.
+describe "Burl::Trace::Settings.default_path agrees with Burl::UI::Settings.default_path" do
+  it "agrees on the default, unset path" do
+    Burl::Trace::Settings.default_path.should eq(Burl::UI::Settings.default_path)
+  end
+
+  it "agrees once BURL_UI_SETTINGS is set" do
+    with_temp_path do |path|
+      ENV["BURL_UI_SETTINGS"] = path
+      begin
+        Burl::Trace::Settings.default_path.should eq(path)
+        Burl::UI::Settings.default_path.should eq(path)
+        Burl::Trace::Settings.default_path.should eq(Burl::UI::Settings.default_path)
+      ensure
+        ENV.delete("BURL_UI_SETTINGS")
+      end
+    end
+  end
+
+  it "reads the tracing keys a UI panel would have written" do
+    with_temp_path do |path|
+      ENV["BURL_UI_SETTINGS"] = path
+      begin
+        Burl::UI::Settings.new(
+          tracing_enabled: true,
+          tracing_endpoint: "http://lenovo-server:4318",
+          tracing_ca_file: "/etc/ssl/observability-ca.crt"
+        ).save
+
+        file = Burl::Trace::Settings.read
+        file.enabled.should be_true
+        file.endpoint.should eq("http://lenovo-server:4318")
+        file.ca_file.should eq("/etc/ssl/observability-ca.crt")
+      ensure
+        ENV.delete("BURL_UI_SETTINGS")
+      end
+    end
+  end
+end
+
 # The file's layer of the chain (ADR-0040 §4, ticket #49): what the open
 # `.burl` pins wins over the person's field, never reaches the person's
 # file, and degrades one step down when it cannot be read.
