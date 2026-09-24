@@ -1,5 +1,6 @@
 # A standalone binary for `mcp_spec.cr`'s ADR-0044 stdout-hygiene reds
-# (#563 S4) -- NOT required by any spec file, and not itself a spec.
+# (#563 S4) and its §7 transition-line reds (#563 S7) -- NOT required by
+# any spec file, and not itself a spec.
 #
 # ## Why this has to be a separate process
 #
@@ -47,7 +48,26 @@ exporter = nil
 if endpoint
   transport = Burl::OTel::Transport.new(URI.parse(endpoint), timeout: 1.second)
   resource = Burl::OTel::Resource.new("burl-mcp-spec-probe", "test")
-  exporter = Burl::OTel::TraceExporter.build(transport, resource, tick: 10.milliseconds)
+  exporter = Burl::OTel::TraceExporter.build(
+    transport,
+    resource,
+    # **One span per batch, and that is the arrangement the transition
+    # reds need rather than a tuning knob (#563 S7).** With the default
+    # batch of 512 this session's handful of spans is ONE post, and a
+    # per-batch failure printer and a per-transition reporter both write
+    # exactly one stderr line against a dead collector -- an assertion
+    # that cannot tell them apart. At `batch_size: 1` the session posts
+    # once per span, so the per-batch mutation writes one line per span
+    # and the count goes wrong.
+    queue: Burl::OTel::Queue(Burl::OTel::Span).new(capacity: 256, batch_size: 1),
+    tick: 10.milliseconds,
+    # ADR-0044 §7's third rendering, through the same
+    # `Burl::Trace.transition_sink` `mcp.cr` installs -- so the stderr
+    # this spec reads back is produced by the shipped function and not
+    # by a probe-local imitation of it. Its `io` defaults to STDERR, and
+    # this process's stdout is the protocol.
+    on_transition: Burl::Trace.transition_sink("burl-mcp-spec-probe"),
+  )
   Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(exporter)
 end
 

@@ -68,6 +68,71 @@ module Burl
       !@@tracer.same?(Burl::OTel::Tracer.disabled)
     end
 
+    # ADR-0044 §7's third rendering: one line, on an edge, for the two
+    # binaries that have no panel and no footer (#563 S7).
+    #
+    # ## Why the prose lives here and not in each binary
+    #
+    # §7 gives `Trace.health` *three renderings and no second source of
+    # truth*. The record is the thing that must not be duplicated, and
+    # two binaries each formatting their own sentence would not be a
+    # second record -- but it would be two answers to "what does
+    # `State::Rejecting` say to a person", free to drift, in files
+    # nothing compares. One function, two callers, and a spec that reads
+    # the string.
+    #
+    # ## What it may say
+    #
+    # ADR-0044 §3, and the boundary is that **every field quoted here is
+    # already in `Health`**, which is the record the panel shows. The
+    # detail was written by whoever recorded the failure -- `Transport`
+    # scrubs and clamps its own, `Health.clamp` caps the rest -- and this
+    # function adds nothing and reaches for nothing new. It scrubs again
+    # anyway, because a detail that reached `Health` from somewhere other
+    # than `Transport` (the unresolvable-hostname one, built from a name
+    # out of `settings.json`) has been through no such filter, and **a
+    # newline in a stderr line would turn one line into two**, which is
+    # the property the reds here count.
+    def self.transition_line(program : String, health : Burl::OTel::Health) : String
+      case health.state
+      in .working?
+        "#{program}: tracing working -- #{health.sent} span(s) sent, #{health.dropped} dropped"
+      in .rejecting?
+        "#{program}: tracing partly rejected -- #{health.rejected} refused: #{scrub(health.last_failure_detail)}"
+      in .failing?
+        "#{program}: tracing failing -- #{health.last_failure_kind}: #{scrub(health.last_failure_detail)}"
+      in .unused?
+        # Not reachable today: nothing sets `Unused`, so nothing can
+        # transition *to* it. It is an arm rather than a `raise` because
+        # an exhaustive `case` over `State` is the thing that makes a
+        # future member somebody's decision, and a reporter that aborts
+        # the export fiber to complain about a state it did not expect
+        # is a worse answer than a line.
+        "#{program}: tracing has exported nothing yet"
+      end
+    end
+
+    # The sink `Exporter` takes, bound to a program name and an `IO`.
+    #
+    # **STDERR by default and there is no stdout branch anywhere in this
+    # file.** `burl-mcp`'s stdout is the JSON-RPC protocol and one stray
+    # line corrupts a session for the rest of its life; the `io`
+    # parameter exists so a spec can read the string back, and is not an
+    # invitation to point it somewhere else.
+    def self.transition_sink(program : String, io : IO = STDERR) : Burl::OTel::TransitionSink
+      ->(health : Burl::OTel::Health) do
+        io.puts transition_line(program, health)
+        nil
+      end
+    end
+
+    # Printable ASCII, clamped, through `Transport`'s own scrubber so
+    # that a panel row and a stderr line cannot disagree about what a
+    # detail looks like.
+    private def self.scrub(detail : String) : String
+      Burl::OTel::Transport.scrub(detail)
+    end
+
     # Swap the tracer for the duration of a block, then put back whatever
     # was there. The only safe way for a spec to touch process state.
     def self.with_tracer(tracer : Burl::OTel::Tracer, &)

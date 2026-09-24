@@ -148,6 +148,38 @@ module Burl
         id = object["id"]?
         method = object["method"]?.try(&.as_s?)
 
+        # `burl.mcp.request.method` (#563 S7). Set here rather than in
+        # `#handle_line` because this is where the line has already been
+        # parsed, and parsing it twice to name the span would be the
+        # instrument changing what it measures.
+        #
+        # **A method name is protocol vocabulary and ADR-0044 §3 permits
+        # it, on the same terms as `burl.mcp.tool.name`.** What makes it
+        # not content is where it comes from: the *client* writes it, and
+        # there is no path by which anything out of the person's notebook
+        # reaches it. `params` is the opposite and stays out -- §3's
+        # refusal list names *MCP tool arguments* explicitly, and a
+        # note's title, body and search query all arrive in there.
+        #
+        # **It is scrubbed and clamped, because it is NOT from a fixed
+        # set.** The `case` twenty lines down has an `else`, and that arm
+        # exists precisely so an unrecognised method is answered rather
+        # than dropped -- so this string is whatever a client sent, of
+        # whatever length, with whatever bytes in it. A legitimate
+        # `tools/call` passes through unchanged; a megabyte of control
+        # characters becomes two hundred printable ones. The same
+        # scrubber a `Health` detail goes through, so a span attribute
+        # and a panel row cannot disagree about what bounding means.
+        #
+        # An unparsed or method-less line leaves the attribute absent
+        # rather than setting it to a placeholder. A span with no
+        # `method` is a line that never named one, which is a true
+        # statement; `"unknown"` would be a value a collector could
+        # group by.
+        if (named = method) && (request_span = @request_span)
+          request_span.attributes["burl.mcp.request.method"] = Burl::OTel::Transport.scrub(named)
+        end
+
         unless method
           return nil unless id
           return error_response(id, INVALID_REQUEST, "Missing method")

@@ -576,10 +576,20 @@ format:
     set -uo pipefail
     cd "{{ justfile_directory() }}"
 
-    # The same seven paths `checks.burl-format` covers, in the same order.
+    # The same eight paths `checks.burl-format` covers, in the same order.
     # Two lists that must agree, and the check is the one that decides;
-    # if an eighth path is ever added there, it belongs here too.
-    paths=(backend todotxt plantuml raylib-widgets ui play.cr seed_playground.cr)
+    # if a ninth path is ever added there, it belongs here too.
+    #
+    # **They did not agree, and the prediction above is how it was
+    # found.** #563 S1 added `burl-otel/` to the fileset and the
+    # `crystal tool format --check` line in `nix/format/flake-module.nix`
+    # and not to this list, so `just format` reported *clean after one
+    # pass* over a tree whose new shard it had never opened -- and the
+    # only thing that said otherwise was `just lint`, because ameba's
+    # `Lint/Formatting` inspects every file it is given. A writer that
+    # silently skips a directory reads exactly like a directory with
+    # nothing to fix.
+    paths=(backend burl-otel todotxt plantuml raylib-widgets ui play.cr seed_playground.cr)
 
     # `just spec`'s rule: use the `crystal` on PATH if there is one, and
     # fall back to the dev shell only if there is not. The formatter
