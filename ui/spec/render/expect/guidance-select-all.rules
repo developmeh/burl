@@ -1,0 +1,6 @@
+# Select-all in the guidance editor. The band is the golden's half; the
+# rules say the editor is still up on the untouched text.
+mode EditGuidance
+rows 6
+selected 1
+guidance_edit Keep examples runnable.\nPrefer the shortest one that still fails.\nName the population an enumeration is over, not just its members.\nA green suite is not evidence that an assertion's premise still holds.

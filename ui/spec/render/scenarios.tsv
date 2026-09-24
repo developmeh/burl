@@ -5767,6 +5767,19 @@ guidance-editing	expand-all,down,toggle-guidance-box,click:470:70
 # and the `.burl` read back from another process; these pin the verb.
 guidance-hidden-while-editing	expand-all,down,toggle-guidance-box,click:470:70,type:HIDE-PROBE ,toggle-guidance-box
 guidance-saved-by-hide	expand-all,down,toggle-guidance-box,click:470:70,type:HIDE-PROBE ,toggle-guidance-box,toggle-guidance-box
+
+# The guidance editor shares the body editor's clipboard gestures (Paul,
+# 2026-09-24: "the guidance editor needs to absorb the selection
+# gestures and ctrl-a,c,v"). Select-all then copy, read back through the
+# rename field the way `context-menu-copy-reference` reads a copy: the
+# clipboard is seeded with a sentinel first, so the rename field showing
+# the guidance's first line is a claim that `copy` WROTE it. Then a paste
+# into the box, asserted on the buffer through `guidance_edit`.
+guidance-select-all-copy	expand-all,down,toggle-guidance-box,click:470:70,clipboard:NOT COPIED,select-all,copy,escape,rename,paste
+guidance-paste	expand-all,down,toggle-guidance-box,click:470:70,clipboard:PASTED RULE,paste
+# Select-all inside the box, drawn: the body editor's selection band
+# (Paul, 2026-09-24), across every wrapped row the box shows.
+guidance-select-all	expand-all,down,toggle-guidance-box,click:470:70,select-all
 guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
 guidance-scrolled	expand-all,down,toggle-guidance-box,guidance-wheel:450:60:3
 guidance-disabled	expand-all,down,toggle-guidance-box

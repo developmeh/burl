@@ -327,6 +327,8 @@ module Burl
           end
         when Mode::EditBody
           todo_pairs_panel_open? ? focused_field.try(&.copy) : @body_editor.copy
+        when Mode::EditGuidance
+          @guidance_editor.copy
         when Mode::MergeEditor
           @merge_editor.try &.resolution.copy
         else
@@ -338,6 +340,8 @@ module Burl
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? field_edit(&.cut) : @body_editor.cut
+        when Mode::EditGuidance
+          @guidance_editor.cut
         when Mode::MergeEditor
           @merge_editor.try &.resolution.cut
         else
@@ -349,6 +353,8 @@ module Burl
         case @mode
         when Mode::EditBody
           todo_pairs_panel_open? ? focused_field.try(&.select_all) : @body_editor.select_all
+        when Mode::EditGuidance
+          @guidance_editor.select_all
         when Mode::MergeEditor
           @merge_editor.try &.resolution.select_all
         else
@@ -386,6 +392,8 @@ module Burl
           else
             left ? @body_editor.move_word_left(extending) : @body_editor.move_word_right(extending)
           end
+        when Mode::EditGuidance
+          left ? @guidance_editor.move_word_left(extending) : @guidance_editor.move_word_right(extending)
         when Mode::MergeEditor
           if res = @merge_editor.try &.resolution
             left ? res.move_word_left(extending) : res.move_word_right(extending)
