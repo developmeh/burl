@@ -33,10 +33,33 @@
 #    `exception.message`, because a SQLite constraint failure is exactly
 #    where a bound value gets quoted.
 #
+# ## It conforms to the specification, and the exceptions are the trap
+#
+# Paul's ruling: *"stick with our own module and make sure we conform to
+# the spec."* His collector is the test, not the definition. ADR-0044 §6
+# carries the whole of it against **OTLP 1.11.0**; the four things most
+# likely to be got wrong while writing code in this directory:
+#
+# - **`traceId`/`spanId`/`parentSpanId` are HEX STRINGS**, not the
+#   base64 the standard Protobuf JSON Mapping gives. A generic
+#   proto-to-JSON step produces base64 and nothing accepts it.
+# - **Enum values MUST be integers.** `1`, never
+#   `"SPAN_KIND_INTERNAL"`. The standard mapping permits the names;
+#   OTLP forbids them.
+# - **64-bit ints are JSON STRINGS.** `"timeUnixNano": "17..."`.
+# - **A 4xx/5xx body is PROTOBUF even for a JSON request** -- a
+#   `Status` message. Do not parse it as JSON, and do not report the
+#   parse failure as the reason the export failed.
+#
+# Retry only 429/502/503/504, honour `Retry-After`, and never retry any
+# other 4xx -- a 400 is what a plain-`http` endpoint against a TLS-only
+# collector returns, and retrying it turns a wrong setting into a loop.
+# A `partialSuccess` body arrives with HTTP 200 and MUST NOT be retried.
+#
 # ## The split, and it is load-bearing for work nobody has approved yet
 #
 # Paul has said he will later propose Crystal auto-instrumentation and a
-# full metrics stack. That is **direction and not scope** (ADR-0044 §7)
+# full metrics stack. That is **direction and not scope** (ADR-0044 §8)
 # -- nothing here builds it -- but the file layout is chosen so it is a
 # addition rather than a rewrite:
 #

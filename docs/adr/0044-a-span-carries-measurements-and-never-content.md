@@ -73,7 +73,7 @@ all emit spans. The seams are, with the reason each earns one:
 
 **The span goes at the method boundary and never inside a method body.**
 That is a constraint on how the instrumentation is written, and the
-reason is section 6: a later auto-instrumentation layer wraps named
+reason is section 8: a later auto-instrumentation layer wraps named
 methods. Spans buried in method bodies cannot be replaced by one.
 
 `detect_external_change!` is the one conditional emitter, and
@@ -235,7 +235,104 @@ rather than protobuf, and nobody outside this repo tracks the spec for
 us. Both libraries last moved in January 2025, so the second cost is
 smaller than it sounds.
 
-### 6. A silent non-export is the failure nobody sees
+### 6. It conforms to the OpenTelemetry specification, and says where it does not
+
+Paul's ruling on reading the audit: *"stick with our own module and make
+sure we conform to the spec."* Writing our own exporter is not a licence
+to invent a wire format that happens to satisfy one collector. **The
+target is the specification; his collector is the test, not the
+definition.** A burl that emits something Tempo tolerates but an OTLP
+receiver rejects would have to be rewritten the first time he changes
+anything in that chain.
+
+**Versions targeted:** OTLP specification **1.11.0**, and the
+OpenTelemetry SDK environment-variable and trace API specifications as
+of 2026-09-23. Every rule below was read off those documents while
+writing this section, not recalled.
+
+**The OTLP/JSON encoding, which is the Protobuf JSON Mapping with two
+exceptions that bite.** Field names in lowerCamelCase; `int64`,
+`fixed64` and `uint64` as **strings** (so `timeUnixNano` and
+`startTimeUnixNano` are quoted); `Content-Type: application/json`. Then:
+
+- **`traceId`, `spanId` and `parentSpanId` are case-insensitive hex
+  strings**, not the base64 the standard mapping would give. This is the
+  single most likely thing to get wrong, because base64 is what a
+  generic protobuf-to-JSON step produces and the result is accepted by
+  nothing.
+- **Enum values MUST be integers.** The standard mapping permits the
+  name strings; OTLP forbids them. So a span kind is `1`, never
+  `"SPAN_KIND_INTERNAL"`.
+
+**Endpoint construction, which has a rule that reads backwards.**
+`OTEL_EXPORTER_OTLP_ENDPOINT` is a base and the exporter **appends**
+`/v1/traces` to it. `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is per-signal
+and is used **as-is**, with no path appended. Defaults:
+`http://localhost:4318` for OTLP/HTTP, `OTEL_EXPORTER_OTLP_TIMEOUT`
+10 seconds, `OTEL_EXPORTER_OTLP_PROTOCOL` `http/protobuf` — see the
+stated non-conformance below for what we do about that last one.
+`OTEL_EXPORTER_OTLP_CERTIFICATE` is the trusted certificate for
+verifying the server, `OTEL_EXPORTER_OTLP_HEADERS` is W3C-Baggage-shaped
+key-value pairs, `OTEL_SERVICE_NAME` sets `service.name` and **beats**
+a `service.name` inside `OTEL_RESOURCE_ATTRIBUTES`, and
+`OTEL_SDK_DISABLED` defaults to `false` with only the case-insensitive
+string `"true"` turning the SDK off.
+
+burl's own `BURL_TRACE*` variables sit **on top** of all of these, per
+§4's chain. They are a convenience over a conforming base, not a
+replacement for it.
+
+**Retry, which is narrower than the instinct.** Retry only **429, 502,
+503 and 504**; honour `Retry-After` when present and use exponential
+backoff with jitter when it is not; **never retry any other 4xx or
+5xx**, and the spec singles out `400 Bad Request` as one the client MUST
+NOT retry. That matters here because a plain-`http` endpoint against his
+TLS-only collector returns exactly 400 — a configuration error, and
+retrying it would turn a wrong setting into a loop.
+
+**Partial success is an outcome, not a failure.** It arrives as HTTP
+**200** with `partialSuccess` populated in the response body, and the
+client **MUST NOT** retry it. `rejectedSpans` is counted into
+`Trace.health` and surfaced as its own state; treating it as an error
+would produce a retry storm against a collector that is working.
+
+**And a trap that only exists because we send JSON: the error body is
+protobuf.** The spec says the body of every 4xx and 5xx response MUST be
+a Protobuf-encoded `Status` message — *including* for a request sent as
+JSON. So the failure path must not attempt to parse it as JSON, and must
+not report a parse failure as the reason the export failed. The status
+code and the `Retry-After` header are what we read.
+
+**Attribute names use semantic conventions where one exists.**
+`service.name`, `service.version`, `service.instance.id`;
+`telemetry.sdk.name` = `burl-otel`, `telemetry.sdk.language` =
+`crystal`, `telemetry.sdk.version`; `exception.type` and
+`exception.message` on exception events; span status per the trace API.
+**Everything burl-specific goes under `burl.*`** and nowhere else, so a
+reader can tell at a glance which attributes are ours to change.
+
+§3's redaction lands on `exception.message`, and that is conformant
+rather than a deviation: the convention makes that attribute optional,
+so omitting or withholding it is a choice the spec allows.
+
+**Stated non-conformances, listed rather than left silent.** A gap
+somebody has to discover is worse than one written down:
+
+- **No gRPC.** OTLP/HTTP only. A desktop app does not need a second
+  transport and gRPC would be the dependency this shard exists to avoid.
+- **No protobuf encoding.** We send `http/json` only. The spec's default
+  protocol is `http/protobuf`, so **a conforming
+  `OTEL_EXPORTER_OTLP_PROTOCOL` of `grpc` or `http/protobuf` must be
+  refused loudly with the reason**, not silently downgraded to JSON. A
+  silent downgrade is how somebody spends an afternoon wondering why
+  their protobuf receiver is quiet.
+- **No metrics, logs or profiles.** Traces only, today. §8 is why the
+  transport does not assume otherwise.
+- **No context propagation.** Nothing here reads or writes W3C
+  `traceparent`. burl talks to no traced peer; `burl-mcp` and `burl-ui`
+  are separate processes on one file, not an RPC chain.
+
+### 7. A silent non-export is the failure nobody sees
 
 Tracing that has quietly stopped working is worse than tracing that is
 off, because the person believes they have it.
@@ -259,7 +356,7 @@ behind an env var. An escape hatch is what the next surface inherits by
 copying its neighbour, and a tracing feature that can be talked into not
 verifying is worse than one that refuses.
 
-### 7. Direction, not scope: metrics, logs, and auto-instrumentation
+### 8. Direction, not scope: metrics, logs, and auto-instrumentation
 
 Paul has said he will later propose Crystal auto-instrumentation and a
 full metrics stack. **None of that is built here**, and this section
