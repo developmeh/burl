@@ -1,0 +1,14 @@
+# The box shown again after `[ hide ]` saved it. The typed
+# `HIDE-PROBE` rule is in the box, which is the golden's half; the
+# manifest does not carry guidance text. The `.burl` half was read
+# back from a real display.
+#
+# The accept strip is back, and that is the ruled cost rather than a
+# side effect: an edit re-hashes the guidance and un-accepts it. The
+# strip takes the bottom of the pane, which is why the box is 134px
+# tall here and 143 in `guidance-editing`.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+region body.guidance 400 10 160 134

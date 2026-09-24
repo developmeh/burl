@@ -5739,6 +5739,21 @@ guidance-section-open	expand-all,down,toggle-guidance-box
 guidance-accept-offer	expand-all,down,down,down,down
 guidance-accept-offer-open	expand-all,down,down,down,down,toggle-guidance-box
 guidance-editing	expand-all,down,toggle-guidance-box,click:470:70
+
+# `[ hide ]` pressed while the box is being edited (Paul, 2026-09-24:
+# "I cannot hide guidance if guidance is being edited"). Ruled: hide
+# SAVES and then hides, through the exit Escape takes. The first frame
+# is the box gone and the mode back to Tree -- before the fix the mode
+# stayed `EditGuidance` on a box nobody could see. The second presses
+# `[ show ]` again, and the box has to show the typed `HIDE-PROBE`
+# rule: the text was written, not dropped.
+#
+# These drive the named action, which is not the path that was broken
+# on a real display -- `#update_edit_guidance` read no press at all, and
+# a script never goes through it. That half was proved with `xdotool`
+# and the `.burl` read back from another process; these pin the verb.
+guidance-hidden-while-editing	expand-all,down,toggle-guidance-box,click:470:70,type:HIDE-PROBE ,toggle-guidance-box
+guidance-saved-by-hide	expand-all,down,toggle-guidance-box,click:470:70,type:HIDE-PROBE ,toggle-guidance-box,toggle-guidance-box
 guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
 guidance-scrolled	expand-all,down,toggle-guidance-box,guidance-wheel:450:60:3
 guidance-disabled	expand-all,down,toggle-guidance-box
