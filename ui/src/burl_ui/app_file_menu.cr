@@ -125,6 +125,13 @@ module Burl
         # only ever disagree with them.
         ImportCopy
 
+        # #520 S3: Browse, from the import picker -- choose the notebook
+        # an import link should land in. Lists databases like
+        # `OpenDatabase`, and choosing one opens it the same way, then
+        # hands the link to `#start_link_pull!`. Esc goes back to the
+        # picker rather than out of the import.
+        ImportTarget
+
         # #336, ADR-0037: a `.burl` that keeps every attachment's handle
         # and leaves its bytes -- `Database#publish_stripped_snapshot_to`,
         # which until this row existed only `burl-backend snapshot
@@ -152,8 +159,8 @@ module Burl
         # inheriting whichever branch an `else` happened to be.
         def listing : RaylibWidgets::FileBrowser::Listing
           case self
-          in OpenDatabase, ImportCopy then RaylibWidgets::FileBrowser::Listing::Databases
-          in AttachFile               then RaylibWidgets::FileBrowser::Listing::AnyFile
+          in OpenDatabase, ImportCopy, ImportTarget then RaylibWidgets::FileBrowser::Listing::Databases
+          in AttachFile                             then RaylibWidgets::FileBrowser::Listing::AnyFile
           in NewDatabase, SaveAs, ExportSql, ExportMarkdown, ExportHtml,
              ExportStripped
             RaylibWidgets::FileBrowser::Listing::Directories
@@ -1020,7 +1027,8 @@ module Burl
 
       # --- the file browser: open, create, copy, export ----------------
 
-      private def open_file_browser!(purpose : BrowsePurpose = BrowsePurpose::OpenDatabase) : Nil
+      private def open_file_browser!(purpose : BrowsePurpose = BrowsePurpose::OpenDatabase,
+                                     start_dir : String? = nil) : Nil
         @browse_error = nil
         @browse_notice = nil
         @browse_purpose = purpose
@@ -1032,7 +1040,11 @@ module Burl
         # `.burl`), and it is still the honest default: burl has no
         # last-used-directory memory yet, and inventing a hardcoded
         # ~/Documents would be guessing rather than knowing.
-        @file_browser = RaylibWidgets::FileBrowser.new(File.dirname(File.expand_path(@db.path)),
+        #
+        # `start_dir` is the one caller that knows better (#520 S3):
+        # the import picker's Browse, whose session has no file yet, so
+        # "where the current database lives" names nothing useful.
+        @file_browser = RaylibWidgets::FileBrowser.new(start_dir || File.dirname(File.expand_path(@db.path)),
           listing: purpose.listing)
         # A fresh scrollbar per opening, not a cleared one: the offset it
         # is holding is an index into the *previous* browser's listing,
@@ -1064,6 +1076,7 @@ module Burl
       private def browse_title : String
         case @browse_purpose
         in BrowsePurpose::ImportCopy     then "Import from a copy"
+        in BrowsePurpose::ImportTarget   then IMPORT_PICK_TITLE
         in BrowsePurpose::OpenDatabase   then FILE_BROWSER_TITLE
         in BrowsePurpose::NewDatabase    then "New database"
         in BrowsePurpose::SaveAs         then "Save as"
@@ -1085,6 +1098,7 @@ module Burl
       private def browse_confirm_label : String
         case @browse_purpose
         in BrowsePurpose::ImportCopy     then "Import"
+        in BrowsePurpose::ImportTarget   then "Open"
         in BrowsePurpose::OpenDatabase   then "Open"
         in BrowsePurpose::NewDatabase    then "Create"
         in BrowsePurpose::SaveAs         then "Save as"
@@ -1116,6 +1130,7 @@ module Burl
         # The three purposes that pick a file that already exists write
         # nothing and so name nothing.
         in BrowsePurpose::ImportCopy   then nil
+        in BrowsePurpose::ImportTarget then nil
         in BrowsePurpose::OpenDatabase then nil
         in BrowsePurpose::AttachFile   then nil
         in BrowsePurpose::NewDatabase  then {"untitled", RaylibWidgets::FileBrowser::EXTENSION}
@@ -1358,6 +1373,8 @@ module Burl
             # almost certainly to pick a different file out of the list
             # already on screen. See `#import_copy!`.
             preview_copy!(path)
+          in BrowsePurpose::ImportTarget
+            import_into!(path)
           in BrowsePurpose::AttachFile
             attach_file!(path)
             close_file_browser!
@@ -1414,6 +1431,7 @@ module Burl
           flush_body! if @body_autosaver.dirty?
           case @browse_purpose
           in BrowsePurpose::ImportCopy     then return
+          in BrowsePurpose::ImportTarget   then return
           in BrowsePurpose::OpenDatabase   then return
           in BrowsePurpose::NewDatabase    then new_database!(path)
           in BrowsePurpose::SaveAs         then save_as!(path)
@@ -1497,8 +1515,20 @@ module Burl
       # user was actually looking at.
       private def file_browser_list_bounds : Tuple(Int32, Int32, Int32, Int32)
         x, y, w, h = file_browser_bounds
-        {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H,
+        {x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + browse_source_h,
          w - 2 * FILE_BROWSER_PAD, {h - file_browser_chrome_h, 0}.max}
+      end
+
+      # The "from HOST:PORT" line under the title while the browser is
+      # choosing where an import link lands (#520 S3, the approved
+      # frame), and nothing for every other purpose.
+      private def browse_source_line : String?
+        return nil unless @browse_purpose.import_target?
+        import_link_address.try { |address| "from #{address}" }
+      end
+
+      private def browse_source_h : Int32
+        browse_source_line ? FILE_BROWSER_HINT_H : 0
       end
 
       # Everything in the panel that is not the scrolling list, for this
@@ -1511,7 +1541,7 @@ module Burl
       # or to grow the panel, which moves the buttons out from under the
       # cursor that is on its way to them.
       private def file_browser_chrome_h : Int32
-        FILE_BROWSER_TITLE_H + browse_hint_lines.size * FILE_BROWSER_HINT_H +
+        FILE_BROWSER_TITLE_H + browse_source_h + browse_hint_lines.size * FILE_BROWSER_HINT_H +
           FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD +
           (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0)
       end
@@ -1635,7 +1665,7 @@ module Burl
         sync_browse_name!
 
         if Raylib::KeyboardKey::Escape.pressed?
-          @actions["escape"].call
+          browse_escape!
           return
         end
 
@@ -1969,6 +1999,10 @@ module Burl
         draw_text(browse_title, x + FILE_BROWSER_PAD,
           y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Raylib::BLACK)
         draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, FILE_BROWSER_BORDER)
+        if source = browse_source_line
+          draw_text(source, x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + 2,
+            MENU_FONT_SIZE, Palette.muted)
+        end
 
         draw_file_browser_list(browser)
         draw_file_browser_name
@@ -1992,7 +2026,7 @@ module Burl
         # and the double-click above: a click here and a scripted
         # `"browse-open"`/`"browse-confirm"` are one code path.
         if cancel_clicked
-          @actions["escape"].call
+          browse_escape!
         elsif confirm_clicked
           @actions[@browse_purpose.destination? ? "browse-confirm" : "browse-open"].call
         end
@@ -2149,6 +2183,117 @@ module Burl
             top + i * FILE_BROWSER_HINT_H + (FILE_BROWSER_HINT_H - MENU_FONT_SIZE) // 2,
             MENU_FONT_SIZE, colour)
         end
+      end
+
+      # ## #520 S3: an import link that no running burl took
+      #
+      # The transitions live here, beside the file browser they hand off
+      # to and in the file that already owns `@mode`'s browser writes; the
+      # picker's own drawing and keys are `app_import_pick.cr`.
+
+      IMPORT_PICK_TITLE = "Import into which notebook?"
+
+      # The footer's save slot while this session has no file (Paul's
+      # approved wording, 2026-09-23). The refusal is F2's: a same-machine
+      # link at cold start opens the empty window and says so here,
+      # because a refusal on stderr after a browser click is read by
+      # nobody.
+      IMPORT_LINK_REFUSED = "import link refused: it points at this machine"
+      IMPORT_LINK_UNUSED  = "import link not used; nothing was fetched"
+
+      # The link being placed, from arrival until it is handed to
+      # `#start_link_pull!` or cancelled.
+      @import_link : String? = nil
+      # What the footer says about a link this session did not use.
+      @import_link_notice : String? = nil
+      # The recent notebooks as they were when the picker opened, so a
+      # row index keeps meaning one file while the picker is up.
+      @import_pick_rows = [] of String
+      # A notebook from the list that failed to open, said in the
+      # picker's hint line rather than lost.
+      @import_pick_error : String? = nil
+
+      getter import_link_notice : String?
+
+      # "host:port" of the link being placed, or nil.
+      private def import_link_address : String?
+        return nil unless link = @import_link
+        return nil unless source = BurlUrl.import_source(link)
+        "#{source.host}:#{source.port || Burl::Serve::Host::DEFAULT_PORT}"
+      end
+
+      # What `ui.cr` does with an import link no running burl took: the
+      # picker (Paul's ruling 1, "launch, then let the person pick"), or,
+      # for a link naming this machine, the empty window with the
+      # refusal in the footer (his F2). The scripted step
+      # `cold-import-link:` calls exactly this.
+      def arrive_cold_import_link!(url : String) : Nil
+        @import_link_notice = nil
+        @import_pick_error = nil
+        return unless source = BurlUrl.import_source(url)
+        if BurlUrl::SELF_HOSTS.includes?(source.host) || LocalAddress.this_machine?(source.host)
+          STDERR.puts "burl: #{url}"
+          STDERR.puts "  #{PULL_SAME_MACHINE}"
+          @import_link_notice = IMPORT_LINK_REFUSED
+          return
+        end
+        @import_link = url
+        @import_pick_rows = @settings.existing_recent_paths.dup
+        reset_import_pick_selection!
+        @mode = Mode::ImportPick
+      end
+
+      # A row of the picker was chosen: its notebook, or Browse.
+      private def import_pick_choose!(index : Int32) : Nil
+        if path = @import_pick_rows[index]?
+          begin
+            import_into!(path)
+          rescue ex
+            @import_pick_error = "could not open #{File.basename(path)}: #{ex.message}"
+          end
+        else
+          import_pick_browse!
+        end
+      end
+
+      # Browse: the Open database browser, carrying the picker's title
+      # and source line, starting beside the most recent notebook or in
+      # the home directory when there is none (the approved frame (C)).
+      private def import_pick_browse! : Nil
+        start = @import_pick_rows.first?.try { |path| File.dirname(path) } || Path.home.to_s
+        open_file_browser!(BrowsePurpose::ImportTarget, start_dir: start)
+      end
+
+      # Cancel on the picker is the only way out of the import. The token
+      # was never presented, so it is still unspent on the serving side.
+      private def import_pick_cancel! : Nil
+        @import_link = nil
+        @import_pick_error = nil
+        @import_link_notice = IMPORT_LINK_UNUSED
+        @mode = Mode::Tree
+      end
+
+      # Esc or Cancel in the browser: back to the picker when it is
+      # choosing an import target (frame (C)), the ordinary close
+      # otherwise.
+      private def browse_escape! : Nil
+        if @browse_purpose.import_target?
+          close_file_browser!
+          @mode = Mode::ImportPick
+        else
+          @actions["escape"].call
+        end
+      end
+
+      # Open `path` as File > Open does, then hand the link to S2's path.
+      private def import_into!(path : String) : Nil
+        return unless link = @import_link
+        open_database!(path)
+        close_file_browser!
+        @import_link = nil
+        @import_link_notice = nil
+        @import_pick_error = nil
+        start_link_pull!(link)
       end
     end
   end

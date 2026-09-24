@@ -1,0 +1,8 @@
+# #520 S3, F2 as Paul approved it: a same-machine link at cold start
+# opens the empty window and says so in the footer. The WHOLE string,
+# not a prefix -- a truncated sentence would still pass a prefix, and
+# whether it fits at 800px is half of what this frame is for.
+mode Tree
+rows 0
+footer_file no file - in-memory
+footer_save import link refused: it points at this machine

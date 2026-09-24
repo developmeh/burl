@@ -1,0 +1,9 @@
+# #520 S3, frame (A) as Paul approved it: the picker over the tree, the
+# harness's one recent notebook, then Browse. The rows themselves are the
+# golden's -- the manifest does not carry them -- so the rules pin the
+# mode, the overlay's box, and that nothing about the file changed.
+mode ImportPick
+overlay import_pick 160 65 480 300
+region import_pick 159 64 482 302
+footer_file scenario.burl - 298.1 KB - 6 notes
+footer_save saved 14:32

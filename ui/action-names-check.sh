@@ -85,8 +85,28 @@ resolve() { # stdin: one name per line, possibly a CONSTANT -> stdout: literals
 
 # --- side A: the keys `build_actions` defines -------------------------
 # The hash literal runs from `actions = {` to the line that closes it.
-awk '/private def build_actions/{f=1} f' "$actions_cr" \
-  | grep -oP '^\s*\K("[a-z0-9-]+"|[A-Z_][A-Z0-9_]*)(?=\s*=>\s*->)' \
+{
+  awk '/private def build_actions/{f=1} f' "$actions_cr"
+  # A second table beside its feature (#520 S3's `import_pick_actions`)
+  # defines keys ONLY if `App#initialize` merges it into `@actions` --
+  # a table nothing merges is a table no dispatch can reach, and reading
+  # it as defined would let exactly the typo this check exists for pass.
+  # Each such table runs from its `def` to the first line that is only
+  # `end` at the def's own indentation.
+  for table in $(grep -oP '@actions = build_actions(\.merge\([a-z_]+_actions\))+' src/burl_ui/app.cr \
+                 | grep -oP '\.merge\(\K[a-z_]+_actions(?=\))'); do
+    file="$(grep -rlP "^\s*private def ${table} : Hash\(String, Proc\(Nil\)\)" src/burl_ui/ | head -1)"
+    if [ -z "$file" ]; then
+      echo "action-names-check: app.cr merges ${table} and nothing under src/burl_ui defines it" >&2
+      rc=1
+      continue
+    fi
+    awk -v t="$table" '
+      $0 ~ "private def " t " : Hash" { f=1; ind=match($0, /[^ ]/) - 1; next }
+      f && $0 ~ "^ {" ind "}end$" { f=0 }
+      f' "$file"
+  done
+} | grep -oP '^\s*\K("[a-z0-9-]+"|[A-Z_][A-Z0-9_]*)(?=\s*=>\s*->)' \
   | tr -d '"' | resolve | sort -u > "$work/defined"
 
 # --- side B: every name the UI uses as an action ----------------------

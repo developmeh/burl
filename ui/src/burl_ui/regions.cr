@@ -248,6 +248,7 @@ module Burl
         line_conflict_panel
         merge_preview
         serve_panel
+        import_pick
       ]
 
       # **Names that are decided but have no pixels yet** (#492).

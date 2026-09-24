@@ -198,6 +198,14 @@ module Burl
       end
 
       private def footer_save_state : String
+        # An import link this session did not use (#520 S3): refused for
+        # naming this machine, or cancelled at the picker. Said in the
+        # slot that would otherwise read "unsaved -- never written", and
+        # only while the session still has no file -- the moment it has
+        # one, the save state is the thing worth knowing again.
+        if (notice = import_link_notice) && @db_file_size.nil?
+          return notice
+        end
         Footer.save_state(
           writing: saving?,
           dirty: @body_autosaver.dirty? || @tail_autosaver.dirty?,

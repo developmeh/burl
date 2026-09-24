@@ -27,6 +27,7 @@ require "./burl_ui/external_links"
 require "./burl_ui/crash_report"
 require "./burl_ui/app"
 require "./burl_ui/app_actions"
+require "./burl_ui/app_import_pick"
 require "./burl_ui/app_crash"
 require "./burl_ui/app_script"
 require "./burl_ui/app_draw"
@@ -258,23 +259,22 @@ path = nil.as(String?)
 # (`Instance.deliver_to_most_recent`, Paul's fork A -- a deliberate
 # guess). The receiving burl does every refusal, same-machine included,
 # in its own panel where a person can see it; a browser-launched
-# process's stderr is read by nobody. Only when no burl answers does a
-# refusal land here.
-if argument && (import_link = Burl::UI::BurlUrl.import_source(argument))
+# process's stderr is read by nobody.
+#
+# When no burl answers, this one starts with no notebook and the link is
+# kept for `App#arrive_cold_import_link!` once the app exists (#520 S3):
+# the picker, or the same-machine refusal in the footer of an empty
+# window. Paul's ruling 1 -- "launch, then let the person pick".
+cold_import_link = nil.as(String?)
+if argument && Burl::UI::BurlUrl.import_source(argument)
   delivered = begin
     Burl::Instance.deliver_to_most_recent("import #{argument}")
   rescue Burl::Instance::Error
     false
   end
   exit 0 if delivered
-  STDERR.puts "burl: #{argument}"
-  if Burl::UI::BurlUrl.self_import?(argument) || Burl::UI::LocalAddress.this_machine?(import_link.host)
-    STDERR.puts "  #{Burl::UI::App::PULL_SAME_MACHINE}"
-  else
-    STDERR.puts "  no burl is running to take this import link; open burl on the notebook"
-    STDERR.puts "  to import into, then follow the link again."
-  end
-  exit 1
+  cold_import_link = argument
+  argument = nil
 end
 
 if argument
@@ -484,6 +484,8 @@ Burl::UI::ScenarioSeed.apply!(initial_db)
 app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
 # What the `at_exit` above reports state from, from this line onward.
 crash_app = app
+# #520 S3: the import link no running burl took (see where it was kept).
+cold_import_link.try { |link| app.arrive_cold_import_link!(link) }
 
 # The other end of the handoff above (#520). Bound after the database is
 # open, because until then this process is not yet the holder and a

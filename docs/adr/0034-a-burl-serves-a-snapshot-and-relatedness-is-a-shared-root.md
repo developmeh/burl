@@ -1115,7 +1115,12 @@ burl refuses same-machine links (the literal loopback spellings, and any
 other address this machine holds, asked by trying to bind it), then
 authenticates with the token against `/host`, fetches once, and opens
 the ordinary *Import from a copy* preview. The prompt is the only place
-a merge can start.
+a merge can start. With no burl running, the link starts one with no
+notebook open and asks which to import into -- recent notebooks first,
+Browse under them (Paul's ruling 1 and his choice of list) -- and then
+takes the same path; a same-machine link at a cold start opens the
+empty window with the refusal in its footer. Cancelling the picker
+fetches nothing, so the token is left unspent.
 
 ## Security, as bounded claims
 

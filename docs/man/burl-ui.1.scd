@@ -30,8 +30,10 @@ my burl* link produces: it goes to the most recently opened running
 burl, which checks the host, fetches the notebook once, and shows the
 *Import from a copy* preview -- nothing is merged until *Apply*. A link
 naming this machine, a link already used, and a link this version cannot
-read are each refused with their own sentence; with no burl running, an
-import link is refused on standard error.
+read are each refused with their own sentence. With no burl running, the
+link starts one with no notebook open and asks *Import into which
+notebook?* -- recent notebooks first, *Browse...* under them -- and a
+link naming this machine opens an empty window that says so.
 
 *-v*, *--version*
 	Print the version and exit. Answers with no display and no GPU
