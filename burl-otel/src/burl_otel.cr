@@ -91,6 +91,22 @@
 # That constraint costs nothing today and is the only thing that makes
 # the later work cheap.
 
+# Stdlib only, and the list is short on purpose -- ADR-0044 §5 is that
+# this shard exists because the alternatives brought dependencies with
+# them. `uri` is here for `URI.decode`, which is what percent-decodes an
+# `OTEL_RESOURCE_ATTRIBUTES` value; `random/secure` mints trace ids.
+require "random/secure"
+require "uri"
+
+# The requires mirror the split above, and a `metrics.cr` would join the
+# second group rather than the first.
+require "./burl_otel/attributes"
+require "./burl_otel/resource"
+require "./burl_otel/queue"
+require "./burl_otel/health"
+require "./burl_otel/span"
+require "./burl_otel/tracer"
+
 module Burl
   # :nodoc:
   module OTel

@@ -1,0 +1,206 @@
+# Whether tracing is actually working, as one mutable record.
+#
+# **SIGNAL-AGNOSTIC** (ADR-0044 §8). A metrics exporter records into the
+# same object, because the question a person asks is "is my telemetry
+# arriving", not "is my trace telemetry arriving".
+module Burl
+  module OTel
+    # Why an export failed, as an enum rather than a string.
+    #
+    # ADR-0044 §7 gives this record three renderings -- the Tracing
+    # panel, one footer line, and a stderr line for `burl-mcp` and the
+    # CLI, which have no panel -- and a string would mean three places
+    # deciding what "TLS" means by matching on prose. The detail string
+    # beside it is for a person; this is what code branches on.
+    enum FailureKind
+      # No failure has been recorded. Distinct from a failure whose kind
+      # we could not work out -- there is no such member, on purpose: a
+      # transport that cannot classify its own error should get a member
+      # added rather than reach for a catch-all that tells the panel
+      # nothing.
+      None
+
+      # The CA file is missing, unreadable, or not a certificate.
+      # ADR-0044 §7 makes this one refuse at the moment the setting is
+      # made rather than at export time, so in a correctly wired burl a
+      # person should never see it -- it is here for the paths that have
+      # no panel to refuse in.
+      CaUnreadable
+
+      # The server presented a certificate this machine will not verify.
+      # Kept separate from `CaUnreadable` because the two have opposite
+      # repairs -- one is a path to fix, the other is a certificate --
+      # and they are the pair most often confused for each other.
+      TlsVerifyFailed
+
+      # Refused, unreachable, DNS, reset: the collector was not there.
+      ConnectionFailed
+
+      # A 4xx or 5xx. The status code goes in the detail string.
+      #
+      # ADR-0044 §6: the *body* of one of these is a protobuf `Status`
+      # message even for a JSON request, so the detail is built from the
+      # status line and never from a parse of the body. A parse failure
+      # reported as the reason the export failed is the trap that rule
+      # exists to stop.
+      HttpError
+
+      # The request exceeded `OTEL_EXPORTER_OTLP_TIMEOUT`.
+      Timeout
+
+      # HTTP 200 with `partialSuccess` populated: the collector took
+      # some spans and rejected others. ADR-0044 §6 -- this MUST NOT be
+      # retried, and `State::Rejecting` is what keeps it distinguishable
+      # from a failure at every point that reads this record.
+      PartialSuccess
+
+      # A configuration this exporter refuses rather than silently
+      # downgrades -- `OTEL_EXPORTER_OTLP_PROTOCOL` of `grpc` or
+      # `http/protobuf`, which ADR-0044 §6 lists as a stated
+      # non-conformance and requires be refused loudly with the reason.
+      Misconfigured
+
+      # The SDK itself raised where it had no business raising: a
+      # caller-supplied sink or redactor that threw. It is recorded
+      # rather than logged because there is no logging in this shard at
+      # all, and swallowed rather than propagated because a telemetry
+      # failure must not replace the application's own exception.
+      Internal
+    end
+
+    # What a rendering should say, in one word.
+    #
+    # Derived state would be cheaper to store and worse to read: the
+    # rule "failing if the last failure is later than the last success"
+    # is right until a partial success arrives, which sets both. So the
+    # state is written by whichever `#record_*` ran last, and the
+    # timestamps stay what their names say they are.
+    enum State
+      # Nothing has been exported and nothing has failed. The honest
+      # rendering of a burl that was started with tracing on and has not
+      # yet had anything to send.
+      Unused
+
+      # The last export attempt was accepted in full.
+      Working
+
+      # The last export was accepted in part. Not a failure -- retrying
+      # it would be a storm against a collector that is working -- and
+      # not health either.
+      Rejecting
+
+      # The last export attempt failed.
+      Failing
+    end
+
+    # Sent, dropped, rejected, when it last worked, when it last did
+    # not, and why.
+    #
+    # **There is one of these per process and ADR-0044 §7 forbids a
+    # second.** Tracing that has quietly stopped is worse than tracing
+    # that is off, and the way that happens is two records disagreeing
+    # about whether it is working while each is internally consistent.
+    class Health
+      # Spans (or points) the collector accepted.
+      getter sent : Int64 = 0_i64
+
+      # Items the queue threw away for want of room, accumulated across
+      # the life of the process. `Queue#take_dropped` zeroes its own
+      # counter when this one is incremented, so the two do not
+      # double-count: the queue's is "since the last successful export",
+      # this one is "ever".
+      getter dropped : Int64 = 0_i64
+
+      # Items the collector itself refused, from `partialSuccess`.
+      getter rejected : Int64 = 0_i64
+
+      getter last_success_at : Time? = nil
+      getter last_failure_at : Time? = nil
+      getter last_failure_kind : FailureKind = FailureKind::None
+
+      # One short line for a person, and **never content** (ADR-0044
+      # §3). A status line, an exception class name, a path the person
+      # typed into the settings panel themselves: yes. Anything that
+      # came out of their notebook: no. The callers own that -- this
+      # field cannot enforce it -- and it is capped only so that a panel
+      # row stays a row.
+      getter last_failure_detail : String = ""
+
+      getter state : State = State::Unused
+
+      # The longest a detail string may be. A failure detail is read in
+      # a footer line and a panel row, both of which are one line.
+      DETAIL_LIMIT = 200
+
+      # Every `#record_*` returns whether it changed `#state`, because
+      # ADR-0044 §7 wants a stderr line *on each working/failing
+      # transition* and a footer line on the *first* failure -- both of
+      # which are edges, and an edge cannot be derived from the record
+      # after the fact without a second copy of it, which §7 forbids.
+      def record_success(sent : Int, dropped : Int = 0) : Bool
+        @sent += sent.to_i64
+        @dropped += dropped.to_i64
+        @last_success_at = Time.utc
+        transition(State::Working)
+      end
+
+      # HTTP 200 with spans refused. `sent` is what was accepted, so the
+      # caller subtracts rather than this method guessing which of the
+      # two numbers it was handed.
+      def record_partial_success(sent : Int, rejected : Int, detail : String = "", dropped : Int = 0) : Bool
+        @sent += sent.to_i64
+        @rejected += rejected.to_i64
+        @dropped += dropped.to_i64
+        @last_success_at = Time.utc
+        @last_failure_at = Time.utc
+        @last_failure_kind = FailureKind::PartialSuccess
+        @last_failure_detail = Health.clamp(detail)
+        transition(State::Rejecting)
+      end
+
+      def record_failure(kind : FailureKind, detail : String = "") : Bool
+        @last_failure_at = Time.utc
+        @last_failure_kind = kind
+        @last_failure_detail = Health.clamp(detail)
+        transition(State::Failing)
+      end
+
+      # Drops recorded without an export having succeeded.
+      #
+      # `#record_success`'s ride-along is the ordinary path and ADR-0044
+      # §3's stated one. It is not sufficient on its own: during an
+      # outage no export succeeds, so a queue overflowing for a
+      # fortnight would report `dropped == 0` here the whole time, and
+      # "it stopped working and lost nothing" is exactly the reading
+      # ADR-0044 §7 exists to prevent.
+      #
+      # **Double counting is prevented by `Queue#take_dropped` zeroing
+      # its own counter, not by these two methods knowing about each
+      # other.** Whoever is reporting takes the count once and passes it
+      # to exactly one of them; the exporter is the only thing that ever
+      # calls either.
+      def record_dropped(count : Int) : Nil
+        @dropped += count.to_i64
+      end
+
+      def ever_succeeded? : Bool
+        !@last_success_at.nil?
+      end
+
+      def ever_failed? : Bool
+        !@last_failure_at.nil?
+      end
+
+      def self.clamp(detail : String) : String
+        return detail if detail.size <= DETAIL_LIMIT
+        detail[0, DETAIL_LIMIT]
+      end
+
+      private def transition(to : State) : Bool
+        changed = @state != to
+        @state = to
+        changed
+      end
+    end
+  end
+end
