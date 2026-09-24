@@ -24,16 +24,23 @@ read_only yes
 read_only_message read-only: written by a newer burl, upgrade to edit
 footer_save read-only: written by a newer burl, upgrade to edit
 
-# **Measured, not predicted** (800x450, with the nav chip up):
+# **Measured, not predicted**, off a manifest's own regions at 800x450:
 #
 #   footer.menu    x 0    w 64
 #   footer.file    x 72   w 179   ends 251
 #   footer.chips   x 440  w 58    ends 498
 #   footer.save    x 506  w 286   ends 792
 #
-# The message is 286px and the save zone is right-aligned, so it starts
-# at 800 - 8 - 286. There is 189px of slack between the file zone and
-# the chips, so nothing truncates at this size.
+# The message is 286px and the save zone is **right-aligned**, so it
+# starts at 800 - 8 - 286 whatever else is on the bar -- which is why
+# the `region` line below survives a frame with different chips.
+#
+# Those numbers were taken on a frame carrying **one** chip; this
+# scenario's frame carries two (`nav` and `src`), so the gap between its
+# file zone and its chips is smaller than the 189px measured there.
+# Neither figure moves the save zone. Said explicitly because a width
+# quoted from one frame is exactly the sort of number that gets reused
+# as though it described another.
 #
 # And when something must: `#draw_footer` truncates the **file details**
 # (`Footer.truncate(footer_file_details, chips_x - FOOTER_PAD -
