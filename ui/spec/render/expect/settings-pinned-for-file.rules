@@ -29,7 +29,7 @@ setting tab_size 4
 # Sixteen rows exist since the section (eleven before it), fourteen fit
 # at this window, and five `settings-scroll-down`s clamp to the bottom:
 # offset 2 shows Theme through the section's last line.
-settings_scroll 5 14 19
+settings_scroll 5 14 20
 
 # The panel's rectangle: 410px is fourteen rows of 26 plus the popup
 # strip, and 21 rather than the anchored 60 is `overlay_budget.top_for`

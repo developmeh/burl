@@ -1,3 +1,22 @@
+# **800x520 rather than the corpus's 800x450, and DO NOT put it back.**
+#
+# #525 put a GUIDANCE section at the top of the CONTEXT column. It is
+# drawn on every note -- it carries the `[ show ]` button whether or
+# not anything is above -- and it costs 50px: a 22px header, a 22px
+# button row, and the 6px section gap. Everything below it moved down
+# by that, which pushed the bottom of this column past `content_h`
+# (430 at the standard window) and out of the frame entirely: the
+# region vanished from the manifest rather than being clipped.
+#
+# The height is derived, not chosen: the lowest thing this scenario
+# asserts ends at 476 after the shift, `content_h` is `window_h - 20`,
+# so 520 gives 500 and a 24px margin.
+#
+# **The fold itself is still covered**, which is why widening here
+# loses nothing: `context-scroll-overflow` asserts the column's scroll
+# offset at the standard size, and it moved +50 with everything else.
+# What this scenario is for is the section's CONTENT, and that is not
+# a question about how much of the column fits at 450px.
 # The ATTACHMENTS section with something real in it: "Second root note"
 # is the note demo_seed.cr attaches two files to, and the section lists
 # both, ordered by filename the way `Attachments#list`'s own
@@ -57,6 +76,6 @@ completed_tasks shown
 # `context.tasks` is the section under all of them, and its 66 is three
 # rows rather than two -- the heading, the counts, and #325's lens row
 # carrying both buttons side by side.
-region context.attachments 580 78 220 88
-region context.todo 580 222 220 132
-region context.tasks 580 360 220 66
+region context.attachments 580 128 220 88
+region context.todo 580 272 220 132
+region context.tasks 580 410 220 66

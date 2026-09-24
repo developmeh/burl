@@ -612,6 +612,7 @@ module Burl
         # grid in this column and are disjoint from the other three -- so
         # the order between them is arbitrary, exactly as it is for the
         # link sections below.
+        return if handle_guidance_context_click(px, py)
         return if handle_reflow_click(px, py)
         # #160's EXTENSION buttons (`app_code.cr`), which occupy the same
         # band REFLOW does and can never be visible at the same time --

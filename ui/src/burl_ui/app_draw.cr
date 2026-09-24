@@ -1215,33 +1215,11 @@ module Burl
         cell = font_size
         left = x.to_i
         top = y - 2
-        if @unaccepted_notes.includes?(row.item.id)
-          # A BAR, not a hollow box, and the reason is an affordance
-          # rather than a taste.
-          #
-          # The rectangles-only rule (above) forced the first redraw
-          # from a ring to an outlined square, and an empty square
-          # beside a title is the strongest "tick me" convention there
-          # is -- in an app that already puts real checkboxes in note
-          # bodies. That is #510's failure exactly: a glyph standing
-          # where an operator belongs, clicked because that is what the
-          # shape means, doing nothing. A vertical rule in a gutter is
-          # the editor world's change marker and nobody has ever
-          # clicked one.
-          #
-          # It is also still a SHAPE difference and not a colour one,
-          # which is what #522 asks for: a tall thin bar against a
-          # small square survives a person who cannot separate blue
-          # from grey.
-          w = (cell // 5).clamp(2, 4)
-          h = (ROW_HEIGHT * 5 // 9).clamp(8, 14)
-          Raylib.draw_rectangle(left + (cell - w) // 2, top + (ROW_HEIGHT - h) // 2,
-            w, h, Palette.marker)
-        else
-          side = (cell * 1 // 3).clamp(4, 7)
-          Raylib.draw_rectangle(left + (cell - side) // 2, top + (ROW_HEIGHT - side) // 2,
-            side, side, Palette.muted)
-        end
+        # The two shapes, from the one helper that draws them --
+        # `#draw_guidance_state_mark`, which the CONTEXT column's
+        # "from above" links also call, so one fact has one
+        # vocabulary.
+        draw_guidance_state_mark(left, top, !@unaccepted_notes.includes?(row.item.id))
         # The cell, not the glyph -- and it is recorded because this is
         # the only thing that PRICES `title_pen_x`.
         #
@@ -1266,6 +1244,42 @@ module Burl
         # never called, and a typecheck, a recorded golden and 50 green
         # rules all passed over a gutter that painted nothing.
         record_region("tree.guidance_mark", left, top, cell, ROW_HEIGHT)
+      end
+
+      # **The one place #525's two acceptance shapes are drawn**, so the
+      # tree gutter and the CONTEXT "from above" links cannot drift
+      # into two vocabularies for one fact.
+      #
+      #   accepted    a small filled square, quiet, `Palette.muted`
+      #   unaccepted  a tall thin bar, loud, `Palette.marker`
+      #
+      # Shape and size rather than colour (#522), and neither dimmed:
+      # `.dimmed` is `desaturated`, which says "less than fully real"
+      # about guidance that is entirely real and merely unagreed-to.
+      #
+      # Both are axis-aligned filled rectangles on integer bounds, and
+      # that is a constraint rather than a style:
+      # `checks.burl-gl-primitives` refuses anything whose coverage is
+      # decided by a device-space tie-break (#349), because such a
+      # primitive renders one way composited and another way not. An
+      # earlier draft used a circle and a slash and was refused by name.
+      #
+      # The outlined square that replaced them was refused for a
+      # different reason -- an empty box beside a title is the
+      # strongest "tick me" convention there is, in an app that has
+      # real checkboxes in note bodies.
+      def draw_guidance_state_mark(x : Int32, y : Int32, accepted : Bool) : Nil
+        cell = @settings.font_size
+        if accepted
+          side = (cell * 1 // 3).clamp(4, 7)
+          Raylib.draw_rectangle(x + (cell - side) // 2, y + (ROW_HEIGHT - side) // 2,
+            side, side, Palette.muted)
+        else
+          w = (cell // 5).clamp(2, 4)
+          h = (ROW_HEIGHT * 5 // 9).clamp(8, 14)
+          Raylib.draw_rectangle(x + (cell - w) // 2, y + (ROW_HEIGHT - h) // 2,
+            w, h, Palette.marker)
+        end
       end
 
       private def title_pen_x(row, font_size : Int32) : Float32

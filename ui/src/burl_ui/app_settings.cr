@@ -323,8 +323,46 @@ module Burl
       # the middle of the form. Written this way they move together by
       # construction and turning the feature on inserts its row rather
       # than colliding with one.
-      SETTINGS_SHADER_ROWS   = ShaderFeature::ENABLED ? 1 : 0
-      SETTINGS_ROW_COMPOSITE = SETTINGS_ROW_PAST_PREFS + SETTINGS_SHADER_ROWS
+      SETTINGS_SHADER_ROWS = ShaderFeature::ENABLED ? 1 : 0
+
+      # #525's `guidance_enable` pin, and **the second member of the
+      # band past the preferences** -- the first being the shader row
+      # directly above.
+      #
+      # ## Why it is here and not in the settings chain
+      #
+      # Rows 0..`SETTINGS_ROW_PAST_PREFS - 1` are the person's tastes
+      # about the app, and four of them can be pinned by a file through
+      # `Settings::PINNABLE`. This row is not one of those: the pin it
+      # writes is `FileSettings`' `guidance_enable`, which is portable
+      # and is deliberately NOT a `Settings` value
+      # (`FileSettings::NON_SETTINGS_KEYS` names the category). Nothing
+      # in the settings chain reads it; `Guidance#guidance_enabled?`
+      # reads the row directly.
+      #
+      # It belongs beside the shader row because they are the same
+      # question about different payloads: *may this file's GLSL run on
+      # my GPU* and *may this file's text instruct my agent*. Both are
+      # answers about a FILE rather than tastes about an app.
+      #
+      # **`SETTINGS_ROW_PAST_PREFS` is not a boundary between those two
+      # kinds, and this comment used to say it was.** It is the end of
+      # the preferences a file can PIN, and what follows it is the
+      # trust pair and then #330's frame gates, which are tastes and
+      # were appended after. The adjacency to the shader row is the
+      # argument; the band below the line is not all one thing.
+      #
+      # ## Unconditional, and that is a decision
+      #
+      # #330's reason first: a row that comes and goes renumbers every
+      # row below it, which is the one thing the sites sharing these
+      # coordinates cannot survive. And a better one second -- *"this
+      # notebook may not instruct an agent"* is a statement somebody
+      # wants to be able to make BEFORE they are sent one that tries,
+      # so a row that appeared only once guidance existed would be
+      # missing exactly when it was first wanted.
+      SETTINGS_ROW_GUIDANCE  = SETTINGS_ROW_PAST_PREFS + SETTINGS_SHADER_ROWS
+      SETTINGS_ROW_COMPOSITE = SETTINGS_ROW_GUIDANCE + 1
       SETTINGS_ROW_IDLE_FPS  = SETTINGS_ROW_COMPOSITE + 1
 
       # #261's thumbnail scale, and **appended rather than placed beside
@@ -774,6 +812,50 @@ module Burl
 
       getter drawn_settings_shader_button : SettingsShaderButton? = nil
       getter drawn_settings_shader_message : String = ""
+
+      # #525's guidance row, as drawn -- the same pair the shader row
+      # above keeps and for the same reason: the manifest reports the
+      # frame that was drawn, and a row still listing a button it did
+      # not paint would be the manifest claiming a clickable rectangle
+      # that is not on screen.
+      getter drawn_settings_guidance_button : SettingsShaderButton? = nil
+      getter drawn_settings_guidance_message : String = ""
+
+      # #525's guidance row, for the manifest.
+      #
+      # Here rather than in `app_manifest.cr` because this is the
+      # surface's own file, and that is this project's split: *"one
+      # surface's own state, drawing and manifest support in its own
+      # reopened-class file"* (`app_shader_offer.cr`'s header;
+      # `app_empty_state.cr` and `app_footer.cr` follow it).
+      #
+      # Reported whenever the panel is open -- unconditionally, unlike
+      # the shader row's block, because this row is drawn
+      # unconditionally.
+      #
+      # **The message AND the button, because they answer different
+      # questions**: the message is the file's state, the button is
+      # what pressing it would do. A rule asserting only the message
+      # could not tell "in force, with a Turn off button" from "in
+      # force, with no button at all" -- and no button is a real state,
+      # the one a file with no guidance in it shows.
+      def write_settings_guidance_manifest(j : JSON::Builder) : Nil
+        return unless @mode == Mode::Settings
+        j.field "settings_guidance_row" do
+          j.object do
+            j.field "message", @drawn_settings_guidance_message
+            if b = @drawn_settings_guidance_button
+              j.field "button" do
+                j.object do
+                  j.field "label", b.label
+                  j.field "action", b.action
+                  j.field "bbox" { j.array { [b.x, b.y, b.w, b.h].each { |v| j.number v } } }
+                end
+              end
+            end
+          end
+        end
+      end
 
       # The row's sentence, and the deliberate decision the ticket asked
       # for: **what this says about a file with no shaders in it.**
@@ -1406,6 +1488,14 @@ module Burl
           return
         end
 
+        # #525's guidance row, before the `case` for the shader row's
+        # reason one guard up: it is unconditional, so it always claims
+        # its index, and a `when` would put two names for one number in
+        # the same `case` the day the shader row wakes up.
+        if row == SETTINGS_ROW_GUIDANCE
+          draw_settings_guidance_row
+          return
+        end
         case row
         when SETTINGS_ROW_FONT_SIZE
           draw_settings_label("Font size", row)
@@ -1643,7 +1733,6 @@ module Burl
           measure_text(candidate, MENU_FONT_SIZE)
         end
         # Recorded at the moment they are drawn, for `#write_manifest` --
-        # see `@drawn_settings_shader_button`.
         @drawn_settings_shader_message = message
         @drawn_settings_shader_button = button
         draw_text(message, text_x,
@@ -1656,6 +1745,153 @@ module Burl
         return if Raygui.button(bounds, button.label) == 0
         unless act = @actions[button.action]?
           raise "burl: shader row action #{button.action.inspect} has no matching action"
+        end
+        act.call
+      end
+
+      # --- #525's guidance row ---------------------------------------
+
+      # What the row says. Three things, like the shader row's message
+      # and for its reason: the third is the state with no decision in
+      # it, and it gets no button.
+      #
+      # **Says the answer, never greys anything.** Paul asked
+      # specifically to watch this and the section already answers it
+      # the same way: disabled guidance is entirely real, and a person
+      # deciding about enabling needs to READ the state rather than
+      # infer it from a colour. `.dimmed` is `desaturated` in this
+      # palette, which says "less than fully real" about something that
+      # is.
+      #
+      # ASCII only, `app_empty_state.cr`'s rule: `Fonts.load` rasterises
+      # raylib's default 95-glyph set and nothing else.
+      #
+      # **No note count, and the wording is short on purpose.** The
+      # first version read "2 notes carry guidance, disabled for this
+      # file" and the row TRUNCATED it to "...disable.." beside the
+      # button -- half a sentence in the line whose whole job is to
+      # state the answer, and the half that survived could be read as
+      # an instruction. The same failure the guidance section's header
+      # had, one surface over.
+      #
+      # The count came out rather than the state: how many notes carry
+      # guidance is already visible as marks in the tree, and the state
+      # is what this row exists to say. `Footer.truncate` is still
+      # applied below, but nothing should reach it -- if a future
+      # wording does, that is the wording to change rather than the
+      # limit.
+      def settings_guidance_message : String
+        return "No guidance in this file" if @guided_notes.empty?
+        guidance_enabled_for_file? ? "Guidance in force" : "Guidance not in force"
+      end
+
+      # The button, or nil when there is nothing to decide.
+      #
+      # Nil for a file with no guidance at all -- the same shape the
+      # shader row takes for a file with no shaders, and the same
+      # reason: this panel's answer to a control with nothing to do is
+      # to remove it rather than to grey it. The MESSAGE still states
+      # the file's answer, so the row is not silent; it just offers no
+      # switch for a question nothing is asking.
+      #
+      # **The label names what pressing it DOES, not the current
+      # state.** "Disabled" beside "in force" reads as a status in two
+      # places disagreeing; "Turn off" reads as an action. The shader
+      # row's "Turn off" is the same choice.
+      def settings_guidance_button : SettingsShaderButton?
+        return nil if @guided_notes.empty?
+        label, action = guidance_enabled_for_file? ? {"Turn off", "disable-guidance"} : {"Turn on", "enable-guidance"}
+        row = settings_control_bounds(SETTINGS_ROW_GUIDANCE)
+        w = measure_text(label, MENU_FONT_SIZE) + 2 * SETTINGS_SHADER_BTN_PAD
+        right = SETTINGS_PANEL_X + SETTINGS_LABEL_W + SETTINGS_CONTROL_W
+        SettingsShaderButton.new(label, action,
+          right - w, row.y.to_i, w, SETTINGS_CONTROL_H)
+      end
+
+      # Whether this file's guidance may instruct an agent. The panel's
+      # read of the same pin `Guidance#guidance_enabled?` answers from,
+      # asked through the backend rather than cached here so the row and
+      # the section cannot disagree about it within a frame.
+      def guidance_enabled_for_file? : Bool
+        Burl::Guidance.new(@db.db).guidance_enabled?
+      end
+
+      # Writes the file's `guidance_enable` pin.
+      #
+      # **Through `FileSettings#set!`**, not a raw INSERT: the allowlist
+      # is consulted, the merkle root moves, and the row drains like any
+      # other pin. `Guidance#guidance_enabled?` reads it back through
+      # the same allowlist, so a key removed from `PORTABLE_KEYS` stops
+      # being written AND stops being honoured rather than half of each.
+      #
+      # **Tells the autosaver**, which last night's pass proved is not
+      # optional: a write that does not reach `Database#save` shows the
+      # new state in the panel and leaves the `.burl` unchanged, which
+      # is the shape where the app tells you it worked.
+      def set_guidance_enabled!(on : Bool) : Nil
+        Burl::FileSettings.new(@db.db, Burl::Merkle.new(@db.db))
+          .set!("guidance_enable", on ? "true" : "false")
+        @tail_autosaver.edited
+        # The marks and the selected note's view both derive from the
+        # cascade, and the cascade's first step is this pin -- so every
+        # guidance surface in the window is stale until this runs.
+        refresh_guidance_marks!
+      end
+
+      # Drawn like the shader row above it -- message left, button
+      # right -- and with **a rule along the top marking where the
+      # PINNABLE PREFERENCES end**.
+      #
+      # ## What that boundary actually is, corrected against the frame
+      #
+      # I first wrote that the rule separates "answers about a file"
+      # from "tastes about an app", and the rendered panel refutes it:
+      # `Slow when idle` and `Idle fps` sit BELOW this row and are
+      # tastes. `SETTINGS_ROW_PAST_PREFS` is the end of the
+      # preferences a file can pin through `Settings::PINNABLE`, and
+      # what follows it is two different things -- the trust rows
+      # (shaders, this) and then #330's frame gates, which were
+      # *appended* rather than placed.
+      #
+      # So the rule says "the pinnable preferences stop here", which is
+      # true, rather than "everything below is about the file", which
+      # is not. The trust pair happens to sit first in what follows,
+      # and that adjacency is the reason this row is here -- not a
+      # claim about everything under the line.
+      #
+      # It is drawn by this row because this is the first row past the
+      # boundary that anything actually paints, and it would move to
+      # the shader row the day `ShaderFeature::ENABLED` flips.
+      #
+      # **Worth knowing while reading this: the shader row is
+      # dormant.** `ShaderFeature::ENABLED` is `false`, so
+      # `SETTINGS_ROW_SHADERS` is -1 and nothing draws it. This row is
+      # the only visible member of the trust pair -- which is why the
+      # pair is explained at `SETTINGS_ROW_GUIDANCE` rather than left
+      # to be inferred from one example.
+      private def draw_settings_guidance_row : Nil
+        row = settings_control_bounds(SETTINGS_ROW_GUIDANCE)
+        draw_hrule(SETTINGS_PANEL_X + 6, row.y.to_i - 4,
+          SETTINGS_LABEL_W + SETTINGS_CONTROL_W - 12, Palette.muted)
+        text_x = SETTINGS_PANEL_X + 6
+        button = settings_guidance_button
+        limit = button ? button.x : SETTINGS_PANEL_X + SETTINGS_PANEL_W
+        message = Footer.truncate(settings_guidance_message,
+          {limit - 6 - text_x, 0}.max) do |candidate|
+          measure_text(candidate, MENU_FONT_SIZE)
+        end
+        @drawn_settings_guidance_message = message
+        @drawn_settings_guidance_button = button
+        draw_text(message, text_x,
+          row.y.to_i + (SETTINGS_CONTROL_H - MENU_FONT_SIZE) // 2,
+          MENU_FONT_SIZE, Raylib::BLACK)
+        return unless button
+        bounds = Raylib::Rectangle.new(
+          x: button.x.to_f32, y: button.y.to_f32,
+          width: button.w.to_f32, height: button.h.to_f32)
+        return if Raygui.button(bounds, button.label) == 0
+        unless act = @actions[button.action]?
+          raise "burl: guidance row action #{button.action.inspect} has no matching action"
         end
         act.call
       end

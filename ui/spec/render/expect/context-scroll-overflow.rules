@@ -17,7 +17,7 @@ rows 6
 selected 5
 mode EditBody
 format todotxt
-context_scroll 74
+context_scroll 124
 # Scrolled to 74, so BACKLINKS -- which has no rows on this note anyway
 # -- and the ATTACHMENTS label are above the fold. `backlinks` reports
 # the *drawn* rows, so an empty array here is the honest answer twice

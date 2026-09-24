@@ -1,0 +1,27 @@
+# #525: the same row after the button, and the frame that proves the
+# press does something.
+#
+# The script is `settings-guidance-on`'s plus `disable-guidance`. The
+# pair is what makes "the button works" a measurement rather than a
+# claim: same fixture, same panel, one action apart, and both the
+# message and the label flip.
+#
+# ## Both assertions matter and they are not the same one
+#
+# The MESSAGE is the file's state; the LABEL is what pressing would do.
+# A frame asserting only the message could not tell "not in force, with
+# a Turn on button" from "not in force, with no button at all" -- and
+# no button is a real state, the one a file with no guidance in it
+# shows.
+#
+# ## What the pin does beyond this panel
+#
+# `Guidance#cascade` reports every governed note as
+# `BlockedKind::Disabled` -- present and not in force, never absent --
+# so the note's own section says `- disabled` and the MCP's `guidance`
+# field reports `enabled: false`. This row is the surface;
+# `guidance-disabled` is the frame of the consequence, and
+# `guidance_cascade_spec.cr` holds the mechanism.
+mode Settings
+settings_guidance Guidance not in force
+settings_guidance_button Turn on

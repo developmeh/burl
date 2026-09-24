@@ -327,7 +327,7 @@ module Burl
           unless handle_guidance_wheel(x_s.to_i, y_s.to_i, -n_s.to_f32)
             bx, by, bw, _ = guidance_header_bounds
             raise "guidance-wheel: declined at (#{x_s}, #{y_s}) -- " \
-                  "shown=#{guidance_section_shown?} expanded=#{guidance_expanded?} " \
+                  "shown=#{guidance_section_shown?} shown_note=#{@guidance_shown_note} " \
                   "box=#{bx},#{by},#{bw},#{guidance_section_h} " \
                   "max_offset=#{@guidance_scroll.max_offset} " \
                   "total=#{@guidance_scroll.total} visible=#{@guidance_scroll.visible}"

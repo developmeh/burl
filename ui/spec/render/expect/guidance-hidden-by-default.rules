@@ -1,0 +1,31 @@
+# #525: the box is HIDDEN, on a note that has guidance.
+#
+# **The default, on every note, and the control for every other
+# guidance frame.** Paul: *"I don't want the slice perm, I want to
+# only show when I press the button in context and go away when I
+# toggle it off."*
+#
+# Note 2 (`Getting started`) carries accepted guidance from
+# `demo_seed.cr`, and this frame runs no gesture at all. Without it,
+# "shown" is unfalsifiable: `guidance-section-open` is the same world
+# one action later, and a build where the box was always up would
+# satisfy that file and this one would be the only thing that noticed.
+#
+# ## What must NOT be here
+#
+# No `body.guidance` region -- the box is not drawn, so there is no
+# rectangle, and the manifest says so rather than reporting an empty
+# one. The body text starts at `TEXT_TOP` as it did before this
+# feature existed.
+#
+# ## What IS here
+#
+# The tree mark and the CONTEXT section. The mark still says this note
+# carries guidance and the section still offers `[ show ]`, because
+# hiding the box is not hiding the fact: *"the tree mark and the
+# Accept strip still say guidance exists and needs agreeing to. Only
+# the box goes behind the button."*
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started

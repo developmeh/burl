@@ -1,3 +1,22 @@
+# **800x520 rather than the corpus's 800x450, and DO NOT put it back.**
+#
+# #525 put a GUIDANCE section at the top of the CONTEXT column. It is
+# drawn on every note -- it carries the `[ show ]` button whether or
+# not anything is above -- and it costs 50px: a 22px header, a 22px
+# button row, and the 6px section gap. Everything below it moved down
+# by that, which pushed the bottom of this column past `content_h`
+# (430 at the standard window) and out of the frame entirely: the
+# region vanished from the manifest rather than being clipped.
+#
+# The height is derived, not chosen: the lowest thing this scenario
+# asserts ends at 476 after the shift, `content_h` is `window_h - 20`,
+# so 520 gives 500 and a 24px margin.
+#
+# **The fold itself is still covered**, which is why widening here
+# loses nothing: `context-scroll-overflow` asserts the column's scroll
+# offset at the standard size, and it moved +50 with everything else.
+# What this scenario is for is the section's CONTENT, and that is not
+# a question about how much of the column fits at 450px.
 # Ticket #284: the PAIRS row, on the line todo.sh wrote.
 #
 # The caret is on the pasted note's last line, `x 2026-08-22 pri:A Email

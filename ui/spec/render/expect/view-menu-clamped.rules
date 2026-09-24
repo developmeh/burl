@@ -21,7 +21,7 @@
 # which is the state this frame needs.
 mode ViewMenu
 format todotxt
-context_scroll 8
+context_scroll 58
 task_counts 3 open - 1 done
 # The overlap, said in coordinates. If either number ever moves, this
 # scenario has stopped testing what it was written for -- the menu

@@ -20,7 +20,7 @@ rows 6
 selected 5
 mode EditBody
 format todotxt
-context_scroll 146
+context_scroll 196
 # The top of the column is above the fold now, and `backlinks` reports
 # what was drawn -- so this empty array is the scroll's doing as much as
 # the note's. `context_scroll` above is what says so.

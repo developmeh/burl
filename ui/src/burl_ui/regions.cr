@@ -218,6 +218,7 @@ module Burl
         context.filters.case
         context.filters.lines
         context.filters.archived
+        context.guidance
         context.backlinks
         context.attachments
         context.links_out
