@@ -14,3 +14,27 @@ body_lines 5
 # The pane is declared as `body.results` (ADR-0041 §2), not `body`: a
 # held reference is the third state, and no editor rule is asked here.
 region body.results 400 0 160 430
+
+# **#476's reading caret does not reach an aggregate, and this is the
+# only frame that says so.** `read_caret_lines` opens with
+# `return nil unless @shown.nil?`, and a shown reference is the only way
+# the aggregate is ever drawn -- so a click on task text here places no
+# caret, takes no focus, and the tree keeps the keys.
+#
+# The assertion has standing *because this scenario clicks task text*:
+# the click at 415:305 lands on the `@desk,` token inside a row. On a
+# scenario that never clicks the body it would be vacuous, since
+# `rules.cr` defaults `read_focus` to false when the manifest omits the
+# key. Positive control: neuter the `@shown.nil?` guard and both lines
+# below go red.
+#
+# It was left unasserted when #476 landed, and the Open line that became
+# this rule asked the question one layer too low -- whether the lens
+# producers see a foreign body. They do: `app_tasks.cr` passes
+# `ref.note.source` to `matrix_lines`/`calendar_lines`. But that source
+# is the VirtualNote's own synthesised document (`virtual_note.cr`, one
+# line per task and no blanks, with the parse index pinned equal to the
+# index into `#tasks`), so the mapping is consistent -- and the caret
+# never sees it either way.
+read_focus no
+read_caret none
