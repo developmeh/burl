@@ -1,0 +1,27 @@
+name: burl-otel
+version: 0.1.0
+
+description: >
+  An OpenTelemetry exporter sized for a desktop application: it never
+  blocks the caller, never writes stdout, drops rather than grows, and
+  carries a redaction boundary.
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+license: MIT
+
+# The canonical repository, which is burl's while this shard lives
+# inside it -- `todotxt`'s own comment says the same thing for the same
+# reason. It is a `path:` dependency from `backend/`, so nothing
+# resolves against this URL yet; it is here because `repository` is the
+# key a person and shardbox read to find the source.
+repository: https://git.sr.ht/~ninjapanzer/burl
+homepage: https://sr.ht/~ninjapanzer/burl
+
+# **Zero dependencies, and that is the whole reason this shard exists**
+# rather than a `fetchFromGitHub` of somebody else's (ADR-0044 §5).
+# Everything here is stdlib: `http/client`, `openssl`, `json`, `random`.
+# A dependency added below is a decision that has to answer §5's audit
+# on its own account.
+crystal: ">= 1.14.0"

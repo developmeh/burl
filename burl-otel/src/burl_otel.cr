@@ -1,0 +1,84 @@
+# An OpenTelemetry exporter sized for a desktop application (ADR-0044).
+#
+# ## Why this is a shard in this repo rather than a dependency
+#
+# Two Crystal OpenTelemetry shards exist and both were audited on
+# 2026-09-23 against the five questions this file's design turns on.
+# ADR-0044 §5 carries the whole audit; the short version is that neither
+# can take a custom CA, neither sets a timeout, one exports on the
+# *caller's* fiber through a channel that blocks when full, and the
+# other writes bare `puts` on its failure path -- which, in `burl-mcp`,
+# is the JSON-RPC stream.
+#
+# So the five properties below are not aspirations, they are the reason
+# this code exists at all. Every one of them was a "no" somewhere else.
+#
+# 1. **It never blocks the caller.** `burl-ui`'s frame loop yields to
+#    Crystal's scheduler exactly once per frame (`ui/src/ui.cr`, the
+#    `Fiber.yield` #394 added after a spawned listener was measured
+#    never running). A `#span` that ends must return at deque speed.
+# 2. **It never writes stdout.** Not `puts`, not `print`, and not
+#    through `Log` -- Crystal's unconfigured `Log` backend is
+#    `Log::IOBackend.new(@io = STDOUT)`, measured rather than assumed.
+#    In `burl-mcp` stdout is the protocol and a stray line is a hang.
+# 3. **It drops rather than grows.** A bounded deque, oldest out, with
+#    a counter that rides the next successful export. The #563 specimen
+#    held one file open for eleven days; an unbounded queue behind a
+#    dead collector is a leak measured in weeks.
+# 4. **It cannot crash the application.** The export fiber's body is a
+#    bare rescue. A telemetry failure that took the editor with it
+#    would be worse than no telemetry.
+# 5. **It carries a redaction boundary.** ADR-0044 §3: a span carries
+#    measurements and never content, and that includes a raw
+#    `exception.message`, because a SQLite constraint failure is exactly
+#    where a bound value gets quoted.
+#
+# ## The split, and it is load-bearing for work nobody has approved yet
+#
+# Paul has said he will later propose Crystal auto-instrumentation and a
+# full metrics stack. That is **direction and not scope** (ADR-0044 §7)
+# -- nothing here builds it -- but the file layout is chosen so it is a
+# addition rather than a rewrite:
+#
+#     SIGNAL-AGNOSTIC          reused verbatim by metrics and logs
+#       attributes.cr   the attribute value type and its encoding
+#       resource.cr     service.name/version/instance, the resource
+#       queue.cr        the bounded dropping deque and batch policy
+#       health.cr       sent/dropped/last-success/last-failure
+#       redact.cr       the exception allowlist
+#       transport.cr    TLS context, client, timeouts, backoff
+#
+#     TRACES ONLY              `metrics.cr` would sit beside these
+#       span.cr         a span, its ids, its timing
+#       tracer.cr       `Tracer`, the disabled no-op, `#span`
+#       trace_encoder.cr spans -> an OTLP/JSON `/v1/traces` body
+#
+# A metrics exporter posts to `/v1/metrics` through the *same*
+# `Transport`, with the *same* `Resource`, `Queue` and `Health`. If a
+# change makes one of the six signal-agnostic files know the word
+# "span", that is the seam closing and it should be resisted.
+#
+# ## The auto-instrumentation seam
+#
+# `Tracer#span` is the only entry point, and burl's own instrumented
+# seams are named methods -- `Database#save`, `Protocol#handle_line`,
+# `App#reload_from_disk!`. **A span goes at the method boundary and
+# never inside a method body**, because a later auto-instrumentation
+# layer wraps named methods and cannot replace a span buried in one.
+# That constraint costs nothing today and is the only thing that makes
+# the later work cheap.
+
+module Burl
+  # :nodoc:
+  module OTel
+    # This shard's own version, which is deliberately not burl's.
+    #
+    # `todotxt`'s flake module argues this at length and the argument is
+    # the same here: a library's version is a statement about *its* API,
+    # and nothing about burl's release cadence is a fact about OTLP
+    # encoding. `flake-module.nix` reads `shard.yml` rather than this
+    # constant; this one is what a dependent and a span's
+    # `telemetry.sdk.version` read.
+    VERSION = "0.1.0"
+  end
+end
