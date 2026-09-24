@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed — 2026-09-24. The coordinator ruled 1 (the trim), 2, 4 and
+Accepted — 2026-09-24, on merge to master.
+
+It was proposed the same day. The coordinator ruled 1 (the trim), 2, 4 and
 the crash-report half of 8 the same day, under Paul's delegation.
 Paul ruled 6 himself (wireframe W2, option a) and the write-on-leave
 half of 8 (G4). 3, 5 and 7 state what does not change.
