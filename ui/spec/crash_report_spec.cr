@@ -270,8 +270,24 @@ describe Burl::UI::CrashReport do
       md = Burl::UI::CrashReport.render(raised, sample_context)
       notice_at = md.index("never transmitted").not_nil!
       notice_at.should be < md.index("## The open note's text").not_nil!
-      md.should contain "burl has no"
-      md.should contain "telemetry"
+    end
+
+    # **This example used to assert `"burl has no"` and `"telemetry"`,
+    # and #563 made that claim false.** burl grew an exporter, and a
+    # notice promising otherwise sits directly above somebody's verbatim
+    # note text, in the document they are about to email.
+    #
+    # Same shape as the `1 spans` plural found the same day: an
+    # assertion that pinned the thing which expired, holding the suite
+    # green over it. So the replacement asserts the PROPERTY rather than
+    # the sentence -- the old claim must be absent, and the new one must
+    # say what tracing does not send. A refusal on its own would pass
+    # over a notice somebody had simply deleted, which is why both
+    # halves are here and in `crash-artifact-check.sh`.
+    it "does not claim burl has no telemetry, and says what tracing sends" do
+      md = Burl::UI::CrashReport.render(raised, sample_context)
+      md.downcase.should_not contain "no telemetry"
+      md.should contain "never any of this file's contents"
     end
 
     # A context that could not be built at all still has to produce a

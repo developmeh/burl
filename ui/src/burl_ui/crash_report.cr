@@ -250,11 +250,34 @@ module Burl
 
           # Above the buffer rather than at the bottom, because a notice
           # nobody reaches is a notice nobody read.
-          io << "> **This file is local and was never transmitted.** burl has no\n"
-          io << "> telemetry and this file is not the beginning of any. It holds the\n"
+          #
+          # **"burl has no telemetry" stopped being true, and this notice
+          # had to change with it (#563).** That sentence was not
+          # decoration: the reason this file is ALLOWED to hold note text
+          # verbatim is that it goes nowhere. A reader who took "no
+          # telemetry" as still true and then found burl had an exporter
+          # would have every reason to assume spans carry note text the
+          # same way -- which is the exact inversion of ADR-0044 §3.
+          #
+          # So the notice is SHARPENED rather than weakened. The true
+          # half is unchanged and still first; the new half names what
+          # tracing does and does not send, and only for somebody who
+          # turned it on. **Both halves are gated now** --
+          # `crash-artifact-check.sh` asserted only the true half before,
+          # which is how a privacy notice goes stale with a green check
+          # over it.
+          io << "> **This file is local and was never transmitted.** It holds the\n"
           io << "> note text that was open, verbatim, because recovering those words\n"
           io << "> is what it is for -- so read it before sending it anywhere, and\n"
-          io << "> delete it when you are done with it.\n\n"
+          io << "> delete it when you are done with it.\n"
+          io << ">\n"
+          # Wrapped so that "never any of this file's contents" lands
+          # CONTIGUOUSLY on one line. Both gates match that phrase, and a
+          # phrase split across a newline matches nothing -- which is how
+          # the first version of this notice passed its own author and
+          # failed its check.
+          io << "> If you have turned tracing on, that sends timings and counts to the\n"
+          io << "> collector you configured, and never any of this file's contents.\n\n"
 
           render_buffer(io, ctx)
           render_fault(io, ex)

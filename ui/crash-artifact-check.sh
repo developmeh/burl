@@ -151,6 +151,25 @@ fi
 grep -q 'never transmitted' "$report" ||
   fail "$report does not state that it was never transmitted"
 
+# **Both halves of the notice, because only the true half was gated and
+# that is how it went stale (#563).** The old text said "burl has no
+# telemetry", which stopped being true the day burl grew an exporter,
+# and this check was green over it because nothing asserted the false
+# half.
+#
+# REFUSING THE OLD CLAIM IS NOT ENOUGH ON ITS OWN. A refusal-only grep
+# passes when the sentence is reworded AND when the whole notice is
+# deleted -- so the replacement is required as well. The required
+# fragment is deliberately a STABLE PHRASE rather than the whole
+# wording: Paul may reword this, and a whole-sentence match would turn
+# every edit into a check failure, which teaches people to loosen the
+# check rather than to think about the sentence.
+if grep -qi 'no telemetry' "$report"; then
+  fail "$report still claims burl has no telemetry, which stopped being true in #563"
+fi
+grep -q "never any of this file's contents" "$report" ||
+  fail "$report does not say what tracing sends and does not send"
+
 # Nothing was opened. `Platform::URL_SCHEMES` refuses `file:` so that a
 # URL in a *note* cannot make burl launch things, and burl declines to
 # grow a second launcher for its own files rather than make that
