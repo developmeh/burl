@@ -296,12 +296,50 @@ client **MUST NOT** retry it. `rejectedSpans` is counted into
 `Trace.health` and surfaced as its own state; treating it as an error
 would produce a retry storm against a collector that is working.
 
-**And a trap that only exists because we send JSON: the error body is
-protobuf.** The spec says the body of every 4xx and 5xx response MUST be
-a Protobuf-encoded `Status` message — *including* for a request sent as
-JSON. So the failure path must not attempt to parse it as JSON, and must
-not report a parse failure as the reason the export failed. The status
-code and the `Retry-After` header are what we read.
+**Do not parse the error body at all.** The spec says the body of every
+4xx and 5xx response MUST be a Protobuf-encoded `Status` message, even
+for a request sent as JSON. Paul's collector **does not do that** — a
+rejected request measured on 2026-09-24 came back as JSON
+(`{"code":3,"message":"ID.UnmarshalJSONIter: length mismatch…"}`). So
+neither format can be assumed. **Read the status code and the
+`Retry-After` header; treat the body as opaque diagnostic text**, and
+never report a failure to parse it as the reason the export failed.
+
+#### The collector is lenient, so it cannot be the conformance test
+
+Measured against Paul's collector on 2026-09-24, with a real span rather
+than the empty `resourceSpans` a reachability check sends:
+
+| sent | result |
+|---|---|
+| fully conformant span | **200**, `{"partialSuccess":{}}`, nothing rejected |
+| `traceId`/`spanId` as **base64** | **400**, `ID.UnmarshalJSONIter: length mismatch` |
+| `kind` as the **enum name string** | **200 — accepted** |
+| `timeUnixNano` as a JSON **number** | **200 — accepted** |
+| plain `http://` on the TLS port | **400**, "Client sent an HTTP request to an HTTPS server" |
+| no CA supplied | TLS verify failure, no HTTP exchange |
+
+**Two of the six are things the specification forbids and this collector
+takes anyway.** That is the finding, and it is worth more than the four
+that behaved: *"his collector accepted it"* is not evidence of
+conformance, and an acceptance criterion resting on a 200 from
+lenovo-server would have blessed a non-conformant encoder indefinitely.
+The hex-id rule is enforced and would have been caught; the enum and
+int64 rules are not, and would have shipped.
+
+So the instruments are split by what each is fit for, and neither
+substitutes for the other:
+
+- **The hermetic check asserts the JSON shapes directly** — hex ids,
+  integer enums, quoted int64s, lowerCamelCase — against the OTLP proto's
+  JSON mapping. It is the conformance test.
+- **The collector proves reachability, TLS and arrival**, and nothing
+  about correctness beyond what it happens to reject.
+
+The 400 on plain `http://` is also the concrete reason the never-retry
+rule matters here rather than in the abstract: a scheme typo is a
+configuration error that must surface, and retrying it would turn a
+wrong setting into a loop.
 
 **Attribute names use semantic conventions where one exists.**
 `service.name`, `service.version`, `service.instance.id`;
@@ -355,6 +393,18 @@ There is deliberately **no `VerifyMode::NONE` branch anywhere**, not
 behind an env var. An escape hatch is what the next surface inherits by
 copying its neighbour, and a tracing feature that can be talked into not
 verifying is worse than one that refuses.
+
+**And the expiry worry this raised is bounded, which is worth recording
+because the unbounded version of it was reported first.** The collector's
+*leaf* certificate expires 2026-12-20 and cert-manager renews it, which
+read as "a renewal could silently turn a working setup into a
+verification failure". What we pin is the **CA**, and
+`~/.config/burl/observability-ca.crt` is `CN=observability-ca` with
+`notAfter` **2036-09-18** — read off the file rather than assumed. So a
+leaf renewed under that CA is transparent to burl, and only a rotation
+of the CA itself would need the file re-copying. That is a fact about
+Paul's PKI rather than about this code, and it is the sort that expires:
+re-read the file rather than trusting this sentence.
 
 ### 8. Direction, not scope: metrics, logs, and auto-instrumentation
 
