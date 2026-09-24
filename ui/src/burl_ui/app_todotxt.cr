@@ -213,7 +213,8 @@ module Burl
         hide = hide_completed_tasks?
         Todotxt.parse(BodyDisplay.strip(source)).each_with_index do |todo, index|
           next if hide && todo.done
-          append_wrapped(lines, todo_spans(todo, size, index), todo_indent_px(todo, size))
+          spans = todo_spans_with_source(todo, size, index, source)
+          append_wrapped(lines, spans, todo_indent_px(todo, size))
         end
         lines
       end
@@ -824,6 +825,42 @@ module Burl
         # grew moved the offsets after it.
         sync_rich_spans!(before, body_text)
         @body_autosaver.edited
+      end
+
+      # `#todo_spans`, with each drawn character's source (#476) -- the
+      # list, the matrix and the calendar all draw a task through this, so
+      # a reading selection and a double-click land on the same characters
+      # whichever view drew them. The checkbox is drawn, not written, so
+      # it is left out: it has no source to stand on and would otherwise
+      # match the first `[` in the line.
+      private def todo_spans_with_source(todo : Todotxt::TodoLine, size : Int32,
+                                         index : Int32, source : String) : Array(StyledSpan)
+        spans = todo_spans(todo, size, index)
+        if range = todo_source_ranges(source)[index]?
+          attach_source(spans, (0...spans.size).reject { |i| spans[i].action }, range[0], range[1], source)
+        end
+        spans
+      end
+
+      # The last `#todo_source_ranges` answer and the body it was for:
+      # the matrix and calendar ask once per task, so without this a
+      # note of n tasks re-scans its body n times per layout.
+      @todo_ranges_source : String? = nil
+      @todo_ranges = [] of {Int32, Int32}
+
+      # The character range of every line `Todotxt.parse` keeps -- it
+      # drops blank ones -- so the n-th task's range is the n-th entry
+      # (#476).
+      private def todo_source_ranges(source : String) : Array({Int32, Int32})
+        return @todo_ranges if @todo_ranges_source.same?(source)
+        ranges = [] of {Int32, Int32}
+        at = 0
+        source.split('\n').each do |line|
+          ranges << {at, at + line.chomp('\r').size} unless line.blank?
+          at += line.size + 1
+        end
+        @todo_ranges_source = source
+        @todo_ranges = ranges
       end
     end
   end

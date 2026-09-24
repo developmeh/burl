@@ -980,7 +980,7 @@ module Burl
           # write it is anywhere else and needs no code of its own. The
           # aggregate panel passes no index and is read-only for its own
           # reasons; this view is not that.
-          wrapped = wrap_rows(todo_spans(todo, size, index), width)
+          wrapped = wrap_rows(todo_spans_with_source(todo, size, index, body_text), width)
           wrapped = [[] of StyledSpan] if wrapped.empty?
           wrapped.each_with_index do |spans, i|
             rows << {i.zero? ? index : nil, matrix_clamp(spans, size, width)}

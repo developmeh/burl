@@ -274,6 +274,21 @@ module Burl
       # image reference was unavailable and where the apology was drawn.
       # An image that failed silently and an image that was never in the
       # body look identical to a golden.
+      #
+      # ## `src`: where each character came from (#476)
+      #
+      # One offset into the body text per character of `text`, or nil for
+      # a run that was not drawn from the body's characters at all -- a
+      # list marker, a checkbox, a thumbnail. -1 marks one character whose
+      # source is not known, which only `#coalesce` produces, when it
+      # merges a run that has offsets with one that has none.
+      #
+      # An array and not a start offset, because the drawn text is not
+      # the source: see `SourceAlign`. It is what lets the reading view
+      # put a caret under a click and copy what a selection covers, and
+      # it is carried through `#wrap_rows` and `#coalesce` like every
+      # other field, which is the only way a word split off a run keeps
+      # knowing where it came from.
       record StyledSpan, text : String, color : Raylib::Color, size : Int32,
         link : LinkTarget? = nil,
         x : Int32? = nil,
@@ -284,7 +299,8 @@ module Burl
         strike : Bool = false,
         hard_break : Bool = false,
         underline : LinkRule::Kind = LinkRule::Kind::None,
-        action : String? = nil
+        action : String? = nil,
+        src : Array(Int32)? = nil
 
       # One laid-out line: its spans left to right, and the pixel indent
       # its left edge sits at within the body pane.
@@ -732,6 +748,10 @@ module Burl
         current = [] of StyledSpan
         x = 0
         pending = false
+        # #476: the source offset of the whitespace a pending space stands
+        # for. The space is drawn in the *following* run's style (below),
+        # but it came from wherever the whitespace was.
+        pending_src = nil.as(Int32?)
         spans.each do |span|
           # A hard break ends the line here and is never drawn (#86):
           # it is consumed by the wrapper and never joins `current`, so
@@ -765,7 +785,8 @@ module Burl
             elsif pending
               current << StyledSpan.new(" ", span.color, span.size, span.link,
                 face: span.face, strike: span.strike, underline: span.underline,
-                action: span.action)
+                action: span.action,
+                src: pending_src.try { |o| [o] })
               x += gap
               pending = false
             end
@@ -776,7 +797,10 @@ module Burl
           span.text.scan(/\s+|\S+/) do |match|
             token = match[0]
             if token[0].whitespace?
-              pending = true unless current.empty?
+              unless current.empty?
+                pending = true
+                pending_src = span.src.try(&.[match.begin]?)
+              end
               next
             end
             gap = pending ? measure_text(" ", span.size, span.face) : 0
@@ -803,7 +827,8 @@ module Burl
               current << StyledSpan.new(" ", span.color, span.size, span.link,
                 image: span.image,
                 face: span.face, strike: span.strike, underline: span.underline,
-                action: span.action)
+                action: span.action,
+                src: pending_src.try { |o| [o] })
               x += gap
               pending = false
             end
@@ -829,7 +854,8 @@ module Burl
             current << StyledSpan.new(token, span.color, span.size, span.link,
               image: span.image,
               face: span.face, strike: span.strike, underline: span.underline,
-              action: span.action)
+              action: span.action,
+              src: span.src.try(&.[match.begin, token.size]?))
             x += width
           end
         end
@@ -942,12 +968,22 @@ module Burl
             merged[-1] = StyledSpan.new(last.text + span.text, last.color, last.size, last.link,
               x: last.x, box: last.box, image: last.image,
               face: last.face, strike: last.strike,
-              underline: last.underline, action: last.action)
+              underline: last.underline, action: last.action,
+              src: merge_src(last, span))
           else
             merged << span
           end
         end
         merged
+      end
+
+      # Two runs' `src` joined the way their text is: nil only when
+      # neither had any, and -1 for each character of the side that did
+      # not (see `StyledSpan#src`).
+      private def merge_src(a : StyledSpan, b : StyledSpan) : Array(Int32)?
+        sa, sb = a.src, b.src
+        return nil if sa.nil? && sb.nil?
+        (sa || Array.new(a.text.size, -1)) + (sb || Array.new(b.text.size, -1))
       end
     end
   end

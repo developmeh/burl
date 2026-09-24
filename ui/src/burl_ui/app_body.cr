@@ -849,6 +849,9 @@ module Burl
         stamp_new_todos!
         flush_markdown_tasks!
         flush_body!
+        # #476: the reading caret lands where the editor's was -- last, so
+        # it reads the position after the stamp and the flush moved it.
+        read_take_from_editor!
       end
 
       # Did **this** editing session write buffer row *row*?
@@ -2176,6 +2179,8 @@ module Burl
         # ones to swallow -- and the release frame is where the gesture
         # ends, whether or not another press ever follows it.
         @body_toolbar_press = false if clicking || !held
+        # #476: a calendar press's latched hold lets go once it moves.
+        @body_word_selected = false if calendar_hold_released?(mx, my, clicking, held)
         case PressRoute.body_caret(left_pressed: clicking, left_down: held,
           shift: extending, accel: @accel_down.call,
           in_body_pane: in_body_pane?(mx, my),
@@ -2754,6 +2759,7 @@ module Burl
         @drawn_body_images.clear
         @drawn_body_chips.clear
         @drawn_body_selection.clear
+        forget_read_caret_frame!
         # Drawn whenever a note is selected, in `Tree` mode as much as in
         # `EditBody` -- the body is a view of the selection, and gating it
         # on the edit mode is what made it a pane nobody could find. The
@@ -2810,7 +2816,10 @@ module Burl
         # be kept agreeing with the buffer, which is precisely the shape
         # of bug this pane already produced once.
         if structured = structured_body_lines
+          # #476: the reading selection under the text, its caret over it.
+          draw_read_selection(structured)
           draw_structured(structured)
+          draw_read_caret(structured)
           # #325's drop target, after the grid and over it. Here rather
           # than inside `#matrix_layout` because it is a rectangle that
           # changes no geometry, and putting the drag's state into that

@@ -54,6 +54,10 @@ module Burl
               j.object do
                 j.field "background" { j.array { colour.call(Palette.background).each { |v| j.number v } } }
                 j.field "highlight" { j.array { colour.call(HIGHLIGHT).each { |v| j.number v } } }
+                # #476: the tree's selected row, which is dimmed while the
+                # reading view has the keys -- a colour of its own, so the
+                # built-in row rules check what was meant to be painted.
+                j.field "tree_highlight" { j.array { colour.call(read_focus? ? TREE_DIMMED_HIGHLIGHT : HIGHLIGHT).each { |v| j.number v } } }
               end
             end
             # Every region this frame is allowed to have drawn into.
@@ -1395,6 +1399,16 @@ module Burl
                 end
               end
             end
+            # #476: where the two carets are, as the *source* that follows
+            # each -- a caret's meaning is which characters it stands
+            # before, and that survives a relayout and a font change where
+            # a pixel does not. The reading caret only when one was drawn
+            # this frame; the editor's only while editing. And the source a
+            # reading selection covers, which is what Ctrl+C copies.
+            j.field "read_caret_after", @drawn_read_caret ? read_caret.try { |o| source_after(o) } : nil
+            j.field "read_selection_text", read_selection_source || ""
+            j.field "read_focus", read_focus?
+            j.field "body_caret_after", editing_body? ? source_after(body_offset_of(@body_editor.cursor)) : nil
             j.field "body_lines", @body_lines
             # The text the body pane is showing. Model-side (the editor's
             # buffer) rather than measured off the pixels, same as

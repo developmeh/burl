@@ -1445,7 +1445,7 @@ module Burl
         # `#import_pick_actions` (#520 S3) are the picker's own names,
         # kept beside the picker rather than in the 429-line table --
         # the direction Paul chose for that table on 2026-09-22.
-        @actions = build_actions.merge(import_pick_actions)
+        @actions = build_actions.merge(import_pick_actions).merge(read_actions)
 
         reset_to!(@notes, @db)
       end
@@ -3957,7 +3957,40 @@ module Burl
           # to need the paragraph above.
           if block = body_mark_at(px, py)
             open_line_conflict!(block)
-          elsif !(trigger_body_action_at?(px, py) || follow_body_link_at?(px, py))
+          elsif trigger_body_action_at?(px, py) || follow_body_link_at?(px, py)
+            # Answered: a link followed or a box ticked.
+          elsif @mode == Mode::Tree && (offset = calendar_offset_at(px, py))
+            # #476, the calendar (Paul, Q-K): a click still enters the
+            # editor, and now with the caret on the clicked character.
+            # The word-select latch as in the arm below, so a double-click
+            # there behaves as it always has -- and held on a plain press
+            # too, until the pointer moves (`#release_calendar_hold`):
+            # the hold is answered against the SOURCE layout, where this
+            # pixel is a different character, so an unmoved hold would
+            # otherwise select from the caret to there.
+            @mode = Mode::EditBody
+            @body_editor.move_to(atomic_pos(body_pos_of(offset), nil), extending: false)
+            word = select_word_on_double_click!
+            @body_word_selected = true
+            hold_calendar_press(word ? nil : {px, py})
+          elsif @mode == Mode::Tree && read_press!(px, py)
+            # #476, Paul's gesture set for a markdown note's reading view:
+            # a click puts the caret under it and stays reading (the arm
+            # below used to enter the editor here, resolving the pixel
+            # against the *source* layout while the rendered one was on
+            # screen -- the bug), and a double-click enters the editor
+            # with the caret where the reading one is. The first press of
+            # a double-click is an ordinary click, which is what arms the
+            # token.
+            if (caret = read_caret) && double_click?(read_double_click_token(caret))
+              enter_edit_from_read!
+              # The hold after the second press is answered by
+              # `#update_edit_body`, against the source layout; the latch
+              # swallows it rather than letting it drag a selection to
+              # wherever the pointer sits in the other wrap.
+              @body_word_selected = true
+            end
+          else
             # Safe to switch mode before positioning only because the body
             # pane's origin does not depend on the mode -- see
             # `App#rich_toolbar_reserved?` (app_rich_text.cr) for the bug
@@ -3977,8 +4010,20 @@ module Burl
             @body_word_selected = select_word_on_double_click!
           end
         else
+          # #476: a click on the tree gives it back the keys.
+          read_blur!
           handle_tree_click(px, py)
         end
+      end
+
+      # #476: the editor, entered from the reading view with its caret
+      # and selection -- a double-click, or Enter while the body has the
+      # keys. Here, beside `#handle_click`, because a `@mode` write
+      # belongs in a file that already makes them.
+      private def enter_edit_from_read! : Nil
+        return unless read_caret
+        @mode = Mode::EditBody
+        read_leave_for_editor!
       end
 
       # Where a *right*-click goes, for every caller: the real mouse (via
@@ -4229,6 +4274,8 @@ module Burl
         end
 
         if Raylib::MouseButton::Left.pressed? && in_tree_pane
+          # #476: pressing on the tree takes the keys back from the body.
+          read_blur!
           @press_item_id = tree_item_at(mx, my)
           # #507: a press in the saved-view band resolves to no tree row,
           # and the release arm below only calls `#handle_click` when the
@@ -5470,6 +5517,9 @@ module Burl
         # what makes "click somewhere else" a way of finishing an edit
         # rather than a way of losing it.
         cell_keys = update_table_cell_keys
+        # #476: a reading caret with the keys answers the arrows, Enter and
+        # Escape before the tree can, the way a focused table cell does.
+        read_keys = !cell_keys && update_read_keys
         # Every tree-mode binding dispatches through `@actions` — see
         # the note on `build_actions`. Anything reachable only by a
         # direct call here is unreachable from a render scenario, and so
@@ -5506,7 +5556,7 @@ module Burl
         # choose" -- after a wheel scroll, an arrow is the gesture that
         # means "back to where I am".
         alt = @alt_down.call
-        unless cell_keys
+        unless cell_keys || read_keys
           if Raylib::KeyboardKey::Up.pressed? || Raylib::KeyboardKey::Down.pressed? ||
              Raylib::KeyboardKey::Left.pressed? || Raylib::KeyboardKey::Right.pressed?
             @tree_scroll.follow!
@@ -5614,6 +5664,14 @@ module Burl
         # `#handle_tree_mouse` has always made, here for its reason. See
         # `#handle_matrix_mouse`.
         return if handle_matrix_mouse(mx, my)
+
+        # #476: the frames after a press that placed a reading caret. Ahead
+        # of the press routing so a held button is answered here, as a
+        # drag, and never reaches the tree's own drag-to-reparent.
+        if @read_dragging
+          read_drag!(mx, my, Raylib::MouseButton::Left.down?)
+          return if @read_dragging
+        end
 
         # The three arms below used to be three hit tests written out
         # here; since #510 they are `PressRoute.tree_press`'s arms, for
@@ -5748,6 +5806,11 @@ module Burl
             @actions["redo"].call
           elsif Raylib::KeyboardKey::E.pressed?
             @actions["edit-body"].call
+          elsif Raylib::KeyboardKey::C.pressed?
+            # #476: copies a reading-view selection's source. The same
+            # `"copy"` every other mode's Ctrl+C names, so the verb stays
+            # one verb; `#copy_to_clipboard!` decides what it means here.
+            @actions["copy"].call
           elsif Raylib::KeyboardKey::Comma.pressed?
             @actions["settings"].call
           elsif Raylib::KeyboardKey::I.pressed?
@@ -5825,7 +5888,15 @@ module Burl
             @actions["quit"].call
           end
         else
-          if Raylib::KeyboardKey::Enter.pressed?
+          if read_keys && (Raylib::KeyboardKey::Delete.pressed? || Raylib::KeyboardKey::Backspace.pressed? ||
+             Raylib::KeyboardKey::Tab.pressed?)
+            # #476: Delete and Tab belong to the body while it has the
+            # keys, and do nothing to a view; Enter was answered in
+            # `#update_read_keys`. F2 and F10 below still mean what they
+            # meant.
+          elsif read_keys && Raylib::KeyboardKey::Enter.pressed?
+            # Already answered: it entered the editor.
+          elsif Raylib::KeyboardKey::Enter.pressed?
             # Shift+Enter is "new child" (mockup frame 7), the binding
             # `"create-child"` had been waiting for since the right-click
             # menu introduced it.
