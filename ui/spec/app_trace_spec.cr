@@ -80,6 +80,32 @@ private def collecting_tracer(collected : Array(Burl::OTel::Span)) : Burl::OTel:
   Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { collected << span; nil })
 end
 
+# The `burl.ui.*` names, in order.
+#
+# **This exists because three examples here asserted `should eq` over
+# EVERY span name and went red the moment a sibling slice added spans of
+# its own** -- S3b's `burl.db.*`, which a UI operation legitimately
+# drives: an autosave calls `Database#save`, and opening a second
+# connection runs the migration ladder. Both branches were green alone
+# and red together, which is the case a post-merge check exists for.
+#
+# The failures were correct and **the assertions were the wrong shape**:
+# an exhaustive list over a population another slice may widen for good
+# reasons tests who else is instrumented, not what this file
+# instruments. Every example below that wants "these and only these"
+# wants it about `burl.ui.*`.
+#
+# **What this does NOT do is filter the interesting thing away.** The
+# `eq` over this file's own namespace stays exhaustive, so a UI span
+# that vanishes or arrives twice still fails. Where the composition with
+# another namespace is the point -- an autosave reaching
+# `Database#save` -- it is asserted explicitly rather than tolerated by
+# a looser matcher. One example's comment already made that argument
+# about the reload span; this generalises it instead of discarding it.
+private def ui_spans(collected : Array(Burl::OTel::Span)) : Array(String)
+  collected.map(&.name).select(&.starts_with?("burl.ui."))
+end
+
 # A real `.burl`, a real `App` over it, and a settings file that is not
 # the person's own.
 #
@@ -161,11 +187,23 @@ describe "burl-ui's spans (#563, ADR-0044 §1)" do
         app.spec_save_or_compact!
       end
 
-      collected.map(&.name).should eq(["burl.ui.autosave"])
+      ui_spans(collected).should eq(["burl.ui.autosave"])
+      # The composition, asserted rather than filtered away: an autosave
+      # calls `Database#save`, which S3b spans, so the two arrive
+      # together. Naming it here means the pair breaking is a failure
+      # rather than a silence.
+      collected.map(&.name).should contain("burl.db.save")
       # A fresh `.burl` has nothing to reclaim, so this save is a save.
       # The attribute is here because a VACUUM and a save are the same
       # span otherwise, and differ by an order of magnitude in duration.
-      collected.first.attributes["burl.ui.compacted"].should eq(false)
+      # By NAME, not by position. `collected.first` was right when this
+      # file was the only instrumentation and is wrong now: the inner
+      # `burl.db.save` ENDS FIRST, so it arrives at the sink first and
+      # takes the front of the list. A positional accessor over a
+      # population somebody else may add to is the same defect as the
+      # exhaustive list above, one line along.
+      autosave = collected.find! &.name.==("burl.ui.autosave")
+      autosave.attributes["burl.ui.compacted"].should eq(false)
     end
   end
 
@@ -204,13 +242,17 @@ describe "burl-ui's spans (#563, ADR-0044 §1)" do
         # non-conformance), so it arrives as its own root span. Named
         # here rather than filtered out, because an assertion that
         # ignored it would go on passing if the poll stopped reloading.
-        collected.map(&.name).should eq([
+        ui_spans(collected).should eq([
           "burl.ui.reload_from_disk",
           "burl.ui.detect_external_change",
         ])
 
         3.times { app.spec_detect_external_change! }
-        collected.size.should eq(2)
+        # Our namespace, for the reason `ui_spans` gives: the second
+        # connection this example opens runs the migration ladder and
+        # emits `burl.db.*` of its own, which is correct and is not what
+        # a poll-does-not-emit assertion is about.
+        ui_spans(collected).size.should eq(2)
       end
     end
   end
@@ -238,8 +280,13 @@ describe "burl-ui's spans (#563, ADR-0044 §1)" do
         app.flush_body!
         app.spec_save_or_compact!
       end
-      collected.map(&.name).should eq(
+      ui_spans(collected).should eq(
         ["burl.ui.reload_from_disk", "burl.ui.flush_body", "burl.ui.autosave"])
+      # Everything collected, not just ours, so the "nothing more
+      # arrived" check below is about the WHOLE tracer rather than about
+      # this namespace -- a db span leaking in after the block would be
+      # the same defect and must fail the same way.
+      under_tracer = collected.size
 
       app.spec_reload_from_disk!
       app.flush_body!
@@ -248,7 +295,7 @@ describe "burl-ui's spans (#563, ADR-0044 §1)" do
       # interesting failure is a span arriving through a tracer that
       # should be gone, and an accessor checked ahead of it would report
       # the cause and never reach the effect.
-      collected.size.should eq(3)
+      collected.size.should eq(under_tracer)
       Burl::Trace.active?.should be_false
     end
   end
