@@ -818,32 +818,20 @@ if ENV["BURL_UI_NO_LAUNCH"]?
   }
 end
 
-# BURL_UI_SCRIPT replays a comma-separated action list before the first
-# frame is drawn, which is how a render scenario reaches a specific view
-# without an interactive user -- see Burl::UI::App#run_script.
-if script = ENV["BURL_UI_SCRIPT"]?
-  app.run_script(script)
-end
-
-# `app.quit_requested?` is File > Quit: the menu sets a flag rather than
-# calling `Raylib.close_window` itself, which would tear down GLFW state
-# from the middle of a frame this loop is still in the middle of running.
-# Both ways out land on the same `app.shutdown!` below, so quitting from
-# the menu saves exactly as much as closing the window does.
-# #324's prototype, and off unless `BURL_UI_COMPOSITE=1` says otherwise.
-# Constructed here rather than inside `App` because it owns a GL
-# resource whose lifetime is this window's, which is the one thing this
-# file has always been the place for.
-composite = Burl::UI::Composite.new(app.settings)
-
-# The frame-rate half of the same verdict (#324). This only saves
-# anything because of the overlay argued for a hundred lines above:
-# with `SUPPORT_BUSY_WAIT_LOOP` and `SUPPORT_PARTIALBUSY_WAIT_LOOP`
-# both disabled, raylib's `WaitTime` is a real `nanosleep`, so a longer
-# target frame time is time genuinely given back rather than time spent
-# spinning. On a stock nixpkgs raylib this class would measure as
-# nothing at all -- see `pacer.cr` for what it does measure here.
-pacer = Burl::UI::Pacer.new(app.settings)
+# **Resolved BEFORE `BURL_UI_SCRIPT` runs, and that ordering is a
+# correctness rule rather than tidiness (#563).** The panel says
+# `On. Takes effect the next time burl starts.` because installing a
+# tracer is startup's job -- so a toggle inside a session must not
+# install one, and reading `app.settings` after the script has run
+# means a scripted `tracing-toggle` configures the exporter of the
+# very process it was supposed to have no effect on.
+#
+# Found by the render suite: `tracing-enabled` types an endpoint,
+# toggles tracing on, and its frame then reported
+# `state: Failing, status: Could not reach the collector.` -- a
+# scenario performing a DNS lookup and a TCP connect for
+# `collector.example`, in a suite whose whole value is being
+# hermetic and byte-reproducible.
 
 # #563/ADR-0044: tracing, resolved and installed here and nowhere else.
 #
@@ -928,6 +916,33 @@ if trace_resolved.enabled && (trace_endpoint = trace_resolved.endpoint)
     STDERR.puts "burl: tracing is off -- #{error.message}"
   end
 end
+
+# BURL_UI_SCRIPT replays a comma-separated action list before the first
+# frame is drawn, which is how a render scenario reaches a specific view
+# without an interactive user -- see Burl::UI::App#run_script.
+if script = ENV["BURL_UI_SCRIPT"]?
+  app.run_script(script)
+end
+
+# `app.quit_requested?` is File > Quit: the menu sets a flag rather than
+# calling `Raylib.close_window` itself, which would tear down GLFW state
+# from the middle of a frame this loop is still in the middle of running.
+# Both ways out land on the same `app.shutdown!` below, so quitting from
+# the menu saves exactly as much as closing the window does.
+# #324's prototype, and off unless `BURL_UI_COMPOSITE=1` says otherwise.
+# Constructed here rather than inside `App` because it owns a GL
+# resource whose lifetime is this window's, which is the one thing this
+# file has always been the place for.
+composite = Burl::UI::Composite.new(app.settings)
+
+# The frame-rate half of the same verdict (#324). This only saves
+# anything because of the overlay argued for a hundred lines above:
+# with `SUPPORT_BUSY_WAIT_LOOP` and `SUPPORT_PARTIALBUSY_WAIT_LOOP`
+# both disabled, raylib's `WaitTime` is a real `nanosleep`, so a longer
+# target frame time is time genuinely given back rather than time spent
+# spinning. On a stock nixpkgs raylib this class would measure as
+# nothing at all -- see `pacer.cr` for what it does measure here.
+pacer = Burl::UI::Pacer.new(app.settings)
 
 until Raylib.close_window? || app.quit_requested?
   # `BURL_UI_CRASH_TEST=frame:<n>`, the second half of #312's hook: a
