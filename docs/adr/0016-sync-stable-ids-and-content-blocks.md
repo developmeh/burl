@@ -1092,9 +1092,61 @@ same: zero.
 
 `Merkle#restated` (#479), which repairs `Checkout.revert!`'s
 `rebuilt == target` equality across a tag bump, is **kept and its
-non-identity population is empty**. The next bump may not carry a
-rebuild-and-drop, and deleting it would mean rediscovering #479 the hard
-way.
+non-identity population is empty**. Deleting it would mean rediscovering
+#479 the hard way.
+
+> **Amendment, 2026-09-24 — rule 4 is enforced at EVERY bump, not only at
+> migration 21** ([#563](https://todo.sr.ht/~ninjapanzer/burl/563)).
+>
+> This section used to end with *"The next bump may not carry a
+> rebuild-and-drop"*. That sentence was true when written and is the
+> premise that expired: two bumps followed without one — `v5`→`v6`
+> (#538) and `v6`→`v7` (#525) — because both rely on the rehash, which
+> reads the tag off the **live** tree and rewrites only that. Nothing
+> dropped what the previous tree left behind.
+>
+> So rule 4 held *at* migration 21 and stopped holding afterwards, and
+> the gap is not theoretical. Measured on a crashing notebook: 94
+> `burl-note-v5` objects beside 95 `burl-note-v7`, under two v5-era
+> roots — one orphaned and **one still pinned as a checkpoint**.
+> `.parse_note` refuses them, and a reader that reaches one raises
+> `Merkle::Error` past every rescue in the app.
+>
+> `Migrate` therefore drops every object whose tag is not the current one
+> for its kind, on open, **guarded on such objects being present rather
+> than on a `user_version`** — a tag bump deliberately carries no version
+> bump, so a number would not fire on the file this was written for. The
+> closure is upward: anything naming a dropped object is dropped with it,
+> because a current-tag root whose notes have gone raises *"no object
+> …"* from the same reader instead, which is the same defect wearing a
+> different message.
+>
+> **It destroys history, and that is the accepted cost rather than an
+> oversight.** A checkpoint or a `history:` pin whose objects predate the
+> current tags cannot be restored to by any build that can read the file,
+> so keeping the row would preserve only the *offer* of a restore that
+> fails. Every loss is announced on stderr, named and dated, in migration
+> 21's voice.
+>
+> **This is an ALPHA policy and it has an end somebody else will set.**
+> Paul, 2026-09-24: *"we are still in alpha so its fine to lose history
+> but at some point we will bankrupt all these versions"* — at that point
+> the tag and schema history collapses into one baseline, and **after it
+> a bump must preserve history rather than drop it.** The bankruptcy is
+> not designed here and is not work in flight; it is recorded so the next
+> person bumping a tag does not inherit drop-on-bump by copying this
+> paragraph. Ask whether the baseline has been taken before reaching for
+> the drop.
+>
+> **And the drop is not a fix for #563's crash.** It removes residue left
+> by past bumps. The crash is caused by a **stale writer** — a long-lived
+> `burl-mcp` pinned to an older build writes objects in *its* `NOTE_TAG`
+> into a file a newer build has migrated, and points `note_hashes` and
+> the live root at them. Reproduced deterministically: `burl-mcp` 1.53.0
+> (`burl-note-v6`) appending one line to a note while `burl-ui` 1.55.0
+> has the file open kills the UI through `Guidance#object_for` →
+> `Merkle#note_guidance` → `#note_object` → `.parse_note`. A drop cannot
+> prevent that: it runs at open, and the writer is still attached.
 
 ## Consequences
 

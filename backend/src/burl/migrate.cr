@@ -628,13 +628,7 @@ module Burl
               # replaced. A file already current is read, found current,
               # and left alone -- which is what makes this affordable to
               # run unconditionally on every open.
-              if !live_tree_current?(conn)
-                # On `conn` for `#to_v5`'s reason: this is inside the
-                # migration's `BEGIN IMMEDIATE` and a pooled checkout would
-                # be a second connection outside it.
-                step(span, "rebuild_tree") { Merkle.new(conn).rebuild! }
-                migrated = true
-              end
+              migrated = true if settle_object_store!(span, conn)
               conn.exec "PRAGMA user_version = #{CURRENT_VERSION}" if version < CURRENT_VERSION
               # Step 10 of SQLite's procedure, and it earns its place here
               # rather than being ceremony: foreign keys were off for the
@@ -912,6 +906,215 @@ module Burl
     # question.** It is not a claim about how #387's object came to be;
     # that would need a fixture reproducing the write, and #439 is
     # explicit that it does not rest on it.
+    # The object store, brought to the state this build can read: the
+    # live tree rebuilt if its tag has moved, then every superseded
+    # object dropped. Says whether either wrote.
+    #
+    # **The two are one concept and the ORDER is the whole safety of
+    # it**, which is why they are one method rather than two lines in
+    # `.run`. The drop deletes every object whose tag is not the current
+    # one for its kind; run before the rebuild, on a file whose live
+    # tree is still written in the old tag, it would delete the live
+    # tree. `#live_tree_current?` returning true is the only thing that
+    # makes the drop safe, and putting them side by side is how that
+    # stays visible to whoever reorders `.run` next.
+    #
+    # Extracted rather than inlined for `#to_v21`'s reason as well:
+    # `checks.burl-lint` refused `.run` at 31 branches when the drop
+    # was a line in it, and **the answer was splitting rather than
+    # raising the baseline.** Raising it would have said "`.run` is
+    # allowed to be this big"; this says what the last two steps are.
+    private def self.settle_object_store!(span : Burl::OTel::Span,
+                                          conn : DB::Connection) : Bool
+      moved = false
+      unless live_tree_current?(conn)
+        # On `conn` for `#to_v5`'s reason: this is inside the
+        # migration's `BEGIN IMMEDIATE` and a pooled checkout would be a
+        # second connection outside it.
+        step(span, "rebuild_tree") { Merkle.new(conn).rebuild! }
+        moved = true
+      end
+      moved = true if step(span, "drop_superseded") { drop_superseded_objects!(conn) }
+      moved
+    end
+
+    # ADR-0016 rule 4 at every bump: nothing in the store is readable by
+    # a reader older or newer than the tag it was written in, so an
+    # object in a superseded tag is not history -- it is a landmine
+    # (#563).
+    #
+    # **Guarded on such objects being PRESENT, never on a
+    # `user_version`**, because a tag bump deliberately carries no
+    # version bump -- `Merkle::NOTE_TAG` and `#live_tree_current?` make
+    # the same choice for the same reason. A number would not have fired
+    # on the file this was written for: it was already at 25.
+    #
+    # ## What it is for
+    #
+    # Migration 21 emptied the store and rebuilt it, which made rule 4
+    # true *at that moment*. The two `NOTE_TAG` bumps since -- v5 to v6
+    # (#538) and v6 to v7 (#525) -- rely on the rehash above, which
+    # reads the tag off the **live** tree and rewrites that. Nothing
+    # dropped what the old tree left behind. So a file that has lived
+    # through a bump carries objects `.parse_note` refuses, and any path
+    # that reaches one raises `Merkle::Error` out of a reader that was
+    # only trying to read history.
+    #
+    # Measured on the file that produced #563's crash: 94 `burl-note-v5`
+    # objects beside 95 `burl-note-v7`, under two v5-era roots -- one
+    # orphaned and **one still pinned as a checkpoint**.
+    #
+    # ## The closure is upward, and skipping it swaps one crash for
+    # another
+    #
+    # Dropping only the old-tag objects is not enough and is worse than
+    # doing nothing. A root object in the *current* root tag can name
+    # note objects in a superseded note tag -- that is exactly what
+    # `checkpoint:d14e269b` was -- so deleting the notes and keeping the
+    # root leaves a root whose edges point at nothing. The reader that
+    # used to raise *"is not a burl-note-v7 object"* would then raise
+    # *"no object ..."*, from the same place, for the same person. So
+    # anything that names a doomed object is doomed with it.
+    #
+    # Blocks are deliberately **not** swept: `burl-block-v1` is current,
+    # so a block only a dropped root reached is ordinary garbage and
+    # `Merkle#gc!` is what collects it. Widening this to "unreachable"
+    # would be a second garbage collector with a different opinion.
+    #
+    # ## It announces, and the announcement is the point
+    #
+    # This destroys restore points -- migration 21's own rule, and its
+    # voice. A checkpoint whose objects predate the current tags cannot
+    # be restored to by any build that can read this file, so keeping
+    # the row would preserve only the *offer* of a restore that fails.
+    # Paul accepted losing history from before a bump (2026-09-24); he
+    # did not accept losing it silently.
+    private def self.drop_superseded_objects!(conn : DB::Connection) : Bool
+      return false unless table?(conn, "objects")
+      return false unless superseded_objects?(conn)
+
+      conn.exec "DROP TABLE IF EXISTS temp.burl_doomed"
+      conn.exec <<-SQL, *current_tag_prefixes
+        CREATE TEMP TABLE burl_doomed AS
+        WITH RECURSIVE doomed(hash) AS (
+            SELECT hash FROM objects WHERE #{SUPERSEDED_PREDICATE}
+          UNION
+            SELECT e.parent_hash
+              FROM object_edges e
+              JOIN doomed d ON e.child_hash = d.hash
+        )
+        SELECT hash FROM doomed
+        SQL
+
+      objects = conn.scalar("SELECT COUNT(*) FROM temp.burl_doomed").as(Int64)
+      return false if objects.zero?
+
+      announce_superseded_losses(conn, objects)
+
+      # Child rows before the objects they reference, so no foreign key
+      # is left pointing at a row that has gone -- `#to_v21`'s ordering,
+      # for its reason.
+      conn.exec "DELETE FROM merge_conflicts WHERE base_hash IN (SELECT hash FROM temp.burl_doomed) " \
+                "OR mine_hash IN (SELECT hash FROM temp.burl_doomed) " \
+                "OR theirs_hash IN (SELECT hash FROM temp.burl_doomed)"
+      conn.exec "DELETE FROM merkle_roots WHERE hash IN (SELECT hash FROM temp.burl_doomed)"
+      conn.exec "DELETE FROM note_hashes WHERE hash IN (SELECT hash FROM temp.burl_doomed)"
+      conn.exec "DELETE FROM object_edges WHERE parent_hash IN (SELECT hash FROM temp.burl_doomed) " \
+                "OR child_hash IN (SELECT hash FROM temp.burl_doomed)"
+      conn.exec "DELETE FROM objects WHERE hash IN (SELECT hash FROM temp.burl_doomed)"
+      conn.exec "DROP TABLE temp.burl_doomed"
+      true
+    end
+
+    # Is there anything to do? Asked with an `EXISTS` rather than a
+    # count, because the overwhelmingly common answer is no and the
+    # caller does not need the number to decide.
+    private def self.superseded_objects?(conn : DB::Connection) : Bool
+      !conn.query_one?("SELECT 1 FROM objects WHERE #{SUPERSEDED_PREDICATE} LIMIT 1",
+        *current_tag_prefixes, as: Int32).nil?
+    end
+
+    # The netstring prefix each kind's object must open with today, in
+    # the order `SUPERSEDED_PREDICATE` binds them.
+    #
+    # Built from `Merkle`'s constants rather than spelled out here, so
+    # the day a tag moves this moves with it. A literal would silently
+    # stop matching -- and the failure mode of *this* caller is a
+    # `DELETE` that squashes nothing and reports success, which is the
+    # hazard `Merkle.note_prefix` names in its own header.
+    private def self.current_tag_prefixes : Tuple(String, String, String, String, String)
+      {Merkle.tag_prefix("note").not_nil!,
+       Merkle.tag_prefix("root").not_nil!,
+       Merkle.tag_prefix("block").not_nil!,
+       Merkle.tag_prefix("settings").not_nil!,
+       Merkle.tag_prefix("guidance").not_nil!}
+    end
+
+    # `Merkle#tag_mismatches`' predicate, which is the same question
+    # asked to *report* rather than to delete. Kept as one string so the
+    # two cannot drift into disagreeing about what "superseded" means --
+    # and an unknown `kind` falls to `''`, which no body opens with, so
+    # it is always swept rather than always kept.
+    SUPERSEDED_PREDICATE = <<-SQL
+      substr(body, 1, instr(body, ',')) <> (
+        CASE kind
+          WHEN 'note'     THEN ?
+          WHEN 'root'     THEN ?
+          WHEN 'block'    THEN ?
+          WHEN 'settings' THEN ?
+          WHEN 'guidance' THEN ?
+          ELSE ''
+        END)
+      OR instr(body, ',') = 0
+      SQL
+
+    # What the drop costs, named on stderr before it happens.
+    private def self.announce_superseded_losses(conn : DB::Connection, objects : Int64) : Nil
+      STDERR.puts "burl: dropping #{objects} object(s) written in a superseded tag " \
+                  "(ADR-0016 rule 4) -- history from before the tag bump cannot be read by this build"
+
+      conn.query(<<-SQL) do |rs|
+        SELECT name, kind, created_at FROM merkle_roots
+         WHERE hash IN (SELECT hash FROM temp.burl_doomed)
+         ORDER BY created_at
+        SQL
+        rs.each do
+          name = rs.read(String)
+          kind = rs.read(String)
+          at = rs.read(String)
+          STDERR.puts "burl:   #{kind} '#{name}' (#{at}) went with them -- " \
+                      "it named objects this build cannot parse, so restoring to it " \
+                      "would have failed rather than worked"
+        end
+      end
+
+      discarded = conn.scalar(<<-SQL).as(Int64)
+        SELECT COUNT(*) FROM merge_conflicts
+         WHERE resolved_at IS NULL
+           AND (base_hash IN (SELECT hash FROM temp.burl_doomed)
+                OR mine_hash IN (SELECT hash FROM temp.burl_doomed)
+                OR theirs_hash IN (SELECT hash FROM temp.burl_doomed))
+        SQL
+      if discarded > 0
+        STDERR.puts "burl:   #{discarded} unresolved merge conflict(s) went with them: " \
+                    "their queued versions were objects in the superseded tag"
+      end
+
+      # `published_copies` and `imports` hold no foreign key to
+      # `objects`, so nothing here deletes them -- but a record naming a
+      # dropped root is a drain that will refuse, and a person is better
+      # told now than when they try it.
+      stranded = conn.scalar(<<-SQL).as(Int64)
+        SELECT COUNT(*) FROM published_copies
+         WHERE fork_root IN (SELECT hash FROM temp.burl_doomed)
+            OR consumed_root IN (SELECT hash FROM temp.burl_doomed)
+        SQL
+      if stranded > 0
+        STDERR.puts "burl:   #{stranded} published copy record(s) now name a root that is gone; " \
+                    "a drain from them will refuse rather than misbehave"
+      end
+    end
+
     private def self.live_tree_current?(conn : DB::Connection) : Bool
       # A file whose object store was never created has no tree to be
       # stale, and `Merkle#rebuild!` could not run against it anyway.
