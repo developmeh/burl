@@ -59,11 +59,13 @@ cd "$root" || exit 2
 #
 # That is worse than a wrong word, because this is one of the files
 # whose job is to catch drift and the sentence promised a property it
-# does not have. Measured 2026-09-24 by adding `burl-otel/src` to the
-# line below: 251 files became 263 and 3668 defs became 3793, none of
-# which this check had ever seen. (It found no new violations -- no
-# burl-otel file is over 500 non-comment lines and no def over 60 -- so
-# the silence was harmless here and would not be next time.)
+# does not have. It was found by noticing `burl-otel/src` was missing
+# from the line below -- a shard that had been in the tree for a
+# release, and that this check had never opened. Adding it took the
+# populations from 251 files and 3668 defs to **263 and 3793**, with no
+# new violations: no burl-otel file is over 500 non-comment lines (the
+# largest is `transport.cr` at 306) and no def is over 60. So the
+# silence had been harmless, and that is luck rather than design.
 #
 # **It is also the SECOND place `nix/arch` names its shards**, the first
 # being the fileset in `flake-module.nix`. A directory in one and not
@@ -73,7 +75,7 @@ cd "$root" || exit 2
 #
 # Repo-relative, because a baseline keyed by an absolute path is
 # unusable anywhere but the machine that recorded it.
-find backend/src ui/src raylib-widgets/src todotxt/src plantuml/src \
+find backend/src ui/src raylib-widgets/src todotxt/src plantuml/src burl-otel/src \
   -name '*.cr' 2>/dev/null | sort >"$work/files"
 arch_population "Crystal source files" "$work/files"
 

@@ -76,7 +76,7 @@ absences are decisions and which are drift.
 | ui | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ |
 | todotxt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
 | plantuml | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
-| burl-otel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — | — | — |
+| burl-otel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
 | pglite-embed | ✓ | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — |
 
 Where each column lives:
