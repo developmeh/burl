@@ -923,7 +923,23 @@ end
 # frame is drawn, which is how a render scenario reaches a specific view
 # without an interactive user -- see Burl::UI::App#run_script.
 if script = ENV["BURL_UI_SCRIPT"]?
-  app.run_script(script)
+  # #563: the same one-class rescue the frame loop below carries, and it
+  # has to be here as well rather than only there. `#run_script`
+  # dispatches the whole script **before the first `#update`**, so a
+  # scripted edit on a read-only file raises outside that loop
+  # entirely -- which is how the render scenario for the refusal flash
+  # would have killed the binary instead of photographing it.
+  #
+  # Two rescues rather than one wrapper around both, because they are
+  # not the same moment: this runs once before any frame exists, the
+  # loop's runs per frame. Hoisting them together would give a script
+  # failure and a frame failure one recovery path, and only one of them
+  # has a window to flash in.
+  begin
+    app.run_script(script)
+  rescue Burl::NewerFileRefused
+    app.note_read_only_refusal!
+  end
 end
 
 # `app.quit_requested?` is File > Quit: the menu sets a flag rather than

@@ -577,7 +577,17 @@ describe "a note recorded against a superseded object" do
       # below, and building it here means the example needs no second
       # binary.
       body = db.db.query_one("SELECT body FROM objects WHERE kind = 'note' LIMIT 1", as: String)
-      stale_body = "16:burl-note-v6,x" + body.byte_slice(body.index(',').not_nil! + 1)
+      # **The prefix is derived, never spelled.** This read
+      # `"16:burl-note-v6,x"` until #563's footer slice, and
+      # `burl-note-v6` is **12** bytes -- so the netstring declared a
+      # length four too long and a reader walks off the tag into the
+      # body. It passed anyway, because this example reads the tag
+      # through SQL (`substr(body, 1, instr(body, ','))`) and never
+      # parses the netstring: green for a reason the example is not
+      # about. A render seed copied the same `16:`, the frame died with
+      # `netstring is not terminated`, and that is how it was found.
+      stale = "burl-note-v6"
+      stale_body = "#{stale.bytesize}:#{stale}," + body.byte_slice(body.index(',').not_nil! + 1)
       stale_hash = Burl::Merkle.digest(stale_body)
       db.db.exec "INSERT INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
         Burl::Merkle.bin(stale_hash), stale_body.bytesize, stale_body
@@ -602,7 +612,7 @@ describe "a note recorded against a superseded object" do
     # objects(hash)`, so a dangling row is refused by the foreign key
     # and this reader can never meet one. A block object is the nearest
     # fault it can actually be handed, and its tag is *current*, so
-    # `.superseded_note_tag?` correctly declines to excuse it.
+    # `.other_note_tag?` correctly declines to excuse it.
     with_test_db do |db|
       note = Burl::Notes.new(db.db).create(nil, "Alpha", body: "one")
       block_hash = db.db.query_one("SELECT hex(hash) FROM objects WHERE kind = 'block' LIMIT 1",

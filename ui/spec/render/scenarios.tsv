@@ -5799,3 +5799,27 @@ guidance-disabled	expand-all,down,toggle-guidance-box
 # two notes; `settings-guidance-off` is the same panel after the button.
 settings-guidance-on	settings
 settings-guidance-off	settings,disable-guidance
+# --- #563: a notebook written by a NEWER burl, open read-only --------
+#
+# The seed plants a `burl-note-v8` note object and points a
+# `note_hashes` row at it: a **pure tag bump**, no new table and no new
+# column, which is the one shape the schema gate ticket #108 built
+# cannot see.
+#
+# `read-only-footer` is **also the frame-level red arm** for
+# `Merkle.other_note_tag?`. Before that fix `Guidance#object_for` let a
+# future tag raise, and it runs on the selected note every frame, so
+# this scenario killed the binary on frame one with `FromTheFuture` --
+# burl could not open such a file at all. Every one of the 170 backend
+# examples was green over that, because they exercise the SQL tag path
+# and never reach a draw. It does not need guidance on the note:
+# `#object_for` parses the note object before it looks for a guidance
+# edge, which is where it died.
+read-only-footer	down
+# The refusal flash. `rename-commit` is a write, `WriteTransaction`
+# refuses it, and the footer says what just happened for a second. The
+# rescue that catches it is in `ui.cr` **twice** -- the frame loop and
+# the script dispatch -- because `#run_script` runs before the first
+# frame, so without the second one this scenario would kill the binary
+# rather than photograph it.
+read-only-edit-refused	down,rename,type:Renamed,rename-commit

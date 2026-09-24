@@ -1,0 +1,44 @@
+# #563: a notebook written by a NEWER burl, at rest.
+#
+# Paul's second answer. The first was a strip across the top of the
+# window, approved from frames and then reversed -- "the banner was the
+# wrong choice" -- so the message lives in the footer's save zone, which
+# is the status area he meant, and nothing about the app's geometry
+# moves.
+#
+# **This is also the frame-level red arm for `Merkle.other_note_tag?`.**
+# Before that fix `Guidance#object_for` let a future tag raise, and it
+# runs on the selected note every frame, so this scenario killed the
+# binary on frame one with `FromTheFuture`. All 170 backend examples
+# were green over that, because they read the tag through SQL and never
+# reach a draw. A frame was the only instrument that could see it.
+mode Tree
+read_only yes
+
+# The two halves of the same claim, and both are wanted. The manifest
+# field says the app knows; `footer_save` says it drew it. They were
+# briefly allowed to disagree: `write_manifest` runs after the window
+# closes, `Database#close` calls `SchemaKnowledge.forget`, and a live
+# `#read_only?` therefore answered false for every file -- a real frame
+# showed this exact text beside `"read_only": false`.
+read_only_message read-only: written by a newer burl, upgrade to edit
+footer_save read-only: written by a newer burl, upgrade to edit
+
+# **Measured, not predicted** (800x450, with the nav chip up):
+#
+#   footer.menu    x 0    w 64
+#   footer.file    x 72   w 179   ends 251
+#   footer.chips   x 440  w 58    ends 498
+#   footer.save    x 506  w 286   ends 792
+#
+# The message is 286px and the save zone is right-aligned, so it starts
+# at 800 - 8 - 286. There is 189px of slack between the file zone and
+# the chips, so nothing truncates at this size.
+#
+# And when something must: `#draw_footer` truncates the **file details**
+# (`Footer.truncate(footer_file_details, chips_x - FOOTER_PAD -
+# file_x)`) and draws the save zone and the chips at full width. So a
+# long filename loses characters before this message does, which is the
+# right way round -- the name is recoverable from the title bar and the
+# message is the only thing explaining why nothing can be edited.
+region footer.save 506 432 286 16

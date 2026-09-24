@@ -1113,24 +1113,27 @@ module Burl
       @db.query_one?("SELECT kind FROM objects WHERE hash = :hash", Merkle.bin(hash), as: String)
     end
 
-    # Is `tag` an EARLIER version of the note tag -- `burl-note-v6` to
-    # this build's `burl-note-v7`?
+    # Is `tag` a note tag of a version this build does not write --
+    # `burl-note-v6` or `burl-note-v8` against `burl-note-v7`?
     #
-    # Narrower than "not the current tag" in the two ways that matter,
-    # and both were found by a spec rather than by care (#563):
+    # **Either direction, and it used to be earlier-only.** The narrow
+    # version was right about what it said and wrong about what its one
+    # caller needed: `Guidance#object_for` runs on the selected note
+    # *every frame*, so leaving the later case to raise meant burl-ui
+    # could not open a file from the future at all -- it died on the
+    # first frame with `FromTheFuture`, which is #563's crash again with
+    # a better message. Measured by driving a v8 fixture through the
+    # real binary, which is the only thing that could have shown it: the
+    # specs exercise the SQL path and never reach a draw.
     #
-    #   - a tag of another **kind** (`burl-block-v1` in a note's slot)
-    #     is not an old note, it is a wrong hash, and it must keep
-    #     raising;
-    #   - a **later** note tag is a file from the future and gets
-    #     `FromTheFuture` rather than a shrug.
-    #
-    # So the one caller allowed to shrug -- `Guidance#object_for` --
-    # shrugs at exactly the case it was given, and nothing else.
-    def self.superseded_note_tag?(tag : String) : Bool
+    # Still narrower than "not the current tag" in the way that matters,
+    # and a spec caught that one too: a tag of another **kind**
+    # (`burl-block-v1` in a note's slot) is not a note of any version.
+    # It is a wrong hash, and it keeps raising.
+    def self.other_note_tag?(tag : String) : Bool
       theirs = split_tag(tag) || return false
       mine = split_tag(NOTE_TAG).not_nil!
-      theirs[0] == mine[0] && theirs[1] < mine[1]
+      theirs[0] == mine[0] && theirs[1] != mine[1]
     end
 
     # The bare tag the object at `hash` opens with -- `burl-note-v6` --
@@ -1150,7 +1153,7 @@ module Burl
     # It hands back the tag rather than a verdict because the two kinds
     # of mismatch want opposite treatment. An **older** tag is residue:
     # the object is unreadable, the file is fine, and a reader that can
-    # go without it should -- `.superseded_note_tag?` is that test. A
+    # go without it should -- `.other_note_tag?` is that test. A
     # **newer** tag means the whole file was written by a build ahead of
     # this one, and the right answer is to say so rather than to quietly
     # degrade, which is what `.refuse_tag` raising `FromTheFuture` does.

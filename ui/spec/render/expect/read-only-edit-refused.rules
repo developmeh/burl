@@ -1,0 +1,24 @@
+# #563: the refusal flash. A rename is committed, `WriteTransaction`
+# raises `NewerFileRefused`, and the footer says what just happened for
+# about a second before going back to the resting sentence.
+#
+# **The flash has to be assertable separately from `read_only yes`**,
+# which is why the message is its own manifest field: a gesture that
+# changes nothing looks exactly like a gesture that was never delivered,
+# and the wording is the only thing on screen that tells them apart. A
+# scenario asserting only `read_only yes` would pass on a build whose
+# flash never fired.
+#
+# It is also the arm for the **second** rescue. `#run_script` dispatches
+# the whole script before the first `#update`, so this scripted edit
+# raises outside the frame loop entirely; with only the loop's rescue
+# this scenario would kill the binary rather than photograph it.
+mode Tree
+read_only yes
+read_only_message ! older burl -- nothing was changed
+footer_save ! older burl -- nothing was changed
+
+# The rename did not land. This is the assertion that the refusal was a
+# refusal and not merely a message: the tree still shows the original
+# title, so nothing was written and nothing was half-written.
+rows 6

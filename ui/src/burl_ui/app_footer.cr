@@ -198,6 +198,12 @@ module Burl
       end
 
       private def footer_save_state : String
+        # #563: recorded before any early return, because the manifest
+        # reports what this frame *was*, and a frame that took the
+        # import-notice branch below is still a frame on a read-only
+        # file. See `#record_read_only_drawn!` for why the manifest
+        # cannot simply ask.
+        record_read_only_drawn!
         # An import link this session did not use (#520 S3): refused for
         # naming this machine, or cancelled at the picker. Said in the
         # slot that would otherwise read "unsaved -- never written", and
@@ -208,10 +214,17 @@ module Burl
         end
         # #563: this field's whole job is to say when this file was last
         # written to, and on a read-only file the honest answer is that
-        # it will not be. `saved 14:22` beside a banner saying nothing
-        # can be edited is two sentences that disagree, and the footer is
-        # the one somebody glances at.
-        return "read-only" if read_only?
+        # it will not be -- `saved 14:22` on a file nothing can write to
+        # is a sentence that disagrees with itself.
+        #
+        # **It carries the whole message now, not the word `read-only`.**
+        # Paul's first answer was a strip across the top of the window;
+        # he reversed it (*"the banner was the wrong choice"*) and put
+        # the sentence here instead. So this zone is the only thing a
+        # person sees of it, and it says both what is true and what to
+        # do -- and, for about a second after a refused edit, what just
+        # happened to the gesture they made. See `#read_only_message`.
+        return read_only_message if read_only?
         Footer.save_state(
           writing: saving?,
           dirty: @body_autosaver.dirty? || @tail_autosaver.dirty?,
