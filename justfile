@@ -589,6 +589,11 @@ format:
     # `Lint/Formatting` inspects every file it is given. A writer that
     # silently skips a directory reads exactly like a directory with
     # nothing to fix.
+    #
+    # This is one of eleven hand-kept lists a shard's name has to appear
+    # in, and no two of them are compared by anything. The grid of which
+    # shard is in which, measured rather than recalled, is in
+    # CONTRIBUTING.md under "Adding a shard".
     paths=(backend burl-otel todotxt plantuml raylib-widgets ui play.cr seed_playground.cr)
 
     # `just spec`'s rule: use the `crystal` on PATH if there is one, and
