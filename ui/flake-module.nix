@@ -1349,13 +1349,26 @@
         # check rather than a generated line: the dispatch it reads is
         # an `elsif` chain, not a table.
         #
-        # Only the two files it reads, not the whole of `uiCode` --
-        # coreutils against two source files, so this costs nothing next
-        # to the Crystal build below.
+        # Only the files it reads, not the whole of `uiCode` --
+        # coreutils against three source files, so this costs nothing
+        # next to the Crystal build below.
+        #
+        # **`app_read_caret.cr` is the third, and forgetting it would be
+        # a red for the wrong reason rather than a missing check.**
+        # #476's reading-view Escape is answered there and not in
+        # `app.cr`'s chord chain, so the script's Escape arm greps that
+        # file; in a sandbox that had not been given it, the grep finds
+        # nothing and the honest-looking report ("no Escape guard")
+        # would be false. That is why the script tests `-f` first and
+        # says *move this check* rather than reporting an absent
+        # binding -- a probe whose finding is an absence has to be able
+        # to tell "not bound" from "not here", and this fileset is the
+        # half that makes the answer mean anything.
         burl-help-keys = pkgs.runCommand "burl-help-keys" { } ''
           mkdir -p src/burl_ui
           cp ${./src/ui.cr} src/ui.cr
           cp ${./src/burl_ui/app.cr} src/burl_ui/app.cr
+          cp ${./src/burl_ui/app_read_caret.cr} src/burl_ui/app_read_caret.cr
           cp ${./help-keys-check.sh} help-keys-check.sh
           bash help-keys-check.sh
           touch $out

@@ -95,7 +95,7 @@ while IFS= read -r ch; do
   fi
 done <<<"$chords"
 
-# The one bare (non-accel) key --help names. Same file-not-pipe reasoning
+# The bare (non-accel) keys --help names. Same file-not-pipe reasoning
 # as above; $keys_line is one short line so this one was never at real
 # risk, but the point of #247 was that "small enough" is not a rule
 # anyone should have to keep re-verifying by eye.
@@ -103,6 +103,32 @@ if grep -q 'F10' "$keys_line_file"; then
   if ! grep -q 'Raylib::KeyboardKey::F10\.pressed?' "$app_cr"; then
     echo "help-keys-check: --help advertises F10, but app.cr has no" \
       "Raylib::KeyboardKey::F10.pressed? guard" >&2
+    rc=1
+  fi
+fi
+
+# Escape, added when #476's reading-view caret reached the Keys line.
+#
+# **The reason this arm exists at all**: the clause Paul asked for names
+# a gesture, and a gesture nothing reads is precisely the drift #242
+# wrote this script for. Adding an unverifiable sentence to the first
+# thing a new user reads, inside the file whose job is to stop exactly
+# that, would have been the joke version of this check.
+#
+# It reads a **different file** from the two arms above, and that is the
+# whole reason it is a separate arm rather than another key name in the
+# F10 block: the reading-view caret's Escape is answered in
+# `app_read_caret.cr`, not in `app.cr`'s global chord chain, so the
+# `$accel_block` extraction and `$app_cr` both look straight past it.
+read_caret_cr="src/burl_ui/app_read_caret.cr"
+if grep -q 'Escape' "$keys_line_file"; then
+  if [ ! -f "$read_caret_cr" ]; then
+    echo "help-keys-check: --help advertises Escape, but $read_caret_cr" \
+      "does not exist -- if the reading-view caret moved, move this check" >&2
+    rc=1
+  elif ! grep -q 'Raylib::KeyboardKey::Escape\.pressed?' "$read_caret_cr"; then
+    echo "help-keys-check: --help advertises Escape returning to the tree," \
+      "but $read_caret_cr has no Raylib::KeyboardKey::Escape.pressed? guard" >&2
     rc=1
   fi
 fi
