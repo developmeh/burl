@@ -52,6 +52,15 @@ targets:
   burl-mcp:
     main: src/mcp.cr
 
-crystal: ">= 1.14.0"
+# **1.19.0, and it said 1.14.0 until #563's lane measured it.** Two
+# independent reasons, either one sufficient on its own:
+# `src/burl/database.cr` and `src/burl/discovery/browser.cr` both call
+# `Time.instant`, which arrived in Crystal 1.19.0 as the replacement
+# for the now-deprecated `Time.monotonic`; and `burl-otel` above is a
+# `path:` dependency declaring `>= 1.19.0` for that same API, so a
+# resolver honouring a 1.14.0 floor here would have to refuse its own
+# dependency. A shard resolving on 1.14 installs and *then* fails to
+# compile, which is the worst of the three possible outcomes.
+crystal: ">= 1.19.0"
 
 license: MIT

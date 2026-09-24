@@ -18,6 +18,12 @@ dependencies:
   wasmer:
     github: naqvis/wasmer-crystal
 
-crystal: ">= 1.0.0"
+# **1.19.0, and it said 1.0.0 until #563's lane enumerated every
+# shard's floor rather than the two that had been grepped.**
+# `src/syscalls.cr` calls `Time.instant` and holds a `Time::Instant`
+# ivar, both of which arrived in Crystal 1.19.0, so 1.0.0 was wrong by
+# nineteen minor versions and wrong in the direction that resolves and
+# then fails to compile. A research spike still declares what it needs.
+crystal: ">= 1.19.0"
 
 license: MIT
