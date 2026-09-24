@@ -157,6 +157,44 @@ module Burl
     end
   end
 
+  # A write refused because the file's **live tree** was written by a
+  # newer burl than this build (#563).
+  #
+  # ## Why `UnknownSchemaRefused` is not enough
+  #
+  # That guard reads the *schema*, and **a tag bump deliberately carries
+  # no schema change** (see `Merkle::NOTE_TAG`). So a notebook written
+  # by a build one tag ahead has a schema this one recognises down to
+  # the last column, passes that check, and is written to happily -- in
+  # a serialisation its owner's own burl cannot read.
+  #
+  # ## What it is standing between
+  #
+  # Measured, and it is not hypothetical: a `burl-mcp` 1.53.0
+  # (`burl-note-v6`) **merely opening** a v7 notebook rewrote 93 note
+  # objects down to v6, repointed every `note_hashes` row and the live
+  # root at them, and said nothing on stderr. The owner's current
+  # `burl-ui` then died on the first object it parsed. `Migrate` now
+  # refuses that rebuild, and this refuses everything after it.
+  #
+  # Same shape as `UnknownSchemaRefused` -- an `SQLite3::Exception` with
+  # a synthetic code, so `mcp/protocol.cr` reports the message verbatim
+  # -- and a **different** message on purpose. "Your schema is
+  # unrecognised" sends somebody looking at their file; the truth is
+  # that their file is fine and their burl is old.
+  class NewerFileRefused < SQLite3::Exception
+    def initialize
+      @message = "this file was written by a NEWER burl than this one, so it is " \
+                 "open read-only. Your notes are fine and nothing here has " \
+                 "changed them. Upgrade burl, or restart a long-running " \
+                 "burl-mcp so it picks up the current build, then try again."
+      # Distinct from `UnknownSchemaRefused`'s 0 and from `SQLITE_BUSY`,
+      # for that class's own reason: a caller matching on `code` must be
+      # able to tell the three apart.
+      @code = -1
+    end
+  end
+
   # `BEGIN IMMEDIATE` around a read-modify-write, and the reason the
   # default is not good enough (ticket #315).
   #
@@ -306,6 +344,13 @@ module Burl
       # deliberately not this check's business (`Burl::Migrate`'s job,
       # not this guard's -- it is what keeps a `.sql` import of an older
       # schema writing normally, whatever stamp the dump arrived with).
+      # #563, and **first** because it is the more specific answer. A
+      # file from the future usually trips the schema check too, and
+      # "your schema is unrecognised" is the less useful of the two
+      # things we could tell somebody whose only problem is an old
+      # build. On a pure tag bump it is also the *only* one that fires.
+      raise NewerFileRefused.new if SchemaKnowledge.from_the_future?(session)
+
       unless (unknown = SchemaKnowledge.unknown_objects_for(session)).empty?
         raise UnknownSchemaRefused.new(unknown)
       end

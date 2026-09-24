@@ -3128,3 +3128,117 @@ describe "superseded objects" do
     end
   end
 end
+
+# #563's other half: a file written by a build one tag AHEAD of this
+# one. Paul's ruling is read-only -- never rewritten, never written to,
+# and never reported as corruption.
+#
+# **A pure tag bump, with no schema change, and that is the point of the
+# fixture.** `Merkle::NOTE_TAG`'s own header says a bump carries no
+# `user_version` bump; it carries no new table or column either. So the
+# schema gate ticket #108 built cannot see this file at all -- every
+# object and column is recognised -- and only the tag tells you.
+# It plants the newer tag **where the detector looks** -- a v8 twin of
+# every note object, with `note_hashes` repointed at it -- and leaves
+# `object_edges` and the old objects alone.
+#
+# A real file from a newer build would of course have the whole tree in
+# the new tag. Rewriting the edges here too means re-pointing every
+# parent as well as every child, in hash order, and a fixture that gets
+# that wrong fails as a foreign-key error that looks like the code
+# misbehaving (it did, the first time). `Merkle#live_tree_from_the_future?`
+# reads `note_hashes` and the live root, so this is the whole of what it
+# is entitled to see -- and the assertions below are about what the
+# migration does with that answer, not about tree shape.
+private def wind_tree_forward(db : DB::Database) : Nil
+  future = "burl-note-v#{Burl::Merkle.split_tag(Burl::Merkle::NOTE_TAG).not_nil![1] + 1}"
+  db.query_all("SELECT hex(hash), body FROM objects WHERE kind = 'note'",
+    as: {String, String}).each do |(hex, body)|
+    ahead = "#{future.bytesize}:#{future}," + body.byte_slice(body.index(',').not_nil! + 1)
+    hash = Burl::Merkle.digest(ahead)
+    db.exec "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, 'note', ?, ?)",
+      Burl::Merkle.bin(hash), ahead.bytesize, ahead
+    db.exec "UPDATE note_hashes SET hash = ? WHERE hex(hash) = ?", Burl::Merkle.bin(hash), hex
+  end
+end
+
+describe "a file from the future" do
+  it "is not rewritten on open, and nothing is dropped" do
+    with_v0_db do |path|
+      Burl::Database.open(path).close
+
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      before = 0_i64
+      begin
+        wind_tree_forward(raw)
+        before = raw.scalar("SELECT COUNT(*) FROM note_hashes").as(Int64)
+        before.should be > 0
+      ensure
+        raw.close
+      end
+
+      Burl::Database.open(path).close
+
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        # **The whole ruling, in one assertion.** Before #563 this open
+        # rehashed the tree backwards into this build's tag, because
+        # `#live_tree_current?` says "not current" for a newer tree
+        # exactly as it does for an older one.
+        ahead = raw.scalar(<<-SQL).as(Int64)
+          SELECT COUNT(*) FROM note_hashes nh JOIN objects o ON o.hash = nh.hash
+           WHERE substr(o.body, instr(o.body, ':') + 1,
+                        instr(o.body, ',') - instr(o.body, ':') - 1)
+                 LIKE 'burl-note-v%'
+             AND substr(o.body, instr(o.body, ':') + 1,
+                        instr(o.body, ',') - instr(o.body, ':') - 1)
+                 <> '#{Burl::Merkle::NOTE_TAG}'
+          SQL
+        ahead.should eq before
+      ensure
+        raw.close
+      end
+    end
+  end
+
+  it "refuses a write with NewerFileRefused rather than UnknownSchemaRefused" do
+    # The schema gate cannot fire here -- nothing about the schema
+    # changed -- so this also asserts that the tag gate is doing the
+    # work rather than riding on the other one.
+    with_v0_db do |path|
+      Burl::Database.open(path).close
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        wind_tree_forward(raw)
+      ensure
+        raw.close
+      end
+
+      db = Burl::Database.open(path)
+      begin
+        Burl::SchemaKnowledge.unknown_objects_for(db.db).should be_empty
+        expect_raises(Burl::NewerFileRefused, /NEWER burl/) do
+          Burl::Notes.new(db.db).create(nil, "Beta", body: "two")
+        end
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "reports a future object as FromTheFuture, not as damage" do
+    # The read side. `Merkle::Error` reads as "your file is broken" and
+    # sends somebody looking for a backup; the subclass says "your burl
+    # is old", which is what is actually true.
+    ahead = "burl-note-v#{Burl::Merkle.split_tag(Burl::Merkle::NOTE_TAG).not_nil![1] + 1}"
+    body = "#{ahead.bytesize}:#{ahead},0:,"
+    expect_raises(Burl::Merkle::FromTheFuture, /NEWER burl/) do
+      Burl::Merkle.parse_note("f" * 64, body, [] of String)
+    end
+    # ...and an OLDER tag still reads as the plain error it always did.
+    old = "12:burl-note-v2,0:,"
+    expect_raises(Burl::Merkle::Error, /is not a #{Burl::Merkle::NOTE_TAG} object/) do
+      Burl::Merkle.parse_note("f" * 64, old, [] of String)
+    end
+  end
+end
