@@ -556,7 +556,10 @@ an edge, not a pane. The tree today:
   divider's region is 2px wide and `resolution` is the region's own
   rectangle (§1). **Ruled by Paul on 2026-09-25: an edge's paint band may
   be wider than the drawn line**, with a draw-order rule so that it
-  cannot overpaint text in the neighbouring panes. The option he
+  cannot overpaint text in the neighbouring panes. **The rule, also
+  ruled on 2026-09-25:** the band paints after each pane's fill and
+  before that pane's text, and a floating panel is drawn after the band
+  and covers it. The option he
   declined was keeping the shader inside the 2px, which would reduce
   "character" to what fits in two columns. The band is a paint rectangle
   only. The recorded and asserted region stays the drawn line. The separate question of *which* divider is
