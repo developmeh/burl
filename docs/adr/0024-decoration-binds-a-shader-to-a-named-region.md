@@ -482,6 +482,35 @@ Every claim below was measured against master `8291a485` and is cited
 by file and line. Line numbers are facts about the world, so re-measure
 one before relying on it.
 
+#### What "done" means: #250's acceptance criteria
+
+Paul approved them on 2026-09-25, and they are posted as a comment on
+<https://todo.sr.ht/~ninjapanzer/burl/250>. They govern "are we done",
+and the scope can change underneath them. The ticket comment is the
+source, and this is a quotation of it:
+
+1. From the menu I enter Decorate mode, hover any region (including a
+   2px edge) and see its name, pick it, and bind a shader the file
+   carries. Esc leaves and changes no pixels.
+2. A bound edge (the divider, the footer rule, the CONTEXT rule, a panel
+   border) visibly carries character: it is not perfectly straight and
+   has grain.
+3. I close and reopen the file and every decoration is still there.
+   Nothing decoration-related is in settings.json.
+4. A decorated copy opened on another machine asks once, naming how many
+   shaders paint it, before any runs. Declining shows it undecorated.
+5. Binding "none" returns that region to exactly its undecorated pixels.
+6. A stamp I place stays with its block when I edit above it, and
+   animates once or keeps animating, as I chose.
+7. An undecorated notebook costs nothing extra, and the bench number for
+   a perpetually animating stamp is recorded on this ticket.
+8. Every region a decoration can bind is asserted by the render tests on
+   ALL of its rectangles.
+
+AC 2 needs `footer.rule`, `context.rule` and `panel.<mode>.border` to
+be promised, and the wider paint band (D2 below). AC 8 is the fix the
+first-match gap owes (below).
+
 #### D1: a decoration lives in the `.burl` and nowhere else
 
 Bindings, stamps and shaders are properties of the notebook and travel
@@ -525,12 +554,12 @@ an edge, not a pane. The tree today:
 - **An edge with character is wider than its line.** "An edge that is
   not perfectly straight" has to put ink beside a 1px line, but the
   divider's region is 2px wide and `resolution` is the region's own
-  rectangle (§1). Two ways out, and this document does not choose
-  between them yet. (a) An edge region declares a paint band wider than
-  its hit rectangle. The band then overlaps the neighbouring panes, and
-  draw order decides who wins. (b) The shader stays inside the 2px, and
-  "character" is reduced to what fits in two columns. Paul has not
-  chosen between them. The separate question of *which* divider is
+  rectangle (§1). **Ruled by Paul on 2026-09-25: an edge's paint band may
+  be wider than the drawn line**, with a draw-order rule so that it
+  cannot overpaint text in the neighbouring panes. The option he
+  declined was keeping the shader inside the 2px, which would reduce
+  "character" to what fits in two columns. The band is a paint rectangle
+  only. The recorded and asserted region stays the drawn line. The separate question of *which* divider is
   picked, the drawn rule or the splitter's grab area, is settled by the
   minimum pick target below: the rule is picked, and no `divider.grab`
   exists.
@@ -563,8 +592,12 @@ an edge, not a pane. The tree today:
   | `serve_panel` | `panel.serve` | none |
   | `import_pick` | `panel.import_pick` | import-pick-browse-back, import-pick-recent |
   | `tracing_panel` | `panel.tracing` | tracing-ca-missing, tracing-enabled, tracing-field-focused, tracing-panel-open |
-  | `shader_offer` | **open**: no `App::Mode` draws it | none (drawn by no frame, see below) |
-  | `guidance_offer` | **open**: no `App::Mode` draws it | guidance-accept-offer, guidance-accept-offer-open |
+  | `shader_offer` | `panel.shader_offer` | none (drawn by no frame, see below) |
+  | `guidance_offer` | `panel.guidance_offer` | guidance-accept-offer, guidance-accept-offer-open |
+
+  No `App::Mode` draws the last two. Paul ruled on 2026-09-25 that they
+  take the prefix anyway, because they are decoratable panels like the
+  rest, so `panel.` names a decoratable panel and not strictly a mode.
 
   The code the rename also touches: the emits in `app_regions.cr`
   (`:193-321`), `guidance_offer` at `app_guidance.cr:596`, `PROMISED`
@@ -634,8 +667,9 @@ and the bench (§6) have landed, in a commit that changes nothing else.
 - **Every region has a minimum pick target of about 8px.** A region
   thinner than that in either dimension is hit-tested on a strip padded
   out to 8px around it. Where padded strips overlap, the smallest area
-  wins, which is `Regions.innermost`'s existing rule
-  (`regions.cr:332`). This one rule settles the 2px divider and the 2px
+  wins, **measured on the padded rectangle**, which is what the pointer
+  hit (ruled 2026-09-25). This is `Regions.innermost`'s existing rule
+  (`regions.cr:332`) applied to the padded rectangles. This one rule settles the 2px divider and the 2px
   caret (`body.caret` is 2x22 at `[400,8]` in `body-open`), so there is
   no `divider.grab` and no special case. It applies to the Decorate-mode
   hit test only. What is *recorded* and *asserted* stays the drawn
