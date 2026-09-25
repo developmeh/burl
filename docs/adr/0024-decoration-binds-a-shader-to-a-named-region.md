@@ -529,26 +529,56 @@ an edge, not a pane. The tree today:
   between them yet. (a) An edge region declares a paint band wider than
   its hit rectangle. The band then overlaps the neighbouring panes, and
   draw order decides who wins. (b) The shader stays inside the 2px, and
-  "character" is reduced to what fits in two columns. Before either,
-  there is a question about which thing is meant. "The divider" can be
-  the drawn rule (`divider`) or the splitter's grab area.
-  `divider.grab` is deliberately unpromised (`regions.cr:95-117`). That
-  question has been put to Paul, and no bound-divider frame is drawn
-  until he answers.
-- **The panel-border names are undecided, and phase 1's panel work is
-  a rename.** Note 82 §3 proposed `panel.<mode>` and
+  "character" is reduced to what fits in two columns. Paul has not
+  chosen between them. The separate question of *which* divider is
+  picked, the drawn rule or the splitter's grab area, is settled by the
+  minimum pick target below: the rule is picked, and no `divider.grab`
+  exists.
+- **The panels are renamed to `panel.<mode>`, ruled by Paul on
+  2026-09-25.** Note 82 §3 proposed `panel.<mode>` and
   `panel.<mode>.border`. No `panel.` name exists. Instead, thirteen
-  panels are already promised under bare names (`regions.cr:240` and `:242-253`; `:241` is `empty_state`, which is not a panel):
-  `help_panel`, `file_browser`, `shader_offer`, `guidance_offer`,
-  `settings_panel`, `theme_editor`, `conflict_panel`,
-  `merge_editor_panel`, `line_conflict_panel`, `merge_preview`,
-  `serve_panel`, `import_pick` and `tracing_panel`. Two options remain:
-  keep those names, with borders at `settings_panel.border` under
-  `regions_spec.cr`'s parent rule, or rename the panels to the plan's
-  shape. **A rename is free only while no binding exists.** Once the
-  binding table has a row, renaming a region breaks every notebook
-  decorated against the old name (§1's compatibility cost). So the
-  choice is made before the first binding is written, not after.
+  panels are already promised under bare names (`regions.cr:240` and
+  `:242-253`; `:241` is `empty_state`, which is not a panel). Paul chose
+  the rename over keeping the names, because **a rename is free only
+  while no binding exists.** Once the binding table has a row, renaming
+  a region breaks every notebook decorated against the old name (§1's
+  compatibility cost). Borders then sit at `panel.<mode>.border`. The
+  rename is **not done in this amendment**. It lands, with its goldens'
+  `.rules`, before the first binding is written.
+
+  The old and new names, with each `<mode>` taken from `App::Mode`
+  (`app.cr:94`) in snake case. The `.rules` column lists the scenarios
+  whose `region` directive names the panel, measured at `8291a485`:
+
+  | old | new | `region` directives in |
+  |---|---|---|
+  | `help_panel` | `panel.help` | help-over-markdown-note |
+  | `file_browser` | `panel.file_browser` | attach-browser-folder, import-nothing-to-drain, import-pick-browse, import-refusal-wrapped |
+  | `settings_panel` | `panel.settings` | 16 `settings-*` scenarios: attachment-threshold, autosave-interval, composite-off, font-increased, idle-fps, narrow-tree, narrow-tree-dropdown-open, open, pinned-for-file, save-on-close-off, small-window, small-window-scrolled, tab-size, theme-dropdown-open, wrap-at-60, wrap-dropdown-open |
+  | `theme_editor` | `panel.theme_editor` | theme-editor-narrow-tree |
+  | `conflict_panel` | `panel.conflicts` | none |
+  | `merge_editor_panel` | `panel.merge_editor` | merge-editor-open |
+  | `line_conflict_panel` | `panel.line_conflict` | write-conflict-resolver, write-conflict-two-versions |
+  | `merge_preview` | `panel.merge_preview` | import-preview-occludes |
+  | `serve_panel` | `panel.serve` | none |
+  | `import_pick` | `panel.import_pick` | import-pick-browse-back, import-pick-recent |
+  | `tracing_panel` | `panel.tracing` | tracing-ca-missing, tracing-enabled, tracing-field-focused, tracing-panel-open |
+  | `shader_offer` | **open**: no `App::Mode` draws it | none (drawn by no frame, see below) |
+  | `guidance_offer` | **open**: no `App::Mode` draws it | guidance-accept-offer, guidance-accept-offer-open |
+
+  The code the rename also touches: the emits in `app_regions.cr`
+  (`:193-321`), `guidance_offer` at `app_guidance.cr:596`, `PROMISED`
+  itself, and the `shader_offer` row at `ui/region-drawn-check.sh:127`.
+  Three same-spelled strings in `rules.cr` must *not* move with it:
+  `:765` and `:856` read the manifest's top-level `merge_preview` and
+  `file_browser` picker blocks, and `:3759` is a `.rules` directive
+  keyword. The literal strings in
+  `app_draw.cr:1347-1442` are **`App#modal_overlay`'s labels** under
+  the manifest's `overlay` key, not region names (`regions.cr:193-201`).
+  Seven `overlay` directives quote three of them (`file_browser` in 1,
+  `merge_preview` in 4, `import_pick` in 2). Whether the overlay labels
+  follow the region rename is a separate decision. Nothing binds to an
+  overlay label.
 
 #### D3: stamp animation is chosen per stamp, transient or perpetual
 
@@ -593,6 +623,24 @@ authority). It does not describe an extraction.
 It flips after the binding table, Decorate mode, authored trust (§3)
 and the bench (§6) have landed, in a commit that changes nothing else.
 
+#### Decorate mode, as ruled by Paul on 2026-09-25
+
+- **Entry is a "Decorate..." item in the menu.** A chord may be added
+  later. The mode repurposes every click, so entering it by accident is
+  the failure to design against.
+- **Only the region under the pointer is outlined**, with a tag naming
+  it. Regions nest, so outlining all 51 at once would draw overlapping
+  outlines.
+- **Every region has a minimum pick target of about 8px.** A region
+  thinner than that in either dimension is hit-tested on a strip padded
+  out to 8px around it. Where padded strips overlap, the smallest area
+  wins, which is `Regions.innermost`'s existing rule
+  (`regions.cr:332`). This one rule settles the 2px divider and the 2px
+  caret (`body.caret` is 2x22 at `[400,8]` in `body-open`), so there is
+  no `divider.grab` and no special case. It applies to the Decorate-mode
+  hit test only. What is *recorded* and *asserted* stays the drawn
+  rectangle.
+
 #### A target that names a set of rectangles is not covered for free
 
 §1's amendment makes a target id a set of rectangles, and Consequences
@@ -622,9 +670,11 @@ and `search-groups-two` on `drawer.filter`. Each of those checks one
 rectangle and passes over the rest. No scenario asserts `body.caret`.
 
 This is a different gap from §9's. §9 is "no scenario installs a
-shader", and this gap survives after one does. The fix belongs with
-the binding table: a `region` assertion on a set-valued name either
-asserts every member or asserts the count. It has to be decided before
+shader", and this gap survives after one does. **#250 owes the fix**:
+it is not a separate bug, by Paul's ruling of 2026-09-25. The reader
+it needs already exists, `Regions.all_named` (`regions.cr:344`), and a
+`region` assertion on a set-valued name either asserts every member
+through it or asserts the count. It has to be decided before
 the caret, the tree's rows or a wrapped text run is bound.
 
 "Covered" also claimed more than the tree does for single rectangles.
