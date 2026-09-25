@@ -1,7 +1,7 @@
 # burl — how the worklist works
 
 **The list is note 61, *Open*, in this repo's own `burl.burl`**, under
-the note *a. Handoffs*. Read it through the `burl-burl` MCP server —
+*Work > Handoffs* (notes 177 > 60). Read it through the `burl-burl` MCP server —
 `burl_task_list` with `note_id: 61`, or open the note in burl. What
 gets worked on and what gets delegated comes from there, in that order.
 Nothing is scheduled from a conversation, a handoff note, or a scan of

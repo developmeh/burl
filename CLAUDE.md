@@ -113,8 +113,8 @@ tracker/`HANDOFF.md`/`docs/adr/` split are in the README's
 [Where work is tracked](README.md#where-work-is-tracked).
 
 **Session handoffs live in the note database, not here.** The repo's own
-`burl.burl` carries them under the note *a. Handoffs*, whose child
-*a. Handoffs -- open* is the one live list -- the answer to "what should
+`burl.burl` carries them under *Work > Handoffs* (notes 177 > 60), whose
+child *Open* (note 61) is the one live list -- the answer to "what should
 I pick up". Read it through the `burl-burl` MCP server. Open work is
 still the sr.ht tracker; that list carries what is owed *next*,
 including the decisions that are nobody's ticket.
