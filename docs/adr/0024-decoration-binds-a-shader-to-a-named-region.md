@@ -538,7 +538,7 @@ an edge, not a pane. The tree today:
 - **The panel-border names are undecided, and phase 1's panel work is
   a rename.** Note 82 §3 proposed `panel.<mode>` and
   `panel.<mode>.border`. No `panel.` name exists. Instead, thirteen
-  panels are already promised under bare names (`regions.cr:240-253`):
+  panels are already promised under bare names (`regions.cr:240` and `:242-253`; `:241` is `empty_state`, which is not a panel):
   `help_panel`, `file_browser`, `shader_offer`, `guidance_offer`,
   `settings_panel`, `theme_editor`, `conflict_panel`,
   `merge_editor_panel`, `line_conflict_panel`, `merge_preview`,
@@ -580,8 +580,9 @@ document, that places `BeginShaderMode` and #125's grouping-by-program
 in the adapter, which is where a binding wraps a fill. Nothing has been
 extracted yet. `ui/shard.yml` has no such dependency.
 `docs/design/0004-bounded-contexts.md` was last changed on 2026-08-23
-(`f3f381b5`), before D4, and still states "not before a second
-consumer" (`:14`) without the override D4 asked it to record. #502, the
+(`f3f381b5`), before D4, and still says "Until a second consumer exists, a boundary documented is
+worth more than a shard published" (`:18-19`), without the override D4
+asked it to record. #502, the
 open ticket for "the refactor proper", describes the work in place
 (every `app_*.cr` names its region, and `Overlay::Budget` is the one
 authority). It does not describe an extraction.
@@ -683,7 +684,10 @@ rectangle a name records. The happy half of §1 is still real. The same
 edit that makes an element decoratable makes it assertable, and
 somebody has to write the assertion.
 
-**#138 stops being a nice-to-have.** No render scenario carries a shader
+**#138 was argued here to stop being a nice-to-have, and §9 and §10
+overrule that: #138 is `WONT_FIX`, and the narrower replacement is the
+three fallback scenarios §10 names. The rest of this paragraph is the
+original argument, kept as history.** No render scenario carries a shader
 at all today, so the entire shader path has no golden coverage and the
 live passes were the only check. That was tolerable for a 17px icon in a
 feature nothing defaults to. It is not tolerable when shaders paint the
