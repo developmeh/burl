@@ -7,15 +7,25 @@ shaders in the `.burl` and drew exactly one of them, in one place, bound
 to one column.
 
 *That sentence is dated and is history: §1 landed. The current status is
-the last paragraph of this section, and it is still Proposed.*
+the last paragraph of this section that opens with a status word, and it
+is still Proposed.*
 
-Filed as seven landable units: **#140** (the region namespace becomes
-public — everything waits on it), **#141** (the binding table, schema v8,
-and the layered uniform contract), **#142** (decorate mode: click a
-region to bind it), **#143** (the editor, and the compile log it
-finally needs), **#144** (trust gains an author), **#145** (themes:
-export, import, and the MCP tool) and **#146** (the bench, before any of
-it is a default).
+It was filed as seven landable units, and **as of 2026-09-25 only one
+of them is still a ticket.** **#140** (the region namespace becomes
+public) is `RESOLVED IMPLEMENTED`. The other six are `RESOLVED
+DUPLICATE`, folded into the epic **#250** by Paul on 2026-09-13. Their
+bodies are still the design, and they are scheduled as actions under
+#250 rather than on their own:
+- **#141**: the binding table, one schema step whose number is taken
+  on the day it is written (see the amendment directly below), and the
+  layered uniform contract.
+- **#142**: Decorate mode, where you click a region to bind it.
+- **#143**: the editor, and the compile log it finally needs.
+- **#144**: trust gains an author.
+- **#145**: themes, meaning export, import and the MCP tool.
+- **#146**: the bench, run before any of it is a default.
+
+Read any "#14x" below as "that action under #250".
 
 **Amended — 2026-09-02: "schema v8" below names a number that is taken,
 and #141 is unbuilt, so this one is a live trap rather than stale
@@ -77,6 +87,21 @@ model entirely, is open. So is whether a stamp animates once on
 placement or perpetually; those are different products rather than
 different settings, and the perpetual one has the render harness's
 determinism problem written all over it (see ADR-0023's Status).
+
+**Proposed — 2026-09-25, still, and amended against master `8291a485`.**
+Paul answered the five questions the phased plan put to him on
+2026-09-07 (note 82 §10 in the repo's `burl.burl`, *"250 -- decoratable
+everywhere and the UI refactor it needs"*). On 2026-09-25 he chose this
+document's regions as the next shader work, ahead of switching on
+ADR-0023's dormant icons. Neither of those accepts it. §10 below folds
+in his five answers and the state of the tree, measured rather than
+recalled. It also retracts one claim in Consequences that the code does
+not support.
+
+The tickets have also moved (see the list of seven units above): six
+were folded into #250 on 2026-09-13 by Paul's ruling that the shader
+block leaves the oldest-first queue, which defers the work rather than
+rejecting it. #138 is `WONT_FIX` (see §9).
 
 ## Context
 
@@ -451,6 +476,289 @@ The specs cover the model side; the pixels are unwitnessed.
 If a fallback regresses silently, this is the paragraph that predicted
 it.
 
+### 10. Amended 2026-09-25: Paul's five decisions, and the tree they land on
+
+Every claim below was measured against master `8291a485` and is cited
+by file and line. Line numbers are facts about the world, so re-measure
+one before relying on it.
+
+#### What "done" means: #250's acceptance criteria
+
+Paul approved them on 2026-09-25, and they are posted as a comment on
+<https://todo.sr.ht/~ninjapanzer/burl/250>. They govern "are we done",
+and the scope can change underneath them. The ticket comment is the
+source, and this is a quotation of it:
+
+1. From the menu I enter Decorate mode, hover any region (including a
+   2px edge) and see its name, pick it, and bind a shader the file
+   carries. Esc leaves and changes no pixels.
+2. A bound edge (the divider, the footer rule, the CONTEXT rule, a panel
+   border) visibly carries character: it is not perfectly straight and
+   has grain.
+3. I close and reopen the file and every decoration is still there.
+   Nothing decoration-related is in settings.json.
+4. A decorated copy opened on another machine asks once, naming how many
+   shaders paint it, before any runs. Declining shows it undecorated.
+5. Binding "none" returns that region to exactly its undecorated pixels.
+6. A stamp I place stays with its block when I edit above it, and
+   animates once or keeps animating, as I chose.
+7. An undecorated notebook costs nothing extra, and the bench number for
+   a perpetually animating stamp is recorded on this ticket.
+8. Every region a decoration can bind is asserted by the render tests on
+   ALL of its rectangles.
+
+AC 2 needs `footer.rule`, `context.rule` and `panel.<mode>.border` to
+be promised, and the wider paint band (D2 below). AC 8 is the fix the
+first-match gap owes (below).
+
+#### D1: a decoration lives in the `.burl` and nowhere else
+
+Bindings, stamps and shaders are properties of the notebook and travel
+with it. Nothing decoration-shaped goes in `settings.json`. Column
+width, font size and scheme are preferences and stay where they are.
+
+For this document, that makes §5's dissolve-on-import the only way a
+decoration persists. §5's arrival prompt ("N shaders paint the chrome")
+is therefore what every decorated notebook meets on another machine,
+not an edge case. §7's runs (`rich_spans`) and §8's atoms (body text)
+were in the file already and do not change. The per-user file is
+recorded under *Alternatives considered*.
+
+#### D2: edges carry character first
+
+The first things decorated are the divider, the panel borders, the
+footer rule and the CONTEXT rule. The page ground comes after them, and
+stamps after that. The binding table's first real target is therefore
+an edge, not a pane. The tree today:
+
+- **Only one of the four edges is a promised name.** `divider` is in
+  `PROMISED` (`ui/src/burl_ui/regions.cr:229`) and is emitted
+  unconditionally as a 2px column (`app_regions.cr:112`). `footer.rule`,
+  `context.rule` and every panel border are not promised. They exist
+  only as pixels inside larger regions.
+- **All four already go through one of three helpers, so the draw seam
+  for edges exists before phase 3 does.** #329 gave every thin line one
+  spelling: `draw_hrule` (`app_draw.cr:106`, 18 call sites), `draw_vrule`
+  (`:125`, 2) and `draw_thin_outline` (`:59`, 36 call sites across 21
+  files, and not all of them are panel borders). The divider is
+  `app_draw.cr:426`. The footer rule is `app_footer.cr:568`. The CONTEXT
+  rule is `app_context_pane.cr:1799`, with its header underline at
+  `:2082`. Panel borders go through `draw_thin_outline`, for example
+  `app_help.cr:102` and `app_conflicts.cr:508`.
+- **Their colours are pigments, not roles.** The divider is
+  `Raylib::LIGHTGRAY` at its call site. `FOOTER_LINE`
+  (`app_footer.cr:525`) and `CONTEXT_LINE` (`app_context_pane.cr:304`)
+  are the same constant under other names. §2's `fg`/`bg`/`accent`
+  therefore have nothing true to hand an edge shader until the chrome
+  role set exists (note 82 §4; #171's scope, now an action under #250).
+- **An edge with character is wider than its line.** "An edge that is
+  not perfectly straight" has to put ink beside a 1px line, but the
+  divider's region is 2px wide and `resolution` is the region's own
+  rectangle (§1). **Ruled by Paul on 2026-09-25: an edge's paint band may
+  be wider than the drawn line**, with a draw-order rule so that it
+  cannot overpaint text in the neighbouring panes. **The rule, also
+  ruled on 2026-09-25:** the band paints after each pane's fill and
+  before that pane's text, and a floating panel is drawn after the band
+  and covers it. The option he
+  declined was keeping the shader inside the 2px, which would reduce
+  "character" to what fits in two columns. The band is a paint rectangle
+  only. The recorded and asserted region stays the drawn line. The separate question of *which* divider is
+  picked, the drawn rule or the splitter's grab area, is settled by the
+  minimum pick target below: the rule is picked, and no `divider.grab`
+  exists.
+- **The panels are renamed to `panel.<mode>`, ruled by Paul on
+  2026-09-25.** Note 82 §3 proposed `panel.<mode>` and
+  `panel.<mode>.border`. No `panel.` name exists. Instead, thirteen
+  panels are already promised under bare names (`regions.cr:240` and
+  `:242-253`; `:241` is `empty_state`, which is not a panel). Paul chose
+  the rename over keeping the names, because **a rename is free only
+  while no binding exists.** Once the binding table has a row, renaming
+  a region breaks every notebook decorated against the old name (§1's
+  compatibility cost). Borders then sit at `panel.<mode>.border`. The
+  rename is **not done in this amendment**. It lands, with its goldens'
+  `.rules`, before the first binding is written.
+
+  The old and new names, with each `<mode>` taken from `App::Mode`
+  (`app.cr:94`) in snake case. The `.rules` column lists the scenarios
+  whose `region` directive names the panel, measured at `8291a485`:
+
+  | old | new | `region` directives in |
+  |---|---|---|
+  | `help_panel` | `panel.help` | help-over-markdown-note |
+  | `file_browser` | `panel.file_browser` | attach-browser-folder, import-nothing-to-drain, import-pick-browse, import-refusal-wrapped |
+  | `settings_panel` | `panel.settings` | 16 `settings-*` scenarios: attachment-threshold, autosave-interval, composite-off, font-increased, idle-fps, narrow-tree, narrow-tree-dropdown-open, open, pinned-for-file, save-on-close-off, small-window, small-window-scrolled, tab-size, theme-dropdown-open, wrap-at-60, wrap-dropdown-open |
+  | `theme_editor` | `panel.theme_editor` | theme-editor-narrow-tree |
+  | `conflict_panel` | `panel.conflicts` | none |
+  | `merge_editor_panel` | `panel.merge_editor` | merge-editor-open |
+  | `line_conflict_panel` | `panel.line_conflict` | write-conflict-resolver, write-conflict-two-versions |
+  | `merge_preview` | `panel.merge_preview` | import-preview-occludes |
+  | `serve_panel` | `panel.serve` | none |
+  | `import_pick` | `panel.import_pick` | import-pick-browse-back, import-pick-recent |
+  | `tracing_panel` | `panel.tracing` | tracing-ca-missing, tracing-enabled, tracing-field-focused, tracing-panel-open |
+  | `shader_offer` | `panel.shader_offer` | none (drawn by no frame, see below) |
+  | `guidance_offer` | `panel.guidance_offer` | guidance-accept-offer, guidance-accept-offer-open |
+
+  No `App::Mode` draws the last two. Paul ruled on 2026-09-25 that they
+  take the prefix anyway, because they are decoratable panels like the
+  rest, so `panel.` names a decoratable panel and not strictly a mode.
+
+  The code the rename also touches: the emits in `app_regions.cr`
+  (`:193-321`), `guidance_offer` at `app_guidance.cr:596`, `PROMISED`
+  itself, and the `shader_offer` row at `ui/region-drawn-check.sh:127`.
+  Three same-spelled strings in `rules.cr` must *not* move with it:
+  `:765` and `:856` read the manifest's top-level `merge_preview` and
+  `file_browser` picker blocks, and `:3759` is a `.rules` directive
+  keyword. The literal strings in
+  `app_draw.cr:1347-1442` are **`App#modal_overlay`'s labels** under
+  the manifest's `overlay` key, not region names (`regions.cr:193-201`).
+  Seven `overlay` directives quote three of them (`file_browser` in 1,
+  `merge_preview` in 4, `import_pick` in 2). Whether the overlay labels
+  follow the region rename is a separate decision. Nothing binds to an
+  overlay label.
+
+#### D3: stamp animation is chosen per stamp, transient or perpetual
+
+The stamp itself is outside this document, which binds to regions. A
+stamp binds to a position a person chose, and its table, its
+`animation` column and its anchor to a block's stable id belong to its
+own ADR. What does belong here is the clock both kinds read, because
+every region shader reads the same `time` uniform (§2).
+
+The frame-effects prototype (`fe5b3afd`, 2026-08-14, on branch
+`shader-frame-effects` only) settled the clock's shape: **the clock is
+a frame counter, not a wall clock**, because a `GetTime()` uniform puts
+every effect out of the render harness's reach. Its other two
+decisions carry over too. The app does not know it moved: a window
+effect is drawn around an inset offscreen target and the mouse offset
+is shifted to match. And the app is blitted, not resampled: the effect
+is an alpha layer over the content, never a texture fetch through it,
+because text fetched through a texture is visibly softer at 14px. The
+clock is therefore an injectable seam, landed before the first shader
+that reads `time`, in the shape of `TODAY_OVERRIDE`.
+
+#### D4: the seams phase extracts the UI-composition shard
+
+This decision reverses note 82's recommendation. Phase 3 produces a
+shard holding the Surface protocol, the panel protocol, the action
+table and a renderer adapter. The adapter is the only layer allowed to
+name a raylib type, and burl is the shard's first consumer. For this
+document, that places `BeginShaderMode` and #125's grouping-by-program
+in the adapter, which is where a binding wraps a fill. Nothing has been
+extracted yet. `ui/shard.yml` has no such dependency.
+`docs/design/0004-bounded-contexts.md` was last changed on 2026-08-23
+(`f3f381b5`), before D4, and still says "Until a second consumer exists, a boundary documented is
+worth more than a shard published" (`:18-19`), without the override D4
+asked it to record. #502, the
+open ticket for "the refactor proper", describes the work in place
+(every `app_*.cr` names its region, and `Overlay::Budget` is the one
+authority). It does not describe an extraction.
+
+#### D5: the dormant switch flips last, as its own commit
+
+`ShaderFeature::ENABLED = false` (`ui/src/burl_ui/shader_feature.cr:104`).
+It flips after the binding table, Decorate mode, authored trust (§3)
+and the bench (§6) have landed, in a commit that changes nothing else.
+
+#### Decorate mode, as ruled by Paul on 2026-09-25
+
+- **Entry is a "Decorate..." item in the menu.** A chord may be added
+  later. The mode repurposes every click, so entering it by accident is
+  the failure to design against.
+- **Only the region under the pointer is outlined**, with a tag naming
+  it. Regions nest, so outlining all 51 at once would draw overlapping
+  outlines.
+- **Every region has a minimum pick target of about 8px.** A region
+  thinner than that in either dimension is hit-tested on a strip padded
+  out to 8px around it. Where padded strips overlap, the smallest area
+  wins, **measured on the padded rectangle**, which is what the pointer
+  hit (ruled 2026-09-25). This is `Regions.innermost`'s existing rule
+  (`regions.cr:332`) applied to the padded rectangles. This one rule settles the 2px divider and the 2px
+  caret (`body.caret` is 2x22 at `[400,8]` in `body-open`), so there is
+  no `divider.grab` and no special case. It applies to the Decorate-mode
+  hit test only. What is *recorded* and *asserted* stays the drawn
+  rectangle.
+- **The mode line is a new region, `footer.mode`** (ruled 2026-09-25).
+  While Decorate mode is up, the line runs from the right edge of
+  `footer.menu` to the left edge of `footer.chips`. In `body-open` that
+  is x=72 to 657, where `footer.file` today is `[72,432,187x16]`. The
+  file details are hidden while the mode is up. `footer.file` is not
+  emitted on those frames, and `footer.mode` is emitted in its place,
+  so a decoration bound to `footer.file` never paints the mode line.
+  The name is decided and nothing draws it yet. Under `regions.cr`'s
+  rules it enters `RESERVED`, or goes straight into `PROMISED`, in the
+  same commit that draws it, together with the `.rules` line that
+  asserts it.
+
+#### A target that names a set of rectangles is not covered for free
+
+§1's amendment makes a target id a set of rectangles, and Consequences
+says that "every promoted region gets golden coverage for free". **For
+a name with more than one rectangle, that is false, and it is retracted
+here.**
+
+- `body.caret` is recorded once per caret, inside
+  `@body_editor.cursors.each_with_index` (`app_body.cr:3150-3182`).
+- `record_region` appends with no uniqueness check
+  (`app_regions.cr:52-53`).
+- The `.rules` `region` directive takes the first match only:
+  `@manifest.regions.find { |r| r.name == want_name }`
+  (`ui/spec/render/rules.cr:2043`).
+
+So a name with N rectangles has its first rectangle witnessed and the
+other N-1 unwitnessed. **This is already live, not waiting for
+decoration.** The render check's manifests for this tree
+(`checks.burl-ui-render`, all 500) show 282 that emit at least one name
+more than once. The names are `tree.guidance_mark` (271 manifests, once
+per marked row), `drawer.filter` (10, once per wrapped row) and
+`body.caret` (3, once per caret). Six scenarios assert a `region` on a
+name that their own manifest emits more than once: `guidance-marks` on
+`tree.guidance_mark`, and `search-filter-open-wraps-a-row`,
+`search-group-empty`, `search-groups-all`, `search-groups-all-clicked`
+and `search-groups-two` on `drawer.filter`. Each of those checks one
+rectangle and passes over the rest. No scenario asserts `body.caret`.
+
+This is a different gap from §9's. §9 is "no scenario installs a
+shader", and this gap survives after one does. **#250 owes the fix**:
+it is not a separate bug, by Paul's ruling of 2026-09-25. The reader
+it needs already exists, `Regions.all_named` (`regions.cr:344`), and a
+`region` assertion on a set-valued name either asserts every member
+through it or asserts the count. It has to be decided before
+the caret, the tree's rows or a wrapped text run is bound.
+
+"Covered" also claimed more than the tree does for single rectangles.
+What a promised name is guaranteed is that some golden *draws* it,
+because `region-drawn-check` refuses a promised name that no frame
+draws (the rule is argued at `regions.cr:180-191`). There is one
+exception, and it is the one that matters here. `shader_offer` is
+promised and drawn by none of the 500 frames. `ui/region-drawn-check.sh:127`
+exempts it, because `ShaderFeature::ENABLED` is false. 51 names are
+promised and 50 are drawn. A rectangle that is
+*asserted* needs a `region` directive or a built-in invariant. The
+divider has the invariant (`rules.cr:1643`). `footer.menu`,
+`footer.file`, `footer.chips` and `footer.marked` have neither.
+
+#### Facts in this document that have expired
+
+- **§1's "eight regions", said to be emitted by `app_manifest.cr`.**
+  There are 51 promised names (`regions.cr:202-254`), 50 of them drawn,
+  and `RESERVED` is empty (`:302`). `context.filters` alone has seven
+  children, where note 82 planned three. The pane-level
+  regions are emitted by `App#layout_regions` (`app_regions.cr:84`),
+  and the finer regions come through `record_region`.
+- **"111 scenarios".** The corpus is 500 goldens with 500 `.rules`.
+- **The caret at `app_body.cr:1511`.** It is at `:3182` now, once per
+  caret. The `:1484` and `:1645` citations in §7 were not re-measured.
+- **The schema number.** `CURRENT_VERSION` is 25
+  (`backend/src/burl/migrate.cr:239`), and that is a number about the
+  world too. The 2026-09-02 rule stands exactly: take
+  `CURRENT_VERSION` plus one on the day, and guard the step with a
+  probe for the table it creates, never with the number (ADR-0025).
+- **Consequences' "#138 should land before #142".** This contradicts
+  §9, and #138 is `WONT_FIX`. Note 82's phase 4 plan closes the gap
+  more narrowly: once the clock is pinned, one scenario per fallback
+  path (untrusted draws the token, an unknown name draws the marker, a
+  compile failure draws the text).
+
 ## Consequences
 
 **The region namespace becomes a compatibility surface.** It was test
@@ -465,11 +773,19 @@ authored-update is correct and is also the one place where a bug means
 the narrowest possible implementation and a spec that asserts a
 `burl-mcp` write does *not* take it.
 
-**Every promoted region gets golden coverage for free**, which is the
-happy half of §1: the same edit that makes an element decoratable makes
-it assertable.
+**Every promoted region can be asserted, and for a set-valued name the
+assertion does not yet reach past the first rectangle.** This sentence
+used to say every promoted region "gets golden coverage for free". §10
+retracts that: a promised name is guaranteed to be *drawn* by some
+golden, not *asserted*, and the `region` directive reads only the first
+rectangle a name records. The happy half of §1 is still real. The same
+edit that makes an element decoratable makes it assertable, and
+somebody has to write the assertion.
 
-**#138 stops being a nice-to-have.** No render scenario carries a shader
+**#138 was argued here to stop being a nice-to-have, and §9 and §10
+overrule that: #138 is `WONT_FIX`, and the narrower replacement is the
+three fallback scenarios §10 names. The rest of this paragraph is the
+original argument, kept as history.** No render scenario carries a shader
 at all today, so the entire shader path has no golden coverage and the
 live passes were the only check. That was tolerable for a 17px icon in a
 feature nothing defaults to. It is not tolerable when shaders paint the
@@ -484,10 +800,13 @@ files or reach the network — but the *social* surface is new, and the
 ADR-0023 §5 now has a distribution channel. Worth watching rather than
 worth blocking.
 
-**Schema v8 costs every existing file a save**, the same way v6 and v7
-did, because ADR-0011's lean tail is rebuilt on the first open. That is a
-third consecutive release doing it, which is an argument for landing any
-other pending schema change in the same version.
+**The binding table's schema step may cost every existing file a
+save.** When this was written, v6 and v7 each did, because ADR-0011's
+lean tail is rebuilt on the first open. That is an argument for landing
+any other pending schema change in the same step. Whether a step still
+costs a save was not re-measured on 2026-09-25, so measure it when the
+step is written. The step's number is whatever `CURRENT_VERSION` plus
+one is on that day (see Status).
 
 **Decoration ends up with three homes, and that is right rather than
 sloppy.** The binding table holds chrome (§1), `rich_spans` holds a
@@ -536,6 +855,14 @@ property: the decoration vanishes silently the moment the text leaves
 burl, and silence is the objection rather than the loss. A literal token
 degrades to something a reader can see and a different editor can show.
 
+**Decorations in a per-user `settings.json`**, which travel with the
+person rather than with the file and never raise a trust question.
+Declined by Paul on 2026-09-07 (D1, §10). It would have made a mailed
+notebook arrive plain and skipped §5's prompt entirely. It also breaks
+ADR-0010: a notebook's appearance would stop being part of the one
+portable file. The line drawn instead is that a decoration belongs to
+the notebook and a preference belongs to the person.
+
 **Shipping decoration without the compile log** (§4's status quo).
 Rejected: it is the difference between an editor and a guessing game, and
 the fd-1 capture is a contained cost paid once per deliberate compile.
@@ -550,7 +877,16 @@ the fd-1 capture is a contained cost paid once per deliberate compile.
   a test fixture into the feature's addressing scheme.
 - **ADR-0010** — one database is one portable file, which is what §5's
   dissolve-on-import protects.
-- **ADR-0011** — the lean tail, which is why schema v8 costs a save.
+- **ADR-0011** — the lean tail, which is why a schema step may cost a
+  save.
+- **Note 82 in `burl.burl`**, *"250 -- decoratable everywhere and the UI
+  refactor it needs, the phased plan (2026-09-07)"*. §10 there records
+  D1–D5 with the recommendations they overruled, and §10 here is what
+  they change in this document.
+- **`fe5b3afd`** on `shader-frame-effects`, which is not on master. It
+  is the prototype behind D3's clock and the draw-over-not-through rule.
+  Citing it depends on that branch existing, and the three decisions
+  are quoted in §10 so that the argument survives without it.
 - **ADR-0015** — `burl-mcp`, which already has shader tools (#133) and
   gains theme extraction in #145.
 - `ui/bench/shader_icon_bench.cr` and ticket #125's comment carry the
