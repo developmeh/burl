@@ -351,13 +351,14 @@ module Burl
           # An earlier draft of this emitted exactly one rectangle,
           # chosen by the retained group index, and that was **reasoning
           # from the test back to the design**: the `.rules` `region`
-          # directive matches only a name's first rectangle, which is a
-          # limitation of that directive and says nothing about what the
-          # region system permits. The cost of getting it backwards was
+          # directive then matched only a name's first rectangle, which was a
+          # limitation of that directive and said nothing about what the
+          # region system permits. (#250 fixed the directive: it now
+          # asserts every rectangle, in emission order.) The cost of getting it backwards was
           # not a failed assertion -- it was a shader decorating
           # whichever row happened to be last used, moving as retained
-          # state moved. Group 0 is emitted first, so the directive's
-          # first-match still lands on a stable, meaningful rectangle.
+          # state moved. Group 0 is emitted first, so the emission order is
+          # stable and the directive's Nth line always means group N.
           if @search_query.groups.empty?
             bx, by, bw, bh = search_filter_bounds
             emit.call("drawer.filter", bx, by, bw, bh)
