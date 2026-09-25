@@ -10,14 +10,22 @@ to one column.
 the last paragraph of this section that opens with a status word, and it
 is still Proposed.*
 
-Filed as seven landable units: **#140** (the region namespace becomes
-public — everything waits on it), **#141** (the binding table, one
-schema step whose number is taken on the day it is written — see the
-amendment directly below — and the layered uniform contract), **#142** (decorate mode: click a
-region to bind it), **#143** (the editor, and the compile log it
-finally needs), **#144** (trust gains an author), **#145** (themes:
-export, import, and the MCP tool) and **#146** (the bench, before any of
-it is a default).
+It was filed as seven landable units, and **as of 2026-09-25 only one
+of them is still a ticket.** **#140** (the region namespace becomes
+public) is `RESOLVED IMPLEMENTED`. The other six are `RESOLVED
+DUPLICATE`, folded into the epic **#250** by Paul on 2026-09-13. Their
+bodies are still the design, and they are scheduled as actions under
+#250 rather than on their own:
+- **#141**: the binding table, one schema step whose number is taken
+  on the day it is written (see the amendment directly below), and the
+  layered uniform contract.
+- **#142**: Decorate mode, where you click a region to bind it.
+- **#143**: the editor, and the compile log it finally needs.
+- **#144**: trust gains an author.
+- **#145**: themes, meaning export, import and the MCP tool.
+- **#146**: the bench, run before any of it is a default.
+
+Read any "#14x" below as "that action under #250".
 
 **Amended — 2026-09-02: "schema v8" below names a number that is taken,
 and #141 is unbuilt, so this one is a live trap rather than stale
@@ -90,13 +98,10 @@ in his five answers and the state of the tree, measured rather than
 recalled. It also retracts one claim in Consequences that the code does
 not support.
 
-The tickets have also moved. #141, #142, #143, #144, #145 and #146 were
-closed as duplicates of the epic #250 on 2026-09-13. That was Paul's
-ruling that the shader block leaves the oldest-first queue, and it
-defers the work rather than rejecting it. Their bodies are still the
-design, and they are scheduled as actions under #250. #138 is
-`WONT_FIX` (see §9). Wherever this document says "#141 lands", read it
-as "the binding-table action under #250 lands".
+The tickets have also moved (see the list of seven units above): six
+were folded into #250 on 2026-09-13 by Paul's ruling that the shader
+block leaves the oldest-first queue, which defers the work rather than
+rejecting it. #138 is `WONT_FIX` (see §9).
 
 ## Context
 
@@ -524,16 +529,26 @@ an edge, not a pane. The tree today:
   between them yet. (a) An edge region declares a paint band wider than
   its hit rectangle. The band then overlaps the neighbouring panes, and
   draw order decides who wins. (b) The shader stays inside the 2px, and
-  "character" is reduced to what fits in two columns. The first
-  wireframe for a bound divider has to draw one of these.
-- **The panel-border names are undecided.** Note 82 §3 proposed
-  `panel.<mode>` and `panel.<mode>.border`. The panels actually shipped
-  as `settings_panel`, `theme_editor`, `conflict_panel` and so on
-  (`regions.cr:245-253`). `regions_spec.cr`'s parent rule would put a
-  border at `settings_panel.border`. The alternative is renaming the
-  panels while nothing is bound to them yet. After binding, a rename
-  breaks notebooks (§1's compatibility cost). So this is decided before
-  the first border is promised, not after.
+  "character" is reduced to what fits in two columns. Before either,
+  there is a question about which thing is meant. "The divider" can be
+  the drawn rule (`divider`) or the splitter's grab area.
+  `divider.grab` is deliberately unpromised (`regions.cr:95-117`). That
+  question has been put to Paul, and no bound-divider frame is drawn
+  until he answers.
+- **The panel-border names are undecided, and phase 1's panel work is
+  a rename.** Note 82 §3 proposed `panel.<mode>` and
+  `panel.<mode>.border`. No `panel.` name exists. Instead, thirteen
+  panels are already promised under bare names (`regions.cr:240-253`):
+  `help_panel`, `file_browser`, `shader_offer`, `guidance_offer`,
+  `settings_panel`, `theme_editor`, `conflict_panel`,
+  `merge_editor_panel`, `line_conflict_panel`, `merge_preview`,
+  `serve_panel`, `import_pick` and `tracing_panel`. Two options remain:
+  keep those names, with borders at `settings_panel.border` under
+  `regions_spec.cr`'s parent rule, or rename the panels to the plan's
+  shape. **A rename is free only while no binding exists.** Once the
+  binding table has a row, renaming a region breaks every notebook
+  decorated against the old name (§1's compatibility cost). So the
+  choice is made before the first binding is written, not after.
 
 #### D3: stamp animation is chosen per stamp, transient or perpetual
 
@@ -593,9 +608,17 @@ here.**
   (`ui/spec/render/rules.cr:2043`).
 
 So a name with N rectangles has its first rectangle witnessed and the
-other N-1 unwitnessed. Today this is latent rather than live. The 128
-`.rules` files that carry `region` directives name 32 of the 51
-promised names, and `body.caret` is not among them.
+other N-1 unwitnessed. **This is already live, not waiting for
+decoration.** The render check's manifests for this tree
+(`checks.burl-ui-render`, all 500) show 282 that emit at least one name
+more than once. The names are `tree.guidance_mark` (271 manifests, once
+per marked row), `drawer.filter` (10, once per wrapped row) and
+`body.caret` (3, once per caret). Six scenarios assert a `region` on a
+name that their own manifest emits more than once: `guidance-marks` on
+`tree.guidance_mark`, and `search-filter-open-wraps-a-row`,
+`search-group-empty`, `search-groups-all`, `search-groups-all-clicked`
+and `search-groups-two` on `drawer.filter`. Each of those checks one
+rectangle and passes over the rest. No scenario asserts `body.caret`.
 
 This is a different gap from §9's. §9 is "no scenario installs a
 shader", and this gap survives after one does. The fix belongs with
@@ -605,8 +628,12 @@ the caret, the tree's rows or a wrapped text run is bound.
 
 "Covered" also claimed more than the tree does for single rectangles.
 What a promised name is guaranteed is that some golden *draws* it,
-because `region-drawn-check` refuses a promised name no frame draws
-(the rule is argued at `regions.cr:180-191`). A rectangle that is
+because `region-drawn-check` refuses a promised name that no frame
+draws (the rule is argued at `regions.cr:180-191`). There is one
+exception, and it is the one that matters here. `shader_offer` is
+promised and drawn by none of the 500 frames. `ui/region-drawn-check.sh:127`
+exempts it, because `ShaderFeature::ENABLED` is false. 51 names are
+promised and 50 are drawn. A rectangle that is
 *asserted* needs a `region` directive or a built-in invariant. The
 divider has the invariant (`rules.cr:1643`). `footer.menu`,
 `footer.file`, `footer.chips` and `footer.marked` have neither.
@@ -614,7 +641,9 @@ divider has the invariant (`rules.cr:1643`). `footer.menu`,
 #### Facts in this document that have expired
 
 - **§1's "eight regions", said to be emitted by `app_manifest.cr`.**
-  There are 51 promised names (`regions.cr:202-254`). The pane-level
+  There are 51 promised names (`regions.cr:202-254`), 50 of them drawn,
+  and `RESERVED` is empty (`:302`). `context.filters` alone has seven
+  children, where note 82 planned three. The pane-level
   regions are emitted by `App#layout_regions` (`app_regions.cr:84`),
   and the finer regions come through `record_region`.
 - **"111 scenarios".** The corpus is 500 goldens with 500 `.rules`.
