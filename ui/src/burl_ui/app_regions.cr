@@ -190,7 +190,8 @@ module Burl
         # already allows for.
         if @mode == Mode::FileBrowser
           bx, by, bw, bh = file_browser_bounds
-          emit.call("file_browser", bx - 1, by - 1, bw + 2, bh + 2)
+          emit.call("panel.file_browser", bx - 1, by - 1, bw + 2, bh + 2)
+          emit.call("panel", bx - 1, by - 1, bw + 2, bh + 2)
         end
         # The settings panel and the theme editor (ticket #174), on
         # exactly the file browser's terms above -- and the correction of
@@ -229,15 +230,18 @@ module Burl
         # the panel rather than from a number written down beside it.
         if @mode == Mode::Settings
           sx, sy, sw, sh = settings_panel_bounds
-          emit.call("settings_panel", sx - 1, sy - 1, sw + 2, sh + 2)
+          emit.call("panel.settings", sx - 1, sy - 1, sw + 2, sh + 2)
+          emit.call("panel", sx - 1, sy - 1, sw + 2, sh + 2)
         end
         if @mode == Mode::ThemeEditor
           tx, ty, tw, th = theme_panel_bounds
-          emit.call("theme_editor", tx - 1, ty - 1, tw + 2, th + 2)
+          emit.call("panel.theme_editor", tx - 1, ty - 1, tw + 2, th + 2)
+          emit.call("panel", tx - 1, ty - 1, tw + 2, th + 2)
         end
         if @mode == Mode::Conflicts
           cx, cy, cw, ch = conflict_panel_bounds
-          emit.call("conflict_panel", cx - 1, cy - 1, cw + 2, ch + 2)
+          emit.call("panel.conflicts", cx - 1, cy - 1, cw + 2, ch + 2)
+          emit.call("panel", cx - 1, cy - 1, cw + 2, ch + 2)
         end
         # #352, on the same terms as `Settings`/`ThemeEditor` above: the
         # bounds come from the method that actually draws it, so the
@@ -246,13 +250,15 @@ module Burl
         # every other modal here.
         if @mode == Mode::Help
           hx, hy, hw, hh = help_panel_bounds
-          emit.call("help_panel", hx - 1, hy - 1, hw + 2, hh + 2)
+          emit.call("panel.help", hx - 1, hy - 1, hw + 2, hh + 2)
+          emit.call("panel", hx - 1, hy - 1, hw + 2, hh + 2)
         end
         # ADR-0027 (#215): same "bounds from the method that actually
         # draws it" reasoning as every arm above.
         if @mode == Mode::MergeEditor
           mx, my, mw, mh = merge_editor_panel_bounds
-          emit.call("merge_editor_panel", mx - 1, my - 1, mw + 2, mh + 2)
+          emit.call("panel.merge_editor", mx - 1, my - 1, mw + 2, mh + 2)
+          emit.call("panel", mx - 1, my - 1, mw + 2, mh + 2)
         end
         # #338's line resolver, on the same terms as every arm above --
         # and it is the one whose *position* is the feature. The three
@@ -265,7 +271,8 @@ module Burl
         # inside the body pane's band, not at the window's margin.
         if @mode == Mode::LineConflict
           lx, ly, lw, lh = line_conflict_panel_bounds
-          emit.call("line_conflict_panel", lx - 1, ly - 1, lw + 2, lh + 2)
+          emit.call("panel.line_conflict", lx - 1, ly - 1, lw + 2, lh + 2)
+          emit.call("panel", lx - 1, ly - 1, lw + 2, lh + 2)
         end
         # #394's serve panel, on exactly the same "bounds from the method
         # that actually draws it" terms as every arm above -- found
@@ -276,7 +283,8 @@ module Burl
         # painting over whatever the manifest still thinks is underneath.
         if @mode == Mode::Serve
           vx, vy, vw, vh = serve_panel_bounds
-          emit.call("serve_panel", vx - 1, vy - 1, vw + 2, vh + 2)
+          emit.call("panel.serve", vx - 1, vy - 1, vw + 2, vh + 2)
+          emit.call("panel", vx - 1, vy - 1, vw + 2, vh + 2)
         end
         # #434's merge preview, on the same terms as the serve panel
         # above -- bounds from the method that actually draws it, and
@@ -285,12 +293,14 @@ module Burl
         # the manifest still believes is underneath.
         if @mode == Mode::MergePreview
           vx, vy, vw, vh = merge_preview_bounds
-          emit.call("merge_preview", vx - 1, vy - 1, vw + 2, vh + 2)
+          emit.call("panel.merge_preview", vx - 1, vy - 1, vw + 2, vh + 2)
+          emit.call("panel", vx - 1, vy - 1, vw + 2, vh + 2)
         end
         # #520 S3's import picker, on the same terms.
         if @mode == Mode::ImportPick
           vx, vy, vw, vh = import_pick_bounds
-          emit.call("import_pick", vx - 1, vy - 1, vw + 2, vh + 2)
+          emit.call("panel.import_pick", vx - 1, vy - 1, vw + 2, vh + 2)
+          emit.call("panel", vx - 1, vy - 1, vw + 2, vh + 2)
         end
         # #563 S6b's Tracing panel, on exactly the serve panel's terms
         # above -- bounds from the method that actually draws it, and
@@ -302,7 +312,8 @@ module Burl
         # one and not the other costs.
         if @mode == Mode::Tracing
           vx, vy, vw, vh = tracing_panel_bounds
-          emit.call("tracing_panel", vx - 1, vy - 1, vw + 2, vh + 2)
+          emit.call("panel.tracing", vx - 1, vy - 1, vw + 2, vh + 2)
+          emit.call("panel", vx - 1, vy - 1, vw + 2, vh + 2)
         end
         # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
         # declared on exactly the condition `#draw_shader_offer` paints on
@@ -318,7 +329,8 @@ module Burl
         # there.
         if shader_offer_visible?
           sx, sy, sw, sh = shader_offer_bounds
-          emit.call("shader_offer", sx, sy, sw, sh)
+          emit.call("panel.shader_offer", sx, sy, sw, sh)
+          emit.call("panel", sx, sy, sw, sh)
         end
         # The search drawer (#496), declared on the predicate
         # `#draw_search_drawer` paints on and `#content_h` subtracts on.

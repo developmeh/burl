@@ -477,9 +477,9 @@ module Burl
         # That was a real argument rather than a copy, and it is false.
         # It was true of the geometry its author had in front of them and
         # was never re-derived when the tree width became draggable: at a
-        # narrow tree or a small window `settings_panel` crosses into the
-        # body on 4 recorded frames, `theme_editor` on 1, and
-        # `conflict_panel` -- the third of the "all three" -- on 3. Seven
+        # narrow tree or a small window `panel.settings` crosses into the
+        # body on 4 recorded frames, `panel.theme_editor` on 1, and
+        # `panel.conflicts` -- the third of the "all three" -- on 3. Seven
         # more overlays were then added citing it, each saying "same
         # gating" or "the same reason as everything above it". The comment
         # was written for three overlays; ten sit on it today.
@@ -1339,12 +1339,16 @@ module Burl
       # missing arm above already took once.
       #
       # The names are the ones `#write_manifest` already declares its
-      # regions under, so a `.rules` file naming `settings_panel` and a
-      # failure naming `settings_panel` are talking about the same box.
+      # regions under, so a `.rules` file naming `panel.settings` and a
+      # failure naming `panel.settings` are talking about the same box.
+      # `ui/region-drawn-check.sh` enforces it: a frame that draws a
+      # panel must name that same panel as its overlay. That equality is
+      # why these labels moved with the regions in the `panel.<mode>`
+      # rename (ADR-0024 §10).
       private def modal_overlay : Tuple(String, Tuple(Int32, Int32, Int32, Int32))?
         case @mode
         in Mode::FileBrowser
-          {"file_browser", file_browser_bounds}
+          {"panel.file_browser", file_browser_bounds}
         in Mode::FileMenu
           {"file_menu", popup_bounds(@file_menu)}
         in Mode::ContextMenu
@@ -1368,15 +1372,15 @@ module Burl
           # only the bottom strip of a panel that also holds four rows of
           # controls above it and, while it is open, a dropdown list
           # below. See `App#settings_panel_bounds`.
-          {"settings_panel", settings_panel_bounds}
+          {"panel.settings", settings_panel_bounds}
         in Mode::Conflicts
           # A fixed box with nothing overhanging it, so like the theme
           # editor and unlike the settings panel it needs no open-list
           # arithmetic.
-          {"conflict_panel", conflict_panel_bounds}
+          {"panel.conflicts", conflict_panel_bounds}
         in Mode::MergeEditor
           # :ditto: -- ADR-0027 (#215).
-          {"merge_editor_panel", merge_editor_panel_bounds}
+          {"panel.merge_editor", merge_editor_panel_bounds}
         in Mode::LineConflict
           # Listed on this method's own rule -- every covering panel,
           # whether or not it visually hides anything -- even though this
@@ -1389,20 +1393,20 @@ module Burl
           # correctly finds nothing occluded. See
           # `app_write_conflicts.cr` for why it is anchored rather than
           # centred.
-          {"line_conflict_panel", line_conflict_panel_bounds}
+          {"panel.line_conflict", line_conflict_panel_bounds}
         in Mode::ThemeEditor
           # A fixed box with nothing overhanging it -- there is no
           # dropdown in this panel -- so unlike the settings arm above
           # it needs no open-list arithmetic.
-          {"theme_editor", theme_panel_bounds}
+          {"panel.theme_editor", theme_panel_bounds}
         in Mode::Help
           # :ditto: -- a fixed box, no dropdown, no anchoring
           # arithmetic. #352.
-          {"help_panel", help_panel_bounds}
+          {"panel.help", help_panel_bounds}
         in Mode::Serve
           # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic.
           # #394.
-          {"serve_panel", serve_panel_bounds}
+          {"panel.serve", serve_panel_bounds}
           # :ditto: again, and it was missing from this list for its whole
           # life (#514). `#draw_merge_preview_panel` fills its rectangle
           # with `Palette.background` and outlines it, which is this
@@ -1410,7 +1414,7 @@ module Burl
           # painting panel that had never joined the enumeration.
           #
           # **What hid it is worth keeping beside the arm.**
-          # `app_regions.cr` declares a `merge_preview` region on its own
+          # `app_regions.cr` declares a `panel.merge_preview` region on its own
           # account, as it does for every panel here -- so the "no ink
           # outside the declared regions" rule was satisfied by a second
           # door, and that is the one consumer loud enough to have
@@ -1429,9 +1433,9 @@ module Burl
           # about *where*; what nothing checked was that a panel in one
           # list is in the other.
         in Mode::MergePreview
-          {"merge_preview", merge_preview_bounds}
+          {"panel.merge_preview", merge_preview_bounds}
         in Mode::ImportPick
-          {"import_pick", import_pick_bounds}
+          {"panel.import_pick", import_pick_bounds}
         in Mode::Tracing
           # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic
           # (#563 S6b). It fills its rectangle with `Palette.background`
@@ -1439,7 +1443,7 @@ module Burl
           # covering panel; `app_regions.cr` declares the same rectangle
           # from the same method, which is the *other* list #514 found a
           # panel missing from.
-          {"tracing_panel", tracing_panel_bounds}
+          {"panel.tracing", tracing_panel_bounds}
           # --- the modes that cover nothing, named rather than defaulted ---
           #
           # **`in` with no `else`, and it is the guard this method's own
@@ -1613,7 +1617,7 @@ module Burl
         # replaces. A rename field is up for a few seconds at a time, so
         # this is a region that exists on very few frames; that is fine
         # and is the same conditional-declaration rule `empty_state` and
-        # `file_browser` already follow. A decoration bound to it simply
+        # `panel.file_browser` already follow. A decoration bound to it simply
         # has nothing to paint on the frames where nobody is renaming.
         record_region("tree.rename_field", TEXT_X, y - 2, w, ROW_HEIGHT)
         # The band is taller than the glyphs and starts a pixel above

@@ -21,9 +21,9 @@
 #
 # The measurement that settled the shape, taken on 2026-09-10 over all
 # 367 scenarios of that tree: **38 distinct region names drawn.**
-# Promised and drawn by no frame: `shader_offer`, alone. Drawn and not
+# Promised and drawn by no frame: `panel.shader_offer`, alone. Drawn and not
 # promised: **eight**, exactly `region-promise-check.sh`'s exemption
-# table minus `help_panel` -- nine names found once by hand when that
+# table minus `panel.help` -- nine names found once by hand when that
 # script was written, sitting there ever since because nothing made them
 # expire. They are promoted in `regions.cr` now.
 #
@@ -124,7 +124,7 @@ fi
 #   direction `unpromised`-- drawn, not in PROMISED
 table() {
   cat <<'EOF'
-shader_offer|undrawn|`ShaderFeature::ENABLED` is `false`, so `ShaderInventory.by_name` answers empty for any database at all, an empty source set digests to nil, and `#shader_offer_visible?` cannot be true in a built binary whatever is opened. **No fixture can change that** -- this entry used to say no fixture carries a shader, which is true, is not the binding constraint, and is #516: a ticket scoped, assigned and worked to add a fixture that could not have helped. The right answer is flipping `ENABLED`, then a scenario; never a longer table.
+panel.shader_offer|undrawn|`ShaderFeature::ENABLED` is `false`, so `ShaderInventory.by_name` answers empty for any database at all, an empty source set digests to nil, and `#shader_offer_visible?` cannot be true in a built binary whatever is opened. **No fixture can change that** -- this entry used to say no fixture carries a shader, which is true, is not the binding constraint, and is #516: a ticket scoped, assigned and worked to add a fixture that could not have helped. The right answer is flipping `ENABLED`, then a scenario; never a longer table.
 EOF
 }
 
@@ -484,15 +484,15 @@ done <"$table_file"
 # group without somebody writing it there.
 panels() {
   cat <<'EOF'
-file_browser
-settings_panel
-theme_editor
-conflict_panel
-help_panel
-merge_editor_panel
-line_conflict_panel
-serve_panel
-merge_preview
+panel.file_browser
+panel.settings
+panel.theme_editor
+panel.conflicts
+panel.help
+panel.merge_editor
+panel.line_conflict
+panel.serve
+panel.merge_preview
 EOF
 }
 panels_file="$work/panels"
@@ -500,7 +500,7 @@ panels_file="$work/panels"
 # for `ui/region-check-selftest.sh` alone -- the same seam, and for the
 # same reason, as `REGION_DRAWN_TABLE` above. That script runs this one
 # against fixtures carrying names of their own, and this list is a
-# statement about *this* tree: a line about `merge_preview` has nothing
+# statement about *this* tree: a line about `panel.merge_preview` has nothing
 # to say about a corpus of `alpha` and `beta`, and the absence half
 # below would fail every such case with a true statement about a fixture
 # and a meaningless one. Nothing in the flake sets it.

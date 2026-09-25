@@ -35,7 +35,7 @@ footer_save saved 14:32
 # sized from the window rather than from the list. If this moves, the
 # extra row changed the chrome and the comparison between the two
 # frames stops being "one row of ink".
-region file_browser 159 64 482 302
+region panel.file_browser 159 64 482 302
 
 # The hint, before wrapping (#200) -- the `Attach` verb comes from the
 # button this purpose actually draws.
@@ -45,7 +45,7 @@ hint Double-click, Enter or Attach to choose, Esc to cancel
 #
 # Which row wears which mark. That is #78 exactly as
 # `attach-browser-open.rules` records it: the manifest publishes a
-# `file_browser` region and no entries, so the shapes are the golden's
+# `panel.file_browser` region and no entries, so the shapes are the golden's
 # claim alone and a golden cannot be asked a question. The
 # classification behind them is `ui/spec/browser_mark_spec.cr`, which is
 # where "a directory named `archive.burl` is still a directory" is

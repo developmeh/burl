@@ -15,7 +15,7 @@
 # RELAXES an assertion when a panel is present, so a null read as
 # fine. That is what makes naming it here worth an edit.
 mode MergePreview
-overlay merge_preview 280 210 440 260
+overlay panel.merge_preview 280 210 440 260
 
 # Nothing has been written. The drain this panel describes has a
 # conflict to queue and has not queued it: `#preview_copy!` calls

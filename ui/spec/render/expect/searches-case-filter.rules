@@ -17,11 +17,11 @@
 #
 # **A third state does exist and this file used to deny it.**
 # `region-drawn-check.sh` carries a table, and its one entry is
-# `shader_offer`. Tabling these two names would have satisfied both
+# `panel.shader_offer`. Tabling these two names would have satisfied both
 # gates.
 #
 # It is not the way out, for the reason the table's own entry gives:
-# `shader_offer` is tabled because **no scenario can draw it** --
+# `panel.shader_offer` is tabled because **no scenario can draw it** --
 # `ShaderFeature::ENABLED` is `false`, so the offer cannot be drawn for
 # any database whatever it carries -- and the entry says the right
 # answer is a scenario rather than a longer table. These two names can

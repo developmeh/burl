@@ -15,7 +15,7 @@
 # reason that had nothing to do with the panel. The edit has to still be
 # uncommitted.
 mode MergePreview
-overlay merge_preview 180 85 440 260
+overlay panel.merge_preview 180 85 440 260
 write_conflicts_queued 1
 write_conflicts_marked 1
 write_conflict_hover false

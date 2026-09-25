@@ -42,7 +42,7 @@ field_caret 0
 # box is pinned here as well. `app_regions.cr`'s serve-panel arm records
 # what a missing declaration costs: `just goldens` refusing to record,
 # with `found ink at {381, 65}`.
-region tracing_panel 279 149 442 382
+region panel.tracing 279 149 442 382
 
 # The tree is still underneath, two rows with the first selected -- the
 # same claim `serve-panel-open` and every other modal-overlay golden in

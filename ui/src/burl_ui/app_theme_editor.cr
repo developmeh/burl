@@ -82,7 +82,7 @@ module Burl
       # made to it. The argument used to be "340 is left of the divider's
       # 380 default, so no new region is needed"; the divider is
       # draggable to 200, so a region *was* needed, and
-      # `app_manifest.cr` now emits `theme_editor` from
+      # `app_regions.cr` now emits `panel.theme_editor` from
       # `#theme_panel_bounds` below.
       #
       # 300 is load-bearing here in a way it is not for the settings

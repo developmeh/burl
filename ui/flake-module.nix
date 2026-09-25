@@ -1529,10 +1529,10 @@
         #
         # The half that had drifted is "emitted implies promised", and
         # nothing had ever asserted it. Nine names were being declared on
-        # every frame their mode was up -- `settings_panel`,
-        # `theme_editor`, `conflict_panel`, `help_panel`,
-        # `merge_editor_panel`, `line_conflict_panel`, `serve_panel`,
-        # `merge_preview` and `footer.marked` -- with no promise behind
+        # every frame their mode was up -- `panel.settings`,
+        # `panel.theme_editor`, `panel.conflicts`, `panel.help`,
+        # `panel.merge_editor`, `panel.line_conflict`, `panel.serve`,
+        # `panel.merge_preview` and `footer.marked` -- with no promise behind
         # any of them. Under ADR-0024 §1 an unknown target id is ignored
         # and draws the default, which is right for a `.burl` decorated
         # by a newer burl and is a **silent no-op** when the name is one
@@ -1541,7 +1541,7 @@
         # met the day #250 unblocks -- the worst possible time to find a
         # year-old naming gap.
         #
-        # `empty_state`, `file_browser` and `shader_offer` come out of
+        # `empty_state`, `panel.file_browser` and `panel.shader_offer` come out of
         # the same method under the same kind of `if` and *are* promised,
         # which is the argument that the nine are an oversight rather
         # than a policy: nothing distinguishes them but the year they
@@ -1562,7 +1562,7 @@
         # demonstrably on real frames is not a to-do, it is this check
         # declining to do its job.
         #
-        # `help_panel` is the line that is left, and it is a **coverage**
+        # `panel.help` is the line that is left, and it is a **coverage**
         # gap rather than a naming one: it is emitted exactly like the
         # eight and no render scenario opens the help overlay at all, so
         # promoting it would trade one gap for the other. The scenario is

@@ -621,11 +621,28 @@ an edge, not a pane. The tree today:
   `file_browser` picker blocks, and `:3759` is a `.rules` directive
   keyword. The literal strings in
   `app_draw.cr:1347-1442` are **`App#modal_overlay`'s labels** under
-  the manifest's `overlay` key, not region names (`regions.cr:193-201`).
-  Seven `overlay` directives quote three of them (`file_browser` in 1,
-  `merge_preview` in 4, `import_pick` in 2). Whether the overlay labels
-  follow the region rename is a separate decision. Nothing binds to an
-  overlay label.
+  the manifest's `overlay` key, and **they move with the regions.** This
+  amendment first said the labels were a separate decision because
+  nothing binds to them. That is true, and they have another reader:
+  `ui/region-drawn-check.sh` fails a frame whose overlay label differs
+  from the panel region it draws, with the message "draws the $panel
+  panel and names its overlay '$overlay_name'. Two covering panels in
+  one frame, or the wrong one named." `app_draw.cr` states the same
+  equality on purpose: "a `.rules` file naming `settings_panel` and a
+  failure naming `settings_panel` are talking about the same box." So
+  the 11 `modal_overlay` arms and the 7 `overlay` directives are renamed
+  in the same commit.
+
+  **`panel` is itself a region, and binding it decorates every panel**
+  (Paul, 2026-09-25). `regions_spec.cr`'s parent rule requires every
+  dotted name's parent to be promised: "`footer.file` without `footer`
+  would mean a decoration could bind to a zone whose containing pane is
+  not itself a target". So `panel` is emitted with the same rectangle
+  as whichever panel is up, *after* `panel.<mode>`, so that the specific
+  name wins the area tie in Decorate mode's hit test. Reaching the
+  general name from Decorate mode needs a second way in (a list, for
+  example). That is Decorate mode's problem and not the rename's, and it
+  is on Open under #250.
 
 #### D3: stamp animation is chosen per stamp, transient or perpetual
 

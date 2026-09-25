@@ -39,5 +39,5 @@ footer_file scenario.burl - 298.1 KB - 6 notes - 1 conflict
 # margin 16 on every side, `content_h` short by `FOOTER_H` (20) --
 # `{16, 16, 768, 398}` -- and `app_manifest.cr` pads every region by 1px
 # either way for the panel's own border, the same convention
-# `conflict_panel`/`settings_panel`/`theme_editor` already use.
-region merge_editor_panel 15 15 770 400
+# `panel.conflicts`/`panel.settings`/`panel.theme_editor` already use.
+region panel.merge_editor 15 15 770 400

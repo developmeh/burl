@@ -29,7 +29,7 @@ attachments outline.md (1.2 KB), talk.pdf (link)
 # and the name was the only signal there was.
 #
 # **What stood here until #78 was a paragraph explaining that none of it
-# could be asserted.** The manifest declared a `file_browser` *region*
+# could be asserted.** The manifest declared a `panel.file_browser` *region*
 # and stopped: no entries, no selection, no marks, so "which row got
 # which shape" was a question only the golden could answer and a golden
 # cannot be asked. That paragraph was documentation standing in for an

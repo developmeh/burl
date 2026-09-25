@@ -18,5 +18,5 @@
 # It photographs the hand; it does not test that hovering raises one.
 # Its sibling `body-conflict-hover:N` says the same about itself.
 mode MergePreview
-overlay merge_preview 180 85 440 260
+overlay panel.merge_preview 180 85 440 260
 body_link_cursor false

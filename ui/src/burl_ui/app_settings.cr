@@ -69,7 +69,7 @@ module Burl
       # scenario moved the splitter.
       #
       # The panel is a **declared floating overlay** now
-      # (`app_manifest.cr` emits `settings_panel` from
+      # (`app_regions.cr` emits `panel.settings` from
       # `#settings_panel_bounds`), which is what the rest of the panel
       # already behaved like -- a modal, dismissed by clicking away,
       # listed in `pane_gap_clear`'s own comment as a legitimate crosser.

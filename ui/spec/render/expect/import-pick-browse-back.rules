@@ -1,5 +1,5 @@
 # #520 S3: Esc or Cancel in Browse returns to the picker rather than
 # leaving the import -- Cancel on the picker is the only way out.
 mode ImportPick
-overlay import_pick 160 65 480 300
-region import_pick 159 64 482 302
+overlay panel.import_pick 160 65 480 300
+region panel.import_pick 159 64 482 302

@@ -1530,7 +1530,7 @@ module Burl
       # Where the browser panel sits: centred, clamped to the window.
       # Read by three places that must agree exactly -- `#draw_file_browser`
       # below (and every hit test in `#update_file_browser`, all of which
-      # derive from it), the "file_browser" region `app_manifest.cr`
+      # derive from it), the "panel.file_browser" region `app_regions.cr`
       # declares, and `app_draw.cr`'s occlusion test for tree rows hidden
       # behind it -- so it is computed once here rather than three times.
       # Centred in the *content* area rather than the window, now that

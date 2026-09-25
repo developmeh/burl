@@ -64,7 +64,7 @@ conflict_index -1
 # `import-nothing-to-drain`'s one-line panel beside it, while the hint
 # inside is a line taller: that difference is `#file_browser_chrome_h`
 # being a per-frame question instead of the constant it used to be.
-region file_browser 159 64 482 302
+region panel.file_browser 159 64 482 302
 
 # The refusal in full, before it wraps (#200) -- the string
 # `Import.discover_base` raises when the only shared root is the empty
