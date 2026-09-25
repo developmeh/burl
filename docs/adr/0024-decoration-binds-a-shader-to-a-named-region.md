@@ -674,6 +674,17 @@ and the bench (§6) have landed, in a commit that changes nothing else.
   no `divider.grab` and no special case. It applies to the Decorate-mode
   hit test only. What is *recorded* and *asserted* stays the drawn
   rectangle.
+- **The mode line is a new region, `footer.mode`** (ruled 2026-09-25).
+  While Decorate mode is up, the line runs from the right edge of
+  `footer.menu` to the left edge of `footer.chips`. In `body-open` that
+  is x=72 to 657, where `footer.file` today is `[72,432,187x16]`. The
+  file details are hidden while the mode is up. `footer.file` is not
+  emitted on those frames, and `footer.mode` is emitted in its place,
+  so a decoration bound to `footer.file` never paints the mode line.
+  The name is decided and nothing draws it yet. Under `regions.cr`'s
+  rules it enters `RESERVED`, or goes straight into `PROMISED`, in the
+  same commit that draws it, together with the `.rules` line that
+  asserts it.
 
 #### A target that names a set of rectangles is not covered for free
 
