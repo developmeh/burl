@@ -21,3 +21,13 @@ body_text mine at the desk
 # 400), not at the window's margin the way `panel.merge_editor` is at
 # 15. That is the "in context" property, asserted rather than trusted.
 region panel.line_conflict 401 29 158 118
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.line_conflict.border 402 30 156 1
+region panel.line_conflict.border 402 145 156 1
+region panel.line_conflict.border 402 31 1 114
+region panel.line_conflict.border 557 31 1 114

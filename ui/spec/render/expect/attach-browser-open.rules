@@ -54,3 +54,13 @@ file_browser_rows parent .., file attach-me.txt, database scenario.burl, file sc
 # reason `App.file_browser_hint` takes a parameter at all is that a
 # hardcoded one told the user to press a button that is not there.
 hint Double-click, Enter or Attach to choose, Esc to cancel
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.file_browser.border 160 65 480 1
+region panel.file_browser.border 160 364 480 1
+region panel.file_browser.border 160 66 1 298
+region panel.file_browser.border 639 66 1 298

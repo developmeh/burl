@@ -714,6 +714,7 @@ module Burl
         px, py, pw, ph = theme_panel_bounds
         Raylib.draw_rectangle(px, py, pw, ph, Palette.background)
         draw_thin_outline(px, py, pw, ph, Raylib::DARKGRAY)
+        record_thin_outline("panel.theme_editor.border", px, py, pw, ph)
 
         # raygui sizes its own control text from a global style property
         # rather than from the font it was handed, so the two buttons

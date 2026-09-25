@@ -2027,6 +2027,7 @@ module Burl
         # it, rather than a second toolkit's idea of a window.
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, FILE_BROWSER_BORDER)
+        record_thin_outline("panel.file_browser.border", x, y, w, h)
 
         # The title bar: the purpose's own name, and a rule under it.
         # `MENU_FONT_SIZE`, like every other piece of chrome in this app

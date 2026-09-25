@@ -42,3 +42,13 @@ body_text MINE at the desk
 # could otherwise catch.
 merge_preview scenario-2.burl 0 1 1
 merge_preview_base diffed from a fork point
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.merge_preview.border 280 210 440 1
+region panel.merge_preview.border 280 469 440 1
+region panel.merge_preview.border 280 211 1 258
+region panel.merge_preview.border 719 211 1 258

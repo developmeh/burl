@@ -644,6 +644,18 @@ an edge, not a pane. The tree today:
   example). That is Decorate mode's problem and not the rename's, and it
   is on Open under #250.
 
+  **A panel's border is `panel.<mode>.border`, and it is four
+  rectangles.** It is the ring `draw_thin_outline` draws, recorded as its
+  four 1px edges under one name by `record_thin_outline`, which mirrors
+  the draw's arithmetic. One bounding box would be smaller than the panel
+  region around it, so the hit test would answer the border for every
+  point inside the panel. `panel.shader_offer` and `panel.guidance_offer`
+  have **no** border region: their outlines are per button
+  (`app_shader_offer.cr:566`, `app_guidance.cr:607`), not around the
+  strip. The line-conflict hover card (`app_write_conflicts.cr:562`)
+  draws the same outline but is not `panel.line_conflict`: it draws only
+  outside that mode, and it has no region name yet.
+
 #### D3: stamp animation is chosen per stamp, transient or perpetual
 
 The stamp itself is outside this document, which binds to regions. A

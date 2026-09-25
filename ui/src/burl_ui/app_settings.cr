@@ -1399,6 +1399,7 @@ module Burl
         box_h = settings_form_h + settings_menu_h
         Raylib.draw_rectangle(px, py, pw, box_h, Palette.background)
         draw_thin_outline(px, py, pw, box_h, Raylib::DARKGRAY)
+        record_thin_outline("panel.settings.border", px, py, pw, box_h)
 
         # raygui sizes its own text from a global style property rather
         # than from the font it was handed (`GuiSetFont` in raygui 4.0

@@ -18,3 +18,13 @@ theme_hex #f5f5f5
 # clipboard rather than the theme. What this file is about is which
 # colours that body is being drawn in, and the manifest's `theme`
 # object is the only thing that can say.)
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.theme_editor.border 40 24 300 1
+region panel.theme_editor.border 40 273 300 1
+region panel.theme_editor.border 40 25 1 248
+region panel.theme_editor.border 339 25 1 248

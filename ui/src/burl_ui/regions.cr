@@ -224,6 +224,7 @@ module Burl
         body.results
         body.guidance
         context
+        context.rule
         context.searches
         context.filters
         context.filters.query
@@ -243,6 +244,7 @@ module Burl
         context.tasks
         divider
         footer
+        footer.rule
         footer.menu
         footer.file
         footer.save
@@ -255,18 +257,29 @@ module Burl
         empty_state
         panel
         panel.help
+        panel.help.border
         panel.file_browser
+        panel.file_browser.border
         panel.shader_offer
         panel.guidance_offer
         panel.settings
+        panel.settings.border
         panel.theme_editor
+        panel.theme_editor.border
         panel.conflicts
+        panel.conflicts.border
         panel.merge_editor
+        panel.merge_editor.border
         panel.line_conflict
+        panel.line_conflict.border
         panel.merge_preview
+        panel.merge_preview.border
         panel.serve
+        panel.serve.border
         panel.import_pick
+        panel.import_pick.border
         panel.tracing
+        panel.tracing.border
       ]
 
       # **Names that are decided but have no pixels yet** (#492).

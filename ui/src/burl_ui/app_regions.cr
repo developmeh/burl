@@ -53,6 +53,27 @@ module Burl
         @drawn_regions << Regions::Region.new(name, x, y, w, h)
       end
 
+      # Record a `#draw_thin_outline` ring under one name, as the four
+      # rectangles it actually fills.
+      #
+      # A ring is not one rectangle. Its bounding box is the whole panel
+      # inset by a pixel, which is smaller than the `panel.<mode>` region
+      # around it, so recording that box would make `Regions.innermost`
+      # answer the border for every point inside the panel and Decorate
+      # mode could never reach the panel itself (#250, ADR-0024 §10).
+      # So a border is a set-valued name, one rectangle per edge, and the
+      # arithmetic below is `#draw_thin_outline`'s line for line --
+      # early returns included -- so what is recorded is what is drawn.
+      def record_thin_outline(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        return if w <= 0 || h <= 0
+        record_region(name, x, y, w, 1)
+        return if h == 1
+        record_region(name, x, y + h - 1, w, 1)
+        return if h == 2
+        record_region(name, x, y + 1, 1, h - 2)
+        record_region(name, x + w - 1, y + 1, 1, h - 2)
+      end
+
       def clear_drawn_regions : Nil
         @drawn_regions.clear
       end

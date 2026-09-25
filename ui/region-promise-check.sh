@@ -326,7 +326,7 @@ while IFS= read -r -d '' file; do
       sub(/^[ \t]*#.*$/, "", line)   # a whole-line comment
       sub(/[ \t]#.*$/, "", line)     # a trailing comment
 
-      pat = "(emit[.]call|record_region|context_section|filter_row|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
+      pat = "(emit[.]call|record_region|record_thin_outline|context_section|filter_row|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
       while (match(line, pat)) {
         tok = substr(line, RSTART, RLENGTH)
         # Up to and including the *opening* quote, then the closing one.
@@ -368,11 +368,12 @@ region-promise-check: the rule this enforces (#492)
   exactly like a name nothing draws. See the note where that check
   used to be.
 
-  Declarations are recognised by three spellings, each taking the name
+  Declarations are recognised by six spellings, each taking the name
   as a string literal in first position:
 
     emit.call("name", ...)
     record_region("name", ...)
+    record_thin_outline("name", ...)
     Regions::Region.new("name", ...)
     context_section("name", ...)
     filter_row("name", ...)

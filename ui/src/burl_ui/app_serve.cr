@@ -408,6 +408,7 @@ module Burl
         x, y, w, h = serve_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, SERVE_BORDER)
+        record_thin_outline("panel.serve.border", x, y, w, h)
 
         # The panel does both directions since #434, so the title says
         # both. Paul's own framing was "it either starts or pulls from an
