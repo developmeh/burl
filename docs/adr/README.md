@@ -37,7 +37,7 @@ way it is plain text parsing, no display and no network needed.
 | [0021](0021-the-save-lock-moves-off-the-burl.md) | The save lock moves off the `.burl` | **Accepted** — amends 0015 (#110) |
 | [0022](0022-spellcheck-is-a-layer-over-the-buffer.md) | Spellcheck is a layer over the buffer, not a token kind | **Accepted** — four of five built (#116 open) |
 | [0023](0023-icons-are-shaders-the-burl-carries.md) | Icons are shaders the `.burl` carries, and the default is not one | **Accepted** — eleven units built (#120–#125, #128–#130, #132/#134), and the feature ships **dormant**: nothing runs, nothing asks to be trusted |
-| [0024](0024-decoration-binds-a-shader-to-a-named-region.md) | Decoration binds a shader to a named region | **Proposed** — §1's region namespace (#140) landed as a plain refactor; the decoration model did not |
+| [0024](0024-decoration-binds-a-shader-to-a-named-region.md) | Decoration binds a shader to a named region | **Accepted** — 2026-09-25, before the model is built: decoration is a binding from a region name to a shader, stored in the `.burl` only; Decorate mode is entered from a menu item, outlines the hovered region, and picks with an 8px padded minimum target; all fifteen panels are renamed `panel.<name>` before any binding; an edge band may be wider than its line and paints between a pane's fill and its text. §1's namespace (#140) landed; the rest is #250 |
 | [0025](0025-migration-steps-are-guarded-by-the-schema.md) | A migration step is guarded by the schema, not by the version number | **Accepted** — generalises #160 (#162) |
 | [0026](0026-merkle-roots-are-named-roots-with-lifecycles.md) | `merkle_roots` rows are named roots with lifecycles | **Accepted** — retention (#153) and reintegration (#149) both shipped against it; renumbered off 0025, which master took first |
 | [0027](0027-the-resolver-becomes-an-editable-three-way-diff.md) | The conflict resolver becomes an editable three-way diff | **Accepted** — shipped (#215), born under 0028's engine rather than migrated to it |
@@ -60,8 +60,8 @@ way it is plain text parsing, no display and no network needed.
 | [0044](0044-a-span-carries-measurements-and-never-content.md) | A span carries measurements and never content, and burl exports it through its own shard | **Proposed** — #563's instrumentation half, asked for by Paul. Spans at named method boundaries in `burl-ui`, `burl-mcp` and the CLI carry the connection state thirteen reproduction arms could not name: `data_version`, page and freelist counts, schema cookie, WAL size, handle age, inode. **A span never carries note text, titles, queries, link targets, tool arguments or a raw `exception.message`**; the path is a hash unless `BURL_TRACE_PATHS=1`. The endpoint and CA file are per machine in `settings.json` and deliberately not pinnable — 0040 §1's boundary clause, applied. Exported by `burl-otel/`, a zero-dependency shard in this repo, because both Crystal OTel shards failed an audit on custom-CA support, stdout writes, blocking the caller's fiber, unbounded queues and timeouts |
 | [0045](0045-guidance-is-one-markdown-document.md) | Guidance is one markdown document, stored as the lines it already is | **Accepted** — #525 follow-on, Paul 2026-09-24 ("essentially its a markdown editor in the guidance"): storage, hashing and acceptance are unchanged, because the store already holds blank lines and only the UI normalised them; **no tag bump** (`burl-guidance-v1` stays); existing line-rules are not migrated -- the box renders hard line breaks, so nothing is rewritten or un-accepted; the UI keeps blank lines and leading whitespace and trims only trailing blank lines; links stay inert text; the read-only box stays muted grey (weight, slant, layout), editing uses the note editor's colours; written on leave and on Ctrl+S, and the crash report now holds the guidance buffer |
 
-**0023 is Accepted and ships dormant; 0024 stays Proposed with one
-section built.** Both files opened "Nothing is built" for a fortnight
+**0023 is Accepted and ships dormant. 0024 was Accepted on 2026-09-25
+with one section built; the rest is #250.** Both files opened "Nothing is built" for a fortnight
 while eleven units of 0023 and one of 0024 were in the tree, and
 `checks.burl-adr-status` was green throughout — because it asks whether
 this column agrees with the file, the two agreed, and both were wrong
@@ -71,10 +71,9 @@ repository checks the second thing; a Status section is read by people
 and is only as honest as the person who last edited it.
 
 0023's own Status section carries what dormant means and what to
-re-check before switching it on. 0024's records that §1's region
-namespace landed as a plain refactor and that the decoration model it
-is named for has not been decided — and that a decision about layering
-on 0023 would, today, be a decision about a layer that is switched off.
+re-check before switching it on. 0024's records the decoration model as decided on 2026-09-25, and that
+little of it is built: §1's region namespace landed as a plain refactor,
+and the layer it decorates, 0023, is still switched off.
 
 Design documents that elaborate on these decisions live in
 [`../design/`](../design/); the note/link/attachment schema itself is

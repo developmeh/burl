@@ -8,7 +8,7 @@ to one column.
 
 *That sentence is dated and is history: §1 landed. The current status is
 the last paragraph of this section that opens with a status word, and it
-is still Proposed.*
+is Accepted as of 2026-09-25.*
 
 It was filed as seven landable units, and **as of 2026-09-25 only one
 of them is still a ticket.** **#140** (the region namespace becomes
@@ -102,6 +102,17 @@ The tickets have also moved (see the list of seven units above): six
 were folded into #250 on 2026-09-13 by Paul's ruling that the shader
 block leaves the oldest-first queue, which defers the work rather than
 rejecting it. #138 is `WONT_FIX` (see §9).
+
+**Accepted — 2026-09-25, by Paul, with nothing yet built beyond §1.**
+He accepted it once every design question in §10 was ruled, and before
+the first code slice, choosing that over accepting it when that slice
+lands. Accepting it decides the model: decoration is a binding from a
+region name to a shader, stored in the `.burl` only, and Decorate mode
+with the rulings §10 records. It does not mean the model is built.
+`ShaderFeature::ENABLED` is still `false`, and the order of the work is
+note 82's phases and #250's acceptance criteria. The next slice is code:
+the `panel.<name>` renames (before any binding exists), the edge regions
+and `footer.mode`, and the first-match fix that §10 says #250 owes.
 
 ## Context
 
