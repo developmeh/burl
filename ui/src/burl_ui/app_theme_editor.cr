@@ -82,7 +82,7 @@ module Burl
       # made to it. The argument used to be "340 is left of the divider's
       # 380 default, so no new region is needed"; the divider is
       # draggable to 200, so a region *was* needed, and
-      # `app_manifest.cr` now emits `theme_editor` from
+      # `app_regions.cr` now emits `panel.theme_editor` from
       # `#theme_panel_bounds` below.
       #
       # 300 is load-bearing here in a way it is not for the settings
@@ -714,6 +714,7 @@ module Burl
         px, py, pw, ph = theme_panel_bounds
         Raylib.draw_rectangle(px, py, pw, ph, Palette.background)
         draw_thin_outline(px, py, pw, ph, Raylib::DARKGRAY)
+        record_thin_outline("panel.theme_editor.border", px, py, pw, ph)
 
         # raygui sizes its own control text from a global style property
         # rather than from the font it was handed, so the two buttons

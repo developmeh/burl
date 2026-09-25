@@ -1530,7 +1530,7 @@ module Burl
       # Where the browser panel sits: centred, clamped to the window.
       # Read by three places that must agree exactly -- `#draw_file_browser`
       # below (and every hit test in `#update_file_browser`, all of which
-      # derive from it), the "file_browser" region `app_manifest.cr`
+      # derive from it), the "panel.file_browser" region `app_regions.cr`
       # declares, and `app_draw.cr`'s occlusion test for tree rows hidden
       # behind it -- so it is computed once here rather than three times.
       # Centred in the *content* area rather than the window, now that
@@ -2027,6 +2027,7 @@ module Burl
         # it, rather than a second toolkit's idea of a window.
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, FILE_BROWSER_BORDER)
+        record_thin_outline("panel.file_browser.border", x, y, w, h)
 
         # The title bar: the purpose's own name, and a rule under it.
         # `MENU_FONT_SIZE`, like every other piece of chrome in this app

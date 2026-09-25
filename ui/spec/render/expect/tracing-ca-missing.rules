@@ -41,6 +41,6 @@ tracing_focus ca
 field_text ~/nope.crt
 field_caret 10
 
-region tracing_panel 279 149 442 382
+region panel.tracing 279 149 442 382
 rows 2
 selected 0

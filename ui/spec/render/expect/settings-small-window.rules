@@ -42,7 +42,7 @@
 #
 # `#top_for` returns 60 at every window with room for 60, which is every
 # other settings scenario in the suite -- so their panels do not *move*,
-# and `settings-open.rules`' `region settings_panel 39 59 302 306` is
+# and `settings-open.rules`' `region panel.settings 39 59 302 306` is
 # the same panel with all ten of its rows and 126 more pixels of window
 # under it.
 # **432, 276 and one fewer visible row -- #563 S6b added a second popup
@@ -60,7 +60,7 @@
 # there is no slack left at all -- the panel already ends exactly on the
 # footer.
 mode Settings
-region settings_panel 39 5 302 276
+region panel.settings 39 5 302 276
 settings_scroll 0 8 20
 
 # The rows themselves, at their shipped defaults, exactly as

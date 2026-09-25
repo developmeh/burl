@@ -42,7 +42,7 @@ field_caret 0
 # box is pinned here as well. `app_regions.cr`'s serve-panel arm records
 # what a missing declaration costs: `just goldens` refusing to record,
 # with `found ink at {381, 65}`.
-region tracing_panel 279 149 442 382
+region panel.tracing 279 149 442 382
 
 # The tree is still underneath, two rows with the first selected -- the
 # same claim `serve-panel-open` and every other modal-overlay golden in
@@ -51,3 +51,13 @@ rows 2
 selected 0
 row 0 title Welcome
 row 1 title Second root note
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.tracing.border 280 150 440 1
+region panel.tracing.border 280 529 440 1
+region panel.tracing.border 280 151 1 378
+region panel.tracing.border 719 151 1 378

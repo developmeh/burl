@@ -593,7 +593,8 @@ module Burl
         draw_hrule(x, y, w, SHADER_OFFER_LINE)
         buttons = guidance_offer_buttons
         @drawn_guidance_offer_buttons = buttons
-        record_region("guidance_offer", x, y, w, h)
+        record_region("panel.guidance_offer", x, y, w, h)
+        record_region("panel", x, y, w, h)
         text_limit = (buttons.first?.try(&.x) || (x + w)) - GUIDANCE_OFFER_PAD
         text_x = x + GUIDANCE_OFFER_PAD
         text_y = y + (h - GUIDANCE_OFFER_FONT_SIZE) // 2

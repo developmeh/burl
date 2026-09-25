@@ -974,6 +974,10 @@ class Rules
   getter failures = [] of String
   getter checked = 0
 
+  # How many `region <name>` lines the expectations file stated, per
+  # name, so `#region_counts` can require one line per rectangle.
+  @region_lines = {} of String => Int32
+
   def initialize(@manifest : Manifest, @frame : Frame)
   end
 
@@ -2038,15 +2042,34 @@ class Rules
         # is how a frame proves the divider really is at the splitter's
         # minimum, and once on the panel, whose right edge past the tree
         # region's is the crossing itself, written as a number.
+        #
+        # **A name can emit several rectangles** (ADR-0024 §1: a target id
+        # names a *set* -- one caret per cursor, one guidance mark per
+        # marked row, one `drawer.filter` per wrapped row), and this used
+        # to read only the first. Now the Nth `region <name>` line of a
+        # file asserts the Nth rectangle that name emits, in emission
+        # order, and `#region_counts` requires one line per rectangle.
+        # A file that states rectangle 1 of 2 fails rather than passing
+        # over rectangle 2 (#250 AC 8).
+        #
+        # The members are selected here with the same predicate as
+        # `Regions.all_named` (`ui/src/burl_ui/regions.cr`), not by
+        # calling it: this file deliberately depends on nothing but the
+        # stdlib (see the header), and the reader is one `select`.
         want_name = parts[1]
         want_bbox = parts[2..5].map(&.to_i)
-        got_region = @manifest.regions.find { |r| r.name == want_name }
+        members = @manifest.regions.select { |r| r.name == want_name }
+        nth = @region_lines[want_name]? || 0
+        @region_lines[want_name] = nth + 1
+        got_region = members[nth]?
         got_desc = if region = got_region
                      region.bbox.to_s
+                   elsif members.empty?
+                     "no such region (have: #{@manifest.regions.map(&.name).uniq.join(", ")})"
                    else
-                     "no such region (have: #{@manifest.regions.map(&.name).join(", ")})"
+                     "no rectangle #{nth + 1} (the name emits #{members.size})"
                    end
-        check "expected region #{want_name} at #{want_bbox}, got #{got_desc}" do
+        check "expected region #{want_name} rectangle #{nth + 1} at #{want_bbox}, got #{got_desc}" do
           !got_region.nil? && got_region.not_nil!.bbox == want_bbox
         end
       when "overlay"
@@ -3938,6 +3961,22 @@ class Rules
       else
         @checked += 1
         @failures << "#{path}:#{lineno}: unknown rule #{parts[0].inspect}"
+      end
+    end
+    region_counts
+  end
+
+  # The half of the `region` directive a single line cannot state: a
+  # name that emits N rectangles has N lines. Checked only for names the
+  # file mentions, so a scenario that says nothing about a region still
+  # says nothing; a name nobody asserts is `region-drawn-check`'s
+  # business, not this one's.
+  private def region_counts : Nil
+    @region_lines.each do |name, stated|
+      emitted = @manifest.regions.count { |r| r.name == name }
+      next if emitted.zero? # already failed line by line as "no such region"
+      check "region #{name}: the .rules states #{stated} rectangle(s), the name emits #{emitted}" do
+        stated == emitted
       end
     end
   end

@@ -53,9 +53,12 @@ describe Burl::UI::Regions do
     it "knows the eight names ADR-0013 declared" do
       # These are the names the render corpus already asserts, and the
       # ones #140 promises hardest. A rename here is the compatibility
-      # break the whole ticket exists to prevent.
-      %w[tree body context divider footer empty_state file_browser
-        shader_offer].each do |name|
+      # break the whole ticket exists to prevent -- which is why two of
+      # them, `file_browser` and `shader_offer`, were renamed on purpose
+      # to `panel.file_browser` and `panel.shader_offer` while no binding
+      # existed (ADR-0024 §10), and why nothing may rename them again.
+      %w[tree body context divider footer empty_state panel.file_browser
+        panel.shader_offer].each do |name|
         Burl::UI::Regions.promised?(name).should be_true
       end
     end

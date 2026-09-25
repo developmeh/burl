@@ -102,6 +102,7 @@ module Burl
         x, y, w, h = import_pick_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, FILE_BROWSER_BORDER)
+        record_thin_outline("panel.import_pick.border", x, y, w, h)
         draw_text(IMPORT_PICK_TITLE, x + FILE_BROWSER_PAD,
           y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Raylib::BLACK)
         draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, FILE_BROWSER_BORDER)

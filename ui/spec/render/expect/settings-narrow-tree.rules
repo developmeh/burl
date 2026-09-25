@@ -5,7 +5,7 @@
 # the bug and the fix in the same six numbers:
 #
 #   tree            ends at x=200   -- the divider really did move
-#   settings_panel  ends at x=341   -- 141px past it
+#   panel.settings  ends at x=341   -- 141px past it
 #   body            starts at x=220 -- so those 141px cross the divider,
 #                                      cross the 200..220 pane gap that
 #                                      belongs to no region at all, and
@@ -29,4 +29,4 @@
 mode Settings
 region tree 0 0 200 430
 region body 220 0 340 430
-region settings_panel 39 -1 302 432
+region panel.settings 39 -1 302 432

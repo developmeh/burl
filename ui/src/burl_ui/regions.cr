@@ -129,7 +129,8 @@ module Burl
       #
       # ## The overlays, promoted by a measurement (#507 AC 13)
       #
-      # The eight names from `settings_panel` down are panels this build
+      # The eight names from `settings_panel` down (`panel.settings` and its
+      # siblings since the rename below) are panels this build
       # draws, with positions, on real frames -- which is the rule above
       # satisfied all along rather than a relaxation of it. They sat in
       # `ui/region-promise-check.sh`'s exemption table instead, found
@@ -144,7 +145,8 @@ module Burl
       # unknown target id draws the default, ADR-0024 §1) and adds no
       # behaviour anybody can see today.
       #
-      # **`help_panel` was the ninth and is promoted here (#474).** This
+      # **`help_panel` (now `panel.help`) was the ninth and is promoted here
+      # (#474).** This
       # file used to say it stayed in the grep's exemption table "until a
       # scenario draws it", which was the right rule and named the right
       # condition; `help-over-markdown-note` is that scenario, so the
@@ -158,7 +160,7 @@ module Burl
       # One name is still deliberately not among them, and it is the same
       # shape one ticket over:
       #
-      #   - `shader_offer` is promised and drawn by no scenario, and the
+      #   - `panel.shader_offer` is promised and drawn by no scenario, and the
       #     reason is **`ShaderFeature::ENABLED` being `false`** -- so
       #     `ShaderInventory.by_name` answers empty for any database at
       #     all, an empty source set digests to nil, and
@@ -170,6 +172,19 @@ module Burl
       #     helped. It is the single entry in `region-drawn-check.sh`'s
       #     table, and the eventual fix is flipping `ENABLED` and then a
       #     scenario -- never a longer table.
+      #
+      # ## The panels are `panel.<mode>`, and `panel` is every panel at once
+      #
+      # Renamed from their bare names (`settings_panel`, `help_panel`,
+      # `shader_offer` ...) by ADR-0024 §10 while no binding existed,
+      # because after the first binding a rename breaks every notebook
+      # decorated against the old name. `panel` itself is a real region
+      # with the same rectangle as whichever panel is up, emitted *after*
+      # `panel.<mode>` so the specific name wins `.innermost`'s area tie:
+      # binding `panel` decorates every panel, and it is also what the
+      # parent rule in `regions_spec.cr` asks of a dotted name. The two
+      # offer strips have no mode and take the prefix anyway -- they are
+      # decoratable panels like the rest (Paul, 2026-09-25).
       #
       # ## Naming a region is a commitment to photograph it
       #
@@ -209,6 +224,7 @@ module Burl
         body.results
         body.guidance
         context
+        context.rule
         context.searches
         context.filters
         context.filters.query
@@ -228,6 +244,7 @@ module Burl
         context.tasks
         divider
         footer
+        footer.rule
         footer.menu
         footer.file
         footer.save
@@ -237,20 +254,32 @@ module Burl
         drawer.search
         drawer.filter
         drawer.picker
-        help_panel
         empty_state
-        file_browser
-        shader_offer
-        guidance_offer
-        settings_panel
-        theme_editor
-        conflict_panel
-        merge_editor_panel
-        line_conflict_panel
-        merge_preview
-        serve_panel
-        import_pick
-        tracing_panel
+        panel
+        panel.help
+        panel.help.border
+        panel.file_browser
+        panel.file_browser.border
+        panel.shader_offer
+        panel.guidance_offer
+        panel.settings
+        panel.settings.border
+        panel.theme_editor
+        panel.theme_editor.border
+        panel.conflicts
+        panel.conflicts.border
+        panel.merge_editor
+        panel.merge_editor.border
+        panel.line_conflict
+        panel.line_conflict.border
+        panel.merge_preview
+        panel.merge_preview.border
+        panel.serve
+        panel.serve.border
+        panel.import_pick
+        panel.import_pick.border
+        panel.tracing
+        panel.tracing.border
       ]
 
       # **Names that are decided but have no pixels yet** (#492).

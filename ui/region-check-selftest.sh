@@ -60,7 +60,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # The fixtures below carry names of their own, so both checks run with
-# **empty** tables. An entry about this repo's `shader_offer` has
+# **empty** tables. An entry about this repo's `panel.shader_offer` has
 # nothing to say about a fixture called `alpha`, and its own
 # both-directions check would fail every case with "the entry names
 # something that is not in PROMISED any more" -- a true statement about
@@ -70,7 +70,7 @@ empty_table="$work/empty-table"
 export REGION_DRAWN_TABLE="$empty_table"
 export REGION_EXEMPTIONS="$empty_table"
 # ...and the panel list rule 5 checks, for the identical reason: a line
-# about `merge_preview` has nothing to say about a corpus of `alpha` and
+# about `panel.merge_preview` has nothing to say about a corpus of `alpha` and
 # `beta`, and its absence half would fail every passing case below with a
 # statement that is true of a fixture and meaningless about it. The two
 # cases at the end of this file supply their own.

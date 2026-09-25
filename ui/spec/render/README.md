@@ -294,7 +294,9 @@ Never restate these in an expectations file:
 The manifest declares which rectangles the frame was allowed to draw
 into. `tree`, `divider`, `footer` and `context` unconditionally, `body`
 whenever a note is selected, and one per floating overlay that is up:
-`empty_state`, `file_browser`, `settings_panel`, `theme_editor`. The
+`empty_state`, and a panel as `panel.<mode>` (`panel.file_browser`,
+`panel.settings`, `panel.theme_editor` ...) together with `panel`, the same
+rectangle under the name that means every panel. The
 last invariant tests against their union rather than one panel.
 
 This is deliberate pressure on future work: **a new pane that forgets to

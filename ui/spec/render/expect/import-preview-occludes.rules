@@ -21,8 +21,8 @@
 # in the *second* database, so expanding the first has nothing to do with
 # what is on screen at the end.
 mode MergePreview
-overlay merge_preview 180 85 440 260
-region merge_preview 179 84 442 262
+overlay panel.merge_preview 180 85 440 260
+region panel.merge_preview 179 84 442 262
 row 0 rendered_as text
 row 1 rendered_as text
 row 2 rendered_as text

@@ -584,6 +584,7 @@ module Burl
         x, y, w, h = line_conflict_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, LINE_CONFLICT_BORDER)
+        record_thin_outline("panel.line_conflict.border", x, y, w, h)
         text_w = w - 2 * LINE_CONFLICT_PAD
 
         title =

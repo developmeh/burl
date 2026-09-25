@@ -21,7 +21,7 @@
 # default.** That rule exists so a `.burl` decorated by a newer burl
 # still opens on an older one, and it is right. Turned on a name this
 # build genuinely draws, it is a silent no-op: a shader bound to
-# `settings_panel` -- a rectangle really on the screen, declared by
+# `panel.settings` -- a rectangle really on the screen, declared by
 # `app_regions.cr` on every frame the settings panel is open -- does
 # nothing at all. No error. No log line. Nothing to debug, because
 # every part of the system is behaving as specified.
@@ -40,7 +40,7 @@
 #
 # **The argument that they are an oversight rather than a policy is the
 # contrast inside `app_regions.cr` itself.** `empty_state`,
-# `file_browser` and `shader_offer` are emitted from that same method,
+# `panel.file_browser` and `panel.shader_offer` are emitted from that same method,
 # under the same kind of `if`, and all three *are* promised. Nothing
 # distinguishes the nine from those three except which year they were
 # added in. There is no reading on which a modal panel is decoratable
@@ -66,7 +66,7 @@
 # has anything to say about it, and nothing ever will, because its only
 # evidence is frames and this name is on none of them.
 #
-# `help_panel` is exactly that shape today -- emitted at
+# `panel.help` is exactly that shape today -- emitted at
 # `app_regions.cr:249`, unpromised, and drawn by no scenario because
 # none opens the help overlay. It is visible here, in the table below,
 # **only because this script reads source**, which is the same property
@@ -326,7 +326,7 @@ while IFS= read -r -d '' file; do
       sub(/^[ \t]*#.*$/, "", line)   # a whole-line comment
       sub(/[ \t]#.*$/, "", line)     # a trailing comment
 
-      pat = "(emit[.]call|record_region|context_section|filter_row|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
+      pat = "(emit[.]call|record_region|record_thin_outline|context_section|filter_row|Regions::Region[.]new)[ \t]*\\([ \t]*\"[a-z_.]+\""
       while (match(line, pat)) {
         tok = substr(line, RSTART, RLENGTH)
         # Up to and including the *opening* quote, then the closing one.
@@ -368,11 +368,12 @@ region-promise-check: the rule this enforces (#492)
   exactly like a name nothing draws. See the note where that check
   used to be.
 
-  Declarations are recognised by three spellings, each taking the name
+  Declarations are recognised by six spellings, each taking the name
   as a string literal in first position:
 
     emit.call("name", ...)
     record_region("name", ...)
+    record_thin_outline("name", ...)
     Regions::Region.new("name", ...)
     context_section("name", ...)
     filter_row("name", ...)

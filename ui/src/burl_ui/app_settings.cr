@@ -69,7 +69,7 @@ module Burl
       # scenario moved the splitter.
       #
       # The panel is a **declared floating overlay** now
-      # (`app_manifest.cr` emits `settings_panel` from
+      # (`app_regions.cr` emits `panel.settings` from
       # `#settings_panel_bounds`), which is what the rest of the panel
       # already behaved like -- a modal, dismissed by clicking away,
       # listed in `pane_gap_clear`'s own comment as a legitimate crosser.
@@ -1399,6 +1399,7 @@ module Burl
         box_h = settings_form_h + settings_menu_h
         Raylib.draw_rectangle(px, py, pw, box_h, Palette.background)
         draw_thin_outline(px, py, pw, box_h, Raylib::DARKGRAY)
+        record_thin_outline("panel.settings.border", px, py, pw, box_h)
 
         # raygui sizes its own text from a global style property rather
         # than from the font it was handed (`GuiSetFont` in raygui 4.0

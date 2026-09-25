@@ -1,8 +1,8 @@
 # The resolver, opened on the marked line by clicking its mark.
 #
-# In place rather than modal: `line_conflict_panel` is anchored under
+# In place rather than modal: `panel.line_conflict` is anchored under
 # the mark inside the body pane, not centred on the window the way
-# `merge_editor_panel` is. That is the ticket's "resolve one line at a
+# `panel.merge_editor` is. That is the ticket's "resolve one line at a
 # time, in context", and the region is how it is asserted -- an x inside
 # the body pane's band rather than at the window's margin.
 mode LineConflict
@@ -18,6 +18,16 @@ write_conflict_mine mine at the desk
 # that id ownership means nothing here.
 body_text mine at the desk
 # x=401 is inside the body pane's band (the `body` region starts at
-# 400), not at the window's margin the way `merge_editor_panel` is at
+# 400), not at the window's margin the way `panel.merge_editor` is at
 # 15. That is the "in context" property, asserted rather than trusted.
-region line_conflict_panel 401 29 158 118
+region panel.line_conflict 401 29 158 118
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.line_conflict.border 402 30 156 1
+region panel.line_conflict.border 402 145 156 1
+region panel.line_conflict.border 402 31 1 114
+region panel.line_conflict.border 557 31 1 114

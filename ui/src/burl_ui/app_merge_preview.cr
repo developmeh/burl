@@ -178,6 +178,7 @@ module Burl
         x, y, w, h = merge_preview_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, MERGE_PREVIEW_BORDER)
+        record_thin_outline("panel.merge_preview.border", x, y, w, h)
 
         draw_text("Import from a copy", x + MERGE_PREVIEW_PAD, y + 5,
           MENU_FONT_SIZE, Palette.text)

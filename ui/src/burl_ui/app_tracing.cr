@@ -385,6 +385,7 @@ module Burl
         x, y, w, h = tracing_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, TRACING_BORDER)
+        record_thin_outline("panel.tracing.border", x, y, w, h)
 
         # `#draw_theme_editor`'s own read-then-clear, and its comment's
         # warning with it: the flag is cleared on the frame the button

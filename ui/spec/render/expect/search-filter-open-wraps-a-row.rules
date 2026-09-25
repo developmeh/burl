@@ -22,14 +22,24 @@ search_open true
 search_filter_open true
 region drawer 0 276 800 154
 # The open field is 120 wide where the button is 57, and that width IS
-# the mechanism -- but it cannot be asserted here. `region` matches only
-# a name's FIRST rectangle, and `drawer.filter` is one name over N
-# rectangles, one per group (app_regions.cr argues why). The first is
-# group 0's button; the open field on group 1 is the second and is
-# unreachable from this directive. Writing both is what this file did
-# first, and #205's refusal caught it.
+# the mechanism, so it is asserted directly: the second `drawer.filter`
+# line below is group 1's open completion field. `drawer.filter` is one
+# name over N rectangles, one per group (app_regions.cr argues why), and
+# until #250's first-match fix the `region` directive read only the
+# first -- this file said the field "cannot be asserted here", and
+# writing both lines was refused. Now each line asserts the next
+# rectangle in emission order, and the count must match.
 #
-# So `search_filter_open true` above is the proxy for "the field is
-# open", and the drawer height below is the consequence that matters.
+# The FIRST rectangle is group 0's `+ filter` button, and on this frame
+# it is **entirely covered by `drawer.picker`** ([98,226,160,144] holds
+# [166,330,57,22]): the completion list opens upward over it, and none of
+# its pixels reach the frame. It is asserted anyway, because the manifest
+# still declares it -- a rectangle nobody can see, recorded as such.
+# Whether an occluded region should be emitted at all is Decorate mode's
+# question (its hover reads the same list), and it is on Open under #250.
+#
+# `search_filter_open true` above stays as the plain statement that the
+# field is open; the drawer height below is the consequence that matters.
 region drawer.filter 166 330 57 22
+region drawer.filter 98 378 120 22
 search_groups any +burl | any +t0, +t1, +t2, +t3, +t4, +t5, +t6, +t7, +t8, +t9

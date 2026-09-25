@@ -27,4 +27,4 @@ mode Tree
 row 4 title Another one
 
 # The strip, full width, in the band between the panes and the footer.
-region guidance_offer 0 402 800 28
+region panel.guidance_offer 0 402 800 28

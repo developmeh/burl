@@ -26,7 +26,7 @@ row 4 title Another one
 # rules wrapping to four. Both are `GUIDANCE_HEADER_H + rows *
 # ROW_HEIGHT + GUIDANCE_PAD`, computed rather than typed.
 region body.guidance 400 32 160 134
-region guidance_offer 0 402 800 28
+region panel.guidance_offer 0 402 800 28
 
 # ## A `[[wiki link]]` in this frame draws as TEXT and resolves to
 # nothing

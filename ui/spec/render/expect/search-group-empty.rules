@@ -27,8 +27,9 @@ region drawer 0 300 800 130
 region body 400 0 160 300
 # **Two `drawer.filter` rectangles, and the second is the point.** The
 # name is a set: each group row draws its own `+ filter`, so a shader
-# bound to it decorates every one. The `region` directive matches a
-# name's first rectangle, which is group 0's at 166 -- group 1's sits
-# at 98, the bare chip column, because that group has no chips for its
-# button to trail.
+# bound to it decorates every one. The `region` directive asserts every
+# rectangle a name emits, in order (#250 AC 8): group 0's at 166, then
+# group 1's at 98, the bare chip column, because that group has no chips
+# for its button to trail. Before that fix only group 0's was read.
 region drawer.filter 166 354 57 22
+region drawer.filter 98 378 57 22

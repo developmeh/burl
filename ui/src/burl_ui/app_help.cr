@@ -100,6 +100,7 @@ module Burl
         x, y, w, h = help_panel_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)
         draw_thin_outline(x, y, w, h, HELP_BORDER)
+        record_thin_outline("panel.help.border", x, y, w, h)
 
         @help_scroll.update(HelpText::LINES.size, help_visible_rows(h))
         first = @help_scroll.offset

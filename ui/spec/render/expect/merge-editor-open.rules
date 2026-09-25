@@ -39,5 +39,15 @@ footer_file scenario.burl - 298.1 KB - 6 notes - 1 conflict
 # margin 16 on every side, `content_h` short by `FOOTER_H` (20) --
 # `{16, 16, 768, 398}` -- and `app_manifest.cr` pads every region by 1px
 # either way for the panel's own border, the same convention
-# `conflict_panel`/`settings_panel`/`theme_editor` already use.
-region merge_editor_panel 15 15 770 400
+# `panel.conflicts`/`panel.settings`/`panel.theme_editor` already use.
+region panel.merge_editor 15 15 770 400
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.merge_editor.border 16 16 768 1
+region panel.merge_editor.border 16 413 768 1
+region panel.merge_editor.border 16 17 1 396
+region panel.merge_editor.border 783 17 1 396

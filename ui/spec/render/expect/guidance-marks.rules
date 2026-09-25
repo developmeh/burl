@@ -63,12 +63,12 @@ row 3 slot_bbox 45 76 0 18
 # shape this project has paid for repeatedly -- so it is here, where a
 # change to the cell fails rather than reads oddly.
 #
-# **This asserts the FIRST rectangle only.** Two guided rows record two
-# under this name and `rules.cr`'s `region` directive takes the one it
-# finds first, which is note 2's -- the topmost. Note 5's cell is held
-# by the golden's pixels and by nothing here. That is a limit of the
-# instrument, not a gap somebody forgot to fill, and it is written down
-# so a green run is not read as a claim about every guided row.
+# **This asserts BOTH rectangles.** Two guided rows record two under
+# this name, note 2's (the topmost) first. Until #250's first-match fix
+# the `region` directive read only that one, and note 5's cell was held
+# by the golden's pixels and nothing else. Now each `region` line
+# asserts the next rectangle in order, and a file stating fewer lines
+# than the name emits fails.
 #
 # **What the golden shows, written down because nothing here can check
 # it.** Row 1 `Getting started` wears a small filled grey square; row 4
@@ -83,10 +83,15 @@ row 3 slot_bbox 45 76 0 18
 # outlined box because an empty square beside a title reads as a
 # checkbox in an app that has real ones.
 #
-# The rectangle below is row 1's. `w` is the font size and `h` is
-# `ROW_HEIGHT`, which is how the cell is built; both are measured off
-# the manifest rather than computed here.
+# The rectangles below are row 1's and row 4's, one per marked row, in
+# the order they are drawn: the name emits one rectangle per mark, and
+# the `region` directive asserts every one of them (#250 AC 8). Before
+# that fix only the first was read, so row 4's mark was unasserted. `w`
+# is the font size and `h` is `ROW_HEIGHT`, which is how the cell is
+# built; all four numbers of each are measured off the manifest, and
+# both cells were confirmed inked on the frame (27 pixels each).
 region tree.guidance_mark 36 30 18 22
+region tree.guidance_mark 45 96 18 22
 
 # The fixture's own receipt. `collapsed.rules` pins the same string for
 # the same file, so this line says the guidance seed added NO note --

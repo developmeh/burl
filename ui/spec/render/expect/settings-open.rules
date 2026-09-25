@@ -118,7 +118,11 @@ settings_scroll 0 14 20
 # footer and there is no room left at this window.** The next row added
 # to that strip does not fit here, and `settings-small-window` is where
 # it stops fitting first.
-region settings_panel 39 -1 302 432
+region panel.settings 39 -1 302 432
+# `panel` is the same rectangle under the name that means every panel
+# (ADR-0024 §10), emitted after `panel.settings` so the specific name
+# wins an area tie.
+region panel 39 -1 302 432
 
 # The popup strip under the form, each row paired with the action it
 # dispatches (#563 S6b).
@@ -148,3 +152,13 @@ tracing_enabled false
 tracing_endpoint none
 tracing_ca_file none
 tracing_state none
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.settings.border 40 0 300 1
+region panel.settings.border 40 429 300 1
+region panel.settings.border 40 1 1 428
+region panel.settings.border 339 1 1 428

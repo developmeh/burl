@@ -37,7 +37,7 @@ mode Help
 # The panel at the geometry `#help_panel_bounds` computes for 800x450.
 # Pinned because a panel that stopped crossing the body pane would stop
 # exercising #474 while still satisfying every other line here.
-region help_panel 119 24 562 382
+region panel.help 119 24 562 382
 # What is *underneath* it, which is why this note was chosen over the
 # fixture's shorter ones: a heading, bold, italic, inline code, a wiki
 # link, a nested list and a fenced code block. Before #474 every one of
@@ -48,3 +48,13 @@ body_lines 16
 body_drawn A nested note\n\nDepth 2, with a bold\nclaim, an italic aside,\nand some inline code.\nIt also points at\n[[Getting started]],\nwhich is what gives\nD7 a link to draw, to\nlist and to follow.\n\n- first item\n- second item\n- a nested one\n\nputs "hello"
 selected 3
 footer_file scenario.burl - 298.1 KB - 6 notes
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.help.border 120 25 560 1
+region panel.help.border 120 404 560 1
+region panel.help.border 120 26 1 378
+region panel.help.border 679 26 1 378

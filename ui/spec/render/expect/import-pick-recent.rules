@@ -3,7 +3,17 @@
 # golden's -- the manifest does not carry them -- so the rules pin the
 # mode, the overlay's box, and that nothing about the file changed.
 mode ImportPick
-overlay import_pick 160 65 480 300
-region import_pick 159 64 482 302
+overlay panel.import_pick 160 65 480 300
+region panel.import_pick 159 64 482 302
 footer_file scenario.burl - 298.1 KB - 6 notes
 footer_save saved 14:32
+
+# The panel's border as a region (#250, ADR-0024 §10 D2): the ring
+# `#draw_thin_outline` draws, as its four 1px edges in the order it
+# fills them -- top, bottom, left, right -- one line per rectangle, so
+# the count rule holds. Corners read as border ink on this frame, with
+# page on both sides of the edge.
+region panel.import_pick.border 160 65 480 1
+region panel.import_pick.border 160 364 480 1
+region panel.import_pick.border 160 66 1 298
+region panel.import_pick.border 639 66 1 298

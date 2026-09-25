@@ -11,3 +11,11 @@ body_text Start here.
 # chips' whole job, and the only place `Mode::EditBody` is visible to a
 # user who is not looking for a caret.
 footer_chip src
+
+# The two edge rules as regions (#250, ADR-0024 §10 D2: edges carry
+# character first). Each is the 1px rectangle its rule helper fills;
+# read off this frame, not the source: y=430 is LIGHTGRAY across the
+# width with page above and below it, and x=579 is LIGHTGRAY top to
+# bottom with page on both sides.
+region footer.rule 0 430 800 1
+region context.rule 579 0 1 430
