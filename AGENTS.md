@@ -7,7 +7,7 @@ gets worked on and what gets delegated comes from there, in that order.
 Nothing is scheduled from a conversation, a handoff note, or a scan of
 the tracker.
 
-`CLAUDE.md` is how to work. *Open* is what to work on. This file is the
+The guidance on *Work* (note 177) and *Product* (note 174) is how to work. *Open* is what to work on. This file is the
 rules for the list itself, and it lives here rather than in the note
 because a rule an agent needs before it can read the note cannot be
 inside the note.
@@ -52,7 +52,7 @@ agent needs into the briefing rather than making it fetch them.
   **A ticket is an epic, or a bug large enough to be worth its own
   identity — something you could hand an agent right now, on its own,
   with its own acceptance criteria.** Everything else is an action.
-  That test is in `CLAUDE.md` with what it cost to learn: #490 acquired
+  That test is in *Product*'s guidance, and its cost is in note 178: #490 acquired
   fifteen tickets in a day under the older reading, and all but two
   were steps.
 - **Anything asked for in conversation gets a line before it gets an
@@ -101,7 +101,7 @@ agent needs into the briefing rather than making it fetch them.
 **The fleet is established before the list is consulted.** Who exists,
 what model each is, what each holds, and what each one *is* — then
 *Open*. A list read before anybody knows who is in the room produces
-work nobody can be given. `CLAUDE.md`'s first section is that contract.
+work nobody can be given. *Work*'s guidance opens with that contract.
 
 ## Three dispositions the list has to carry (2026-09-12)
 
