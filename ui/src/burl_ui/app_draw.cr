@@ -1,4 +1,5 @@
 require "./app"
+require "./thin_lines"
 require "./app_shader_offer"
 require "./app_icon_picker"
 require "./app_icon_paint"
@@ -58,13 +59,12 @@ module Burl
       # pixel on every renderer and into every target.
       private def draw_thin_outline(x : Int32, y : Int32, w : Int32, h : Int32,
                                     color : Raylib::Color) : Nil
-        return if w <= 0 || h <= 0
-        Raylib.draw_rectangle(x, y, w, 1, color)
-        return if h == 1
-        Raylib.draw_rectangle(x, y + h - 1, w, 1, color)
-        return if h == 2
-        Raylib.draw_rectangle(x, y + 1, 1, h - 2, color)
-        Raylib.draw_rectangle(x + w - 1, y + 1, 1, h - 2, color)
+        # The rectangles come from `ThinLines` so `#record_thin_outline`
+        # records exactly these (#250); the fills are the same four, in
+        # the same order, as before that move.
+        ThinLines.each_outline_rect(x, y, w, h) do |rx, ry, rw, rh|
+          Raylib.draw_rectangle(rx, ry, rw, rh, color)
+        end
       end
 
       # The three 1px rules the UI draws that are not a box, in the
@@ -105,8 +105,8 @@ module Burl
       # the width form is the one that says so.
       private def draw_hrule(x : Int32, y : Int32, w : Int32,
                              color : Raylib::Color) : Nil
-        return if w <= 0
-        Raylib.draw_rectangle(x, y, w, 1, color)
+        return unless r = ThinLines.hrule_rect(x, y, w)
+        Raylib.draw_rectangle(r[0], r[1], r[2], r[3], color)
       end
 
       # A vertical rule at the boundary `x`, running `h` rows from `y`:
@@ -124,8 +124,8 @@ module Burl
       # being a driver's opinion.
       private def draw_vrule(x : Int32, y : Int32, h : Int32,
                              color : Raylib::Color) : Nil
-        return if h <= 0
-        Raylib.draw_rectangle(x - 1, y, 1, h, color)
+        return unless r = ThinLines.vrule_rect(x, y, h)
+        Raylib.draw_rectangle(r[0], r[1], r[2], r[3], color)
       end
 
       # A 1px diagonal from the bottom-left of the `w`x`h` box up to its

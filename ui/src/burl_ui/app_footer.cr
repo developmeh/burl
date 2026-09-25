@@ -567,9 +567,10 @@ module Burl
         # which is where the argument above now lives in full.
         draw_hrule(0, y, @window_w, FOOTER_LINE)
         # The rule as a region (#250, ADR-0024 §10 D2: edges carry character
-        # first): exactly the 1px rectangle `#draw_hrule` fills, from the
-        # same expressions, so a decoration can bind to the edge alone.
-        record_region("footer.rule", 0, y, @window_w, 1)
+        # first): the rectangle `#draw_hrule` fills, from the same arguments
+        # and through the same `ThinLines` arithmetic, zero-width guard
+        # included, so a decoration can bind to the edge alone.
+        record_hrule("footer.rule", 0, y, @window_w)
         # Vertically centred by the same arithmetic the chips use, so
         # text and chip fills sit on one baseline.
         text_y = y + (FOOTER_H - FOOTER_FONT_SIZE) // 2

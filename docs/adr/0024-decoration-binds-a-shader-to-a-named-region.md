@@ -731,6 +731,11 @@ and the bench (§6) have landed, in a commit that changes nothing else.
 
 #### A target that names a set of rectangles is not covered for free
 
+**Fixed in `38c8a687`** (merged as `9344573c`): the `region` directive
+now asserts every rectangle a name emits, in emission order, and a file
+stating fewer lines than the name emits fails. What follows is the gap
+as it stood, kept as the argument for the fix.
+
 §1's amendment makes a target id a set of rectangles, and Consequences
 says that "every promoted region gets golden coverage for free". **For
 a name with more than one rectangle, that is false, and it is retracted

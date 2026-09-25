@@ -2050,7 +2050,8 @@ class Rules
         # file asserts the Nth rectangle that name emits, in emission
         # order, and `#region_counts` requires one line per rectangle.
         # A file that states rectangle 1 of 2 fails rather than passing
-        # over rectangle 2 (#250 AC 8).
+        # over rectangle 2 (#250 AC 8). The number of lines is
+        # therefore a fact about the scenario's fixture, and moves with it.
         #
         # The members are selected here with the same predicate as
         # `Regions.all_named` (`ui/src/burl_ui/regions.cr`), not by
@@ -3967,7 +3968,11 @@ class Rules
   end
 
   # The half of the `region` directive a single line cannot state: a
-  # name that emits N rectangles has N lines. Checked only for names the
+  # name that emits N rectangles has N lines. **The count tracks the
+  # fixture, not the code**: give a scenario another marked row, another
+  # cursor or another filter group and its `.rules` needs another line --
+  # this check is what says so, rather than the extra rectangle passing
+  # unasserted. Checked only for names the
   # file mentions, so a scenario that says nothing about a region still
   # says nothing; a name nobody asserts is `region-drawn-check`'s
   # business, not this one's.

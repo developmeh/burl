@@ -214,6 +214,17 @@ module Burl
       # grepped every `"name"` in a manifest read them as drawn regions
       # -- along with an image called `nowhere.png`. Scope the read to
       # the `regions` array; a key name is not a schema.
+      #
+      # **The overlap the other way is deliberate.** The five menus above
+      # are overlay labels and never regions, but every *panel* is both:
+      # each `panel.<mode>` that `App#modal_overlay` reports is also a
+      # region under the identical string, so a `.rules` line and a
+      # failure naming `panel.settings` mean one box. That equality is
+      # enforced, not hoped for: `ui/region-drawn-check.sh` fails a frame
+      # whose overlay label differs from the panel region it draws ("names
+      # its overlay ... Two covering panels in one frame, or the wrong one
+      # named"). So a name under the `overlay` key is not *necessarily* a
+      # non-region; it is one exactly when it is a menu.
       PROMISED = %w[
         tree
         tree.views

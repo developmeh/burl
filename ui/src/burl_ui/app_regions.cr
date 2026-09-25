@@ -1,4 +1,5 @@
 require "./regions"
+require "./thin_lines"
 
 module Burl
   module UI
@@ -62,16 +63,27 @@ module Burl
       # answer the border for every point inside the panel and Decorate
       # mode could never reach the panel itself (#250, ADR-0024 §10).
       # So a border is a set-valued name, one rectangle per edge, and the
-      # arithmetic below is `#draw_thin_outline`'s line for line --
-      # early returns included -- so what is recorded is what is drawn.
+      # rectangles come from `ThinLines.each_outline_rect`, the one copy
+      # `#draw_thin_outline` fills from too -- so what is recorded is what
+      # is drawn, by construction rather than by keeping two copies alike.
       def record_thin_outline(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
-        return if w <= 0 || h <= 0
-        record_region(name, x, y, w, 1)
-        return if h == 1
-        record_region(name, x, y + h - 1, w, 1)
-        return if h == 2
-        record_region(name, x, y + 1, 1, h - 2)
-        record_region(name, x + w - 1, y + 1, 1, h - 2)
+        ThinLines.each_outline_rect(x, y, w, h) do |rx, ry, rw, rh|
+          record_region(name, rx, ry, rw, rh)
+        end
+      end
+
+      # A `#draw_hrule` as a region: the same rectangle, and nothing when
+      # the rule has no width, because then nothing was drawn.
+      def record_hrule(name : String, x : Int32, y : Int32, w : Int32) : Nil
+        return unless r = ThinLines.hrule_rect(x, y, w)
+        record_region(name, r[0], r[1], r[2], r[3])
+      end
+
+      # A `#draw_vrule` as a region: the column at `x - 1` it fills, and
+      # nothing when the rule has no height.
+      def record_vrule(name : String, x : Int32, y : Int32, h : Int32) : Nil
+        return unless r = ThinLines.vrule_rect(x, y, h)
+        record_region(name, r[0], r[1], r[2], r[3])
       end
 
       def clear_drawn_regions : Nil
@@ -209,6 +221,13 @@ module Burl
         # which side of a coordinate a thin line lands on is a
         # rasterisation detail, the same one the divider region above
         # already allows for.
+        # **Order is load-bearing in every panel block below**: each emits
+        # `panel.<mode>` and then `panel`, the same rectangle twice. Decorate
+        # mode resolves a point with `Regions.innermost`, which replaces its
+        # best only on a strictly smaller area (`r.area < best.area`), so on
+        # an equal-area tie the EARLIER region wins. Emitting `panel` first
+        # would hand every point in every panel to the general name, silently:
+        # nothing here or in the render rules would change colour.
         if @mode == Mode::FileBrowser
           bx, by, bw, bh = file_browser_bounds
           emit.call("panel.file_browser", bx - 1, by - 1, bw + 2, bh + 2)

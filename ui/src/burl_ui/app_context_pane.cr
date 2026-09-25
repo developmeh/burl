@@ -1797,9 +1797,10 @@ module Burl
         # stopping where that one does: the footer is one bar across the
         # whole width, and a rule running through it would cut it in two.
         draw_vrule(x, 0, content_h, CONTEXT_LINE)
-        # The rule as a region (#250, ADR-0024 §10 D2): the 1px rectangle
-        # `#draw_vrule` fills, which is at `x - 1`, from the same expressions.
-        record_region("context.rule", x - 1, 0, 1, content_h)
+        # The rule as a region (#250, ADR-0024 §10 D2): the column
+        # `#draw_vrule` fills (at `x - 1`), from the same arguments and
+        # through the same `ThinLines` arithmetic, zero-height guard included.
+        record_vrule("context.rule", x, 0, content_h)
 
         draw_context_header(x)
         unless @body_note_id

@@ -593,6 +593,10 @@ module Burl
         draw_hrule(x, y, w, SHADER_OFFER_LINE)
         buttons = guidance_offer_buttons
         @drawn_guidance_offer_buttons = buttons
+        # `panel.guidance_offer` before `panel`, and the order is load-bearing:
+        # `Regions.innermost` keeps the earlier of two equal-area regions
+        # (strict `<`), so this order is what makes the specific name win the
+        # tie. See the note on the panel block in `app_regions.cr`.
         record_region("panel.guidance_offer", x, y, w, h)
         record_region("panel", x, y, w, h)
         text_limit = (buttons.first?.try(&.x) || (x + w)) - GUIDANCE_OFFER_PAD
