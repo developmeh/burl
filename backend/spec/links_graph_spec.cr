@@ -171,6 +171,24 @@ describe Burl::LinksGraph do
     end
   end
 
+  it "draws an embed as a link to its line's note, never as a virtual node" do
+    # Plan note 188, slice 2. An embed's id names a line; asked as a note
+    # it always missed, and every embed -- live or not -- registered a
+    # virtual node named for its line id.
+    with_notes do |notes|
+      source = notes.create(nil, "Source", body: "alpha")
+      line = notes.blocks.of(source.id)[0].stable_id
+      host = notes.create(nil, "Host", body: "![[Source::#{line}]] and ![[Gone::#{"0" * 32}]]")
+
+      graph = Burl::LinksGraph.build(notes)
+
+      graph.nodes.select(&.virtual).should be_empty
+      graph.edges.select { |e| e.kind == "shadow" }.should be_empty
+      graph.edges.select { |e| e.kind == "link" }.map { |e| {e.src, e.dst} }
+        .should eq([{host.stable_id, source.stable_id}])
+    end
+  end
+
   it "centres on a note: depth hops in any direction, ancestors always" do
     with_notes do |notes|
       root = notes.create(nil, "Root")

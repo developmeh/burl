@@ -1690,6 +1690,15 @@ module Burl
       # did not already name (plan note 188, slice 1: frame T2's
       # `-> A nested note`). Resolved rows, so a click goes to the note.
       #
+      # **Since slice 2 this adds nothing, almost always.** An embed whose
+      # line exists is a `ref` row (`Notes#sync_links!`), so its source is
+      # in `linked` already and the `any?` below skips it. It still adds a
+      # row in one case the rows miss: a line id that *reappears* in its
+      # source (an undo restoring a deleted line) leaves the host without
+      # a row until the host's next write -- `Notes#resync_embedders!`
+      # says why -- and this, reading the line live, lists it meanwhile.
+      # Kept for that and because it costs one identity test when idle.
+      #
       # `linked` itself when there is nothing to add, which is almost
       # always, so `LinksOutRowsKey`'s identity test stays as cheap as it
       # was. Otherwise composed once per change of either input and
@@ -1774,9 +1783,14 @@ module Burl
         found = [] of DanglingLink
         embeds = [] of EmbedLink
         line_ids = [] of String
-        # Only an embed that draws as a card is listed (the coordinator's
-        # ruling on ba186c62): the renderer's own predicate, over a parse
-        # of this body, and only a markdown note draws cards at all.
+        # Only an embed that draws as a card goes in `@embed_links`: the
+        # renderer's own predicate, over a parse of this body, and only a
+        # markdown note draws cards at all. That once decided all of LINKS
+        # OUT (the coordinator's ruling on ba186c62); since slice 2 it
+        # decides only the `(line missing)` rows and `#with_embed_sources`,
+        # because every live embed -- card, inside a sentence, in any
+        # format -- is a `ref` row and listed from `@links_out` (the
+        # coordinator, 2026-09-26, superseding that ruling).
         cards = @body_format == "markdown" ? card_embed_ids(text) : Set(String).new
         Burl::WikiLinks.distinct(text).each do |ref|
           if ref.transclude && (line_id = ref.id)

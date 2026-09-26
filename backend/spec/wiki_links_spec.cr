@@ -192,6 +192,15 @@ describe Burl::WikiLinks do
       refs.map(&.id).should eq([ID, nil])
     end
 
+    it "keeps an embed apart from a plain link carrying the same id" do
+      # Plan note 188, slice 2: under `![[` the id is a line, under `[[`
+      # a note. The plain one first is the order that used to lose the
+      # embed, and with it the embed's `ref` row.
+      refs = Burl::WikiLinks.distinct("[[X::#{ID}]] then\n![[X::#{ID}]]")
+      refs.map(&.transclude).should eq([false, true])
+      Burl::WikiLinks.distinct("![[X::#{ID}]] and ![[Y::#{ID}|again]]").size.should eq(1)
+    end
+
     it "ignores the label when deciding what is the same link" do
       # The label is presentation on presentation; two links to one note
       # are one link whatever they are dressed as.

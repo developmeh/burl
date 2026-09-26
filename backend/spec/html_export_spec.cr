@@ -273,6 +273,68 @@ describe Burl::HtmlExport do
     end
   end
 
+  # Plan note 188, slice 2: an embed exports as its line's text, at depth
+  # one. `LINE` stands for a line id; the lines are handed in as plain
+  # values, the way `Database#export_html` looks them up.
+  describe "embeds" do
+    line_id = "00000000000000000000000000000188"
+    nested_id = "000000000000000000000000000188a1"
+
+    it "substitutes the line's text for the reference, rendered as markdown" do
+      body = "Cited:\n\n![[Source::#{line_id}|the claim]]"
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("A **bold** claim", "markdown")}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body)], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.should contain("A <strong>bold</strong> claim")
+        page.should_not contain("the claim")
+        page.should_not contain(line_id)
+      end
+    end
+
+    it "leaves a missing line's reference as its literal, as before" do
+      # The absence control: the same body with no line handed in.
+      body = "![[Source::#{line_id}|the claim]]"
+      export([note(1_i64, "Host", body)]) do |dir|
+        page = read_page(dir, "1-Host.html")
+        page.should contain("![[Source|the claim]]")
+        page.should_not contain(line_id)
+      end
+    end
+
+    it "expands one level only: an embed inside the line stays its literal" do
+      body = "![[Source::#{line_id}]]"
+      lines = {line_id   => Burl::HtmlExport::EmbeddedLine.new("see ![[Deeper::#{nested_id}|deeper]] and [[Kid]]", "markdown"),
+               nested_id => Burl::HtmlExport::EmbeddedLine.new("NEVER DRAWN", "markdown")}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Kid")], dir, "spec.burl", lines: lines)
+        page = read_page(dir, "1-Host.html")
+        page.should contain("![[Deeper|deeper]]")
+        page.should_not contain("NEVER DRAWN")
+        # The line's own plain link is still a link.
+        page.should contain(%(<a href="2-Kid.html">Kid</a>))
+      end
+    end
+
+    it "keeps a non-markdown line's brackets from reading as a link" do
+      body = "![[Source::#{line_id}]]"
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("(A) call [the] office", "todotxt")}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body)], dir, "spec.burl", lines: lines)
+        read_page(dir, "1-Host.html").should contain("(A) call [the] office")
+      end
+    end
+
+    it "substitutes into a non-markdown host's source, escaped" do
+      body = "x ![[Source::#{line_id}]] y"
+      lines = {line_id => Burl::HtmlExport::EmbeddedLine.new("a <b> line", "markdown")}
+      with_scratch_path(".html-export") do |dir|
+        Burl::HtmlExport.write([note(1_i64, "Host", body, format: "plain")], dir, "spec.burl", lines: lines)
+        read_page(dir, "1-Host.html").should contain("x a &lt;b&gt; line y")
+      end
+    end
+  end
+
   describe "markdown rendering" do
     it "renders GFM, extensions included" do
       body = "# Heading\n\n- [ ] a task\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
@@ -395,6 +457,25 @@ describe "Burl::Database#export_html" do
         page = File.read(File.join(dir, "notes", "#{root.id}-Root.html"))
         page.should contain(%(<a href="#{target.id}-Persistence.html">Storage engine</a>))
         page.should_not contain("[[Storage engine")
+      end
+    end
+  end
+
+  it "substitutes an embedded line even from a note outside the subtree" do
+    # The coordinator's ruling, 2026-09-26: the page is the host as it
+    # reads in burl. The LINK to a note outside stays plain text.
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      outside = notes.create(nil, "Outside", body: "alpha\nthe outside line")
+      line = notes.blocks.of(outside.id)[1].stable_id
+      keep = notes.create(nil, "Keep", body: "![[Outside::#{line}|label]]\n\nand [[Outside]]")
+
+      with_scratch_path(".html-export") do |dir|
+        db.export_html(dir, root_id: keep.id)
+        page = File.read(File.join(dir, "notes", "#{keep.id}-Keep.html"))
+        page.should contain("the outside line")
+        page.should contain("[[Outside]]")
+        page.should_not contain(line)
       end
     end
   end

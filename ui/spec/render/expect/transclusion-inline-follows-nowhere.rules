@@ -1,0 +1,13 @@
+# The coordinator's Q3 ruling (plan note 188, slice 2): following an
+# embed is slice 3 and goes to the LINE, so in this slice Ctrl+Enter on
+# an embed goes nowhere -- even though the embed is a `ref` row now and
+# `Notes#resolve_embed` could name its note. `follow-link` is the action
+# Ctrl+Enter dispatches (`#follow_link_at_caret!`), with the caret left
+# at the end of the typed embed, which `WikiLinks.at` counts as inside.
+#
+# The positive control is `-control`: the same world and gesture on a
+# plain `[[A nested note]]`, which does navigate. So this frame's staying
+# put is the embed's doing, not a follow that never fired.
+mode EditBody
+selected 5
+body_text see ![[A nested note::00000000000000000000000000000188|the claim]]
