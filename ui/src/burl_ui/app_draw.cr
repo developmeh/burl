@@ -352,78 +352,12 @@ module Burl
         # this becoming an early `return` with a copy of the tail after
         # it: two copies of the composition is exactly the kind of drift
         # that leaves one mode missing the footer.
-        if @mode == Mode::Find
-          draw_find_panel
-        elsif @mode == Mode::Dictionary
-          # #252's word list, the column's third possible occupant and
-          # a second arm of this one branch on exactly the terms above.
-          # It was the fourth while #180's task list took this column;
-          # #495 moved that into the body pane and the count above is
-          # three again.
-          draw_dictionary_panel
-        else
-          # Clipped to the outline column, for the same reason the body
-          # pane below is clipped to its own -- and it is the same bug,
-          # found from the other side of the divider. A row's title is
-          # drawn at its full length, with nothing anywhere measuring it
-          # against the column it has to fit in, so a note named longer
-          # than the pane is wide ran straight over the divider and into
-          # the body pane's text. Whoever drew last won, which for a
-          # title is the body: the overshoot did not even reliably
-          # paint, it interleaved.
-          #
-          # A scissor rather than a truncation with an ellipsis, because
-          # those are different features: this one is about ink staying
-          # inside its pane and costs nothing to be sure of, and the
-          # ellipsis is a decision about *what the user reads* on a row
-          # too narrow for its title -- which also has to answer the
-          # rename field, the hit test, and what `#measure_text` means
-          # afterwards. The splitter makes the column wider, which is
-          # the affordance that already exists for reading the rest.
-          #
-          # The rectangle is exactly the one `app_manifest.cr` emits as
-          # the `"tree"` region, so that region stays a true statement
-          # about where this pass's ink can be rather than an
-          # approximate one.
-          Raylib.begin_scissor_mode(0, 0, @tree_pane_width, content_h)
-          draw_tree_column
-          Raylib.end_scissor_mode
-          # With no rows at all, the loop above drew nothing and the body
-          # pane below will draw nothing either (there is no selection to
-          # show a body for) -- so both panes get their placeholder
-          # instead. See `app_empty_state.cr`; `app_manifest.cr` declares
-          # the region the right-hand half draws into on the same
-          # condition.
-          #
-          # Gated on the same `@mode != Mode::Find` the manifest's own
-          # region declaration uses, not just on `empty_tree?`: a
-          # database with zero notes can still have Find open (nothing
-          # stops Ctrl+F), and that column is the find panel's, already
-          # showing its own "no results yet" state -- drawing the
-          # outline's placeholder text underneath/instead would be
-          # asserting two different things occupy the same pixels.
-          #
-          # Outside the scissor above, and it has to be: this is the one
-          # thing in this branch that is *not* the outline column's ink.
-          # `#draw_empty_state` is two halves -- `#draw_empty_outline` in
-          # the tree pane and `#draw_empty_body` in the body pane -- so
-          # clipping it to the tree throws the right-hand half away
-          # entirely. Caught by the harness rather than by reading: with
-          # it inside, `empty-state` failed its own `ink ratio` rule at
-          # 0.0 and 393 pixels differed from the golden.
-          #
-          # `@mode != Mode::Tasks` matches `app_manifest.cr`'s own guard on
-          # the `empty_state` region: since #495 the task list draws in
-          # the *body* pane, and a zero-note database can have it open
-          # (nothing stops Ctrl+T), so the placeholder would sit under a
-          # virtual note in a region the manifest does not declare.
-          draw_empty_state if empty_tree? && @mode != Mode::Tasks
-        end
+        draw_host_surface(HostSurface::Id::TreePane)
 
         # Stops at the footer's top edge, not the window's: the footer is
         # one bar across the whole width (mockup rev 2), so a divider
         # running through it would cut it in three.
-        draw_vrule(@tree_pane_width, 0, content_h, Chrome.rule)
+        draw_host_surface(HostSurface::Id::Divider)
 
         # Clipped to its own pane, which it never was before there was
         # anything to its right: the wrap column count is an *average*
@@ -435,37 +369,11 @@ module Burl
         # cheap, exact fix -- and it is what makes the "body" region in
         # `app_manifest.cr` a true statement about where the body pane's
         # pixels can be rather than an approximate one.
-        Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
-        draw_body_pane
-        # Inside the same scissor, and after the text it floats over
-        # (ticket #41). The scissor rectangle *is* the "body" region
-        # `app_manifest.cr` declares, so a dropdown anchored near the
-        # pane's edge is clipped rather than becoming ink outside a
-        # declared region -- which fails every render scenario at once.
-        draw_host_surface(HostSurface::Id::LinkPicker)
-        # The spell menu (#115), inside the same scissor and for the
-        # identical reason the link picker is: it is anchored under a
-        # pointer that may be near the pane's right edge, and the scissor
-        # rectangle is what makes the "body" region a true statement
-        # about where these pixels can land.
-        draw_open_kit_panel(KitLayer::BodyMenu)
-        # #338's two body-pane overlays, inside the same scissor and for
-        # the link picker's reason exactly: both are anchored to a mark
-        # in the gutter, which can be on any row and near either edge, so
-        # the scissor rectangle is what keeps them ink inside the "body"
-        # region rather than ink outside every declared one.
-        #
-        # The hover first and the resolver second because they are
-        # mutually exclusive by construction (`#draw_body_conflict_hover`
-        # returns on `Mode::LineConflict`), so the order only has to be
-        # *an* order; this one reads in the sequence a person meets them.
-        draw_host_surface(HostSurface::Id::ConflictHover)
-        draw_open_kit_panel(KitLayer::BodyPanel)
-        Raylib.end_scissor_mode
+        draw_host_surface(HostSurface::Id::BodyPane)
 
         # The third column, after the body pane it now bounds and before
         # the footer that bounds them both.
-        draw_context_pane
+        draw_host_surface(HostSurface::Id::ContextPane)
 
         # **These overlays draw after both panes, and the comment that
         # used to sit here explains why they must (#474).** It read:
@@ -602,6 +510,115 @@ module Burl
         # own drawing, so the ordering here is plain z-order and nothing
         # else.
         draw_open_kit_panel(KitLayer::AboveFooter)
+      end
+
+      # The tree pane's own drawing, moved unchanged out of `#draw` when the
+      # pane became a kit surface (#571 slice 5): the find and dictionary
+      # panels replace the column, and otherwise the tree column draws inside
+      # its own scissor. `#draw`'s comment above its call still says why it
+      # is a branch rather than an overlay.
+      private def draw_tree_pane : Nil
+        if @mode == Mode::Find
+          draw_find_panel
+        elsif @mode == Mode::Dictionary
+          # #252's word list, the column's third possible occupant and
+          # a second arm of this one branch on exactly the terms above.
+          # It was the fourth while #180's task list took this column;
+          # #495 moved that into the body pane and the count above is
+          # three again.
+          draw_dictionary_panel
+        else
+          # Clipped to the outline column, for the same reason the body
+          # pane below is clipped to its own -- and it is the same bug,
+          # found from the other side of the divider. A row's title is
+          # drawn at its full length, with nothing anywhere measuring it
+          # against the column it has to fit in, so a note named longer
+          # than the pane is wide ran straight over the divider and into
+          # the body pane's text. Whoever drew last won, which for a
+          # title is the body: the overshoot did not even reliably
+          # paint, it interleaved.
+          #
+          # A scissor rather than a truncation with an ellipsis, because
+          # those are different features: this one is about ink staying
+          # inside its pane and costs nothing to be sure of, and the
+          # ellipsis is a decision about *what the user reads* on a row
+          # too narrow for its title -- which also has to answer the
+          # rename field, the hit test, and what `#measure_text` means
+          # afterwards. The splitter makes the column wider, which is
+          # the affordance that already exists for reading the rest.
+          #
+          # The rectangle is exactly the one `app_manifest.cr` emits as
+          # the `"tree"` region, so that region stays a true statement
+          # about where this pass's ink can be rather than an
+          # approximate one.
+          Raylib.begin_scissor_mode(0, 0, @tree_pane_width, content_h)
+          draw_tree_column
+          Raylib.end_scissor_mode
+          # With no rows at all, the loop above drew nothing and the body
+          # pane below will draw nothing either (there is no selection to
+          # show a body for) -- so both panes get their placeholder
+          # instead. See `app_empty_state.cr`; `app_manifest.cr` declares
+          # the region the right-hand half draws into on the same
+          # condition.
+          #
+          # Gated on the same `@mode != Mode::Find` the manifest's own
+          # region declaration uses, not just on `empty_tree?`: a
+          # database with zero notes can still have Find open (nothing
+          # stops Ctrl+F), and that column is the find panel's, already
+          # showing its own "no results yet" state -- drawing the
+          # outline's placeholder text underneath/instead would be
+          # asserting two different things occupy the same pixels.
+          #
+          # Outside the scissor above, and it has to be: this is the one
+          # thing in this branch that is *not* the outline column's ink.
+          # `#draw_empty_state` is two halves -- `#draw_empty_outline` in
+          # the tree pane and `#draw_empty_body` in the body pane -- so
+          # clipping it to the tree throws the right-hand half away
+          # entirely. Caught by the harness rather than by reading: with
+          # it inside, `empty-state` failed its own `ink ratio` rule at
+          # 0.0 and 393 pixels differed from the golden.
+          #
+          # `@mode != Mode::Tasks` matches `app_manifest.cr`'s own guard on
+          # the `empty_state` region: since #495 the task list draws in
+          # the *body* pane, and a zero-note database can have it open
+          # (nothing stops Ctrl+T), so the placeholder would sit under a
+          # virtual note in a region the manifest does not declare.
+          draw_empty_state if empty_tree? && @mode != Mode::Tasks
+        end
+      end
+
+      # The body pane's own drawing, moved unchanged out of `#draw` when the
+      # pane became a kit surface (#571 slice 5): the pane inside its
+      # scissor, and the in-body cards and panels inside the same scissor,
+      # in the order they always had.
+      private def draw_body_surface : Nil
+        Raylib.begin_scissor_mode(@body_pane_x, 0, @body_pane_width, content_h)
+        draw_body_pane
+        # Inside the same scissor, and after the text it floats over
+        # (ticket #41). The scissor rectangle *is* the "body" region
+        # `app_manifest.cr` declares, so a dropdown anchored near the
+        # pane's edge is clipped rather than becoming ink outside a
+        # declared region -- which fails every render scenario at once.
+        draw_host_surface(HostSurface::Id::LinkPicker)
+        # The spell menu (#115), inside the same scissor and for the
+        # identical reason the link picker is: it is anchored under a
+        # pointer that may be near the pane's right edge, and the scissor
+        # rectangle is what makes the "body" region a true statement
+        # about where these pixels can land.
+        draw_open_kit_panel(KitLayer::BodyMenu)
+        # #338's two body-pane overlays, inside the same scissor and for
+        # the link picker's reason exactly: both are anchored to a mark
+        # in the gutter, which can be on any row and near either edge, so
+        # the scissor rectangle is what keeps them ink inside the "body"
+        # region rather than ink outside every declared one.
+        #
+        # The hover first and the resolver second because they are
+        # mutually exclusive by construction (`#draw_body_conflict_hover`
+        # returns on `Mode::LineConflict`), so the order only has to be
+        # *an* order; this one reads in the sequence a person meets them.
+        draw_host_surface(HostSurface::Id::ConflictHover)
+        draw_open_kit_panel(KitLayer::BodyPanel)
+        Raylib.end_scissor_mode
       end
 
       # The outline column's ordinary contents: the tree's virtualised

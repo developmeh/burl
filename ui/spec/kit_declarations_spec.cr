@@ -87,3 +87,32 @@ describe "the kit's panel declarations (#571)" do
     end
   end
 end
+
+class Burl::UI::App
+  def spec_mode_answer_for(mode : Mode) : RaylibCompose::Panel | Burl::UI::HostMode
+    @mode = mode
+    mode_answer
+  end
+end
+
+# The one registry (#571 slice 5): every mode answers exactly one of a
+# kit panel or a `HostMode`, and the panels are exactly the modes
+# `#open_kit_panel` projects out. The compiler refuses a mode with no arm
+# at all; this pins which side each is on.
+describe "App#mode_answer (#571 slice 5)" do
+  it "answers every mode, and the modes without a panel are exactly the eight that only update" do
+    host_modes = [] of String
+    panel_modes = [] of String
+    with_app do |app|
+      Burl::UI::App::Mode.values.each do |mode|
+        case app.spec_mode_answer_for(mode)
+        in RaylibCompose::Panel then panel_modes << mode.to_s
+        in Burl::UI::HostMode   then host_modes << mode.to_s
+        end
+      end
+    end
+    host_modes.sort.should eq %w[Dictionary EditBody EditGuidance Find Rename Search Tasks Tree]
+    panel_modes.size.should eq Burl::UI::App::Mode.values.size - 8
+    (host_modes + panel_modes).sort.should eq Burl::UI::App::Mode.values.map(&.to_s).sort
+  end
+end
