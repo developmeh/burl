@@ -935,10 +935,34 @@ module Burl
       # might reasonably build a `Settings` with, and this is something
       # the app observes and writes down. It is not a settings-panel row
       # either, for the same reason -- nobody types their window size
-      # into a form, they drag a corner. `#set_window_size!` is the only
+      # into a form, they drag a corner. `#set_window_state!` is the only
       # writer that should ever run.
-      property window_width : Int32 = DEFAULT_WINDOW_WIDTH
-      property window_height : Int32 = DEFAULT_WINDOW_HEIGHT
+      #
+      # **Nil until a window has actually been seen at a size** (Open
+      # 359), on `context_section_rows`' reasoning below: a default
+      # written into the file is a decision nobody made, and it outlives
+      # the default. These were plain `Int32`s, so *every* save --
+      # `App#record_recent_database!` runs one on every launch -- wrote
+      # the default out as though somebody had chosen it. Paul's file
+      # held 800x450, #331's default, because a first launch maximised
+      # straight away saved it that way, and #461 moving the default to
+      # 1440x900 could not reach a file that already named the old one.
+      # `JSON::Serializable` leaves a nil out of the file, so an
+      # unobserved size stays unwritten and `#window_size` answers
+      # whatever the default is *now*.
+      property window_width : Int32? = nil
+      property window_height : Int32? = nil
+      # Whether the window was maximised when burl last closed (Open
+      # 359), beside the size rather than instead of it: the size above
+      # is the *restored* one, what un-maximising returns to, and a
+      # maximised window's own size is never written. Nil for the size's
+      # reason, and read as false.
+      property window_maximized : Bool? = nil
+
+      # Set once this process has written the window state; never
+      # serialised. See `#save` for what it guards.
+      @[JSON::Field(ignore: true)]
+      @window_state_set = false
 
       # #451's column width, beside the window size for the reason
       # given directly above: it is something the app observes the user
@@ -1013,10 +1037,36 @@ module Burl
         end
       end
 
+      # A save writes this whole object: the file as this process loaded
+      # it, plus what this process changed since. For the window state
+      # that snapshot is usually stale. Two burls open at once each
+      # loaded the size at launch, and the second to save *anything* -- a
+      # dragged CONTEXT column, a database opened from the menu -- put
+      # its launch size back over the one the first had just remembered
+      # on its way out (Open 359, measured under marco: 1100x700 written,
+      # then 800x450 again from a burl that had only dragged its column).
+      # So unless this process set the window state itself, the file's
+      # own is carried forward instead of this snapshot's.
+      #
+      # Every other field has the same staleness and is left alone:
+      # those change when a person changes them in *this* window, so the
+      # last writer is at least the last person to ask. The window state
+      # is the one thing burl writes about you rather than for you.
       def save(path : String = self.class.default_path) : Nil
         dir = File.dirname(path)
         Dir.mkdir_p(dir) unless Dir.exists?(dir)
+        adopt_stored_window_state!(path) unless @window_state_set
         File.write(path, to_json)
+      end
+
+      private def adopt_stored_window_state!(path : String) : Nil
+        return unless File.exists?(path)
+        stored = Settings.from_json(File.read(path))
+        @window_width = stored.window_width
+        @window_height = stored.window_height
+        @window_maximized = stored.window_maximized
+      rescue JSON::ParseException | File::Error
+        # A file `.load` would also have refused: keep this snapshot's.
       end
 
       # Every write to `font_size` goes through here, clamped once.
@@ -1418,13 +1468,23 @@ module Burl
       # the monitor is knowable, costs nothing and is reversible. So the
       # file keeps the size the person actually chose and the ceiling
       # lives entirely at the point of use.
-      def set_window_size!(width : Int32, height : Int32) : Nil
-        @window_width = Math.max(width, MIN_WINDOW_WIDTH)
-        @window_height = Math.max(height, MIN_WINDOW_HEIGHT)
+      #
+      # A nil size keeps the size unwritten: a session maximised from its
+      # first frame to its last saw no restored size, and must neither
+      # invent one nor pin the default as though it were chosen.
+      def set_window_state!(width : Int32?, height : Int32?, maximized : Bool) : Nil
+        @window_width = width.try { |w| Math.max(w, MIN_WINDOW_WIDTH) }
+        @window_height = height.try { |h| Math.max(h, MIN_WINDOW_HEIGHT) }
+        @window_maximized = maximized
+        @window_state_set = true
+      end
+
+      def window_maximized? : Bool
+        @window_maximized || false
       end
 
       # The only writer of the remembered CONTEXT column width (#451),
-      # clamped at both ends unlike `#set_window_size!` above -- and the
+      # clamped at both ends unlike `#set_window_state!` above -- and the
       # difference is the point rather than an inconsistency. A window
       # wider than any monitor is a size somebody genuinely chose on a
       # display they will plug back in, so the file keeps it and `ui.cr`
@@ -1499,8 +1559,8 @@ module Burl
       # -- one read of a pair that must not be allowed to come from two
       # different reads.
       def window_size : {Int32, Int32}
-        {Math.max(@window_width, MIN_WINDOW_WIDTH),
-         Math.max(@window_height, MIN_WINDOW_HEIGHT)}
+        {Math.max(@window_width || DEFAULT_WINDOW_WIDTH, MIN_WINDOW_WIDTH),
+         Math.max(@window_height || DEFAULT_WINDOW_HEIGHT, MIN_WINDOW_HEIGHT)}
       end
     end
   end

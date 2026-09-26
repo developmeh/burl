@@ -916,6 +916,15 @@ unless window_override
   if clamped = Burl::UI::WindowClamp.clamp(window_w, window_h, monitor_w, monitor_h)
     Raylib.set_window_size(*clamped)
   end
+  # Open 359: reopen maximised if it closed maximised. After the clamp
+  # rather than as a `WindowMaximized` config flag before `InitWindow`,
+  # so the size the window was created at -- and that un-maximising
+  # returns to -- has already been fitted to this display; a resize
+  # sent to an already-maximised window is the window manager's to
+  # interpret. Under the same `BURL_UI_WINDOW` gate as the size, so no
+  # golden can open maximised.
+  Raylib.maximize_window if app.settings.window_maximized?
+  app.window_opened_as!(clamped || {window_w, window_h}, app.settings.window_maximized?)
 end
 
 # raylib's default exit key is Escape (`SetExitKey` is never called
