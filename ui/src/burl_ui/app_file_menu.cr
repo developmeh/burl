@@ -968,12 +968,68 @@ module Burl
       # A `burl://open/` link or a plain path or `file://` URL opens that
       # database the way File > Open does, and anything else is refused
       # rather than guessed at. UNVERIFIED ON macOS -- see `mac_open.cr`.
-      def receive_os_open!(entry : String) : Nil
-        if entry.starts_with?(BurlUrl::SCHEME + BurlUrl::IMPORT_VERB)
-          @db_file_size.nil? ? arrive_cold_import_link!(entry) : start_link_pull!(entry)
+      #
+      # A `burl://note/` link (#520 N4, also UNVERIFIED ON macOS, written
+      # blind): see `#receive_note_link!`.
+      # An import link that reached this running burl, from the handoff
+      # socket or from macOS: pulled into the open notebook (S2), or, with
+      # no notebook open, the "Import into which notebook?" picker (S3) --
+      # which is also where a second link lands while that picker is up
+      # (N4), replacing the first.
+      def receive_import_link!(url : String) : Nil
+        @db_file_size.nil? ? arrive_cold_import_link!(url) : start_link_pull!(url)
+      end
+
+      # A `burl://note/` link macOS handed this burl (#520 N4). UNVERIFIED
+      # ON macOS: written blind on Paul's instruction, compiled for darwin,
+      # never run on a Mac.
+      #
+      # On a Mac every link reaches the one running app, so Paul's order
+      # (2026-09-25) is applied here rather than across processes:
+      #
+      #   1. this notebook holds it: go to it;
+      #   2. no notebook open (a link that LAUNCHED burl arrives here, not
+      #      in argv): open the recent notebook that holds it, at the note,
+      #      or say that none does -- the Linux cold start, in-process;
+      #   3. another notebook open: start a NEW burl process with the link,
+      #      which then does the Linux walk itself (this burl declines it
+      #      over the socket). An open window is never switched to
+      #      another file.
+      private def receive_note_link!(url : String, target : NoteRef::Target) : Nil
+        return if follow_burl_link!(url)
+        unless @db_file_size.nil?
+          spawn_burl_for!(url)
           return
         end
-        path = case request = BurlUrl.parse(entry)
+        if (stable_id = target.note_stable_id) &&
+           (found = NoteLocator.find(@settings.existing_recent_paths, stable_id))
+          open_database!(found)
+          follow_burl_link!(url)
+        else
+          arrive_unheld_note_link!(url)
+        end
+      rescue ex
+        STDERR.puts "burl: #{url}: #{ex.class}: #{ex.message}"
+      end
+
+      # Start another burl with `url` as its argument, and reap it.
+      private def spawn_burl_for!(url : String) : Nil
+        return unless exe = Process.executable_path
+        child = Process.new(exe, [url], input: :close, output: :close, error: :inherit)
+        spawn { child.wait }
+      end
+
+      def receive_os_open!(entry : String) : Nil
+        if entry.starts_with?(BurlUrl::SCHEME + BurlUrl::IMPORT_VERB)
+          receive_import_link!(entry)
+          return
+        end
+        request = BurlUrl.parse(entry)
+        if request.is_a?(BurlUrl::OpenNote)
+          receive_note_link!(entry, request.target)
+          return
+        end
+        path = case request
                when BurlUrl::OpenDatabase
                  File.expand_path(request.path.starts_with?('/') ? request.path : "/#{request.path}")
                when nil

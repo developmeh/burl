@@ -439,7 +439,14 @@ describe Burl::Instance do
         silent_socket do |path|
           result = Burl::Instance.deliver_note("note burl://note/x", patience: 200.milliseconds)
           result.taken.should be_false
-          result.busy.should eq([path])
+          result.busy.map(&.path).should eq([path])
+          # Measured waits for the refusal's span: the first attempt, then
+          # the retry. Floors only -- a loaded box is slower, never faster.
+          waited = result.busy.first.waited
+          waited.size.should eq(2)
+          waited[0].should be >= Burl::Instance::EXCHANGE_TIMEOUT - 50.milliseconds
+          waited[1].should be >= 150.milliseconds
+          result.busy.first.path_hash.should eq("e" * 32)
         end
       end
     end
@@ -452,7 +459,7 @@ describe Burl::Instance do
             result = Burl::Instance.deliver_note("note burl://note/x", patience: 200.milliseconds)
             result.taken.should be_true
             listener.take.should eq(["note burl://note/x"])
-            result.busy.should eq([silent])
+            result.busy.map(&.path).should eq([silent])
           end
         end
       end
@@ -504,6 +511,46 @@ describe Burl::Instance do
           handoff.identity.should be_nil
         ensure
           handoff.close
+        end
+      end
+    end
+
+    # N4: a burl with no file -- the cold-start picker above all -- is
+    # still the most recent burl, so an import link must find it. Before,
+    # a second link clicked while the picker was up started another burl.
+    it "listens as the no-file burl, and gives that up when a file opens" do
+      with_instance_db do |x|
+        handoff = Burl::Instance::Handoff.new
+        no_file = File.join(Burl::Database.lock_dir, Burl::Instance::NO_FILE_SOCKET)
+        begin
+          handoff.follow(nil)
+          Burl::Instance.deliver_to_most_recent("import burl://import/h:1/t").should be_true
+          handoff.take.should eq(["import burl://import/h:1/t"])
+
+          handoff.follow(x)
+          File.exists?(no_file).should be_false
+          Burl::Instance.holder?(x).should be_true
+        ensure
+          handoff.close
+        end
+      end
+    end
+
+    # One no-file burl at a time: a second keeps its window and binds
+    # nothing, and the first still answers.
+    it "lets only one burl be the no-file burl" do
+      with_isolated_cache do
+        first = Burl::Instance::Handoff.new
+        second = Burl::Instance::Handoff.new
+        begin
+          first.follow(nil)
+          second.follow(nil)
+          Burl::Instance.deliver_to_most_recent("import y").should be_true
+          first.take.should eq(["import y"])
+          second.take.should be_empty
+        ensure
+          second.close
+          first.close
         end
       end
     end
