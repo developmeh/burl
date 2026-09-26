@@ -917,6 +917,7 @@
           install -Dm755 ${./register-desktop.sh} $out/bin/burl-register-desktop
           substituteInPlace $out/bin/burl-register-desktop \
             --subst-var-by prefix "$out" \
+            --subst-var-by store_dir "${builtins.storeDir}" \
             --subst-var-by update_mime_database \
               "${pkgs.shared-mime-info}/bin/update-mime-database" \
             --subst-var-by update_desktop_database \
@@ -1939,6 +1940,78 @@
           installPhase = "touch $out";
         };
       } // lib.optionalAttrs isLinux {
+        # burl-register-desktop's launcher follows the PROFILE, never a
+        # build (Open, 2026-09-26; Paul's ruling). The script runs against
+        # a fake prefix built here -- the real burl.desktop and mime XML,
+        # a stub `burl` -- so this check does not depend on burl-ui and
+        # costs no compile. `sed` rather than `substituteInPlace` puts the
+        # placeholders in, so an older script that has no `@store_dir@`
+        # still runs and fails on its behaviour rather than on the
+        # substitution.
+        #
+        # Two arms, each naming what it saw when it fails:
+        #   1. NO argument, run by its STORE path: the launcher half is
+        #      refused by name (exit 3), and the MIME half still happens.
+        #      On a script that copies Exec= as shipped, this arm is what
+        #      goes red.
+        #   2. Run from a profile-shaped bin/ (symlinks into the store):
+        #      Exec= and TryExec= name that bin/, unresolved.
+        burl-register-desktop = let
+          underTest = pkgs.runCommand "burl-register-desktop-under-test" { } ''
+            mkdir -p $out/bin
+            sed -e "s|@prefix@|$out|g" \
+                -e "s|@store_dir@|${builtins.storeDir}|g" \
+                -e "s|@update_mime_database@|${pkgs.shared-mime-info}/bin/update-mime-database|g" \
+                -e "s|@update_desktop_database@|${pkgs.desktop-file-utils}/bin/update-desktop-database|g" \
+                ${./register-desktop.sh} > $out/bin/burl-register-desktop
+            chmod 755 $out/bin/burl-register-desktop
+            install -Dm644 ${./assets/burl.desktop} $out/share/applications/burl.desktop
+            sed -i "s|@exec@|$out/bin/burl|g" $out/share/applications/burl.desktop
+            install -Dm644 ${./assets/burl-mime.xml} $out/share/mime/packages/burl.xml
+            printf '#!/bin/sh\nexit 0\n' > $out/bin/burl-ui
+            chmod 755 $out/bin/burl-ui
+            ln -s burl-ui $out/bin/burl
+            patchShebangs $out/bin
+          '';
+        in pkgs.runCommand "burl-register-desktop-check" { } ''
+          fail() { echo "FAIL: $*"; exit 1; }
+          export HOME=$TMPDIR/home
+          mkdir -p $HOME
+
+          # --- arm 1: no argument, a store-shaped $0 ---------------------
+          export XDG_DATA_HOME=$TMPDIR/store-arm
+          rc=0
+          ${underTest}/bin/burl-register-desktop >$TMPDIR/store.log 2>&1 || rc=$?
+          sed 's/^/    /' $TMPDIR/store.log
+          if [ -e $XDG_DATA_HOME/applications/burl.desktop ]; then
+            fail "arm 1: a launcher was registered from a store path: $(grep '^Exec=' $XDG_DATA_HOME/applications/burl.desktop)"
+          fi
+          [ "$rc" = 3 ] || fail "arm 1: exit $rc, want 3 (launcher refused, type registered)"
+          grep -q 'launcher NOT registered -- it was run from the nix store' $TMPDIR/store.log \
+            || fail "arm 1: the refusal is not named"
+          [ -f $XDG_DATA_HOME/mime/packages/burl.xml ] && [ -s $XDG_DATA_HOME/mime/mime.cache ] \
+            || fail "arm 1: the MIME half did not happen"
+          echo "PASS arm 1: store-shaped \$0 -- launcher refused by name, MIME registered"
+
+          # --- arm 2: a profile-shaped bin/ ------------------------------
+          profile=$TMPDIR/profile
+          mkdir -p $profile/bin
+          ln -s ${underTest}/bin/burl-register-desktop ${underTest}/bin/burl-ui ${underTest}/bin/burl $profile/bin/
+          ln -s ${underTest}/share $profile/share
+          export XDG_DATA_HOME=$TMPDIR/profile-arm
+          rc=0
+          $profile/bin/burl-register-desktop >$TMPDIR/profile.log 2>&1 || rc=$?
+          sed 's/^/    /' $TMPDIR/profile.log
+          launcher=$XDG_DATA_HOME/applications/burl.desktop
+          [ -f $launcher ] || fail "arm 2: no launcher registered (exit $rc)"
+          grep -qx "Exec=$profile/bin/burl %u" $launcher \
+            || fail "arm 2: $(grep '^Exec=' $launcher), want Exec=$profile/bin/burl %u"
+          grep -qx "TryExec=$profile/bin/burl" $launcher \
+            || fail "arm 2: $(grep '^TryExec=' $launcher), want TryExec=$profile/bin/burl"
+          echo "PASS arm 2: profile-shaped \$0 -- Exec=$profile/bin/burl %u"
+          touch $out
+        '';
+
         # The check HANDOFF.md said could not exist: proof that the draw
         # loop actually puts pixels on a surface, not just that it links.
         # burl-ui-spec above covers the tree *logic* without a GPU; this
