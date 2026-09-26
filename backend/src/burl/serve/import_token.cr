@@ -39,9 +39,34 @@ module Burl
     # gate secret under its own label, so it identifies this serve session
     # without revealing anything that verifies a code or a cookie.
     #
-    # There is no `exp`, deliberately. Paul specified a lifecycle, not a
-    # TTL -- minted on request, deleted on consumption, purged when the
-    # serve stops -- and a clock would be a fourth rule nobody asked for.
+    # ## An unspent token expires (Paul, 2026-09-25)
+    #
+    # A fourth rule, added to the three above and replacing none of them:
+    # a token nobody has fetched is good for `UNSPENT_LIFETIME` after it
+    # was minted. The mint happens at the click on `/import-link`, and
+    # that is BEFORE the browser's own "open burl?" prompt. So a Cancel
+    # there used to leave a live token in the set until the serve stopped.
+    # Expired ids are pruned now, and a late link is told it expired.
+    #
+    # The age comes from the token's own signed `iat`, not from the set.
+    # That lets a late link be answered "expired" -- a different sentence
+    # from "used" -- after its id has been pruned. There is still no `exp`
+    # claim. The lifetime is this serve's rule, and a second copy of it
+    # inside the token could only ever disagree with the first.
+    #
+    # Two consequences, accepted (the seat's review of the first cut,
+    # 2026-09-25), with no behaviour written against them:
+    #
+    # - **After `UNSPENT_LIFETIME`, a SPENT link is answered "expired",
+    #   not "used".** `#expired?` never consults the set, and a spent id
+    #   is deleted from it per Paul's 2026-09-14 rule, so nothing can tell
+    #   spent-then-aged from pruned-unspent. Both sentences send the person
+    #   to the same place: the serve page for a new link.
+    # - **A backward step of the wall clock (NTP, a resume from suspend)
+    #   lengthens an unspent token's life by the size of the step.** That
+    #   is inherent to judging age from the signed `iat`. What it exposes
+    #   is a stale link for a little longer, not a durable credential: the
+    #   token is still single use and still dies with the serve.
     #
     # ## Hand-rolled, and why that is not a crypto library written here
     #
@@ -60,53 +85,101 @@ module Burl
       SIGNING_LABEL = "burl-import-token-v1"
       SID_LABEL     = "burl-serve-sid-v1"
 
+      # How long a minted, unspent token stays good (Paul, 2026-09-25:
+      # "about 2 minutes"). The one place the number lives; `Host` words
+      # its refusal from it.
+      UNSPENT_LIFETIME = 2.minutes
+
+      # `UNSPENT_LIFETIME` in words, with the right unit and plural, for
+      # sentences a person reads ("2 minutes", "90 seconds", "1 minute").
+      def self.lifetime_words(span : Time::Span = UNSPENT_LIFETIME) : String
+        seconds = span.total_seconds.to_i
+        count, unit = seconds % 60 == 0 ? {seconds // 60, "minute"} : {seconds, "second"}
+        "#{count} #{unit}#{count == 1 ? "" : "s"}"
+      end
+
       def initialize(secret : Bytes)
         @key = OpenSSL::HMAC.digest(:sha256, secret, SIGNING_LABEL)
         @sid = OpenSSL::HMAC.hexdigest(:sha256, secret, SID_LABEL)[0, 16]
-        @outstanding = Set(String).new
+        # Token id => when it was minted, as its `iat` says (whole seconds).
+        @outstanding = {} of String => Time
         @mutex = Mutex.new
       end
 
       # This serve session's identity, as the token carries it.
       getter sid : String
 
-      # How many links are out and unspent. For specs and the log line;
-      # nothing decides anything on it.
-      def outstanding : Int32
-        @mutex.synchronize { @outstanding.size }
+      # How many links are out, unspent and unexpired. For specs and the
+      # log line; nothing decides anything on it.
+      def outstanding(at : Time = Time.utc) : Int32
+        @mutex.synchronize do
+          prune(at)
+          @outstanding.size
+        end
       end
 
       # A fresh token, recorded as outstanding.
       def mint(at : Time = Time.utc) : String
         jti = Random::Secure.hex(16)
-        payload = {"sid" => @sid, "jti" => jti, "iat" => at.to_unix}.to_json
+        iat = at.to_unix
+        payload = {"sid" => @sid, "jti" => jti, "iat" => iat}.to_json
         body = "#{HEADER}.#{Base64.urlsafe_encode(payload, padding: false)}"
-        @mutex.synchronize { @outstanding << jti }
+        @mutex.synchronize do
+          prune(at)
+          @outstanding[jti] = Time.unix(iat)
+        end
         "#{body}.#{sign(body)}"
       end
 
-      # Whether `token` is a valid, outstanding token of this session --
-      # and if it is, it is no longer. The check and the removal are one
-      # step under the mutex, so two pulls racing with one token cannot
-      # both be admitted.
-      def spend?(token : String?) : Bool
-        jti = verified_jti(token)
-        return false unless jti
-        @mutex.synchronize { !!@outstanding.delete(jti) }
+      # Whether `token` is a valid, outstanding, unexpired token of this
+      # session -- and if it is, it is no longer. The check and the
+      # removal are one step under the mutex, so two pulls racing with one
+      # token cannot both be admitted.
+      def spend?(token : String?, at : Time = Time.utc) : Bool
+        admits?(token, at, spend: true)
       end
 
-      # Whether `token` is valid and still outstanding, WITHOUT spending
-      # it -- what lets the same link also ask the host who it is before
-      # the one pull (Paul's fork B, 2026-09-23).
-      def outstanding?(token : String?) : Bool
-        jti = verified_jti(token)
-        return false unless jti
-        @mutex.synchronize { @outstanding.includes?(jti) }
+      # Whether `token` is valid, outstanding and unexpired, WITHOUT
+      # spending it -- what lets the same link also ask the host who it is
+      # before the one pull (Paul's fork B, 2026-09-23).
+      def outstanding?(token : String?, at : Time = Time.utc) : Bool
+        admits?(token, at, spend: false)
       end
 
-      # The token's id if its signature, header and session all check
-      # out; nil for anything else. Never raises on hostile input.
-      private def verified_jti(token : String?) : String?
+      # Whether `token` is genuinely this session's and older than
+      # `UNSPENT_LIFETIME`, whether or not it was ever spent. A forged,
+      # foreign or unreadable token is not "expired" -- it is refused, and
+      # this answers false for it.
+      def expired?(token : String?, at : Time = Time.utc) : Bool
+        claims = verified_claims(token)
+        return false unless claims
+        expired_at?(claims[1], at)
+      end
+
+      private def admits?(token : String?, at : Time, spend : Bool) : Bool
+        claims = verified_claims(token)
+        return false unless claims
+        jti, minted = claims
+        return false if expired_at?(minted, at)
+        @mutex.synchronize do
+          prune(at)
+          spend ? !!@outstanding.delete(jti) : @outstanding.has_key?(jti)
+        end
+      end
+
+      private def expired_at?(minted : Time, at : Time) : Bool
+        at - minted >= UNSPENT_LIFETIME
+      end
+
+      # Called with the mutex held.
+      private def prune(at : Time) : Nil
+        @outstanding.reject! { |_, minted| expired_at?(minted, at) }
+      end
+
+      # The token's id and mint time if its signature, header and session
+      # all check out; nil for anything else. Never raises on hostile
+      # input.
+      private def verified_claims(token : String?) : {String, Time}?
         return nil unless token
         parts = token.split('.')
         return nil unless parts.size == 3
@@ -116,7 +189,10 @@ module Burl
         claims = JSON.parse(String.new(Base64.decode(payload))).as_h?
         return nil unless claims
         return nil unless claims["sid"]?.try(&.as_s?) == @sid
-        claims["jti"]?.try(&.as_s?)
+        jti = claims["jti"]?.try(&.as_s?)
+        iat = claims["iat"]?.try(&.as_i64?)
+        return nil unless jti && iat
+        {jti, Time.unix(iat)}
       rescue Base64::Error | JSON::ParseException
         nil
       end

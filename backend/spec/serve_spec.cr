@@ -998,6 +998,68 @@ describe Burl::Serve do
         HTTP::Client.get("#{host.base_url}/burl", headers: foreign).status_code.should eq(401)
       end
     end
+
+    # Paul, 2026-09-25: an unspent token expires about two minutes after
+    # it is minted, and a late click is TOLD so. The token is minted at
+    # the click on /import-link, BEFORE the browser's own "open burl?"
+    # prompt, so a Cancel there left a live token until the serve
+    # stopped. Minted in the past through the clock `#mint` already
+    # takes, so nothing here sleeps.
+    it "answers 410 with 'expired', on /host and /burl, to a token minted three minutes ago" do
+      with_host do |_db, host, _gate|
+        stale = host.import_tokens.mint(at: Time.utc - 3.minutes)
+        bearer = HTTP::Headers{"Authorization" => "Bearer #{stale}"}
+        answer = HTTP::Client.get("#{host.base_url}/host", headers: bearer)
+        answer.status_code.should eq(410)
+        answer.body.should contain("expired")
+        HTTP::Client.get("#{host.base_url}/burl", headers: bearer).status_code.should eq(410)
+      end
+    end
+
+    # "From the moment you click it": the mint is at the click on
+    # /import-link, before the browser's prompt, so "once opened" was false.
+    it "words the 410 from the lifetime constant, in the approved sentence" do
+      Burl::Serve::Host::IMPORT_LINK_EXPIRED.should eq(
+        "this import link has expired: a link lasts 2 minutes from the moment you click it; " \
+        "ask the serve page for a new one")
+    end
+
+    # The 410 is the answer of the two routes a bearer can be admitted
+    # to. Anywhere else an expired bearer is refused as any bearer is.
+    it "answers an expired bearer on a route that admits no bearer with today's 401, not 410" do
+      with_host do |_db, host, _gate|
+        stale = host.import_tokens.mint(at: Time.utc - 3.minutes)
+        bearer = HTTP::Headers{"Authorization" => "Bearer #{stale}"}
+        HTTP::Client.get("#{host.base_url}/roots", headers: bearer).status_code.should eq(401)
+      end
+    end
+
+    # Accepted (see import_token.cr): once aged, a spent link reads as
+    # expired, because nothing can tell spent from pruned. Pinned so a
+    # change to it is a decision rather than a drift.
+    it "answers a link spent while fresh, and then aged past the lifetime, as expired" do
+      with_host do |_db, host, _gate|
+        minted = Time.utc - 3.minutes
+        token = host.import_tokens.mint(at: minted)
+        host.import_tokens.spend?(token, at: minted).should be_true
+        bearer = HTTP::Headers{"Authorization" => "Bearer #{token}"}
+        HTTP::Client.get("#{host.base_url}/host", headers: bearer).status_code.should eq(410)
+      end
+    end
+
+    # The receiving burl reads the status, not the sentence -- the same
+    # contract the 401 for a spent link has.
+    it "lets the client read an expired link as a Refused with status 410" do
+      with_config do
+        with_host do |_db, host, _gate|
+          stale = Burl::Serve::Client::Bearer.new(host.import_tokens.mint(at: Time.utc - 3.minutes))
+          error = expect_raises(Burl::Serve::Client::Refused) do
+            Burl::Serve::Client.authenticate(host.base_url, stale)
+          end
+          error.status.should eq(410)
+        end
+      end
+    end
   end
 
   describe Burl::Serve::ImportToken do
@@ -1041,6 +1103,64 @@ describe Burl::Serve do
     it "does not accept the gate's session cookie as a token, though both sign with one secret" do
       gate = Burl::Serve::Gate.new
       Burl::Serve::ImportToken.new(gate.secret).spend?(gate.mint_session).should be_false
+    end
+
+    # `total_minutes.to_i` said "1 minutes" at 90 s and "0 minutes" at 30 s.
+    it "words a lifetime with the right unit and plural" do
+      Burl::Serve::ImportToken.lifetime_words(2.minutes).should eq("2 minutes")
+      Burl::Serve::ImportToken.lifetime_words(1.minute).should eq("1 minute")
+      Burl::Serve::ImportToken.lifetime_words(90.seconds).should eq("90 seconds")
+      Burl::Serve::ImportToken.lifetime_words(30.seconds).should eq("30 seconds")
+      Burl::Serve::ImportToken.lifetime_words(1.second).should eq("1 second")
+      Burl::Serve::ImportToken.lifetime_words.should eq("2 minutes")
+    end
+
+    # The Open line this closes: a token nobody fetches used to sit in the
+    # set until the serve stopped. Now it is refused AND forgotten.
+    it "refuses a token minted three minutes ago, and forgets it" do
+      tokens = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+      stale = tokens.mint(at: Time.utc - 3.minutes)
+      tokens.outstanding?(stale).should be_false
+      tokens.spend?(stale).should be_false
+      tokens.outstanding.should eq(0)
+    end
+
+    # The edge, on the injected clock. `iat` is whole seconds, so the mint
+    # instant is taken on a second boundary to make "one second short"
+    # exactly that.
+    it "is good one second short of UNSPENT_LIFETIME, and expired at it" do
+      tokens = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+      minted = Time.unix(Time.utc.to_unix)
+      token = tokens.mint(at: minted)
+      short = minted + Burl::Serve::ImportToken::UNSPENT_LIFETIME - 1.second
+      edge = minted + Burl::Serve::ImportToken::UNSPENT_LIFETIME
+      tokens.expired?(token, at: short).should be_false
+      tokens.outstanding?(token, at: short).should be_true
+      tokens.expired?(token, at: edge).should be_true
+      tokens.outstanding?(token, at: edge).should be_false
+      tokens.spend?(token, at: edge).should be_false
+    end
+
+    it "prunes expired ids when it mints, so a Cancel no longer leaks one" do
+      tokens = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+      t0 = Time.utc
+      3.times { tokens.mint(at: t0) }
+      tokens.outstanding(at: t0).should eq(3)
+      tokens.mint(at: t0 + Burl::Serve::ImportToken::UNSPENT_LIFETIME)
+      tokens.outstanding(at: t0 + Burl::Serve::ImportToken::UNSPENT_LIFETIME).should eq(1)
+    end
+
+    # "Expired" and "used" are different sentences, so a spent fresh token
+    # must not read as expired, and a forged one is neither.
+    it "calls only a genuine, aged token expired" do
+      tokens = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+      fresh = tokens.mint
+      tokens.spend?(fresh).should be_true
+      tokens.expired?(fresh).should be_false
+      other = Burl::Serve::ImportToken.new(Burl::Serve::Gate.new.secret)
+      tokens.expired?(other.mint(at: Time.utc - 3.minutes)).should be_false
+      tokens.expired?("not.a.token").should be_false
+      tokens.expired?(nil).should be_false
     end
   end
 

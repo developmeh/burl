@@ -198,6 +198,19 @@ module Burl
       # cookie exactly as it already answers a header.
       SESSION_COOKIE = "burl_session"
 
+      # The 410's body for an import link past its lifetime (#520). Worded
+      # from the constant, so that the sentence and the rule cannot drift.
+      # "From the moment you click it", not "once opened": the token is
+      # minted at the click on `/import-link`, BEFORE the browser's own
+      # "open burl?" prompt, so time spent on that prompt counts.
+      # The only routes an import link's bearer token is admitted to: see
+      # `#admit`.
+      BEARER_ROUTES = {"/host", "/burl"}
+
+      IMPORT_LINK_EXPIRED = "this import link has expired: a link lasts " \
+                            "#{ImportToken.lifetime_words} from the moment you click it; " \
+                            "ask the serve page for a new one"
+
       # Loopback, so that the typed `serve` verb still does not reach the
       # network. Exposing a `.burl` to the LAN is a second decision
       # somebody has to make out loud (ADR-0034 §6).
@@ -367,6 +380,20 @@ module Burl
           # person retrying usefully and a person retyping the same code.
           return refuse(context, 429, "too many attempts for this code; wait for it to change")
         in Gate::Verdict::Denied
+          # An import link past `ImportToken::UNSPENT_LIFETIME` (#520, Paul
+          # 2026-09-25) is told so: a 410 with the reason, which the
+          # receiving burl reads by its status. Only on the two routes a
+          # bearer can be admitted to at all -- anywhere else an expired
+          # bearer is refused exactly as an unexpired one is -- and only
+          # once `#admit` has already refused it. The route test is not
+          # redundant with this arm: `#admit` denies a bearer on every
+          # other route too. On `/burl`, `#expired?` runs after `#spend?`
+          # has REFUSED the token, so nothing was consumed and asking is
+          # harmless: it only reads the signed claims.
+          if BEARER_ROUTES.includes?(path) && (bearer = bearer_token(context)) &&
+             @import_tokens.expired?(bearer)
+            return refuse(context, 410, IMPORT_LINK_EXPIRED)
+          end
           return refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
         in Gate::Verdict::Admitted
           # fall through
@@ -426,6 +453,7 @@ module Burl
       # the serve page.
       private def admit(context : HTTP::Server::Context) : Gate::Verdict
         if bearer = bearer_token(context)
+          # The two arms are `BEARER_ROUTES`, spelled out per route.
           admitted = case context.request.path
                      when "/host" then @import_tokens.outstanding?(bearer)
                      when "/burl" then @import_tokens.spend?(bearer)
