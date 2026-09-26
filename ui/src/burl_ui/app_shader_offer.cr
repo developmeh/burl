@@ -220,9 +220,8 @@ module Burl
       end
 
       # What the strip says. ASCII only, for the reason
-      # `app_empty_state.cr` sets out at length: `Fonts.load` rasterises
-      # raylib's default 95-glyph set and nothing else, so anything
-      # outside it draws as a tofu box.
+      # `app_empty_state.cr` sets out at length: the atlas bakes only
+      # `Fonts::CODEPOINTS`, and anything outside it draws as `?`.
       #
       # It names the risk in the one sentence a person can act on. Not
       # "untrusted content" (which says nothing about what happens), and

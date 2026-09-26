@@ -1376,9 +1376,9 @@ module Burl
 
       # The line under the list: a successful no-op, whatever went
       # wrong, or what this panel is about to do -- in that order. ASCII
-      # only, like every other string this app draws -- the font atlas
-      # holds raylib's 95 default glyphs and nothing else (HANDOFF.md),
-      # so an en dash here would render as tofu.
+      # only, like every other string this app draws -- `footer.cr` says
+      # why, and why an en dash stays out even though the atlas
+      # (`Fonts::CODEPOINTS`) carries one now.
       private def browse_hint : String
         return @browse_notice.not_nil! if @browse_notice
         return @browse_error.not_nil! if @browse_error
@@ -1959,14 +1959,13 @@ module Burl
       #
       # ## Geometry, not a glyph, and that is not a style choice
       #
-      # `Fonts.load` calls `LoadFontEx` with a null codepoint list,
-      # which bakes raylib's default 95 glyphs from codepoint 32. There
-      # is no folder above 126, no arrow, no bullet -- a Unicode symbol
-      # here comes out as the atlas's tofu box, which is the trap
-      # `Footer`'s header records for `-`/`...`, #187 found for tab and
-      # `#browse_hint` found for the en dash. So a mark in this panel is
-      # either ASCII or it is drawn, and four ASCII sigils in front of
-      # four filenames is a second column of text, not a mark.
+      # The atlas bakes only `Fonts::CODEPOINTS`: there is no folder
+      # glyph in it, and a Unicode symbol outside it draws as `?`, which
+      # is the trap `Footer`'s header records, #187 found for tab and
+      # `#browse_hint` found for the en dash (which the atlas has carried
+      # since). So a mark in this panel is either ASCII or it is drawn,
+      # and four ASCII sigils in front of four filenames is a second
+      # column of text, not a mark.
       #
       # Filled shapes only: HANDOFF.md records that hardware and
       # llvmpipe agree to the byte on fills and text and *disagree* on

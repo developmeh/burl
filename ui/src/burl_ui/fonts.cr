@@ -190,7 +190,7 @@ module Burl
       # missing a face merely look like burl did before rather than fail.
       private def self.load_face(path : String?) : Raylib::Font?
         return nil unless path && File.exists?(path)
-        font = Raylib.load_font_ex(path, BASE_FONT_SIZE, CODEPOINTS.to_unsafe, CODEPOINTS.size)
+        font = load_atlas(path)
         # Same `LoadFontEx`-returns-the-default-silently check `#load`
         # documents at length; see there.
         return nil unless font.base_size == BASE_FONT_SIZE
@@ -210,7 +210,7 @@ module Burl
       def self.load(path : String? = default_path) : Raylib::Font
         return use(Raylib.get_font_default) unless path && File.exists?(path)
 
-        font = Raylib.load_font_ex(path, BASE_FONT_SIZE, CODEPOINTS.to_unsafe, CODEPOINTS.size)
+        font = load_atlas(path)
         # raylib's own failure mode for `LoadFontEx` is to silently
         # return `GetFontDefault()` (e.g. the file exists but isn't a
         # font it can parse), reporting nothing to the caller. It sets
@@ -230,6 +230,90 @@ module Burl
         # is deliberately kept to 2x or less.
         Raylib.set_texture_filter(font.texture, Raylib::TextureFilter::Bilinear.value)
         use(font)
+      end
+
+      # Where `FALLBACKS`' files are, compiled in as a store path on the
+      # `BURL_UI_FONT_PATH` pattern, so `burl-fonts` lands in burl-ui's
+      # runtime closure. Empty in a build that does not set it (a bare
+      # `crystal build`, the benches), and then every face loads exactly
+      # as it did before plan note 255 slice 2.
+      FALLBACK_DIR = {{ env("BURL_UI_FALLBACK_FONT_DIR") || "" }}
+
+      # One face's atlas: `CODEPOINTS` from `path`, plus each of
+      # `FALLBACKS`' codepoints from its own file, packed into ONE atlas
+      # that raylib's unchanged `DrawTextEx` draws. With no fallback file
+      # present this is the `LoadFontEx` call it replaced, byte for byte.
+      #
+      # Otherwise it is `LoadFontFromMemory`'s own pipeline (raylib 6.0's
+      # `rtext.c`, read, not recalled) run over a concatenated glyph
+      # array: `LoadFontData` per file, `GenImageFontAtlas` with raylib's
+      # TTF padding of 4 and its default packing, the texture, then each
+      # glyph's image re-cut from the atlas as raylib does. Every glyph
+      # is rasterised by the same stb call either way; only its place in
+      # the atlas moves, and the padding keeps bilinear sampling from
+      # reaching a neighbour. `LoadFontData` drops a codepoint its file
+      # lacks, so a fallback file without its glyph adds nothing.
+      #
+      # A fallback glyph sits on its own font's ascent (raylib offsets it
+      # by that file's metrics), so its baseline can differ from
+      # DejaVu's by a pixel; plan note 255 accepts that.
+      private def self.load_atlas(path : String) : Raylib::Font
+        extras = FALLBACKS.compact_map do |(file, cps)|
+          full = File.join(FALLBACK_DIR, file)
+          {full, cps} if !FALLBACK_DIR.empty? && File.exists?(full)
+        end
+        if extras.empty?
+          return Raylib.load_font_ex(path, BASE_FONT_SIZE, CODEPOINTS.to_unsafe, CODEPOINTS.size)
+        end
+
+        parts = [glyph_data(path, CODEPOINTS)]
+        extras.each { |(file, cps)| parts << glyph_data(file, cps) }
+        # The base face failed to parse: take `LoadFontEx`'s own answer,
+        # which the callers already know how to recognise and refuse.
+        if parts[0][1] == 0
+          return Raylib.load_font_ex(path, BASE_FONT_SIZE, CODEPOINTS.to_unsafe, CODEPOINTS.size)
+        end
+
+        total = parts.sum(&.[1])
+        glyphs = Raylib.mem_alloc((total * sizeof(Raylib::GlyphInfo)).to_u32).as(Raylib::GlyphInfo*)
+        at = 0
+        parts.each do |(ptr, count)|
+          next if ptr.null?
+          glyphs.+(at).copy_from(ptr, count)
+          at += count
+          # The images now belong to `glyphs`; only the array is freed.
+          Raylib.mem_free(ptr.as(Void*))
+        end
+
+        recs = Pointer(Raylib::Rectangle).null
+        atlas = Raylib.gen_image_font_atlas(glyphs, pointerof(recs), total, BASE_FONT_SIZE, FONT_TTF_PADDING, 0)
+        texture = Raylib.load_texture_from_image(atlas)
+        total.times do |i|
+          Raylib.unload_image(glyphs[i].image)
+          glyph = glyphs[i]
+          glyph.image = Raylib.image_from_image(atlas, recs[i])
+          glyphs[i] = glyph
+        end
+        Raylib.unload_image(atlas)
+        Raylib::Font.new(base_size: BASE_FONT_SIZE, glyph_count: total,
+          glyph_padding: FONT_TTF_PADDING, texture: texture, recs: recs, glyphs: glyphs)
+      end
+
+      # raylib's `FONT_TTF_DEFAULT_CHARS_PADDING`, the padding
+      # `LoadFontFromMemory` gives every TTF atlas.
+      FONT_TTF_PADDING = 4
+
+      # One file's glyphs for `cps`, as `LoadFontData` returns them: a
+      # pointer and a count, the count 0 when the file could not be read
+      # or holds none of them.
+      private def self.glyph_data(path : String, cps : Array(Int32)) : {Pointer(Raylib::GlyphInfo), Int32}
+        bytes = File.open(path, &.getb_to_end)
+        count = 0
+        ptr = Raylib.load_font_data(bytes.to_unsafe, bytes.size, BASE_FONT_SIZE,
+          cps.to_unsafe, cps.size, Raylib::FontType::Default.value, pointerof(count))
+        {ptr, ptr.null? ? 0 : count}
+      rescue File::Error
+        {Pointer(Raylib::GlyphInfo).null, 0}
       end
 
       # raygui keeps its *own* global font (`guiFont`) and does not

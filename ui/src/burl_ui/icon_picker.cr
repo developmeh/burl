@@ -87,10 +87,9 @@ module Burl
         # The `detail` text a failing shader's row carries, or `nil` for
         # a row with nothing to report.
         #
-        # ASCII, like every other string this app draws (`Fonts.load`
-        # rasterises raylib's default 95-glyph set and nothing else), and
-        # phrased as what happened rather than as an instruction -- there
-        # is no action the picker can offer, since the source is edited
+        # ASCII, like every other string this app draws (`footer.cr` says
+        # why), and phrased as what happened rather than as an instruction --
+        # there is no action the picker can offer, since the source is edited
         # elsewhere and the log is unreachable by design.
         def detail : String?
           case self

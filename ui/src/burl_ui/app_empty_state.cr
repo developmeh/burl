@@ -31,15 +31,14 @@ module Burl
     # ## ASCII only, deliberately
     #
     # The mockup writes these with real typography: `⏎ new note`,
-    # `⏎ first note`, `☰ menu`. None of those can be drawn — `Fonts.load`
-    # calls `LoadFontEx` with a null codepoint list, which rasterises
-    # raylib's default 95-glyph ASCII set and nothing else, so each would
-    # come out as the atlas's fallback tofu box. Spelling the key out
-    # (`Enter`, `F10`) is the same substitution `Burl::UI::Footer` already
-    # makes for `·`/`…`/`—`/`→`, and its comment carries the full
-    # reasoning. Naming the key rather than drawing its glyph also happens
-    # to be the more honest thing on a screen whose entire job is telling
-    # a first-time user which key to press.
+    # `⏎ first note`, `☰ menu`. None of those can be drawn: the atlas
+    # bakes only `Fonts::CODEPOINTS`, which has neither `⏎` nor `☰`, so
+    # each would draw as `?`. Spelling the key out (`Enter`, `F10`) is the
+    # same substitution `Burl::UI::Footer` makes for `·`/`…`/`—`/`→`, and
+    # its comment carries the full reasoning. Naming the key rather than
+    # drawing its glyph also happens to be the more honest thing on a
+    # screen whose entire job is telling a first-time user which key to
+    # press.
     class App
       # What a never-written database is *called*, and where it would go
       # if it were saved.

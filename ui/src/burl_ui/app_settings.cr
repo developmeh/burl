@@ -1777,8 +1777,8 @@ module Burl
       # palette, which says "less than fully real" about something that
       # is.
       #
-      # ASCII only, `app_empty_state.cr`'s rule: `Fonts.load` rasterises
-      # raylib's default 95-glyph set and nothing else.
+      # ASCII only, `app_empty_state.cr`'s rule: the atlas bakes only
+      # `Fonts::CODEPOINTS`, and anything outside it draws as `?`.
       #
       # **No note count, and the wording is short on purpose.** The
       # first version read "2 notes carry guidance, disabled for this

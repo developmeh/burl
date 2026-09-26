@@ -18,14 +18,13 @@ module Burl
     #
     # ## ASCII only, deliberately
     #
-    # Same constraint `footer.cr` documents at length: `Fonts.load` calls
-    # `LoadFontEx` with a null codepoint list, which rasterises raylib's
-    # default 95-glyph ASCII set and nothing else, so the mockup's
-    # `RESULTS · 6` and its `🔍` would each come out as the atlas's
-    # fallback tofu box. `·` becomes ` - ` here exactly as it does there,
-    # and the magnifier is dropped rather than transliterated -- there is
-    # no ASCII glyph that reads as one, and the field is already the only
-    # box in the pane with a caret in it.
+    # Same constraint `footer.cr` documents at length: the atlas bakes
+    # only `Fonts::CODEPOINTS`, and the mockup's `🔍` is not in it, so it
+    # would draw as `?`. `·` is in it now, and still becomes ` - ` here
+    # exactly as it does there, for that file's reason. The magnifier is
+    # dropped rather than transliterated -- there is no ASCII glyph that
+    # reads as one, and the field is already the only box in the pane
+    # with a caret in it.
     module Find
       # `·` in the mockup. Defined here rather than reached for in
       # `Footer` on purpose: these are two surfaces that happen to make

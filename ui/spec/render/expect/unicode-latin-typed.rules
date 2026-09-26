@@ -1,0 +1,11 @@
+# Plan note 255, slice 1's acceptance: é ñ ü ß ¯ typed into a note draw
+# as themselves, not as `?`. The text rules pin what was typed and what
+# the view laid out; the golden is the glyphs. A `?` in the drawn text
+# would be a different frame from the same rules, which is why this
+# golden is recorded after the slice's atlas change and checked by eye
+# against the same scenario drawn by the build before it.
+mode Tree
+format markdown
+
+body_text é ñ ü ß ¯
+body_drawn é ñ ü ß ¯

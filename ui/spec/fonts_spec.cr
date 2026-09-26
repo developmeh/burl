@@ -29,6 +29,26 @@ describe Burl::UI::Fonts do
         .each { |cp| Burl::UI::Fonts::CODEPOINTS.should contain(cp) }
     end
 
+    it "covers all of Latin-1 Supplement and Latin Extended-A" do
+      # Plan note 255, slice 1: accented letters draw rather than `?`.
+      (0xA0..0x17F).each do |cp|
+        Burl::UI::Fonts::CODEPOINTS.should contain(cp)
+      end
+    end
+
+    it "carries the characters slice 1's acceptance names" do
+      "é ñ ü ß ¯".each_char do |ch|
+        Burl::UI::Fonts::CODEPOINTS.should contain(ch.ord)
+      end
+    end
+
+    it "is 350 codepoints, so a widening is a decision rather than drift" do
+      # 95 ASCII, 224 in U+00A0..U+017F, 31 punctuation, arrows and
+      # symbols outside both. The atlas's size and memory follow from
+      # this number (plan note 255).
+      Burl::UI::Fonts::CODEPOINTS.size.should eq 350
+    end
+
     it "is sorted and duplicate-free" do
       # `LoadFontData` compacts the atlas to the codepoints the face
       # actually supplies, so order here is not load-bearing for the
@@ -38,6 +58,23 @@ describe Burl::UI::Fonts do
       list = Burl::UI::Fonts::CODEPOINTS
       list.should eq(list.uniq)
       list.should eq(list.sort)
+    end
+  end
+  describe ".FALLBACKS" do
+    it "takes only codepoints the base atlas does not already carry" do
+      # A fallback for a codepoint DejaVu has would put two glyphs for
+      # one codepoint in the atlas, and `GetGlyphIndex` would find
+      # whichever came first.
+      Burl::UI::Fonts::FALLBACKS.each do |(_file, cps)|
+        cps.each { |cp| Burl::UI::Fonts::CODEPOINTS.should_not contain(cp) }
+      end
+    end
+
+    it "covers every character of the two decorations (plan note 255, slice 2)" do
+      covered = Burl::UI::Fonts::CODEPOINTS + Burl::UI::Fonts::FALLBACKS.flat_map(&.[1])
+      ("¯\\_(ツ)_/¯" + "ಠ_ಠ").each_char do |ch|
+        covered.should contain(ch.ord)
+      end
     end
   end
 end

@@ -277,8 +277,7 @@ module Burl
 
       # The two section headers. They name **what a click does**, which
       # is the whole of the panel's affordance: there is no `x` glyph on
-      # a chip (`Fonts.load` rasterises 95 ASCII glyphs and nothing else,
-      # so a real multiplication sign draws as tofu), and a chip that
+      # a chip (see the headers' comment below for why), and a chip that
       # looked identical in both sections while meaning opposite things
       # would be the trap.
       TODO_TAG_REMOVE_LABEL = "REMOVE"
@@ -1544,11 +1543,11 @@ module Burl
       #
       # The headers say **what a click does** rather than what the chips
       # are, and that is the panel's whole affordance. There is no `x`
-      # glyph on a chip because `Fonts.load` rasterises 95 ASCII glyphs
-      # and a real multiplication sign would draw as the atlas's tofu
-      # (HANDOFF records that, and it is why this app's checkboxes are
-      # `[x]`); and two rows of identical-looking chips that meant
-      # opposite things would be the trap that replaces.
+      # glyph on a chip: when this was written the atlas was ASCII-only
+      # and a real multiplication sign drew as the fallback (U+00D7 is in
+      # `Fonts::CODEPOINTS` since plan note 255 slice 1, and the ASCII
+      # stays for `footer.cr`'s reason); and two rows of identical-looking
+      # chips that meant opposite things would be the trap that replaces.
       private def draw_todo_tag_panel : Nil
         return unless kind = @todo_tag_panel
         x, y, w, h = todo_tag_panel_bounds

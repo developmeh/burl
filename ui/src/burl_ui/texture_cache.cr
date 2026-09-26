@@ -44,8 +44,8 @@ module Burl
       # file was gone.
       Absent
 
-      # ASCII, because `Fonts.load` rasterises raylib's default 95-glyph
-      # set and anything outside it draws as tofu (HANDOFF). These
+      # ASCII, for `footer.cr`'s reason: the atlas bakes only
+      # `Fonts::CODEPOINTS`, and anything outside it draws as `?`. These
       # strings reach `expect/*.rules` through the manifest's
       # `body_images`, so they are part of an interface rather than
       # phrasing.

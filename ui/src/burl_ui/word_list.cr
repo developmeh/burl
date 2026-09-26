@@ -16,8 +16,8 @@ module Burl
     # them is a sentence a person reads and can therefore be wrong in a
     # way a golden would photograph without objecting.
     #
-    # ASCII throughout, for `Footer`'s reason: `Fonts.load` rasterises
-    # raylib's default ~95 glyphs and anything else draws as a tofu box.
+    # ASCII throughout, for `Footer`'s reason: the atlas bakes only
+    # `Fonts::CODEPOINTS`, and anything outside it draws as `?`.
     module WordList
       # `esc  del`, in the shape `find.cr` and `task_list.cr` both use --
       # the way out first, then the verb this panel is for.

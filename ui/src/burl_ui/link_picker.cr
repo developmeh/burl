@@ -49,10 +49,9 @@ module Burl
     # ## ASCII only, deliberately
     #
     # Same constraint `footer.cr` and `find.cr` both document at length:
-    # `Fonts.load` rasterises raylib's default 95-glyph ASCII set and
-    # nothing else, so a `…` or a `›` in a row label would come out as the
-    # atlas's fallback tofu box. The path separator below is ` / ` for
-    # that reason.
+    # the atlas bakes only `Fonts::CODEPOINTS`. A `…` or a `›` is in it
+    # now, and the row labels stay ASCII for `footer.cr`'s reason, so the
+    # path separator below is ` / `.
     module LinkPicker
       # How much may be typed after `[[` before this stops looking like a
       # link target being written.
@@ -377,12 +376,11 @@ module Burl
 
       # What an archived candidate is labelled with (#538).
       #
-      # A word rather than a glyph: the font atlas is raylib's default 95
-      # printable ASCII glyphs, so anything symbolic draws as the
-      # fallback box -- the same constraint `SearchResults.dropped_text`
-      # states. And a word needs no key: a person meeting this popup for
-      # the first time is told what the row is, not shown a mark to
-      # decode.
+      # A word rather than a glyph: the atlas bakes only
+      # `Fonts::CODEPOINTS`, so most symbols draw as `?` -- the same
+      # constraint `SearchResults.dropped_text` states. And a word needs no
+      # key: a person meeting this popup for the first time is told what
+      # the row is, not shown a mark to decode.
       #
       # Lower case, unlike the search band's `Archived (3)`, because that
       # is a heading over a group and this is an adjective on one row.

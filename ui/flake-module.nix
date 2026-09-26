@@ -159,6 +159,23 @@
       uiObliqueFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-Oblique.ttf";
       uiBoldObliqueFontPath = "${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-BoldOblique.ttf";
 
+      # The fallback font files for `Fonts::FALLBACKS` (plan note 255,
+      # slice 2): the glyphs DejaVu lacks that burl's decorations use,
+      # U+30C4 from IPAex Gothic and U+0CA0 from Noto Sans Kannada.
+      # COPIED into a small derivation rather than referenced from their
+      # packages, so burl-ui's runtime closure grows by these two files
+      # (6.1 MB + 0.56 MB, `stat`) and not by `noto-fonts`' 51.5 MB or
+      # `ipaexfont`'s 13.9 MB -- the plan's D3, picked. `cp` keeps no
+      # reference to the source packages, so they are build-time only.
+      # Each file was checked with `fc-query` for its codepoint on this
+      # flake's own nixpkgs.
+      burlFonts = pkgs.runCommand "burl-fonts" { } ''
+        mkdir -p $out/share/fonts
+        cp ${pkgs.ipaexfont}/share/fonts/truetype/ipaexg.ttf $out/share/fonts/
+        cp ${pkgs.noto-fonts}/share/fonts/noto/NotoSansKannada.ttf $out/share/fonts/
+      '';
+      burlFontsDir = "${burlFonts}/share/fonts";
+
       # The spellcheck dictionary (ADR-0022, ticket #113), baked into the
       # binary as a compile-time env var on exactly the pattern the two
       # font paths above use -- the store path becomes a string literal
@@ -688,6 +705,7 @@
         BURL_UI_FONT_BOLD_PATH = uiBoldFontPath;
         BURL_UI_FONT_OBLIQUE_PATH = uiObliqueFontPath;
         BURL_UI_FONT_BOLD_OBLIQUE_PATH = uiBoldObliqueFontPath;
+        BURL_UI_FALLBACK_FONT_DIR = burlFontsDir;
         # Same one-variable-covers-both arrangement as the fonts: read at
         # compile time by the `{{ env(...) }}` macro in burl_ui/spell.cr,
         # and at runtime by `Spell.default_path`.
@@ -745,6 +763,11 @@
           # to being colour-only.
           export BURL_UI_FONT_OBLIQUE_PATH=${uiObliqueFontPath}
           export BURL_UI_FONT_BOLD_OBLIQUE_PATH=${uiBoldObliqueFontPath}
+          # The fallback glyphs' files (plan note 255 slice 2), baked in
+          # the same way, so `burl-fonts` is in the runtime closure.
+          # Missing degrades to the DejaVu-only atlas, where ツ and ಠ
+          # draw as `?` as they did before.
+          export BURL_UI_FALLBACK_FONT_DIR=${burlFontsDir}
           # Same compile-time-macro arrangement as the font path above,
           # read by `{{ env("BURL_VERSION") }}` in burl_ui/version.cr.
           # Unset outside nix on purpose -- an unpackaged `crystal build`

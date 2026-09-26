@@ -111,8 +111,8 @@ module Burl
       end
 
       # `esc ↩` in the mockup's header. ASCII, for the reason
-      # `Burl::UI::Footer`'s own comment gives at length: the atlas holds
-      # raylib's default 95 glyphs, so U+21A9 would be a tofu box.
+      # `Burl::UI::Footer`'s own comment gives at length: U+21A9 is not in
+      # `Fonts::CODEPOINTS`, so it would draw as `?`.
       FIND_HINT = "esc  enter"
 
       # --- geometry ----------------------------------------------------

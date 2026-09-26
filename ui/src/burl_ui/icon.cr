@@ -97,11 +97,12 @@ module Burl
       # resolves to.
       #
       # `glyph` is **ASCII**, and that is a hard constraint rather than a
-      # style choice -- `Fonts.load` rasterises raylib's default 95-glyph
-      # set and nothing else, so a U+25C6 diamond or a U+2022 bullet draws
-      # as the atlas's fallback tofu box. `app_context_menu.cr` documents
-      # the same limit for its `[x]`/`[ ]` markers, and it was checked by
-      # rendering rather than reasoned about (HANDOFF.md).
+      # style choice -- the atlas bakes only `Fonts::CODEPOINTS`, and a
+      # U+25C6 diamond is not in it, so it would draw as `?` (a U+2022
+      # bullet is in it now; the rule stays so an icon never depends on
+      # what the atlas carries). `app_context_menu.cr` documents the same
+      # limit for its `[x]`/`[ ]` markers, and it was checked by rendering
+      # rather than reasoned about (HANDOFF.md).
       record Builtin,
         id : String,
         label : String,

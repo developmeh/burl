@@ -53,9 +53,9 @@ module Burl
       # the band itself having to change size.
       #
       # This is what a table's header separator and its column rules
-      # are (ticket #84), and it is *why* they are rectangles: `Fonts.load`
-      # rasterises raylib's default 95-glyph ASCII set, so U+2500 box
-      # drawing draws as the fallback glyph. Verified by rendering, not
+      # are (ticket #84), and it is *why* they are rectangles: U+2500 box
+      # drawing is not in `Fonts::CODEPOINTS`, so it draws as the fallback
+      # glyph. Verified by rendering when the atlas was ASCII-only, not
       # assumed -- the same trap `#append_list`'s marker comment records.
       record SpanBox, dy : Int32, w : Int32, h : Int32
 

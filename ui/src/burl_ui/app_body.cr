@@ -1596,9 +1596,8 @@ module Burl
       # Tab inserts **spaces**. The buffer, and therefore the `.burl`
       # file, never holds a `\t` that burl put there.
       #
-      # The decision turns on one measured fact: `Fonts.load` calls
-      # `LoadFontEx` with a null codepoint list, which bakes raylib's
-      # default 95 glyphs ordered from codepoint 32 — so **tab is
+      # The decision turns on one measured fact: `Fonts.load` bakes
+      # `Fonts::CODEPOINTS`, which starts at codepoint 32 -- so **tab is
       # codepoint 9 and is below the atlas entirely**. There is no glyph
       # for one, `#measure_text` returns whatever the fallback measures,
       # and nothing anywhere expands one to a tab stop.

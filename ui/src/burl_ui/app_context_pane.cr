@@ -72,11 +72,10 @@ module Burl
     # ## ASCII only, same constraint the footer already established
     #
     # `Burl::UI::Footer`'s own comment gives the reasoning at length:
-    # `Fonts.load` calls `LoadFontEx` with a null codepoint list, which
-    # rasterises raylib's default 95-glyph ASCII set and nothing else,
-    # so the mockup's `↩` (backlink), `↪` (link out) and `⌄` (the column
-    # header's collapse chevron) would each come out as the atlas's
-    # fallback tofu box. The substitutions are stated one by one below.
+    # the atlas bakes only `Fonts::CODEPOINTS`, and the mockup's `↩`
+    # (backlink), `↪` (link out) and `⌄` (the column header's collapse
+    # chevron) are not in it, so each would draw as `?`. The
+    # substitutions are stated one by one below.
     class App
       # Fixed, and off the right edge of the window -- no `Splitter`, no
       # second draggable divider (this is v1 of the column, and the plan

@@ -120,7 +120,7 @@ module Burl
       # say for themselves -- both are just a note title. An attachment
       # row is already unambiguous: it is a filename with a size after
       # it, under a header that says ATTACHMENTS. The mockup's own `📎`
-      # would be an atlas tofu box here (see the ASCII note in
+      # would draw as `?` here (see the ASCII note in
       # `app_context_pane.cr`), and its ASCII stand-ins are worse than
       # nothing -- `@ ` reads as an email address or a todo.txt context,
       # `# ` as a heading, `- ` as a list bullet that the other two
