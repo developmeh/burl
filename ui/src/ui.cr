@@ -275,6 +275,19 @@ end
 argument = ARGV[0]?
 path = nil.as(String?)
 
+# An EMPTY argument is refused, not expanded. `File.expand_path("")` is
+# the current directory, and `Database.open` on a directory died with
+# `DB::ConnectionRefused` before the App existed, leaving a crash report
+# that named no database. A launcher with an empty `%u` reaches this, as
+# a demo script did in #520. It is refused the way an unreadable
+# `burl://` link is: a sentence and exit 1. No argument at all still
+# means an untitled notebook.
+if argument && argument.empty?
+  STDERR.puts "burl: the argument is empty, so it names no file to open."
+  STDERR.puts "  Pass a .burl path, or no argument for an untitled notebook."
+  exit 1
+end
+
 # #520 S2: an import link is handed to a running burl rather than opened
 # here, and it is handled BEFORE `.parse` because `.parse` answers nil
 # for a link naming this machine -- which, falling into the path branch
@@ -397,7 +410,26 @@ if argument
     # `%u` entry for an ordinary double-click, so it is unwrapped back
     # into the path it always was; anything else is taken verbatim,
     # exactly as before #520.
+    #
+    # Two arguments here name no file, and both crashed before the App
+    # existed, leaving a crash report, just as the empty argument above
+    # did. `file://` with no host and no path is handed back unchanged by
+    # `strip_file_scheme`, then expanded to `<cwd>/file:`, which does not
+    # exist. A directory -- `.`, or `file:///`, which unwraps to `/` --
+    # reached `Database.open` and died with `DB::ConnectionRefused`. Both
+    # are refused in the empty argument's shape. (`burl://open/<dir>` is
+    # refused earlier, by its own arm, as not a burl database.)
+    if argument == Burl::UI::BurlUrl::FILE_SCHEME
+      STDERR.puts "burl: #{argument} has no path, so it names no file to open."
+      STDERR.puts "  Pass a .burl path, or no argument for an untitled notebook."
+      exit 1
+    end
     path = File.expand_path(Burl::UI::BurlUrl.strip_file_scheme(argument))
+    if File.directory?(path)
+      STDERR.puts "burl: #{path} is a directory, so it names no file to open."
+      STDERR.puts "  Pass a .burl path inside it, or no argument for an untitled notebook."
+      exit 1
+    end
   end
 end
 

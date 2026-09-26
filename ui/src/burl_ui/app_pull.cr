@@ -175,12 +175,14 @@ module Burl
       @pull_via_link : Bool = false
       @pull_link_address : String = ""
 
-      # The three refusals a link can meet, in Paul's approved words
-      # (2026-09-23). Constants because `ui.cr` prints the first two on
-      # stderr when no burl is running to show them.
+      # The refusals a link can meet, in Paul's approved words (2026-09-23;
+      # the expired one 2026-09-25, when unspent links got a lifetime).
+      # Constants because `ui.cr` prints the first two on stderr when no
+      # burl is running to show them.
       PULL_SAME_MACHINE    = "this link names this machine; a notebook is never imported into itself"
       PULL_UNREADABLE_LINK = "this is not a burl link this version can read"
       PULL_LINK_SPENT      = "this link has been used; ask the serve page for a new one"
+      PULL_LINK_EXPIRED    = "this link has expired; ask the serve page for a new one"
 
       # Open the panel onto `url` and start its pull. Every refusal lands
       # in the panel's error line, where a person clicking a link in a
@@ -243,7 +245,13 @@ module Burl
                 nil
               end)
           rescue ex : Burl::Serve::Client::Refused
-            @pull_failed = ex.status == 401 ? PULL_LINK_SPENT : ex.message
+            # By status, not sentence: 401 is a spent (or foreign) link,
+            # 410 one past `ImportToken::UNSPENT_LIFETIME`.
+            @pull_failed = case ex.status
+                           when 401 then PULL_LINK_SPENT
+                           when 410 then PULL_LINK_EXPIRED
+                           else          ex.message
+                           end
           rescue ex
             @pull_failed = "#{ex.class}: #{ex.message}"
           ensure
