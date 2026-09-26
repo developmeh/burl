@@ -278,6 +278,40 @@ describe "#525: guidance as an object hung off a note" do
       end
     end
 
+    # A Theirs resolution on a guidance row goes through `Guidance#set_line`,
+    # whose rows and rehash now commit as one transaction. `Conflicts.resolve!`
+    # writes FIRST and stamps the row resolved AFTER, so a write that rolls
+    # back leaves the conflict pending and the line untouched -- never a
+    # resolution recorded and not applied. The failure is injected through a
+    # trigger that aborts the rehash's object insert, because `resolve!`
+    # builds its own `Guidance` and has no merkle to swap; the message is
+    # asserted by name so a fixture that failed for any other reason (a
+    # refused write, say) cannot pass for this one.
+    it "a guidance resolution whose rehash fails records nothing" do
+      with_fork do |home, copy_path, _|
+        sid = guidance_line_sid(home, "Alpha", 0)
+        with_copy(copy_path) do |copy, _, guidance|
+          guidance.set_line(guidance_line_sid(copy, "Alpha", 0), "theirs rewrote this line")
+        end
+        Burl::Guidance.new(home.db).set_line(sid, "mine rewrote it differently")
+        home.save
+        home.import_from!(copy_path)
+        row = home.pending_conflicts.first
+        row.guidance?.should be_true
+
+        home.db.exec "CREATE TRIGGER inject_rehash_failure BEFORE INSERT ON objects " \
+                     "BEGIN SELECT RAISE(ABORT, 'injected: the rehash failed'); END"
+        expect_raises(Exception, /injected: the rehash failed/) do
+          Burl::Conflicts.resolve!(home, row.id, Burl::Conflicts::Resolution::Theirs)
+        end
+        home.db.exec "DROP TRIGGER inject_rehash_failure"
+
+        home.pending_conflicts.map(&.id).should eq([row.id])
+        Burl::Guidance.new(home.db).of(note_titled(home, "Alpha").id).find! { |l| l.stable_id == sid }
+          .text.should eq("mine rewrote it differently")
+      end
+    end
+
     # **What pins the `&& !guidance` in `Conflicts.pending`'s `view`,
     # which the example above cannot.**
     #
