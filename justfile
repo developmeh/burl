@@ -180,7 +180,7 @@ default:
 #    Most of these checks `touch $out` and answer it vacuously;
 #    `burl-ui-render` does not, its `$out` being a directory of
 #    generated PNGs and per-scenario logs, so it can answer `no` on a
-#    run where all 170 scenarios passed. A flag that can turn a green
+#    run where every scenario passed. A flag that can turn a green
 #    check red is not a way to read a number off it.
 
 # Everything, gated: refuse on untracked files, nix flake check, print the counts.
@@ -791,7 +791,7 @@ ui:
 
 # ---------------------------------------------------------------------
 
-# Verify the 170 render scenarios on this machine, without touching the
+# Verify every render scenario on this machine, without touching the
 # goldens.
 #
 # `checks.burl-ui-render` runs the identical harness inside `just check`,
@@ -811,10 +811,10 @@ render out="":
     "{{ just_executable() }}" _scenario-census || exit 1
     {{ strip }} nix run .#verify-render -- {{ out }}
 
-# Re-record all 170 goldens, then say what actually moved.
+# Re-record every golden, then say what actually moved.
 #
 # Split from `render` above rather than folded into it with a flag,
-# because the two have opposite risk profiles -- one reads 170 files and
+# because the two have opposite risk profiles -- one reads every golden and
 # one overwrites them -- and a single name that could mean either is a
 # name you will eventually type in the wrong mood. `just render` is
 # always safe to run. `just goldens` never is.
@@ -844,7 +844,7 @@ render out="":
 #     off the top of the terminal before you have finished reading it.
 #     Update the `.rules` first, then re-record. In that order, always.
 #
-#   - `git status` on the golden directory, because "170 files rewritten"
+#   - `git status` on the golden directory, because "every file rewritten"
 #     and "3 files changed" are the same run and completely different
 #     news, and a recording that changes nothing means you re-recorded
 #     the wrong thing.
@@ -888,6 +888,7 @@ goldens:
     done < <(grep '^FAIL' "$log")
 
     grep -E '^(WROTE|SKIP|FAIL)' "$log" | tail -n 20
+    awk '/^RENDERER fingerprint written/ { p = 1; print; next } p && /^    / { print; next } { p = 0 }' "$log"
     echo
     echo "  wrote:   $(grep -c '^WROTE' "$log")"
     echo "  skipped: $(printf '%s' "$skipped_names" | grep -c . || true)"
@@ -910,9 +911,9 @@ goldens:
     fi
 
     echo
-    echo "what moved in the golden directory:"
-    git status --short ui/spec/render/golden | sed 's/^/  /'
-    if [ -z "$(git status --porcelain ui/spec/render/golden)" ]; then
+    echo "what moved in the golden directory and its renderer fingerprint:"
+    git status --short ui/spec/render/golden ui/spec/render/golden.renderer | sed 's/^/  /'
+    if [ -z "$(git status --porcelain ui/spec/render/golden ui/spec/render/golden.renderer)" ]; then
       echo "  (nothing -- every golden re-recorded byte-identical)"
     fi
     echo
