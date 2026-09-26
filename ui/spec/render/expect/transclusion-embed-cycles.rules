@@ -1,0 +1,21 @@
+# Plan note 188, slice 1: DEPTH ONE. `A nested note` holds a line that
+# embeds itself, one of a two-note cycle, a list item and a quote line
+# that each embed themselves. On ba186c62 this frame could not be taken:
+# a card laid its line out through `#append_block`, whose paragraph arm
+# made another card, and burl-ui died with SIGSEGV (the coordinator's
+# seat measured 12,591 frames). The guard in
+# `#append_paragraph_with_embeds` is the fix; with it removed this
+# scenario fails as "burl-ui exited nonzero", `Stack overflow`.
+#
+# Every card draws its line's reference as TEXT, one level down -- the
+# plan's decision B. A list item holding only an embed draws its bullet on
+# its own row and the card under it: no frame drew that state, and it is
+# left as it is, like a task item holding one. The card still gets its bottom
+# margin row there: before it did, the next item was drawn in the band's
+# padding, its bullet under the band.
+mode Tree
+selected 3
+body_drawn A nested note\n\nA nested note ›\n![[A nested note|me]]\n\nGetting started ›\n![[A nested note|back]]\n\nA nested note ›\n![[A nested note|quote]]\n\n- first item\n- \nA nested note ›\n- ![[A nested note|item]]\n\n- a nested one\n\nputs "hello"
+body_lines 19
+body_links none
+links_out Getting started, A nested note

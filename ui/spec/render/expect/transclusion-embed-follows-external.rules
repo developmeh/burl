@@ -1,0 +1,14 @@
+# Plan note 188, slice 1, the AC's second half from ANOTHER writer:
+# `external/transclusion-embed-follows-external.write` rewrites the
+# embedded line on a second connection at frame 2, while the host is on
+# screen, and the card shows the new text by the capture. The host's own
+# buffer never changed, so only `StructuredKey`'s embed generation --
+# bumped by `#adopt_external_change_work!` -- can have made the layout
+# rebuild.
+#
+# The absence control is transclusion-embed-nav: the same world with no
+# write, drawing `Depth 2, ...`.
+mode Tree
+selected 5
+body_drawn Second root note\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note ›\nDepth 3, rewritten by another writer while the host was on screen.\n\nAnd my own line after it, back at the host's margin with a blank row between.
+links_out A nested note

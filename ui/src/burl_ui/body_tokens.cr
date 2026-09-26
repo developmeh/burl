@@ -435,6 +435,18 @@ module Burl
         end
         merged.sort_by!(&.start_col)
       end
+
+      # `tokens` with every `:link` token that begins one column after a
+      # column in `bangs` widened back over it -- the `!` of an embed, which
+      # the drawn text cannot recognise on its own (see
+      # `BodyDisplay.embed_bangs`). A token that does not start there is
+      # untouched, so a `!` of prose beside an ordinary link stays prose.
+      def self.widen_links(tokens : Array(Token), bangs : Array(Int32)) : Array(Token)
+        return tokens if bangs.empty?
+        tokens.map do |t|
+          t.kind == :link && bangs.includes?(t.start_col - 1) ? t.copy_with(start_col: t.start_col - 1) : t
+        end
+      end
     end
   end
 end

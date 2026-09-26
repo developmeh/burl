@@ -1,0 +1,25 @@
+# Plan note 188, slice 1, frame T2: a line of `A nested note` in place in
+# `Second root note`, as a card. The host's source is four lines, the
+# embed alone on the third; seed/transclusion-embed-nav.sql says why the
+# world is built that way.
+#
+# `body_drawn` is the claim: the card is its own rows between the host's
+# two lines -- a blank margin row, the header (`A nested note ›`), the
+# line RENDERED (`**bold**` drawn as `bold`, the id nowhere), a blank
+# margin row -- and the host's text is untouched either side of it.
+#
+# `body_links none` is the other half: the card is inert in slice 1 (its
+# follow is slice 3), so a card that grew a link would add an entry here.
+#
+# LINKS OUT is the UI-list half of slice 2, taken because T2 draws it:
+# the source note, as a resolved row.
+mode Tree
+selected 5
+format markdown
+body_text # Second root note\n\nThe claim I keep citing, which lives in another note and follows it:\n![[A nested note::00000000000000000000000000000188|Depth 2, with a bold claim]]\nAnd my own line after it, back at the host's margin with a blank row between.
+body_drawn Second root note\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note ›\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\nAnd my own line after it, back at the host's margin with a blank row between.
+body_lines 8
+body_links none
+body_actions none
+links_out A nested note
+attachments none

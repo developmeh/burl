@@ -136,6 +136,23 @@ module Burl
         out
       end
 
+      # The drawn column of the `!` in front of every embed on `line`
+      # (`![[Title::<line id>]]`, plan note 188), given `line`'s hidden
+      # runs.
+      #
+      # Needed because the source view tokenises the *drawn* text, where
+      # the id is gone and `![[Title|label]]` reads as an unbound link --
+      # which `WikiLinks` deliberately does not widen over its `!`. Only
+      # the buffer line still says it is an embed, so the question is
+      # asked of it and answered in drawn columns (frame T3 colours the
+      # `!` as part of the link).
+      def self.embed_bangs(line : String, runs : Array(Run)) : Array(Int32)
+        return [] of Int32 unless line.includes?("![[")
+        Burl::WikiLinks.extract(line).compact_map do |ref|
+          visible_col(runs, ref.start) if ref.transclude
+        end
+      end
+
       # Drawn column -> the buffer column it names.
       #
       # The inverse of `#visible_col` everywhere that has an inverse. At

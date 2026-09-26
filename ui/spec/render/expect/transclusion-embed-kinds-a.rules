@@ -1,0 +1,25 @@
+# Plan note 188, slice 1: the markdown kinds of source line Paul approved
+# on 2026-09-26, one card each (frames Q1, Q2, Q4, Q5; Q3's box drawn).
+# The line keeps its look: the heading's `#` is gone and it is drawn at
+# heading size, bold, in the heading colour (the golden); a list item and
+# a nested one keep `- `, the nested one at the card's margin; the tasks
+# keep `[ ] ` and `[x] `; the quote keeps its indent (the golden).
+#
+# The three references to `Welcome` near the foot are NOT cards -- inside a
+# sentence, glued to `wow`, inside a fence -- so they are two `body_links`
+# (the fence draws its text) and `links_out` is still `A nested note` alone:
+# the column lists what draws as a card (the coordinator's ruling on
+# ba186c62). Without that restriction it read `A nested note, Welcome`.
+#
+# `body_actions` is the inertness claim. The only toggles are the host's
+# OWN two tasks at the foot. An embedded box that carried an action -- a
+# write into the source, which is the tick-through slice's and not this
+# one's -- would add an entry here.
+mode Tree
+selected 1
+body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n\nA nested note ›\nA nested note\n\nA nested note ›\n- second item\n\nA nested note ›\n- a nested one\n\nA nested note ›\n[ ] write the ADR\n\nA nested note ›\n[x] read the ticket\n\nA nested note ›\nThe render is deterministic across sessions on this host.\n\nA citation of ![[Welcome|start]] inside a sentence, and wow![[Welcome|wow]]\n\n![[Welcome|code]]\n\n[x] a done task of the host's own\n[ ] an open one of the host's own
+body_lines 28
+body_links Welcome, Welcome
+body_actions todo-toggle:0 | todo-toggle:1
+links_out A nested note
+task_counts 1 open - 1 done

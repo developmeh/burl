@@ -5875,3 +5875,41 @@ guidance-not-saved	expand-all,down,toggle-guidance-box,edit-guidance,type:Always
 guidance-not-saved-solarized-light	theme-next,expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape	4	1280x800
 guidance-not-saved-one-light	theme-next,theme-next,expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape	4	1280x800
 guidance-not-saved-narrow	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape
+
+# Plan note 188, slice 1: transclusion -- another note's line drawn in
+# place as a card. At 1280x800 because the frames are drawn there (Paul,
+# 2026-09-25: "it's also ok to treat these renders at normal desktop
+# resolutions"); at 800x450 the body pane is 180px and a card is a column
+# of wrapped words.
+#
+# Each world is built by `seed/<name>.sql`, which pins the source line's
+# block id -- a fresh UUIDv7 in every fixture otherwise -- and makes the
+# host a markdown note. `-edit-raw` and both `-follows-*` share `-nav`'s
+# world by symlink; `-kinds-a-hide-done` shares `-kinds-a`'s.
+#
+#   -nav               T2: the card
+#   -dangling          T4: no block carries the id -- greyed, `line missing`
+#   -edit-raw          T3: edit mode, the reference raw, its id hidden
+#   -follows-external  the AC's "the embed follows", from another writer:
+#                      `external/<name>.write` rewrites the line at frame 2
+#   -follows-edit      the same, in this session: edit the source, leave,
+#                      select the host. Clicks, not `down`s: see its .rules
+#   -kinds-a           the approved markdown kinds (Q1, Q2, Q4, Q5)
+#   -kinds-a-hide-done ...under the host's Hide done: an embedded done task
+#                      stays (Paul, 2026-09-26)
+#   -kinds-b           todo.txt, plain, richtext (as text), a fence line, an
+#                      escaped `\![[...]]`, and references that are not cards
+#   -cycles            DEPTH ONE: self, two-note, list-item and quote cycles
+#                      (crashed burl-ui before the guard)
+#   -follows-tasks-tick  kinds-b, the embedded todo.txt line ticked from the
+#                      TASKS overlay, back to the host
+transclusion-embed-nav	expand-all,down,down,down,down,down	4	1280x800
+transclusion-embed-dangling	expand-all,down,down,down,down,down	4	1280x800
+transclusion-embed-edit-raw	expand-all,down,down,down,down,down,edit-body	4	1280x800
+transclusion-embed-follows-external	expand-all,down,down,down,down,down	6	1280x800
+transclusion-embed-follows-edit	expand-all,down,down,down,edit-body,click:400:62,type:Edited here: ,escape,click:100:128	4	1280x800
+transclusion-embed-kinds-a	expand-all,down	4	1280x800
+transclusion-embed-kinds-a-hide-done	expand-all,down,toggle-completed-tasks	4	1280x800
+transclusion-embed-kinds-b	expand-all,down	4	1280x800
+transclusion-embed-cycles	expand-all,down,down,down	4	1280x800
+transclusion-embed-follows-tasks-tick	expand-all,down,tasks,click:406:194,escape	4	1280x800

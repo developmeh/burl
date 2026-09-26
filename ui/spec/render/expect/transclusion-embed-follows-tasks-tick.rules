@@ -1,0 +1,18 @@
+# Plan note 188, slice 1: kinds-b's world, and the embedded todo.txt line
+# ticked from the TASKS overlay -- a write this session makes to ANOTHER
+# note, through no editor -- then back to the host with Escape. The card
+# reads `[x]`.
+#
+# **What this does and does not prove, measured.** The coordinator's seat
+# named this path as one the body memo missed. It did not: with
+# `#embed_writes_key` forced to nil this scenario still drew `[x]`, and
+# neither `@embed_generation` bump fired -- returning from the overlay
+# reloads the host's buffer, and `BodyMemo` misses on new line objects.
+# So this is a regression test for the path, not evidence the key was
+# needed on it. The key is kept as the named choke point every local write
+# ends in (`TreeView#replace_items`), which `ContextLinksKey` already
+# relies on.
+mode Tree
+selected 1
+body_drawn Getting started\n\nA todo.txt line open and done, a plain line, a richtext line and a fence line:\n\nSecond root note ›\n[x] (B) Review the render goldens +burl\n\nSecond root note ›\n[x] Buy milk @errands\n\nWelcome ›\nStart here.\n\nAnother one ›\nBold, italic, and coloured runs\n\nA nested note ›\n```crystal\n\n![[Another one|escaped]]\n\nInside a sentence ![[A nested note|Depth 2]] is not a card, and ![[Welcome]] is not an\nembed.
+links_out Second root note, Welcome, Another one, A nested note, Another one (new)

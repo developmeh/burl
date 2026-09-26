@@ -40,6 +40,15 @@ describe Burl::UI::BodyDisplay do
       Burl::UI::BodyDisplay.visible(line, runs).should eq "see [[Storage engine|the notes]]"
     end
 
+    # Plan note 188, slice 1 (frame T3): the embed form hides its line id
+    # exactly as a bound link hides a note id, and keeps the `!`.
+    it "hides an embed's line id and keeps the ! and the label" do
+      line = "![[A nested note::#{id}|Depth 2, with a bold claim]]"
+      runs = Burl::UI::BodyDisplay.runs(line)
+      runs.size.should eq 1
+      Burl::UI::BodyDisplay.visible(line, runs).should eq "![[A nested note|Depth 2, with a bold claim]]"
+    end
+
     it "returns runs ascending, one per bound link" do
       line = "#{bound} and [[Ideas::#{id}]]"
       runs = Burl::UI::BodyDisplay.runs(line)

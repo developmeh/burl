@@ -2807,6 +2807,9 @@ module Burl
         # deletion. When the merge `diverged` the buffer no longer
         # spells the note and gets rebuilt from the database below.
         merge = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
+        # Any line this flush wrote may be drawn in another note as an
+        # embed (plan note 188); see `StructuredKey`'s last entry.
+        embeds_moved!
         # Styling rides the *same* flush the text does rather than
         # getting a save path of its own, and that is the point: spans
         # are character offsets into the body, so a build that could
@@ -3253,6 +3256,16 @@ module Burl
         # one the field's name claims: did `PRAGMA data_version` move,
         # and did this session finish adopting the move.
         @db.note_external_change! if version != @db_data_version
+        # Another writer may have moved a line an open note embeds (plan
+        # note 188), which `#reload_from_disk!` cannot see when the open
+        # note itself is unchanged; see `StructuredKey`'s last entry.
+        # The CONTEXT column's embed rows are on the dangling list's clock,
+        # so they are re-read here too, or a line deleted elsewhere would
+        # vanish from the body's card and stay live in LINKS OUT.
+        if version != @db_data_version
+          embeds_moved!
+          refresh_dangling_links!
+        end
         @db_data_version = version
         @torn_read_since = nil
 

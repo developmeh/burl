@@ -148,6 +148,8 @@ module Burl
         # same terms and for the same reason.
         @@token_colors = build_token_colors
         @@link_dangling = build_link_dangling
+        @@embed_band = build_embed_band
+        @@embed_band_dangling = build_embed_band_dangling
         theme
       end
 
@@ -560,6 +562,52 @@ module Burl
         color(@@current.base08.dimmed)
       end
 
+      # --- the embed card (plan note 188, slice 1) ----------------------
+      #
+      # The tinted band an embed, `![[Title::<line id>]]`, is drawn on:
+      # another note's line, in place, as a card. Not ink -- a fill behind
+      # ink, like the table rules `app_markdown.cr` keeps -- but a role
+      # here because it is *made of* two roles and has to follow them:
+      # the page, moved a little toward `#link`, so the card reads as
+      # "this is somewhere else" in the link's own hue, and on a dark page
+      # it lightens rather than vanishing.
+      #
+      # `Theme::RGB#toward`, the byte-space mix Paul ruled on for the
+      # chrome (#250), so a band is exact bytes rather than a float.
+      # **7%** is read off frame `T2-embed-nav.svg`, whose band sits
+      # 6.5-6.9% of the way from its page to its link colour per channel.
+      # Under `Theme::BURL` it is (228, 236, 245).
+      #
+      # The plan asked for a role "derived from `Palette.panel`", and
+      # there is no such role: `def self.panel` appears nowhere in
+      # ui/src or raylib-widgets/src (measured 2026-09-26). The
+      # coordinator ruled this derivation instead.
+      EMBED_BAND_MIX = 7
+
+      # The dangling card's band: the page moved **3%** toward `#text`,
+      # which is neutral -- a card that points at nothing drops the
+      # link's hue from its fill as `#link_dangling` does from its ink.
+      # 3% is `T4-embed-dangling.svg`'s band against its page, and under
+      # `Theme::BURL` it gives (240, 240, 240), the frame's exact bytes.
+      EMBED_BAND_DANGLING_MIX = 3
+
+      # Cached with one writer, `.current=`, like `#link_dangling`.
+      def self.embed_band : Raylib::Color
+        @@embed_band ||= build_embed_band
+      end
+
+      def self.embed_band_dangling : Raylib::Color
+        @@embed_band_dangling ||= build_embed_band_dangling
+      end
+
+      private def self.build_embed_band : Raylib::Color
+        color(@@current.base00.toward(@@current.base08, EMBED_BAND_MIX))
+      end
+
+      private def self.build_embed_band_dangling : Raylib::Color
+        color(@@current.base00.toward(@@current.base05, EMBED_BAND_DANGLING_MIX))
+      end
+
       # --- code roles ---------------------------------------------------
       #
       # The four kinds `body_tokens.cr` emits inside a fenced block, and
@@ -686,6 +734,8 @@ module Burl
       # the order Crystal happens to initialise two class variables in.
       @@token_colors : Hash(Symbol, Raylib::Color)? = nil
       @@link_dangling : Raylib::Color? = nil
+      @@embed_band : Raylib::Color? = nil
+      @@embed_band_dangling : Raylib::Color? = nil
 
       # Starts at zero rather than at one, so "nothing has set the
       # palette yet" and "the palette is the default" are the same

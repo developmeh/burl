@@ -120,13 +120,16 @@ module Burl
     # renderer eliding the id needs), for an unbound one it is where an
     # id *would* be inserted (what the binder needs). One field answers
     # both questions because they are the same offset.
+    #
+    # `transclude` is the `![[Text::id]]` form -- see `.transclusion`.
     record Ref,
       target : String,
       label : String?,
       start : Int32,
       size : Int32,
       id : String?,
-      id_at : Int32 do
+      id_at : Int32,
+      transclude : Bool = false do
       # What a reader should see: the label when there is one, the
       # target otherwise. Never the id -- that half is machinery, and
       # nothing displays it.
@@ -263,7 +266,7 @@ module Burl
           next
         end
         if ref = parse(chars[(open + 2)...close].join, open, close + 2 - open)
-          refs << ref
+          refs << transclusion(ref, chars, open)
         end
         # Past the closing brackets, so `[[a]]` cannot be re-entered
         # from inside itself and `]]` is never read as the start of
@@ -321,6 +324,46 @@ module Burl
     # same question.
     def self.on(body : String, pos : Int32) : Ref?
       extract(body).find(&.covers?(pos))
+    end
+
+    # `ref` widened over a `!` written immediately before its `[[` and
+    # marked `transclude`, or `ref` unchanged (plan note 188, slice 1).
+    #
+    #     ![[A nested note::0191f3...|Depth 2]] -> line 0191f3..., drawn in place
+    #
+    # Under `![[` the id half names a **line** (`blocks.stable_id`); under
+    # `[[` it names a **note**. Both are 32 lowercase hex, so nothing here
+    # can tell them apart and nothing tries: the prefix says which table
+    # to look in. A line id written without it is a bound note link that
+    # dangles, as it did before this form existed.
+    #
+    # **Only a bound link becomes an embed.** `![[Title]]` names no line,
+    # and resolving it by title to a whole note is a later slice (the
+    # plan's decision E); until then it stays a `!` of prose beside an
+    # ordinary link.
+    #
+    # `start` and `size` cover the `!`, so everything that treats a link
+    # as one run -- the caret's atomic token, the source view's colour,
+    # `#literal` -- treats the embed as one run without knowing the
+    # prefix exists. `id_at` is absolute and the id did not move.
+    #
+    # **`\![[...]]` is not an embed** (the coordinator's ruling,
+    # 2026-09-26): a backslash before the `!` is CommonMark's escape and
+    # says "this `!` is a character". An odd run of backslashes escapes
+    # it, an even run is escaped backslashes and leaves it an embed --
+    # CommonMark's own counting. cmark consumes the backslash, so the
+    # reading view asks this of the raw source span, not of the text
+    # node it drew.
+    private def self.transclusion(ref : Ref, chars : Array(Char), open : Int32) : Ref
+      return ref unless ref.bound? && open > 0 && chars[open - 1] == '!'
+      slashes = 0
+      at = open - 2
+      while at >= 0 && chars[at] == '\\'
+        slashes += 1
+        at -= 1
+      end
+      return ref if slashes.odd?
+      ref.copy_with(start: ref.start - 1, size: ref.size + 1, transclude: true)
     end
 
     private def self.parse(inner : String, start : Int32, size : Int32) : Ref?

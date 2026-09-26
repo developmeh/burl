@@ -1,0 +1,13 @@
+# Plan note 188, slice 1, frame T4: the same host, and no block carries
+# the embed's line id -- a deleted line, or one re-minted by an opaque
+# write. The card is greyed and says why in its header, and its body is
+# the label as minted. Nothing resolves by content (the citations plan).
+#
+# The absence control is transclusion-embed-nav, which differs from this
+# world by one UPDATE and draws the live card and `A nested note`.
+mode Tree
+selected 5
+body_drawn Second root note\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note › line missing\nDepth 2, with a bold claim\n\nAnd my own line after it, back at the host's margin with a blank row between.
+body_lines 8
+body_links none
+links_out A nested note (line missing)

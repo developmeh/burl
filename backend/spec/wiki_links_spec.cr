@@ -307,6 +307,74 @@ describe Burl::WikiLinks do
     end
   end
 
+  describe "the embed form, ![[Text::line id]] (plan note 188, slice 1)" do
+    it "marks a bound link with a ! before it, and widens it over the !" do
+      body = "cite ![[A nested note::#{ID}|Depth 2]] here"
+      ref = Burl::WikiLinks.extract(body)[0]
+      ref.transclude.should be_true
+      ref.id.should eq(ID)
+      ref.target.should eq("A nested note")
+      ref.label.should eq("Depth 2")
+      ref.start.should eq(5)
+      body[ref.start, ref.size].should eq("![[A nested note::#{ID}|Depth 2]]")
+      # The id did not move, so the hidden run is still exactly the id.
+      body[ref.id_at, ref.id_size].should eq("::#{ID}")
+      ref.literal(body).should eq("![[A nested note|Depth 2]]")
+    end
+
+    it "is an embed at the very start of the body" do
+      ref = Burl::WikiLinks.extract("![[A::#{ID}]]")[0]
+      ref.transclude.should be_true
+      ref.start.should eq(0)
+    end
+
+    it "is not an embed without the ! immediately before the brackets" do
+      {
+        "[[A::#{ID}]]",
+        "! [[A::#{ID}]]",
+        "x[[A::#{ID}]]",
+      }.each do |body|
+        ref = Burl::WikiLinks.extract(body)[0]
+        ref.transclude.should be_false
+        body[ref.start, 2].should eq("[[")
+      end
+    end
+
+    it "leaves an unbound ![[Title]] as a ! of prose beside an ordinary link" do
+      # A whole-note embed by title is the plan's decision E, a later
+      # slice; until then an id is what makes an embed.
+      body = "![[A nested note]]"
+      ref = Burl::WikiLinks.extract(body)[0]
+      ref.transclude.should be_false
+      ref.start.should eq(1)
+      ref.literal(body).should eq("[[A nested note]]")
+    end
+
+    it "takes only the ! touching the last opener" do
+      body = "!![[a ![[B::#{ID}]]"
+      ref = Burl::WikiLinks.extract(body)[0]
+      ref.transclude.should be_true
+      body[ref.start, ref.size].should eq("![[B::#{ID}]]")
+    end
+
+    it "answers .on across the whole embed, the ! included" do
+      body = "x ![[A::#{ID}]] y"
+      Burl::WikiLinks.on(body, 2).try(&.transclude).should be_true
+      Burl::WikiLinks.on(body, 1).should be_nil
+    end
+
+    it "is not an embed when the ! is escaped, and is when the backslash is" do
+      # CommonMark's escape: an odd run of backslashes escapes the `!`,
+      # an even run is escaped backslashes (the coordinator's ruling).
+      {"\\![[A::#{ID}]]" => false, "\\\\![[A::#{ID}]]" => true,
+       "\\\\\\![[A::#{ID}]]" => false}.each do |body, embed|
+        ref = Burl::WikiLinks.extract(body)[0]
+        ref.transclude.should eq(embed)
+        ref.bound?.should be_true
+      end
+    end
+  end
+
   describe ".bind" do
     it "adds the invisible half and changes no visible character" do
       body = "A [[ Ideas ]], a [[Plans|the plan]] and a [[Nope]].\n"

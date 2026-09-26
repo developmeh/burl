@@ -1,0 +1,10 @@
+# transclusion-embed-kinds-a with the host's Hide done on. Paul,
+# 2026-09-26: a done task embedded from another note stays visible. The
+# host's OWN done task goes (its row and its toggle), and the embedded
+# `[x] read the ticket` card does not -- the filter is the host's, about
+# the host's lines.
+mode Tree
+selected 1
+body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n\nA nested note ›\nA nested note\n\nA nested note ›\n- second item\n\nA nested note ›\n- a nested one\n\nA nested note ›\n[ ] write the ADR\n\nA nested note ›\n[x] read the ticket\n\nA nested note ›\nThe render is deterministic across sessions on this host.\n\nA citation of ![[Welcome|start]] inside a sentence, and wow![[Welcome|wow]]\n\n![[Welcome|code]]\n\n[ ] an open one of the host's own
+body_lines 27
+body_actions todo-toggle:1
