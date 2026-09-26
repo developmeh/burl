@@ -47,11 +47,23 @@ module RaylibCompose
     # The regions a panel declares while it is open, whether or not a
     # frame has drawn it yet: its box grown by one pixel, under its own
     # name and under the umbrella name every panel shares, in that order.
-    # The outline is inside the region rather than on its edge.
+    # The outline is inside the region rather than on its edge. Nothing
+    # for a panel that is an overlay label only (`#region?`).
     def each_region(rect : Rect, & : String, Rect ->) : Nil
+      return unless region?
       grown = rect.grow(1)
       yield name, grown
       yield "panel", grown
+    end
+
+    # Whether the panel declares regions at all. A panel may cover the
+    # frame -- and so be reported as its overlay, so nothing under it
+    # reads as drawn -- without promising a region anybody can bind to;
+    # burl's icon picker is one (ADR-0024 §10 left it out of the promise
+    # list). Overridden rather than asked of the host, because it is a
+    # fact about the panel.
+    def region? : Bool
+      true
     end
 
     # The name the frame reports as its covering overlay, and the

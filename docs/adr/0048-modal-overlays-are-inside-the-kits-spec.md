@@ -124,3 +124,31 @@ changes it.
 - #265's placement changes. This ADR makes them possible and does not
   make them.
 - The kit's z-order model beyond reproducing today's order.
+
+## Decided in slice 3
+
+**2026-09-26, lane-571, approved by the coordinator the same day.** A
+panel is "inside the spec" when one kit declaration yields its name,
+placement, regions, overlay label, draw and update, **whether or not
+its drawing has moved into the kit's canvas**. This ADR's stated reason
+is that "one declaration is the only way the region/overlay-label
+equality stops being a hand-kept pair", and a declaration whose draw
+delegates to the host's existing drawer meets that reason. Canvas
+drawing is a separate goal: it is #571's third acceptance criterion
+("burl-ui renders through the kit"), which belongs to the whole plan
+and not to slice 3.
+
+So slice 3 declares eleven panels as `HostPanel`s, whose draw and update
+call `App`'s existing methods, beside `HelpPanel`, which draws through
+the canvas. The eleven are the file browser, icon picker, settings, theme
+editor, conflicts, merge editor, line-conflict resolver, serve, merge
+preview, import picker and tracing. `App#open_kit_panel` is the one
+place a mode maps to its panel, and `#layout_regions`, `#modal_overlay`,
+`#draw` and `#update` all read it, so a region without its label (#514)
+cannot be written. The line-conflict resolver is plan slice 4's; it is
+declared here with its draw site and body scissor unchanged, so that
+`region-drawn-check.sh`'s hand list could go. The five popup menus stay
+outside, for slice 4.
+
+Moving each `HostPanel`'s drawing into the canvas is one change per
+panel, priced when slice 3 closed, and is not this ADR's to require.

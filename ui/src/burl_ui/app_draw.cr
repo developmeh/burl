@@ -460,7 +460,7 @@ module Burl
         # returns on `Mode::LineConflict`), so the order only has to be
         # *an* order; this one reads in the sequence a person meets them.
         draw_body_conflict_hover
-        draw_line_conflict if @mode == Mode::LineConflict
+        draw_open_kit_panel(KitLayer::InBody)
         Raylib.end_scissor_mode
 
         # The third column, after the body pane it now bounds and before
@@ -507,52 +507,24 @@ module Burl
         # on `@mode` through a `case`, one `update_*` per mode; it never
         # consults draw order, so click routing is byte-identical either
         # side of this move.
-        draw_settings_panel if @mode == Mode::Settings
-        # #166's editor, in the tree pane and gated on its own mode the
-        # same way. Inside the tree pane rather than over the body,
-        # which is the whole design: the note beside it is the live
-        # preview (`app_theme_editor.cr`).
-        draw_theme_editor if @mode == Mode::ThemeEditor
-        # #149's resolver, same gating and the same pane. Drawn after
-        # the theme editor purely to keep this list in the order the
-        # modes were added; the two can never be open at once.
-        draw_conflicts if @mode == Mode::Conflicts
-        # ADR-0027 (#215): the editable three-way diff a `Conflicts` row's
-        # "Edit..." opens. Drawn after `#draw_conflicts` for the same
-        # "list order matches when each mode was added" reason as
-        # everything above it -- the two are mutually exclusive (this
-        # mode leaves back to `Conflicts`, never overlaps it), so ordering
-        # between them is arbitrary and this just picks one.
-        draw_merge_editor if @mode == Mode::MergeEditor
+        # Every floating panel, through its kit declaration (#571 slice
+        # 3): one call where ten `draw_x if @mode == Mode::X` lines stood.
+        # Each was gated on its own mode and the modes are mutually
+        # exclusive, so at most one ever drew; the order the list kept
+        # ("the order the modes were added") was arbitrary by its own
+        # account, and nothing between those lines but the two popup menus
+        # below, which are other modes again. A run that never opens a
+        # panel still draws not one pixel of it -- `#open_kit_panel` is
+        # nil -- which is what keeps the goldens still.
+        #
+        # Two facts the old lines carried and the call cannot: the theme
+        # editor sits inside the tree pane on purpose, because the note
+        # beside it is the live preview (#166); and the icon picker
+        # (ADR-0023 §4, #123) is unreached in every scenario, since none
+        # dispatches `"icon"`.
+        draw_open_kit_panel(KitLayer::Floating)
         draw_context_menu if @mode == Mode::ContextMenu
         draw_file_menu if @mode == Mode::FileMenu
-        # The icon picker (ADR-0023 §4, ticket #123), the fourth overlay
-        # in this pane and drawn on the identical terms: gated on its own
-        # mode, so a run that never opens it draws not one pixel of it.
-        # That is what keeps the goldens still, and the mode gate is the
-        # whole of it: no scenario dispatches `"icon"`, so this line is
-        # unreached in every one of them. The clause about no fixture
-        # carrying a shader used to stand here beside it and is doing no
-        # work -- an open picker over a shader-less file still draws.
-        draw_icon_picker if @mode == Mode::IconPicker
-        # #352's viewer, same gating. Drawn last of this group for the
-        # "list order matches when each mode was added" reason above --
-        # it is opened from the File menu, which every other overlay
-        # here can close first, so ordering against them is arbitrary.
-        draw_kit_panel(@help_panel) if @mode == Mode::Help
-        # #394's serve panel, same gating as everything above it -- a run
-        # that never clicks "Serve..." draws not one pixel of it and
-        # constructs no `Burl::Serve::Host`.
-        draw_serve_panel if @mode == Mode::Serve
-        # #434's merge preview, same gating: a run that never imports
-        # a copy draws not one pixel of it.
-        draw_merge_preview_panel if @mode == Mode::MergePreview
-        # #520 S3's picker, same gating.
-        draw_import_pick if @mode == Mode::ImportPick
-        # #563 S6b's Tracing panel, same gating: a run that never opens
-        # it draws not one pixel of it, reads no health record and sends
-        # no span.
-        draw_tracing_panel if @mode == Mode::Tracing
 
         # #494's section-header menu, **after the column rather than with
         # the other menus above**, and this is the one line of it that a
@@ -606,11 +578,11 @@ module Burl
         # between the panes and the shader offer. Not an overlay, for the
         # offer's reason: every pane above stopped at `#content_h`.
         draw_search_drawer
-        draw_shader_offer
+        draw_kit_strip(HostSurface::Id::ShaderOffer)
         # #525's accept strip, stacked above both and reserved out of
         # `#content_h` the same way. Drawn after them so the chain reads
         # bottom-up in the same order the geometry stacks.
-        draw_guidance_offer
+        draw_kit_strip(HostSurface::Id::GuidanceOffer)
 
         # After both panes and all three overlays, and before the file
         # browser: the footer owns pixels no other surface is allowed
@@ -627,7 +599,7 @@ module Burl
         # the body text it overlaps. Since ticket #71 the panel is burl's
         # own drawing, so the ordering here is plain z-order and nothing
         # else.
-        draw_file_browser
+        draw_open_kit_panel(KitLayer::AboveFooter)
       end
 
       # The outline column's ordinary contents: the tree's virtualised
@@ -1346,9 +1318,32 @@ module Burl
       # why these labels moved with the regions in the `panel.<mode>`
       # rename (ADR-0024 §10).
       private def modal_overlay : Tuple(String, Tuple(Int32, Int32, Int32, Int32))?
+        # Since #571 slice 3 every floating panel's label comes from its
+        # kit declaration, the same object `#layout_regions` asks for
+        # its region, so the two cannot disagree about membership (#514)
+        # as well as about where. The per-panel reasons each is listed
+        # moved beside its bounds, in `app_kit.cr`'s `#host_panel_bounds`.
+        if panel = open_kit_panel
+          return kit_panel_overlay(panel)
+        end
+        popup_menu_overlay
+      end
+
+      # The five popup menus, which are overlay labels and NOT regions
+      # (`regions.cr`'s note on the `overlay` key) and move into the kit
+      # with #571 slice 4.
+      #
+      # **Two exhaustive `case`s where there was one, which this method's
+      # own comment above warns against, and why it holds.** The warning
+      # is about a mode one of two cases forgets, so that a name and a
+      # rectangle come from different answers. Here every mode is named in
+      # both, and each covering mode is non-nil in exactly one:
+      # `#open_kit_panel` for the panels, this for the menus. What stays
+      # possible is the blind spot the single case always had: a mode
+      # listed as covering nothing in both. The compiler still makes that
+      # a line somebody writes, never a default.
+      private def popup_menu_overlay : Tuple(String, Tuple(Int32, Int32, Int32, Int32))?
         case @mode
-        in Mode::FileBrowser
-          {"panel.file_browser", file_browser_bounds}
         in Mode::FileMenu
           {"file_menu", popup_bounds(@file_menu)}
         in Mode::ContextMenu
@@ -1359,91 +1354,12 @@ module Burl
           {"section_menu", section_menu_bounds}
         in Mode::SpellMenu
           {"spell_menu", popup_bounds(@spell_menu)}
-        in Mode::IconPicker
-          # Listed for the reason this method's comment insists every
-          # covering panel is listed regardless of whether it visually
-          # hides anything: the picker paints `Palette.background` over the tree
-          # rows behind it, so those rows really are covered and a rule
-          # asserting their own ink would be asserting the panel is
-          # see-through.
-          {"icon_picker", icon_picker_bounds}
-        in Mode::Settings
-          # Not `popup_bounds(@settings_menu)` any more: the menu is now
-          # only the bottom strip of a panel that also holds four rows of
-          # controls above it and, while it is open, a dropdown list
-          # below. See `App#settings_panel_bounds`.
-          {"panel.settings", settings_panel_bounds}
-        in Mode::Conflicts
-          # A fixed box with nothing overhanging it, so like the theme
-          # editor and unlike the settings panel it needs no open-list
-          # arithmetic.
-          {"panel.conflicts", conflict_panel_bounds}
-        in Mode::MergeEditor
-          # :ditto: -- ADR-0027 (#215).
-          {"panel.merge_editor", merge_editor_panel_bounds}
-        in Mode::LineConflict
-          # Listed on this method's own rule -- every covering panel,
-          # whether or not it visually hides anything -- even though this
-          # one is the first that covers *body* rows rather than tree
-          # rows. It paints `Palette.background` over the lines under it,
-          # so those lines really are hidden and a rule asserting their
-          # ink would be asserting the panel is see-through. It intersects
-          # no tree row, being inside the body pane, so
-          # `#draw_tree_column`'s occlusion bookkeeping reads it and
-          # correctly finds nothing occluded. See
-          # `app_write_conflicts.cr` for why it is anchored rather than
-          # centred.
-          {"panel.line_conflict", line_conflict_panel_bounds}
-        in Mode::ThemeEditor
-          # A fixed box with nothing overhanging it -- there is no
-          # dropdown in this panel -- so unlike the settings arm above
-          # it needs no open-list arithmetic.
-          {"panel.theme_editor", theme_panel_bounds}
-        in Mode::Help
-          # :ditto: -- a fixed box, no dropdown, no anchoring
-          # arithmetic. #352.
-          kit_panel_overlay(@help_panel)
-        in Mode::Serve
-          # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic.
-          # #394.
-          {"panel.serve", serve_panel_bounds}
-          # :ditto: again, and it was missing from this list for its whole
-          # life (#514). `#draw_merge_preview_panel` fills its rectangle
-          # with `Palette.background` and outlines it, which is this
-          # method's own test for a covering panel, and it was the one
-          # painting panel that had never joined the enumeration.
-          #
-          # **What hid it is worth keeping beside the arm.**
-          # `app_regions.cr` declares a `panel.merge_preview` region on its own
-          # account, as it does for every panel here -- so the "no ink
-          # outside the declared regions" rule was satisfied by a second
-          # door, and that is the one consumer loud enough to have
-          # shouted. The other four have no such second source and all
-          # four failed *confident*: the manifest wrote no `overlay`, the
-          # rows behind the panel reported themselves as drawn text,
-          # `app_body.cr`'s link cursor and `app_write_conflicts.cr`'s
-          # conflict hover were offered through it, and
-          # `app_shader_offer.cr` accepted a press through it.
-          #
-          # The two paths are **not** duplicates and the split is
-          # deliberate: `app_regions.cr` answers "what has ink in it",
-          # this answers "what covers the frame", and `regions.cr`'s own
-          # comment says so where it refuses the five menus a region.
-          # Both read the same `*_bounds` method, so they cannot drift
-          # about *where*; what nothing checked was that a panel in one
-          # list is in the other.
-        in Mode::MergePreview
-          {"panel.merge_preview", merge_preview_bounds}
-        in Mode::ImportPick
-          {"panel.import_pick", import_pick_bounds}
-        in Mode::Tracing
-          # :ditto: -- a fixed box, no dropdown, no anchoring arithmetic
-          # (#563 S6b). It fills its rectangle with `Palette.background`
-          # and outlines it, which is this method's own test for a
-          # covering panel; `app_regions.cr` declares the same rectangle
-          # from the same method, which is the *other* list #514 found a
-          # panel missing from.
-          {"panel.tracing", tracing_panel_bounds}
+          # The kit's panels, answered by `#open_kit_panel` before this
+          # was asked.
+        in Mode::FileBrowser, Mode::IconPicker, Mode::Settings, Mode::ThemeEditor,
+           Mode::Conflicts, Mode::MergeEditor, Mode::LineConflict, Mode::Help,
+           Mode::Serve, Mode::MergePreview, Mode::ImportPick, Mode::Tracing
+          nil
           # --- the modes that cover nothing, named rather than defaulted ---
           #
           # **`in` with no `else`, and it is the guard this method's own
