@@ -1,0 +1,3728 @@
+# 08. Layout
+
+Source: `87fe16c0d75e95191e5d2434d0609e7f298c1428` of plantuml/plantuml,
+2026-09-25; oracle `PlantUML version 1.2026.3 / 208af3a [2026-05-08
+16:11:48 UTC]` (`oracle.sh version`, the JVM build its nix wrapper
+names, `openjdk-21.0.12+2`), cross-checked against `PlantUML version
+1.2026.8 / 149874a [2026-09-05 15:59:17 UTC]` -- the release
+`CONFORMANCE.md` names -- run as `plantuml-1.2026.8.jar` on the same
+JVM, so both see the same fonts.
+
+**Which oracle, and which engine.** This area is the one where the
+choice matters most, because the two binaries do not run the same
+layout engine by default. 1.2026.3 draws a plain diagram with the
+classic `graphic`/`puma` engine and switches to `teoz` only under
+`!pragma teoz true`; 1.2026.8 and the checked-out Java always use
+`teoz` (§8.0, T1). So **every teoz transcript below was taken under
+1.2026.3 with `!pragma teoz true` as the second line**, and each one
+(except T14's sixteen single-head probes) was re-run under 1.2026.8 and
+compared (T1 shows 1.2026.8 without the
+pragma gives exactly the sorted geometry of 1.2026.3 with it). Where the two
+teoz builds disagree -- six places, all named -- the transcript shows
+both, and the spec follows 1.2026.8, because it is the `CONFORMANCE.md`
+oracle and it is the nearer of the two to the cited Java.
+
+**Citations.** `File.java:line` is a file under
+`src/main/java/net/sourceforge/plantuml/` at `87fe16c0`;
+`plantuml.skin:line` is `src/main/resources/skin/plantuml.skin` at the
+same commit. The classic engine no longer exists at `87fe16c0`; its one
+citation is to `SequenceDiagram.java` at the 1.2026.3 tag's commit
+`208af3a`, read with `curl` from `raw.githubusercontent.com`. `Tn` is a
+transcript below; `§8.n` a section of *Semantics*; `An` an algorithm.
+
+**Reading the SVG.** Every transcript is `oracle.sh svg` reduced by a
+20-line Perl filter (the *Reducer* at the end of the transcripts) to one
+primitive per line, coordinates rounded to three places: `rect x y w
+h`, `line x1,y1 -> x2,y2` (`dashed` if it has a dash array), `polygon`
+points, `path d`, `ellipse`, and `text x y len fs "string"` where `len`
+is the oracle's own measured `textLength` and `fs` the font size.
+Invisible hit-box rectangles (fill-opacity 0) are dropped. **`len` is
+the text-measure function this whole area is parameterised by**: the
+oracle measured the string in its font and wrote the width down, so a
+transcript carries its own measurements.
+
+**The unit.** The oracle's numbers are pixels of an SVG canvas. burl
+draws with raylib in its own font (`README.md` paragraph 2), so the
+spec is written as a *model*: columns, rows, boxes and orderings, with
+the arithmetic between them written in terms of a text-measure function
+`measure(text, font) -> (width, lines × lineHeight(font))` and a table
+of constants (§8.15). The oracle's constants are recorded as the
+evidence; burl picks its own values for them.
+
+## Grammar
+
+Layout has almost no grammar of its own. It consumes the element stream
+`src/plantuml.cr` produces (`Message`, `Note`, `GroupStart`/`GroupElse`/
+`GroupEnd`, `Divider`, `Spacer`, `Lifeline`, `Return`, `Skinparam`,
+`ParticipantDecl`) plus `Diagram#footbox?`, and every construct is
+owned by the area that defines it:
+
+| construct | grammar owned by | what layout reads from it |
+|---|---|---|
+| participant declarations, `order`, `box` | 02 | column order (`Diagram#participants`), kind, display name, box |
+| messages, `[`/`]` edges, `++ -- ** !!` | 03 | endpoints, label, direction, activation flags |
+| `activate`/`deactivate`/`destroy`/`create`/`return` | 04 | the activation fold (A8) |
+| notes, groups, `==`, `...`, `\|\|\|`, `\|\|N\|\|`, `newpage`, `ref` | 05 | tile kind, label, span |
+| `autonumber` | 06 | the number prefixed to a label, which widens it (T57) |
+| `skinparam`, `hide footbox`, `!pragma teoz` | 07 | the parameters of §8.15 |
+
+The one grammar rule read here, because it fixes a default the layout
+uses: a gap is
+
+```
+gap = "||" , [ digit , { digit } ] , "|" , { "|" } ;     (* whole line *)
+```
+
+from `sequencediagram/command/CommandHSpace.java:62-65`
+(`\|\|` `(\d+)?` `\|+`); with no digits the gap is 25 pixels
+(`SequenceDiagram.java:278-279`, `new HSpace(25)`; T45).
+
+## Semantics
+
+### 8.0 Two engines, and which one burl models
+
+PlantUML has two sequence layout engines: the classic one (`graphic`
+and `puma` packages) and `teoz` (`sequencediagram/package-info.java:7-11`,
+"Can be activated using `!pragma teoz true`").
+
+1. **At `87fe16c0` there is only teoz.** The file maker is chosen by
+   `return new SequenceDiagramFileMakerTeoz(...)` with the `if
+   (modeTeoz())` guard commented out and the classic
+   `SequenceDiagramFileMakerPuma2` return commented out
+   (`SequenceDiagram.java:311-314`); that class is no longer in the
+   tree. The text backend is teoz too (`SequenceDiagram.java:328-335`).
+2. **At 1.2026.3 the default was classic.** The same method read `if
+   (modeTeoz()) return new SequenceDiagramFileMakerTeoz(...); return new
+   SequenceDiagramFileMakerPuma2(...)` (`SequenceDiagram.java:295-298 @
+   208af3a`), and `modeTeoz()` is `GlobalConfig.FORCE_TEOZ ||
+   getPragma().isTrue(PragmaKey.TEOZ)` (`SequenceDiagram.java:317-319`).
+   The oracle agrees: 1.2026.3 with no pragma and with `!pragma teoz
+   false` draw the same picture, and `!pragma teoz true` draws a
+   different one (T1).
+3. **1.2026.8 is teoz with or without the pragma** (T1: its no-pragma
+   geometry equals 1.2026.3's `teoz true` geometry exactly). The switch
+   happened between the two releases.
+4. **What `!pragma teoz true` changes, in 1.2026.3:** the whole layout.
+   Measured differences on the same sources (T1, T62): the canvas margin
+   is 10 instead of 5 on the left and top (the teoz default margins are
+   5 all round, `SequenceDiagram.java:628-632`, plus a 5-pixel translate
+   in the teoz maker, `SequenceDiagramFileMakerTeoz.java:138`); the first
+   message's arrow sits 2 pixels higher relative to the heads; group
+   frames are 10 pixels taller and start 16 rather than 21 pixels left of
+   the first lifeline; `note over A, B` is 5 pixels narrower (46 against
+   51); a created participant's lifeline starts at its head's top
+   (hidden behind the head) rather than below it. Row pitches (31.706 for a one-line message, 14
+   for an unlabeled one) are the same in both.
+5. **Recommendation: burl models teoz.** It is the only engine in the
+   current source and the default of the `CONFORMANCE.md` oracle, so it
+   is what every future PlantUML user sees; and its layout is two small,
+   explicit mechanisms -- a one-dimensional system of `x ≥ y + c`
+   constraints solved once, and a vertical chain of tiles (§8.1) --
+   which is a model a renderer can implement, rather than the classic
+   engine's frontier-and-stairs bookkeeping. The rest of this document
+   is teoz.
+
+### 8.1 The model: two axes, solved separately
+
+**Horizontal.** Every x the layout needs is a *real variable* on one
+line with an origin (`SequenceDiagramFileMakerTeoz.java:88-97`,
+`RealUtils.createOrigin()`). Variables are created with `addFixed(c)`
+(exactly `c` right of another), `addAtLeast(c)` (at least `c` right of
+another) and constrained with `ensureBiggerThan(other.addFixed(c))`;
+the line is then compiled once (`SequenceDiagramFileMakerTeoz.java:116`)
+to the **least** assignment satisfying every constraint. Every
+constraint the layout registers points left to right in column order
+(each one pushes a later column, or a later point of the same column,
+past an earlier one), so:
+
+**A1 (solve x).** Put each column's variables in column order. Visit the
+columns left to right; set each variable to the largest of its fixed
+offset from its predecessor and every `c + value(u)` over constraints
+`v ≥ u + c` whose `u` is already set. One pass suffices when every `u`
+precedes its `v`, which holds for every constraint in §8.2-§8.13.
+
+**Vertical.** Every element becomes a *tile* with a preferred height;
+tiles stack top to bottom, each starting where the previous one ended
+(`TileBuilder.java:64-75`: "the next tile's gauge is built on this
+one's"; `YGauge.java:132-145`). A tile that draws an arrow also has a
+*contact* offset: the arrow's y relative to the tile's top. The only
+exception to plain stacking is a `&` parallel element, which shares the
+previous tile's contact line (§8.14).
+
+**A2 (solve y).** `y := 8` (`PlayingSpace.java:58`, `startingY = 8`).
+For each element in stream order, skipping those that produce no tile
+(§8.2 lists the zero-height ones): `tile.top := y`; `y := tile.top +
+height(tile)` with `height` from §8.3-§8.12. After the last element the
+*body height* is `y + 10` (`PlayingSpace.java:157-164`, `+ 10`). A group
+is itself a tile whose height is computed from its children (§8.9).
+
+**Body coordinates.** Both axes are solved in body coordinates: x = 0 is
+the left edge of the first column's head (the x origin), y = 0 is the
+bottom of the head row. §8.13 maps them to the canvas.
+
+### 8.2 Columns
+
+**Order.** Columns are `Diagram#participants` in order: one column per
+participant, first mention or declaration order with the `order` rule of
+`CONFORMANCE.md` (area 02). A display name is not an id, so `"Long Name"
+-> Bob` after `participant "Long Name" as L` makes a second column
+(T61). A participant `create`d mid-flow still has its column where its
+first mention puts it (T48).
+
+**Head width and height, by kind** (A3). `measure` the display name in
+the participant font (14 pt in the oracle; `plantuml.skin:10`). Let `tw`
+and `th` be its width and height (`th = lines × lineHeight`).
+
+| kind | head width | head height | name placed | citation |
+|---|---|---|---|---|
+| participant | `tw + 14` | `th + 14 + 1` | inside the box, padding 7 | `ComponentRoseParticipant.java:128-137`, `plantuml.skin:197-201` (`Padding 7`) |
+| collections | `tw + 14 + 4` | `th + 14 + 1 + 4` | inside the front box; a second box 4 up-right | `ComponentRoseParticipant.java:121-126` |
+| queue | `tw + 20` | `th + 10` | inside the cylinder | `ComponentRoseQueue.java:82-91`; T14 |
+| actor | `max(G_w, tw + 6)` | `G_h + th` | under the glyph (above it in the footbox) | `ComponentRoseActor.java:60-61, 88-98` |
+| boundary, control, entity, database | `max(G_w, tw + 6)` | `G_h + th` | under the glyph | `ComponentRoseBoundary.java:60-61, 89-99` and the same lines in the other three |
+
+`G_w × G_h` is the glyph's own size. Measured (T14, name `X`, `tw =
+8.204`, `th = 19.068`): actor 27 × 60, boundary 49 × 32, control 32 ×
+32, entity 32 × 32, database 36 × 46. These are PlantUML's drawings;
+burl draws its own glyphs and uses their sizes. The `+ 1` on a box's
+height is real layout (the head's preferred height is one pixel more
+than the rectangle drawn, so the lifeline starts 1 below the box: T2,
+head rect 10..43.068, lifeline from 44.068).
+
+**Positions** (A4). For column `i` with head width `w_i`, in body x:
+
+- `B_i` -- left edge of the head (a variable);
+- `C_i = B_i + w_i / 2` -- the lifeline (`LivingSpace.java:228-233`);
+- `D_i = B_i + w_i` -- right edge of the head (`LivingSpace.java:240-246`);
+- `C2_i = C_i + 5 × maxDepth_i`, where `maxDepth_i` is the deepest
+  activation the participant reaches anywhere in the diagram
+  (`LivingSpace.java:235-238`, `LiveBoxes.java:347-372`: bar width 10
+  over 2, times the maximum level) -- the right edge of its innermost
+  possible bar, used by self-messages (§8.5).
+
+`B_0 = 0`. **Spacing:** `B_{i+1} ≥ D_i + 10` (`LivingSpaces.java:61-71`,
+`point2.ensureBiggerThan(point1.addFixed(10))`, on `getPosE`/`getPosA`,
+which at that moment equal `D` and `B`; see §8.8 for why). T7: heads at
+10..32.946, 42.946..66.046, 76.046..98.894 -- gaps of exactly 10.
+
+**Head row.** The head row is as tall as the tallest head (`headH =
+max over columns of head height`, `LivingSpaces.java:148-155`), and
+every head is drawn **bottom-aligned** in it (`LivingSpaces.java:125-146`,
+`y = headHeight - dimHead.getHeight()`). T12: a two-line name makes a
+52.136-tall box at y 10 and the one-line `B` is drawn at y 29.068, so
+both end at 62.136.
+
+### 8.3 Message rows
+
+A message between two different columns is one tile (`CommunicationTile`).
+Let `L = (lw, lh)` be `measure(label)` in the message font (13 pt,
+`plantuml.skin:316-320`), with `lh = 0` and `lw = 0` for no label; the
+label is the numbered label when `autonumber` is on, number included
+(T57: `1 x` is wider than `x` by the number's width).
+
+**A5 (message tile).**
+
+- **height** `= lh + 14`: label padding 1 above and 1 below
+  (`AbstractComponentRoseArrow.java:62`, `topRightBottomLeft(1, 7, 1,
+  7)`), 4 for the arrowhead's half-height (`arrowDeltaY = 4`,
+  `AbstractComponentRoseArrow.java:55`), and 4 above and below the whole
+  (`getPaddingY() = 4`, `AbstractComponentRoseArrow.java:97-99`):
+  `ComponentRoseArrow.java:342-344`. Measured: 14 with no label (T6,
+  arrows 14 apart), 31.706 with one line (T5), each further line +17.706
+  (T4).
+- **contact** (arrow y from the tile's top) `= lh + 2 + 4 = lh + 6`
+  (`ComponentRoseArrow.java:330-335`). T2: tile top 52.068, arrow 58.068;
+  T3: arrow 75.774 = 52.068 + 17.706 + 6.
+- **label box** from `top + 5` to `top + 5 + lh`, i.e. directly above
+  the arrow with 1 pixel between (the label is drawn at `yText = 0`
+  inside the 4-pixel padding, `ComponentRoseArrow.java:144-150`, plus its
+  own top padding 1).
+- **width** `W = lw + 14 + 10`: label padding 7 each side
+  (`AbstractTextualComponent.java:106-108`) plus `arrowDeltaX = 10`
+  (`AbstractComponentRoseArrow.java:54`, `ComponentRoseArrow.java:346-349`).
+- **x constraint.** With `s` the source column, `t` the target, and
+  `left`/`right` the one further left/right (`CommunicationTile.java:124-131`,
+  decided on the provisional positions, which are already in column
+  order):
+  - left to right: `C_t - (5 if t is active at this message) ≥ C_s + W`;
+  - right to left: `C_s - (5 if s is active) ≥ C_t + 5 × depth_t + W`
+  (`CommunicationTile.java:403-428`). Only the two endpoints are
+  constrained; a column in between is not moved (T9: `A -> C` with a
+  long label pushes `C` and leaves `B` 10 from `A`).
+  - a `create` message ends at the created head's near edge instead of
+    its lifeline: `B_t` left to right, `D_t` right to left
+    (`CommunicationTile.java:430-442`).
+  T8: `A -> B : <190.463-wide label>` puts the lifelines 214.463 apart
+  = 190.463 + 24. T10: the same from right to left, the same distance.
+- **arrow x.** The drawn arrow spans from its source end to its target
+  end, each end at a lifeline or at the outer edge of that
+  participant's innermost bar (§8.7). The arrowhead's tip stops 2 pixels
+  short of the target end and the line 6 short (length `width - 1`, less
+  half of `arrowDeltaX` for a filled head, `ComponentRoseArrow.java:96-133`;
+  T3: lifeline at 54.496, tip at 52.496, line end 48.496). A `x` end is
+  shortened by `2 × spaceCrossX = 12` more (`ComponentRoseArrow.java:79,
+  134-140`); an `o` end by the circle, 8 across (`:80, 103-124`).
+- **create.** The tile is `max(lh + 14, headHeight(target))` tall
+  (`CommunicationTile.java:393-401`), and §8.11 draws the head in it.
+
+### 8.4 Where a label goes
+
+**A6 (label x).** Let `x1 < x2` be the arrow's two ends and `lw` the
+label's measured width (padding excluded). The label's left edge is
+(`ComponentRoseArrow.java:164-179`):
+
+| alignment | label left edge |
+|---|---|
+| left (the default) | `x1 + 7`, plus 10 more if the arrow points left |
+| center | `(x1 + x2 - lw) / 2` -- centred on the arrow |
+| right | `x2 - 7 - lw`, minus 10 more if the arrow points right |
+
+`skinparam sequenceMessageAlign` picks the row: `left`, `center`,
+`right`, or `direction` (left for a left-to-right arrow, right for
+right-to-left, center for both-ways) or `reversedirection` (the mirror)
+(`Rose.java:299-333`). T53: default `x` at `C_A + 7`, `y` (right to
+left) at `C_A + 17`; `center` puts `x` at 51.033 = (21.473 + 87.47 - 6.877) / 2, the
+arrow's midpoint less half the label;
+`right` puts it at `C_C - 6.877 - 17`; `direction` gives left for `x`,
+right for `y`. The label never leaves the span between the two ends:
+the width constraint of A5 is what guarantees the room.
+
+**A7 (wrapping, `maxMessageSize N`).** `N` is a width in **pixels**, not
+characters. The label is broken greedily at spaces: words are added to
+the current line while the line's measured width stays `≤ N`; the next
+word starts a new line; a single word wider than `N` is kept whole on
+its own line, never split (T52: at `N = 60`, `a much much longer label
+here` becomes `a much` / `much` / `longer` / `label` / `here`, the
+widest line 45.136, and the columns end up 45.136 + 24 apart; at `N =
+10` one word per line; `averyveryverylongsingleword` at `N = 60` stays
+one 180.089-wide line). The wrapped label is then an ordinary
+multi-line label for A5 (`lh` = lines × 17.706, `lw` = the widest
+line). The style's own `MaximumWidth`, when set, wins over the skinparam
+(`Rose.java:289-292`). A `\n` in a label always breaks, wrapping or not
+(T4).
+
+**Below the arrow.** `skinparam responseMessageBelowArrow true` moves the
+label below the arrow -- **only for an arrow written right-to-left**
+(`A <-- B`, `isReverseDefine()`), not for `B --> A`, which points the
+same way (`ComponentRoseArrow.java:195-197`). The arrow is then at `top +
+4` and the label box starts 1 below it; the tile height is unchanged
+(`ComponentRoseArrow.java:144-150, 330-335`). T54: `A <-- B : y` has its
+arrow at 87.774 and `y`'s baseline at 102.671; `B --> A : y` under the
+same skinparam is drawn exactly as without it.
+
+### 8.5 Self-messages
+
+A message from a column to itself is a `CommunicationTileSelf`.
+
+**A8 (self tile).** With `L = (lw, lh)` the label:
+
+- **height** `= lh + 2 + 4 + 13 + 8 = lh + 27`: the label, the
+  4-pixel head allowance, a 13-pixel loop (`getArrowOnlyHeight() = 13`),
+  and the 4 + 4 padding (`ComponentRoseSelfArrow.java:316-323`). T25:
+  27 unlabeled; T21: 44.706 with one line.
+- **shape** (left to right, the default): an outgoing horizontal leg at
+  `top + lh + 6` from the lifeline (or the bar edge, §8.7) to `x1 + 42`
+  (`xRight = arrowWidth - 3 = 42`, `ComponentRoseSelfArrow.java:59-60,
+  124-126`), a vertical leg 13 down, and the return leg back to 1 right of
+  the start, with the arrowhead on it pointing at the lifeline. T21:
+  legs at 75.774 and 88.774, x from 21.473 to 63.473 = 21.473 + 42.
+- **label** above the outgoing leg, left edge at start + 7 (T21:
+  28.473).
+- **width** `W = max(lw + 14, 50)` (`arrowWidth + 5`,
+  `ComponentRoseSelfArrow.java:325-327`).
+- **x constraint** (left to right): the next column's `C_{i+1} ≥ C2_i +
+  W` (`CommunicationTileSelf.java:166-183, 272-277`). T21: `B` 50 right
+  of `A`; T22: 204.463 = 190.463 + 14. On the last column nothing is
+  pushed and the canvas grows instead (T24).
+- **right to left** (`B <- B`): the loop is drawn on the left, the
+  label with it, and the constraint pushes this column: `C_i ≥
+  C2_{i-1} + W` (`CommunicationTileSelf.java:170-176`; T23: `B` moves to
+  50 right of `A`, loop from 29.473 to 70.473).
+
+### 8.6 Found and lost messages
+
+`[-> A`, `[<- A`, `A ->]`, `A <-]` are `CommunicationExoTile`s: one end
+is a participant, the other a diagram edge. Height and contact are A5's.
+
+- **Left edge (`[`).** The arrow spans from the diagram's left border to
+  `C_A`, and it reserves its own width to the left of the target:
+  `C_A ≥ 0 + W` with `W = lw + 24` (`CommunicationExoTile.java:173-181`).
+  So a found message pushes *the whole diagram* right, not a
+  neighbour (T51: `[-> A : in` puts `C_A` 35.388 = 11.388 + 24 right of
+  the border; a 190.463 label, 214.463).
+- **Right edge (`]`).** No constraint; the arrow's far end is `C_A + W`
+  (`CommunicationExoTile.java:206-218`), which extends the diagram's
+  right border if it passes the last head (T51: `B ->] : out`).
+- The drawn line runs to the border itself (`getBorder1()`/`getBorder2()`,
+  `CommunicationExoTile.java:220-232`): the diagram's own left or right
+  extent, whatever set it.
+
+### 8.7 Activation
+
+**The fold** (A9). An `activate X`, `deactivate X` or `destroy X` line is
+*attached* to the last message if that message involves `X`
+(`SequenceDiagram.java:367-409`: "the life event must not be attached to
+that message: it stays a standalone event" when it does not); `++` and
+`--` are the same thing written on the message. An `activate` before
+any message raises the participant's *initial* level
+(`SequenceDiagram.java:378-382`). Then, per participant, the **depth at
+an event** is the number of activations minus deactivations of that
+participant in the stream before it, never below 0, where a message
+also counts the activations attached to itself (`LiveBoxes.java:110-141,
+143-210`).
+
+**A10 (bars).** For each participant, walk its *steps*: every message
+involving it contributes a step at its arrow y
+(`CommunicationTile.java:185-198`); a standalone life event contributes
+a step at its tile's top (`LifeEventTile.java:64-72`). A bar of depth
+`d` opens at the step where the depth becomes `d` and closes at the
+first later step where it drops below `d`, or at the end of the body if
+it never does (`LiveBoxes.java:276-337, 398-420`).
+
+- **x:** width 10 (`ComponentRoseActiveLine.java:113-116`), centred at
+  `C + 5 × (d - 1)` (`LiveBoxes.java:398-401`, `LiveBoxesDrawer.java:149`).
+  T20: three bars at x 81.379, 86.379, 91.379 around `C = 86.379`.
+- **y:** a bar opened by a message starts at that message's arrow and
+  one closed by a message (`--`, a `deactivate` attached to it, or
+  `return`) ends at that message's arrow (T15: 75.774 to 107.48; T18:
+  `return` ends it at its own arrow). A bar opened by a free `activate`
+  starts at the top of the next tile (T19: 52.068). A deactivate whose
+  y equals an existing step's is moved 5 down so the bar has length
+  (`LiveBoxes.java:79-87`).
+- A delay (§8.10) cuts a bar into pieces with open ends
+  (`LiveBoxesDrawer.java:105-121`; T60).
+
+**Arrow ends at bars** (`CommunicationTile.java:340-368`). With `d_s`,
+`d_t` the depths at the message:
+
+| arrow | source end | target end |
+|---|---|---|
+| left to right | `C_s + 5 d_s` (right edge of the source's innermost bar) | `C_t + 5 (d_t - 2)` if `d_t > 0` (left edge of the target's innermost bar), else `C_t` |
+| right to left | `C_s - 5` if `d_s = 1`; `C_s + 5 (d_s - 2)` if `d_s ≥ 2` (left edge of the innermost bar) | `C_t + 5 d_t` (right edge) |
+
+T16: `B -> C ++` starts at 65.691 = `C_B` + 5, ends at `C_C` − 5 +
+tip inset; T20: from depth 3 the reply starts at the depth-3 bar's left edge,
+`C + 5` = 91.379 (the line itself is drawn from 90.379: a message line
+is one pixel longer at its source end than its area, `ComponentRoseArrow.java:96-101`).
+
+**Width.** A column's activation affects the x constraints only through
+A5's `- 5` / `+ 5 d` terms and through `C2` (§8.2): T15 moves `B` from
+54.496 to 57.35 because its bar is up at message `x`.
+
+### 8.8 Notes
+
+**A11 (note box).** `measure(text)` in the note font (13 pt,
+`plantuml.skin:322-326`). The **preferred** size is (width × height):
+
+| shape | width | height | citation |
+|---|---|---|---|
+| `note` (folded corner) | `tw + 6 + 15 + 2 × 5` (`tw + 15 + 15 + 10` when the text is centred) | `th + 5 + 5 + 2 × 5` | `ComponentRoseNote.java:65-71, 83-91`, `Rose.java:65-66` |
+| `hnote` (hexagon) | `tw + 12 + 12 + 10` | `th + 4 + 4 + 10` | `ComponentRoseNoteHexagonal.java:58, 66-83` |
+| `rnote` (rectangle) | `tw + 4 + 4 + 10` | `th + 4 + 4 + 10` | `ComponentRoseNoteBox.java:58, 66-83` |
+
+The shape drawn is the preferred box inset 5 on every side (the outer
+padding) -- the tile's extent is the preferred box, the ink is 5 inside
+it. T26: `n` (8.034 wide, one line) is a 39.034 × 37.706 tile drawn as
+29 × 27 (the oracle truncates the drawn size to integers,
+`ComponentRoseNote.java:107-109`; burl need not).
+
+**A12 (note x)** (`NoteTile.java:187-205`), `w` the preferred width:
+
+| placement | tile left edge |
+|---|---|
+| `left of X` | `C_X - w` (the ink ends 5 left of the lifeline) |
+| `right of X` | `C_X + 5 × depth_X` (the ink starts 5 right of the lifeline, or of its innermost bar) |
+| `over X` | `C_X - w / 2` (centred on the lifeline) |
+| `over X, Y` | `(C_X + C_Y) / 2 - w' / 2`, with `w' = max(w, D_Y - B_X)` |
+
+So `note over X, Y` is centred between the two lifelines and at least as
+wide as the two heads' outer edges (`NoteTile.java:172-185`): T27 `over
+A, B` runs from `B_A` to `D_B` (ink 5 inside each), `over A, C` from
+`B_A` to `D_C`. A note with no participant (`note across`, and a `note
+over` of nobody) spans the first to the last column
+(`TileBuilder.java:138-147`). T34: `right of B` with `B` active starts
+at `C_B + 5` (ink at `C_B + 10`).
+
+**A13 (note y).** A standalone note is a tile of its preferred height
+(T26: 37.706). `note left`, `note right` with no participant, written
+right after a message, attach to that message (`TileBuilder.java:102-121`):
+`left` goes left of the message's leftmost end, `right` right of its
+rightmost end; the row is `max(message height, note height)` tall, the
+note's top at the row's top (ink 5 below it) and the arrow where A5 puts
+it (T33, T35: a three-line note makes the row 73.118).
+
+**Wide notes do not push columns** (T28, T29). A note wider than the
+room beside its lifeline overlaps the neighbouring column and grows the
+canvas on its own side; the columns keep their A4 spacing. The Java
+explains it: a note does record its overflow as a margin on its
+participant (`NoteTile.java:236-250`, `ensureMarginBefore`/`After`), but
+the column spacing constraint of §8.2 was registered *before* the tiles'
+constraints (`SequenceDiagramFileMakerTeoz.java:112-115`) with the
+margins' values at that moment baked in (`LivingSpace.java:293-299`,
+`addFixed(-marginBefore)`; the comment at `:301-340` says so in as many
+words), so the margin reaches only box frames (§8.12). T28: `note right
+of A : <178.906-wide>` covers `B`'s lifeline, `B` stays 33.023 from `A`;
+`note left of B` hangs left past `A` and the canvas's left edge moves.
+The classic engine behaves the same on these probes (T62, `n06c` and
+`n07c`). **This is a
+place burl should consider differing** (see *Where burl differs*).
+
+### 8.9 Groups
+
+A group (`alt`, `opt`, `loop`, `par`, `break`, `critical`, `group`) is
+one tile containing its children's tiles (`GroupingTile`).
+
+**A14 (header).** The header is a tab: the keyword (or, for `group`, the
+first label) in bold 13 pt (`plantuml.skin:123-129`), padded `(1, 30, 1,
+15)` (`ComponentRoseGroupingHeader.java:76`), followed by the bracketed
+second label `[label]` in bold 11 pt (`plantuml.skin:116-121`). For `alt
+ok` the tab reads `alt` and the second label `[ok]`; `group a b` has
+tab `a b` and no second label; `group a [b]` has tab `a` and `[b]`.
+
+- tab width `= kw + 15 + 30`, tab height `hh = kh + 2` (T36: `alt`,
+  16.559 wide, gives a tab 61.559 × 19.706, its lower-right corner cut
+  10 × 10);
+- header width `= tab width + (15 + sw if a second label, else 0)`
+  (`ComponentRoseGroupingHeader.java:108-118`, `commentMargin = 0`);
+  the second label starts 15 right of the tab.
+
+**A15 (frame).** Constants (`GroupingTile.java:83-92`): `MARGINX = 16`,
+`EXTERNAL_MARGINX1 = 3`, `EXTERNAL_MARGINX2 = 9`, `EXTERNAL_MARGINY = 4`,
+`MARGINY_MAGIC = 20`.
+
+- **x extent:** `frame.left = min over children of (child.minX - 16)`,
+  `frame.right = max(max over children of (child.maxX + 16), else
+  labels' right ends, frame.left + header width + 16)`
+  (`GroupingTile.java:188-225`). A message child's extent is its two
+  ends; a self-message's the drawn loop; a note's its box; a nested
+  group's its frame plus `3` on the left and `9` on the right
+  (`GroupingTile.java:984-990`). T36: `A -> B` inside `alt ok` gives a
+  frame from `C_A - 16` to `frame.left + 97.701 + 16`; T38: a group over
+  `B`, `C` only starts at `C_B - 16`; T40: a 176.901-wide label makes the
+  frame 176.901 + 45 + 16 wide whatever the messages are.
+- **nesting:** an inner frame sits `16 + 3 = 19` inside its parent on
+  the left and `16 + 9 = 25` on the right when it is the widest child
+  (T39: outer left 13, inner 32; inner right 173.529, outer 198.529).
+- **y:** the group tile's top is `y`; the frame is drawn from `y + 4`;
+  the first child tile starts at `y + 4 + hh + 10`
+  (`GroupingTile.java:154-158`); the frame's height is `hh + body + 10`
+  and the tile's `hh + body + 20 + 8`, where `body` is the children's
+  stacked height (`GroupingTile.java:349-365`). T36: previous tile ends
+  83.774, frame 87.774..149.186 (61.412 = 19.706 + 31.706 + 10), next
+  tile at 163.186.
+- **the canvas, not the columns.** A frame hanging left of the first
+  column moves the canvas's left edge (T36: `C_A` = 29 instead of
+  21.473, so that `C_A - 16 - 3` is the left border).
+- **the column after the frame (1.2026.8).** The first column right of
+  the group's rightmost touched column is pushed so that its head starts
+  at least `16 + 9 = 25` right of the rightmost touched lifeline and 9
+  right of the frame, header included; symmetrically the group's
+  leftmost touched lifeline is kept 25 right of the lifeline before it
+  (`GroupingTile.java:367-373, 411-490, 602-666`). T41: under 1.2026.8
+  `C` moves to 9 right of the frame; **under 1.2026.3 the frame overlaps
+  `C`** and nothing moves. The spec follows 1.2026.8.
+- **unclosed group:** closed at the end of the diagram (T42).
+
+**A16 (else).** An `else` is a tile inside its group: a dashed line
+across the whole frame at the tile's top, and its bracketed label
+(`[label]`, 11 pt, padded `(1, 5, 1, 5)`) below it at `frame.left + 5`
+(`ComponentRoseGroupingElse.java:65-66`). Height `= lh + 2 + 4`
+(`ComponentRoseGroupingElse.java:116-121`, the teoz branch; `ElseTile.java:135-145`).
+T37 under 1.2026.8: the line at 150.186 right under the previous
+message's tile (149.186), the next message's arrow at 193.874 = 149.186
++ 20.982 + 23.706. **1.2026.3 differs:** the line is 10 lower and the
+tile 12 taller (T37). The spec follows 1.2026.8.
+
+### 8.10 Dividers, delays, gaps, pages
+
+| element | tile height | x extent | citation, transcript |
+|---|---|---|---|
+| `== text ==` divider | `lh + 8 + 20` (13 pt bold, padding 4) | the whole diagram, border to border; its own width `tw + 8 + 30` can widen the diagram (the oracle measures the text with one extra space, 3.38 more than `len`: T43 is 60.773 + 3.38 = 64.153 wide) | `DividerTile.java:86-119`, `ComponentRoseDivider.java:67, 129-136`, `plantuml.skin:179-187`; T43 |
+| `...` delay | `lh + 8 + 20` with the 11 pt label, `28` bare | label centred between the first and last lifelines | `DelayTile.java:76-131`, `ComponentRoseDelayText.java:54, 73-80`; T44 |
+| `\|\|\|` gap | 25 | none | `HSpaceTile.java:73-75`, `SequenceDiagram.java:278-279`; T45 |
+| `\|\|N\|\|` gap | N | none | T45 |
+| `newpage` | `1 + 2 × 10` | none | `NewpageTile.java:52, 103-105`; T46 |
+
+- A **divider** draws a double line at mid-height across the diagram
+  and its text in a box centred on the diagram (T43: box 22..62.153 on
+  a 10..74.153 line).
+- A **delay** breaks every lifeline for its height: the segment is drawn
+  in the delay-line style (dotted in the oracle) instead of the lifeline
+  style (`MutingLine.java:73-92`; T44: each lifeline in three pieces,
+  the middle one 83.774..111.774). An activation bar crossing it is
+  split (§8.7, T60). An `activate`/`deactivate` directly after a delay
+  is an oracle error (`SequenceDiagram.java:368-369`).
+- A **gap** draws nothing.
+- **`newpage`** ends a page: the page's body stops `21` below the
+  newpage tile's top and the next page starts there
+  (`PlayingSpaceWithParticipants.java:96-110`); each page repeats the
+  heads (and footboxes). Under 1.2026.8 the first page shows a dashed
+  line at the break (T46); 1.2026.3's teoz drew page one with the full
+  diagram's height. burl's parser refuses `newpage` (it is
+  `Unsupported`, out of scope), so this is recorded, not required.
+
+### 8.11 Create and destroy
+
+**Create** (`create X` then a message to `X`, or `A -> X **`). `X` has
+no head in the head row (`LivingSpace.java:192-196`: the head is skipped
+for a created participant) but keeps its column. The creating message's
+row is `max(lh + 14, headHeight(X))` tall (§8.3); `X`'s head is drawn at
+the row's top, at the arrow's target end -- left edge on the arrow's end
+for a left-to-right arrow (`CommunicationTile.java:364-366`), right edge
+for right-to-left (`:351-352`); the arrow ends at `B_X` (or `D_X`); `X`'s
+lifeline starts at the row's top (`LivingSpace.java:151-176`,
+`goCreate(y)` with the tile's top). T48: head at y 83.774 (the row's
+top), arrow at 107.48 ending 6 short of `B_X`, lifeline from 83.774, the
+row 34.068 tall, the next arrow at 141.548.
+
+**Destroy** (`destroy X` after a message involving `X`, or `A -> X !!`).
+A cross 18 × 18 (`crossSize = 9`, `ComponentRoseDestroy.java:57, 68-75`)
+centred on `X`'s lifeline at the **arrow y** of the message it is
+attached to (`LiveBoxes.java:212-234, 390-396`; T49: centre 75.774, the
+arrow's y). Under 1.2026.8 `X`'s lifeline stops at the bottom of that
+message's tile (`LivingSpace.java:151-165`, `goDestroy(y)`; T49: 83.774);
+**1.2026.3 drew it to the footbox.** Both still draw `X`'s footbox.
+`!!` is a destroy attached to its own message: the cross is on that
+message's arrow, and the arrow itself is an ordinary one (T49 `e04`:
+line end 6 short of the lifeline, columns `lw + 24` apart). A `destroy X` with no message to
+attach to is a tile 18 tall with the cross in it
+(`LifeEventTile.java:112-138`). **Oracle quirk:** `A -> B ++` followed
+directly by `destroy B` draws neither the bar nor the cross, in both
+versions (T50); burl should draw both (see *Where burl differs*).
+
+### 8.12 Boxes
+
+`box "title" ... end box` encloses a run of adjacent columns
+(`Doll`): a frame from `B_first - 4` to `D_last + 4` horizontally
+(`Doll.java:204-208`, on `posA`/`posE`, which include the margins of
+§8.8 here because the box reads them live), and from the top of the
+canvas to below the footboxes vertically; a title strip on top that
+moves the head row down by its height (T56: heads at y 32.706 instead of
+10). If the title is wider than the box, the first and last columns get
+equal margins so that the box is `title + 10` wide (`Doll.java:227-234`).
+A box's first column starts at least `10 + BoxPadding` after the
+previous column's head (`Doll.java:252-253`), and consecutive boxes are
+`20 + 2 × BoxPadding` apart (`Doll.java:267-269`); T56: `BoxPadding 30`
+moves the second box's lifeline by 90. A message crossing a box boundary
+is laid out exactly as any other (T56 `u03`). 1.2026.8 makes the canvas
+9 wider than 1.2026.3 for two boxes (T56); not investigated.
+
+### 8.13 Footbox and canvas
+
+**Footbox.** Unless `hide footbox`, every column's head is drawn a
+second time directly below the body, using the *tail* component (an
+actor's name above its glyph) (`PlayingSpaceWithParticipants.java:83-84,
+223-225`, `LivingSpaces.java:135-141`). `hide footbox` removes them and
+their height (T47: 104 instead of 138 = 34.068 less). A created
+participant has a footbox; a destroyed one keeps its footbox (T48, T49).
+
+**A17 (canvas).** With body x solved and `minX = min(0, every tile's
+left extent)`, `maxX = max(every D_i, every C2_i, every tile's right
+extent)` (`PlayingSpace.java:78-107`), and the body height `H` of A2:
+
+- canvas width `= (maxX - minX) + 10 + 10`, canvas height `= 10 + headH +
+  H + (headH unless hide footbox) + 10`
+  (`SequenceDiagramFileMakerTeoz.java:156-164`: `+ 10`; plus the 5-pixel
+  margin each side from `SequenceDiagram.java:628-632`);
+- a body point `(x, y)` is drawn at `(x - minX + 10, y + headH + 10)`
+  (translate 5 plus margin 5, `SequenceDiagramFileMakerTeoz.java:138-142`);
+  heads at canvas y 10, footboxes at `10 + headH + H`, and every
+  lifeline from `10 + headH` to `10 + headH + H` (T2: 44.068 to 76.068
+  for `H = 32`).
+
+Checked on `p02` (T1): `minX = 0`, `maxX = D_B = 96.422`, width 96.422
++ 20 = 116.422, drawn 117; `H` = 8 + 31.706 + 10 = 49.706, height 10 +
+34.068 + 49.706 + 34.068 + 10 = 137.842, drawn 138.
+
+### 8.14 Parallel messages (`&`)
+
+A message written `& A -> C : y` directly after another is laid out in
+the same row: both arrows on one contact line, the row as tall as the
+taller member above and below that line (`YGauge.java:147-174`,
+`CommunicationTile.java:113-116`; T58: both arrows at 75.774). Two
+parallel tiles that do not share a participant are pushed apart in x
+(`PlayingSpace.java:173-270`). This is area 03/05's grammar; the parser
+does not read `&` today, so this is recorded for the renderer's later
+use.
+
+### 8.15 The constants
+
+Pixel values are the oracle's (1.2026.3 teoz and 1.2026.8 agree unless
+the row says otherwise). "burl parameter" is the name the renderer
+should expose; *measure* means the value comes from burl's text
+measure, not from a constant.
+
+| constant | value in the oracle | where in the Java | what burl should parameterise it by |
+|---|---|---|---|
+| canvas margin, each side | 10 (5 margin + 5 translate) | `SequenceDiagram.java:628-632`, `SequenceDiagramFileMakerTeoz.java:138, 163` | `canvas_margin` |
+| body top margin (first tile top) | 8 | `PlayingSpace.java:58` | `body_top` |
+| body bottom margin | 10 | `PlayingSpace.java:161` | `body_bottom` |
+| column gap | 10 | `LivingSpaces.java:67` | `column_gap` |
+| head padding (participant, collections) | 7 each side | `plantuml.skin:200` | `head_padding` |
+| head extra height | 1 | `ComponentRoseParticipant.java:130` | none (0 is fine) |
+| collections stack offset | 4 | `ComponentRoseParticipant.java:121-126` | `collections_offset` |
+| glyph-kind name padding | 3 each side | `ComponentRoseActor.java:60` (and siblings) | `glyph_name_padding` |
+| glyph sizes (actor, boundary, control, entity, database) | 27×60, 49×32, 32×32, 32×32, 36×46 | measured, T14 | burl's own glyph sizes |
+| queue extra width / height | 20 / 10 | measured, T14 | burl's queue glyph |
+| participant name font | 14 pt; line height 19.068 | `plantuml.skin:10`; measured | *measure* |
+| message label font | 13 pt; line height 17.706 | `plantuml.skin:316-320`; measured T4 | *measure* |
+| message label padding | 7 left/right, 1 top/bottom | `AbstractComponentRoseArrow.java:62` | `label_padding_x`, `label_padding_y` |
+| arrow head length (`arrowDeltaX`) | 10 | `AbstractComponentRoseArrow.java:54` | `arrow_head_length` |
+| arrow head half-height (`arrowDeltaY`) | 4 | `AbstractComponentRoseArrow.java:55` | `arrow_head_half` |
+| message vertical padding | 4 above, 4 below | `AbstractComponentRoseArrow.java:97-99` | `message_padding_y` |
+| unlabeled message row | 14 | derived, `ComponentRoseArrow.java:342-344`; T6 | derived |
+| arrow tip / line inset at the target | 2 / 6 | `ComponentRoseArrow.java:96-133`; T3 | `arrow_inset` |
+| `x` end allowance | 12 | `ComponentRoseArrow.java:79, 134-140` | `cross_end_allowance` |
+| `o` end circle | 8 | `ComponentRoseArrow.java:80` | `circle_end_diameter` |
+| self-loop reach / height / min width | 42 / 13 / 50 | `ComponentRoseSelfArrow.java:59-60, 321-327` | `self_loop_width`, `self_loop_height`, `self_min_width` |
+| activation bar width | 10 | `ComponentRoseActiveLine.java:113-116` | `bar_width` |
+| nesting offset per level | 5 | `CommunicationTile.java:183` (`LIVE_DELTA_SIZE`) | `bar_nesting` (= `bar_width / 2` in the oracle) |
+| same-y deactivate bump | 5 | `LiveBoxes.java:81-82` | `bar_min_length` |
+| destroy cross | 18 × 18 | `ComponentRoseDestroy.java:57` | `destroy_size` |
+| note font | 13 pt | `plantuml.skin:322-326` | *measure* |
+| note text padding (left-aligned) | 6 left, 15 right, 5 top, 5 bottom | `ComponentRoseNote.java:67-70` | `note_padding` |
+| note outer padding | 5 each side | `Rose.java:65-66` | `note_margin` |
+| hexagon / rectangle note padding | 12 / 4 left-right, 4 top-bottom | `ComponentRoseNoteHexagonal.java:58`, `ComponentRoseNoteBox.java:58` | `hnote_padding`, `rnote_padding` |
+| note corner fold | 10 | measured, T26 (`path` 34..44) | `note_fold` |
+| group frame padding around children | 16 | `GroupingTile.java:90` (`MARGINX`) | `frame_padding_x` |
+| group outer margin left / right / vertical | 3 / 9 / 4 | `GroupingTile.java:83-89` | `frame_margin_left`, `frame_margin_right`, `frame_margin_y` |
+| group header-to-body and body-to-bottom | 10 + 10 | `GroupingTile.java:92, 157, 351` (`MARGINY_MAGIC = 20`) | `frame_padding_y` |
+| group tab padding | 15 left, 30 right, 1 top/bottom | `ComponentRoseGroupingHeader.java:76` | `tab_padding` |
+| group header width beyond the tab | +16 | `GroupingTile.java:224` | `frame_title_margin` |
+| group label fonts | 13 pt bold tab, 11 pt bold second label | `plantuml.skin:116-129` | *measure* |
+| else label padding / extra height | 5 left-right, 1 top-bottom / +4 | `ComponentRoseGroupingElse.java:65, 116-121` | `else_padding` |
+| divider padding / extra height / extra width | 4 / +20 / +30 | `ComponentRoseDivider.java:67, 129-136` | `divider_*` |
+| delay padding / extra height | 4 top-bottom / +20 | `ComponentRoseDelayText.java:54, 73-75` | `delay_height` |
+| default gap | 25 | `SequenceDiagram.java:278-279` | `gap_default` |
+| newpage height | 1 + 2 × 10 | `NewpageTile.java:52, 103-105` | not needed (burl refuses `newpage`) |
+| box frame overhang | 4 | `Doll.java:206-207` | `box_overhang` |
+| box separation | 10 + pad before, 20 + 2 pad between | `Doll.java:253, 269` | `box_gap`, `box_padding` |
+| group clearance for the next column (1.2026.8) | 16 + 9 | `GroupingTile.java:425, 433` | `frame_padding_x + frame_margin_right` |
+
+Recovered: **44 constants**. Seven are measured only (glyph sizes, queue
+extras, line heights, the note fold); the rest are read off the Java and
+confirmed by a transcript.
+
+## Oracle transcripts
+
+Every transcript: the source, run with `PLANTUML=<the 1.2026.3 path in
+the task> plantuml/oracle.sh svg < file.puml`, exit 0 unless stated,
+then the reduced geometry; then the same source run under the 1.2026.8
+jar and compared as a sorted set of primitives with `len` dropped
+(1.2026.8 omits `textLength` on participant names and draws a group's
+background as a second `rect`, neither of which is geometry). Participant
+name texts (`fs=14`) and the 33.068-tall head and footbox rectangles are
+left out except where the transcript is about heads (`names`). Probe
+files live in the session scratchpad under `oracle/08/`, named as in
+each block.
+
+### T1. Engine selection: no pragma, `!pragma teoz true`, `!pragma teoz false`
+
+```
+$ oracle.sh svg < p01.puml   # 1.2026.3, exit 0
+@startuml
+Alice -> Bob : hello
+@enduml
+--- geometry
+SVG 112 x 130
+line 27,39.068 -> 27,90.774 dashed
+line 81.242,39.068 -> 81.242,90.774 dashed
+rect x=5 y=5 w=44.786 h=33.068
+text x=12 y=26.966 len=30.786 fs=14 "Alice"
+rect x=5 y=89.774 w=44.786 h=33.068
+text x=12 y=111.74 len=30.786 fs=14 "Alice"
+rect x=61.242 y=5 w=40.18 h=33.068
+text x=68.242 y=26.966 len=26.18 fs=14 "Bob"
+rect x=61.242 y=89.774 w=40.18 h=33.068
+text x=68.242 y=111.74 len=26.18 fs=14 "Bob"
+polygon 69.332,68.774,79.332,72.774,69.332,76.774,73.332,72.774
+line 27.393,72.774 -> 75.332,72.774
+text x=34.393 y=66.965 len=29.939 fs=13 "hello"
+```
+
+```
+$ oracle.sh svg < p02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+Alice -> Bob : hello
+@enduml
+--- geometry
+SVG 117 x 138
+line 32.393,44.068 -> 32.393,93.774 dashed
+line 86.332,44.068 -> 86.332,93.774 dashed
+rect x=10 y=10 w=44.786 h=33.068
+text x=17 y=31.966 len=30.786 fs=14 "Alice"
+rect x=66.242 y=10 w=40.18 h=33.068
+text x=73.242 y=31.966 len=26.18 fs=14 "Bob"
+rect x=10 y=93.774 w=44.786 h=33.068
+text x=17 y=115.74 len=30.786 fs=14 "Alice"
+rect x=66.242 y=93.774 w=40.18 h=33.068
+text x=73.242 y=115.74 len=26.18 fs=14 "Bob"
+polygon 74.332,71.774,84.332,75.774,74.332,79.774,78.332,75.774
+line 32.393,75.774 -> 80.332,75.774
+text x=39.393 y=69.965 len=29.939 fs=13 "hello"
+```
+
+```
+$ oracle.sh svg < p03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz false
+Alice -> Bob : hello
+@enduml
+--- geometry
+SVG 112 x 130
+line 27,39.068 -> 27,90.774 dashed
+line 81.242,39.068 -> 81.242,90.774 dashed
+rect x=5 y=5 w=44.786 h=33.068
+text x=12 y=26.966 len=30.786 fs=14 "Alice"
+rect x=5 y=89.774 w=44.786 h=33.068
+text x=12 y=111.74 len=30.786 fs=14 "Alice"
+rect x=61.242 y=5 w=40.18 h=33.068
+text x=68.242 y=26.966 len=26.18 fs=14 "Bob"
+rect x=61.242 y=89.774 w=40.18 h=33.068
+text x=68.242 y=111.74 len=26.18 fs=14 "Bob"
+polygon 69.332,68.774,79.332,72.774,69.332,76.774,73.332,72.774
+line 27.393,72.774 -> 75.332,72.774
+text x=34.393 y=66.965 len=29.939 fs=13 "hello"
+```
+
+Under 1.2026.8, `p01.puml` -- no pragma -- gives exactly the sorted geometry of `p02` above (1.2026.3 with `teoz true`); under 1.2026.3, `p03` (`teoz false`) gives exactly `p01`'s. So 1.2026.3 defaults to classic and 1.2026.8 to teoz.
+
+### T2. An unlabeled message row
+
+```
+$ oracle.sh svg < m00.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B
+@enduml
+--- geometry
+SVG 77 x 121
+line 21.473,44.068 -> 21.473,76.068 dashed
+line 54.496,44.068 -> 54.496,76.068 dashed
+polygon 42.496,54.068,52.496,58.068,42.496,62.068,46.496,58.068
+line 21.473,58.068 -> 48.496,58.068
+--- 1.2026.8: same geometry
+```
+
+### T3. A one-line label
+
+```
+$ oracle.sh svg < m01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+@enduml
+--- geometry
+SVG 77 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 54.496,44.068 -> 54.496,93.774 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T4. Two- and three-line labels: each line adds one line height
+
+```
+$ oracle.sh svg < m02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x\ny
+@enduml
+--- geometry
+SVG 77 x 156
+line 21.473,44.068 -> 21.473,111.48 dashed
+line 54.496,44.068 -> 54.496,111.48 dashed
+polygon 42.496,89.48,52.496,93.48,42.496,97.48,46.496,93.48
+line 21.473,93.48 -> 48.496,93.48
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+text x=28.473 y=87.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < m03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x\ny\nz
+@enduml
+--- geometry
+SVG 77 x 174
+line 21.473,44.068 -> 21.473,129.186 dashed
+line 54.496,44.068 -> 54.496,129.186 dashed
+polygon 42.496,107.186,52.496,111.186,42.496,115.186,46.496,111.186
+line 21.473,111.186 -> 48.496,111.186
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+text x=28.473 y=87.671 len=6.63 fs=13 "y"
+text x=28.473 y=105.377 len=6.11 fs=13 "z"
+--- 1.2026.8: same geometry
+```
+
+### T5. Consecutive labelled messages: the row pitch
+
+```
+$ oracle.sh svg < m04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+A -> B : x
+@enduml
+--- geometry
+SVG 77 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 54.496,44.068 -> 54.496,125.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 42.496,103.48,52.496,107.48,42.496,111.48,46.496,107.48
+line 21.473,107.48 -> 48.496,107.48
+text x=28.473 y=101.671 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < m05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+A -> B : x
+A -> B : x
+@enduml
+--- geometry
+SVG 77 x 202
+line 21.473,44.068 -> 21.473,157.186 dashed
+line 54.496,44.068 -> 54.496,157.186 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 42.496,103.48,52.496,107.48,42.496,111.48,46.496,107.48
+line 21.473,107.48 -> 48.496,107.48
+text x=28.473 y=101.671 len=6.877 fs=13 "x"
+polygon 42.496,135.186,52.496,139.186,42.496,143.186,46.496,139.186
+line 21.473,139.186 -> 48.496,139.186
+text x=28.473 y=133.377 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T6. Consecutive unlabeled messages: the row pitch
+
+```
+$ oracle.sh svg < m06.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B
+A -> B
+@enduml
+--- geometry
+SVG 77 x 135
+line 21.473,44.068 -> 21.473,90.068 dashed
+line 54.496,44.068 -> 54.496,90.068 dashed
+polygon 42.496,54.068,52.496,58.068,42.496,62.068,46.496,58.068
+line 21.473,58.068 -> 48.496,58.068
+polygon 42.496,68.068,52.496,72.068,42.496,76.068,46.496,72.068
+line 21.473,72.068 -> 48.496,72.068
+--- 1.2026.8: same geometry
+```
+
+### T7. Three declared participants, no messages: the 10-pixel gap
+
+```
+$ oracle.sh svg < c01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+@enduml
+--- geometry
+SVG 109 x 107
+line 21.473,44.068 -> 21.473,62.068 dashed
+line 54.496,44.068 -> 54.496,62.068 dashed
+line 87.47,44.068 -> 87.47,62.068 dashed
+rect x=10 y=10 w=22.946 h=33.068
+text x=17 y=31.966 len=8.946 fs=14 "A"
+rect x=42.946 y=10 w=23.1 h=33.068
+text x=49.946 y=31.966 len=9.1 fs=14 "B"
+rect x=76.046 y=10 w=22.848 h=33.068
+text x=83.046 y=31.966 len=8.848 fs=14 "C"
+rect x=10 y=62.068 w=22.946 h=33.068
+text x=17 y=84.034 len=8.946 fs=14 "A"
+rect x=42.946 y=62.068 w=23.1 h=33.068
+text x=49.946 y=84.034 len=9.1 fs=14 "B"
+rect x=76.046 y=62.068 w=22.848 h=33.068
+text x=83.046 y=84.034 len=8.848 fs=14 "C"
+--- 1.2026.8: same geometry
+```
+
+### T8. A label wider than the gap pushes the target column right
+
+```
+$ oracle.sh svg < c02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : a much much longer label here
+@enduml
+--- geometry
+SVG 258 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 235.936,44.068 -> 235.936,93.774 dashed
+polygon 223.936,71.774,233.936,75.774,223.936,79.774,227.936,75.774
+line 21.473,75.774 -> 229.936,75.774
+text x=28.473 y=69.965 len=190.463 fs=13 "a much much longer label here"
+--- 1.2026.8: same geometry
+```
+
+### T9. A message that skips a column pushes only its own target
+
+```
+$ oracle.sh svg < c05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+A -> C : a much much longer label here
+@enduml
+--- geometry
+SVG 258 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 54.496,44.068 -> 54.496,93.774 dashed
+line 235.936,44.068 -> 235.936,93.774 dashed
+polygon 223.936,71.774,233.936,75.774,223.936,79.774,227.936,75.774
+line 21.473,75.774 -> 229.936,75.774
+text x=28.473 y=69.965 len=190.463 fs=13 "a much much longer label here"
+--- 1.2026.8: same geometry
+```
+
+### T10. A right-to-left message: same constraint, label after the arrowhead
+
+```
+$ oracle.sh svg < c06.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+B -> A : a much much longer label here
+@enduml
+--- geometry
+SVG 258 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 235.936,44.068 -> 235.936,93.774 dashed
+polygon 32.473,71.774,22.473,75.774,32.473,79.774,28.473,75.774
+line 26.473,75.774 -> 234.936,75.774
+text x=38.473 y=69.965 len=190.463 fs=13 "a much much longer label here"
+--- 1.2026.8: same geometry
+```
+
+### T11. A long display name widens its own column
+
+```
+$ oracle.sh svg < c03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant "A very long participant name" as A
+participant B
+A -> B : x
+@enduml
+--- geometry
+SVG 257 x 138
+line 111.843,44.068 -> 111.843,93.774 dashed
+line 235.235,44.068 -> 235.235,93.774 dashed
+rect x=10 y=10 w=203.685 h=33.068
+text x=17 y=31.966 len=189.685 fs=14 "A very long participant name"
+rect x=223.685 y=10 w=23.1 h=33.068
+text x=230.685 y=31.966 len=9.1 fs=14 "B"
+rect x=10 y=93.774 w=203.685 h=33.068
+text x=17 y=115.74 len=189.685 fs=14 "A very long participant name"
+rect x=223.685 y=93.774 w=23.1 h=33.068
+text x=230.685 y=115.74 len=9.1 fs=14 "B"
+polygon 223.235,71.774,233.235,75.774,223.235,79.774,227.235,75.774
+line 111.843,75.774 -> 229.235,75.774
+text x=118.843 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T12. A two-line name: heads are bottom-aligned, the row takes the tallest
+
+```
+$ oracle.sh svg < c07.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant "two\nlines" as A
+participant B
+A -> B : x
+@enduml
+--- geometry
+SVG 98 x 176
+line 32.239,63.136 -> 32.239,112.842 dashed
+line 76.028,63.136 -> 76.028,112.842 dashed
+rect x=10 y=10 w=44.478 h=52.136
+text x=19.975 y=31.966 len=24.528 fs=14 "two"
+text x=17 y=51.034 len=30.478 fs=14 "lines"
+rect x=64.478 y=29.068 w=23.1 h=33.068
+text x=71.478 y=51.034 len=9.1 fs=14 "B"
+rect x=10 y=112.842 w=44.478 h=52.136
+text x=19.975 y=134.808 len=24.528 fs=14 "two"
+text x=17 y=153.876 len=30.478 fs=14 "lines"
+rect x=64.478 y=112.842 w=23.1 h=33.068
+text x=71.478 y=134.808 len=9.1 fs=14 "B"
+polygon 64.028,90.842,74.028,94.842,64.028,98.842,68.028,94.842
+line 32.239,94.842 -> 70.028,94.842
+text x=39.239 y=89.033 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T13. Every kind side by side
+
+```
+$ oracle.sh svg < c04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant P
+actor Ac
+boundary Bo
+control Co
+entity En
+database Da
+collections Cl
+queue Qu
+@enduml
+--- geometry
+SVG 359 x 197
+line 21.235,89.068 -> 21.235,107.068 dashed
+line 55.97,89.068 -> 55.97,107.068 dashed
+line 103.97,89.068 -> 103.97,107.068 dashed
+line 154.47,89.068 -> 154.47,107.068 dashed
+line 196.47,89.068 -> 196.47,107.068 dashed
+line 240.47,89.068 -> 240.47,107.068 dashed
+line 283.7,89.068 -> 283.7,107.068 dashed
+line 328.723,89.068 -> 328.723,107.068 dashed
+rect x=10 y=55 w=22.47 h=33.068
+text x=17 y=76.966 len=8.47 fs=14 "P"
+text x=45.137 y=84.966 len=15.666 fs=14 "Ac"
+ellipse cx=55.97 cy=18.5 rx=8 ry=8
+path M55.97,26.5 L55.97,53.5 M42.97,34.5 L68.97,34.5 M55.97,53.5 L42.97,68.5 M55.97,53.5 L68.97,68.5
+text x=92.185 y=84.966 len=17.57 fs=14 "Bo"
+path M83.47,42 L83.47,66 M83.47,54 L100.47,54
+ellipse cx=112.47 cy=54 rx=12 ry=12
+text x=142.811 y=84.966 len=17.318 fs=14 "Co"
+ellipse cx=154.47 cy=54 rx=12 ry=12
+polygon 150.47,42,156.47,37,154.47,42,156.47,47,150.47,42
+text x=185.252 y=84.966 len=16.436 fs=14 "En"
+ellipse cx=196.47 cy=54 rx=12 ry=12
+line 184.47,68 -> 208.47,68
+text x=228.433 y=84.966 len=18.074 fs=14 "Da"
+path M222.47,34 C222.47,24 240.47,24 240.47,24 C240.47,24 258.47,24 258.47,34 L258.47,60 C258.47,70 240.47,70 240.47,70 C240.47,70 222.47,70 222.47,60 L222.47,34
+path M222.47,34 C222.47,44 240.47,44 240.47,44 C240.47,44 258.47,44 258.47,34
+rect x=272.47 y=51 w=26.46 h=33.068
+rect x=268.47 y=55 w=26.46 h=33.068
+text x=275.47 y=76.966 len=12.46 fs=14 "Cl"
+path M313.93,60 L343.516,60 C348.516,60 348.516,74.534 348.516,74.534 C348.516,74.534 348.516,89.068 343.516,89.068 L313.93,89.068 C308.93,89.068 308.93,74.534 308.93,74.534 C308.93,74.534 308.93,60 313.93,60
+path M343.516,60 C338.516,60 338.516,74.534 338.516,74.534 C338.516,89.068 343.516,89.068 343.516,89.068
+text x=313.93 y=79.966 len=19.586 fs=14 "Qu"
+rect x=10 y=107.068 w=22.47 h=33.068
+text x=17 y=129.034 len=8.47 fs=14 "P"
+text x=45.137 y=182.034 len=15.666 fs=14 "Ac"
+ellipse cx=55.97 cy=115.568 rx=8 ry=8
+path M55.97,123.568 L55.97,150.568 M42.97,131.568 L68.97,131.568 M55.97,150.568 L42.97,165.568 M55.97,150.568 L68.97,165.568
+text x=92.185 y=154.034 len=17.57 fs=14 "Bo"
+path M83.47,111.068 L83.47,135.068 M83.47,123.068 L100.47,123.068
+ellipse cx=112.47 cy=123.068 rx=12 ry=12
+text x=142.811 y=154.034 len=17.318 fs=14 "Co"
+ellipse cx=154.47 cy=123.068 rx=12 ry=12
+polygon 150.47,111.068,156.47,106.068,154.47,111.068,156.47,116.068,150.47,111.068
+text x=185.252 y=154.034 len=16.436 fs=14 "En"
+ellipse cx=196.47 cy=123.068 rx=12 ry=12
+line 184.47,137.068 -> 208.47,137.068
+text x=228.433 y=168.034 len=18.074 fs=14 "Da"
+path M222.47,117.068 C222.47,107.068 240.47,107.068 240.47,107.068 C240.47,107.068 258.47,107.068 258.47,117.068 L258.47,143.068 C258.47,153.068 240.47,153.068 240.47,153.068 C240.47,153.068 222.47,153.068 222.47,143.068 L222.47,117.068
+path M222.47,117.068 C222.47,127.068 240.47,127.068 240.47,127.068 C240.47,127.068 258.47,127.068 258.47,117.068
+rect x=272.47 y=107.068 w=26.46 h=33.068
+rect x=268.47 y=111.068 w=26.46 h=33.068
+text x=275.47 y=133.034 len=12.46 fs=14 "Cl"
+path M313.93,107.068 L343.516,107.068 C348.516,107.068 348.516,121.602 348.516,121.602 C348.516,121.602 348.516,136.136 343.516,136.136 L313.93,136.136 C308.93,136.136 308.93,121.602 308.93,121.602 C308.93,121.602 308.93,107.068 313.93,107.068
+path M343.516,107.068 C338.516,107.068 338.516,121.602 338.516,121.602 C338.516,136.136 343.516,136.136 343.516,136.136
+text x=313.93 y=127.034 len=19.586 fs=14 "Qu"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< ellipse cx=112.47 cy=123.068 rx=12 ry=12
+> ellipse cx=112.47 cy=142.136 rx=12 ry=12
+< ellipse cx=154.47 cy=123.068 rx=12 ry=12
+> ellipse cx=154.47 cy=142.136 rx=12 ry=12
+< ellipse cx=196.47 cy=123.068 rx=12 ry=12
+> ellipse cx=196.47 cy=142.136 rx=12 ry=12
+< ellipse cx=55.97 cy=115.568 rx=8 ry=8
+> ellipse cx=55.97 cy=134.636 rx=8 ry=8
+< line 184.47,137.068 -> 208.47,137.068
+> line 184.47,156.136 -> 208.47,156.136
+< path M222.47,117.068 C222.47,107.068 240.47,107.068 240.47,107.068 C240.47,107.068 258.47,107.068 258.47,117.068 L258.47,143.068 C258.47,153.068 240.47,153.068 240.47,153.068 C240.47,153.068 222.47,153.068 222.47,143.068 L222.47,117.068
+< path M222.47,117.068 C222.47,127.068 240.47,127.068 240.47,127.068 C240.47,127.068 258.47,127.068 258.47,117.068
+> path M222.47,136.136 C222.47,126.136 240.47,126.136 240.47,126.136 C240.47,126.136 258.47,126.136 258.47,136.136 L258.47,162.136 C258.47,172.136 240.47,172.136 240.47,172.136 C240.47,172.136 222.47,172.136 222.47,162.136 L222.47,136.136
+> path M222.47,136.136 C222.47,146.136 240.47,146.136 240.47,146.136 C240.47,146.136 258.47,146.136 258.47,136.136
+< path M55.97,123.568 L55.97,150.568 M42.97,131.568 L68.97,131.568 M55.97,150.568 L42.97,165.568 M55.97,150.568 L68.97,165.568
+> path M55.97,142.636 L55.97,169.636 M42.97,150.636 L68.97,150.636 M55.97,169.636 L42.97,184.636 M55.97,169.636 L68.97,184.636
+```
+
+### T14. Each kind alone, short name and long name
+
+```
+$ oracle.sh svg < h_participant_s.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant X
+@enduml
+--- geometry
+SVG 43 x 107
+line 21.102,44.068 -> 21.102,62.068 dashed
+text x=17 y=31.966 len=8.204 fs=14 "X"
+```
+
+```
+$ oracle.sh svg < h_participant_l.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant "A long name here" as X
+@enduml
+--- geometry
+SVG 151 x 107
+line 75.464,44.068 -> 75.464,62.068 dashed
+text x=17 y=31.966 len=116.927 fs=14 "A long name here"
+```
+
+```
+$ oracle.sh svg < h_actor_s.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+actor X
+@enduml
+--- geometry
+SVG 48 x 197
+line 23.5,89.068 -> 23.5,107.068 dashed
+text x=16.398 y=84.966 len=8.204 fs=14 "X"
+```
+
+```
+$ oracle.sh svg < h_actor_l.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+actor "A long name here" as X
+@enduml
+--- geometry
+SVG 143 x 197
+line 71.464,89.068 -> 71.464,107.068 dashed
+text x=10 y=84.966 len=116.927 fs=14 "A long name here"
+```
+
+```
+$ oracle.sh svg < h_boundary_s.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+boundary X
+@enduml
+--- geometry
+SVG 70 x 141
+line 34.5,61.068 -> 34.5,79.068 dashed
+text x=27.398 y=56.966 len=8.204 fs=14 "X"
+```
+
+```
+$ oracle.sh svg < h_boundary_l.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+boundary "A long name here" as X
+@enduml
+--- geometry
+SVG 143 x 141
+line 71.464,61.068 -> 71.464,79.068 dashed
+text x=10 y=56.966 len=116.927 fs=14 "A long name here"
+```
+
+```
+$ oracle.sh svg < h_control_s.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+control X
+@enduml
+--- geometry
+SVG 53 x 141
+line 26,61.068 -> 26,79.068 dashed
+text x=18.898 y=56.966 len=8.204 fs=14 "X"
+```
+
+```
+$ oracle.sh svg < h_control_l.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+control "A long name here" as X
+@enduml
+--- geometry
+SVG 143 x 141
+line 71.464,61.068 -> 71.464,79.068 dashed
+text x=10 y=56.966 len=116.927 fs=14 "A long name here"
+```
+
+```
+$ oracle.sh svg < h_entity_s.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+entity X
+@enduml
+--- geometry
+SVG 53 x 141
+line 26,61.068 -> 26,79.068 dashed
+text x=18.898 y=56.966 len=8.204 fs=14 "X"
+```
+
+```
+$ oracle.sh svg < h_entity_l.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+entity "A long name here" as X
+@enduml
+--- geometry
+SVG 143 x 141
+line 71.464,61.068 -> 71.464,79.068 dashed
+text x=10 y=56.966 len=116.927 fs=14 "A long name here"
+```
+
+```
+$ oracle.sh svg < h_database_s.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+database X
+@enduml
+--- geometry
+SVG 57 x 169
+line 28,75.068 -> 28,93.068 dashed
+text x=20.898 y=70.966 len=8.204 fs=14 "X"
+```
+
+```
+$ oracle.sh svg < h_database_l.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+database "A long name here" as X
+@enduml
+--- geometry
+SVG 143 x 169
+line 71.464,75.068 -> 71.464,93.068 dashed
+text x=10 y=70.966 len=116.927 fs=14 "A long name here"
+```
+
+```
+$ oracle.sh svg < h_collections_s.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+collections X
+@enduml
+--- geometry
+SVG 47 x 115
+line 23.102,48.068 -> 23.102,66.068 dashed
+text x=17 y=35.966 len=8.204 fs=14 "X"
+```
+
+```
+$ oracle.sh svg < h_collections_l.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+collections "A long name here" as X
+@enduml
+--- geometry
+SVG 155 x 115
+line 77.464,48.068 -> 77.464,66.068 dashed
+text x=17 y=35.966 len=116.927 fs=14 "A long name here"
+```
+
+```
+$ oracle.sh svg < h_queue_s.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+queue X
+@enduml
+--- geometry
+SVG 49 x 97
+line 24.102,39.068 -> 24.102,57.068 dashed
+text x=15 y=29.966 len=8.204 fs=14 "X"
+```
+
+```
+$ oracle.sh svg < h_queue_l.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+queue "A long name here" as X
+@enduml
+--- geometry
+SVG 157 x 97
+line 78.464,39.068 -> 78.464,57.068 dashed
+text x=15 y=29.966 len=116.927 fs=14 "A long name here"
+```
+
+### T15. `activate`/`deactivate`: the bar starts at one arrow and ends at another
+
+```
+$ oracle.sh svg < a01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+activate B
+B -> A : y
+deactivate B
+@enduml
+--- geometry
+SVG 79 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 57.35,44.068 -> 57.35,125.48 dashed
+rect x=52.35 y=75.774 w=10 h=31.706
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 51.35,107.48
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T16. `++`/`--` nested across three participants
+
+```
+$ oracle.sh svg < a02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> C ++ : y
+C --> B -- : z
+B --> A -- : w
+@enduml
+--- geometry
+SVG 123 x 233
+line 21.473,44.068 -> 21.473,188.892 dashed
+line 60.691,44.068 -> 60.691,188.892 dashed
+rect x=55.691 y=75.774 w=10 h=95.118
+line 100.801,44.068 -> 100.801,188.892 dashed
+rect x=95.801 y=107.48 w=10 h=31.706
+polygon 43.691,71.774,53.691,75.774,43.691,79.774,47.691,75.774
+line 21.473,75.774 -> 49.691,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 83.801,103.48,93.801,107.48,83.801,111.48,87.801,107.48
+line 65.691,107.48 -> 89.801,107.48
+text x=72.691 y=101.671 len=6.63 fs=13 "y"
+polygon 76.691,135.186,66.691,139.186,76.691,143.186,72.691,139.186
+line 70.691,139.186 -> 94.801,139.186 dashed
+text x=82.691 y=133.377 len=6.11 fs=13 "z"
+polygon 32.473,166.892,22.473,170.892,32.473,174.892,28.473,170.892
+line 26.473,170.892 -> 54.691,170.892 dashed
+text x=38.473 y=165.083 len=10.218 fs=13 "w"
+--- 1.2026.8: same geometry
+```
+
+### T17. A self-message with `++` nests a second bar 5 pixels right
+
+```
+$ oracle.sh svg < a03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> B ++ : self
+B -> A : y
+deactivate B
+deactivate B
+@enduml
+--- geometry
+SVG 128 x 215
+line 21.473,44.068 -> 21.473,170.186 dashed
+line 57.35,44.068 -> 57.35,170.186 dashed
+rect x=52.35 y=75.774 w=10 h=76.412
+rect x=57.35 y=120.48 w=10 h=31.706
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 62.35,107.48 -> 109.35,107.48
+line 109.35,107.48 -> 109.35,120.48
+line 68.35,120.48 -> 109.35,120.48
+polygon 78.35,116.48,68.35,120.48,78.35,124.48,74.35,120.48
+text x=74.35 y=101.671 len=21.385 fs=13 "self"
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186
+line 26.473,152.186 -> 56.35,152.186
+text x=38.473 y=146.377 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T18. `return` closes the bar at its own arrow
+
+```
+$ oracle.sh svg < a04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+return y
+@enduml
+--- geometry
+SVG 79 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 57.35,44.068 -> 57.35,125.48 dashed
+rect x=52.35 y=75.774 w=10 h=31.706
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 51.35,107.48 dashed
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T19. `activate` before the first message: the bar starts at the tile top
+
+```
+$ oracle.sh svg < a05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+activate A
+A -> B : x
+deactivate A
+@enduml
+--- geometry
+SVG 77 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+rect x=16.473 y=52.068 w=10 h=23.706
+line 54.496,44.068 -> 54.496,93.774 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 26.473,75.774 -> 48.496,75.774
+text x=33.473 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T20. Three levels on one participant
+
+```
+$ oracle.sh svg < a06.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+B -> B ++ : n2
+B -> B ++ : n3
+B -> A : back
+B -> A : back2
+@enduml
+--- geometry
+SVG 162 x 291
+line 21.473,44.068 -> 21.473,246.598 dashed
+line 86.379,44.068 -> 86.379,246.598 dashed
+rect x=81.379 y=75.774 w=10 h=170.824
+rect x=86.379 y=120.48 w=10 h=126.118
+rect x=91.379 y=165.186 w=10 h=81.412
+polygon 69.379,71.774,79.379,75.774,69.379,79.774,73.379,75.774
+line 21.473,75.774 -> 75.379,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+line 91.379,107.48 -> 138.379,107.48
+line 138.379,107.48 -> 138.379,120.48
+line 97.379,120.48 -> 138.379,120.48
+polygon 107.379,116.48,97.379,120.48,107.379,124.48,103.379,120.48
+text x=103.379 y=101.671 len=15.47 fs=13 "n2"
+line 96.379,152.186 -> 143.379,152.186
+line 143.379,152.186 -> 143.379,165.186
+line 102.379,165.186 -> 143.379,165.186
+polygon 112.379,161.186,102.379,165.186,112.379,169.186,108.379,165.186
+text x=108.379 y=146.377 len=15.47 fs=13 "n3"
+polygon 32.473,192.892,22.473,196.892,32.473,200.892,28.473,196.892
+line 26.473,196.892 -> 90.379,196.892
+text x=38.473 y=191.083 len=28.47 fs=13 "back"
+polygon 32.473,224.598,22.473,228.598,32.473,232.598,28.473,228.598
+line 26.473,228.598 -> 90.379,228.598
+text x=38.473 y=222.789 len=35.906 fs=13 "back2"
+--- 1.2026.8: same geometry
+```
+
+### T21. A self-message: the loop, and the push on the next column
+
+```
+$ oracle.sh svg < s01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> A : x
+A -> B
+@enduml
+--- geometry
+SVG 94 x 165
+line 21.473,44.068 -> 21.473,120.774 dashed
+line 71.473,44.068 -> 71.473,120.774 dashed
+line 21.473,75.774 -> 63.473,75.774
+line 63.473,75.774 -> 63.473,88.774
+line 22.473,88.774 -> 63.473,88.774
+polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 59.473,98.774,69.473,102.774,59.473,106.774,63.473,102.774
+line 21.473,102.774 -> 65.473,102.774
+--- 1.2026.8: same geometry
+```
+
+### T22. A self-message label wider than 50
+
+```
+$ oracle.sh svg < s02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> A : a much much longer label here
+A -> B
+@enduml
+--- geometry
+SVG 248 x 165
+line 21.473,44.068 -> 21.473,120.774 dashed
+line 225.936,44.068 -> 225.936,120.774 dashed
+line 21.473,75.774 -> 63.473,75.774
+line 63.473,75.774 -> 63.473,88.774
+line 22.473,88.774 -> 63.473,88.774
+polygon 32.473,84.774,22.473,88.774,32.473,92.774,28.473,88.774
+text x=28.473 y=69.965 len=190.463 fs=13 "a much much longer label here"
+polygon 213.936,98.774,223.936,102.774,213.936,106.774,217.936,102.774
+line 21.473,102.774 -> 219.936,102.774
+--- 1.2026.8: same geometry
+```
+
+### T23. A right-to-left self-message `B <- B` loops on the left
+
+```
+$ oracle.sh svg < s03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B
+B <- B : x
+@enduml
+--- geometry
+SVG 94 x 165
+line 21.473,44.068 -> 21.473,120.774 dashed
+line 71.473,44.068 -> 71.473,120.774 dashed
+polygon 59.473,54.068,69.473,58.068,59.473,62.068,63.473,58.068
+line 21.473,58.068 -> 65.473,58.068
+line 29.473,89.774 -> 70.473,89.774
+line 29.473,89.774 -> 29.473,102.774
+line 29.473,102.774 -> 69.473,102.774
+polygon 59.473,98.774,69.473,102.774,59.473,106.774,63.473,102.774
+text x=28.473 y=83.965 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T24. A self-message on the last column widens the diagram
+
+```
+$ oracle.sh svg < s04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B
+B -> B : x
+@enduml
+--- geometry
+SVG 115 x 165
+line 21.473,44.068 -> 21.473,120.774 dashed
+line 54.496,44.068 -> 54.496,120.774 dashed
+polygon 42.496,54.068,52.496,58.068,42.496,62.068,46.496,58.068
+line 21.473,58.068 -> 48.496,58.068
+line 54.496,89.774 -> 96.496,89.774
+line 96.496,89.774 -> 96.496,102.774
+line 55.496,102.774 -> 96.496,102.774
+polygon 65.496,98.774,55.496,102.774,65.496,106.774,61.496,102.774
+text x=61.496 y=83.965 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T25. An unlabeled self-message: the row height 27
+
+```
+$ oracle.sh svg < s05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> A
+A -> B
+@enduml
+--- geometry
+SVG 94 x 148
+line 21.473,44.068 -> 21.473,103.068 dashed
+line 71.473,44.068 -> 71.473,103.068 dashed
+line 21.473,58.068 -> 63.473,58.068
+line 63.473,58.068 -> 63.473,71.068
+line 22.473,71.068 -> 63.473,71.068
+polygon 32.473,67.068,22.473,71.068,32.473,75.068,28.473,71.068
+polygon 59.473,81.068,69.473,85.068,59.473,89.068,63.473,85.068
+line 21.473,85.068 -> 65.473,85.068
+--- 1.2026.8: same geometry
+```
+
+### T26. `note left of`, `note right of`, `note over` one participant
+
+```
+$ oracle.sh svg < n01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note left of A : n
+@enduml
+--- geometry
+SVG 104 x 176
+line 49.034,44.068 -> 49.034,131.48 dashed
+line 82.057,44.068 -> 82.057,131.48 dashed
+polygon 70.057,71.774,80.057,75.774,70.057,79.774,74.057,75.774
+line 49.034,75.774 -> 76.057,75.774
+text x=56.034 y=69.965 len=6.877 fs=13 "x"
+path M15,88.774 L15,115.774 L44,115.774 L44,98.774 L34,88.774 L15,88.774
+path M34,88.774 L34,98.774 L44,98.774 L34,88.774
+text x=21 y=107.671 len=8.034 fs=13 "n"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < n02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note right of A : n
+@enduml
+--- geometry
+SVG 77 x 176
+line 21.473,44.068 -> 21.473,131.48 dashed
+line 54.496,44.068 -> 54.496,131.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+path M26.473,88.774 L26.473,115.774 L55.473,115.774 L55.473,98.774 L45.473,88.774 L26.473,88.774
+path M45.473,88.774 L45.473,98.774 L55.473,98.774 L45.473,88.774
+text x=32.473 y=107.671 len=8.034 fs=13 "n"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < n03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note over A : n
+@enduml
+--- geometry
+SVG 85 x 176
+line 29.517,44.068 -> 29.517,131.48 dashed
+line 62.54,44.068 -> 62.54,131.48 dashed
+polygon 50.54,71.774,60.54,75.774,50.54,79.774,54.54,75.774
+line 29.517,75.774 -> 56.54,75.774
+text x=36.517 y=69.965 len=6.877 fs=13 "x"
+path M15,88.774 L15,115.774 L44,115.774 L44,98.774 L34,88.774 L15,88.774
+path M34,88.774 L34,98.774 L44,98.774 L34,88.774
+text x=21 y=107.671 len=8.034 fs=13 "n"
+--- 1.2026.8: same geometry
+```
+
+### T27. `note over A, B` and `note over A, C`
+
+```
+$ oracle.sh svg < n04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note over A, B : n
+@enduml
+--- geometry
+SVG 77 x 176
+line 21.473,44.068 -> 21.473,131.48 dashed
+line 54.496,44.068 -> 54.496,131.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+path M14.961,88.774 L14.961,115.774 L60.962,115.774 L60.962,98.774 L50.962,88.774 L14.961,88.774
+path M50.962,88.774 L50.962,98.774 L60.962,98.774 L50.962,88.774
+text x=29.468 y=107.671 len=8.034 fs=13 "n"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< path M14.961,88.774 L14.961,115.774 L60.962,115.774 L60.962,98.774 L50.962,88.774 L14.961,88.774
+> path M14.962,88.774 L14.962,115.774 L60.962,115.774 L60.962,98.774 L50.962,88.774 L14.962,88.774
+< text x=29.468 y=107.671 fs=13 "n"
+> text x=29.467 y=107.671 fs=13 "n"
+```
+
+```
+$ oracle.sh svg < n05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+note over A, C : n
+@enduml
+--- geometry
+SVG 109 x 144
+line 21.473,44.068 -> 21.473,99.774 dashed
+line 54.496,44.068 -> 54.496,99.774 dashed
+line 87.47,44.068 -> 87.47,99.774 dashed
+path M15.024,57.068 L15.024,84.068 L93.025,84.068 L93.025,67.068 L83.025,57.068 L15.024,57.068
+path M83.025,57.068 L83.025,67.068 L93.025,67.068 L83.025,57.068
+text x=45.954 y=75.965 len=8.034 fs=13 "n"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< path M15.024,57.068 L15.024,84.068 L93.025,84.068 L93.025,67.068 L83.025,57.068 L15.024,57.068
+> path M15.025,57.068 L15.025,84.068 L93.025,84.068 L93.025,67.068 L83.025,57.068 L15.025,57.068
+```
+
+### T28. A wide note does not push the next column
+
+```
+$ oracle.sh svg < n06.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note right of A : a much much wider note text
+@enduml
+--- geometry
+SVG 242 x 176
+line 21.473,44.068 -> 21.473,131.48 dashed
+line 54.496,44.068 -> 54.496,131.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+path M26.473,88.774 L26.473,115.774 L225.473,115.774 L225.473,98.774 L215.473,88.774 L26.473,88.774
+path M215.473,88.774 L215.473,98.774 L225.473,98.774 L215.473,88.774
+text x=32.473 y=107.671 len=178.906 fs=13 "a much much wider note text"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < n07.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note left of B : a much much wider note text
+@enduml
+--- geometry
+SVG 242 x 176
+line 186.883,44.068 -> 186.883,131.48 dashed
+line 219.906,44.068 -> 219.906,131.48 dashed
+polygon 207.906,71.774,217.906,75.774,207.906,79.774,211.906,75.774
+line 186.883,75.774 -> 213.906,75.774
+text x=193.883 y=69.965 len=6.877 fs=13 "x"
+path M15,88.774 L15,115.774 L214,115.774 L214,98.774 L204,88.774 L15,88.774
+path M204,88.774 L204,98.774 L214,98.774 L204,88.774
+text x=21 y=107.671 len=178.906 fs=13 "a much much wider note text"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < n17.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note right of A : a much much wider note text
+B -> C : x
+@enduml
+--- geometry
+SVG 242 x 208
+line 21.473,44.068 -> 21.473,163.186 dashed
+line 54.496,44.068 -> 54.496,163.186 dashed
+line 87.47,44.068 -> 87.47,163.186 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+path M26.473,88.774 L26.473,115.774 L225.473,115.774 L225.473,98.774 L215.473,88.774 L26.473,88.774
+path M215.473,88.774 L215.473,98.774 L225.473,98.774 L215.473,88.774
+text x=32.473 y=107.671 len=178.906 fs=13 "a much much wider note text"
+polygon 75.47,141.186,85.47,145.186,75.47,149.186,79.47,145.186
+line 54.496,145.186 -> 81.47,145.186
+text x=61.496 y=139.377 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T29. A wide note in the middle of the diagram hangs off the left edge
+
+```
+$ oracle.sh svg < n14.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant "Alice the long" as A
+A -> B : x
+note left of B : a much much wider note text
+@enduml
+--- geometry
+SVG 242 x 176
+line 146.85,44.068 -> 146.85,131.48 dashed
+line 219.906,44.068 -> 219.906,131.48 dashed
+polygon 207.906,71.774,217.906,75.774,207.906,79.774,211.906,75.774
+line 146.85,75.774 -> 213.906,75.774
+text x=153.85 y=69.965 len=6.877 fs=13 "x"
+path M15,88.774 L15,115.774 L214,115.774 L214,98.774 L204,88.774 L15,88.774
+path M204,88.774 L204,98.774 L214,98.774 L204,88.774
+text x=21 y=107.671 len=178.906 fs=13 "a much much wider note text"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < n15.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant Z
+A -> B : x
+note left of B : a much much wider note text
+@enduml
+--- geometry
+SVG 242 x 176
+line 154.406,44.068 -> 154.406,131.48 dashed
+line 186.883,44.068 -> 186.883,131.48 dashed
+line 219.906,44.068 -> 219.906,131.48 dashed
+polygon 207.906,71.774,217.906,75.774,207.906,79.774,211.906,75.774
+line 186.883,75.774 -> 213.906,75.774
+text x=193.883 y=69.965 len=6.877 fs=13 "x"
+path M15,88.774 L15,115.774 L214,115.774 L214,98.774 L204,88.774 L15,88.774
+path M204,88.774 L204,98.774 L214,98.774 L204,88.774
+text x=21 y=107.671 len=178.906 fs=13 "a much much wider note text"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < n16.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note left of B : a much much wider note text
+B -> C : x
+@enduml
+--- geometry
+SVG 275 x 208
+line 186.883,44.068 -> 186.883,163.186 dashed
+line 219.906,44.068 -> 219.906,163.186 dashed
+line 252.88,44.068 -> 252.88,163.186 dashed
+polygon 207.906,71.774,217.906,75.774,207.906,79.774,211.906,75.774
+line 186.883,75.774 -> 213.906,75.774
+text x=193.883 y=69.965 len=6.877 fs=13 "x"
+path M15,88.774 L15,115.774 L214,115.774 L214,98.774 L204,88.774 L15,88.774
+path M204,88.774 L204,98.774 L214,98.774 L204,88.774
+text x=21 y=107.671 len=178.906 fs=13 "a much much wider note text"
+polygon 240.88,141.186,250.88,145.186,240.88,149.186,244.88,145.186
+line 219.906,145.186 -> 246.88,145.186
+text x=226.906 y=139.377 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T30. A wide `note over A, B`
+
+```
+$ oracle.sh svg < n08.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note over A, B : a much much much much much wider note text
+@enduml
+--- geometry
+SVG 344 x 176
+line 155.206,44.068 -> 155.206,131.48 dashed
+line 188.229,44.068 -> 188.229,131.48 dashed
+polygon 176.229,71.774,186.229,75.774,176.229,79.774,180.229,75.774
+line 155.206,75.774 -> 182.229,75.774
+text x=162.206 y=69.965 len=6.877 fs=13 "x"
+path M15,88.774 L15,115.774 L328,115.774 L328,98.774 L318,88.774 L15,88.774
+path M318,88.774 L318,98.774 L328,98.774 L318,88.774
+text x=21 y=107.671 len=292.435 fs=13 "a much much much much much wider note text"
+--- 1.2026.8: same geometry
+```
+
+### T31. A two-line note
+
+```
+$ oracle.sh svg < n09.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note over A : n\nsecond line
+@enduml
+--- geometry
+SVG 121 x 194
+line 60.074,44.068 -> 60.074,149.186 dashed
+line 93.097,44.068 -> 93.097,149.186 dashed
+polygon 81.097,71.774,91.097,75.774,81.097,79.774,85.097,75.774
+line 60.074,75.774 -> 87.097,75.774
+text x=67.073 y=69.965 len=6.877 fs=13 "x"
+path M15,88.774 L15,133.774 L105,133.774 L105,98.774 L95,88.774 L15,88.774
+path M95,88.774 L95,98.774 L105,98.774 L95,88.774
+text x=21 y=107.671 len=8.034 fs=13 "n"
+text x=21 y=125.377 len=69.147 fs=13 "second line"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< line 60.074,75.774 -> 87.097,75.774
+< line 93.097,44.068 -> 93.097,149.186 dashed
+> line 60.074,75.774 -> 87.096,75.774
+> line 93.096,44.068 -> 93.096,149.186 dashed
+< polygon 81.097,71.774,91.097,75.774,81.097,79.774,85.097,75.774
+< rect x=48.6 y=10 w=22.946 h=33.068
+< rect x=48.6 y=149.186 w=22.946 h=33.068
+< rect x=81.546 y=10 w=23.1 h=33.068
+< rect x=81.546 y=149.186 w=23.1 h=33.068
+> polygon 81.096,71.774,91.096,75.774,81.096,79.774,85.096,75.774
+> rect x=48.601 y=10 w=22.946 h=33.068
+> rect x=48.601 y=149.186 w=22.946 h=33.068
+> rect x=81.547 y=10 w=23.1 h=33.068
+> rect x=81.547 y=149.186 w=23.1 h=33.068
+< text x=55.6 y=171.152 fs=14 "A"
+< text x=55.6 y=31.966 fs=14 "A"
+```
+
+### T32. `hnote` and `rnote`
+
+```
+$ oracle.sh svg < n10.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+hnote over A : n
+rnote over A : n
+@enduml
+--- geometry
+SVG 86 x 210
+line 31.017,44.068 -> 31.017,165.186 dashed
+line 64.04,44.068 -> 64.04,165.186 dashed
+polygon 52.04,71.774,62.04,75.774,52.04,79.774,56.04,75.774
+line 31.017,75.774 -> 58.04,75.774
+text x=38.017 y=69.965 len=6.877 fs=13 "x"
+polygon 25,88.774,37,88.774,47,100.774,37,113.774,25,113.774,15,100.774,25,88.774
+text x=27 y=106.671 len=8.034 fs=13 "n"
+rect x=23 y=124.48 w=16 h=25
+text x=27 y=142.377 len=8.034 fs=13 "n"
+--- 1.2026.8: same geometry
+```
+
+### T33. `note left` / `note right` attached to the previous message
+
+```
+$ oracle.sh svg < n11.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note left : n
+@enduml
+--- geometry
+SVG 104 x 144
+line 49.034,44.068 -> 49.034,99.774 dashed
+line 82.057,44.068 -> 82.057,99.774 dashed
+polygon 70.057,71.774,80.057,75.774,70.057,79.774,74.057,75.774
+line 49.034,75.774 -> 76.057,75.774
+text x=56.034 y=69.965 len=6.877 fs=13 "x"
+path M15,57.068 L15,84.068 L44,84.068 L44,67.068 L34,57.068 L15,57.068
+path M34,57.068 L34,67.068 L44,67.068 L34,57.068
+text x=21 y=75.965 len=8.034 fs=13 "n"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < n12.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+note right : n
+@enduml
+--- geometry
+SVG 104 x 144
+line 21.473,44.068 -> 21.473,99.774 dashed
+line 54.496,44.068 -> 54.496,99.774 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+path M59.496,57.068 L59.496,84.068 L88.496,84.068 L88.496,67.068 L78.496,57.068 L59.496,57.068
+path M78.496,57.068 L78.496,67.068 L88.496,67.068 L78.496,57.068
+text x=65.496 y=75.965 len=8.034 fs=13 "n"
+--- 1.2026.8: same geometry
+```
+
+### T34. `note right of` an activated participant clears its bar
+
+```
+$ oracle.sh svg < n13.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+note right of B : n
+@enduml
+--- geometry
+SVG 112 x 176
+line 21.473,44.068 -> 21.473,131.48 dashed
+line 57.35,44.068 -> 57.35,131.48 dashed
+rect x=52.35 y=75.774 w=10 h=55.706
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+path M67.35,88.774 L67.35,115.774 L96.35,115.774 L96.35,98.774 L86.35,88.774 L67.35,88.774
+path M86.35,88.774 L86.35,98.774 L96.35,98.774 L86.35,88.774
+text x=73.35 y=107.671 len=8.034 fs=13 "n"
+--- 1.2026.8: same geometry
+```
+
+### T35. A note on a message taller than the message sets the row height
+
+```
+$ oracle.sh svg < q06.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+A -> B : y
+note left : n\ntwo\nthree
+@enduml
+--- geometry
+SVG 129 x 211
+line 73.76,44.068 -> 73.76,166.892 dashed
+line 106.783,44.068 -> 106.783,166.892 dashed
+polygon 94.783,71.774,104.783,75.774,94.783,79.774,98.783,75.774
+line 73.76,75.774 -> 100.783,75.774
+text x=80.76 y=69.965 len=6.877 fs=13 "x"
+polygon 94.783,103.48,104.783,107.48,94.783,111.48,98.783,107.48
+line 73.76,107.48 -> 100.783,107.48
+text x=80.76 y=101.671 len=6.63 fs=13 "y"
+path M15,88.774 L15,151.774 L68,151.774 L68,98.774 L58,88.774 L15,88.774
+path M58,88.774 L58,98.774 L68,98.774 L58,88.774
+text x=21 y=107.671 len=8.034 fs=13 "n"
+text x=21 y=125.377 len=22.776 fs=13 "two"
+text x=21 y=143.083 len=32.76 fs=13 "three"
+--- 1.2026.8: same geometry
+```
+
+### T36. An `alt` frame
+
+```
+$ oracle.sh svg < g01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+alt ok
+A -> B : y
+end
+@enduml
+--- geometry
+SVG 146 x 218
+line 29,44.068 -> 29,173.186 dashed
+line 62.023,44.068 -> 62.023,173.186 dashed
+polygon 50.023,71.774,60.023,75.774,50.023,79.774,54.023,75.774
+line 29,75.774 -> 56.023,75.774
+text x=36 y=69.965 len=6.877 fs=13 "x"
+path M13,87.774 L74.559,87.774 L74.559,97.48 L64.559,107.48 L13,107.48 L13,87.774
+rect x=13 y=87.774 w=113.701 h=61.412
+text x=28 y=102.671 len=16.559 fs=13 "alt"
+text x=89.559 y=101.533 len=21.142 fs=11 "[ok]"
+polygon 50.023,137.186,60.023,141.186,50.023,145.186,54.023,141.186
+line 29,141.186 -> 56.023,141.186
+text x=36 y=135.377 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+> rect x=13 y=87.774 w=113.701 h=61.412
+```
+
+### T37. `else`: the two versions disagree
+
+```
+$ oracle.sh svg < g02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+alt ok
+A -> B : y
+else bad
+A -> B : z
+end
+@enduml
+--- geometry
+SVG 146 x 282
+line 29,44.068 -> 29,237.874 dashed
+line 62.023,44.068 -> 62.023,237.874 dashed
+polygon 50.023,71.774,60.023,75.774,50.023,79.774,54.023,75.774
+line 29,75.774 -> 56.023,75.774
+text x=36 y=69.965 len=6.877 fs=13 "x"
+path M13,87.774 L74.559,87.774 L74.559,97.48 L64.559,107.48 L13,107.48 L13,87.774
+rect x=13 y=87.774 w=113.701 h=126.1
+text x=28 y=102.671 len=16.559 fs=13 "alt"
+text x=89.559 y=101.533 len=21.142 fs=11 "[ok]"
+line 13,160.186 -> 126.701,160.186 dashed
+text x=18 y=173.945 len=28.658 fs=11 "[bad]"
+polygon 50.023,137.186,60.023,141.186,50.023,145.186,54.023,141.186
+line 29,141.186 -> 56.023,141.186
+text x=36 y=135.377 len=6.63 fs=13 "y"
+polygon 50.023,201.874,60.023,205.874,50.023,209.874,54.023,205.874
+line 29,205.874 -> 56.023,205.874
+text x=36 y=200.065 len=6.11 fs=13 "z"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 146 x 282
+< line 13,160.186 -> 126.701,160.186 dashed
+> SVG 146 x 270
+> line 13,150.186 -> 126.701,150.186 dashed
+< line 29,205.874 -> 56.023,205.874
+< line 29,44.068 -> 29,237.874 dashed
+> line 29,193.874 -> 56.023,193.874
+> line 29,44.068 -> 29,225.874 dashed
+< line 62.023,44.068 -> 62.023,237.874 dashed
+> line 62.023,44.068 -> 62.023,225.874 dashed
+< polygon 50.023,201.874,60.023,205.874,50.023,209.874,54.023,205.874
+> polygon 50.023,189.874,60.023,193.874,50.023,197.874,54.023,193.874
+< rect x=13 y=87.774 w=113.701 h=126.1
+> rect x=13 y=87.774 w=113.701 h=114.1
+> rect x=13 y=87.774 w=113.701 h=114.1
+< rect x=17.527 y=237.874 w=22.946 h=33.068
+```
+
+### T38. A group over the middle columns only; the header can set the width
+
+```
+$ oracle.sh svg < g04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+opt o
+B -> C : y
+end
+@enduml
+--- geometry
+SVG 171 x 186
+line 21.473,44.068 -> 21.473,141.48 dashed
+line 54.496,44.068 -> 54.496,141.48 dashed
+line 87.47,44.068 -> 87.47,141.48 dashed
+path M38.496,56.068 L105.268,56.068 L105.268,65.774 L95.268,75.774 L38.496,75.774 L38.496,56.068
+rect x=38.496 y=56.068 w=112.696 h=61.412
+text x=53.496 y=70.965 len=21.772 fs=13 "opt"
+text x=120.268 y=69.827 len=14.924 fs=11 "[o]"
+polygon 75.47,105.48,85.47,109.48,75.47,113.48,79.47,109.48
+line 54.496,109.48 -> 81.47,109.48
+text x=61.496 y=103.671 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+> rect x=38.496 y=56.068 w=112.696 h=61.412
+```
+
+### T39. Nested groups
+
+```
+$ oracle.sh svg < g05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+alt ok
+loop inner
+A -> B : y
+end
+end
+@enduml
+--- geometry
+SVG 218 x 265
+line 48,44.068 -> 48,220.892 dashed
+line 81.023,44.068 -> 81.023,220.892 dashed
+polygon 69.023,71.774,79.023,75.774,69.023,79.774,73.023,75.774
+line 48,75.774 -> 75.023,75.774
+text x=55 y=69.965 len=6.877 fs=13 "x"
+path M13,87.774 L74.559,87.774 L74.559,97.48 L64.559,107.48 L13,107.48 L13,87.774
+rect x=13 y=87.774 w=185.529 h=109.118
+text x=28 y=102.671 len=16.559 fs=13 "alt"
+text x=89.559 y=101.533 len=21.142 fs=11 "[ok]"
+path M32,121.48 L105.704,121.48 L105.704,131.186 L95.704,141.186 L32,141.186 L32,121.48
+rect x=32 y=121.48 w=141.529 h=61.412
+text x=47 y=136.377 len=28.704 fs=13 "loop"
+text x=120.704 y=135.239 len=36.825 fs=11 "[inner]"
+polygon 69.023,170.892,79.023,174.892,69.023,178.892,73.023,174.892
+line 48,174.892 -> 75.023,174.892
+text x=55 y=169.083 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+> rect x=13 y=87.774 w=185.529 h=109.118
+> rect x=32 y=121.48 w=141.529 h=61.412
+```
+
+### T40. A long group label and a bracketed second label
+
+```
+$ oracle.sh svg < g06.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+group a very long group label text
+A -> B : y
+end
+@enduml
+--- geometry
+SVG 270 x 218
+line 29,44.068 -> 29,173.186 dashed
+line 62.023,44.068 -> 62.023,173.186 dashed
+polygon 50.023,71.774,60.023,75.774,50.023,79.774,54.023,75.774
+line 29,75.774 -> 56.023,75.774
+text x=36 y=69.965 len=6.877 fs=13 "x"
+path M13,87.774 L234.901,87.774 L234.901,97.48 L224.901,107.48 L13,107.48 L13,87.774
+rect x=13 y=87.774 w=237.901 h=61.412
+text x=28 y=102.671 len=176.901 fs=13 "a very long group label text"
+polygon 50.023,137.186,60.023,141.186,50.023,145.186,54.023,141.186
+line 29,141.186 -> 56.023,141.186
+text x=36 y=135.377 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+> rect x=13 y=87.774 w=237.901 h=61.412
+```
+
+```
+$ oracle.sh svg < g07.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+group label [second label]
+A -> B : y
+end
+@enduml
+--- geometry
+SVG 220 x 218
+line 29,44.068 -> 29,173.186 dashed
+line 62.023,44.068 -> 62.023,173.186 dashed
+polygon 50.023,71.774,60.023,75.774,50.023,79.774,54.023,75.774
+line 29,75.774 -> 56.023,75.774
+text x=36 y=69.965 len=6.877 fs=13 "x"
+path M13,87.774 L92.739,87.774 L92.739,97.48 L82.739,107.48 L13,107.48 L13,87.774
+rect x=13 y=87.774 w=187.093 h=61.412
+text x=28 y=102.671 len=31.359 fs=13 "label"
+text x=107.739 y=101.533 len=76.353 fs=11 "[second label]"
+polygon 50.023,137.186,60.023,141.186,50.023,145.186,54.023,141.186
+line 29,141.186 -> 56.023,141.186
+text x=36 y=135.377 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+> rect x=13 y=87.774 w=187.093 h=61.412
+```
+
+### T41. The column after a group: 1.2026.3 lets the frame overlap it, 1.2026.8 clears it
+
+```
+$ oracle.sh svg < g08.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+A -> B : x
+opt o
+A -> B : y
+end
+@enduml
+--- geometry
+SVG 145 x 218
+line 29,44.068 -> 29,173.186 dashed
+line 62.023,44.068 -> 62.023,173.186 dashed
+line 94.997,44.068 -> 94.997,173.186 dashed
+polygon 50.023,71.774,60.023,75.774,50.023,79.774,54.023,75.774
+line 29,75.774 -> 56.023,75.774
+text x=36 y=69.965 len=6.877 fs=13 "x"
+path M13,87.774 L79.772,87.774 L79.772,97.48 L69.772,107.48 L13,107.48 L13,87.774
+rect x=13 y=87.774 w=112.696 h=61.412
+text x=28 y=102.671 len=21.772 fs=13 "opt"
+text x=94.772 y=101.533 len=14.924 fs=11 "[o]"
+polygon 50.023,137.186,60.023,141.186,50.023,145.186,54.023,141.186
+line 29,141.186 -> 56.023,141.186
+text x=36 y=135.377 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 145 x 218
+> SVG 168 x 218
+> line 146.12,44.068 -> 146.12,173.186 dashed
+< line 94.997,44.068 -> 94.997,173.186 dashed
+> rect x=13 y=87.774 w=112.696 h=61.412
+> rect x=134.696 y=10 w=22.848 h=33.068
+> rect x=134.696 y=173.186 w=22.848 h=33.068
+< rect x=83.573 y=10 w=22.848 h=33.068
+< rect x=83.573 y=173.186 w=22.848 h=33.068
+> text x=141.696 y=195.152 fs=14 "C"
+> text x=141.696 y=31.966 fs=14 "C"
+< text x=90.573 y=195.152 fs=14 "C"
+< text x=90.573 y=31.966 fs=14 "C"
+```
+
+```
+$ oracle.sh svg < g09.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+A -> B : x
+opt a much longer option label here
+A -> B : y
+end
+@enduml
+--- geometry
+SVG 313 x 218
+line 29,44.068 -> 29,173.186 dashed
+line 62.023,44.068 -> 62.023,173.186 dashed
+line 94.997,44.068 -> 94.997,173.186 dashed
+polygon 50.023,71.774,60.023,75.774,50.023,79.774,54.023,75.774
+line 29,75.774 -> 56.023,75.774
+text x=36 y=69.965 len=6.877 fs=13 "x"
+path M13,87.774 L79.772,87.774 L79.772,97.48 L69.772,107.48 L13,107.48 L13,87.774
+rect x=13 y=87.774 w=280.315 h=61.412
+text x=28 y=102.671 len=21.772 fs=13 "opt"
+text x=94.772 y=101.533 len=182.544 fs=11 "[a much longer option label here]"
+polygon 50.023,137.186,60.023,141.186,50.023,145.186,54.023,141.186
+line 29,141.186 -> 56.023,141.186
+text x=36 y=135.377 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 313 x 218
+> SVG 336 x 218
+> line 313.74,44.068 -> 313.74,173.186 dashed
+< line 94.997,44.068 -> 94.997,173.186 dashed
+< rect x=13 y=87.774 w=280.315 h=61.412
+> rect x=13 y=87.774 w=280.316 h=61.412
+> rect x=13 y=87.774 w=280.316 h=61.412
+> rect x=302.316 y=10 w=22.848 h=33.068
+> rect x=302.316 y=173.186 w=22.848 h=33.068
+< rect x=83.573 y=10 w=22.848 h=33.068
+< rect x=83.573 y=173.186 w=22.848 h=33.068
+> text x=309.316 y=195.152 fs=14 "C"
+> text x=309.316 y=31.966 fs=14 "C"
+< text x=90.573 y=195.152 fs=14 "C"
+< text x=90.573 y=31.966 fs=14 "C"
+```
+
+```
+$ oracle.sh svg < g10.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+opt o
+A -> B : y
+end
+B -> C : z
+@enduml
+--- geometry
+SVG 145 x 218
+line 29,44.068 -> 29,173.186 dashed
+line 62.023,44.068 -> 62.023,173.186 dashed
+line 94.997,44.068 -> 94.997,173.186 dashed
+path M13,56.068 L79.772,56.068 L79.772,65.774 L69.772,75.774 L13,75.774 L13,56.068
+rect x=13 y=56.068 w=112.696 h=61.412
+text x=28 y=70.965 len=21.772 fs=13 "opt"
+text x=94.772 y=69.827 len=14.924 fs=11 "[o]"
+polygon 50.023,105.48,60.023,109.48,50.023,113.48,54.023,109.48
+line 29,109.48 -> 56.023,109.48
+text x=36 y=103.671 len=6.63 fs=13 "y"
+polygon 82.997,151.186,92.997,155.186,82.997,159.186,86.997,155.186
+line 62.023,155.186 -> 88.997,155.186
+text x=69.023 y=149.377 len=6.11 fs=13 "z"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 145 x 218
+> SVG 168 x 218
+> line 146.12,44.068 -> 146.12,173.186 dashed
+< line 62.023,155.186 -> 88.997,155.186
+> line 62.023,155.186 -> 140.12,155.186
+< line 94.997,44.068 -> 94.997,173.186 dashed
+> polygon 134.12,151.186,144.12,155.186,134.12,159.186,138.12,155.186
+< polygon 82.997,151.186,92.997,155.186,82.997,159.186,86.997,155.186
+> rect x=13 y=56.068 w=112.696 h=61.412
+> rect x=134.696 y=10 w=22.848 h=33.068
+> rect x=134.696 y=173.186 w=22.848 h=33.068
+< rect x=83.573 y=10 w=22.848 h=33.068
+< rect x=83.573 y=173.186 w=22.848 h=33.068
+> text x=141.696 y=195.152 fs=14 "C"
+> text x=141.696 y=31.966 fs=14 "C"
+< text x=90.573 y=195.152 fs=14 "C"
+```
+
+### T42. An unclosed group is closed at the end of the diagram
+
+```
+$ oracle.sh svg < u01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+alt open
+A -> B : y
+@enduml
+--- geometry
+SVG 161 x 218
+line 29,44.068 -> 29,173.186 dashed
+line 62.023,44.068 -> 62.023,173.186 dashed
+polygon 50.023,71.774,60.023,75.774,50.023,79.774,54.023,75.774
+line 29,75.774 -> 56.023,75.774
+text x=36 y=69.965 len=6.877 fs=13 "x"
+path M13,87.774 L74.559,87.774 L74.559,97.48 L64.559,107.48 L13,107.48 L13,87.774
+rect x=13 y=87.774 w=128.281 h=61.412
+text x=28 y=102.671 len=16.559 fs=13 "alt"
+text x=89.559 y=101.533 len=35.722 fs=11 "[open]"
+polygon 50.023,137.186,60.023,141.186,50.023,145.186,54.023,141.186
+line 29,141.186 -> 56.023,141.186
+text x=36 y=135.377 len=6.63 fs=13 "y"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+> rect x=13 y=87.774 w=128.281 h=61.412
+```
+
+### T43. A divider, short and long
+
+```
+$ oracle.sh svg < d01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+== sep ==
+A -> B : y
+@enduml
+--- geometry
+SVG 85 x 216
+line 21.473,44.068 -> 21.473,171.186 dashed
+line 54.496,44.068 -> 54.496,171.186 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+rect x=10 y=105.627 w=64.153 h=3
+line 10,105.627 -> 74.153,105.627
+line 10,108.627 -> 74.153,108.627
+rect x=22 y=93.774 w=40.153 h=25.706
+text x=28 y=111.671 len=22.773 fs=13 "sep"
+polygon 42.496,149.186,52.496,153.186,42.496,157.186,46.496,153.186
+line 21.473,153.186 -> 48.496,153.186
+text x=28.473 y=147.377 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < d06.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+== a very very long divider text here ==
+A -> B : y
+@enduml
+--- geometry
+SVG 274 x 216
+line 21.473,44.068 -> 21.473,171.186 dashed
+line 54.496,44.068 -> 54.496,171.186 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+rect x=10 y=105.627 w=253.111 h=3
+line 10,105.627 -> 263.111,105.627
+line 10,108.627 -> 263.111,108.627
+rect x=22 y=93.774 w=229.111 h=25.706
+text x=28 y=111.671 len=211.731 fs=13 "a very very long divider text here"
+polygon 42.496,149.186,52.496,153.186,42.496,157.186,46.496,153.186
+line 21.473,153.186 -> 48.496,153.186
+text x=28.473 y=147.377 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T44. A delay, bare and labelled
+
+```
+$ oracle.sh svg < d02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+...
+A -> B : y
+@enduml
+--- geometry
+SVG 77 x 198
+line 21.473,44.068 -> 21.473,83.774 dashed
+line 21.473,83.774 -> 21.473,111.774 dashed
+line 21.473,111.774 -> 21.473,153.48 dashed
+line 54.496,44.068 -> 54.496,83.774 dashed
+line 54.496,83.774 -> 54.496,111.774 dashed
+line 54.496,111.774 -> 54.496,153.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 42.496,131.48,52.496,135.48,42.496,139.48,46.496,135.48
+line 21.473,135.48 -> 48.496,135.48
+text x=28.473 y=129.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < d03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+...later...
+A -> B : y
+@enduml
+--- geometry
+SVG 77 x 213
+line 21.473,44.068 -> 21.473,83.774 dashed
+line 21.473,83.774 -> 21.473,126.756 dashed
+line 21.473,126.756 -> 21.473,168.462 dashed
+line 54.496,44.068 -> 54.496,83.774 dashed
+line 54.496,83.774 -> 54.496,126.756 dashed
+line 54.496,126.756 -> 54.496,168.462 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+text x=26.121 y=109.533 len=23.727 fs=11 "later"
+polygon 42.496,146.462,52.496,150.462,42.496,154.462,46.496,150.462
+line 21.473,150.462 -> 48.496,150.462
+text x=28.473 y=144.653 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T45. A gap, default and explicit
+
+```
+$ oracle.sh svg < d04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+|||
+A -> B : y
+@enduml
+--- geometry
+SVG 77 x 195
+line 21.473,44.068 -> 21.473,150.48 dashed
+line 54.496,44.068 -> 54.496,150.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 42.496,128.48,52.496,132.48,42.496,136.48,46.496,132.48
+line 21.473,132.48 -> 48.496,132.48
+text x=28.473 y=126.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < d05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+||45||
+A -> B : y
+@enduml
+--- geometry
+SVG 77 x 215
+line 21.473,44.068 -> 21.473,170.48 dashed
+line 54.496,44.068 -> 54.496,170.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 42.496,148.48,52.496,152.48,42.496,156.48,46.496,152.48
+line 21.473,152.48 -> 48.496,152.48
+text x=28.473 y=146.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T46. `newpage`
+
+```
+$ oracle.sh svg < d07.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+newpage
+A -> B : y
+@enduml
+--- geometry
+SVG 77 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 54.496,44.068 -> 54.496,125.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 77 x 170
+< line 21.473,44.068 -> 21.473,125.48 dashed
+> SVG 77 x 149
+> line 10,93.774 -> 66.046,93.774 dashed
+> line 21.473,44.068 -> 21.473,105.774 dashed
+< line 54.496,44.068 -> 54.496,125.48 dashed
+> line 54.496,44.068 -> 54.496,105.774 dashed
+< rect x=10 y=125.48 w=22.946 h=33.068
+> rect x=10 y=104.774 w=22.946 h=33.068
+< rect x=42.946 y=125.48 w=23.1 h=33.068
+< text x=17 y=147.446 fs=14 "A"
+> rect x=42.946 y=104.774 w=23.1 h=33.068
+> text x=17 y=126.74 fs=14 "A"
+< text x=49.946 y=147.446 fs=14 "B"
+> text x=49.946 y=126.74 fs=14 "B"
+```
+
+### T47. `hide footbox`
+
+```
+$ oracle.sh svg < d08.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+hide footbox
+@enduml
+--- geometry
+SVG 77 x 104
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 54.496,44.068 -> 54.496,93.774 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T48. `create` and `**`: the head is drawn in the message row
+
+```
+$ oracle.sh svg < e01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+create C
+A -> C : new
+A -> C : y
+@enduml
+--- geometry
+SVG 109 x 204
+line 21.473,44.068 -> 21.473,159.548 dashed
+line 54.496,44.068 -> 54.496,159.548 dashed
+line 87.47,83.774 -> 87.47,159.548 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 64.046,103.48,74.046,107.48,64.046,111.48,68.046,107.48
+line 21.473,107.48 -> 70.046,107.48
+text x=28.473 y=101.671 len=25.584 fs=13 "new"
+polygon 75.47,137.548,85.47,141.548,75.47,145.548,79.47,141.548
+line 21.473,141.548 -> 81.47,141.548
+text x=28.473 y=135.739 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < e05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+A -> C ** : new
+@enduml
+--- geometry
+SVG 109 x 172
+line 21.473,44.068 -> 21.473,127.842 dashed
+line 54.496,44.068 -> 54.496,127.842 dashed
+line 87.47,83.774 -> 87.47,127.842 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 64.046,103.48,74.046,107.48,64.046,111.48,68.046,107.48
+line 21.473,107.48 -> 70.046,107.48
+text x=28.473 y=101.671 len=25.584 fs=13 "new"
+--- 1.2026.8: same geometry
+```
+
+### T49. `destroy` and `!!`: the cross sits on an arrow
+
+```
+$ oracle.sh svg < e02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+destroy B
+@enduml
+--- geometry
+SVG 77 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 54.496,44.068 -> 54.496,93.774 dashed
+line 45.496,66.774 -> 63.496,84.774
+line 45.496,84.774 -> 63.496,66.774
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< line 54.496,44.068 -> 54.496,93.774 dashed
+> line 54.496,44.068 -> 54.496,83.774 dashed
+```
+
+```
+$ oracle.sh svg < e03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+B -> A : y
+destroy B
+A -> A : z
+@enduml
+--- geometry
+SVG 94 x 215
+line 21.473,44.068 -> 21.473,170.186 dashed
+line 71.473,44.068 -> 71.473,170.186 dashed
+line 62.473,98.48 -> 80.473,116.48
+line 62.473,116.48 -> 80.473,98.48
+polygon 59.473,71.774,69.473,75.774,59.473,79.774,63.473,75.774
+line 21.473,75.774 -> 65.473,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 70.473,107.48
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+line 21.473,139.186 -> 63.473,139.186
+line 63.473,139.186 -> 63.473,152.186
+line 22.473,152.186 -> 63.473,152.186
+polygon 32.473,148.186,22.473,152.186,32.473,156.186,28.473,152.186
+text x=28.473 y=133.377 len=6.11 fs=13 "z"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< line 71.473,44.068 -> 71.473,170.186 dashed
+> line 71.473,44.068 -> 71.473,115.48 dashed
+```
+
+```
+$ oracle.sh svg < e04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+A -> B !! : bye
+@enduml
+--- geometry
+SVG 89 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 67.43,44.068 -> 67.43,125.48 dashed
+line 58.43,98.48 -> 76.43,116.48
+line 58.43,116.48 -> 76.43,98.48
+polygon 55.43,71.774,65.43,75.774,55.43,79.774,59.43,75.774
+line 21.473,75.774 -> 61.43,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 55.43,103.48,65.43,107.48,55.43,111.48,59.43,107.48
+line 21.473,107.48 -> 61.43,107.48
+text x=28.473 y=101.671 len=21.957 fs=13 "bye"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< line 67.43,44.068 -> 67.43,125.48 dashed
+> line 67.43,44.068 -> 67.43,115.48 dashed
+```
+
+### T50. `destroy` right after `++` draws neither bar nor cross
+
+```
+$ oracle.sh svg < q04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+destroy B
+@enduml
+--- geometry
+SVG 79 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 57.35,44.068 -> 57.35,93.774 dashed
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< line 57.35,44.068 -> 57.35,93.774 dashed
+> line 57.35,44.068 -> 57.35,83.774 dashed
+```
+
+### T51. Found and lost messages
+
+```
+$ oracle.sh svg < x01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+[-> A : in
+@enduml
+--- geometry
+SVG 100 x 138
+line 45.388,44.068 -> 45.388,93.774 dashed
+line 78.411,44.068 -> 78.411,93.774 dashed
+polygon 33.388,71.774,43.388,75.774,33.388,79.774,37.388,75.774
+line 10,75.774 -> 39.388,75.774
+text x=17 y=69.965 len=11.388 fs=13 "in"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < x02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+A ->] : out
+@enduml
+--- geometry
+SVG 77 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 54.496,44.068 -> 54.496,93.774 dashed
+polygon 54.065,71.774,64.065,75.774,54.065,79.774,58.065,75.774
+line 21.473,75.774 -> 60.065,75.774
+text x=28.473 y=69.965 len=20.592 fs=13 "out"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < x03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+B ->] : out
+[-> A : in
+@enduml
+--- geometry
+SVG 134 x 170
+line 45.388,44.068 -> 45.388,125.48 dashed
+line 78.411,44.068 -> 78.411,125.48 dashed
+polygon 111.003,71.774,121.003,75.774,111.003,79.774,115.003,75.774
+line 78.411,75.774 -> 117.003,75.774
+text x=85.411 y=69.965 len=20.592 fs=13 "out"
+polygon 33.388,103.48,43.388,107.48,33.388,111.48,37.388,107.48
+line 10,107.48 -> 39.388,107.48
+text x=17 y=101.671 len=11.388 fs=13 "in"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < x04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+[<- A : back
+A <-] : back2
+@enduml
+--- geometry
+SVG 133 x 170
+line 62.47,44.068 -> 62.47,125.48 dashed
+line 95.493,44.068 -> 95.493,125.48 dashed
+polygon 21,71.774,11,75.774,21,79.774,17,75.774
+line 15,75.774 -> 61.47,75.774
+text x=27 y=69.965 len=28.47 fs=13 "back"
+polygon 73.47,103.48,63.47,107.48,73.47,111.48,69.47,107.48
+line 67.47,107.48 -> 121.376,107.48
+text x=79.47 y=101.671 len=35.906 fs=13 "back2"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < x05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+[-> A : a much much longer label here
+@enduml
+--- geometry
+SVG 280 x 138
+line 224.463,44.068 -> 224.463,93.774 dashed
+line 257.486,44.068 -> 257.486,93.774 dashed
+polygon 212.463,71.774,222.463,75.774,212.463,79.774,216.463,75.774
+line 10,75.774 -> 218.463,75.774
+text x=17 y=69.965 len=190.463 fs=13 "a much much longer label here"
+--- 1.2026.8: same geometry
+```
+
+### T52. `maxMessageSize`: wrapping is by pixels, at word boundaries
+
+```
+$ oracle.sh svg < k01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam maxMessageSize 60
+A -> B : a much much longer label here
+@enduml
+--- geometry
+SVG 113 x 209
+line 21.473,44.068 -> 21.473,164.598 dashed
+line 90.609,44.068 -> 90.609,164.598 dashed
+polygon 78.609,142.598,88.609,146.598,78.609,150.598,82.609,146.598
+line 21.473,146.598 -> 84.609,146.598
+text x=28.473 y=69.965 len=7.293 fs=13 "a"
+text x=35.766 y=69.965 len=3.38 fs=13 "&#160;"
+text x=39.146 y=69.965 len=34.463 fs=13 "much"
+text x=28.473 y=87.671 len=34.463 fs=13 "much"
+text x=28.473 y=105.377 len=39.949 fs=13 "longer"
+text x=28.473 y=123.083 len=29.328 fs=13 "label"
+text x=28.473 y=140.789 len=28.067 fs=13 "here"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< text x=35.766 y=69.965 fs=13 "&#160;"
+> text x=35.766 y=69.965 fs=13 " "
+```
+
+```
+$ oracle.sh svg < k02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam maxMessageSize 10
+A -> B : a much much longer label here
+@enduml
+--- geometry
+SVG 107 x 227
+line 21.473,44.068 -> 21.473,182.304 dashed
+line 85.422,44.068 -> 85.422,182.304 dashed
+polygon 73.422,160.304,83.422,164.304,73.422,168.304,77.422,164.304
+line 21.473,164.304 -> 79.422,164.304
+text x=28.473 y=69.965 len=7.293 fs=13 "a"
+text x=28.473 y=87.671 len=34.463 fs=13 "much"
+text x=28.473 y=105.377 len=34.463 fs=13 "much"
+text x=28.473 y=123.083 len=39.949 fs=13 "longer"
+text x=28.473 y=140.789 len=29.328 fs=13 "label"
+text x=28.473 y=158.495 len=28.067 fs=13 "here"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < k03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam maxMessageSize 60
+A -> B : averyveryverylongsingleword
+@enduml
+--- geometry
+SVG 248 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 225.562,44.068 -> 225.562,93.774 dashed
+polygon 213.562,71.774,223.562,75.774,213.562,79.774,217.562,75.774
+line 21.473,75.774 -> 219.562,75.774
+text x=28.473 y=69.965 len=180.089 fs=13 "averyveryverylongsingleword"
+--- 1.2026.8: same geometry
+```
+
+### T53. `sequenceMessageAlign`: left (default), center, right, direction
+
+```
+$ oracle.sh svg < k12.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+A -> C : x
+C -> A : y
+@enduml
+--- geometry
+SVG 109 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 54.496,44.068 -> 54.496,125.48 dashed
+line 87.47,44.068 -> 87.47,125.48 dashed
+polygon 75.47,71.774,85.47,75.774,75.47,79.774,79.47,75.774
+line 21.473,75.774 -> 81.47,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 86.47,107.48
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < k04.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam sequenceMessageAlign center
+participant A
+participant B
+participant C
+A -> C : x
+C -> A : y
+@enduml
+--- geometry
+SVG 109 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 54.496,44.068 -> 54.496,125.48 dashed
+line 87.47,44.068 -> 87.47,125.48 dashed
+polygon 75.47,71.774,85.47,75.774,75.47,79.774,79.47,75.774
+line 21.473,75.774 -> 81.47,75.774
+text x=51.033 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 86.47,107.48
+text x=51.156 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < k05.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam sequenceMessageAlign right
+participant A
+participant B
+participant C
+A -> C : x
+C -> A : y
+@enduml
+--- geometry
+SVG 109 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 54.496,44.068 -> 54.496,125.48 dashed
+line 87.47,44.068 -> 87.47,125.48 dashed
+polygon 75.47,71.774,85.47,75.774,75.47,79.774,79.47,75.774
+line 21.473,75.774 -> 81.47,75.774
+text x=63.593 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 86.47,107.48
+text x=73.84 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < k06.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam sequenceMessageAlign direction
+participant A
+participant B
+participant C
+A -> C : x
+C -> A : y
+@enduml
+--- geometry
+SVG 109 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 54.496,44.068 -> 54.496,125.48 dashed
+line 87.47,44.068 -> 87.47,125.48 dashed
+polygon 75.47,71.774,85.47,75.774,75.47,79.774,79.47,75.774
+line 21.473,75.774 -> 81.47,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 86.47,107.48
+text x=73.84 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T54. `responseMessageBelowArrow`: only for an arrow written right-to-left
+
+```
+$ oracle.sh svg < k07.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam responseMessageBelowArrow true
+A -> B : x
+B --> A : y
+B -> A : z
+@enduml
+--- geometry
+SVG 77 x 202
+line 21.473,44.068 -> 21.473,157.186 dashed
+line 54.496,44.068 -> 54.496,157.186 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 53.496,107.48 dashed
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+polygon 32.473,135.186,22.473,139.186,32.473,143.186,28.473,139.186
+line 26.473,139.186 -> 53.496,139.186
+text x=38.473 y=133.377 len=6.11 fs=13 "z"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < k13.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam responseMessageBelowArrow true
+A -> B : x
+A <-- B : y
+@enduml
+--- geometry
+SVG 77 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 54.496,44.068 -> 54.496,125.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,83.774,22.473,87.774,32.473,91.774,28.473,87.774
+line 26.473,87.774 -> 53.496,87.774 dashed
+text x=38.473 y=102.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+```
+$ oracle.sh svg < k14.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+A <-- B : y
+@enduml
+--- geometry
+SVG 77 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 54.496,44.068 -> 54.496,125.48 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,103.48,22.473,107.48,32.473,111.48,28.473,107.48
+line 26.473,107.48 -> 53.496,107.48 dashed
+text x=38.473 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T55. `skinparam ParticipantPadding` is ignored with a warning banner
+
+```
+$ oracle.sh svg < k08.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam ParticipantPadding 30
+A -> B : x
+@enduml
+--- geometry
+SVG 392 x 160
+rect x=8 y=8 w=371.231 h=16.641
+text x=15 y=18.641 len=361.231 fs=10 "Please&#160;use&#160;CSS&#160;style&#160;instead&#160;of&#160;skinparam&#160;ParticipantPadding"
+line 21.473,65.709 -> 21.473,115.415 dashed
+line 54.496,65.709 -> 54.496,115.415 dashed
+polygon 42.496,93.415,52.496,97.415,42.496,101.415,46.496,97.415
+line 21.473,97.415 -> 48.496,97.415
+text x=28.473 y=91.606 len=6.877 fs=13 "x"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< rect x=8 y=8 w=371.231 h=16.641
+< text x=15 y=18.641 fs=10 "Please&#160;use&#160;CSS&#160;style&#160;instead&#160;of&#160;skinparam&#160;ParticipantPadding"
+< text x=17 y=137.381 fs=14 "A"
+> rect x=8 y=8 w=371.23 h=16.641
+> text x=15 y=18.641 fs=10 "Please use CSS style instead of skinparam ParticipantPadding"
+> text x=17 y=137.38 fs=14 "A"
+< text x=49.946 y=137.381 fs=14 "B"
+> text x=49.946 y=137.38 fs=14 "B"
+```
+
+### T56. `box`, with and without `BoxPadding`
+
+```
+$ oracle.sh svg < k10.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+box "one"
+participant A
+end box
+box "two"
+participant B
+end box
+A -> B : x
+@enduml
+--- geometry
+SVG 132 x 171
+rect x=16 y=11 w=48.45 h=145.548
+text x=28 y=24.897 len=24.45 fs=13 "one"
+rect x=76.45 y=11 w=47.995 h=145.548
+text x=88.45 y=24.897 len=23.995 fs=13 "two"
+line 40.225,66.774 -> 40.225,116.48 dashed
+line 100.447,66.774 -> 100.447,116.48 dashed
+rect x=28.752 y=32.706 w=22.946 h=33.068
+text x=35.752 y=54.672 len=8.946 fs=14 "A"
+rect x=88.897 y=32.706 w=23.1 h=33.068
+text x=95.897 y=54.672 len=9.1 fs=14 "B"
+rect x=28.752 y=116.48 w=22.946 h=33.068
+text x=35.752 y=138.446 len=8.946 fs=14 "A"
+rect x=88.897 y=116.48 w=23.1 h=33.068
+text x=95.897 y=138.446 len=9.1 fs=14 "B"
+polygon 88.447,94.48,98.447,98.48,88.447,102.48,92.447,98.48
+line 40.225,98.48 -> 94.447,98.48
+text x=47.225 y=92.671 len=6.877 fs=13 "x"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 132 x 171
+> SVG 141 x 171
+```
+
+```
+$ oracle.sh svg < k09.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+skinparam BoxPadding 30
+box "one"
+participant A
+end box
+box "two"
+participant B
+end box
+A -> B : x
+@enduml
+--- geometry
+SVG 222 x 171
+rect x=46 y=11 w=48.45 h=145.548
+text x=58 y=24.897 len=24.45 fs=13 "one"
+rect x=166.45 y=11 w=47.995 h=145.548
+text x=178.45 y=24.897 len=23.995 fs=13 "two"
+line 70.225,66.774 -> 70.225,116.48 dashed
+line 190.447,66.774 -> 190.447,116.48 dashed
+rect x=58.752 y=32.706 w=22.946 h=33.068
+text x=65.752 y=54.672 len=8.946 fs=14 "A"
+rect x=178.897 y=32.706 w=23.1 h=33.068
+text x=185.897 y=54.672 len=9.1 fs=14 "B"
+rect x=58.752 y=116.48 w=22.946 h=33.068
+text x=65.752 y=138.446 len=8.946 fs=14 "A"
+rect x=178.897 y=116.48 w=23.1 h=33.068
+text x=185.897 y=138.446 len=9.1 fs=14 "B"
+polygon 178.447,94.48,188.447,98.48,178.447,102.48,182.447,98.48
+line 70.225,98.48 -> 184.447,98.48
+text x=77.225 y=92.671 len=6.877 fs=13 "x"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< SVG 222 x 171
+> SVG 231 x 171
+```
+
+```
+$ oracle.sh svg < u03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+box "one"
+participant A
+participant B
+end box
+participant C
+A -> C : x
+@enduml
+--- geometry
+SVG 129 x 171
+rect x=16 y=11 w=64.046 h=145.548
+text x=35.798 y=24.897 len=24.45 fs=13 "one"
+line 31.473,66.774 -> 31.473,116.48 dashed
+line 64.496,66.774 -> 64.496,116.48 dashed
+line 107.47,66.774 -> 107.47,116.48 dashed
+rect x=20 y=32.706 w=22.946 h=33.068
+text x=27 y=54.672 len=8.946 fs=14 "A"
+rect x=52.946 y=32.706 w=23.1 h=33.068
+text x=59.946 y=54.672 len=9.1 fs=14 "B"
+rect x=96.046 y=32.706 w=22.848 h=33.068
+text x=103.046 y=54.672 len=8.848 fs=14 "C"
+rect x=20 y=116.48 w=22.946 h=33.068
+text x=27 y=138.446 len=8.946 fs=14 "A"
+rect x=52.946 y=116.48 w=23.1 h=33.068
+text x=59.946 y=138.446 len=9.1 fs=14 "B"
+rect x=96.046 y=116.48 w=22.848 h=33.068
+text x=103.046 y=138.446 len=8.848 fs=14 "C"
+polygon 95.47,94.48,105.47,98.48,95.47,102.48,99.47,98.48
+line 31.473,98.48 -> 101.47,98.48
+text x=38.473 y=92.671 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T57. `autonumber` widens the label by the number
+
+```
+$ oracle.sh svg < k11.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+autonumber
+A -> B : x
+A -> B : y
+@enduml
+--- geometry
+SVG 86 x 170
+line 21.473,44.068 -> 21.473,125.48 dashed
+line 64.192,44.068 -> 64.192,125.48 dashed
+polygon 52.192,71.774,62.192,75.774,52.192,79.774,56.192,75.774
+line 21.473,75.774 -> 58.192,75.774
+text x=28.473 y=69.965 len=7.842 fs=13 "1"
+text x=40.315 y=69.965 len=6.877 fs=13 "x"
+polygon 52.192,103.48,62.192,107.48,52.192,111.48,56.192,107.48
+line 21.473,107.48 -> 58.192,107.48
+text x=28.473 y=101.671 len=7.842 fs=13 "2"
+text x=40.315 y=101.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T58. A `&` parallel message shares the row
+
+```
+$ oracle.sh svg < q01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+participant C
+A -> B : x
+& A -> C : y
+@enduml
+--- geometry
+SVG 109 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 54.496,44.068 -> 54.496,93.774 dashed
+line 87.47,44.068 -> 87.47,93.774 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 75.47,71.774,85.47,75.774,75.47,79.774,79.47,75.774
+line 21.473,75.774 -> 81.47,75.774
+text x=28.473 y=69.965 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T59. `ref over`
+
+```
+$ oracle.sh svg < q02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant A
+participant B
+ref over A, B : see other
+A -> B : x
+@enduml
+--- geometry
+SVG 88 x 187
+line 21.473,44.068 -> 21.473,142.824 dashed
+line 65.842,44.068 -> 65.842,142.824 dashed
+rect x=12 y=52.068 w=63.392 h=44.05
+path M12,52.068 L75,52.068 L75,61.068 L65,71.068 L12,71.068 L12,52.068
+text x=25 y=67.965 len=18.392 fs=13 "ref"
+text x=17.128 y=87.896 len=53.136 fs=12 "see other"
+polygon 53.842,120.824,63.842,124.824,53.842,128.824,57.842,124.824
+line 21.473,124.824 -> 59.842,124.824
+text x=28.473 y=119.015 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+### T60. A delay splits an activation bar
+
+```
+$ oracle.sh svg < q03.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B ++ : x
+...
+B -> A -- : y
+@enduml
+--- geometry
+SVG 79 x 198
+line 21.473,44.068 -> 21.473,83.774 dashed
+line 21.473,83.774 -> 21.473,111.774 dashed
+line 21.473,111.774 -> 21.473,153.48 dashed
+line 57.35,44.068 -> 57.35,83.774 dashed
+line 57.35,83.774 -> 57.35,111.774 dashed
+line 57.35,111.774 -> 57.35,153.48 dashed
+rect x=52.35 y=75.774 w=10 h=8
+line 52.35,75.774 -> 52.35,83.774
+line 62.35,75.774 -> 62.35,83.774
+line 52.35,75.774 -> 62.35,75.774
+rect x=52.35 y=111.774 w=10 h=23.706
+line 52.35,111.774 -> 52.35,135.48
+line 62.35,111.774 -> 62.35,135.48
+line 52.35,135.48 -> 62.35,135.48
+polygon 40.35,71.774,50.35,75.774,40.35,79.774,44.35,75.774
+line 21.473,75.774 -> 46.35,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+polygon 32.473,131.48,22.473,135.48,32.473,139.48,28.473,135.48
+line 26.473,135.48 -> 51.35,135.48
+text x=38.473 y=129.671 len=6.63 fs=13 "y"
+--- 1.2026.8: same geometry
+```
+
+### T61. A display name is not an id: a second column
+
+```
+$ oracle.sh svg < u02.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+participant "Long Name" as L
+"Long Name" -> Bob : x
+@enduml
+--- geometry
+SVG 261 x 138
+line 55.094,44.068 -> 55.094,93.774 dashed
+line 155.281,44.068 -> 155.281,93.774 dashed
+line 230.465,44.068 -> 230.465,93.774 dashed
+rect x=10 y=10 w=90.188 h=33.068
+text x=17 y=31.966 len=76.188 fs=14 "Long Name"
+rect x=110.188 y=10 w=90.188 h=33.068
+text x=117.188 y=31.966 len=76.188 fs=14 "Long Name"
+rect x=210.375 y=10 w=40.18 h=33.068
+text x=217.375 y=31.966 len=26.18 fs=14 "Bob"
+rect x=10 y=93.774 w=90.188 h=33.068
+text x=17 y=115.74 len=76.188 fs=14 "Long Name"
+rect x=110.188 y=93.774 w=90.188 h=33.068
+text x=117.188 y=115.74 len=76.188 fs=14 "Long Name"
+rect x=210.375 y=93.774 w=40.18 h=33.068
+text x=217.375 y=115.74 len=26.18 fs=14 "Bob"
+polygon 218.465,71.774,228.465,75.774,218.465,79.774,222.465,75.774
+line 155.281,75.774 -> 224.465,75.774
+text x=162.281 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8 differs (sorted; < 1.2026.3, > 1.2026.8)
+< line 155.281,44.068 -> 155.281,93.774 dashed
+< line 155.281,75.774 -> 224.465,75.774
+> line 155.282,44.068 -> 155.282,93.774 dashed
+> line 155.282,75.774 -> 224.465,75.774
+< text x=162.281 y=69.965 fs=13 "x"
+> text x=162.282 y=69.965 fs=13 "x"
+```
+
+### T62. The classic engine (1.2026.3, no pragma) on nine of the probes above
+
+```
+$ oracle.sh svg < cl_m01.puml   # 1.2026.3, exit 0
+@startuml
+A -> B : x
+@enduml
+--- geometry
+SVG 72 x 130
+line 16,39.068 -> 16,90.774 dashed
+line 48.946,39.068 -> 48.946,90.774 dashed
+polygon 37.496,68.774,47.496,72.774,37.496,76.774,41.496,72.774
+line 16.473,72.774 -> 43.496,72.774
+text x=23.473 y=66.965 len=6.877 fs=13 "x"
+```
+
+```
+$ oracle.sh svg < cl_m06.puml   # 1.2026.3, exit 0
+@startuml
+A -> B
+A -> B
+@enduml
+--- geometry
+SVG 72 x 127
+line 16,39.068 -> 16,87.068 dashed
+line 48.946,39.068 -> 48.946,87.068 dashed
+polygon 37.496,51.068,47.496,55.068,37.496,59.068,41.496,55.068
+line 16.473,55.068 -> 43.496,55.068
+polygon 37.496,65.068,47.496,69.068,37.496,73.068,41.496,69.068
+line 16.473,69.068 -> 43.496,69.068
+```
+
+```
+$ oracle.sh svg < cl_c01.puml   # 1.2026.3, exit 0
+@startuml
+participant A
+participant B
+participant C
+@enduml
+--- geometry
+SVG 104 x 99
+line 16,39.068 -> 16,59.068 dashed
+line 48.946,39.068 -> 48.946,59.068 dashed
+line 82.046,39.068 -> 82.046,59.068 dashed
+```
+
+```
+$ oracle.sh svg < cl_a01.puml   # 1.2026.3, exit 0
+@startuml
+A -> B : x
+activate B
+B -> A : y
+deactivate B
+@enduml
+--- geometry
+SVG 74 x 162
+rect x=47.103 y=72.774 w=10 h=31.706
+line 16,39.068 -> 16,122.48 dashed
+line 51.553,39.068 -> 51.553,122.48 dashed
+rect x=47.103 y=72.774 w=10 h=31.706
+polygon 35.103,68.774,45.103,72.774,35.103,76.774,39.103,72.774
+line 16.473,72.774 -> 41.103,72.774
+text x=23.473 y=66.965 len=6.877 fs=13 "x"
+polygon 27.473,100.48,17.473,104.48,27.473,108.48,23.473,104.48
+line 21.473,104.48 -> 51.103,104.48
+text x=33.473 y=98.671 len=6.63 fs=13 "y"
+```
+
+```
+$ oracle.sh svg < cl_g01.puml   # 1.2026.3, exit 0
+@startuml
+A -> B : x
+alt ok
+A -> B : y
+end
+@enduml
+--- geometry
+SVG 128 x 196
+rect x=10 y=87.774 w=102.701 h=51.412
+line 31,39.068 -> 31,156.186 dashed
+line 63.946,39.068 -> 63.946,156.186 dashed
+polygon 52.496,68.774,62.496,72.774,52.496,76.774,56.496,72.774
+line 31.473,72.774 -> 58.496,72.774
+text x=38.473 y=66.965 len=6.877 fs=13 "x"
+path M10,87.774 L71.559,87.774 L71.559,97.48 L61.559,107.48 L10,107.48 L10,87.774
+rect x=10 y=87.774 w=102.701 h=51.412
+text x=25 y=102.671 len=16.559 fs=13 "alt"
+text x=86.559 y=101.533 len=21.142 fs=11 "[ok]"
+polygon 52.496,127.186,62.496,131.186,52.496,135.186,56.496,131.186
+line 31.473,131.186 -> 58.496,131.186
+text x=38.473 y=125.377 len=6.63 fs=13 "y"
+```
+
+```
+$ oracle.sh svg < cl_n04.puml   # 1.2026.3, exit 0
+@startuml
+A -> B : x
+note over A, B : n
+@enduml
+--- geometry
+SVG 72 x 168
+line 16,39.068 -> 16,128.48 dashed
+line 48.946,39.068 -> 48.946,128.48 dashed
+polygon 37.496,68.774,47.496,72.774,37.496,76.774,41.496,72.774
+line 16.473,72.774 -> 43.496,72.774
+text x=23.473 y=66.965 len=6.877 fs=13 "x"
+path M7,85.774 L7,112.774 L58,112.774 L58,95.774 L48,85.774 L7,85.774
+path M48,85.774 L48,95.774 L58,95.774 L48,85.774
+text x=24.006 y=104.671 len=8.034 fs=13 "n"
+```
+
+```
+$ oracle.sh svg < cl_e01.puml   # 1.2026.3, exit 0
+@startuml
+A -> B : x
+create C
+A -> C : new
+A -> C : y
+@enduml
+--- geometry
+SVG 104 x 206
+line 16,39.068 -> 16,166.548 dashed
+line 48.946,39.068 -> 48.946,166.548 dashed
+line 82.046,112.808 -> 82.046,166.548 dashed
+polygon 37.496,68.774,47.496,72.774,37.496,76.774,41.496,72.774
+line 16.473,72.774 -> 43.496,72.774
+text x=23.473 y=66.965 len=6.877 fs=13 "x"
+polygon 59.046,100.48,69.046,104.48,59.046,108.48,63.046,104.48
+line 16.473,104.48 -> 65.046,104.48
+text x=23.473 y=98.671 len=25.584 fs=13 "new"
+polygon 70.47,144.548,80.47,148.548,70.47,152.548,74.47,148.548
+line 16.473,148.548 -> 76.47,148.548
+text x=23.473 y=142.739 len=6.63 fs=13 "y"
+```
+
+```
+$ oracle.sh svg < n06c.puml   # 1.2026.3, exit 0
+@startuml
+A -> B : x
+note right of A : a much much wider note text
+@enduml
+--- geometry
+SVG 231 x 168
+line 16,39.068 -> 16,128.48 dashed
+line 48.946,39.068 -> 48.946,128.48 dashed
+polygon 37.496,68.774,47.496,72.774,37.496,76.774,41.496,72.774
+line 16.473,72.774 -> 43.496,72.774
+text x=23.473 y=66.965 len=6.877 fs=13 "x"
+path M21,85.774 L21,112.774 L220,112.774 L220,95.774 L210,85.774 L21,85.774
+path M210,85.774 L210,95.774 L220,95.774 L210,85.774
+text x=27 y=104.671 len=178.906 fs=13 "a much much wider note text"
+```
+
+```
+$ oracle.sh svg < n07c.puml   # 1.2026.3, exit 0
+@startuml
+A -> B : x
+note left of B : a much much wider note text
+@enduml
+--- geometry
+SVG 232 x 168
+line 176,39.068 -> 176,128.48 dashed
+line 208.946,39.068 -> 208.946,128.48 dashed
+polygon 197.496,68.774,207.496,72.774,197.496,76.774,201.496,72.774
+line 176.473,72.774 -> 203.496,72.774
+text x=183.473 y=66.965 len=6.877 fs=13 "x"
+path M5,85.774 L5,112.774 L204,112.774 L204,95.774 L194,85.774 L5,85.774
+path M194,85.774 L194,95.774 L204,95.774 L194,85.774
+text x=11 y=104.671 len=178.906 fs=13 "a much much wider note text"
+```
+
+### T63. An unbalanced `deactivate`
+
+```
+$ oracle.sh svg < v01.puml   # 1.2026.3, exit 0
+@startuml
+!pragma teoz true
+A -> B : x
+deactivate B
+@enduml
+--- geometry
+SVG 77 x 138
+line 21.473,44.068 -> 21.473,93.774 dashed
+line 54.496,44.068 -> 54.496,93.774 dashed
+polygon 42.496,71.774,52.496,75.774,42.496,79.774,46.496,75.774
+line 21.473,75.774 -> 48.496,75.774
+text x=28.473 y=69.965 len=6.877 fs=13 "x"
+--- 1.2026.8: same geometry
+```
+
+Attached to a message that involves `B`, a `deactivate` of a
+never-activated `B` is accepted and draws nothing: the depth clamps at 0
+(`LiveBoxes.java:123-124`). Before any message it is an error:
+
+```
+$ oracle.sh check < v02.puml   # 1.2026.3 and 1.2026.8 alike
+@startuml
+!pragma teoz true
+deactivate B
+A -> B : x
+@enduml
+--- stderr, last line
+You cannot deactivate here (Assumed diagram type: sequence)
+--- exit status 200 (oracle.sh's own `echo exit` never runs: the script is `set -e`)
+```
+
+The message is `SequenceDiagram.java:383-386`.
+
+### Reducer
+
+The filter every transcript went through (`geom.pl`):
+
+```perl
+#!/usr/bin/env perl
+# Print the geometry of an oracle SVG, one primitive per line, in document order.
+use strict; use warnings;
+local $/; my $s = <STDIN>;
+$s =~ s/<\?plantuml-src.*?\?>//s;
+my ($w,$h) = $s =~ /viewBox="0 0 (\S+) (\S+)"/; print "SVG $w x $h\n";
+sub r { my $v=shift; return $v unless defined $v && $v =~ /^-?[\d.]+$/; my $x = sprintf("%.3f",$v); $x =~ s/\.?0+$//; $x }
+while ($s =~ /<(rect|line|polygon|polyline|path|ellipse|text|title)\b([^>]*?)\/?>(?:([^<]*)<\/\1>)?/g) {
+  my ($t,$a,$body)=($1,$2,$3); my %a; while ($a =~ /([\w:-]+)="([^"]*)"/g) { $a{$1}=$2 }
+  next if $t eq 'rect' && ($a{'fill-opacity'}//'') =~ /^0/ ; # invisible lifeline hit boxes
+  my $dash = (($a{style}//'') =~ /dasharray/) ? ' dashed' : '';
+  if ($t eq 'rect') { printf "rect x=%s y=%s w=%s h=%s%s\n", map(r($a{$_}), qw(x y width height)), $dash }
+  elsif ($t eq 'line') { printf "line %s,%s -> %s,%s%s\n", map(r($a{$_}), qw(x1 y1 x2 y2)), $dash }
+  elsif ($t eq 'polygon' || $t eq 'polyline') { my $p=$a{points}; $p =~ s/(-?\d+\.\d+)/r($1)/ge; print "$t $p\n" }
+  elsif ($t eq 'path') { my $d=$a{d}; $d =~ s/(-?\d+\.\d+)/r($1)/ge; print "path $d$dash\n" }
+  elsif ($t eq 'ellipse') { printf "ellipse cx=%s cy=%s rx=%s ry=%s\n", map(r($a{$_}), qw(cx cy rx ry)) }
+  elsif ($t eq 'text') { printf "text x=%s y=%s len=%s fs=%s \"%s\"\n", r($a{x}), r($a{y}), r($a{textLength}//""), $a{"font-size"}//"", $body//"" }
+  elsif ($t eq 'title') { print "-- $body\n" }
+}
+```
+
+## Where burl differs
+
+`CONFORMANCE.md`'s table has one row that touches layout; it is copied
+first, then extended.
+
+| The question | The oracle | burl | Why |
+|---|---|---|---|
+| Colour, anywhere | Drawn | Read, recorded, ignored | burl draws in its own theme (`CONFORMANCE.md`) |
+| Which engine | 1.2026.3: classic unless `!pragma teoz true`; 1.2026.8 and `87fe16c0`: teoz always (§8.0, T1) | teoz, always | The engine of current PlantUML; a declarative model (§8.0 point 5) |
+| `!pragma teoz true` | Selects teoz (1.2026.3), no-op (1.2026.8) | The parser refuses every `!pragma` as out of scope (`Unsupported`), so a diagram carrying it is not renderable | Unchanged here; whether to accept `teoz true` as a no-op is an open question for area 07 |
+| Pixel constants and fonts | 13/14/11 pt SansSerif, the values of §8.15 | burl's font measure and its own constants, same formulas | `README.md` paragraph 2: raylib primitives in burl's own font and theme |
+| Glyph sizes for actor, boundary, control, entity, database, queue | PlantUML's drawings (§8.2) | burl's glyphs, whose sizes enter A3 | Same reason |
+| Drawn note size | Truncated to integers (`ComponentRoseNote.java:107-109`) | Exact | Truncation is an artefact of the drawing code, not layout |
+| A note wider than the room beside its lifeline | Overlaps the neighbouring column; the canvas grows on that side (§8.8, T28, T29) | **Proposed:** the note's overflow joins the column spacing, `B_{i+1} ≥ D_i + marginAfter_i + 10 + marginBefore_{i+1}`, so the note pushes its neighbour | A note drawn over another participant's lifeline is unreadable; the oracle's own code records the margin and loses it to an ordering accident (`LivingSpace.java:301-340`). Tagged `@differs` in the feature |
+| `A -> B ++` then directly `destroy B` | Draws neither the bar nor the cross (T50) | Draws the cross at the message's arrow and no bar (a zero-length activation) | The oracle's output drops a destroy the source asked for |
+| The column after a group | 1.2026.3: the frame may overlap it; 1.2026.8: pushed 9 clear (T41) | 1.2026.8 | Follows the `CONFORMANCE.md` oracle |
+| `else` row height | 1.2026.3: 12 taller than 1.2026.8 (T37) | 1.2026.8 | Same |
+| A destroyed participant's lifeline | 1.2026.3: to the footbox; 1.2026.8: stops at the destroy (T49) | 1.2026.8 | Same |
+| `newpage`, `ref over`, `note across`, `&` | Laid out (§8.10, T46, T59, §8.8, T58) | Refused by the parser today (`Unsupported`); the layout here is recorded for when they are admitted | A refused construct is named, never drawn wrong (`CONFORMANCE.md`, *What it refuses*) |
+| `skinparam ParticipantPadding` | Ignored by teoz, with a warning banner drawn on the canvas (T55) | Ignored, no banner | `Skinparam::LAYOUT` lists it; under teoz it changes no geometry. A banner in the picture is not layout |
+
+### `CONFORMANCE.md`'s nine layout rows
+
+The "not yet" rows `CONFORMANCE.md` calls layout questions, and where
+this document answers each:
+
+| `CONFORMANCE.md` row | answered by |
+|---|---|
+| A participant's display name is not an addressable id | §8.2: a second column (T61) |
+| A message may cross a `box` boundary | §8.12: laid out as any other message (T56 `u03`) |
+| `create X` before a message draws the participant at that point | §8.11: head at the creating row's top, lifeline from there (T48) |
+| Activation nests, and an unbalanced `deactivate` is an error | §8.7 A9/A10 (T16-T20); unbalanced: accepted and clamped when attached to a message, exit 200 before any message (T63) |
+| `note over X, Y` spans the columns between X and Y | §8.8 A12: from `B_X` to `D_Y` at least, centred between the lifelines (T27) |
+| An unclosed group is not an error to the oracle | §8.9: closed at the end of the diagram (T42) |
+| Groups nest | §8.9 A15: 19 inside on the left, 25 on the right (T39) |
+| The number a given message actually gets | Area 06; the only layout consequence is a wider label (T57) |
+| What each layout skinparam does to geometry | §8.4 (`maxMessageSize` T52, `sequenceMessageAlign` T53, `responseMessageBelowArrow` T54), §8.12 (`BoxPadding` T56), T55 (`ParticipantPadding`: nothing); the rest of `Skinparam::LAYOUT` is an open question |
+
+## Open questions
+
+1. **The cited Java is newer than both oracles.** `87fe16c0` is from
+   2026-09-25; 1.2026.8 from 2026-09-05. The teoz code between them is
+   under heavy refactoring (the `YGauge` chain, the frame-clearance
+   constraints of `GroupingTile.java:374-666` citing issues #2788-#2883).
+   Every place the two releases disagree was checked against the Java
+   and the Java sides with 1.2026.8; but a behaviour added after
+   1.2026.8 would be in the Java and in no transcript. *Settles it:* a
+   build of `87fe16c0` (`gradle jar`) run over the probe directory.
+2. **The six 1.2026.3-vs-1.2026.8 divergences** (T13's footbox glyph
+   y, T37 else, T41 group clearance, T46 newpage, T49/T50 destroyed
+   lifeline, T56 box canvas width) were each seen on one or two
+   probes. The rule for each is read off the 1.2026.8 output and the
+   Java, not off a varied series. *Settles it:* a series per divergence
+   varying one quantity, under 1.2026.8.
+3. **The rest of `Skinparam::LAYOUT`** -- `wrapWidth`,
+   `sequenceBoxPadding`, `lifelineStrategy`, `sequenceReferenceAlign`,
+   `defaultFontSize`, `defaultFontName`, `padding`, `style`,
+   `sequenceArrowThickness`, `sequenceParticipant` -- is UNMEASURED
+   here. `defaultFontSize` and `defaultFontName` act only through the
+   text measure; the others need a probe each.
+4. **Note wrapping.** A note's text wraps at its style's `MaximumWidth`
+   (`ComponentRoseNote.java:67`, `style.wrapWidth()`); whether
+   `maxMessageSize` or `wrapWidth` reaches it is UNMEASURED.
+5. **Arrow decorations' widths** (`x` 12, `o` 8, §8.3) are read from the
+   Java only; no transcript varies them.
+6. **The classic engine** is characterised only by T1 and T62, nine
+   probes. If burl ever needs to match a 1.2026.3-era picture, the
+   classic model is not written down here.
+7. **`!pragma teoz true` in burl.** The parser refuses it, which makes
+   every diagram that was written for teoz under an older PlantUML
+   unrenderable in burl, although burl draws exactly that engine. Area
+   07 should decide whether `teoz true` is accepted as a no-op.
+8. **`&` parallel layout in x** (`PlayingSpace.java:173-270`) was read
+   and not measured beyond T58, because the parser does not read `&`.
+9. **Which font `lineHeight` means.** The oracle's line heights (17.706
+   at 13 pt, 19.068 at 14, 14.982 at 11) are the JVM's SansSerif ascent
+   plus descent on this host. burl's measure will differ; every formula
+   here takes `lh` as an input, so nothing depends on these values, but
+   an `@oracle` scenario's pixel numbers do.

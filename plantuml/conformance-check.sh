@@ -23,9 +23,15 @@ set -uo pipefail
 cd "$(dirname "$0")"
 
 doc=CONFORMANCE.md
-spec=spec/plantuml_spec.cr
+# Every spec file, walked rather than named: the examples are one file
+# per spec area (`spec/skinparam_spec.cr`, `spec/unsupported_spec.cr`,
+# ...) as well as `spec/plantuml_spec.cr`, and a citation of an example
+# in a file this list missed would read as missing. plantuml_spec.cr is
+# still required by name, so a glob that silently matched nothing
+# cannot pass as "no citations to check".
+mapfile -t specs < <(find spec -maxdepth 1 -name '*_spec.cr' | LC_ALL=C sort)
 
-for f in "$doc" "$spec"; do
+for f in "$doc" spec/plantuml_spec.cr; do
   [ -f "$f" ] || { echo "conformance: $f is missing" >&2; exit 1; }
 done
 
@@ -91,7 +97,7 @@ while IFS= read -r cell; do
     # Fixed-string match against the example's own quoted name, so a
     # regex metacharacter in a description (`+`, `(`, `?`, `[` -- all of
     # which are in there) cannot make a missing example look present.
-    if ! grep -qF "it \"$name\" do" "$spec"; then
+    if ! grep -qF "it \"$name\" do" "${specs[@]}"; then
       echo "conformance: CONFORMANCE.md cites an example that does not exist:" >&2
       echo "    it \"$name\" do" >&2
       missing=$((missing + 1))
@@ -132,5 +138,5 @@ if ! grep -qE '^\| *Oracle *\|' "$doc"; then
 fi
 
 [ "$status" -eq 0 ] && \
-  echo "conformance: $rows rule(s) asserted by $cited citation(s), all present; $notyet marked 'not yet'"
+  echo "conformance: $rows rule(s) asserted by $cited citation(s), all present in ${#specs[@]} spec file(s); $notyet marked 'not yet'"
 exit "$status"

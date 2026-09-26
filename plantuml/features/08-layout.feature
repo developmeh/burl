@@ -1,0 +1,1391 @@
+# The layout model of formal-spec/08-layout.md: columns, rows, bars,
+# notes, frames, and the arithmetic between them.
+#
+# @renderer scenarios are burl's acceptance tests. Their sources carry no
+# `!pragma teoz true`, because burl's parser records it as a no-op and
+# burl always lays out as teoz (08-layout.md §8.0); the transcripts they
+# cite were taken with the pragma under 1.2026.3 and without it under
+# 1.2026.8, which agree. They assert orderings and containment, and a
+# pixel value only where it is a value of the language (a gap's size).
+#
+# @oracle scenarios assert the oracle's own geometry, read off
+# `oracle.sh svg`. Their sources are the transcripts' probes verbatim,
+# pragma included, and every number is one both 1.2026.3 (teoz) and
+# 1.2026.8 produce; where the two versions differ the claim is made
+# @renderer only, for the 1.2026.8 behaviour, with both values in a
+# comment.
+#
+# Messages are numbered among messages only (Diagram#messages, `[->` and
+# `->]` included); elements among everything the parser emits
+# (ParticipantDecl and Skinparam included; `hide footbox` emits none). In
+# an @oracle source the `!pragma teoz true` line is element 1 (the parser
+# records it as a Pragma), so its elements are numbered one higher than
+# the same diagram's in an @renderer scenario.
+
+Feature: Layout of a sequence diagram
+
+  # --- 8.2 Columns ---------------------------------------------------
+
+  # T7
+  @renderer
+  Scenario: Columns are laid out left to right in first-mention order
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: A, B, C
+    And the head of "A" is left of the head of "B"
+    And the head of "B" is left of the head of "C"
+
+  # T7: heads at 10..32.946, 42.946..66.046, 76.046..98.894
+  @oracle
+  Scenario: The oracle leaves exactly 10 pixels between adjacent heads
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      participant C
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "B" is 10 pixels right of the right edge of the head of "A"
+    And the head of "C" is 10 pixels right of the right edge of the head of "B"
+
+  # T12: the two-line head is 52.136 tall at y 10, B is drawn at 29.068; both end at 62.136
+  @renderer
+  Scenario: Heads of different heights are bottom-aligned
+    Given the diagram:
+      """
+      @startuml
+      participant "two\nlines" as A
+      participant B
+      A -> B : x
+      @enduml
+      """
+    When it is laid out
+    Then the bottom of the head of "A" is 0 pixels below the bottom of the head of "B"
+    And the top of the head of "A" is above the top of the head of "B"
+
+  # T13, T14: every kind's lifeline runs through the middle of its head
+  @renderer
+  Scenario: Every kind of head is centred on its lifeline
+    Given the diagram:
+      """
+      @startuml
+      participant P
+      actor Ac
+      boundary Bo
+      control Co
+      entity En
+      database Da
+      collections Cl
+      queue Qu
+      @enduml
+      """
+    When it is laid out
+    Then the head of "P" is centred on the lifeline of "P"
+    And the head of "Ac" is centred on the lifeline of "Ac"
+    And the head of "Bo" is centred on the lifeline of "Bo"
+    And the head of "Co" is centred on the lifeline of "Co"
+    And the head of "En" is centred on the lifeline of "En"
+    And the head of "Da" is centred on the lifeline of "Da"
+    And the head of "Cl" is centred on the lifeline of "Cl"
+    And the head of "Qu" is centred on the lifeline of "Qu"
+
+  # T14: actor X is 27 wide (the glyph), actor "A long name here" 122.928 (the name + 6)
+  @oracle
+  Scenario: An actor's head is as wide as its glyph or its name, whichever is wider
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      actor X
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the head of "X" is 27 pixels wide
+
+  # T11: the long name makes A's box 203.685 wide, and B keeps its 10-pixel gap
+  @renderer
+  Scenario: A long display name widens only its own column
+    Given the diagram:
+      """
+      @startuml
+      participant "A very long participant name" as A
+      participant B
+      A -> B : x
+      @enduml
+      """
+    When it is laid out
+    Then the head of "A" is left of the head of "B"
+    And the lifeline of "A" is left of message 1's label
+
+  # T61: "Long Name" -> Bob after an alias makes a second column
+  @renderer
+  Scenario: A display name used as a name makes a column of its own
+    Given the diagram:
+      """
+      @startuml
+      participant "Long Name" as L
+      "Long Name" -> Bob : x
+      @enduml
+      """
+    When it is laid out
+    Then the columns are, left to right: L, Long Name, Bob
+
+  # --- 8.3 Message rows ----------------------------------------------
+
+  # T5
+  @renderer
+  Scenario: Each message is drawn below the one before it
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      A -> B : x
+      A -> B : x
+      @enduml
+      """
+    When it is laid out
+    Then message 2 is drawn below message 1
+    And message 3 is drawn below message 2
+    And message 1's row is above message 2's row
+
+  # T5: arrows at 75.774, 107.48, 139.186
+  @oracle
+  Scenario: A one-line message row is 31.706 pixels tall in the oracle
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      A -> B : x
+      A -> B : x
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 2's arrow is 31.706 pixels below message 1's arrow
+    And message 3's arrow is 31.706 pixels below message 2's arrow
+
+  # T6: arrows at 58.068 and 72.068
+  @oracle
+  Scenario: An unlabeled message row is 14 pixels tall in the oracle
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B
+      A -> B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 2's arrow is 14 pixels below message 1's arrow
+
+  # T3: lifeline from 44.068, arrow at 75.774
+  @oracle
+  Scenario: The first arrow sits 8 plus the label plus 6 below the head row
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 1's arrow is 31.706 pixels below the top of the lifeline of "A"
+
+  # T4: a second label line moves the arrow down by one line height, 17.706
+  @oracle
+  Scenario: Each extra label line adds one line height to the row
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x\ny
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 1's label is drawn on 2 lines
+    And message 1's arrow is 49.412 pixels below the top of the lifeline of "A"
+
+  # T3
+  @renderer
+  Scenario: A label is drawn above its arrow, between the two lifelines
+    Given the diagram:
+      """
+      @startuml
+      A -> B : hello
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label is above message 1's arrow
+    And the lifeline of "A" is left of message 1's label
+    And message 1's label is left of the lifeline of "B"
+
+  # T8: lifelines 214.463 apart for a 190.463-wide label
+  @renderer
+  Scenario: A label wider than the gap pushes the target column right
+    Given the diagram:
+      """
+      @startuml
+      A -> B : a much much longer label here
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label is left of the lifeline of "B"
+    And the right edge of the head of "A" is left of the left edge of message 1's label
+
+  # T8
+  @oracle
+  Scenario: The oracle separates the lifelines by the label width plus 24
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : a much much longer label here
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "B" is 214.463 pixels right of the lifeline of "A"
+
+  # T9: B stays 10 from A; the label passes over B's lifeline
+  @renderer
+  Scenario: A message that skips a column pushes only its target
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      A -> C : a much much longer label here
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label overlaps the lifeline of "B"
+    And message 1's label is left of the lifeline of "C"
+
+  # T10: the same 214.463, the label starting 17 right of A's lifeline
+  @renderer
+  Scenario: A right-to-left label also fits between the lifelines
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      B -> A : a much much longer label here
+      @enduml
+      """
+    When it is laid out
+    Then the lifeline of "A" is left of message 1's label
+    And message 1's label is left of the lifeline of "B"
+
+  # T3: tip at 52.496, line end at 48.496, lifeline at 54.496
+  @oracle
+  Scenario: The arrowhead's tip stops 2 pixels short of the target lifeline
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "B" is 2 pixels right of the right edge of message 1's arrow
+
+  # T57: 42.719 between the lifelines instead of 33.023
+  @oracle
+  Scenario: An autonumber is part of the label's width
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      autonumber
+      A -> B : x
+      A -> B : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "B" is 42.719 pixels right of the lifeline of "A"
+
+  # --- 8.4 Label placement -------------------------------------------
+
+  # T53: x at C_A + 7, y at C_A + 17
+  @renderer
+  Scenario: A label is left-aligned on its arrow by default
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      A -> C : x
+      C -> A : y
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label is aligned left
+    And message 2's label is aligned left
+
+  # T53: x at 51.033, the arrow's midpoint less half the label
+  @renderer
+  Scenario: sequenceMessageAlign center centres the label on its arrow
+    Given the diagram:
+      """
+      @startuml
+      skinparam sequenceMessageAlign center
+      participant A
+      participant B
+      participant C
+      A -> C : x
+      C -> A : y
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label is aligned center
+    And message 2's label is aligned center
+
+  # T53
+  @renderer
+  Scenario: sequenceMessageAlign right puts the label at the arrow's right end
+    Given the diagram:
+      """
+      @startuml
+      skinparam sequenceMessageAlign right
+      participant A
+      participant B
+      participant C
+      A -> C : x
+      C -> A : y
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label is aligned right
+    And message 2's label is aligned right
+
+  # T53: x left, y right
+  @renderer
+  Scenario: sequenceMessageAlign direction aligns each label toward its arrow's start
+    Given the diagram:
+      """
+      @startuml
+      skinparam sequenceMessageAlign direction
+      participant A
+      participant B
+      participant C
+      A -> C : x
+      C -> A : y
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label is aligned left
+    And message 2's label is aligned right
+
+  # T52: at 10 pixels no two words fit on a line, so every word has its own
+  @renderer
+  Scenario: maxMessageSize wraps a label at word boundaries
+    Given the diagram:
+      """
+      @startuml
+      skinparam maxMessageSize 10
+      A -> B : a much much longer label here
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label is drawn on 6 lines
+
+  # T52: `averyveryverylongsingleword` stays one 180.089-wide line at 60
+  @renderer
+  Scenario: maxMessageSize never breaks a word
+    Given the diagram:
+      """
+      @startuml
+      skinparam maxMessageSize 60
+      A -> B : averyveryverylongsingleword
+      @enduml
+      """
+    When it is laid out
+    Then message 1's label is drawn on 1 lines
+
+  # T52: `a much` / `much` / `longer` / `label` / `here` in the oracle's font
+  @oracle
+  Scenario: maxMessageSize is a width in pixels
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam maxMessageSize 60
+      A -> B : a much much longer label here
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 1's label is drawn on 5 lines
+    And the lifeline of "B" is 69.136 pixels right of the lifeline of "A"
+
+  # T54: `A <-- B : y` has its arrow at 87.774 and the label below
+  @renderer
+  Scenario: responseMessageBelowArrow puts a right-to-left written reply's label below the arrow
+    Given the diagram:
+      """
+      @startuml
+      skinparam responseMessageBelowArrow true
+      A -> B : x
+      A <-- B : y
+      @enduml
+      """
+    When it is laid out
+    Then message 2's label is drawn below its arrow
+    And message 1's label is above message 1's arrow
+
+  # T54: `B --> A : y` is drawn as without the skinparam
+  @renderer
+  Scenario: responseMessageBelowArrow leaves a left-to-right written reply alone
+    Given the diagram:
+      """
+      @startuml
+      skinparam responseMessageBelowArrow true
+      A -> B : x
+      B --> A : y
+      @enduml
+      """
+    When it is laid out
+    Then message 2's label is above message 2's arrow
+
+  # --- 8.5 Self-messages ---------------------------------------------
+
+  # T21: loop from 21.473 to 63.473, B at 71.473
+  @renderer
+  Scenario: A self-message loops to the right of its lifeline, clear of the next column
+    Given the diagram:
+      """
+      @startuml
+      A -> A : x
+      A -> B
+      @enduml
+      """
+    When it is laid out
+    Then message 1 is a self-message
+    And the lifeline of "A" is left of the self-loop of message 1
+    And the self-loop of message 1 is left of the lifeline of "B"
+    And message 1's label is above the self-loop of message 1
+
+  # T21: legs at 75.774 and 88.774, x 21.473..63.473; B 50 right of A
+  @oracle
+  Scenario: The oracle's self-loop is 42 by 13 and reserves 50 pixels
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> A : x
+      A -> B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the self-loop of message 1 is 42 pixels wide
+    And the self-loop of message 1 is 13 pixels tall
+    And the lifeline of "B" is 50 pixels right of the lifeline of "A"
+
+  # T25: the next arrow is 27 + 6 below the first leg's tile top
+  @oracle
+  Scenario: An unlabeled self-message row is 27 pixels tall in the oracle
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> A
+      A -> B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 1's row is 27 pixels tall
+
+  # T23: `B <- B` loops from 29.473 to 70.473, and B moves to 50 right of A
+  @renderer
+  Scenario: A right-to-left self-message loops to the left and pushes its own column
+    Given the diagram:
+      """
+      @startuml
+      A -> B
+      B <- B : x
+      @enduml
+      """
+    When it is laid out
+    Then the lifeline of "A" is left of the self-loop of message 2
+    And the self-loop of message 2 is left of the lifeline of "B"
+
+  # --- 8.6 Found and lost messages -----------------------------------
+
+  # T51: the arrow starts at the content border (x 10); A's lifeline 35.388 right of it
+  @renderer
+  Scenario: A found message runs from the diagram's left edge and pushes the diagram right
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      [-> A : in
+      @enduml
+      """
+    When it is laid out
+    Then message 1 starts at the left edge
+    And the left edge of message 1's arrow is 0 pixels right of the left edge of the diagram
+    And message 1's label is left of the lifeline of "A"
+
+  # T51
+  @oracle
+  Scenario: A found message reserves its label width plus 24 left of its target
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      participant A
+      participant B
+      [-> A : in
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "A" is 35.388 pixels right of the left edge of the diagram
+
+  # T51: `A ->] : out` from A's lifeline, label right of it
+  @renderer
+  Scenario: A lost message runs from its source toward the right edge
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      A ->] : out
+      @enduml
+      """
+    When it is laid out
+    Then message 1 ends at the right edge
+    And the lifeline of "A" is left of message 1's label
+
+  # --- 8.7 Activation ------------------------------------------------
+
+  # T15: the bar from 75.774 (arrow x) to 107.48 (arrow y)
+  @renderer
+  Scenario: A bar opened by activate after a message starts at that message's arrow
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      activate B
+      B -> A : y
+      deactivate B
+      @enduml
+      """
+    When it is laid out
+    Then participant "B" is active from message 1 to message 2
+    And the top of the activation bar of "B" at message 1 is 0 pixels below message 1's arrow
+    And the bottom of the activation bar of "B" at message 2 is 0 pixels below message 2's arrow
+
+  # T15: the arrow's tip stops at the bar's left edge
+  @renderer
+  Scenario: An arrow into an active participant ends at the bar, not the lifeline
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      activate B
+      B -> A : y
+      deactivate B
+      @enduml
+      """
+    When it is laid out
+    Then message 1's arrow is left of the activation bar of "B" at message 1
+    And the activation bar of "B" at message 1 is centred on the lifeline of "B"
+
+  # T15: bar x 52.35..62.35 around C_B = 57.35
+  @oracle
+  Scenario: The oracle's activation bar is 10 pixels wide, centred on the lifeline
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      activate B
+      B -> A : y
+      deactivate B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 1 is 10 pixels wide
+    And the activation bar of "B" at message 1 is centred on the lifeline of "B"
+
+  # T17: the self ++ opens a second bar at the loop's return leg
+  @renderer
+  Scenario: A nested activation is a second bar offset to the right
+    Given the diagram:
+      """
+      @startuml
+      A -> B ++ : x
+      B -> B ++ : self
+      B -> A : y
+      deactivate B
+      deactivate B
+      @enduml
+      """
+    When it is laid out
+    Then participant "B" has activation depth 2 at message 3
+    And the lifeline of "B" is left of the activation bar of "B" at message 3
+
+  # T17: depth-2 bar x 57.35..67.35, lifeline 57.35
+  @oracle
+  Scenario: The oracle nests bars 5 pixels apart
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      B -> B ++ : self
+      B -> A : y
+      deactivate B
+      deactivate B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 3 is centred 5 pixels right of the lifeline of "B"
+
+  # T20: three bars at 81.379, 86.379, 91.379 around 86.379
+  @oracle
+  Scenario: The third level is centred 10 pixels right of the lifeline
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      B -> B ++ : n2
+      B -> B ++ : n3
+      B -> A : back
+      B -> A : back2
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the activation bar of "B" at message 4 is centred 10 pixels right of the lifeline of "B"
+
+  # T18: the bar ends at the return's own arrow
+  @renderer
+  Scenario: return closes the bar at its own arrow
+    Given the diagram:
+      """
+      @startuml
+      A -> B ++ : x
+      return y
+      @enduml
+      """
+    When it is laid out
+    Then participant "B" is active from message 1 to the return at element 2
+
+  # T19: bar from 52.068, the top of the first tile
+  @renderer
+  Scenario: An activate before any message opens a bar above the first arrow
+    Given the diagram:
+      """
+      @startuml
+      activate A
+      A -> B : x
+      deactivate A
+      @enduml
+      """
+    When it is laid out
+    Then participant "A" is active from the start to message 1
+    And the top of the activation bar of "A" at message 1 is above message 1's arrow
+
+  # T19: 52.068 - 44.068
+  @oracle
+  Scenario: The oracle starts that bar 8 pixels below the head row
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      activate A
+      A -> B : x
+      deactivate A
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the top of the activation bar of "A" at message 1 is 8 pixels below the top of the lifeline of "A"
+
+  # T63: accepted, nothing drawn
+  @renderer
+  Scenario: Deactivating a participant that was never activated draws no bar
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      deactivate B
+      @enduml
+      """
+    When it is laid out
+    Then participant "B" has activation depth 0 at message 1
+    And the activation bar of "B" at message 1 is not drawn
+
+  # T63
+  @oracle
+  Scenario: The oracle refuses a deactivate before any message
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      deactivate B
+      A -> B : x
+      @enduml
+      """
+    When it is run through the oracle
+    Then the oracle exits 200
+    And the oracle reports "You cannot deactivate here" on line 3
+
+  # --- 8.8 Notes -----------------------------------------------------
+
+  # T26 n01: ink 15..44, lifeline 49.034
+  @renderer
+  Scenario: note left of a participant ends left of its lifeline
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      note left of A : n
+      @enduml
+      """
+    When it is laid out
+    Then the note at element 2 is left of the lifeline of "A"
+    And message 1's arrow is above the note at element 2
+
+  # T26 n02: ink from 26.473, lifeline 21.473
+  @renderer
+  Scenario: note right of a participant starts right of its lifeline
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      note right of A : n
+      @enduml
+      """
+    When it is laid out
+    Then the lifeline of "A" is left of the note at element 2
+
+  # T26 n03
+  @renderer
+  Scenario: note over a participant is centred on its lifeline
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      note over A : n
+      @enduml
+      """
+    When it is laid out
+    Then the note at element 2 is centred on the lifeline of "A"
+
+  # T26: the ink is 29 by 27 for a one-line `n` (8.034 wide)
+  @oracle
+  Scenario: The oracle draws a one-line note as its text plus 21 by one line plus 10
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      note left of A : n
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the note at element 3 is 29 pixels wide
+    And the note at element 3 is 27 pixels tall
+
+  # T32: the hexagon 32 by 25, the rectangle 16 by 25
+  @oracle
+  Scenario: hnote and rnote are narrower paddings of the same text
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      hnote over A : n
+      rnote over A : n
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the note at element 3 is 32 pixels wide
+    And the note at element 4 is 16 pixels wide
+    And the note at element 3 is above the note at element 4
+
+  # T27 n04: from B_A to D_B, the ink 5 inside each end
+  @renderer
+  Scenario: note over two participants spans both lifelines
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      note over A, B : n
+      @enduml
+      """
+    When it is laid out
+    Then the note at element 2 spans columns "A" to "B"
+    And the lifeline of "A" is inside the note at element 2
+    And the lifeline of "B" is inside the note at element 2
+
+  # T27 n05: over A, C covers B too
+  @renderer
+  Scenario: note over the outer two of three participants covers the middle one
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      note over A, C : n
+      @enduml
+      """
+    When it is laid out
+    Then the lifeline of "B" is inside the note at element 4
+
+  # T28: the note covers B's lifeline, B stays 33.023 from A
+  @oracle
+  Scenario: The oracle lets a wide note overlap the next column
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      note right of A : a much much wider note text
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the note at element 3 overlaps the lifeline of "B"
+    And the lifeline of "B" is 33.023 pixels right of the lifeline of "A"
+
+  # T28 n07: note left of B hangs left past A
+  @oracle
+  Scenario: The oracle lets a wide note left of a column overlap the column before it
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      note left of B : a much much wider note text
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the note at element 3 overlaps the lifeline of "A"
+
+  # 08-layout.md, Where burl differs: a note's overflow joins the column spacing
+  @renderer @differs
+  Scenario: A wide note pushes the next column clear of itself
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      note right of A : a much much wider note text
+      @enduml
+      """
+    When it is laid out
+    Then the note at element 2 is left of the lifeline of "B"
+
+  # T33 n11: `note left` after a message attaches to it, left of its left end
+  @renderer
+  Scenario: note left with no participant sits beside the previous message
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      note left : n
+      @enduml
+      """
+    When it is laid out
+    Then the note at element 2 is attached to element 1
+    And the note at element 2 is left of the lifeline of "A"
+    And the note at element 2 is inside message 1's row
+
+  # T35: a three-line note makes the second row 73.118 tall
+  @oracle
+  Scenario: A note on a message makes the row as tall as the note
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      A -> B : y
+      note left : n\ntwo\nthree
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then message 2's row is 73.118 pixels tall
+
+  # T34: B active; the note starts right of B's bar
+  @renderer
+  Scenario: note right of an active participant clears its bar
+    Given the diagram:
+      """
+      @startuml
+      A -> B ++ : x
+      note right of B : n
+      @enduml
+      """
+    When it is laid out
+    Then the activation bar of "B" at message 1 is left of the note at element 2
+
+  # --- 8.9 Groups ----------------------------------------------------
+
+  # T36
+  @renderer
+  Scenario: A group's frame encloses its messages and not the ones before it
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      alt ok
+      A -> B : y
+      end
+      @enduml
+      """
+    When it is laid out
+    Then the group at element 2 encloses messages 2 to 2
+    And message 2's arrow is inside the frame of the group at element 2
+    And message 1's arrow is above the frame of the group at element 2
+    And the tab of the group at element 2 is inside the frame of the group at element 2
+
+  # T36: frame x 13, lifeline 29; frame 61.412 tall
+  @oracle
+  Scenario: The oracle pads a frame 16 pixels outside the leftmost lifeline
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      alt ok
+      A -> B : y
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "A" is 16 pixels right of the frame of the group at element 3
+    And the frame of the group at element 3 is 61.412 pixels tall
+
+  # T40: frame 237.901 wide = 176.901 + 45 + 16
+  @oracle
+  Scenario: A long group label sets the frame's width
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      group a very long group label text
+      A -> B : y
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the frame of the group at element 3 is 237.901 pixels wide
+
+  # T39
+  @renderer
+  Scenario: A nested group's frame is inside its parent's
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      alt ok
+      loop inner
+      A -> B : y
+      end
+      end
+      @enduml
+      """
+    When it is laid out
+    Then the group at element 3 is nested in the group at element 2
+    And the frame of the group at element 3 is inside the frame of the group at element 2
+
+  # T39: outer frame at 13, inner at 32
+  @oracle
+  Scenario: The oracle nests frames 19 pixels apart on the left
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      alt ok
+      loop inner
+      A -> B : y
+      end
+      end
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the frame of the group at element 4 is 19 pixels right of the frame of the group at element 3
+
+  # T37: the else line lies between the two branches' arrows
+  @renderer
+  Scenario: An else line separates the branches across the whole frame
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      alt ok
+      A -> B : y
+      else bad
+      A -> B : z
+      end
+      @enduml
+      """
+    When it is laid out
+    Then the else at element 4 belongs to the group at element 2
+    And message 2's arrow is above the else line at element 4
+    And the else line at element 4 is above message 3's arrow
+    And the else line at element 4 is inside the frame of the group at element 2
+
+  # T41: under 1.2026.8 C moves to 9 right of the frame; 1.2026.3 lets the frame cover C
+  @renderer
+  Scenario: The column after a group is pushed clear of the frame
+    Given the diagram:
+      """
+      @startuml
+      participant A
+      participant B
+      participant C
+      A -> B : x
+      opt o
+      A -> B : y
+      end
+      @enduml
+      """
+    When it is laid out
+    Then the frame of the group at element 5 is left of the head of "C"
+
+  # T42: the frame is drawn and closed at the end of the diagram
+  @renderer
+  Scenario: An unclosed group is closed at the end of the diagram
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      alt open
+      A -> B : y
+      @enduml
+      """
+    When it is laid out
+    Then the group at element 2 is not closed
+    And message 2's arrow is inside the frame of the group at element 2
+
+  # --- 8.10 Dividers, delays, gaps ------------------------------------
+
+  # T43: the double line spans 10..74.153, both lifelines inside
+  @renderer
+  Scenario: A divider spans every column, between the messages around it
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      == sep ==
+      A -> B : y
+      @enduml
+      """
+    When it is laid out
+    Then message 1's arrow is above the divider at element 2
+    And the divider at element 2 is above message 2's arrow
+    And the lifeline of "A" is inside the divider at element 2
+    And the lifeline of "B" is inside the divider at element 2
+
+  # T43: 17.706 + 8 + 20
+  @oracle
+  Scenario: The oracle's divider row is 45.706 pixels tall
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      == sep ==
+      A -> B : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the row of element 3 is 45.706 pixels tall
+
+  # T45: the gap is the number the source gives
+  @renderer
+  Scenario: An explicit gap is exactly its pixel count tall
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      ||45||
+      A -> B : y
+      @enduml
+      """
+    When it is laid out
+    Then the spacer at element 2 is a gap of 45 pixels
+    And the row of element 2 is 45 pixels tall
+
+  # T45: 132.48 - 83.774 - 23.706
+  @renderer
+  Scenario: A bare gap is 25 pixels tall
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      |||
+      A -> B : y
+      @enduml
+      """
+    When it is laid out
+    Then the row of element 2 is 25 pixels tall
+
+  # T44: 135.48 - 83.774 - 23.706
+  @oracle
+  Scenario: The oracle's bare delay row is 28 pixels tall
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      ...
+      A -> B : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the row of element 3 is 28 pixels tall
+
+  # T44
+  @renderer
+  Scenario: A delay sits between the messages around it
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      ...later...
+      A -> B : y
+      @enduml
+      """
+    When it is laid out
+    Then message 1's row is above the row of element 2
+    And the row of element 2 is above message 2's row
+
+  # T46: burl's parser refuses newpage; the layout of pages is recorded, not required
+  @parser
+  Scenario: newpage is refused, so no layout sees it
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      newpage
+      A -> B : y
+      @enduml
+      """
+    When it is parsed
+    Then it is not renderable
+    And line 3 is unsupported as "newpage"
+
+  # --- 8.11 Create and destroy ---------------------------------------
+
+  # T48: C's head at y 83.774, the top of message 2's row; no head at the top
+  @renderer
+  Scenario: A created participant's head is drawn in the creating message's row
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      create C
+      A -> C : new
+      A -> C : y
+      @enduml
+      """
+    When it is laid out
+    Then participant "C" is created at message 2
+    And the columns are, left to right: A, B, C
+    And message 1's arrow is above the head of "C"
+    And the head of "C" is inside message 2's row
+    And message 2's arrow is left of the head of "C"
+
+  # T48
+  @oracle
+  Scenario: The oracle draws a created head at the top of its row
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      create C
+      A -> C : new
+      A -> C : y
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the top of the head of "C" is 0 pixels below the top of message 2's row
+
+  # T49: the cross centred at 54.496, 75.774
+  @renderer
+  Scenario: destroy puts a cross on the lifeline at the message's arrow
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      destroy B
+      @enduml
+      """
+    When it is laid out
+    Then participant "B" is destroyed at message 1
+    And the destroy cross of "B" is centred on the lifeline of "B"
+    And the destroy cross of "B" is drawn
+
+  # T49
+  @oracle
+  Scenario: The oracle's destroy cross is 18 pixels across
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is 18 pixels wide
+    And the destroy cross of "B" is 18 pixels tall
+
+  # T49 e03: under 1.2026.8 B's lifeline stops at 115.48, above z's arrow at 139.186; 1.2026.3 runs it to the footbox
+  @renderer
+  Scenario: A destroyed participant's lifeline ends at the destroy
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      B -> A : y
+      destroy B
+      A -> A : z
+      @enduml
+      """
+    When it is laid out
+    Then the bottom of the lifeline of "B" is above message 3's arrow
+
+  # T50: `A -> B ++` then `destroy B` draws neither bar nor cross
+  @oracle
+  Scenario: The oracle draws no cross for a destroy directly after an activation
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B ++ : x
+      destroy B
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the destroy cross of "B" is not drawn
+
+  # 08-layout.md, Where burl differs: the destroy the source asked for is drawn
+  @renderer @differs
+  Scenario: A destroy directly after an activation still draws the cross
+    Given the diagram:
+      """
+      @startuml
+      A -> B ++ : x
+      destroy B
+      @enduml
+      """
+    When it is laid out
+    Then the destroy cross of "B" is drawn
+
+  # --- 8.12 Boxes ----------------------------------------------------
+
+  # T56: BoxPadding 30 moves B's lifeline 60 further from A's (120.222 against 60.222)
+  @oracle
+  Scenario: BoxPadding widens the space between two boxes
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      skinparam BoxPadding 30
+      box "one"
+      participant A
+      end box
+      box "two"
+      participant B
+      end box
+      A -> B : x
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the lifeline of "B" is 120.222 pixels right of the lifeline of "A"
+
+  # T56 u03: a message across the box boundary is an ordinary message
+  @renderer
+  Scenario: A message crossing a box boundary is laid out like any other
+    Given the diagram:
+      """
+      @startuml
+      box "one"
+      participant A
+      participant B
+      end box
+      participant C
+      A -> C : x
+      @enduml
+      """
+    When it is laid out
+    Then the lifeline of "A" is left of message 1's label
+    And message 1's label overlaps the lifeline of "B"
+    And message 1's label is left of the lifeline of "C"
+
+  # --- 8.13 Footbox and canvas ---------------------------------------
+
+  # T3
+  @renderer
+  Scenario: Every column is repeated below the body
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      @enduml
+      """
+    When it is laid out
+    Then the footbox of "A" is drawn
+    And the footbox of "B" is drawn
+    And message 1's arrow is above the footbox of "A"
+
+  # T47
+  @renderer
+  Scenario: hide footbox removes the repeated heads
+    Given the diagram:
+      """
+      @startuml
+      A -> B : x
+      hide footbox
+      @enduml
+      """
+    When it is laid out
+    Then the footbox is hidden
+    And the footbox of "A" is not drawn
+    And the footbox of "B" is not drawn
+
+  # T1 p02: 96.422 + 20 = 116.42 wide, 10 + 34.068 + 49.706 + 34.068 + 10 tall
+  @oracle
+  Scenario: The oracle's canvas is the body plus two head rows plus 10 on each side
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      Alice -> Bob : hello
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the diagram is 117 by 138 pixels
+    And the head of "Alice" is 0 pixels right of the left edge of the diagram
+
+  # T47: 34.068 less than with the footbox
+  @oracle
+  Scenario: The oracle's canvas loses one head row under hide footbox
+    Given the diagram:
+      """
+      @startuml
+      !pragma teoz true
+      A -> B : x
+      hide footbox
+      @enduml
+      """
+    When it is run through the oracle as svg
+    Then the diagram is 77 by 104 pixels

@@ -1,0 +1,310 @@
+# Area 01 (formal-spec/01-lexical-and-frame.md): the frame, comments,
+# line joining, newpage, and title/header/footer/caption/legend. The
+# frame loop is `read_frame`, called once from `Parser#parse`; the
+# heading and newpage lines reach `frame_line` from one branch of
+# `dispatch`.
+
+module PlantUML
+  # :nodoc:
+  class Parser
+    # PlantUML's `%s`: `\s` plus the non-breaking space (the grammar's `ws`).
+    private FRAME_WS = %q([\s\x{00A0}])
+
+    # G2. `start` is case-sensitive, the type word is not; `\` may stand
+    # for `@` (D3, T15).
+    private START_DIRECTIVE = /\A[@\\]start([A-Za-z0-9_]*)(?:[\s\x{00A0}{](.*))?\z/
+
+    # G3. Any `@end...` closes, whatever follows it (T12), `\` or `@`.
+    private END_DIRECTIVE = /\A[@\\]end/
+
+    # The keywords this file owns when they begin a line: a line that
+    # starts with one of them followed by a separator or the end of the
+    # line is read here, and refused here if it fits no form.
+    private HEADING_HEAD = /\A(?:(left|right|center)#{FRAME_WS}*)?(title|header|footer|caption|legend)(?=[\s\x{00A0}:]|\z)/i
+
+    # G19, G21, G23, G24: the one-line form, `keyword sep text`.
+    private HEADING_LINE = /\A(?:(?:left|right|center)#{FRAME_WS}*)?(?:title|header|footer|caption|legend)(?:#{FRAME_WS}*:#{FRAME_WS}*|#{FRAME_WS}+)(.*)\z/i
+
+    # The one-line text: quoted (quotes dropped, tried first), or holding
+    # a letter, digit, `_` or `.` (S21).
+    private QUOTED_TEXT = /\A["“”](.*)["“”]\z/
+    private TEXT_CHAR   = /[\p{L}\p{N}_.]/
+
+    # G20, G22, G23, G24: the block openers.
+    private HEADING_BLOCK = /\A(?:(?:left|right|center)#{FRAME_WS}*)?(?:title|header|footer|caption)\z/i
+    private LEGEND_BLOCK  = /\Alegend(?:#{FRAME_WS}+(?:top|bottom))?(?:#{FRAME_WS}+(?:left|right|center))?\z/i
+
+    # G16-G18.
+    private NEWPAGE     = /\A@?newpage(?:(?:#{FRAME_WS}*:#{FRAME_WS}*|#{FRAME_WS}+)(.*))?\z/i
+    private IGNORE_PAGE = /\Aignore#{FRAME_WS}*newpage\z/i
+    private AUTONEWPAGE = /\Aautonewpage#{FRAME_WS}+\d+\z/i
+
+    @in_comment = false
+    @comment_from = 0
+    @start_number = nil.as(Int32?)
+    @start_raw = nil.as(String?)
+
+    # The frame loop (G1-G4). Returns whether the diagram is complete.
+    #
+    # Lines before the first start directive and after an end directive
+    # are outside the diagram (T10-T12): never read into it. The oracle
+    # ignores them; burl refuses each one by its first word, because no
+    # line is silently discarded (09-errors-and-refusal.md, D5 and R1;
+    # whether to ignore them instead is that document's Q8). A start
+    # directive outside is refused as a second diagram, and opens one.
+    private def read_frame(lines : Array(String)) : Bool
+      first = lines.index { |l| START_DIRECTIVE.matches?(l.strip) }
+      outside = !first.nil?
+      index = 0
+      body_lines = 0
+
+      while index < lines.size
+        number = index + 1
+        if outside
+          raw = lines[index]
+          index += 1
+          text = raw.strip
+          if START_DIRECTIVE.matches?(text)
+            start_directive(text, raw, number)
+            outside = false
+          elsif !(text.empty? || text.starts_with?('\'') || END_DIRECTIVE.matches?(text))
+            unsupported(number, raw, text.split(/\s+/).first,
+              Unsupported::Reason::OutOfScope,
+              "outside the @startuml ... @enduml frame")
+          end
+          next
+        end
+
+        text, after = logical_line(lines, index)
+        raw = lines[index...after].join('\n')
+        index = after
+        next if text.nil? || text.empty?
+
+        if START_DIRECTIVE.matches?(text)
+          start_directive(text, raw, number)
+          next
+        end
+        if END_DIRECTIVE.matches?(text)
+          @closed = true
+          outside = true
+          next
+        end
+
+        body_lines += 1
+        index = dispatch(text, raw, number, lines, index)
+      end
+
+      # D20: a block comment that never closes ate the rest, `@enduml`
+      # included. The oracle framed the block before the comment layer
+      # ran, so the frame is closed if an end directive came after the
+      # comment (T78) -- and what is left is drawn only if it is two
+      # lines or more: one is the welcome screen (T35), none "Empty
+      # description" (T33).
+      eaten = @in_comment
+      if eaten && @opened
+        @closed ||= lines[@comment_from..].any? { |l| END_DIRECTIVE.matches?(l.strip) }
+      end
+
+      # D4: the oracle never draws a sequence diagram with no
+      # participants -- it draws the welcome screen, "Empty description",
+      # or another diagram type (T18-T24) -- so neither does burl.
+      #
+      # Lanes 01, 03 and 07 reconciled: when the only line that could
+      # have named a participant was itself refused (an unknown colour
+      # on a lone message, an unterminated <style> block, an unknown
+      # arrow), the emptiness is already explained by that refusal, and
+      # a second "empty diagram" refusal would name the same cause
+      # twice. The empty-diagram refusal fires only when nothing else
+      # was refused. The unclosed-comment arm is independent of this:
+      # the comment ate the body, and no refusal was recorded for it.
+      nothing_refused = @elements.none?(Unsupported)
+      if (@participants.empty? && nothing_refused) || (eaten && body_lines <= 1)
+        unsupported(@start_number || 1, @start_raw || lines.first? || "",
+          "empty diagram", Unsupported::Reason::OutOfScope,
+          @participants.empty? ? "a diagram with no participants is not a sequence diagram" : "an unclosed block comment leaves one line or none, which the reference implementation does not draw as a sequence diagram")
+      end
+
+      # A body with no frame at all is complete; a frame that opened and
+      # never closed is not.
+      @opened ? @closed : body_lines > 0
+    end
+
+    private def start_directive(text, raw, number) : Nil
+      m = START_DIRECTIVE.match!(text)
+      if m[1].downcase == "uml"
+        if @opened
+          unsupported(number, raw, "a second @startuml in one source",
+            Unsupported::Reason::OutOfScope)
+        else
+          @opened = true
+          @start_number = number
+          @start_raw = raw
+          @name = m[2]?.try { |n| n.strip.sub(/\A["“”]+/, "").sub(/["“”}]+\z/, "").strip }.presence
+        end
+      else
+        unsupported(number, raw, "@start#{m[1]}",
+          Unsupported::Reason::OutOfScope,
+          "only sequence diagrams are in scope")
+      end
+    end
+
+    # The line the commands see, starting at `lines[index]`, and the
+    # index after it; the text is nil when the comment layer drops the
+    # line.
+    #
+    # Joining comes first (G12: one trailing `\` joins the next line,
+    # skipping `'` lines between; T36-T39, and T79: it joins
+    # into `@enduml` too), then the comments in the oracle's order --
+    # long, short, inner (G8-G11).
+    private def logical_line(lines, index) : {String?, Int32}
+      line = lines[index]
+      after = index + 1
+      while joins?(line)
+        while after < lines.size && lines[after].strip.starts_with?('\'')
+          after += 1
+        end
+        break if after >= lines.size
+        line = line.rstrip.rchop('\\') + lines[after]
+        after += 1
+      end
+
+      text = line.strip
+      if @in_comment
+        # G10: only a line whose trimmed text ends with '/ closes (T33).
+        @in_comment = false if text.ends_with?("'/")
+        return {nil, after}
+      end
+      if text.starts_with?("/'")
+        unless text.includes?("'/")
+          @in_comment = true
+          @comment_from = index
+          return {nil, after}
+        end
+        return {nil, after} if text.ends_with?("'/") # G9
+        # G11, lead-inline: the text after the first '/ is kept (T30).
+        text = text[(text.index!("'/") + 2)..]
+      end
+      return {nil, after} if text.lstrip.starts_with?('\'') # G8
+      # G11, tail-inline: the text before the last /' is kept (T31).
+      if text.ends_with?("'/") && (k = text.rindex("/'"))
+        text = text[0, k]
+      end
+      {text.strip, after}
+    end
+
+    private def joins?(line : String) : Bool
+      r = line.rstrip
+      r.ends_with?('\\') && !r.ends_with?("\\\\")
+    end
+
+    # A heading or newpage line, or nil when the line is not one of this
+    # area's. Returns the index to continue reading from.
+    private def frame_line(text, raw, number, lines, index) : Int32?
+      if NEWPAGE.matches?(text) || IGNORE_PAGE.matches?(text) || AUTONEWPAGE.matches?(text)
+        return newpage(text, raw, number) ? index : nil
+      end
+      head = HEADING_HEAD.match(text)
+      return nil unless head
+      key = head[2].downcase
+      return nil if head[1]? && !{"header", "footer"}.includes?(key)
+
+      # The block forms are tried first (T72: `legend right` opens one).
+      opener = key == "legend" ? LEGEND_BLOCK.matches?(text) : HEADING_BLOCK.matches?(text)
+      if opener && (block = read_block(key, lines, index))
+        body, after = block
+        if key == "legend"
+          unsupported(number, raw, "legend", Unsupported::Reason::NotImplemented)
+        elsif body.empty?
+          # D13: an empty block is an error in the oracle (T57, T69, T70).
+          unsupported(number, raw, key, Unsupported::Reason::OutOfScope,
+            "an empty #{key} block")
+        else
+          set_heading(key, body.join("\n"))
+        end
+        return after
+      end
+
+      # Then the one-line form (T74; and `legend right` with no end, p3).
+      if (m = HEADING_LINE.match(text)) && (value = heading_text(m[1]))
+        if key == "legend"
+          unsupported(number, raw, "legend", Unsupported::Reason::NotImplemented)
+        else
+          set_heading(key, value)
+        end
+      elsif opener
+        # D12, D18: a block that never closes is a syntax error on its
+        # opening line (T55, T56). The lines after it are read again.
+        unsupported(number, raw, key, Unsupported::Reason::OutOfScope,
+          "a #{key} block with no end #{key}")
+      else
+        # D14: no letter, digit, `_` or `.` (T58).
+        unsupported(number, raw, key, Unsupported::Reason::OutOfScope,
+          "a one-line #{key} needs a letter, a digit, `_` or `.` in its text, or quotes")
+      end
+      index
+    end
+
+    private def heading_text(text : String) : String?
+      if q = QUOTED_TEXT.match(text)
+        q[1]
+      elsif TEXT_CHAR.matches?(text)
+        text
+      end
+    end
+
+    private def set_heading(key, value) : Nil
+      case key
+      when "title"   then @title = value
+      when "header"  then @header = value
+      when "footer"  then @footer = value
+      when "caption" then @caption = value
+      end
+    end
+
+    # The body of a block opened by `key`, read through the comment
+    # layer (T64), up to `end key` or `endkey` -- at most one space
+    # between (G20, T55) -- and the index after the terminator. nil when
+    # no terminator comes before the end of the diagram; the comment
+    # state is then put back, since nothing was consumed.
+    private def read_block(key, lines, index) : {Array(String), Int32}?
+      terminator = /\Aend#{FRAME_WS}?#{key}\z/i
+      saved = @in_comment
+      body = [] of String
+      while index < lines.size
+        text, index = logical_line(lines, index)
+        next if text.nil?
+        return {body, index} if terminator.matches?(text)
+        break if END_DIRECTIVE.matches?(text) || START_DIRECTIVE.matches?(text)
+        body << text
+      end
+      @in_comment = saved
+      nil
+    end
+
+    # D9: in the sequence grammar (G16-G18) and not implemented. False
+    # when the line is not one of them after all.
+    private def newpage(text, raw, number) : Bool
+      construct = if IGNORE_PAGE.matches?(text)
+                    "ignore newpage"
+                  elsif AUTONEWPAGE.matches?(text)
+                    "autonewpage"
+                  else
+                    title = NEWPAGE.match!(text)[1]?
+                    # G16's page title needs a letter, digit, `_` or `.`.
+                    return false if title && !TEXT_CHAR.matches?(title)
+                    "newpage"
+                  end
+      unsupported(number, raw, construct, Unsupported::Reason::NotImplemented)
+      true
+    end
+
+    private def skip_to_end(lines, index, terminator) : Int32
+      while index < lines.size
+        line = lines[index]
+        index += 1
+        break if terminator.match(line.strip)
+      end
+      index
+    end
+  end
+end

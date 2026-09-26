@@ -72,6 +72,11 @@
         '';
       };
 
+      # `crystal spec` includes `spec/features_spec.cr`, which runs the
+      # Gherkin scenarios in `features/` against the parser. `src = ./.`
+      # already carries `features/`, so nothing is widened for it -- but
+      # like every source here a feature file nix can see is a TRACKED
+      # one: an untracked `.feature` silently does not run.
       checks.plantuml-spec = pkgs.stdenv.mkDerivation {
         name = "plantuml-spec";
         src = ./.;
@@ -79,6 +84,23 @@
         buildPhase = ''
           export HOME=$TMPDIR
           crystal spec --no-color
+        '';
+        installPhase = "touch $out";
+      };
+
+      # The feature files' shape: tags, docstrings, and every step in
+      # README.md's vocabulary (`features/check.sh`). The spec suite
+      # runs the parser scenarios; this is what holds the renderer and
+      # oracle ones, which nothing can run yet, to the same vocabulary.
+      # `perl` is named because `check.sh` turns README lines into
+      # patterns with `pat.pl`.
+      checks.plantuml-features = pkgs.stdenv.mkDerivation {
+        name = "plantuml-features";
+        src = ./.;
+        nativeBuildInputs = [ pkgs.bash pkgs.perl ];
+        buildPhase = ''
+          patchShebangs features/check.sh
+          features/check.sh
         '';
         installPhase = "touch $out";
       };
@@ -110,7 +132,7 @@
         installPhase = "touch $out";
       };
 
-      # The examples in src/plantuml.cr's doc comments, run.
+      # The examples in the doc comments of src/**/*.cr, run.
       #
       # The same mechanism as todotxt's, lifted rather than rewritten.
       # It earns its place here for a reason that shard did not have: in

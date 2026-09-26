@@ -98,7 +98,7 @@ describe PlantUML do
     end
 
     it "refuses a declaration that quotes both halves of as, as the reference implementation does" do
-      d = parse(%(participant "Foo" as "Foo-Bar"))
+      d = parse(%(participant "Foo" as "Foo-Bar"\nAlice -> Bob : x))
       d.unsupported.size.should eq 1
       d.unsupported.first.detail.not_nil!.should contain "names no id"
     end
@@ -148,7 +148,7 @@ describe PlantUML do
 
   describe "the hyphen rule" do
     it "refuses an unquoted participant name containing a hyphen" do
-      d = parse("Foo-Bar -> Baz : x")
+      d = parse("Foo-Bar -> Baz : x\nAlice -> Bob : x")
       d.unsupported.size.should eq 1
       d.unsupported.first.detail.not_nil!.should contain "may not contain a hyphen"
       d.renderable?.should be_false
@@ -185,6 +185,9 @@ describe PlantUML do
       PlantUML::Arrow.parse("-[#red]>").not_nil!.style.should eq PlantUML::LineStyle::Solid
       PlantUML::Arrow.parse("-[bold]->").not_nil!.style.should eq PlantUML::LineStyle::Dotted
       PlantUML::Arrow.parse("-[bold]->").not_nil!.color.should eq "bold"
+      # `dashed`, `dotted` and `hidden` are read, not just kept (formal-spec/03, D9)
+      PlantUML::Arrow.parse("-[dashed]>").not_nil!.style.should eq PlantUML::LineStyle::Dotted
+      PlantUML::Arrow.parse("-[plain]>").should be_nil
     end
 
     it "reads direction off < and > and off the half-head slashes" do
@@ -200,9 +203,16 @@ describe PlantUML do
       lost.direction.should eq PlantUML::Direction::LeftToRight
       lost.left_head.should eq PlantUML::Head::Cross
 
+      # `x` replaces the head at its end; `o` adds a circle and keeps the
+      # head (formal-spec/03, S3, T23): the "terminator wins" rule holds
+      # for `x` only.
+      crossed = PlantUML::Arrow.parse("->x").not_nil!
+      crossed.right_head.should eq PlantUML::Head::Cross
+
       circle = PlantUML::Arrow.parse("->o").not_nil!
       circle.direction.should eq PlantUML::Direction::LeftToRight
-      circle.right_head.should eq PlantUML::Head::Circle
+      circle.right_head.should eq PlantUML::Head::Open
+      circle.right_circle?.should be_true
     end
 
     it "reads a doubled head as the thin async arrowhead" do
@@ -346,6 +356,7 @@ describe PlantUML do
         end
         group f
         end
+        Alice -> Bob : x
         PUML
       d.elements.compact_map(&.as?(PlantUML::GroupStart)).map(&.kind).should eq [
         PlantUML::GroupKind::Alt,
@@ -376,7 +387,7 @@ describe PlantUML do
     end
 
     it "accepts end group as well as a bare end" do
-      d = parse("group L\nend group")
+      d = parse("Alice -> Bob : x\ngroup L\nend group")
       d.elements.last.should be_a PlantUML::GroupEnd
       d.unsupported.should be_empty
     end
@@ -389,15 +400,15 @@ describe PlantUML do
     end
 
     it "reads ... as a delay, with or without text" do
-      d = parse("...\n...five minutes later...")
-      spacers = d.elements.map(&.as(PlantUML::Spacer))
+      d = parse("participant A\n...\n...five minutes later...")
+      spacers = d.elements[1..].map(&.as(PlantUML::Spacer))
       spacers.map(&.kind).should eq [PlantUML::Spacer::Kind::Delay, PlantUML::Spacer::Kind::Delay]
       spacers.last.text.should eq "five minutes later"
     end
 
     it "reads both vertical-gap forms, bare and with a pixel count" do
-      d = parse("|||\n||45||")
-      spacers = d.elements.map(&.as(PlantUML::Spacer))
+      d = parse("participant A\n|||\n||45||")
+      spacers = d.elements[1..].map(&.as(PlantUML::Spacer))
       spacers.map(&.kind).should eq [PlantUML::Spacer::Kind::Gap, PlantUML::Spacer::Kind::Gap]
       spacers.last.pixels.should eq 45
     end
@@ -405,8 +416,8 @@ describe PlantUML do
 
   describe "autonumber" do
     it "reads a bare autonumber, a start, and a start with an increment" do
-      d = parse("autonumber\nautonumber 10\nautonumber 40 10")
-      numbers = d.elements.map(&.as(PlantUML::Autonumber))
+      d = parse("participant A\nautonumber\nautonumber 10\nautonumber 40 10")
+      numbers = d.elements[1..].map(&.as(PlantUML::Autonumber))
       numbers[0].start.should be_nil
       numbers[1].start.should eq 10
       numbers[2].start.should eq 40
@@ -414,8 +425,8 @@ describe PlantUML do
     end
 
     it "reads autonumber stop and resume" do
-      d = parse("autonumber stop\nautonumber resume")
-      d.elements.map(&.as(PlantUML::Autonumber)).map(&.action).should eq [
+      d = parse("participant A\nautonumber stop\nautonumber resume")
+      d.elements[1..].map(&.as(PlantUML::Autonumber)).map(&.action).should eq [
         PlantUML::Autonumber::Action::Stop,
         PlantUML::Autonumber::Action::Resume,
       ]
@@ -450,8 +461,8 @@ describe PlantUML do
 
   describe "skinparam" do
     it "separates the layout-affecting skinparams from the cosmetic ones" do
-      d = parse("skinparam maxMessageSize 320\nskinparam ArrowColor red")
-      params = d.elements.map(&.as(PlantUML::Skinparam))
+      d = parse("participant A\nskinparam maxMessageSize 320\nskinparam ArrowColor red")
+      params = d.elements[1..].map(&.as(PlantUML::Skinparam))
       params.map(&.layout?).should eq [true, false]
       d.skinparams["maxMessageSize"].should eq "320"
     end
@@ -471,11 +482,11 @@ describe PlantUML do
     it "names the preprocessor directive it will not run" do
       d = parse("!include common.puml\nAlice -> Bob : x")
       d.unsupported.map(&.construct).should eq ["!include"]
-      d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::OutOfScope
+      d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::Preprocessor
     end
 
     it "names a ref frame as not implemented rather than dropping it" do
-      d = parse("ref over Alice, Bob : see other diagram")
+      d = parse("Alice -> Bob : x\nref over Alice, Bob : see other diagram")
       d.unsupported.map(&.construct).should eq ["ref"]
       d.unsupported.first.reason.should eq PlantUML::Unsupported::Reason::NotImplemented
     end
@@ -485,7 +496,7 @@ describe PlantUML do
       u = d.unsupported.first
       u.line_number.should eq 2
       u.source.should eq "!define FOO 1"
-      u.message.should contain "burl does not draw this yet: !define"
+      u.message.should contain "burl does not run the PlantUML preprocessor: !define"
     end
 
     it "is not renderable when anything in it is unsupported" do
