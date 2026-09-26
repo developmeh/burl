@@ -33,6 +33,11 @@ invisible character shifting every column measurement after it,
 which is the exact hazard `Clipboard`'s normalization exists to
 avoid one step earlier.
 
+*Correction (Open 364, not part of the moved text): "two callers" was
+already stale when this paragraph was moved. Count the callers with
+`git grep clipboard_single_line` rather than trusting a figure written
+down; the comment at the code now asserts none.*
+
 **First line, not "joined with spaces" and not "newlines
 stripped".** Clipboard text with a trailing newline is the
 overwhelmingly common multi-line case here -- a line yanked out
