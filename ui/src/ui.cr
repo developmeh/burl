@@ -12,6 +12,7 @@ require "burl-backend/burl/instance"
 require "./burl_ui/version"
 require "./burl_ui/layout"
 require "./burl_ui/window_clamp"
+require "./burl_ui/window_raise"
 # Beside `layout.cr` rather than beside the surfaces, and for the same
 # reason: both are Clay-facing leaves that name no `App`. `layout.cr`
 # asks Clay where things go, `clay_render.cr` executes what Clay emits.
@@ -1059,11 +1060,11 @@ until Raylib.close_window? || app.quit_requested?
   # queues; this drains once a frame, which is the same discipline every
   # other out-of-band input in this loop follows.
   #
-  # `restore_window` before `set_window_focused` and both unconditionally:
-  # a minimised window that is focused is still not on screen, and asking
-  # whether it is minimised first would be a read of state the window
-  # manager owns and can change between the question and the answer.
-  # Neither call does anything visible when the window is already up.
+  # The raise is `WindowRaise.raise!`: `restore_window` only for a
+  # minimised window, then `set_window_focused`. It used to restore
+  # unconditionally on the belief that neither call does anything visible
+  # when the window is already up; GLFW's restore un-maximizes, so every
+  # delivered link shrank a maximized burl (Open line 349). See there.
   #
   # **What `open` deliberately does NOT do is open anything.** (`import`,
   # #520 S2, is the one verb that acts, and what it does is ask: it opens
@@ -1106,8 +1107,8 @@ until Raylib.close_window? || app.quit_requested?
       else
         next
       end
-      Raylib.restore_window
-      Raylib.set_window_focused
+      Burl::UI::WindowRaise.raise!(Raylib.window_minimized?,
+        -> { Raylib.restore_window }, -> { Raylib.set_window_focused })
     end
   end
 
