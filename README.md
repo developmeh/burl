@@ -208,6 +208,34 @@ launched with. See
 [0015](docs/adr/0015-mcp-server-and-two-writer-burl.md)'s 2026-08-22
 amendment for why creating and opening are different questions.)
 
+**This repo checks in no MCP config.** Each person registers `burl-mcp`
+with their own client, against the notebook they mean, using the
+installed release on `PATH` (a `nix profile install` or home-manager
+package built from a release tag). With Claude Code, for your own
+notebook:
+
+    claude mcp add burl -s user -- burl-mcp /path/to/your.burl
+
+This repo keeps its own notebook, `burl.burl`, whose worklist and
+guidance are read through a **local-scope** server named `burl-burl`.
+From the repo root:
+
+    claude mcp add burl-burl -s local -- burl-mcp "$PWD/burl.burl"
+
+To try an MCP tool that is not released yet, build it first and point a
+local-scope server at the build:
+
+    nix build .#burl-mcp
+    claude mcp add burl-dev -s local -- "$PWD/result/bin/burl-mcp" /path/to/scratch.burl
+
+`result` is a GC root that moves with the next `nix build`, so rebuild
+and reconnect (`/mcp`) after changing the server. Do not point a server
+at `nix run .#burl-mcp` from a checkout that is changing: `nix run`
+builds from whatever the checkout holds, so after any change to the
+tree the first connect spends minutes compiling and Claude Code gives
+up with `CONNECT_TIMEOUT`. The installed binary answers `initialize` in
+about a second.
+
 Reintegration is exposed as **reads only**: `burl_merge_report` says what
 draining a published copy would do, `burl_conflict_list` shows the queue
 a past drain left, and there is deliberately no tool that performs the
@@ -502,7 +530,7 @@ XDG rather than `~/Library`).
     nix develop .#pglite-embed  # crystal + shards + wasmer + wabt
 
     nix build .#burl-backend         # the storage library's binary
-    nix build .#burl-mcp             # the MCP server (ADR-0015)
+    nix build .#burl-mcp             # the MCP server (ADR-0015); see burl-mcp above for testing it
     nix run .#pglite-embed-spike     # instantiates the real pglite.wasm — see ADR-0009
 
     cd db && ./setup.sh --demo   # PG19 + SQL/PGQ demo — see db/README.md
