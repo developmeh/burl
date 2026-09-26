@@ -27,6 +27,12 @@ dependencies:
   # own shard.yml.
   raylib-widgets:
     path: ../raylib-widgets
+  # The composition kit (#571; ADRs 0046-0048): the panel protocol burl's
+  # floating panels are declared through, and the raylib adapter they are
+  # drawn by. In this repo beside raylib-widgets, and a sibling of it
+  # rather than a layer over it -- see its own shard.yml.
+  raylib-compose:
+    path: ../raylib-compose
   # Markdown parsing for the note body (docs/design/0001-ui-overview.md
   # SS4). Crystal bindings to GitHub's own cmark-gfm C library -- the same
   # parser GitHub renders with -- rather than a hand-rolled or pure-Crystal

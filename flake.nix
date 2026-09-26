@@ -32,6 +32,7 @@
         ./backend/flake-module.nix
         ./plantuml/flake-module.nix
         ./raylib-widgets/flake-module.nix
+        ./raylib-compose/flake-module.nix
         ./ui/flake-module.nix
         ./pglite-embed/flake-module.nix
         # Developer tooling rather than a burl component -- see the

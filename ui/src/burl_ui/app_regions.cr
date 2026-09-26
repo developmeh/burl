@@ -288,10 +288,13 @@ module Burl
         # region grows or shrinks with the panel rather than a second
         # guess beside it, and it is dismissed by clicking away like
         # every other modal here.
+        #
+        # Since #571 slice 1 the panel declares these itself, from the
+        # same `#placement` its draw and its overlay label read, so the
+        # region and the label are one declaration (ADR-0048). The names,
+        # rectangles and order are the two lines that stood here.
         if @mode == Mode::Help
-          hx, hy, hw, hh = help_panel_bounds
-          emit.call("panel.help", hx - 1, hy - 1, hw + 2, hh + 2)
-          emit.call("panel", hx - 1, hy - 1, hw + 2, hh + 2)
+          each_kit_panel_region(@help_panel) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         end
         # ADR-0027 (#215): same "bounds from the method that actually
         # draws it" reasoning as every arm above.

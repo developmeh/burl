@@ -2,7 +2,21 @@
 
 ## Status
 
-**Proposed — 2026-09-25.** It was written for #571 as the third of its
+**Accepted — 2026-09-25.** Paul ruled all three of #571's ADRs as
+proposed on 2026-09-25, recorded by the coordinator on #571's comments.
+This one reads there as *"they are inside the spec, and each one carries
+its own placement, moved as the rectangle it has today. #265's Budget
+conversion stays a separate change"*. It flips in the first commit of
+slice 1 of the plan (burl note 191, *PLAN -- the UI-composition kit*).
+
+**Corrected on 2026-09-25**, after the support seat read it against
+`2a773a15`; no option's cost, buys or fails moved. It said
+`#modal_overlay` has 17 `in` arms (18, one of them the `nil` arm), and
+that `Budget#top_for(24, 250)` "is 24 at every window size burl can be"
+and was "to be measured" (false with an offer strip or the drawer at
+the minimum window, and outside what the corpus can measure).
+
+It was proposed on 2026-09-25 and written for #571 as the third of its
 three ADRs, and measured against master `c43f5ab2`. It depends on
 ADR-0046 (a protocol first) and ADR-0047 (a compile-time set, with
 geometry computed every frame).
@@ -22,7 +36,10 @@ keeps in agreement. Measured at `c43f5ab2`:
    Popup menus go through `#draw_popup_menu` (`app_draw.cr:1737`).
 2. **It is named, for the manifest's `overlay` key**, by
    `#modal_overlay` (`app_draw.cr:1348`), an exhaustive `case @mode`
-   with 17 `in` arms and no `else`.
+   with 18 `in` arms and no `else`: 17 name a panel, and one answers
+   `nil` for the remaining 8 modes. That `nil` arm is part of what makes
+   the `case` exhaustive, so the kit has to reproduce the "no overlay"
+   answer as well as the 17 names.
 3. **It is declared as a region** in `#layout_regions`
    (`app_regions.cr:117`), under `panel.<mode>` and `panel`
    (ADR-0024 §10).
@@ -49,8 +66,8 @@ regions (`regions.cr`'s note on the `overlay` key).
    declaration yields its draw, its region(s), its overlay label and its
    placement. Placement is a method the panel supplies. `Budget#top_for`
    is one implementation, and "the rectangle it has today" is another.
-   - *Cost:* every overlay moves into the protocol. The 17 arms of
-     `#modal_overlay` and the in-body overlays' scissor membership have
+   - *Cost:* every overlay moves into the protocol. The 18 arms of
+     `#modal_overlay` (its `nil` arm included) and the in-body overlays' scissor membership have
      to be expressible (an overlay says which pane it draws under, if
      any).
    - *Buys:* region, label and draw come from one declaration, so the
@@ -80,8 +97,15 @@ equality stops being a hand-kept pair.
 whose bounds are a fixed rectangle keeps that rectangle as its placement
 policy. Converting the theme editor or the menus to `Budget` is #265's
 change, made separately and measured separately. `Budget#top_for(24, 250)`
-is 24 at every window size burl can be, per #265, so it is expected to
-move nothing, and that expectation is to be measured, not assumed.
+is 24 at every window size burl can be **with no offer strip up and the
+search drawer closed**. It is not 24 everywhere: `top_for` reads
+`content_h`, so at the 500x300 minimum it is 2 with the guidance offer
+strip up (`content_h` 252) and 0 with the search drawer open, and the
+theme editor's fixed `{40, 24, 300, 250}` already overflows the content
+area there. The render corpus has no frame in that region -- every
+scenario renders at 800x450 (`scenarios.tsv:542`) -- so the named
+instrument does not measure it. It is #265's to fix, and nothing here
+changes it.
 
 ## How it keeps every golden byte-identical
 

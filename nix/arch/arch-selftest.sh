@@ -139,6 +139,88 @@ EOF
 expect 0 "rule 2 does not fire on a filename that merely looks like burl" -- \
   layering_rule2_violations "$work/req-lookalike" "$work/out"
 
+# --- rule 4: raylib-compose names raylib only in its adapter (#571) ------
+#
+# `grep -Hn ''` over the shard's source. What varies is which file names
+# raylib and how; each arm has a fixture only it can catch.
+cat >"$work/rc-clean" <<'EOF2'
+raylib-compose/src/raylib-compose/panel.cr:1:module RaylibCompose
+raylib-compose/src/raylib-compose/panel.cr:2:  include RaylibCompose::Panel
+raylib-compose/src/raylib-compose/panel.cr:3:  @scroll = RaylibWidgets::Scrollbar.new
+raylib-compose/src/raylib-compose/raylib_adapter.cr:1:require "raylib-cr"
+raylib-compose/src/raylib-compose/raylib_adapter.cr:2:    Raylib.draw_rectangle(0, 0, 1, 1, c)
+EOF2
+expect 0 "rule 4 is silent on the adapter and on names that merely start with Raylib" -- \
+  layering_rule4_violations "$work/rc-clean" "$work/out"
+
+cat >"$work/rc-ident" <<'EOF2'
+raylib-compose/src/raylib-compose/panel.cr:9:    colour : Raylib::Color = x
+EOF2
+expect 1 "rule 4 arm A: goes red on a raylib type outside the adapter" -- \
+  layering_rule4_violations "$work/rc-ident" "$work/out"
+
+cat >"$work/rc-require" <<'EOF2'
+raylib-compose/src/raylib-compose/canvas.cr:1:require "raylib-cr"
+EOF2
+expect 1 "rule 4 arm B: goes red on requiring raylib-cr outside the adapter" -- \
+  layering_rule4_violations "$work/rc-require" "$work/out"
+
+cat >"$work/rc-comment" <<'EOF2'
+raylib-compose/src/raylib-compose/canvas.cr:4:  # `Raylib.draw_rectangle` is what the adapter calls
+EOF2
+expect 0 "rule 4 does not fire on a raylib name in a comment" -- \
+  layering_rule4_violations "$work/rc-comment" "$work/out"
+
+# The standing check, both ways: the clean fixture carries the adapter
+# naming raylib, and a population without it must be refused.
+checked=$((checked + 1))
+if ! layering_rule4_standing "$work/rc-clean" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- rule 4 refused a population whose adapter names raylib" >&2
+  failures=$((failures + 1))
+fi
+checked=$((checked + 1))
+if layering_rule4_standing "$work/rc-ident" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- rule 4 stood on a population with no adapter in it" >&2
+  failures=$((failures + 1))
+fi
+
+# An adapter that names only the shard's own module is not standing:
+# `RaylibCompose` starts with `Raylib`, and a pattern loosened to match
+# it would stand on a file that names no raylib type at all.
+cat >"$work/rc-nameonly" <<'EOF2'
+raylib-compose/src/raylib-compose/raylib_adapter.cr:1:module RaylibCompose
+EOF2
+checked=$((checked + 1))
+if layering_rule4_standing "$work/rc-nameonly" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- rule 4 stood on an adapter naming only RaylibCompose" >&2
+  failures=$((failures + 1))
+fi
+
+# The support seat's two findings on 1307f63e, each a fixture that went
+# red against that commit's rule.
+#
+# An interpolation is not a comment: the first version cut every line at
+# its first `#`, which is where `#{` starts.
+cat >"$work/rc-interp" <<'EOF2'
+raylib-compose/src/raylib-compose/panel.cr:3:    raise "bad #{Raylib.get_mouse_x} here"
+EOF2
+expect 1 "rule 4 reads through a #{} interpolation rather than cutting at it" -- \
+  layering_rule4_violations "$work/rc-interp" "$work/out"
+
+# The adapter is exempt by its one path. The first version exempted any
+# path containing `/raylib_adapter.cr:`.
+cat >"$work/rc-misplaced" <<'EOF2'
+raylib-compose/src/raylib-compose/widgets/raylib_adapter.cr:1:    x = Raylib::Color.new
+EOF2
+expect 1 "rule 4 exempts only the adapter's own path, not its basename" -- \
+  layering_rule4_violations "$work/rc-misplaced" "$work/out"
+
+checked=$((checked + 1))
+if layering_rule4_standing "$work/rc-misplaced" >/dev/null 2>&1; then
+  echo "arch-selftest: FAIL -- rule 4 stood on a raylib_adapter.cr that is not the adapter" >&2
+  failures=$((failures + 1))
+fi
+
 # --- rule 3: no MCP section reaches into another section (#518) ----------
 #
 # Every fixture below is `grep -Hn ''` output over the split files:

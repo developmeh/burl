@@ -2,7 +2,21 @@
 
 ## Status
 
-**Proposed — 2026-09-25.** It was written for #571 (the UI-composition kit
+**Accepted — 2026-09-25.** Paul ruled all three of #571's ADRs as
+proposed on 2026-09-25, recorded by the coordinator on #571's comments.
+This one reads there as *"a Crystal protocol first, with a data layer
+later, designed off the working protocol"*. It flips in the first commit
+of slice 1 of the plan (burl note 191, *PLAN -- the UI-composition kit*).
+
+**Corrected on 2026-09-25**, before any engine, after the support seat
+read it against `2a773a15`; no option's cost, buys or fails moved. It
+said 12 `case @mode` sites in 6 files (11 in 5), 13 action groups (14
+in total), that `Overlay::Budget` "is used by 3 files" (two consumers
+and the file defining `#overlay_budget`), and that #152 and `ThinLines`
+"both came in at 0 of 500 moved frames at fuzz 0" (only `ThinLines`'
+merge records that, over `regions` only).
+
+It was proposed on 2026-09-25 and written for #571 (the UI-composition kit
 shard) as the first of the three ADRs its acceptance criteria require
 before any engine is written. It was measured against master `c43f5ab2`.
 The two others are ADR-0047 (when composition happens) and ADR-0048
@@ -28,7 +42,7 @@ What a spec would have to carry, measured in `ui/src/burl_ui/` at
   width is draggable, `content_h` shrinks when the search drawer opens,
   and panels are `bounds - 1, + 2`. There are 36 `emit.call` sites in
   that file, plus 28 `record_region`/`record_thin_outline`/`record_hrule`/
-  `record_vrule` calls in draw code. Each of those is an integer
+  `record_vrule` calls in draw code (31 at `2a773a15`). Each of those is an integer
   expression the goldens were recorded from.
 - **Conventions that exist only as arithmetic.** A vertical rule fills
   the column at `x - 1` (`thin_lines.cr:43`). A ring is four filled
@@ -36,15 +50,19 @@ What a spec would have to carry, measured in `ui/src/burl_ui/` at
   #324's answers to a rasteriser ambiguity, and both are pinned by
   `ui/spec/thin_lines_spec.cr`.
 - **Placement policies.** `Overlay::Budget` (`overlay.cr:89`) places
-  the file menu and settings (`top_for`, `rows`, `fits?`). It is used
-  by 3 files. Every other panel places itself by hand (#265).
+  the file menu and settings (`top_for`, `rows`, `fits?`). It has two
+  consumers, `app_file_menu.cr` and `app_settings.cr`, which reach it
+  through `#overlay_budget` (`app_footer.cr:135`). Every other panel
+  places itself by hand (#265).
 - **Mode-dependent structure.** There are 25 `App::Mode` members, and
-  there are **12** `case @mode` sites in 6 files: `app.cr:5068` and
+  there are **11** `case @mode` sites in 5 files: `app.cr:5068` and
   `:5403`, `app_draw.cr:1349`, `app_body.cr:1742`, `app_footer.cr:488`,
   and six in `app_text_field.cr`. #571's body says 13 at `3d8d754a`;
-  two of the grep hits are comments.
-- **Verbs.** `App#build_actions` (`app_actions.cr:55`) merges 13
-  groups (`editing_actions` through `export_actions`) into one table of named zero-argument procs, about 220 of
+  `git grep "case @mode" -- ui/src` gives 13 hits, and two of them are
+  comments (`app.cr:5876`, `app_file_menu.cr:785`).
+- **Verbs.** `App#build_actions` (`app_actions.cr:55`) merges 14
+  groups in total (`editing_actions` through `export_actions`, then
+  `tracing_actions` after a comment) into one table of named zero-argument procs, about 220 of
   them by a `"name" => ->` count. 0004 calls it "the composition seam
   already exists, it is just hand-populated".
 - **Colour by role.** 11 chrome roles (`chrome.cr:51`) read the live
@@ -76,9 +94,13 @@ What a spec would have to carry, measured in `ui/src/burl_ui/` at
      and pasted into protocol methods, so byte-identity holds by
      construction. This repo has done it that way twice: #152 moved four
      widgets into `raylib-widgets`, and `ThinLines` (merged `6f512514`)
-     moved one copy of the thin-line arithmetic. Both came in at 0 of
-     500 moved frames at fuzz 0 (an exact identity test; `diff-pixels.sh` at fuzz 0 re-confirmed 0 of 506 on `lane-571-adrs`). The migration also goes file by
-     file.
+     moved one copy of the thin-line arithmetic. `ThinLines`' merge
+     records 0 of 500 frames differing from the goldens and all 500
+     manifests' `regions` identical to master's (it compared `regions`,
+     not `overlay`); `diff-pixels.sh` at fuzz 0 re-confirmed 0 of 506 on
+     `lane-571-adrs`. #152's merge (`dfb2ecbd`) carries no identity
+     line, and the corpus had 146 scenarios then. The migration also
+     goes file by file.
    - *Fails:* 0004's "composing UIs dynamically as features are
      requested" is not served by a protocol alone.
 3. **Protocol first, and a data layer later, designed off the working
@@ -127,3 +149,58 @@ the second instrument, as used on `a8b68c5a`.
 - The kit's first slice is a protocol and one consumer, not a format.
 - An assistant writing UI (0004's second objective) is deferred to the
   data layer, and that deferral is accepted rather than solved.
+
+## Decided in slice 1
+
+Slice 1 (the help panel through the kit, plan note 191) forced three
+things this ADR left open. Paul named the shard; the other two were the
+lane's calls, as the brief asked. Recorded here so the next slice
+starts from them rather than rediscovering them.
+
+- **The shard is `raylib-compose`** (Paul, 2026-09-25, via the
+  coordinator). It is a path shard at `raylib-compose/` in this repo,
+  with module `RaylibCompose` and `require "raylib-compose"`. The name
+  makes raylib the honest first renderer rather than a leak. The rule
+  "no raylib type outside the renderer adapter" still holds: the
+  adapter is `src/raylib-compose/raylib_adapter.cr`, and the root file
+  does not require it. `nix/arch/layering-check.sh` rule 4 enforces
+  this, and the adapter is the rule's own presence control.
+- **The kit has no colour type. A panel paints with a `Role`.**
+  `RaylibCompose::Role` is an enum (`Background`, `Text`, `Border`), and
+  the adapter resolves it through a proc the consumer supplies. burl's
+  resolver is `App#kit_colour`, which reads the same `Palette` and
+  `Chrome` calls the panel made before the move.
+  - *Why not a colour type:* a kit colour type would be a third
+    spelling of the scheme beside `Palette` and `Chrome`. A panel has
+    nothing to say about colour except its role. A role is also what
+    ADR-0024's decorations bind to.
+  - *Cost:* a role is added to the enum when a panel first needs it, and
+    the consumer's resolver `case` fails to compile until it says what
+    that role is (ADR-0047).
+- **`raylib-widgets` is not the kit's widget vocabulary, and the kit
+  does not depend on it.** A panel owns whatever widget state it needs:
+  `HelpPanel` holds a `RaylibWidgets::Scrollbar`, and that lives in
+  burl's code, not the kit's.
+  - *Why:* the protocol needs no widget to say where a panel goes, what
+    it draws or what it declares.
+  - *Cost:* the outline's "raylib-widgets: the kit's widget vocabulary"
+    is not built. It is revisited when a kit-level surface itself needs
+    a widget, which slice 1 did not.
+
+It also settled two smaller things:
+
+- **Input is a value.** A panel's `#update` takes a
+  `RaylibCompose::Input`, which `RaylibInput.poll` fills from raylib. A
+  panel's update is therefore a function of its input. `help_panel_spec`
+  drives it headless, and the `help-wheel:` script step builds an
+  `Input` rather than stubbing raylib.
+- **A panel cannot close itself.** `#update` returns `Outcome::Dismiss`,
+  and burl answers it with the `"escape"` verb every modal leaves by.
+  Whether a panel is open is the host's state, and the kit does not
+  hold it.
+
+`ThinLines` moved into the kit, because the adapter draws a panel's
+outline and cannot reach back into burl for the arithmetic. burl reaches
+it through an alias, so there is still one copy. Its spec moved with
+it. `thin_lines.cr` and `ui/spec/thin_lines_spec.cr` in the Context
+above now live under `raylib-compose/`.

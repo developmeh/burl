@@ -139,7 +139,7 @@ module Burl
       # keep showing a refusal from an attempt two minutes ago.
       @serve_error : String? = nil
 
-      # Every pixel this panel is responsible for, on `#help_panel_bounds`'s
+      # Every pixel this panel is responsible for, on the help panel's
       # own "one source rather than a second guess" argument -- read by
       # the draw, the click-away test, and `#modal_overlay_bounds`.
       def serve_panel_bounds : Tuple(Int32, Int32, Int32, Int32)

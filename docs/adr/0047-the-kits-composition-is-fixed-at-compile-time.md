@@ -2,7 +2,18 @@
 
 ## Status
 
-**Proposed — 2026-09-25.** It was written for #571 as the second of its
+**Accepted — 2026-09-25.** Paul ruled all three of #571's ADRs as
+proposed on 2026-09-25, recorded by the coordinator on #571's comments.
+This one reads there as *"the set is fixed at compile time, with
+exhaustive dispatch, and geometry is computed every frame"*. It flips in
+the first commit of slice 1 of the plan (burl note 191, *PLAN -- the
+UI-composition kit*).
+
+**Corrected on 2026-09-25**, after the support seat read it against
+`2a773a15`; no option's cost, buys or fails moved. It said 12 `case
+@mode` sites; there are 11 (ADR-0046 has the list).
+
+It was proposed on 2026-09-25 and written for #571 as the second of its
 three ADRs, and measured against master `c43f5ab2`. It depends on
 ADR-0046: a Crystal protocol first.
 
@@ -94,7 +105,7 @@ per-frame manifest equality, as in ADR-0046.
 
 - Whether macros generate any of the shell, or plain modules and a
   registry do. It is an implementation choice under option 1.
-- Whether the 12 `case @mode` sites collapse into one dispatcher
+- Whether the 11 `case @mode` sites collapse into one dispatcher
   (#502's in-tree half). This ADR requires only that whatever replaces
   them stays exhaustive.
 - The data layer, if any (ADR-0046).

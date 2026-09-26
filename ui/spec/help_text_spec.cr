@@ -34,7 +34,7 @@ describe Burl::UI::HelpText do
 
   describe "::LINES" do
     it "draws with the atlas burl-ui actually bakes" do
-      # `LINES`, not `TEXT` -- `draw_help_panel` (app_help.cr) draws one
+      # `LINES`, not `TEXT` -- `HelpPanel#draw` (help_panel.cr) draws one
       # line at a time from the split array, and `\n` itself never
       # reaches `draw_text`. Checking the raw, unsplit `TEXT` would fail
       # on the separator that is never drawn rather than on a character
