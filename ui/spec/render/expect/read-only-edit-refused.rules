@@ -31,3 +31,9 @@ footer_save ! older burl -- nothing was changed
 # left Rename -- the assertion was wrong, the code was right, and the
 # three lines above it passed on the first run.
 mode Rename
+
+# Open 360 (note 257, frame N1, approved 2026-09-26): the newer-file mode
+# shows the same `read-only` chip in place of nav/src, with its sentence
+# unchanged in the save zone. This golden moved for that alone, in the
+# chip band.
+footer_chip read-only

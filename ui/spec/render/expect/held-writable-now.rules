@@ -1,0 +1,18 @@
+# Open 360, note 257's R2: the lock is given back at frame 2
+# (`external/held-writable-now.hold`), the next probe finds it free and
+# upgrades the SAME pool in place -- no reopen -- and the file zone says so
+# for a moment. Paul's wording (note 257, Q1): the neutral "writable now",
+# after the file's name, because the holder need not have been a burl.
+#
+# The chip is back to nav/src and the save zone is the ordinary one.
+mode Tree
+footer_chip nav
+footer_file scenario.burl - writable now
+footer_save saved 14:32
+
+# The ordinary footer, measured: the same numbers note 257 quotes from the
+# 2e8bab53 build's own manifest (footer.chips 1137,782,58,16; footer.save
+# 1203,782,69,16), which is what "the chip returns to nav/src, the save
+# zone returns" means as geometry.
+region footer.chips 1137 782 58 16
+region footer.save 1203 782 69 16

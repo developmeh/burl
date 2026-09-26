@@ -19,3 +19,9 @@ row 7 title Retired handoff
 row 7 depth 1
 row 8 title Older handoff
 row 8 depth 1
+
+# Open 360 (note 257, A1): an archived note selected shows the one
+# `read-only` chip in place of nav/src. This golden moved for that and
+# nothing else -- 992 pixels, all inside the chip band -- which is why the
+# refusal's frame now says what the refusal means.
+footer_chip read-only

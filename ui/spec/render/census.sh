@@ -64,7 +64,9 @@ ls golden | sed 's/\.png$//'   | sort > "$tmp/goldens"
 # while a tree that legitimately holds no external writes at all is an
 # ordinary state this must not fail on.
 if [ -d external ]; then
-  ls external | sed 's/\.write$//' | sort > "$tmp/externals"
+  # Open 360 put a second kind beside the writes, `<name>.hold` (the lock
+  # hook), on the same terms: one with no scenario is a lock nothing takes.
+  ls external | sed -E 's/\.(write|hold)$//' | sort -u > "$tmp/externals"
 else
   : > "$tmp/externals"
 fi
@@ -131,7 +133,7 @@ if [ -n "$orphan_goldens" ]; then
 fi
 orphan_externals="$(comm -13 "$tmp/scenarios" "$tmp/externals")"
 if [ -n "$orphan_externals" ]; then
-  echo "  external/*.write with no scenario -- nothing will ever run these:" >&2
+  echo "  external/*.write or *.hold with no scenario -- nothing will ever run these:" >&2
   printf '    %s\n' $orphan_externals >&2
   rc=1
 fi

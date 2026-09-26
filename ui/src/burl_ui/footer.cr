@@ -127,6 +127,26 @@ module Burl
       # 500px minimum window with the file details.
       DICT = "dict"
 
+      # Open 360 (note 257, frames R1c and A1): the one chip that replaces
+      # nav/src on a view that cannot be edited -- a file opened while
+      # another process holds its write lock, or an archived note. Paul's
+      # rulings: one chip rather than a chip and a "not writable"
+      # ("duplicative"), and it *replaces* the pair rather than sitting
+      # beside it.
+      READ_ONLY = "read-only"
+
+      # R2: the file zone's transient line the moment a held file becomes
+      # writable, after the file's name. The one place its wording lives.
+      # Paul ruled the neutral text (note 257, Q1): the drawn "the previous
+      # session finished" is false when the holder was not a burl.
+      WRITABLE_NOW = "writable now"
+
+      # R1c: `waiting 7 s`, in the save zone's slot for as long as another
+      # process holds the lock -- whole seconds, counting up.
+      def self.waiting(seconds : Int32) : String
+        "waiting #{seconds} s"
+      end
+
       KB = 1024_i64
       MB = 1024_i64 * 1024
       GB = 1024_i64 * 1024 * 1024

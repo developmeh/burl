@@ -199,6 +199,25 @@ module Burl
       db.setup_connection { |conn| arm(conn) }
     end
 
+    # The same, composed with a second per-connection step (Open 360's
+    # `PRAGMA query_only`), and installed whether or not the audit is
+    # armed -- because the second step is not optional.
+    #
+    # **Composed rather than installed beside, because crystal-db has one
+    # hook and `#setup_connection` REPLACES it** (`@setup_connection =
+    # proc`). A second install would silently disarm the audit; one
+    # installed before this would be silently removed by it. It also
+    # re-runs on the pool's *idle* connections, which is what lets
+    # `Database#upgrade_if_free!` flip them in place.
+    def self.install(db : DB::Database, &step : DB::Connection -> Nil) : Nil
+      armed = @@enabled
+      db.setup_connection do |conn|
+        arm(conn) if armed
+        step.call(conn)
+        nil
+      end
+    end
+
     private def self.arm(conn : DB::Connection) : Nil
       return unless conn.is_a?(SQLite3::Connection)
       handle = conn.to_unsafe

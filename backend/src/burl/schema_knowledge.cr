@@ -80,6 +80,7 @@ module Burl
   module SchemaKnowledge
     @@unknown = {} of UInt64 => Array(String)
     @@from_the_future = {} of UInt64 => Bool
+    @@held_elsewhere = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
 
@@ -115,12 +116,33 @@ module Burl
       @@unknown[db.object_id]? || [] of String
     end
 
+    # Open 360: is this pool open read-only because another process holds
+    # the file's write lock? A third answer to *may this build write to
+    # this file*, and the only one that changes while the file is open --
+    # `Database.open_or_hold` sets it, `Database#upgrade_if_free!` clears
+    # it. Here rather than on `Database` for the reason the other two are:
+    # `WriteTransaction.open` is handed a pool, not a `Database`.
+    #
+    # `false` for a pool nobody marked, which is every pool but a held one.
+    def self.held_elsewhere?(db : DB::Database) : Bool
+      @@held_elsewhere.includes?(db.object_id)
+    end
+
+    def self.hold!(db : DB::Database) : Nil
+      @@held_elsewhere << db.object_id
+    end
+
+    def self.release!(db : DB::Database) : Nil
+      @@held_elsewhere.delete(db.object_id)
+    end
+
     # Drops the cached answer. `Burl::Database#close` calls this so a
     # long process opening many `.burl` files in turn -- or a spec suite
     # opening thousands -- does not grow this table forever.
     def self.forget(db : DB::Database) : Nil
       @@unknown.delete(db.object_id)
       @@from_the_future.delete(db.object_id)
+      @@held_elsewhere.delete(db.object_id)
     end
 
     # The `(type, name)` pairs and per-table column names this build's

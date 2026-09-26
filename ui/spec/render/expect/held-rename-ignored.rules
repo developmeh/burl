@@ -1,0 +1,7 @@
+# Open 360: `rename` while another connection holds the file never starts
+# -- `#begin_rename!` refuses it, as it refuses an archived note, because
+# the title would otherwise be typed in memory before any write was asked
+# for. Silently, per note 257's ruling 5: the footer is exactly R1c's.
+mode Tree
+footer_chip read-only
+footer_save waiting 0 s

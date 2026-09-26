@@ -1,0 +1,16 @@
+# Open 360: a move while another connection holds the file. This is
+# `archive-unarchived-by-move`'s world and gesture at its geometry, and
+# that scenario is the positive control: unheld, this drag takes
+# "Retired handoff" out of the Archive and the section's count drops to 1.
+#
+# Held, the move reaches `WriteTransaction`, which refuses it with
+# `HeldElsewhereRefused`; `ui.cr`'s script rescue swallows that class and
+# says nothing (note 257, ruling 5). So the tree is the tree before the
+# gesture, and the footer is R1c's -- no flash, no crash.
+rows 9
+row 6 title Archive
+row 6 count 2
+row 7 title Retired handoff
+row 7 depth 1
+footer_chip read-only
+footer_save waiting 0 s

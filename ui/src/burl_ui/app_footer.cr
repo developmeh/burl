@@ -205,6 +205,12 @@ module Burl
         # file. See `#record_read_only_drawn!` for why the manifest
         # cannot simply ask.
         record_read_only_drawn!
+        # Open 360 (note 257, R1c): while another process holds the lock,
+        # this zone counts the wait instead -- this process is not the
+        # one saving. Ahead of everything below, including the newer-file
+        # sentence, because nothing below is true while nothing can be
+        # written: an edit that failed is ignored silently, as ruled.
+        return Footer.waiting(held_waiting_seconds) if held_elsewhere?
         # An import link this session did not use (#520 S3): refused for
         # naming this machine, or cancelled at the picker. Said in the
         # slot that would otherwise read "unsaved -- never written", and
@@ -251,7 +257,7 @@ module Burl
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
       def footer_file_details : String
-        drag_status_text || unreadable_text || serve_notice_text || serving_status_text || link_status_text ||
+        drag_status_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
           @queued_conflicts, @queued_write_conflicts)
@@ -568,6 +574,17 @@ module Burl
         draw_kit_surface(footer_surface, footer_rect)
       end
 
+      # Open 360 (note 257): the `read-only` chip replaces nav/src on any
+      # view that cannot be edited -- the whole file, while another
+      # process holds its lock (R1c), or the selected note, when it is
+      # archived (A1). Paul: *"readonly can also be the description when
+      # viewing something archived"*. And a file written by a newer burl
+      # (#563), which keeps its sentence in the save zone beside the chip
+      # (frame N1 on note 257, approved 2026-09-26).
+      def footer_read_only? : Bool
+        held_elsewhere? || archived_selection? || read_only?
+      end
+
       def footer_chips : Array({String, Bool})
         Footer.chips(mode_chip)
       end
@@ -608,7 +625,7 @@ module Burl
         @footer_marked_bounds = marked.try(&.to_tuple)
         @footer_file_text = file_text
         @footer_save_text = save_text
-        @footer_chip = mode_chip
+        @footer_chip = footer_read_only? ? Footer::READ_ONLY : mode_chip
       end
     end
   end

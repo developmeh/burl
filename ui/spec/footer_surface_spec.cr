@@ -18,6 +18,7 @@ private class FakeHost
   property chips = [{"nav", true}, {"src", false}]
   property details = "scenario.burl - 1 KB"
   property marked : String? = nil
+  property read_only = false
 
   def footer_save_state : String
     @asked << "save"
@@ -27,6 +28,11 @@ private class FakeHost
   def footer_chips : Array({String, Bool})
     @asked << "chips"
     @chips
+  end
+
+  def footer_read_only? : Bool
+    @asked << "read_only"
+    @read_only
   end
 
   def footer_file_details : String
@@ -91,7 +97,22 @@ describe Burl::UI::FooterSurface do
     canvas = RecordingCanvas.new
     canvas.button_fires = true
     draw(host, canvas)
-    host.asked.should eq ["menu_pressed", "save", "chips", "details", "marked", "drawn"]
+    host.asked.should eq ["menu_pressed", "save", "read_only", "chips", "details", "marked", "drawn"]
+  end
+
+  # Open 360 (note 257, R1c and A1): one grey chip replaces nav/src, and
+  # the pair is not asked for at all. "read-only" is 9 characters, 63px,
+  # plus CHIP_PAD either side: 71px, ending PAD short of the save zone.
+  it "draws the one read-only chip in place of nav/src" do
+    host = FakeHost.new
+    host.read_only = true
+    calls = draw(host).calls
+    calls[4..6].should eq [
+      "fill {636, 432, 71, 16} Hint",
+      "text \"read-only\" 640 433 14 Background",
+      "record footer.chips {636, 432, 71, 16}",
+    ]
+    host.asked.should_not contain "chips"
   end
 
   it "does not report a click the trigger did not get" do

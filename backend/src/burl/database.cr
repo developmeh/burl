@@ -707,6 +707,11 @@ module Burl
       # measured. `Trace::Db.span` attaches them on the error path only.
       Trace::Db.span("burl.db.save", self) do |_span|
         raise NotFoundError.new(@path) unless File.exists?(@path)
+        # Open 360: a pool opened to read while another process holds the
+        # write lock must not rewrite the file under that process. The
+        # checkpoint, the truncate and the tail below are file writes that
+        # `query_only` does not see, so this is the guard, not a belt.
+        raise HeldElsewhereRefused.new if held?
         # #563, and the placement is the whole of what there is to say
         # about it. `#rebuild_lean_tail` owns an ordering nothing may
         # disturb -- the checkpoint's result row is read, and a blocked
@@ -1392,6 +1397,8 @@ module Burl
       # lock are in the order and the condition they were in before.
       Trace::Db.span("burl.db.compact", self) do |span|
         raise NotFoundError.new(@path) unless File.exists?(@path)
+        # Open 360: a held pool writes nothing -- see `#save`.
+        raise HeldElsewhereRefused.new if held?
         # #563, outside `#with_exclusive_file` for `#save`'s reason: the
         # prune/prune/prune/gc/VACUUM/rebuild sequence inside the lock is
         # one composition where each step is useless without the next, and
