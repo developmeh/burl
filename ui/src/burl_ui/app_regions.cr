@@ -230,135 +230,23 @@ module Burl
         # an equal-area tie the EARLIER region wins. Emitting `panel` first
         # would hand every point in every panel to the general name, silently:
         # nothing here or in the render rules would change colour.
-        if @mode == Mode::FileBrowser
-          bx, by, bw, bh = file_browser_bounds
-          emit.call("panel.file_browser", bx - 1, by - 1, bw + 2, bh + 2)
-          emit.call("panel", bx - 1, by - 1, bw + 2, bh + 2)
-        end
-        # The settings panel and the theme editor (ticket #174), on
-        # exactly the file browser's terms above -- and the correction of
-        # a claim `SETTINGS_PANEL_X` used to make.
-        #
-        # That claim was "40 + 300 = 340 is left of the divider's 380, so
-        # these pixels are already inside `tree` and need no region of
-        # their own". It is true of the *default* divider and only of it:
-        # `App#initialize` builds the splitter with `min: 200`, so a user
-        # who drags the divider left leaves a 340px-wide panel hanging
-        # 140px past a 200px pane -- across the divider, across the
-        # `DIVIDER_GAP` strip that belongs to no region, and over the body
-        # pane's first column of text. No golden caught it because no
-        # scenario dragged the splitter; two now do
-        # (`settings-narrow-tree`, `theme-editor-narrow-tree`).
-        #
-        # So these are floating overlays that *may* cross, said out loud,
-        # rather than column-bound panels that happen not to at one
-        # divider position. Which is what the panels already were:
-        # `pane_gap_clear` has named the settings panel as a legitimate
-        # crosser since it was written, `#modal_overlay_bounds` has had an
-        # arm for each since #164 and #166, and both are dismissed by
-        # clicking away like every other modal here.
-        #
-        # Bounds from the very methods `#modal_overlay_bounds` uses, not a
-        # second guess at the layout -- so the settings region grows with
-        # an open dropdown exactly as the occlusion bookkeeping does, and a
-        # panel that grew a row cannot outgrow its own declaration. The
-        # 1px of slack is the panels' own `draw_rectangle_lines` border and
-        # the same rasterisation allowance the divider region above
-        # documents.
-        #
-        # That last sentence is the one ADR-0023 leans on. The settings
-        # panel grew a row here -- the shader-trust row, ticket #128 --
-        # and it needed no edit at this line, because the bounds come from
-        # the panel rather than from a number written down beside it.
-        if @mode == Mode::Settings
-          sx, sy, sw, sh = settings_panel_bounds
-          emit.call("panel.settings", sx - 1, sy - 1, sw + 2, sh + 2)
-          emit.call("panel", sx - 1, sy - 1, sw + 2, sh + 2)
-        end
-        if @mode == Mode::ThemeEditor
-          tx, ty, tw, th = theme_panel_bounds
-          emit.call("panel.theme_editor", tx - 1, ty - 1, tw + 2, th + 2)
-          emit.call("panel", tx - 1, ty - 1, tw + 2, th + 2)
-        end
-        if @mode == Mode::Conflicts
-          cx, cy, cw, ch = conflict_panel_bounds
-          emit.call("panel.conflicts", cx - 1, cy - 1, cw + 2, ch + 2)
-          emit.call("panel", cx - 1, cy - 1, cw + 2, ch + 2)
-        end
-        # #352, on the same terms as `Settings`/`ThemeEditor` above: the
-        # bounds come from the method that actually draws it, so the
-        # region grows or shrinks with the panel rather than a second
-        # guess beside it, and it is dismissed by clicking away like
-        # every other modal here.
-        #
-        # Since #571 slice 1 the panel declares these itself, from the
-        # same `#placement` its draw and its overlay label read, so the
-        # region and the label are one declaration (ADR-0048). The names,
-        # rectangles and order are the two lines that stood here.
-        if @mode == Mode::Help
-          each_kit_panel_region(@help_panel) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
-        end
-        # ADR-0027 (#215): same "bounds from the method that actually
-        # draws it" reasoning as every arm above.
-        if @mode == Mode::MergeEditor
-          mx, my, mw, mh = merge_editor_panel_bounds
-          emit.call("panel.merge_editor", mx - 1, my - 1, mw + 2, mh + 2)
-          emit.call("panel", mx - 1, my - 1, mw + 2, mh + 2)
-        end
-        # #338's line resolver, on the same terms as every arm above --
-        # and it is the one whose *position* is the feature. The three
-        # panels before it are centred on the window, because what they
-        # are about is the file. This one is anchored under the mark it
-        # was opened from, inside the body pane, because what it is about
-        # is one line of one note and the ticket asked for it "in
-        # context, not a modal over the whole note". A region declared
-        # here is what lets a rule assert that rather than trust it: an x
-        # inside the body pane's band, not at the window's margin.
-        if @mode == Mode::LineConflict
-          lx, ly, lw, lh = line_conflict_panel_bounds
-          emit.call("panel.line_conflict", lx - 1, ly - 1, lw + 2, lh + 2)
-          emit.call("panel", lx - 1, ly - 1, lw + 2, lh + 2)
-        end
-        # #394's serve panel, on exactly the same "bounds from the method
-        # that actually draws it" terms as every arm above -- found
-        # missing by `just goldens` refusing to record `serve-panel-open`
-        # ("found ink at {381, 65}") rather than by inspection, which is
-        # the whole point of the rule: a panel that forgets to declare
-        # itself here fails the "no ink outside" check instead of quietly
-        # painting over whatever the manifest still thinks is underneath.
-        if @mode == Mode::Serve
-          vx, vy, vw, vh = serve_panel_bounds
-          emit.call("panel.serve", vx - 1, vy - 1, vw + 2, vh + 2)
-          emit.call("panel", vx - 1, vy - 1, vw + 2, vh + 2)
-        end
-        # #434's merge preview, on the same terms as the serve panel
-        # above -- bounds from the method that actually draws it, and
-        # declared here so that "no ink outside the declared regions"
-        # catches it rather than the panel quietly painting over whatever
-        # the manifest still believes is underneath.
-        if @mode == Mode::MergePreview
-          vx, vy, vw, vh = merge_preview_bounds
-          emit.call("panel.merge_preview", vx - 1, vy - 1, vw + 2, vh + 2)
-          emit.call("panel", vx - 1, vy - 1, vw + 2, vh + 2)
-        end
-        # #520 S3's import picker, on the same terms.
-        if @mode == Mode::ImportPick
-          vx, vy, vw, vh = import_pick_bounds
-          emit.call("panel.import_pick", vx - 1, vy - 1, vw + 2, vh + 2)
-          emit.call("panel", vx - 1, vy - 1, vw + 2, vh + 2)
-        end
-        # #563 S6b's Tracing panel, on exactly the serve panel's terms
-        # above -- bounds from the method that actually draws it, and
-        # declared here so that "no ink outside the declared regions"
-        # catches a panel that forgot to declare itself rather than the
-        # panel quietly painting over whatever the manifest still
-        # believes is underneath. Its arm in `#modal_overlay`
-        # (`app_draw.cr`) is the *other* list, and #514 is what being in
-        # one and not the other costs.
-        if @mode == Mode::Tracing
-          vx, vy, vw, vh = tracing_panel_bounds
-          emit.call("panel.tracing", vx - 1, vy - 1, vw + 2, vh + 2)
-          emit.call("panel", vx - 1, vy - 1, vw + 2, vh + 2)
+        # Since #571 slice 3 every floating panel declares its own two
+        # regions through the kit (`#open_kit_panel`, `app_kit.cr`), from
+        # the same rectangle its overlay label reads, so a panel cannot
+        # have one without the other (ADR-0048, #514). One call where the
+        # eleven `if @mode == ...` blocks stood: the modes are mutually
+        # exclusive and those blocks were contiguous, so at most one ever
+        # fired and the emit order is unchanged. The order inside a panel
+        # -- `panel.<name>` first, then `panel` -- is still load-bearing,
+        # for the `Regions.innermost` tie-break above, and it is
+        # `RaylibCompose::Panel#each_region`'s. The per-panel history that
+        # stood here -- why the file browser crosses both panes, why the
+        # line-conflict resolver is anchored under its mark (#338), why
+        # the merge preview's region existed while its overlay did not
+        # (#514) -- moved beside each panel's bounds in `app_kit.cr`
+        # (`#host_panel_bounds`), which is what these blocks were reading.
+        if panel = open_kit_panel
+          each_kit_panel_region(panel) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         end
         # The shader-trust offer's strip (ADR-0023 §5, ticket #124),
         # declared on exactly the condition `#draw_shader_offer` paints on
@@ -372,10 +260,13 @@ module Burl
         # be in. It is also the one region that no pane overlaps, because
         # the panes' own regions stop at `#content_h` and this begins
         # there.
+        #
+        # Since #571 slice 3 the strip is a kit Surface and declares its
+        # own two regions (`HostSurface#each_region`) over the rectangle its
+        # draw is handed; the condition is unchanged.
         if shader_offer_visible?
-          sx, sy, sw, sh = shader_offer_bounds
-          emit.call("panel.shader_offer", sx, sy, sw, sh)
-          emit.call("panel", sx, sy, sw, sh)
+          id = HostSurface::Id::ShaderOffer
+          each_kit_surface_region(kit_surface(id), kit_surface_rect(id)) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         end
         # The search drawer (#496), declared on the predicate
         # `#draw_search_drawer` paints on and `#content_h` subtracts on.

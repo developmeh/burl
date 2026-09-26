@@ -5079,9 +5079,9 @@ module Burl
             # `app_link_picker.cr`.
             link_picker_open? ? update_link_picker : update_edit_body
           in Mode::Settings
-            update_settings
+            update_open_kit_panel
           in Mode::ThemeEditor
-            update_theme_editor
+            update_open_kit_panel
           in Mode::ContextMenu
             update_context_menu
           in Mode::ViewMenu
@@ -5089,19 +5089,19 @@ module Burl
           in Mode::SectionMenu
             update_section_menu
           in Mode::IconPicker
-            update_icon_picker
+            update_open_kit_panel
           in Mode::SpellMenu
             update_spell_menu
           in Mode::FileMenu
             update_file_menu
           in Mode::FileBrowser
-            update_file_browser
+            update_open_kit_panel
           in Mode::Find
             update_find
           in Mode::Conflicts
-            update_conflicts
+            update_open_kit_panel
           in Mode::MergeEditor
-            update_merge_editor
+            update_open_kit_panel
           in Mode::Tasks
             update_tasks
           in Mode::Search
@@ -5109,19 +5109,19 @@ module Burl
           in Mode::Dictionary
             update_dictionary
           in Mode::LineConflict
-            update_line_conflict
+            update_open_kit_panel
           in Mode::EditGuidance
             update_edit_guidance
           in Mode::Help
-            update_kit_panel(@help_panel)
+            update_open_kit_panel
           in Mode::Serve
-            update_serve
+            update_open_kit_panel
           in Mode::MergePreview
-            update_merge_preview
+            update_open_kit_panel
           in Mode::ImportPick
-            update_import_pick
+            update_open_kit_panel
           in Mode::Tracing
-            update_tracing
+            update_open_kit_panel
             # **`in Mode::Tree` with no `else`, and that is a guard
             # rather than a tidy-up (#510).**
             #

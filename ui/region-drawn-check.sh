@@ -451,65 +451,44 @@ done <"$table_file"
 #    the frame's overlay (#514).
 #
 # **The membership rule, missing on the day a panel was registered
-# through one door and not the other.**
+# through one door and not the other.** burl used to declare a covering
+# panel twice: `app_regions.cr` answered *what has ink in it*, and
+# `App#modal_overlay` answered *what covers the frame* (the manifest's
+# `overlay` key, row occlusion, the body's link cursor, the
+# write-conflict hover, the shader offer's refusal of a press).
+# `Mode::MergePreview` was in the first and not the second for its whole
+# life. Since #571 slice 3 both are one declaration in the composition
+# kit (`App#open_kit_panel`), so the pair cannot be written half-done any
+# more. This rule stays because it asks the FRAMES, which is how every
+# rule in this file audits a claim the code makes about itself.
 #
-# burl declares a covering panel twice, and the two are different
-# questions rather than a duplication. `app_regions.cr` answers *what
-# has ink in it*, for the "no ink outside the declared regions" rule and
-# for shader binding. `App#modal_overlay` answers *what covers the
-# frame*, for the manifest's `overlay` key, a row's
-# `rendered_as: occluded`, the body's link cursor, the write-conflict
-# hover, and the shader offer's refusal of a press. Both read the same
-# `*_bounds` method, so they cannot disagree about **where**. Nothing
-# compared **membership**, and `Mode::MergePreview` was in the first
-# list and not the second for its whole life.
+# **Which panels it asks about, with no list.** It used to read a hand
+# list of nine names, and the list had rotted: `panel.import_pick` (#520
+# S3) and `panel.tracing` (#563 S6b) are covering panels, both joined
+# after the list was written, and nothing checked them. Both were correct
+# anyway, and that is the failure mode worth naming: a list that nobody
+# is made to extend goes quiet rather than wrong. So the covering panels
+# are now read off each frame: **a `panel.<name>` region drawn together
+# with its `panel.<name>.border` ring is a covering panel.** The `panel.`
+# prefix is ADR-0024 §10's namespace for panels, and it is not optional:
+# the write-conflict hover card draws a ring too
+# (`body.conflict_hover.border`), and it is a card inside the body that
+# covers nothing. The first version of this rule keyed off the ring
+# alone and went red on the real corpus, on `write-conflict-hover`.
+# Every floating panel draws that
+# ring (ADR-0024 §10 D2, `record_thin_outline("panel.<name>.border")` or
+# the kit canvas's `#outline`), and neither offer strip has one, although
+# both emit the umbrella `panel` region -- which is why the umbrella
+# cannot be the test: the guidance offer emits it on frames with no
+# overlay at all.
 #
-# The shape worth keeping: the region satisfied the loud consumer, so
-# the only gate that could have shouted was the one being fed through
-# the other door, and four quiet readers were all told no panel was up.
-# **A panel half-registered through two doors is correct at the door
-# anybody checks.**
-#
-# Asked of the frames, like every rule above, rather than of the source:
-# a manifest with a panel's rectangle in its `regions` array and a null
-# `overlay` is the defect, whatever either list says.
-#
-# **Which way it fails.** A panel drawn and missing from
-# `#modal_overlay` is RED, naming the frame. A panel name no frame draws
-# is RED, so the list cannot rot. A panel added to **neither** the list
-# below nor `#modal_overlay` is invisible here -- that is the direction
-# this fails *confident*, it is the blind spot every allowlist has, and
-# what covers it is the compiler: `#modal_overlay`'s `case @mode` is
-# exhaustive with no `else`, so a new mode cannot silently join the nil
-# group without somebody writing it there.
-panels() {
-  cat <<'EOF'
-panel.file_browser
-panel.settings
-panel.theme_editor
-panel.conflicts
-panel.help
-panel.merge_editor
-panel.line_conflict
-panel.serve
-panel.merge_preview
-EOF
-}
-panels_file="$work/panels"
-# `REGION_DRAWN_PANELS` replaces the list above with a file, and exists
-# for `ui/region-check-selftest.sh` alone -- the same seam, and for the
-# same reason, as `REGION_DRAWN_TABLE` above. That script runs this one
-# against fixtures carrying names of their own, and this list is a
-# statement about *this* tree: a line about `panel.merge_preview` has nothing
-# to say about a corpus of `alpha` and `beta`, and the absence half
-# below would fail every such case with a true statement about a fixture
-# and a meaningless one. Nothing in the flake sets it.
-if [ -n "${REGION_DRAWN_PANELS:-}" ]; then
-  cp "$REGION_DRAWN_PANELS" "$panels_file"
-else
-  panels >"$panels_file"
-fi
+# **Which way it fails.** A covering panel drawn without its overlay, or
+# with another one named, is RED, naming the frame. A covering panel
+# that draws NO border ring is invisible here, which is the direction this
+# fails *confident*. What covers it is the kit declaration: a panel's
+# region and label are one object's answers.
 frame_regions="$work/frame-regions"
+panels_checked=0
 
 for manifest in "$manifest_dir"/*.json; do
   [ -e "$manifest" ] || continue
@@ -547,18 +526,23 @@ for manifest in "$manifest_dir"/*.json; do
       sub(/".*$/, "", line)
       print line
     }
-  ' <"$manifest" >"$frame_regions"
+  ' <"$manifest" | sort -u >"$frame_regions"
+  # The covering panels this frame draws: every name whose `.border`
+  # ring is drawn in the same frame.
   while IFS= read -r panel; do
     [ -z "$panel" ] && continue
-    grep -qx -- "$panel" "$frame_regions" || continue
+    case "$panel" in panel.*.border | panel) continue ;; panel.*) ;; *) continue ;; esac
+    grep -qxF -- "$panel.border" "$frame_regions" || continue
+    panels_checked=$((panels_checked + 1))
     if [ -z "$overlay_name" ]; then
       print_rule
       echo "region-drawn-check: $(basename "$manifest" .json) draws the" \
-        "$panel panel and reports no overlay. A covering panel belongs in" \
-        "App#modal_overlay as well as in app_regions.cr: the region feeds" \
-        "the 'no ink outside' rule, the overlay feeds row occlusion, the" \
-        "body link cursor, the conflict hover and the shader offer's" \
-        "refusal of a press. This is #514." >&2
+        "$panel panel (its region and its $panel.border ring) and reports" \
+        "no overlay. A covering panel's region and its overlay label come" \
+        "from one kit declaration (App#open_kit_panel, ADR-0048): the" \
+        "region feeds the 'no ink outside' rule, the overlay feeds row" \
+        "occlusion, the body link cursor, the conflict hover and the" \
+        "shader offer's refusal of a press. This is #514." >&2
       rc=1
     elif [ "$overlay_name" != "$panel" ]; then
       print_rule
@@ -567,24 +551,8 @@ for manifest in "$manifest_dir"/*.json; do
         "panels in one frame, or the wrong one named." >&2
       rc=1
     fi
-  done <"$panels_file"
+  done <"$frame_regions"
 done
-
-# ...and the list's own direction: a panel no frame draws is a line that
-# has outlived its panel. An absence, so `--partial` skips it for rule
-# 2's reason.
-if [ "$partial" -eq 0 ]; then
-  while IFS= read -r panel; do
-    [ -z "$panel" ] && continue
-    if ! grep -qx -- "$panel" "$work/drawn.names"; then
-      print_rule
-      echo "region-drawn-check: the panel list names $panel and no frame" \
-        "draws it. Either the panel is gone -- delete the line -- or it" \
-        "lost its scenario, which is the coverage gap rule 2 describes." >&2
-      rc=1
-    fi
-  done <"$panels_file"
-fi
 
 if [ "$rc" -eq 0 ]; then
   promised_n="$(grep -c . "$promised_file")"
@@ -598,12 +566,14 @@ if [ "$rc" -eq 0 ]; then
     echo "region-drawn-check: ok (presence half only -- the corpus is" \
       "incomplete, so $promised_n promised name(s) were not checked for" \
       "being drawn) -- $drawn_n name(s) drawn across $found_manifests" \
-      "frame(s), $reserved_n reserved, $table_n tabled" \
+      "frame(s), $reserved_n reserved, $table_n tabled, $panels_checked covering-panel" \
+      "frame(s) checked against their overlay" \
       "(both declarations located)"
   else
     echo "region-drawn-check: ok -- $drawn_n name(s) drawn across" \
       "$found_manifests frame(s), $promised_n promised, $reserved_n reserved," \
-      "$table_n tabled (both declarations located)"
+      "$table_n tabled, $panels_checked covering-panel frame(s) checked against" \
+      "their overlay (both declarations located)"
   fi
 fi
 exit "$rc"

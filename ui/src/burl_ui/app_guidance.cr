@@ -597,8 +597,10 @@ module Burl
         # `Regions.innermost` keeps the earlier of two equal-area regions
         # (strict `<`), so this order is what makes the specific name win the
         # tie. See the note on the panel block in `app_regions.cr`.
-        record_region("panel.guidance_offer", x, y, w, h)
-        record_region("panel", x, y, w, h)
+        # Declared by the strip's kit Surface (#571 slice 3), at the point
+        # in the draw it always was, so the region order is unchanged.
+        each_kit_surface_region(kit_surface(HostSurface::Id::GuidanceOffer),
+          RaylibCompose::Rect.new(x, y, w, h)) { |name, rx, ry, rw, rh| record_region(name, rx, ry, rw, rh) }
         text_limit = (buttons.first?.try(&.x) || (x + w)) - GUIDANCE_OFFER_PAD
         text_x = x + GUIDANCE_OFFER_PAD
         text_y = y + (h - GUIDANCE_OFFER_FONT_SIZE) // 2
