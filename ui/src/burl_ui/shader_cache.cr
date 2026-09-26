@@ -42,8 +42,10 @@ module Burl
     # default locs, so the check passes on a shader that is not yours and
     # the icon paints a default quad with no error state — precisely the
     # silently-wrong-picture the text-marker fallback exists to prevent.
-    # The frame-effects prototype (`fe5b3af:ui/src/burl_ui/shaders.cr`)
-    # has this hole and its comment shows the author believed otherwise,
+    # The frame-effects prototype -- branch `shader-frame-effects`, never
+    # merged, so its commit is not in master's history:
+    # `fe5b3afd:ui/src/burl_ui/shaders.cr`, the guard at line 446 -- has
+    # this hole and its comment shows the author believed otherwise,
     # so anyone copying that guard inherits the bug. `#compile` below
     # checks both, and the second condition has been fired for real
     # rather than reasoned about: `in vec3 fragTexCoord` against a vertex
