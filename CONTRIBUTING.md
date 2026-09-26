@@ -58,68 +58,70 @@ against.
 
 A new directory with a `shard.yml` in it is not yet part of this repo
 as far as the gates are concerned. **Every instrument keeps its own
-hand-written list of which shards it looks at, nothing compares those
-lists to each other, and nothing compares any of them to what is on
-disk.** So a shard is added by putting its name in each of them, and a
-list you miss does not fail — it goes quiet, which reads exactly like a
+hand-written list of which shards it looks at**, and a list you miss
+does not fail by itself — it goes quiet, which reads exactly like a
 directory with nothing to report.
 
-The measurement below was taken on 2026-09-24 by grepping each shard's
-name against every list. Re-run it rather than trusting it; the point of
-printing the whole grid instead of a checklist is that you can see which
-absences are decisions and which are drift.
+**`checks.burl-paired-lists` compares every one of those lists to the
+shards on disk**, so a new shard fails `nix flake check` until it is in
+each list or excluded from it with a reason. Its passing output is the
+grid of which shard is in which list, and that grid is the record; this
+file used to keep a hand-measured copy of it, which had already gone
+stale. Read it with:
 
-| shard | flake | fmt set | fmt cmd | `just` | ameba | lint | arch set | arch find | cov set | cov run | cov floor | docs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| backend | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| raylib-widgets | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| ui | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ |
-| todotxt | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| plantuml | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
-| burl-otel | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
-| raylib-compose | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — | — | — | — |
-| pglite-embed | ✓ | — | — | — | — | — | — | — | ✓ | ✓ | ✓ | — |
+    nix build .#checks.x86_64-linux.burl-paired-lists -L
 
-The `raylib-compose` row was added with the shard (#571, 2026-09-25).
-Its fmt and ameba columns were proved by planting a defect, and each
-gate named the planted file. Coverage and docs are absent on purpose,
-as they are for `burl-otel`: its specs run in `checks.raylib-compose-spec`,
-and nothing measures their coverage yet.
+A deliberate absence is one line in `nix/paired-lists/exclusions.tsv`,
+citing where the decision is recorded. The decisions recorded here:
 
-Where each column lives:
+- **pglite-embed** — research (ADR-0009), outside every gate but its own
+  spec check and coverage. HANDOFF.md: *only relevant if pglite-embed/
+  research resumes*.
+- **burl-otel** and **raylib-compose** — not on the aggregate docs site, on
+  purpose (no reason was recorded beyond that); their specs run in their
+  own checks (`checks.burl-otel-spec`, `checks.raylib-compose-spec`).
+  Their **coverage is pending, not decided out**: nothing measures it yet,
+  and the rows say to revisit when a floor is first measured. raylib-compose's fmt and ameba
+  registrations were proved by planting a defect (#571, 2026-09-25).
+- **plantuml** — no coverage floor and no docs, decided 2026-09-26: the
+  shard is in active construction under the PlantUML plan, so a floor or
+  an API doc set now would be measured against code about to be
+  rewritten. **Revisit when the PlantUML plan's renderer slice lands.**
 
-1. **flake** — an import of the shard's own `flake-module.nix` in
-   `flake.nix`.
-2. **fmt set** — the fileset in `nix/format/flake-module.nix`.
-3. **fmt cmd** — the `crystal tool format --check` argument list in that
-   same file. Two places in one file, and they are separate: a fileset
-   without an argument ships the source into the sandbox and never looks
-   at it.
-4. **`just`** — `paths=(…)` in the `format` recipe in `justfile`. This
-   is the *fixer*; 2 and 3 are the *detector*. A fixer that skips a
-   directory reports "clean after one pass", which is a reassuring
-   message rather than an absent one.
-5. **ameba** — `Globs` in `.ameba.yml`.
-6. **lint** — the fileset in `nix/lint/flake-module.nix`. Adding 5
-   without 6 is a **silent no-op**: a glob pointing at a directory the
-   sandbox was never given matches nothing and reports success.
-7–8. **arch** — **two places, and this said one until it was measured.**
-   The fileset in `nix/arch/flake-module.nix`, *and* the `find` at
-   `nix/arch/shape-check.sh:56`, which names its five source directories
-   one at a time. A shard in one and not the other is silent in both
-   directions: absent from the fileset, the `find` matches nothing;
-   absent from the `find`, the sandbox carries source that nothing
-   walks. (That line's own comment claimed the opposite — "found rather
-   than listed" — directly above the list; it is corrected in place.)
-   Plus rows in the committed baselines under `nix/arch/store/`, when
-   the shard has any violations to record.
-9–11. **coverage** — three places in `nix/coverage/flake-module.nix`:
-   the fileset, a `measure <shard>` line, and a `floors` entry with a
-   percentage and a line count.
-12. **docs** — a `cp` and an `<li>` in `nix/docs/flake-module.nix`.
-   Note this is the *aggregate site*; a shard may also define its own
-   `packages.<shard>-docs` and `checks.<shard>-docs`, and `burl-otel`
-   does while being absent from the site.
+The lists the check reads, in the names its grid uses, and why each is
+separate:
+
+1. **flake** — the `flake-module.nix` import in `flake.nix`.
+2. **fmt** — `formatPaths` in `nix/format/flake-module.nix`, which renders
+   both the fileset and the `--check` arguments (they were two lists: a
+   fileset without an argument ships the source and never looks at it).
+3. **just-format** — `paths=(…)` in the `format` recipe. This is the
+   *fixer* to fmt's *detector*, and a fixer that skips a directory
+   reports "clean after one pass", a reassuring message rather than an
+   absent one.
+4. **ameba** — `Globs` in `.ameba.yml`.
+5. **lint-set** — the fileset in `nix/lint/flake-module.nix`. Ameba
+   without it is a **silent no-op**: a glob over a directory the sandbox
+   was never given matches nothing and reports success.
+6. **just-lint** — `just lint`'s refusal to run over untracked source.
+   It missed burl-otel until this check existed.
+7–8. **arch-set, arch-find** — the fileset in `nix/arch/flake-module.nix`
+   *and* the `find` in `nix/arch/shape-check.sh`. A shard in one and not
+   the other is silent both ways. Plus rows in the baselines under
+   `nix/arch/store/`, when the shard has violations to record.
+9. **gl-prim** — the roots `ui/gl-primitive-check.sh` is given: the
+   shards that can put a pixel on the screen.
+10. **just-spec** — `all_shards` in the `spec` recipe (shards with a
+    `spec/`).
+11. **spec-check** — a `<shard>-spec` check derivation (shards with a
+    `spec/`).
+12. **coverage** — `suites` in `nix/coverage/flake-module.nix`, which
+    renders the fileset and the `measure` lines; `floors` is asserted at
+    evaluation to name the same suites.
+13. **docs** — `siteShards` in `nix/docs/flake-module.nix`, which renders
+    the `cp` lines and the landing page. This is the *aggregate site*; a
+    shard may also define its own `packages.<shard>-docs`, and `burl-otel`
+    does while being absent from the site.
 
 If anything `require`s the new shard, there are up to four more places,
 and which of them apply depends on who requires it rather than on the

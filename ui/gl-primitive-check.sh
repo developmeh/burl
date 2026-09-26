@@ -26,7 +26,7 @@
 #
 # ## Run it by hand
 #
-#   bash ui/gl-primitive-check.sh ui/src raylib-widgets/src
+#   bash ui/gl-primitive-check.sh ui/src raylib-widgets/src raylib-compose/src
 #
 # from the repo root -- the same two arguments `checks.burl-gl-primitives`
 # passes it. Needs no display, no shard and no `lib/`: it is grep-shaped
@@ -34,7 +34,8 @@
 #
 # ## What it reads, and what it deliberately does not
 #
-# The roots are the two shards that can put a pixel on the screen.
+# The roots are the shards that can put a pixel on the screen: ui,
+# raylib-widgets and raylib-compose (#571).
 # `raylib-widgets/src` is Raylib-free today and has been by design since
 # it was split out; it is in scope anyway, because the day that stops
 # being true is exactly the day nobody remembers this rule.

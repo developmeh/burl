@@ -130,24 +130,24 @@
 {
   perSystem = { config, pkgs, lib, ... }:
     let
+      # The suites, in the order `measure` runs them. The fileset and the
+      # `measure` lines are both rendered from this, and `floors` below is
+      # asserted to name exactly these -- three lists that used to be kept
+      # in step by hand, now one list and a check. `extra` is what a suite
+      # needs beyond its `src`, `spec` and `shard.yml`.
+      suites = [
+        { name = "todotxt"; extra = [ ]; }
+        { name = "backend"; extra = [ "shard.lock" "db/schema.sql" ]; }
+        { name = "raylib-widgets"; extra = [ ]; }
+        { name = "pglite-embed"; extra = [ ]; }
+      ];
+      suiteNames = map (s: s.name) suites;
+
       coverageSrc = lib.fileset.toSource {
         root = ../..;
-        fileset = lib.fileset.unions [
-          ../../todotxt/src
-          ../../todotxt/spec
-          ../../todotxt/shard.yml
-          ../../backend/src
-          ../../backend/spec
-          ../../backend/shard.yml
-          ../../backend/shard.lock
-          ../../backend/db/schema.sql
-          ../../raylib-widgets/src
-          ../../raylib-widgets/spec
-          ../../raylib-widgets/shard.yml
-          ../../pglite-embed/src
-          ../../pglite-embed/spec
-          ../../pglite-embed/shard.yml
-        ];
+        fileset = lib.fileset.unions (lib.concatMap
+          (s: map (f: ../.. + "/${s.name}/${f}") ([ "src" "spec" "shard.yml" ] ++ s.extra))
+          suites);
       };
 
       # backend/'s vendored shard tree, out of the file it moved to in
@@ -185,8 +185,11 @@
         pglite-embed = { percent = "96.10"; lines = 600; };
       };
 
-      floorRows = lib.escapeShellArgs
-        (lib.mapAttrsToList (n: f: "${n} ${f.percent} ${toString f.lines}") floors);
+      floorRows =
+        assert lib.assertMsg (lib.sort lib.lessThan (builtins.attrNames floors) == lib.sort lib.lessThan suiteNames)
+          "nix/coverage: `floors` names ${toString (builtins.attrNames floors)} but `suites` names ${toString suiteNames}; a suite needs both a measure and a floor";
+        lib.escapeShellArgs
+          (lib.mapAttrsToList (n: f: "${n} ${f.percent} ${toString f.lines}") floors);
     in
     {
       # Linux only. kcov is a ptrace tool and nixpkgs marks it
@@ -265,10 +268,7 @@
               ${vendorShards}
             )
 
-            measure todotxt
-            measure backend
-            measure raylib-widgets
-            measure pglite-embed
+            ${lib.concatMapStringsSep "\n" (s: "measure ${s}") suiteNames}
 
             printf '%s\n' ${floorRows} > "$TMPDIR/cov/floors"
 

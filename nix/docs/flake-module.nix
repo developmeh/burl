@@ -86,6 +86,34 @@
 { ... }:
 {
   perSystem = { config, pkgs, burlVersion, ... }:
+    let
+      # The shards on the aggregate site, in page order. The `cp` lines and
+      # the landing page's `<li>` entries are both rendered from this;
+      # they were two lists. `desc` is the entry's two description lines.
+      siteShards = [
+        {
+          dir = "burl-backend";
+          attr = "burl-backend-docs";
+          desc = [ "Storage over SQLite: notes, blocks, merkle objects," "migrations, exports, and the MCP server's tools." ];
+        }
+        {
+          dir = "burl-ui";
+          attr = "burl-ui-docs";
+          desc = [ "The desktop app. Public surface only, which here means" "the raylib-free models rather than the app shell." ];
+        }
+        {
+          dir = "raylib-widgets";
+          attr = "raylib-widgets-docs";
+          desc = [ "Zero-dependency widget toolkit: tree, text editor," "splitter, scrollbar, popup menu. Callers own drawing." ];
+        }
+      ];
+      # `cp` lines aligned on the destination, as they were written by hand.
+      pad = name: pkgs.lib.concatStrings (pkgs.lib.genList (_: " ") (21 - builtins.stringLength name));
+      cpLines = pkgs.lib.concatMapStringsSep "\n"
+        (s: "cp -r ${config.packages.${s.attr}}${pad s.attr}\$out/${s.dir}") siteShards;
+      liLines = pkgs.lib.concatMapStringsSep "\n"
+        (s: "  <li><a href=\"${s.dir}/index.html\">${s.dir}</a>\n    <p class=\"d\">${builtins.elemAt s.desc 0}\n       ${builtins.elemAt s.desc 1}</p></li>") siteShards;
+    in
     {
       packages.burl-docs = pkgs.runCommand "burl-docs-${burlVersion}"
         {
@@ -93,9 +121,7 @@
         }
         ''
           mkdir -p $out
-          cp -r ${config.packages.burl-backend-docs}    $out/burl-backend
-          cp -r ${config.packages.burl-ui-docs}         $out/burl-ui
-          cp -r ${config.packages.raylib-widgets-docs}  $out/raylib-widgets
+          ${cpLines}
 
           # A landing page, because three sibling directories of
           # generated HTML have no entry point of their own -- each
@@ -119,15 +145,7 @@
           <h1>burl API documentation</h1>
           <p class="v">version VERSION_PLACEHOLDER</p>
           <ul>
-            <li><a href="burl-backend/index.html">burl-backend</a>
-              <p class="d">Storage over SQLite: notes, blocks, merkle objects,
-                 migrations, exports, and the MCP server's tools.</p></li>
-            <li><a href="burl-ui/index.html">burl-ui</a>
-              <p class="d">The desktop app. Public surface only, which here means
-                 the raylib-free models rather than the app shell.</p></li>
-            <li><a href="raylib-widgets/index.html">raylib-widgets</a>
-              <p class="d">Zero-dependency widget toolkit: tree, text editor,
-                 splitter, scrollbar, popup menu. Callers own drawing.</p></li>
+          ${liLines}
           </ul>
           HTML
           substituteInPlace $out/index.html --replace-fail VERSION_PLACEHOLDER '${burlVersion}'

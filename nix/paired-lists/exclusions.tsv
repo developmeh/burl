@@ -1,0 +1,31 @@
+# checks.burl-paired-lists: members a list leaves out.
+# Columns: list <TAB> member <TAB> status <TAB> reason <TAB> trigger
+#   status  decided: out by a recorded decision, drawn x in the grid
+#           pending: not yet, drawn ? in the grid -- and the trigger or
+#           owner that ends it is REQUIRED, so "not yet" cannot read as
+#           "never" and cannot go unowned
+#   reason  one line, citing where the decision is recorded
+# The check fails on an exclusion the list in fact contains, so a row is
+# deleted in the same change that ends it.
+fmt	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+just-format	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+ameba	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+lint-set	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+just-lint	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+arch-set	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+arch-find	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+just-spec	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+docs	pglite-embed	decided	research, outside the gates: CONTRIBUTING "Adding a shard" (pglite-embed)	
+coverage	ui	decided	specs need Xvfb and GL, covered by the render suite instead: nix/coverage header "ui/ is out of scope, on purpose"	
+coverage	burl-otel	pending	nothing measures its coverage yet: CONTRIBUTING "Adding a shard", decisions recorded (burl-otel)	revisit when a coverage floor is first measured for it
+docs	burl-otel	decided	not on the aggregate site: CONTRIBUTING "Adding a shard", decisions recorded (burl-otel)	
+coverage	raylib-compose	pending	nothing measures its coverage yet: CONTRIBUTING "Adding a shard", decisions recorded (raylib-compose)	revisit when a coverage floor is first measured for it
+docs	raylib-compose	decided	not on the aggregate site: CONTRIBUTING "Adding a shard", decisions recorded (raylib-compose)	
+coverage	plantuml	pending	in active construction under the PlantUML plan: CONTRIBUTING "Adding a shard" (plantuml)	revisit when the PlantUML plan's renderer slice lands
+docs	plantuml	pending	in active construction under the PlantUML plan: CONTRIBUTING "Adding a shard" (plantuml)	revisit when the PlantUML plan's renderer slice lands
+docs	todotxt	pending	decided to add (coordinator, 2026-09-26), not yet on the site	owner: the Open line "(C) 2026-09-26 Add todotxt to the burl-docs site"; delete this row when it lands
+gl-prim	backend	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen")	
+gl-prim	burl-otel	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen")	
+gl-prim	todotxt	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen")	
+gl-prim	plantuml	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen")	
+gl-prim	pglite-embed	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen")	

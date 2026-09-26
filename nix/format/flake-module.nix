@@ -35,11 +35,12 @@
 # `nix/adr/` and `nix/diagrams/` use for a check that reads more than
 # one directory.
 #
-# **The fileset below and the argument list above are two lists, and a
-# shard has to be in both.** A fileset entry without a matching argument
-# copies the source into the sandbox and never opens it; an argument
-# without a fileset entry fails on a path that is not there. `just
-# format`'s `paths=()` is a third copy of the same list, and it is the
+# **The fileset and the argument list are one list now, `formatPaths`.**
+# They were two, and a shard had to be in both: a fileset entry without
+# a matching argument copies the source into the sandbox and never opens
+# it, and an argument without a fileset entry fails on a path that is
+# not there. Both are rendered from the list below. `just
+# format`'s `paths=()` is a second copy of the same list, and it is the
 # *fixer* to these two's detector -- the asymmetry that let #563 S1
 # report "clean after one pass" over a shard it had never read.
 # CONTRIBUTING.md's "Adding a shard" has the full grid of which
@@ -48,19 +49,21 @@
 {
   perSystem = { pkgs, lib, ... }:
     let
+      # Repo-relative, in the order the formatter is given them.
+      formatPaths = [
+        "backend"
+        "burl-otel"
+        "todotxt"
+        "plantuml"
+        "raylib-widgets"
+        "raylib-compose"
+        "ui"
+        "play.cr"
+        "seed_playground.cr"
+      ];
       formatSrc = lib.fileset.toSource {
         root = ../..;
-        fileset = lib.fileset.unions [
-          ../../backend
-          ../../burl-otel
-          ../../todotxt
-          ../../plantuml
-          ../../raylib-widgets
-          ../../raylib-compose
-          ../../ui
-          ../../play.cr
-          ../../seed_playground.cr
-        ];
+        fileset = lib.fileset.unions (map (p: ../.. + "/${p}") formatPaths);
       };
     in
     {
@@ -76,7 +79,7 @@
           # note below could be printed -- and the note is the entire
           # point of catching it.
           set +e
-          crystal tool format --check backend burl-otel todotxt plantuml raylib-widgets raylib-compose ui play.cr seed_playground.cr
+          crystal tool format --check ${lib.concatStringsSep " " formatPaths}
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then
