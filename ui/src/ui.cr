@@ -8,6 +8,7 @@ require "burl-backend/burl"
 require "burl-backend/burl/instance"
 require "./burl_ui/version"
 require "./burl_ui/layout"
+require "./burl_ui/window_clamp"
 # Beside `layout.cr` rather than beside the surfaces, and for the same
 # reason: both are Clay-facing leaves that name no `App`. `layout.cr`
 # asks Clay where things go, `clay_render.cr` executes what Clay emits.
@@ -863,13 +864,10 @@ unless window_override
   monitor = Raylib.get_current_monitor
   monitor_w = Raylib.get_monitor_width(monitor)
   monitor_h = Raylib.get_monitor_height(monitor)
-  # A zero from either is raylib saying it could not identify a monitor
-  # rather than saying the monitor is zero pixels wide; clamping to it
-  # would be worse than not clamping at all.
-  if monitor_w > 0 && monitor_h > 0 && (window_w > monitor_w || window_h > monitor_h)
-    clamped_w = Math.max(Math.min(window_w, monitor_w), Burl::UI::Settings::MIN_WINDOW_WIDTH)
-    clamped_h = Math.max(Math.min(window_h, monitor_h), Burl::UI::Settings::MIN_WINDOW_HEIGHT)
-    Raylib.set_window_size(clamped_w, clamped_h)
+  # The arithmetic, and the zero-monitor guard, are `WindowClamp`'s, where
+  # a spec can reach them (#463).
+  if clamped = Burl::UI::WindowClamp.clamp(window_w, window_h, monitor_w, monitor_h)
+    Raylib.set_window_size(*clamped)
   end
 end
 
