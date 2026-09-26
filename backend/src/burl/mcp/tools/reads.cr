@@ -168,12 +168,18 @@ module Burl
       #
       # ## It answers in two lists because a query asks two questions
       #
-      # `notes` is every note that matched, as `{id, title}` --
+      # `notes` lists the notes that matched, as `{id, title}` --
       # `burl_search`'s shape, so the two search tools answer in one
-      # vocabulary. `tasks` is every *task line* that matched, in
+      # vocabulary. `tasks` lists the *task lines* that matched, in
       # `burl_task_list`'s row shape, so a row this returns is
       # addressed by the same `{note_id, line}` pair `burl_task_complete`
       # and `burl_task_edit` take.
+      #
+      # **Both lists are a page at a time** -- `limit` (default
+      # `DEFAULT_TASK_LIMIT`) and `offset`, with `count` the full total --
+      # and that is what keeps a default query on a real-sized notebook
+      # under a client's cap (#540): `search_query_size_spec.cr` pins it
+      # on a notebook shaped on burl.burl.
       #
       # A note whose task matched is in **both** lists, which is the
       # honest answer rather than a tidy one: `notes` says which notes

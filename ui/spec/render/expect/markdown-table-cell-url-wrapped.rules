@@ -1,0 +1,15 @@
+# Open line 331, frame P1 on note 258: the focused cell's source wraps
+# where the unfocused cell does. `body_drawn` is the claim: the URL cell's
+# source is two rows -- ending at `host.cr?` and starting `plain=1#` --
+# with the Why column's words beside them, exactly the rows the same
+# table draws unfocused. Before the fix the first row read
+# `...host.cr?plain=1#L720-L760the`: the whole source on one row, past
+# the divider, under "the".
+#
+# The caret (end of the cell's source, after `L760`, on row 2) is in the
+# golden, not here: no manifest field records a table cell's caret.
+mode Tree
+selected 2
+row 2 title Examples
+format markdown
+body_drawn LinkWhy\nhttps://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?the\nplain=1#L720-L760serve\nhost\nplaina\nshort\ncell
