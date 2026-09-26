@@ -10,6 +10,9 @@ require "raylib-widgets/popup_menu"
 require "raylib-widgets/clipboard"
 require "raylib-widgets/file_browser"
 require "raylib-widgets/three_way_merge"
+require "raylib-widgets/double_click"
+require "raylib-widgets/key_repeat"
+require "raylib-compose/raylib_adapter"
 require "./layout"
 require "./clay_render"
 require "./edit_controller"
@@ -396,19 +399,6 @@ module Burl
       # policy about titles rather than a fact about memory.
       RENAME_MAX_CHARS = 255
 
-      # How close together two clicks on the same thing have to be to
-      # count as a double-click. 400ms is what desktop toolkits use (GTK
-      # and Qt both default to 400, Windows to 500) rather than anything
-      # measured here.
-      #
-      # There is deliberately no pixel-slop companion to this the way
-      # `DRAG_THRESHOLD_PX` might suggest: `#double_click?` keys on the
-      # *identity of the thing clicked* (a row id, a browser index), not
-      # on coordinates, so a second click 3px away is already the same
-      # click as far as this is concerned, and one that lands on the next
-      # row already is not -- which is the question, asked directly.
-      DOUBLE_CLICK_SECONDS = 0.4.seconds
-
       # Layout constants that don't depend on window size at all --
       # PANEL_W/H, tree_pane_width, body_pane_x/width do (see the
       # per-frame recompute in `#update`), so those are instance
@@ -499,32 +489,13 @@ module Burl
       # visual language rather than reusing that one for a different fact.
       DRAG_LINE = Raylib::BLUE
 
-      # The face every `#draw_text`/`#measure_text` below renders with.
-      # Settable rather than loaded here because loading a font needs a
-      # live GL context and `App.new` deliberately runs *before*
-      # `Raylib.init_window` (see `ui.cr`) so that constructing an App
-      # stays possible with no window at all; `ui.cr` assigns the real
-      # one the moment the window is ready. The default is safe to call
-      # this early — raylib's `GetFontDefault` reads a static global and
-      # simply returns it zeroed before `InitWindow` has filled it in.
-      property font : Raylib::Font
-
-      # The bold face of the same family, assigned by `ui.cr` beside
-      # `#font=` and for the same reasons (ticket #64). When no bold
-      # atlas could be loaded `ui.cr` assigns the *regular* face here,
-      # so this is never a font that cannot draw -- a build without a
-      # bold path renders bold text in the regular face, which is
-      # exactly how burl looked before #64.
-      property bold_font : Raylib::Font
-
-      # The oblique pair (ticket #96), on exactly the arrangement above.
-      # `ui.cr` assigns the regular face here when no oblique atlas could
-      # be loaded, and the *bold* face for a missing bold-oblique, so
-      # neither is ever a font that cannot draw. A build without them
-      # renders emphasis in the regular face, which is how burl looked
-      # before this.
-      property oblique_font : Raylib::Font
-      property bold_oblique_font : Raylib::Font
+      # The four faces every `#draw_text`/`#measure_text` renders with
+      # (#64, #96), assigned by `ui.cr` once the window exists, and the
+      # one `RaylibCompose::FaceSet` that pairs each with its caches. The
+      # set says why they are settable and why no member is ever a font
+      # that cannot draw.
+      delegate :font, :font=, :bold_font, :bold_font=, :oblique_font, :oblique_font=,
+        :bold_oblique_font, :bold_oblique_font=, to: @faces
 
       getter mode : Mode
       getter tree : RaylibWidgets::TreeView(Note)
@@ -542,9 +513,6 @@ module Burl
       def rename_select_all : Bool
         @rename_field.all_selected?
       end
-
-      @last_click_token : String?
-      @last_click_at : Time::Instant
 
       # The database this App currently has open -- *the* one, not a copy
       # of whichever one it was handed at startup.
@@ -824,46 +792,10 @@ module Burl
       @actions : RaylibCompose::ActionTable
 
       def initialize(@notes : Notes, @db : Database)
-        @font = Raylib.get_font_default
-        @bold_font = Raylib.get_font_default
-        @oblique_font = Raylib.get_font_default
-        @bold_oblique_font = Raylib.get_font_default
-        # Every `#measure_text` in the app goes through this. It keys on
-        # the font as well as (text, size), so assigning `#font=` later --
-        # which `ui.cr` does, once the GL context exists -- needs no
-        # cooperation from here.
-        @measure_cache = Fonts::MeasureCache.new
-        # A *second* cache rather than a `bold` component in the first
-        # one's key (ticket #64). `MeasureCache` invalidates by comparing
-        # the font it was handed against the one it last saw and clearing
-        # on a mismatch -- which is exactly right for one face and
-        # pathological for two, since alternating regular and bold spans
-        # in a single line would empty the cache on every call and turn a
-        # memo into a slowdown. One cache per face keeps that guard
-        # doing what it was written to do, adds no hashing to the hot
-        # path, and needed no change to the class.
-        @bold_measure_cache = Fonts::MeasureCache.new
-        # One per face, four faces since #96, on the reasoning directly
-        # above: the cache clears on a font mismatch, so sharing one
-        # across faces turns a memo into a slowdown on any line that
-        # alternates them.
-        @oblique_measure_cache = Fonts::MeasureCache.new
-        @bold_oblique_measure_cache = Fonts::MeasureCache.new
-        # And the pen-position memos behind `#pen_advance`, one per face
-        # for the same reason the measure caches are one per face. They
-        # are separate from those two on purpose: a measured width and a
-        # drawn pen position are different numbers (see
-        # `Fonts.pen_advance`), and merging the two memos would force one
-        # of them to be rounded on read.
-        @pen_cache = Fonts::PenCache.new
-        @bold_pen_cache = Fonts::PenCache.new
-        @oblique_pen_cache = Fonts::PenCache.new
-        @bold_oblique_pen_cache = Fonts::PenCache.new
-        # Key repeat's whole state (ticket #32). Nothing repeats until a
-        # key is actually pressed, so the initial instant is never read.
-        @repeat_key = nil
-        @repeat_next_at = 0.0
-        @repeat_fires = false
+        @faces = RaylibCompose::FaceSet.new(Fonts::TEXT_SPACING)
+        # Key repeat's whole state (ticket #32); `RaylibWidgets::KeyRepeat`
+        # says why burl rolls its own.
+        @key_repeat = RaylibWidgets::KeyRepeat.new
         # The rename field's whole state (#188). A `LineEdit`, not the
         # `String` plus select-all `Bool` this used to be, and not the C
         # `Bytes` buffer it was before that: the text, the caret and the
@@ -871,14 +803,9 @@ module Burl
         # it rather than a check each of its three writers remembered
         # separately.
         @rename_field = RaylibWidgets::LineEdit.new(max_chars: RENAME_MAX_CHARS)
-        # `#double_click?`'s two-field memory. A monotonic instant rather
-        # than a frame counter, so the window is a real 400ms regardless
-        # of frame rate. The initial reading is never compared against
-        # anything -- the first click of a session pairs with a nil
-        # token and loses on that alone -- it just has to be *a*
-        # `Time::Instant`, which has no zero value to reach for.
-        @last_click_token = nil
-        @last_click_at = Time.instant
+        # `#double_click?`'s memory; the gesture's reasoning is in
+        # `RaylibWidgets::DoubleClick`.
+        @double_click = RaylibWidgets::DoubleClick.new
 
         # --- placeholders, immediately replaced by `reset_to!` below ---
         #
@@ -3592,133 +3519,45 @@ module Burl
 
       # --- text: one pair of primitives, not seven raw raylib calls ---
       #
-      # Every piece of text in the app goes through these two, and both
-      # `app.cr` and `app_draw.cr` call them (same class, reopened). The
-      # wrapping is not cosmetic: `draw_text_ex`/`measure_text_ex` take a
-      # font *and* a spacing on top of the size the old
-      # `draw_text`/`measure_text` took, and the body caret's whole
-      # correctness rests on the drawn glyphs and the measured width
-      # having been produced from an identical (font, size, spacing)
-      # triple. Every open-coded call site would be another chance for
-      # one of those three to drift out of step — which is exactly how
-      # the cursor-misalignment bug got in, back when the "measurement"
-      # was a flat 10px-per-character constant sitting next to a
-      # proportional font.
-      #
-      # `Int32` in and out, so every caller keeps the integer pixel
-      # coordinates the layout math is written in and the float
-      # conversion lives in exactly one place.
-      # `face` picks the atlas (ticket #64 added the second one). It is a
-      # parameter on this pair rather than a field somewhere because that
-      # is the whole point of the pair: the drawn glyphs and the measured
-      # width have to come from an identical `(font, size, spacing)`
-      # triple, and a *mode* somebody could forget to set back would be a
-      # fourth way for those to drift apart. Passing the face as an
-      # argument makes every call site state which one it means.
-      #
-      # ## The three resolvers are the only places that know the mapping
-      #
-      # There are three pairs of parallel names -- `@font`/`@bold_font`,
-      # `@pen_cache`/`@bold_pen_cache`,
-      # `@measure_cache`/`@bold_measure_cache` -- and before this they
-      # were each unpacked at the point of use by a ternary on a `Bool`.
-      # Six such ternaries, all of which had to agree, and a third face
-      # would have needed six more names chosen in six places.
-      #
-      # Now the pairs are storage and the `case` is the lookup. **Each
-      # one is `in`, not `when`**, so adding `Face::Oblique` (#96) is a
-      # compile error in exactly three places rather than a silent
-      # fallthrough to the regular atlas in any of them. That is the
-      # completeness guarantee this widening is for; `Fonts::Face` argues
-      # the rest.
-      private def face_font(face : Fonts::Face) : Raylib::Font
-        case face
-        in .regular?      then @font
-        in .bold?         then @bold_font
-        in .oblique?      then @oblique_font
-        in .bold_oblique? then @bold_oblique_font
-        end
-      end
-
-      private def face_pen_cache(face : Fonts::Face) : Fonts::PenCache
-        case face
-        in .regular?      then @pen_cache
-        in .bold?         then @bold_pen_cache
-        in .oblique?      then @oblique_pen_cache
-        in .bold_oblique? then @bold_oblique_pen_cache
-        end
-      end
-
-      private def face_measure_cache(face : Fonts::Face) : Fonts::MeasureCache
-        case face
-        in .regular?      then @measure_cache
-        in .bold?         then @bold_measure_cache
-        in .oblique?      then @oblique_measure_cache
-        in .bold_oblique? then @bold_oblique_measure_cache
-        end
-      end
-
+      # Every piece of text in the app goes through `#draw_text` and
+      # `#measure_text` (and `app_draw.cr` calls them too, same class
+      # reopened), which hand it to `@faces`. The drawn glyphs and the
+      # measured width must come from an identical (font, size, spacing)
+      # triple, and a face is an argument, never a mode:
+      # `RaylibCompose::FaceSet` says why for both. `Int32` in and out,
+      # so callers keep the integer pixels the layout math is written in.
       private def draw_text(text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color,
                             face : Fonts::Face = Fonts::Face::Regular) : Nil
-        Raylib.draw_text_ex(face_font(face), text,
-          Raylib::Vector2.new(x: x.to_f32, y: y.to_f32),
-          size.to_f32, Fonts::TEXT_SPACING, color)
+        @faces.draw(text, x.to_f32, y, size, color, face)
       end
 
       # The same call with a `Float32` x, for the one caller that has a
       # sub-pixel position worth keeping: a row split into
-      # `[slot][title]` places the title at
-      # `TEXT_X + pen_advance(prefix)`, and rounding that to an `Int32`
-      # here would move every title by up to half a pixel relative to the
-      # single `DrawTextEx` the split replaced. The render goldens run at
-      # `MAX_DIFF_PIXELS=0`; half a pixel is not a rounding preference,
-      # it is a failing test.
-      #
-      # A second method rather than an `x : Int32 | Float32` parameter or
-      # an overload of the name above, so the integer discipline the
-      # pair's comment describes stays visible at every call site:
-      # `draw_text` means "the layout math is in whole pixels", and
-      # `draw_text_at` means "this x came out of `#pen_advance` and is
-      # deliberately not whole". `y` stays `Int32` because row layout
-      # genuinely is integral, and `face` is here for the same reason it
-      # is on the pair: whoever draws bold text must pen-walk it with the
-      # bold face too, and a parameter is what makes each call site say
-      # which it meant.
+      # `[slot][title]` places the title at `TEXT_X + pen_advance(prefix)`,
+      # and rounding that here would move every title by up to half a
+      # pixel against the single `DrawTextEx` the split replaced -- a
+      # failing golden at `MAX_DIFF_PIXELS=0`, not a preference. A second
+      # name rather than a union parameter, so each call site says which
+      # discipline it follows.
       private def draw_text_at(text : String, x : Float32, y : Int32, size : Int32, color : Raylib::Color,
                                face : Fonts::Face = Fonts::Face::Regular) : Nil
-        Raylib.draw_text_ex(face_font(face), text,
-          Raylib::Vector2.new(x: x, y: y.to_f32),
-          size.to_f32, Fonts::TEXT_SPACING, color)
+        @faces.draw(text, x, y, size, color, face)
       end
 
       # Where the pen stands after `text` -- the companion of
-      # `#draw_text_at`, and the only correct way to ask "what x does the
-      # next glyph start at" for a string this app draws.
-      #
-      # Not `#measure_text`. `Fonts.pen_advance` carries the full
-      # argument for why those are different numbers; the short version
-      # is that a measured width is rounded and is computed by a
-      # different expression than the one `DrawTextEx` walks.
+      # `#draw_text_at`, and not `#measure_text`: see
+      # `RaylibCompose.pen_advance` for why those are different numbers.
       private def pen_advance(text : String, size : Int32,
                               face : Fonts::Face = Fonts::Face::Regular) : Float32
-        face_pen_cache(face).advance(face_font(face), text, size)
+        @faces.advance(text, size, face)
       end
 
       # Rounded, not truncated: this is a width in pixels, and
-      # `#visual_column_for_pixel` compares it against a click position,
-      # where consistently biasing half a pixel toward zero is a free
-      # way to make the caret land one character early on some columns.
-      #
-      # The rounding, the spacing and the font now live inside
-      # `Fonts::MeasureCache#measure` rather than here, because the memo
-      # has to cache the *final* integer: caching the float and rounding
-      # afterwards would be a second place for the drawn caret and the
-      # measured width to drift apart, which is the one thing this pair
-      # of wrappers exists to prevent. See that class for why measuring
-      # the same strings every frame was 15-23% of the frame.
+      # `#visual_column_for_pixel` compares it against a click position.
+      # See `RaylibCompose::MeasureCache`.
       private def measure_text(text : String, size : Int32,
                                face : Fonts::Face = Fonts::Face::Regular) : Int32
-        face_measure_cache(face).measure(face_font(face), text, size)
+        @faces.measure(text, size, face)
       end
 
       # --- burl as a Clay render target (#216) ---
@@ -4298,7 +4137,7 @@ module Burl
           # click on the row's text could pair with. Cleared rather than
           # left alone: expand, collapse, then click the label should
           # select, not rename.
-          @last_click_token = nil
+          @double_click.forget
         else
           @tree.select_index(row_index)
           # Double-click to rename, with the title selected. Decided here
@@ -4311,37 +4150,11 @@ module Burl
         end
       end
 
-      # Does this click on `token` complete a double-click?
-      #
-      # One helper for both places that need the gesture -- the tree
-      # (double-click to rename) and the file browser (double-click to
-      # enter a directory) -- because "was this the second click on the
-      # same thing, soon enough" is one question, and two copies of it
-      # would be two things to keep in step.
-      #
-      # `token` is the identity of what was clicked, not a position:
-      # `"row:17"`, `"browse:3"`. That is what makes this correct without
-      # a pixel threshold (see `DOUBLE_CLICK_SECONDS`) and what keeps the
-      # two callers from colliding -- a click in the browser cannot arm a
-      # rename in the tree behind it.
-      #
-      # Clearing the token on a hit is what stops a triple click being
-      # two double-clicks: the third click starts a fresh pair rather
-      # than firing again against the second.
-      #
-      # `Time.instant` (Crystal's monotonic clock -- `Time.monotonic` is
-      # the deprecated spelling), not `Raylib.get_time`: this has to give the
-      # same answer under `#run_script`, which replays steps before the
-      # first frame exists and therefore before raylib's clock has
-      # meaningfully started. Two scripted clicks land microseconds
-      # apart, so `"click:x:y"` twice in a row *is* a double-click, which
-      # is exactly why the render scenarios need no special primitive.
+      # Does this click on `token` complete a double-click? Every caller
+      # (the tree, the file browser, the import picker, word selection)
+      # asks the one `RaylibWidgets::DoubleClick`, which says why a token.
       private def double_click?(token : String) : Bool
-        now = Time.instant
-        hit = @last_click_token == token && (now - @last_click_at) <= DOUBLE_CLICK_SECONDS
-        @last_click_token = hit ? nil : token
-        @last_click_at = now
-        hit
+        @double_click.click(token)
       end
 
       # The id of whichever tree row sits under (`px`, `py`), or nil off
@@ -4888,11 +4701,11 @@ module Burl
       # paid for.
       private def body_wrap_key(tokens : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))) : Int32
         {@settings.font_size,
-         @font.texture.id, @font.base_size, @font.glyph_count,
-         @bold_font.texture.id, @bold_font.base_size, @bold_font.glyph_count,
-         @oblique_font.texture.id, @oblique_font.base_size, @oblique_font.glyph_count,
-         @bold_oblique_font.texture.id, @bold_oblique_font.base_size,
-         @bold_oblique_font.glyph_count,
+         font.texture.id, font.base_size, font.glyph_count,
+         bold_font.texture.id, bold_font.base_size, bold_font.glyph_count,
+         oblique_font.texture.id, oblique_font.base_size, oblique_font.glyph_count,
+         bold_oblique_font.texture.id, bold_oblique_font.base_size,
+         bold_oblique_font.glyph_count,
          @body_format, tokens.object_id, rich_wrap_identity}.hash.to_i32!
       end
 
@@ -5447,83 +5260,19 @@ module Burl
         @rename_field.insert(text)
       end
 
-      # --- key repeat (ticket #32) ------------------------------------
-      #
-      # `IsKeyPressed` is true for exactly one frame per physical press,
-      # so every binding written against it needs the key tapped again to
-      # fire again. That is right for a command (Ctrl+S, F10) and wrong
-      # for a *motion* -- holding Down to walk the tree, or Backspace to
-      # delete a word, are gestures where the hold is the input.
-      #
-      # Rolled here rather than taken from raylib's own
-      # `IsKeyPressedRepeat`, which does exist in raylib 6.0 and is a
-      # near-miss for two reasons. It reports GLFW's `GLFW_REPEAT`
-      # events, whose delay and rate come from the *X server's* autorepeat
-      # settings -- so the feel of holding Down in burl would be whatever
-      # `xset r rate` happens to say on the machine, differ between two
-      # people's desktops, and be untunable from here. And the same
-      # settings drive `GetCharPressed`, which is where typed characters
-      # already come from, so adopting them would not even make the two
-      # halves consistent unless the whole app went that way. Two
-      # constants a reader can find and change are worth more than the
-      # platform's opinion.
-      #
-      # X11's own defaults are a 660 ms delay at 25 Hz; these are
-      # deliberately quicker on both counts, because every consumer of
-      # this is a text or list motion rather than a game control, and
-      # 660 ms of nothing happening reads as a dropped keypress.
-      KEY_REPEAT_DELAY_SECONDS    = 0.35
-      KEY_REPEAT_INTERVAL_SECONDS = 0.04
+      # --- key repeat (ticket #32): `RaylibWidgets::KeyRepeat` -----------
 
-      # Exactly one key repeats at a time -- the most recently pressed
-      # one -- which is what every terminal, text field and window
-      # manager does and what somebody rolling a finger from Down onto
-      # Right expects.
-      @repeat_key : Int32?
-      @repeat_next_at : Float64
-      @repeat_fires : Bool
-
-      # Once per frame, from `#update`, before anything dispatches.
-      #
-      # Splitting "has the interval elapsed" (here, once) from "did this
-      # key fire" (`#key_repeated?`, as often as asked) is what makes the
-      # query idempotent. A helper that advanced its own clock would be
-      # *consumed* by the first caller, and two branches testing the same
-      # key -- which `app_body.cr`'s Alt+Left/Left pair already does --
-      # would silently disagree about whether it fired.
+      # Once per frame, from `#update`, before anything dispatches, so
+      # every `#key_repeated?` in the frame gets the same answer. The
+      # clock is `#elapsed` (#268), the one a scenario can pin.
       private def tick_key_repeat! : Nil
-        @repeat_fires = false
-        return unless key = @repeat_key
-        # Released, or the window lost focus while it was held: stop, and
-        # require a real press to start again.
-        unless Raylib.key_down?(key)
-          @repeat_key = nil
-          return
-        end
-        # `#elapsed` rather than `Raylib.get_time` (#268): one clock, and
-        # the one `BURL_UI_FRAME_TIME` can hold still. Nothing here reads
-        # differently in production -- `#elapsed` is `get_frame_time`
-        # accumulated, and both sides of this comparison are stamped from
-        # it, so only the difference matters and the offset cancels.
-        now = @elapsed
-        return if now < @repeat_next_at
-        @repeat_fires = true
-        # `now +`, not `@repeat_next_at +`: a frame that ran long should
-        # produce one repeat, not a burst catching up on the ones it
-        # missed. A held key is a rate request, not a debt.
-        @repeat_next_at = now + KEY_REPEAT_INTERVAL_SECONDS
+        @key_repeat.tick(@elapsed) { |key| Raylib.key_down?(key) }
       end
 
-      # "This key should act this frame" -- the drop-in replacement for
-      # `KeyboardKey#pressed?` at any binding where holding the key
-      # should keep it happening. Commands deliberately keep `.pressed?`.
+      # "This key should act this frame" -- for a motion, where holding
+      # the key should keep it happening. Commands keep `.pressed?`.
       private def key_repeated?(key : Raylib::KeyboardKey) : Bool
-        if key.pressed?
-          @repeat_key = key.to_i
-          @repeat_next_at = @elapsed + KEY_REPEAT_DELAY_SECONDS
-          return true
-        end
-        @repeat_fires && @repeat_key == key.to_i
+        @key_repeat.repeated?(key.to_i, key.pressed?, @elapsed)
       end
 
       # Accept the rename field's contents and go back to the tree.

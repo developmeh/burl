@@ -229,6 +229,60 @@ if layering_rule4_standing "$work/rc-misplaced" >/dev/null 2>&1; then
   failures=$((failures + 1))
 fi
 
+
+# --- rule 5: raylib-compose names no burl module (Open line 321) ---------
+#
+# The same `grep -Hn ''` population as rule 4. Each arm has a fixture
+# only it can catch, and the adapter is NOT exempt here.
+cat >"$work/rb-clean" <<'EOF2'
+raylib-compose/src/raylib-compose/panel.cr:1:module RaylibCompose
+raylib-compose/src/raylib-compose/panel.cr:2:  @scroll = RaylibWidgets::Scrollbar.new
+raylib-compose/src/raylib-compose/panel.cr:3:  @cloth = Burlap.new
+raylib-compose/src/raylib-compose/raylib_adapter.cr:1:require "raylib-cr"
+EOF2
+expect 0 "rule 5 is silent on the kit's own names and on a word that merely starts with Burl" -- \
+  layering_rule5_violations "$work/rb-clean" "$work/out"
+
+# Arm A: a burl shard by name. Arm B cannot catch this -- it names no
+# `Burl::` -- so this is a test OF arm A.
+cat >"$work/rb-shard" <<'EOF2'
+raylib-compose/src/raylib-compose/canvas.cr:1:require "burl-backend"
+EOF2
+expect 1 "rule 5 arm A: goes red on requiring a burl shard" -- \
+  layering_rule5_violations "$work/rb-shard" "$work/out"
+
+# Arm A: a relative path into burl-ui's source, naming no shard.
+cat >"$work/rb-rel" <<'EOF2'
+raylib-compose/src/raylib-compose/canvas.cr:1:require "../../../ui/src/burl_ui/fonts"
+EOF2
+expect 1 "rule 5 arm A: goes red on a relative path into burl's source" -- \
+  layering_rule5_violations "$work/rb-rel" "$work/out"
+
+# Arm B, and the reason the rule exists: inside burl-ui's program the kit
+# can name `Burl::UI::Fonts` with no require and still compile. The
+# adapter is where a face set would land (plan note 251 slice 3), so the
+# fixture puts it there.
+cat >"$work/rb-name" <<'EOF2'
+raylib-compose/src/raylib-compose/raylib_adapter.cr:40:    Burl::UI::Fonts::TEXT_SPACING
+EOF2
+expect 1 "rule 5 arm B: goes red on the Burl namespace, in the adapter too" -- \
+  layering_rule5_violations "$work/rb-name" "$work/out"
+
+cat >"$work/rb-interp" <<'EOF2'
+raylib-compose/src/raylib-compose/panel.cr:3:    raise "bad #{Burl.version} here"
+EOF2
+expect 1 "rule 5 reads through a #{} interpolation rather than cutting at it" -- \
+  layering_rule5_violations "$work/rb-interp" "$work/out"
+
+cat >"$work/rb-comment" <<'EOF2'
+raylib-compose/src/raylib-compose/canvas.cr:4:  # burl answers this with `Burl::UI::App#kit_font`
+EOF2
+expect 0 "rule 5 does not fire on a burl name in a comment" -- \
+  layering_rule5_violations "$work/rb-comment" "$work/out"
+
+# The standing check has to stand in the environment it runs in.
+expect_exit 0 "rule 5's canned presence lines match with this grep" -- \
+  layering_rule5_standing "$work"
 # --- rule 3: no MCP section reaches into another section (#518) ----------
 #
 # Every fixture below is `grep -Hn ''` output over the split files:

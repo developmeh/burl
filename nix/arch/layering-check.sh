@@ -6,6 +6,7 @@
 #   2. raylib-widgets never requires burl
 #   3. no mcp tool section reaches into another section
 #   4. raylib-compose names raylib only in its adapter (#571)
+#   5. raylib-compose names no burl module (Open line 321)
 #
 # Rule 3 arrived with the `tools.cr` split, and it is the rule that makes
 # that split a layering rather than a filing system: the eight sections
@@ -168,5 +169,17 @@ layering_rule4_standing "$work/rc-lines" "$root" || exit 2
 
 layering_rule4_violations "$work/rc-lines" "$work/rule4" "$root"
 arch_rule "raylib-compose names raylib only in its adapter" "$work/rule4"
+
+# --- rule 5: raylib-compose names no burl module (Open line 321) ---------
+#
+# The same population as rule 4. The kit names no burl legitimately, so
+# the standing check supplies its own presence; see
+# `layering_rule5_standing`.
+echo "rule: raylib-compose names no burl module"
+
+layering_rule5_standing "$work" || exit 2
+
+layering_rule5_violations "$work/rc-lines" "$work/rule5" "$root"
+arch_rule "raylib-compose names no burl module" "$work/rule5"
 
 exit "$arch_rc"

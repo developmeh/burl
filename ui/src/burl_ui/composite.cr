@@ -11,7 +11,7 @@ module Burl
     # An idle burl-ui costs ~10.6% of one core, and `perf` puts roughly
     # 55% of that in text that is identical to the text drawn 16ms
     # earlier -- `GetGlyphIndex` alone at 25.4%, which is the same
-    # upstream linear scan `Fonts::MeasureCache` already documents and
+    # upstream linear scan `RaylibCompose::MeasureCache` already documents and
     # already fixed on the *measure* side. `ui.cr`'s loop is
     # unconditional, so the cost is paid whether or not a pixel moved.
     #
@@ -120,7 +120,7 @@ module Burl
       # A trailing edge rather than a list of "things that should mark
       # the frame dirty", deliberately. Enumerating them is the "one
       # call site nobody remembered" shape this codebase keeps finding
-      # by hand -- `Fonts::MeasureCache` and #56's `ContextLinksKey`
+      # by hand -- `RaylibCompose::MeasureCache` and #56's `ContextLinksKey`
       # both argue it, and both chose a fact already maintained over a
       # list somebody has to keep. There is no such fact here: nothing
       # outside `app_repaint.cr` could request a repaint at all, which

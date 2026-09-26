@@ -2856,7 +2856,7 @@ module Burl
       # was -- it is the same integer, and its golden does not move.
       #
       # With them it is a sum of slices, which is a real trade and worth
-      # naming: `Fonts::MeasureCache` rounds each answer to an integer,
+      # naming: `RaylibCompose::MeasureCache` rounds each answer to an integer,
       # so k slices can carry up to k halves of a pixel that one
       # measurement of the whole prefix would not. It is bounded by the
       # number of bold runs on one wrapped row (one, for a heading --

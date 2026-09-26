@@ -40,19 +40,10 @@ module Burl
         @kit_canvas ||= RaylibCompose::RaylibCanvas.new(self)
       end
 
-      def kit_font : Raylib::Font
-        face_font(Fonts::Face::Regular)
-      end
-
-      def kit_text_spacing : Float32
-        Fonts::TEXT_SPACING
-      end
-
-      # The regular face through `Fonts::MeasureCache`, which is what
-      # `#measure_text` is, so a width the kit lays out with is the width
-      # burl would have measured.
-      def kit_measure(text : String, size : Int32) : Int32
-        measure_text(text, size)
+      # The same `FaceSet` `#draw_text` and `#measure_text` use, so the
+      # kit's text and burl's are one pipeline, not two that agree.
+      def kit_faces : RaylibCompose::FaceSet
+        @faces
       end
 
       def kit_record(name : String, rect : RaylibCompose::Rect) : Nil

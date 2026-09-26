@@ -752,7 +752,7 @@ module Burl
           # against a harness that allows zero differing pixels. A
           # deliberate 26px shift is a re-record; half a pixel of
           # disagreement between the pen and the ruler is a bug that only
-          # some rows have. `Fonts.pen_advance` exists for that reason
+          # some rows have. `RaylibCompose.pen_advance` exists for that reason
           # alone and its comment has the full argument.
           slot = nil
           # What the slot actually painted (ADR-0023 Â§3, ticket #122):
