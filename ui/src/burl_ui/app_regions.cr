@@ -51,6 +51,7 @@ module Burl
       # enum and the reading side a string would be two vocabularies
       # again, which is the thing §1 is against.
       def record_region(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        return if @drawing_drag_copy
         @drawn_regions << Regions::Region.new(name, x, y, w, h)
       end
 

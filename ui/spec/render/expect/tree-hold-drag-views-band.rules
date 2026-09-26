@@ -1,0 +1,9 @@
+# Row 3 pressed at 100,105 under one saved view: the band is 31 px, so
+# the rows start at y=39 and 105 is row 3's first pixel -- a grab of 96
+# across and 0 down, plus the 2 px lift. The card's top is therefore
+# the pointer's y less 2, and would be 9 px higher if the grab were
+# measured from a top that left the band out.
+drag_copy grab 96 2
+selected 3
+lifted none
+footer_chip move

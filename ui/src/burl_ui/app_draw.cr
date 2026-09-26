@@ -67,6 +67,50 @@ module Burl
         end
       end
 
+      # The shadow under a lifted tree row (Open 365), approximating the
+      # frame Paul approved on note 271 -- an SVG `feDropShadow` of dy 3,
+      # blur 3, 35% black -- in the only primitive `gl-primitive-check.sh`
+      # allows for it: axis-aligned rectangles on integer bounds. The
+      # alphas are that Gaussian's edge sampled a pixel at a time, so
+      # this is a close likeness of the frame, not a pixel match.
+      #
+      # The card is drawn over this afterwards and hides everything
+      # inside its own rectangle, so only the band below it and the two
+      # thin sides show. The sides stop at three pixels so the right one
+      # cannot reach the tree/body divider.
+      # The tree row `#draw_tree_column` drew raised this frame (Open
+      # 365's lift), by row index, or nil -- drawn rather than meant, on
+      # `@drag_target_line`'s argument: `#tree_lifted_id` could name a
+      # row the draw loop never reached. Declared here because only this
+      # file writes it.
+      @drawn_lifted_row : Int32? = nil
+      # True only while `#draw_drag_copy` redraws a row, so the copy
+      # records no regions of its own.
+      @drawing_drag_copy : Bool = false
+      # Where `#draw_drag_copy` put the carried card this frame -- its
+      # top-left, drawn -- beside the pointer it was drawn for, as
+      # `{x, y, pointer_x, pointer_y}`, or nil when no copy was drawn.
+      # The pointer minus the card is the grab point, which Paul's ruling
+      # on note 271 says the copy keeps.
+      @drawn_drag_copy : {Int32, Int32, Int32, Int32}? = nil
+
+      LIFT_SHADOW_BELOW = [74, 66, 56, 45, 33, 23, 14, 8, 4]
+      LIFT_SHADOW_SIDES = [38, 27, 18]
+
+      private def draw_lift_shadow(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        LIFT_SHADOW_BELOW.each_with_index do |alpha, d|
+          Raylib.draw_rectangle(x, y + h + d, w, 1, lift_shadow_color(alpha))
+        end
+        LIFT_SHADOW_SIDES.each_with_index do |alpha, d|
+          Raylib.draw_rectangle(x - 1 - d, y + 3, 1, h, lift_shadow_color(alpha))
+          Raylib.draw_rectangle(x + w + d, y + 3, 1, h, lift_shadow_color(alpha))
+        end
+      end
+
+      private def lift_shadow_color(alpha : Int32) : Raylib::Color
+        Raylib::Color.new(r: 0_u8, g: 0_u8, b: 0_u8, a: alpha.to_u8)
+      end
+
       # The three 1px rules the UI draws that are not a box, in the
       # coordinates `Raylib.draw_line` took for them and landing on the
       # pixels it landed on (#329).
@@ -374,6 +418,9 @@ module Burl
         # The third column, after the body pane it now bounds and before
         # the footer that bounds them both.
         draw_host_surface(HostSurface::Id::ContextPane)
+        # Above all three panes, since a carried row may leave the tree
+        # (Open 365); see `#draw_drag_copy`.
+        draw_drag_copy
 
         # **These overlays draw after both panes, and the comment that
         # used to sit here explains why they must (#474).** It read:
@@ -658,6 +705,8 @@ module Burl
         # progress must not inherit the last one's drop target. #508.
         @drag_target_parent = nil
         @drag_target_line = nil
+        @drawn_lifted_row = nil
+        @drawn_drag_copy = nil
         # #507's saved views, above the divider and above everything the
         # tree draws. First, because every row below is placed relative
         # to it -- `#views_band_h` is the one number that crosses, and
@@ -702,7 +751,18 @@ module Burl
           # within what raygui can actually draw (no dashed-line
           # primitive exists, so this is the closest faithful approximation).
           dragging_this_row = @drag_item_id == row.item.id
-          if i == selected
+          # Open 365: a row a hold has lifted is drawn raised -- a page-
+          # coloured card LIFT_PX above its slot, over a soft shadow, and
+          # no selection band (frame 2 on note 271). Everything the row
+          # draws after this reads `y`, so moving `y` moves all of it;
+          # `DrawnRow` then records where it was really drawn.
+          lifted_this_row = tree_lifted_id == row.item.id
+          if lifted_this_row
+            y -= LIFT_PX
+            @drawn_lifted_row = i
+            draw_lift_shadow(PANEL_X, y - 2, @panel_w, ROW_HEIGHT)
+            Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Palette.background)
+          elsif i == selected
             if dragging_this_row
               draw_thin_outline(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Chrome.border_quiet)
             else
@@ -774,109 +834,8 @@ module Burl
             # rather than BLACK (see the outline treatment above), and
             # the marker is part of the row being dragged.
             ink = dragging_this_row ? Chrome.hint : Chrome.ink
-            font_size = @settings.font_size
-            # The four gutter cells, all derived from `#icon_pen_x` and
-            # `#title_pen_x` so the picture and the hit test cannot
-            # disagree about where any of them ends (see those two).
-            chevron_x = gutter_pen_x(row, font_size)
-            icon_x = icon_pen_x(row, font_size)
-            title_x = title_pen_x(row, font_size)
-            # Rounded to the pixel grid once, from the same floats the
-            # glyphs are drawn at.
-            #
-            # Built *before* the slot is painted, because #122's icons
-            # paint into it: an icon's quad is this rectangle, and an
-            # icon's `resolution` uniform is this rectangle's size. Its
-            # width is `#icon_cell_w` rounded rather than
-            # `title_x - icon_x`, which is the same number said the way
-            # that keeps every row's icon the same size: a difference of
-            # two rounded floats would wobble by a pixel with the indent
-            # underneath it, which is the shape of the bug #134 reported
-            # one level up.
-            #
-            # Since #328 the width is `0` on a row wearing no icon, and
-            # the rectangle is still built and still reported: `x` is
-            # where an icon *would* go, `x + w` is the title's x either
-            # way, and a rule can assert the collapse by name rather
-            # than infer it from a pixel diff. `nil` stays reserved for
-            # a row with no gutter at all -- the rename field -- because
-            # "no icon" and "no gutter" are two different facts.
-            slot = Slot.new(
-              x: icon_x.round.to_i, y: y,
-              w: icon_cell_w(row, font_size).round.to_i, h: font_size)
-            # The chevron, in its own cell, on **every** row -- including
-            # rows wearing an icon. That is #132: a `marker:` built-in is
-            # a static glyph with nowhere to put the expansion state, so
-            # drawing it *instead of* the chevron made a collapsed parent
-            # indistinguishable from a leaf. Unconditional rather than
-            # `if row.has_children`, because a childless row spells its
-            # marker as two spaces and drawing those is exactly what this
-            # line did before the gutter existed.
-            draw_text_at(marker, chevron_x, y, font_size, ink)
-            # A built-in glyph or a queued shader quad, into the icon
-            # cell beside the chevron -- `app_icon_paint.cr` decides, and
-            # for the default icon that every note has today it paints
-            # nothing at all and says `"marker"`.
-            slot_paint = paint_slot(row, slot, icon_x, y, font_size, ink,
+            slot, slot_paint = draw_tree_row_content(row, marker, y, ink,
               i == selected && !dragging_this_row)
-            # #525's guidance mark, in the cell between the icon and the
-            # title. Drawn from `guidance_pen_x` rather than from
-            # `icon_x + slot.w`, so the picture reads the same arithmetic
-            # `title_pen_x` does and the two cannot drift.
-            #
-            # It is a no-op on an unguided row: `guidance_cell_w` is 0
-            # there, the method returns before painting or recording, and
-            # `title_x` is what it always was.
-            draw_guidance_mark(row, guidance_pen_x(row, font_size), y, font_size)
-            # #538's armed archive turns this row into its own question,
-            # drawn in the band the title would have used. It **replaces**
-            # the title and the count rather than sitting beside them: an
-            # armed row is a question, and the note's name is already
-            # inside the question.
-            #
-            # `CONTEXT_ATTACHMENT_ARMED_COLOR` by name as well as by
-            # value, on `DICTIONARY_ARMED`'s argument -- this is the third
-            # surface carrying the press-once-to-ask gesture, and three
-            # reds for one idea would be three ideas.
-            #
-            # The budget is `PANEL_X + @panel_w - title_x`, the row's own
-            # remaining width and the idiom `app_dictionary.cr` uses for
-            # the same question. `#armed_archive_label` is what decides
-            # which clause to sacrifice when it does not fit.
-            #
-            # A section row cannot arm -- `#archive_selected!` refuses
-            # the section itself -- so the question and the count cannot
-            # collide today. If that ever changes, the question wins:
-            # it is the only thing on this row that is about to destroy
-            # something.
-            if armed_archive?(row.item)
-              draw_text_at(
-                armed_archive_label(row.item.title, armed_archive_budget(row)),
-                title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
-            else
-              draw_text_at(row.item.title, title_x, y, font_size, ink)
-              # ...and the section's count after it (#538), which is the
-              # half of "a collapsed section with a count" a `rows`
-              # assertion cannot make: the row being present says nothing
-              # about how much is behind it.
-              #
-              # Its own `draw_text_at` rather than appended to the title
-              # string, for two reasons that happen to agree. The title is
-              # `notes.title` and must stay exactly that -- it is what
-              # `[[Wiki links]]` resolve against and what the manifest
-              # reports -- so concatenating would put a rendering artefact
-              # into an identity. And a separate call can ink it GRAY,
-              # which is what says "this is about the row, not part of its
-              # name".
-              #
-              # Placed by measuring the title rather than guessing: the
-              # font is proportional, so nothing here is a round number.
-              if section_count = section_count_for(row.item)
-                count_x = title_x + measure_text(row.item.title, font_size)
-                draw_text_at(" (#{section_count})", count_x, y, font_size,
-                  Chrome.hint)
-              end
-            end
           end
 
           # `rendered_as` distinguishes the ordinary text row from the
@@ -896,6 +855,8 @@ module Burl
                           "occluded"
                         elsif dragging_this_row
                           "drag_outline"
+                        elsif lifted_this_row
+                          "lifted"
                         elsif renaming
                           "text_box"
                         elsif armed_archive
@@ -1354,6 +1315,189 @@ module Burl
       private def popup_bounds(menu : RaylibWidgets::PopupMenu) : Tuple(Int32, Int32, Int32, Int32)
         b = menu.menu_bounds
         {b.x, b.y, b.w, b.h}
+      end
+
+      # The raised copy a tree drag carries (Open 365; frames 5 and 5b on
+      # note 271, as Paul ruled them): the dragged row's own content on a
+      # page-coloured card over the lift shadow, placed at the pointer less
+      # the grab point `#tree_press!` recorded (`@drag_grab`), so the grab
+      # point stays under the pointer in both x and y -- whatever the tree
+      # scrolls under it. The row's slot keeps today's
+      # grey drag outline underneath; this is drawn in addition to it.
+      #
+      # **Drawn after the three panes and clipped to the window, not the
+      # tree column**, because the copy moves freely and may leave the
+      # column -- Paul wants to be able to carry a note out of it later
+      # (Open 373), though nothing here drops anywhere but the tree.
+      #
+      # **The drop visual is drawn again on top**, inside the tree's
+      # scissor as the first time, so the line saying where the note lands
+      # is never under the thing being carried. It records the same rows
+      # and `y`s it recorded the first time.
+      #
+      # The row is drawn by `#draw_tree_row_content` under a translation
+      # of whole pixels, which moves glyph quads and axis-aligned
+      # rectangles without changing which pixels they cover. Regions are
+      # not recorded while it draws: a copy is not a second guidance mark.
+      private def draw_drag_copy : Nil
+        return unless (dragging_id = @drag_item_id) && (pointer = @drag_pointer)
+        rows = @tree.visible_rows
+        return unless i = rows.index { |r| r.item.id == dragging_id }
+        row = rows[i]
+        band_h = views_band_h
+        scroll_offset = @tree_scroll.offset
+        y = (i - scroll_offset) * ROW_HEIGHT + TEXT_TOP + band_h
+        marker = row.has_children ? (row.expanded ? MARKER_EXPANDED : MARKER_COLLAPSED) : MARKER_LEAF
+        # The card's top-left is the pointer less the grab point, raised
+        # LIFT_PX; the translation is from where the row's own slot is
+        # drawn now, so a scroll under the drag moves the slot and not the
+        # card.
+        card_x = pointer[0] - @drag_grab[0]
+        card_y = pointer[1] - @drag_grab[1] - LIFT_PX
+        dx = card_x - PANEL_X
+        dy = card_y - (y - 2)
+        @drawn_drag_copy = {card_x, card_y, pointer[0], pointer[1]}
+        RLGL.push_matrix
+        RLGL.translate_f(dx.to_f32, dy.to_f32, 0_f32)
+        @drawing_drag_copy = true
+        begin
+          draw_lift_shadow(PANEL_X, y - 2, @panel_w, ROW_HEIGHT)
+          Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Palette.background)
+          draw_tree_row_content(row, marker, y, Chrome.ink, false)
+          # A shader icon is queued, not drawn; flush it under the same
+          # translation, or it would land in the slot instead of the copy.
+          draw_queued_icons
+        ensure
+          @drawing_drag_copy = false
+          RLGL.pop_matrix
+        end
+        # The card and its shadow, as the one region it is. A copy may go
+        # anywhere in the window (Paul's ruling on note 271) -- over the
+        # divider, the gap beside it, the body -- so the rules' "nothing
+        # is drawn outside the declared regions" needs it declared rather
+        # than exempted. Three pixels of side shadow each way, nine below.
+        record_region("tree.drag_copy", card_x - 3, card_y, @panel_w + 6, ROW_HEIGHT + 9)
+        if target = @drag_target
+          Raylib.begin_scissor_mode(0, 0, @tree_pane_width, content_h)
+          draw_drag_target(target, scroll_offset, band_h)
+          Raylib.end_scissor_mode
+        end
+      end
+
+      # One tree row's `[chevron][icon][guidance mark][title]`, drawn at
+      # the row's own `y` -- the body of `#draw_tree_column`'s row loop
+      # for every row that is not being renamed, and, under a translation,
+      # the raised copy a drag carries (`#draw_drag_copy`, Open 365).
+      # Returns the icon cell and what painted it, which the loop records
+      # in `DrawnRow`. `selected_band` is whether the row sits on the
+      # selection band, which `#paint_slot` inks for.
+      private def draw_tree_row_content(row, marker : String, y : Int32,
+                                        ink : Raylib::Color,
+                                        selected_band : Bool) : {Slot, String}
+        font_size = @settings.font_size
+        # The four gutter cells, all derived from `#icon_pen_x` and
+        # `#title_pen_x` so the picture and the hit test cannot
+        # disagree about where any of them ends (see those two).
+        chevron_x = gutter_pen_x(row, font_size)
+        icon_x = icon_pen_x(row, font_size)
+        title_x = title_pen_x(row, font_size)
+        # Rounded to the pixel grid once, from the same floats the
+        # glyphs are drawn at.
+        #
+        # Built *before* the slot is painted, because #122's icons
+        # paint into it: an icon's quad is this rectangle, and an
+        # icon's `resolution` uniform is this rectangle's size. Its
+        # width is `#icon_cell_w` rounded rather than
+        # `title_x - icon_x`, which is the same number said the way
+        # that keeps every row's icon the same size: a difference of
+        # two rounded floats would wobble by a pixel with the indent
+        # underneath it, which is the shape of the bug #134 reported
+        # one level up.
+        #
+        # Since #328 the width is `0` on a row wearing no icon, and
+        # the rectangle is still built and still reported: `x` is
+        # where an icon *would* go, `x + w` is the title's x either
+        # way, and a rule can assert the collapse by name rather
+        # than infer it from a pixel diff. `nil` stays reserved for
+        # a row with no gutter at all -- the rename field -- because
+        # "no icon" and "no gutter" are two different facts.
+        slot = Slot.new(
+          x: icon_x.round.to_i, y: y,
+          w: icon_cell_w(row, font_size).round.to_i, h: font_size)
+        # The chevron, in its own cell, on **every** row -- including
+        # rows wearing an icon. That is #132: a `marker:` built-in is
+        # a static glyph with nowhere to put the expansion state, so
+        # drawing it *instead of* the chevron made a collapsed parent
+        # indistinguishable from a leaf. Unconditional rather than
+        # `if row.has_children`, because a childless row spells its
+        # marker as two spaces and drawing those is exactly what this
+        # line did before the gutter existed.
+        draw_text_at(marker, chevron_x, y, font_size, ink)
+        # A built-in glyph or a queued shader quad, into the icon
+        # cell beside the chevron -- `app_icon_paint.cr` decides, and
+        # for the default icon that every note has today it paints
+        # nothing at all and says `"marker"`.
+        slot_paint = paint_slot(row, slot, icon_x, y, font_size, ink,
+          selected_band)
+        # #525's guidance mark, in the cell between the icon and the
+        # title. Drawn from `guidance_pen_x` rather than from
+        # `icon_x + slot.w`, so the picture reads the same arithmetic
+        # `title_pen_x` does and the two cannot drift.
+        #
+        # It is a no-op on an unguided row: `guidance_cell_w` is 0
+        # there, the method returns before painting or recording, and
+        # `title_x` is what it always was.
+        draw_guidance_mark(row, guidance_pen_x(row, font_size), y, font_size)
+        # #538's armed archive turns this row into its own question,
+        # drawn in the band the title would have used. It **replaces**
+        # the title and the count rather than sitting beside them: an
+        # armed row is a question, and the note's name is already
+        # inside the question.
+        #
+        # `CONTEXT_ATTACHMENT_ARMED_COLOR` by name as well as by
+        # value, on `DICTIONARY_ARMED`'s argument -- this is the third
+        # surface carrying the press-once-to-ask gesture, and three
+        # reds for one idea would be three ideas.
+        #
+        # The budget is `PANEL_X + @panel_w - title_x`, the row's own
+        # remaining width and the idiom `app_dictionary.cr` uses for
+        # the same question. `#armed_archive_label` is what decides
+        # which clause to sacrifice when it does not fit.
+        #
+        # A section row cannot arm -- `#archive_selected!` refuses
+        # the section itself -- so the question and the count cannot
+        # collide today. If that ever changes, the question wins:
+        # it is the only thing on this row that is about to destroy
+        # something.
+        if armed_archive?(row.item)
+          draw_text_at(
+            armed_archive_label(row.item.title, armed_archive_budget(row)),
+            title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
+        else
+          draw_text_at(row.item.title, title_x, y, font_size, ink)
+          # ...and the section's count after it (#538), which is the
+          # half of "a collapsed section with a count" a `rows`
+          # assertion cannot make: the row being present says nothing
+          # about how much is behind it.
+          #
+          # Its own `draw_text_at` rather than appended to the title
+          # string, for two reasons that happen to agree. The title is
+          # `notes.title` and must stay exactly that -- it is what
+          # `[[Wiki links]]` resolve against and what the manifest
+          # reports -- so concatenating would put a rendering artefact
+          # into an identity. And a separate call can ink it GRAY,
+          # which is what says "this is about the row, not part of its
+          # name".
+          #
+          # Placed by measuring the title rather than guessing: the
+          # font is proportional, so nothing here is a round number.
+          if section_count = section_count_for(row.item)
+            count_x = title_x + measure_text(row.item.title, font_size)
+            draw_text_at(" (#{section_count})", count_x, y, font_size,
+              Chrome.hint)
+          end
+        end
+        {slot, slot_paint}
       end
 
       # The insertion-line-and-highlighted-parent visual

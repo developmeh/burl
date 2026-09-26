@@ -12,6 +12,7 @@ require "raylib-widgets/file_browser"
 require "raylib-widgets/three_way_merge"
 require "raylib-widgets/double_click"
 require "raylib-widgets/key_repeat"
+require "raylib-widgets/hold_to_drag"
 require "raylib-compose/raylib_adapter"
 require "./layout"
 require "./clay_render"
@@ -402,12 +403,16 @@ module Burl
       FILE_MENU_ROW_H = ROW_HEIGHT
       FILE_MENU_WIDTH = 160
 
-      # Pixels the pointer must move from its mouse-down point before a
-      # press on a tree row becomes a drag rather than a click -- without
-      # this, every ordinary click (which never lands at the exact same
-      # pixel on press and release) would register as a zero-distance
-      # drag-to-reparent instead of a selection.
+      # Pixels the pointer may wander from its mouse-down point and still
+      # be a click, since no ordinary click lands on the pixel it pressed.
+      # On a tree row it is `RaylibWidgets::HoldToDrag`'s slop (Open 365):
+      # leaving it before the hold makes the press a click, and leaving it
+      # after the lift starts the drag. The body's selection and the
+      # matrix still read it as a plain movement threshold.
       DRAG_THRESHOLD_PX = 4
+      # How far a row a hold has lifted rises above its slot (Open 365,
+      # frame 2 on note 271: "raised 2 px", approved as drawn).
+      LIFT_PX = 2
       # Indent width per tree depth, in pixels -- the same "two spaces at
       # ~8px/char" unit `handle_tree_click`'s marker-column hit test and
       # `#draw`'s `"  " * row.depth` indentation already assume, so a
@@ -789,6 +794,9 @@ module Burl
         # `#double_click?`'s memory; the gesture's reasoning is in
         # `RaylibWidgets::DoubleClick`.
         @double_click = RaylibWidgets::DoubleClick.new
+        # Press and hold before a tree drag (Open 365); the gesture's
+        # reasoning is in `RaylibWidgets::HoldToDrag`.
+        @tree_hold = RaylibWidgets::HoldToDrag.new(slop_px: DRAG_THRESHOLD_PX)
 
         # --- placeholders, immediately replaced by `reset_to!` below ---
         #
@@ -877,6 +885,13 @@ module Burl
         # Why: docs/design/app/initialize-and-reset.md#drag-target-drawn
         @drag_target_parent = nil.as(Tuple(Int32, Int32)?)
         @drag_target_line = nil.as(Tuple(Int32, Int32)?)
+        # Where the pointer is during a tree drag, for the raised copy
+        # that follows it (`#draw_drag_copy`); nil outside a drag.
+        @drag_pointer = nil.as(Tuple(Int32, Int32)?)
+        # Where in its row the press that started a tree drag landed, as
+        # `{x, y}` from the band's top-left -- the grab point the carried
+        # copy keeps under the pointer (`#draw_drag_copy`).
+        @drag_grab = {0, 0}
         @body_lines = 0
         @body_drawn = ""
 
@@ -995,9 +1010,10 @@ module Burl
 
         # Drag-to-reparent state -- see `#handle_tree_mouse`. `@press_item_id`
         # is set on mouse-down and cleared on release; `@drag_item_id` only
-        # becomes non-nil once the pointer has actually moved past
-        # `DRAG_THRESHOLD_PX`, which is what distinguishes an in-progress
-        # drag from an ordinary click still being decided.
+        # becomes non-nil once a hold has lifted the row and the pointer
+        # has then moved past `DRAG_THRESHOLD_PX` (`@tree_hold`, Open 365),
+        # which is what distinguishes an in-progress drag from an ordinary
+        # click still being decided.
         @press_item_id = nil.as(Int64?)
         @press_x = 0
         @press_y = 0
@@ -1402,6 +1418,8 @@ module Burl
         @press_item_id = nil
         @drag_item_id = nil
         @drag_target = nil
+        @tree_hold.cancel
+        @drag_pointer = nil
         @tree_scroll = RaylibWidgets::Scrollbar.new
         @body_scroll = RaylibWidgets::Scrollbar.new
         # A query's *results* are ids in the file just closed, so they
@@ -3998,7 +4016,7 @@ module Burl
         # cells. Derived from `#title_pen_x`, the expression the draw pass
         # uses, never an estimate (#126, #208).
         # Why: docs/design/app/tree-input.md#tree-click-toggle-zone
-        if row.has_children && px < title_pen_x(row, @settings.font_size)
+        if tree_toggle_zone?(row, px)
           @tree.toggle_expand(row.item.id)
           # A second click on the expand marker is a second *toggle*, not
           # a rename -- so it must not leave a token behind that the next
@@ -4030,6 +4048,17 @@ module Burl
       # `handle_tree_click` above is the analogous "and then do something
       # with it" for a plain click, kept separate because a press doesn't
       # yet know if it's going to become a click or a drag.
+      # Is a press at `px` on `row` in its disclosure triangle's zone --
+      # the indent and both gutter cells left of the title, on a row with
+      # children? `#handle_tree_click` toggles there, and `#tree_press!`
+      # never arms the hold there (Open 365, the support seat's finding):
+      # a slow press on a triangle is still a click on it, because Paul's
+      # "a drag needs intent" is about carrying a note, not about opening
+      # one. One predicate so the two cannot disagree about the zone.
+      private def tree_toggle_zone?(row, px : Int32) : Bool
+        row.has_children && px < title_pen_x(row, @settings.font_size)
+      end
+
       private def tree_item_at(px : Int32, py : Int32) : Int64?
         # Same footer guard, same reason as `#handle_tree_click` -- this
         # is the press half of the gesture that one is the click half of.
@@ -4091,18 +4120,36 @@ module Burl
         @press_item_id = nil
         @drag_item_id = nil
         @drag_target = nil
+        @drag_pointer = nil
+        @tree_hold.cancel
+      end
+
+      # The row a hold has lifted and no movement has yet dragged, for
+      # `app_draw.cr` to raise (Open 365, frame 2 on note 271). Nil for a
+      # dragging row: from the first frame of the drag it is drawn as a
+      # drag, which is what `@drag_item_id` already says.
+      private def tree_lifted_id : Int64?
+        @press_item_id if @tree_hold.phase.lifted?
       end
 
       # Mouse-down/drag/up over the tree pane, all in one place since the
       # three phases share state no single frame's input has on its own:
       # press records a candidate row and where the pointer started;
-      # continued movement either stays a candidate or, past
-      # `DRAG_THRESHOLD_PX`, becomes a real drag (`@drag_item_id` set,
-      # selection follows it, `@drag_target` recomputed every frame for
-      # `app_draw.cr`'s insertion-line visual); release commits a real
-      # drag or, for a press that never moved, falls back to
-      # `#handle_click` -- an ordinary click and a zero-distance drag
-      # are the same gesture until release decides which one happened.
+      # holding still for `HoldToDrag::DEFAULT_HOLD_SECONDS` lifts the
+      # row and selects it; movement past `DRAG_THRESHOLD_PX` after the
+      # lift becomes a real drag (`@drag_item_id` set, `@drag_target`
+      # recomputed every frame for `app_draw.cr`'s insertion-line
+      # visual). Release commits a real drag, does nothing after a lift
+      # that never moved, and otherwise falls back to `#handle_click` at
+      # the press point -- including a press that moved before it
+      # lifted, which is the whole of Open 365: movement alone no longer
+      # drags. `RaylibWidgets::HoldToDrag` holds the phases and why.
+      #
+      # The three arms are methods of their own so `app_script.cr`'s
+      # `tree-press:`, `tree-move:` and `tree-release:` steps drive the
+      # same code a real mouse does, with the clock as an argument --
+      # a script runs before the first frame, so a hold can only be
+      # scripted by saying how long after the press each step lands.
       private def handle_tree_mouse : Nil
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         # The pane, not its x-band (#211). Below `#content_h` is not tree
@@ -4128,40 +4175,101 @@ module Burl
         end
 
         if Raylib::MouseButton::Left.pressed? && in_tree_pane
-          # #476: pressing on the tree takes the keys back from the body.
-          read_blur!
-          @press_item_id = tree_item_at(mx, my)
-          # #507: a press in the saved-view band resolves to no tree row,
-          # and the release arm below only calls `#handle_click` when the
-          # press found one -- so without this the band would be inert to
-          # a real mouse while working perfectly under `BURL_UI_SCRIPT`,
-          # which dispatches into `#handle_click` directly. That is the
-          # exact blindness `CLAUDE.md` warns the scripted harness has.
-          @press_in_views_band = !views_band_hit(mx, my).nil?
-          @press_x = mx
-          @press_y = my
-        elsif Raylib::MouseButton::Left.down? && (pressed_id = @press_item_id)
-          if @drag_item_id.nil? && ((mx - @press_x).abs > DRAG_THRESHOLD_PX || (my - @press_y).abs > DRAG_THRESHOLD_PX)
-            @drag_item_id = pressed_id
-            @tree.select_item(pressed_id)
-          end
-          if dragging_id = @drag_item_id
-            @drag_target = @tree.drop_target(dragging_id, insertion_index_for(my), desired_depth_for(mx))
-          end
+          tree_press!(mx, my, @elapsed)
+        elsif Raylib::MouseButton::Left.down? && @press_item_id
+          tree_press_held!(mx, my, @elapsed)
         elsif Raylib::MouseButton::Left.released?
-          if @drag_item_id
-            commit_drag(@drag_target)
-          elsif @press_item_id || @press_in_views_band
-            handle_click(@press_x, @press_y)
-          end
-          @press_item_id = nil
-          @press_in_views_band = false
-          @drag_item_id = nil
-          @drag_target = nil
+          tree_press_released!(@elapsed)
         end
 
         wheel = Raylib.get_mouse_wheel_move
-        @tree_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && in_tree_pane
+        scroll_tree!(-(wheel * 3).to_i) if wheel != 0 && in_tree_pane
+      end
+
+      # `drag-hover:`'s half of a carried row (app_script.cr): where the
+      # gesture was picked up and where the pointer is now, so the raised
+      # copy has a grab point to keep. Here rather than in the script
+      # step so the drag's state is written in one file.
+      private def carry_from!(press_x : Int32, press_y : Int32,
+                              pointer_x : Int32, pointer_y : Int32) : Nil
+        @press_x = press_x
+        @press_y = press_y
+        @drag_grab = {press_x - PANEL_X, (press_y - (PANEL_Y + views_band_h)) % ROW_HEIGHT}
+        @drag_pointer = {pointer_x, pointer_y}
+      end
+
+      # Scrolls the tree by `lines` rows, as a wheel over it does, and
+      # answers whether the tree moved. One method for the real wheel
+      # and `app_script.cr`'s `tree-wheel:`, so a scenario scrolls the
+      # tree the way a hand does -- including in the middle of a drag.
+      private def scroll_tree!(lines : Int32) : Bool
+        before = @tree_scroll.offset
+        @tree_scroll.scroll(lines)
+        @tree_scroll.offset != before
+      end
+
+      private def tree_press!(mx : Int32, my : Int32, now : Float64) : Nil
+        # #476: pressing on the tree takes the keys back from the body.
+        read_blur!
+        @press_item_id = tree_item_at(mx, my)
+        # #507: a press in the saved-view band resolves to no tree row,
+        # and the release arm below only calls `#handle_click` when the
+        # press found one -- so without this the band would be inert to
+        # a real mouse while working perfectly under `BURL_UI_SCRIPT`,
+        # which dispatches into `#handle_click` directly. That is the
+        # exact blindness `CLAUDE.md` warns the scripted harness has.
+        @press_in_views_band = !views_band_hit(mx, my).nil?
+        @press_x = mx
+        @press_y = my
+        # Where in its row the press landed, for the raised copy to keep
+        # under the pointer (Open 365): x from the band's left edge, y from
+        # its top. Taken now because it is the one moment the row and the
+        # pointer are known to agree -- a wheel mid-drag moves the row and
+        # not the pointer, and a copy placed from the row followed it off
+        # the pointer (the support seat's second finding).
+        top = PANEL_Y + views_band_h
+        @drag_grab = {mx - PANEL_X, (my - top) % ROW_HEIGHT}
+        # Only a row can be lifted, and not from its triangle. A band press
+        # or a triangle press left `Idle` releases as `Idle` and so still
+        # reaches `#handle_click`, however long it was held.
+        row = @tree.visible_rows[@tree_scroll.offset + (my - top) // ROW_HEIGHT]? if my >= top
+        if @press_item_id && !(row && tree_toggle_zone?(row, mx))
+          @tree_hold.press(mx, my, now)
+        else
+          @tree_hold.cancel
+        end
+      end
+
+      private def tree_press_held!(mx : Int32, my : Int32, now : Float64) : Nil
+        return unless pressed_id = @press_item_id
+        was = @tree_hold.phase
+        phase = @tree_hold.update(mx, my, now)
+        # Frame 2: the lifted row becomes the selection, so the body and
+        # the guidance strip follow it -- as a drag's row already did.
+        @tree.select_item(pressed_id) if phase.lifted? && !was.lifted?
+        if phase.dragging?
+          @drag_item_id ||= pressed_id
+          @drag_pointer = {mx, my}
+          @drag_target = @tree.drop_target(pressed_id, insertion_index_for(my), desired_depth_for(mx))
+        end
+      end
+
+      private def tree_press_released!(now : Float64) : Nil
+        ended = @tree_hold.release(now)
+        if @drag_item_id
+          commit_drag(@drag_target)
+        elsif ended.lifted?
+          # Lifted and let go without moving: the row settles back and
+          # nothing opens (Paul, 2026-09-26). The selection the lift made
+          # stays, as frame 2 shows it.
+        elsif @press_item_id || @press_in_views_band
+          handle_click(@press_x, @press_y)
+        end
+        @press_item_id = nil
+        @press_in_views_band = false
+        @drag_item_id = nil
+        @drag_target = nil
+        @drag_pointer = nil
       end
 
       # One frame's worth of input handling plus the layout recompute

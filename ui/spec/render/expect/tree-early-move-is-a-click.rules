@@ -1,0 +1,10 @@
+# A click on "Another one", then a press on it that moves before the
+# hold and is released. The release is a click at the press point, so
+# with the click before it inside the double-click window it is a
+# rename of that row. `mode Rename` is the proof that the release
+# reached `#handle_click` at all, and at 100,103 rather than at 45,52,
+# which is a different row and would not pair.
+mode Rename
+selected 4
+lifted none
+drag_target none

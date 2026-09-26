@@ -1,0 +1,11 @@
+# A press in a leaf's gutter (40,103: left of "Another one"'s title, and
+# the row has no children) lifts and drags like a press on the title.
+# Same drop as `drag-hover-reparent`, and the copy keeps this press's
+# own grab point: 36 px in from the band's left edge, 7 down plus the
+# 2 px lift.
+rows 6
+selected 4
+lifted none
+drag_target line 2 parent 1
+footer_chip move
+drag_copy grab 36 9

@@ -1,0 +1,11 @@
+# "Examples"'s disclosure triangle pressed for 0.6 s and released: a
+# click on the triangle, so "Examples" collapses and its two children
+# are no longer drawn. Before the toggle zone was kept out of the hold,
+# this press lifted the row and the release did nothing (the support
+# seat's finding on 365), so the tree stayed at 6 rows.
+rows 4
+row 2 title Examples
+row 2 marker >
+lifted none
+drag_target none
+mode Tree

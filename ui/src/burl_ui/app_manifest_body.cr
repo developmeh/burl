@@ -300,6 +300,23 @@ module Burl
         # nullable -- see `#build_drag_target` for why the shape
         # rather than a string is the part that matters.
         j.field "drag_target" { build_drag_target(j) }
+        # The row drawn raised by a hold (Open 365), or null. Emitted
+        # unconditionally, so `lifted none` can tell "no row was raised"
+        # from a manifest written before the field existed.
+        j.field "tree_lifted", @drawn_lifted_row
+        # The carried copy's drawn top-left and the pointer, or null.
+        j.field "drag_copy" do
+          if copy = @drawn_drag_copy
+            j.object do
+              j.field "x", copy[0]
+              j.field "y", copy[1]
+              j.field "pointer_x", copy[2]
+              j.field "pointer_y", copy[3]
+            end
+          else
+            j.null
+          end
+        end
         # Where each of #332's four quadrants is scrolled to, in
         # `Ike::QUADRANTS` order, as `"do 0 schedule 0 delegate 3
         # drop 0"`.

@@ -1,0 +1,12 @@
+# Lifted, then moved to `drag-hover-reparent`'s drop point, through the
+# real press/hold/move path. The same drop target and footer as that
+# scenario, and the row is no longer drawn lifted: from the first frame
+# of the drag it is a drag -- its slot keeps the grey outline and the
+# raised copy follows the pointer.
+rows 6
+selected 4
+lifted none
+drag_target line 2 parent 1
+footer_file move "Another one" -> Getting started - esc cancels
+footer_chip move
+drag_copy grab 96 9

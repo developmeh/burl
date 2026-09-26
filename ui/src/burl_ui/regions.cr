@@ -230,6 +230,7 @@ module Burl
         tree.views
         tree.rename_field
         tree.guidance_mark
+        tree.drag_copy
         body
         body.caret
         body.conflict_hover

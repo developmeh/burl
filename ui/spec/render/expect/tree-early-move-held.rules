@@ -1,0 +1,11 @@
+# Moved before the hold, then brought back and held long past it. A
+# press that moved first never lifts, so nothing is lifted, nothing is
+# dragged and nothing is selected by it. Before Open 365 the same
+# movement was a drag.
+rows 6
+row 4 title Another one
+row 4 depth 2
+selected 0
+lifted none
+drag_target none
+footer_chip nav

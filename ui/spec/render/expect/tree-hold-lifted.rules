@@ -1,0 +1,13 @@
+# Open 365: "Another one"(row 4) held still past the hold. It lifts --
+# drawn raised, which `lifted 4` asserts off the draw loop rather than
+# the model -- and it becomes the selection, as frame 2 on note 271
+# shows. Nothing else changes: no drop target, and the footer still
+# shows file details with `nav` lit, because a lift is not yet a move.
+rows 6
+selected 4
+lifted 4
+drag_target none
+mode Tree
+footer_chip nav
+row 4 rendered_as lifted
+drag_copy none

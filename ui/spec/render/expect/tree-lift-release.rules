@@ -1,0 +1,13 @@
+# The same leading click, then a press that lifts and is let go without
+# moving. Nothing happens (Paul, 2026-09-26): no drop, and no click --
+# `mode Tree` rather than `tree-early-move-is-a-click`'s `Rename` is
+# what says the release did not reach `#handle_click`. The row stays
+# where it was and stays selected.
+mode Tree
+rename_text none
+rows 6
+row 4 title Another one
+row 4 depth 2
+selected 4
+lifted none
+drag_target none
