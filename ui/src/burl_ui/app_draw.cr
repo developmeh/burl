@@ -423,7 +423,7 @@ module Burl
         # Stops at the footer's top edge, not the window's: the footer is
         # one bar across the whole width (mockup rev 2), so a divider
         # running through it would cut it in three.
-        draw_vrule(@tree_pane_width, 0, content_h, Raylib::LIGHTGRAY)
+        draw_vrule(@tree_pane_width, 0, content_h, Chrome.rule)
 
         # Clipped to its own pane, which it never was before there was
         # anything to its right: the wrap column count is an *average*
@@ -713,7 +713,7 @@ module Burl
           dragging_this_row = @drag_item_id == row.item.id
           if i == selected
             if dragging_this_row
-              draw_thin_outline(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Raylib::GRAY)
+              draw_thin_outline(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, Chrome.border_quiet)
             else
               # #476: dimmed while the reading view has the keys, so it is
               # visible which pane the arrows go to (Paul's F5).
@@ -782,7 +782,7 @@ module Burl
             # One colour for both pieces: a dragged row is drawn GRAY
             # rather than BLACK (see the outline treatment above), and
             # the marker is part of the row being dragged.
-            ink = dragging_this_row ? Raylib::GRAY : Raylib::BLACK
+            ink = dragging_this_row ? Chrome.hint : Chrome.ink
             font_size = @settings.font_size
             # The four gutter cells, all derived from `#icon_pen_x` and
             # `#title_pen_x` so the picture and the hit test cannot
@@ -883,7 +883,7 @@ module Burl
               if section_count = section_count_for(row.item)
                 count_x = title_x + measure_text(row.item.title, font_size)
                 draw_text_at(" (#{section_count})", count_x, y, font_size,
-                  Raylib::GRAY)
+                  Chrome.hint)
               end
             end
           end
@@ -1656,7 +1656,7 @@ module Burl
           x1 = x + measure_prefix(field, r[1], font_size)
           Raylib.draw_rectangle(x0, band_y || y, x1 - x0, band_h || font_size, HIGHLIGHT)
         end
-        draw_text(field.text, x, y, font_size, Raylib::BLACK)
+        draw_text(field.text, x, y, font_size, Chrome.ink)
         Raylib.draw_rectangle(line_edit_caret_x(field, x, font_size), y,
           FIND_CARET_W, font_size, FIND_CARET)
       end
@@ -1737,7 +1737,7 @@ module Burl
       private def draw_popup_menu(menu : RaylibWidgets::PopupMenu) : Nil
         bounds = menu.menu_bounds
         Raylib.draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, Palette.background)
-        draw_thin_outline(bounds.x, bounds.y, bounds.w, bounds.h, Raylib::DARKGRAY)
+        draw_thin_outline(bounds.x, bounds.y, bounds.w, bounds.h, Chrome.border)
         draw_popup_entries(menu)
       end
 
@@ -1805,7 +1805,7 @@ module Burl
         avail = menu.width - MENU_LABEL_PAD - 1
         menu.entries.each_with_index do |entry, i|
           b = menu.bounds_for(i)
-          colour = entry.clickable ? Raylib::BLACK : Raylib::DARKGRAY
+          colour = entry.clickable ? Chrome.ink : Chrome.text
           drawn = Footer.truncate(entry.label, avail) { |s| measure_text(s, MENU_FONT_SIZE) }
           @menu_overflow << entry.label unless drawn == entry.label
           draw_text(drawn, b.x + MENU_LABEL_PAD, b.y + 3, MENU_FONT_SIZE, colour)

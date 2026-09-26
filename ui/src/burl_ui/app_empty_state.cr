@@ -98,9 +98,9 @@ module Burl
       EMPTY_TITLE_SIZE = MENU_FONT_SIZE
       EMPTY_TEXT_SIZE  = 14
 
-      EMPTY_TITLE_COLOR = Raylib::BLACK
-      EMPTY_TEXT_COLOR  = Raylib::DARKGRAY
-      EMPTY_HINT_COLOR  = Raylib::GRAY
+      EMPTY_TITLE_COLOR = Chrome.ink
+      EMPTY_TEXT_COLOR  = Chrome.text
+      EMPTY_HINT_COLOR  = Chrome.hint
 
       # The outline column, with nothing in it. The mockup's own two
       # lines, less the `⏎`.

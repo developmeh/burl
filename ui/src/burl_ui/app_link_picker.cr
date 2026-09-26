@@ -90,8 +90,8 @@ module Burl
       # touch the glyphs it is completing.
       LINK_PICKER_GAP = 2
 
-      LINK_PICKER_BORDER = Raylib::DARKGRAY
-      LINK_PICKER_DETAIL = Raylib::GRAY
+      LINK_PICKER_BORDER = Chrome.border
+      LINK_PICKER_DETAIL = Chrome.hint
 
       # Is the picker owning this frame's Up/Down/Enter/Escape?
       #
@@ -526,7 +526,7 @@ module Burl
           visible, @link_picker_selected) do |row, i, row_y|
           selected = i == @link_picker_selected
           Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, HIGHLIGHT) if selected
-          draw_text(row.text, x + LINK_PICKER_PAD, row_y, @settings.font_size, Raylib::BLACK)
+          draw_text(row.text, x + LINK_PICKER_PAD, row_y, @settings.font_size, Chrome.ink)
           # The archived marker (#538), and it is drawn **before** the
           # `next` below rather than beside the path, for two reasons
           # that are both about this exact line.

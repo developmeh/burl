@@ -62,7 +62,7 @@ module Burl
       SERVE_LINE_H       =  20
       SERVE_CONTROL_H    =  22
       SERVE_BUTTON_H     =  28
-      SERVE_BORDER       = Raylib::DARKGRAY
+      SERVE_BORDER       = Chrome.border
       SERVE_ERROR        = Raylib::RED
       # How many lines `Footer.wrap` may spend on either of this panel's
       # two instruction sentences (#436) -- `app_conflicts.cr`'s

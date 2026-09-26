@@ -92,7 +92,7 @@ module Burl
       MERGE_BUTTON_H    = 28
       MERGE_BUTTON_GAP  =  8
       MERGE_DIVIDER_W   =  6
-      MERGE_BORDER      = Raylib::DARKGRAY
+      MERGE_BORDER      = Chrome.border
       MERGE_DIVIDER_BG  = Raylib::Color.new(r: 160, g: 160, b: 160, a: 255)
       MERGE_PANE_BG     = Raylib::Color.new(r: 250, g: 250, b: 250, a: 255)
       MERGE_CHANGED_FG  = Raylib::Color.new(r: 150, g: 110, b: 20, a: 255)

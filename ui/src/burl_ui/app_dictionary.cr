@@ -88,7 +88,7 @@ module Burl
       # replaced did.
       DICTIONARY_TEXT_X = TEXT_X
 
-      DICTIONARY_LABEL = Raylib::GRAY
+      DICTIONARY_LABEL = Chrome.hint
       # An armed row's colour, and it is `CONTEXT_ATTACHMENT_ARMED_COLOR`
       # by name as well as by value: this is the same gesture the
       # CONTEXT column already has ("press it once to ask, again to
@@ -387,7 +387,7 @@ module Burl
             measure_text(s, @settings.font_size)
           end
           draw_text(label, DICTIONARY_TEXT_X, y, @settings.font_size,
-            armed ? DICTIONARY_ARMED : Raylib::BLACK)
+            armed ? DICTIONARY_ARMED : Chrome.ink)
           @drawn_rows << DrawnRow.new(
             index: index, depth: 0, marker: "", title: label,
             text: label, selected: selected, rendered_as: "text",

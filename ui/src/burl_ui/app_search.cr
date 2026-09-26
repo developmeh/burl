@@ -107,12 +107,12 @@ module Burl
       SEARCH_MAX_CHARS = RENAME_MAX_CHARS
       # The drawer's greys: the find panel's, under their own names for
       # `app_tasks.cr`'s reason.
-      SEARCH_LABEL    = Raylib::GRAY
-      SEARCH_BORDER   = Raylib::DARKGRAY
-      SEARCH_RULE     = Raylib::LIGHTGRAY
-      SEARCH_CHIP_OFF = Raylib::GRAY
-      SEARCH_CHIP_ON  = Raylib::BLACK
-      SEARCH_GREYED   = Raylib::LIGHTGRAY
+      SEARCH_LABEL    = Chrome.hint
+      SEARCH_BORDER   = Chrome.border
+      SEARCH_RULE     = Chrome.rule
+      SEARCH_CHIP_OFF = Chrome.hint
+      SEARCH_CHIP_ON  = Chrome.ink
+      SEARCH_GREYED   = Chrome.faint
 
       SEARCH_FOCUS_FIND   = "find"
       SEARCH_FOCUS_IN     = "in"
@@ -1534,7 +1534,7 @@ module Burl
       #
       # **This is what Paul reported in #510 and it took two days to
       # read.** He clicked the greyed word `and`, which is a label
-      # painted in `SEARCH_LABEL` -- the same `Raylib::GRAY` as
+      # painted in `SEARCH_LABEL` -- the same `Chrome.hint` as
       # `SEARCH_CHIP_OFF`, same size, same row as the chips beside it.
       # The model is unchanged and correct: `chips_pass?` is
       # `query.groups.all?`, groups are ANDed, and `and` says so

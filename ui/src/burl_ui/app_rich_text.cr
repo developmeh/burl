@@ -97,13 +97,13 @@ module Burl
       # is byte-identical on both, so the goldens for this stay
       # meaningful under either renderer rather than only the one they
       # were recorded on.
-      RICH_TOOLBAR_BG = Raylib::LIGHTGRAY
+      RICH_TOOLBAR_BG = Chrome.control
 
       # The lit bar under a toggled toolbar button, and its height. Black
       # rather than an accent: it has to read against `LIGHTGRAY` on the
       # letter buttons and against a saturated red or blue on the
       # swatches, and black is the only one of the palette that does both.
-      RICH_TOOLBAR_BAR   = Raylib::BLACK
+      RICH_TOOLBAR_BAR   = Chrome.ink
       RICH_TOOLBAR_BAR_H = 2
 
       # Whether the toolbar's row is *reserved* in the body pane's
@@ -1308,7 +1308,7 @@ module Burl
             # deliberately not `@settings.font_size`: a button 22px wide
             # cannot grow with the document's font.
             label_w = measure_text(button.label, MENU_FONT_SIZE)
-            draw_text(button.label, x + (w - label_w) // 2, y + 1, MENU_FONT_SIZE, Raylib::BLACK)
+            draw_text(button.label, x + (w - label_w) // 2, y + 1, MENU_FONT_SIZE, Chrome.ink)
           end
           draw_rich_toolbar_toggle(button, x, y, w, h)
         end

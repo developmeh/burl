@@ -90,7 +90,7 @@ module Burl
       # colour of its own: a chip is a thing you can click that points
       # somewhere, which is what that blue already means everywhere else
       # in this pane.
-      CHIP_BG    = Raylib::LIGHTGRAY
+      CHIP_BG    = Chrome.control
       CHIP_PAD_X = 4
 
       # What a chip's click will do, in the manifest's words.

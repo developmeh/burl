@@ -301,10 +301,10 @@ module Burl
       # starting rather than as one more row of the list above it.
       CONTEXT_SECTION_GAP = 6
 
-      CONTEXT_LINE    = Raylib::LIGHTGRAY
-      CONTEXT_HEADER  = Raylib::BLACK
-      CONTEXT_SECTION = Raylib::GRAY
-      CONTEXT_TEXT    = Raylib::DARKGRAY
+      CONTEXT_LINE    = Chrome.rule
+      CONTEXT_HEADER  = Chrome.ink
+      CONTEXT_SECTION = Chrome.hint
+      CONTEXT_TEXT    = Chrome.text
 
       # `CONTEXT ⌄` in the mockup, and the chevron is deliberately not
       # substituted here the way the footer substitutes `·` for ` - `.
@@ -1914,9 +1914,9 @@ module Burl
         return unless track = context_scrollbar_bounds
         x, y, w, h = track
         thumb_y, thumb_h = @context_scroll.thumb(h)
-        Raylib.draw_rectangle(x, y, w, h, Raylib::LIGHTGRAY)
-        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Raylib::GRAY)
-        draw_thin_outline(x, y, w, h, Raylib::DARKGRAY)
+        Raylib.draw_rectangle(x, y, w, h, Chrome.control)
+        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Chrome.thumb)
+        draw_thin_outline(x, y, w, h, Chrome.border)
       end
 
       # The TASKS section: `TASKS (7)` over `3 open - 4 done`, and

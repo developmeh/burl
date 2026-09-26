@@ -86,9 +86,9 @@ module Burl
       # records that primitive rasterising ~122 pixels differently
       # between hardware GL and llvmpipe, which would make these goldens
       # meaningful only on the renderer they were recorded with.
-      EXTENSION_BUTTON_BG       = Raylib::LIGHTGRAY
-      EXTENSION_BUTTON_TEXT     = Raylib::BLACK
-      EXTENSION_BUTTON_DISABLED = Raylib::GRAY
+      EXTENSION_BUTTON_BG       = Chrome.control
+      EXTENSION_BUTTON_TEXT     = Chrome.ink
+      EXTENSION_BUTTON_DISABLED = Chrome.hint
 
       # The note's current extension, drawn as a filled swatch rather
       # than as a `[x]` prefix: there is no room for two more glyphs in a
@@ -98,7 +98,7 @@ module Burl
       # that offered five languages without saying which one is live
       # would leave the user's only way of finding out being to look at
       # how the body is coloured.
-      EXTENSION_BUTTON_ON      = Raylib::DARKGRAY
+      EXTENSION_BUTTON_ON      = Chrome.control_on
       EXTENSION_BUTTON_ON_TEXT = Raylib::RAYWHITE
 
       # One button per extension, at this section's fixed width.

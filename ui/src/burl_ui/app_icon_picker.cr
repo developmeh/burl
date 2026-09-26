@@ -84,11 +84,11 @@ module Burl
       # (`Icon::BUILTINS`), so this does not have to be measured.
       ICON_PICKER_PREVIEW_W = 18
 
-      ICON_PICKER_BORDER = Raylib::DARKGRAY
+      ICON_PICKER_BORDER = Chrome.border
       # Same greyed chrome the link picker's tree paths use, and for the
       # same job: a right-aligned annotation that must not compete with
       # the row's own label.
-      ICON_PICKER_DETAIL = Raylib::GRAY
+      ICON_PICKER_DETAIL = Chrome.hint
 
       # How the current icon is marked. The identical `[x]`/`[ ]` pair
       # `app_context_menu.cr` uses for `Format:`, and deliberately so —
@@ -557,7 +557,7 @@ module Burl
           measure_text(candidate, MENU_FONT_SIZE)
         end
         draw_text(title, x + ICON_PICKER_PAD, y + ICON_PICKER_PAD,
-          MENU_FONT_SIZE, Raylib::DARKGRAY)
+          MENU_FONT_SIZE, Chrome.text)
         strip_y = y + ICON_PICKER_PAD + icon_picker_row_h - 2
         draw_hrule(x + 1, strip_y, w - 2, ICON_PICKER_BORDER)
 
@@ -569,7 +569,7 @@ module Burl
           end
           mark = entry.current ? ICON_PICKER_ON : ICON_PICKER_OFF
           text_x = x + ICON_PICKER_PAD
-          draw_text(mark, text_x, row_y, font_size, Raylib::BLACK)
+          draw_text(mark, text_x, row_y, font_size, Chrome.ink)
           text_x += measure_text(mark, font_size)
 
           # The preview column, always reserved even when there is
@@ -577,7 +577,7 @@ module Burl
           # rows would leave two sets of labels at two different x's in
           # one list.
           if preview = entry.preview
-            draw_text(preview, text_x, row_y, font_size, Raylib::BLACK)
+            draw_text(preview, text_x, row_y, font_size, Chrome.ink)
           end
           text_x += ICON_PICKER_PREVIEW_W
 
@@ -588,7 +588,7 @@ module Burl
           label = Footer.truncate(entry.label, {x + w - ICON_PICKER_PAD - detail_w - text_x, 0}.max) do |candidate|
             measure_text(candidate, font_size)
           end
-          draw_text(label, text_x, row_y, font_size, Raylib::BLACK)
+          draw_text(label, text_x, row_y, font_size, Chrome.ink)
 
           next if entry.detail.empty?
           draw_text(entry.detail,

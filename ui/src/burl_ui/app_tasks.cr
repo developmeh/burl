@@ -110,9 +110,9 @@ module Burl
       # one of its states behind. A themed palette that gave `OFF` and
       # `DIM` the same value would silently undo #498 -- see there for
       # why those two being distinguishable *is* the feature.
-      TASKS_LABEL    = Raylib::GRAY
-      TASKS_CHIP_OFF = Raylib::GRAY
-      TASKS_CHIP_ON  = Raylib::BLACK
+      TASKS_LABEL    = Chrome.hint
+      TASKS_CHIP_OFF = Chrome.hint
+      TASKS_CHIP_ON  = Chrome.ink
 
       # A lens chip that cannot do anything -- #498, Paul 2026-09-10.
       #
@@ -123,7 +123,7 @@ module Burl
       # a way to implement it. `LIGHTGRAY` is 200,200,200 against
       # `GRAY`'s 130 (`theme.cr`'s ramp), so the difference survives a
       # photograph.
-      TASKS_CHIP_DIM = Raylib::LIGHTGRAY
+      TASKS_CHIP_DIM = Chrome.faint
 
       # What the header says when the last write was refused. ASCII,
       # for `task_list.cr`'s reason.

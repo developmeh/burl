@@ -222,14 +222,14 @@ module Burl
           if !row.clause && row.view_id == shown_id
             Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
           end
-          draw_text(row.text, TEXT_X, y, font_size, Raylib::BLACK)
+          draw_text(row.text, TEXT_X, y, font_size, Chrome.ink)
           @drawn_views << row.text
           next if row.clause
           draw_text(ViewsBand::REMOVE, views_remove_left + VIEWS_DIVIDER_PAD, y,
-            font_size, Raylib::GRAY)
+            font_size, Chrome.hint)
         end
         rule_y = top + band.row_count * ROW_HEIGHT + VIEWS_DIVIDER_PAD
-        draw_hrule(PANEL_X, rule_y, @panel_w, Raylib::LIGHTGRAY)
+        draw_hrule(PANEL_X, rule_y, @panel_w, Chrome.rule)
         # One name for the band, the rule inside it. It sits wholly
         # within the `tree` region the layout already declares, so the
         # stray-ink union is unchanged -- `#frame_regions`' own note on

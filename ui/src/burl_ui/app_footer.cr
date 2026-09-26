@@ -522,10 +522,10 @@ module Burl
 
       # --- drawing ----------------------------------------------------
 
-      FOOTER_LINE     = Raylib::LIGHTGRAY
-      FOOTER_TEXT     = Raylib::DARKGRAY
-      FOOTER_CHIP_OFF = Raylib::GRAY
-      FOOTER_CHIP_ON  = Raylib::BLACK
+      FOOTER_LINE     = Chrome.rule
+      FOOTER_TEXT     = Chrome.text
+      FOOTER_CHIP_OFF = Chrome.hint
+      FOOTER_CHIP_ON  = Chrome.ink
       # Horizontal padding inside a chip, and the gap between two of
       # them. Small: the pair is one control, not two buttons.
       FOOTER_CHIP_PAD = 4

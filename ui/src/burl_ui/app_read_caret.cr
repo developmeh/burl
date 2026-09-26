@@ -386,10 +386,10 @@ module Burl
       # own `HIGHLIGHT`, the same blue in both views (#476).
       # Paul chose a thin grey bar that does not blink: it must not look
       # like the editor's caret, because typing here does not type.
-      READ_CARET_COLOR = Raylib::GRAY
+      READ_CARET_COLOR = Chrome.hint
       READ_CARET_WIDTH = 1
       # The tree's selected row while the body has the keys (#476, F5).
-      TREE_DIMMED_HIGHLIGHT = Raylib::LIGHTGRAY
+      TREE_DIMMED_HIGHLIGHT = Chrome.selection_dim
 
       # The selection under the text and the caret over it, for the lines
       # `#draw_structured` is about to draw. Split in two because the

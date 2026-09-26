@@ -104,8 +104,8 @@ module Burl
       # eventually; when it does they arrive on the strength of being
       # chrome a theme should own, not on the strength of the value they
       # already hold.
-      MD_TABLE_RULE   = Raylib::GRAY
-      MD_TABLE_COLUMN = Raylib::LIGHTGRAY
+      MD_TABLE_RULE   = Chrome.border_quiet
+      MD_TABLE_COLUMN = Chrome.rule
 
       # Indent, in pixels, for a code block's or block quote's contents.
       STRUCT_INDENT_PX = 16
@@ -1027,7 +1027,7 @@ module Burl
       # when the caret is on some other row of it (#213).
       #
       # Two pixels wide and the full `ROW_HEIGHT` band, in
-      # `Raylib::BLACK` -- the same caret the body editor draws
+      # `Chrome.ink` -- the same caret the body editor draws
       # (`#draw_body_pane`), because a second caret that looked
       # different would be saying there are two kinds of caret.
       #
@@ -1048,7 +1048,7 @@ module Burl
         return nil unless row == j
         a, _ = rows[row]
         dx = caret > a ? measure_text(text[a...caret], size) : 0
-        StyledSpan.new("", Raylib::BLACK, size,
+        StyledSpan.new("", Chrome.ink, size,
           x: x + dx, box: SpanBox.new(dy: 0, w: 2, h: ROW_HEIGHT))
       end
 
