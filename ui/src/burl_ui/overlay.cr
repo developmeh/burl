@@ -48,6 +48,12 @@ module Burl
     #     doing is pretending it must start 60px down -- `#top_for`
     #     slides it up until it fits, which is one of the three fixes
     #     #256 itself proposes and was enough for the panel burl had.
+    #   * A **panel with one elastic row** gives from that row first and
+    #     slides only when it has nothing left to give. That is the theme
+    #     editor (#265): its colour picker takes any height, so it shrinks
+    #     from 76 toward 32 at the panel's anchored y and then steps aside,
+    #     and `#top_for` places what remains. See
+    #     `App#theme_picker_h`.
     #
     # Sliding buys headroom rather than an unbounded supply of it: at the
     # minimum window the settings panel had 28px of slack, i.e. one more
