@@ -449,12 +449,70 @@ _vendored shard:
     set -uo pipefail
     cd "{{ justfile_directory() }}"
 
+    # ## The farm first, and each missing piece named for what it is
+    #
+    # Every shard reaches its dependencies through the ROOT `lib`, a
+    # symlink to `ui/lib` (the one directory `shards install` populates).
+    # Three separate things can be missing, each with its own fix, and this
+    # used to fold them into one refusal: a missing root `lib` was reported
+    # as "lib/cmark/ext/ has no cmark-gfm archives", and the advice under
+    # it installed shards and copied archives into ui/lib -- two steps that
+    # cannot satisfy a test failing for the want of the link. Now each
+    # condition is tested and named on its own, the archives are looked for
+    # where the root `lib` actually RESOLVES, and the advice lists only what
+    # is missing, in the order that fixes it.
+    #
+    # Checked before the links below, because `lib/todotxt` is created
+    # inside the farm and cannot be while it is missing.
+    farm_target=ui/lib
+    [ -d lib ] && farm_target="$(cd lib && pwd -P)"
+    missing=()
+    fixes=()
+    # `.shards.info`, not `-d ui/lib`: the directory alone is also what
+    # the archive step's `mkdir -p` below creates, and it proved nothing
+    # (measured: a failed `shards install` followed by that step passed).
+    # `shards install` writes this file; a `cp -a` of a real ui/lib
+    # carries it.
+    if [ ! -f ui/lib/.shards.info ]; then
+      missing+=("ui/lib has no .shards.info: no shards are installed in this checkout")
+      fixes+=("( cd ui && shards install --skip-postinstall )")
+    fi
+    if [ ! -d lib ]; then
+      if [ -L lib ]; then
+        missing+=("the root lib is a dangling symlink (-> $(readlink lib)), so no shard can reach the farm")
+        fixes+=("ln -sfn ui/lib lib")
+      else
+        missing+=("there is no root lib (it should be a symlink to ui/lib), so no shard can reach the farm")
+        fixes+=("ln -s ui/lib lib")
+      fi
+    fi
+    if [ ! -f "$farm_target/cmark/ext/libcmark-gfm.a" ] || [ ! -f "$farm_target/cmark/ext/libcmark-gfm-extensions.a" ]; then
+      missing+=("$farm_target/cmark/ext/ has no cmark-gfm archives; the shard's postinstall builds them with cmake, which is not on this host, so they are vendored by hand")
+      fixes+=("mkdir -p $farm_target/cmark/ext && cp \"\$(nix build --no-link --print-out-paths nixpkgs#cmark-gfm)\"/lib/libcmark-gfm*.a $farm_target/cmark/ext/")
+    fi
+    if [ "${#missing[@]}" -gt 0 ]; then
+      echo "{{ shard }}: cannot compile in this checkout -- this would fail at a require, not at a spec:" >&2
+      for m in "${missing[@]}"; do echo "  - $m" >&2; done
+      echo >&2
+      echo "  Run, in this order (each line fixes the item above it):" >&2
+      for f in "${fixes[@]}"; do echo "    $f" >&2; done
+      echo >&2
+      echo "  Or skip all of it and run the suites where they are pinned: just check" >&2
+      exit 1
+    fi
+
     # `-d` follows the link, so this is false for a dangling one and for
     # a missing one, and true for a real directory a `shards install`
     # left here -- which must not be replaced with a link.
+    #
+    # Every `ln` here is checked: `set -e` is off, and a success line
+    # printed over a failed link sent the next reader to a missing file.
     if [ ! -d "{{ shard }}/lib" ]; then
       [ -L "{{ shard }}/lib" ] && rm -f "{{ shard }}/lib"
-      ln -s ../lib "{{ shard }}/lib"
+      if ! ln -s ../lib "{{ shard }}/lib"; then
+        echo "{{ shard }}: could not link {{ shard }}/lib -> ../lib (see the error above)" >&2
+        exit 1
+      fi
       echo "  (linked {{ shard }}/lib -> ../lib)"
     fi
 
@@ -475,21 +533,11 @@ _vendored shard:
     # real parent rather than from the spelling.
     if [ ! -e lib/todotxt ]; then
       [ -L lib/todotxt ] && rm -f lib/todotxt
-      ln -sr todotxt lib/todotxt
+      if ! ln -sr todotxt lib/todotxt; then
+        echo "{{ shard }}: could not link lib/todotxt (see the error above)" >&2
+        exit 1
+      fi
       echo "  (linked lib/todotxt -> {{ justfile_directory() }}/todotxt)"
-    fi
-
-    if [ ! -f lib/cmark/ext/libcmark-gfm.a ] || [ ! -f lib/cmark/ext/libcmark-gfm-extensions.a ]; then
-      echo "{{ shard }}: lib/cmark/ext/ has no cmark-gfm archives, so this will fail at" >&2
-      echo "  require \"cmark\" rather than at a spec.  The shard's postinstall builds" >&2
-      echo "  them with cmake, which is not on this host, so they are vendored by hand:" >&2
-      echo >&2
-      echo "    ( cd ui && shards install --skip-postinstall )" >&2
-      echo "    cp \"\$(nix build --no-link --print-out-paths nixpkgs#cmark-gfm)\"/lib/libcmark-gfm*.a ui/lib/cmark/ext/" >&2
-      echo "    ln -s ui/lib lib" >&2
-      echo >&2
-      echo "  Or skip all of it and run the suites where they are pinned: just check" >&2
-      exit 1
     fi
 
     # clay-cr, and only for `ui` -- backend does not depend on it.
