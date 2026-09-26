@@ -372,7 +372,7 @@ check:
     fi
 
 # ---------------------------------------------------------------------
-# The local Crystal loop: `just spec [todotxt|plantuml|raylib-widgets|raylib-compose|backend|ui] [args]`.
+# The local Crystal loop: `just spec [todotxt|plantuml|raylib-widgets|raylib-compose|burl-otel|backend|ui] [args]`.
 #
 # Not a substitute for `just check` -- it runs against this checkout's
 # `lib/`, which is a hand-vendored symlink farm rather than the pinned
@@ -391,29 +391,53 @@ check:
 # early with the vendoring instructions rather than letting Crystal
 # report a missing archive.
 #
+# `burl-otel` goes through `nix develop` too, and for a different C
+# library: it links OpenSSL (the exporter's TLS), which a bare host
+# `crystal` may not find. It requires no shards, so it skips the
+# vendoring guard -- that guard is about the cmark farm, which it never
+# reads. It was missing from this recipe altogether, with nothing
+# recording why, while `checks.burl-otel-spec` ran its specs; the local
+# loop should run what the checks run.
+#
 # The split is not "which shards are small" but **which shards link a C
-# library**, which is why the test below is `!= backend && != ui`
-# rather than a list of the fast ones: a new zero-dependency shard
+# library**, which is why the test below names the ones that link one
+# rather than listing the fast ones: a new zero-dependency shard
 # should get the fast path by default rather than by being remembered.
 
-# The local Crystal loop -- one shard or all six, seconds instead of minutes.
+# The local Crystal loop -- one shard or all seven, seconds instead of minutes.
 spec *ARGS:
     #!/usr/bin/env bash
     set -uo pipefail
     cd "{{ justfile_directory() }}"
     set -- {{ ARGS }}
 
-    shards=(todotxt plantuml raylib-widgets raylib-compose backend ui)
+    # One list. The shard names accepted as the first argument, and the
+    # ones named when it is not one, are both this array; they used to
+    # be three copies in this recipe.
+    all_shards=(todotxt plantuml raylib-widgets raylib-compose burl-otel backend ui)
+    shards=("${all_shards[@]}")
     case "${1:-}" in
-      todotxt|plantuml|raylib-widgets|raylib-compose|backend|ui) shards=("$1"); shift ;;
       "") ;;
       -*) ;;
-      *) echo "unknown shard ${1:?}; expected todotxt, plantuml, raylib-widgets, raylib-compose, backend or ui" >&2; exit 2 ;;
+      *)
+        if printf '%s\n' "${all_shards[@]}" | grep -qxF -- "$1"; then
+          shards=("$1"); shift
+        else
+          # Array slice and a negative index: bash 4.3+ (this box has 5.x). The
+          # bash here lacks the completion builtins (`compgen`), so do not
+          # assume more than that from it.
+          expected="$(printf '%s, ' "${all_shards[@]:0:${#all_shards[@]}-1}")"
+          echo "unknown shard ${1:?}; expected ${expected%, } or ${all_shards[-1]}" >&2; exit 2
+        fi ;;
     esac
 
     rc=0
     for shard in "${shards[@]}"; do
       echo "=== $shard"
+      if [ "$shard" = burl-otel ]; then
+        ( cd "$shard" && nix develop "../#$shard" -c crystal spec --no-color "$@" ) || rc=1
+        continue
+      fi
       if [ "$shard" != backend ] && [ "$shard" != ui ] && command -v crystal >/dev/null; then
         ( cd "$shard" && crystal spec --no-color "$@" ) || rc=1
         continue
@@ -753,7 +777,7 @@ lint:
     # answer, so a scratch file anywhere else is not this gate's
     # business and blocking on it would teach people to skip the gate.
     untracked="$(git ls-files --others --exclude-standard -- \
-      .ameba.yml backend/src todotxt/src plantuml/src raylib-widgets/src raylib-compose/src \
+      .ameba.yml backend/src burl-otel/src todotxt/src plantuml/src raylib-widgets/src raylib-compose/src \
       ui/src play.cr seed_playground.cr)"
     if [ -n "$untracked" ]; then
       echo "refusing to run: nix cannot see these, so ameba would not read them." >&2
