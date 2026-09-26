@@ -675,7 +675,7 @@ describe Burl::UI::Settings do
     it "round-trips a size through the file" do
       with_temp_path do |path|
         settings = Burl::UI::Settings.new
-        settings.set_window_size!(1280, 800)
+        settings.set_window_state!(1280, 800, false)
         settings.save(path)
 
         reloaded = Burl::UI::Settings.load(path)
@@ -688,20 +688,20 @@ describe Burl::UI::Settings do
       # reopens it -- it is simply too big for *that* display, which is
       # `ui.cr`'s problem and is reversible when the desk comes back.
       settings = Burl::UI::Settings.new
-      settings.set_window_size!(3840, 2160)
+      settings.set_window_state!(3840, 2160, false)
       settings.window_size.should eq({3840, 2160})
     end
 
     it "clamps up to the min-size floor on write" do
       settings = Burl::UI::Settings.new
-      settings.set_window_size!(120, 40)
+      settings.set_window_state!(120, 40, false)
       settings.window_size.should eq({Burl::UI::Settings::MIN_WINDOW_WIDTH,
                                       Burl::UI::Settings::MIN_WINDOW_HEIGHT})
     end
 
     it "clamps up to the floor on read too, for a hand-edited file" do
       # `JSON::Serializable` writes the property directly and never
-      # passes through `#set_window_size!`, and `set_window_min_size`
+      # passes through `#set_window_state!`, and `set_window_min_size`
       # constrains a window manager rather than `InitWindow`. So the
       # read is the only thing between this file and a window with no
       # room for #330's settings panel above the footer.
@@ -725,6 +725,97 @@ describe Burl::UI::Settings do
         # before it: a settings.json with no window keys has no opinion
         # to preserve, so it gets whatever the current default is.
         settings.window_size.should eq({1440, 900})
+      end
+    end
+
+    # Open 359, the first of its three causes: a save made for any other
+    # reason -- the recents write runs on every launch -- used to write
+    # the default size out as a value, and a later default could never
+    # reach that file again. That is how Paul's came to say 800x450.
+    it "does not write a size nobody chose when saving for another reason" do
+      with_temp_path do |path|
+        File.write(path, %({"font_size":14}))
+        settings = Burl::UI::Settings.load(path)
+        settings.record_recent!("/tmp/a.burl")
+        settings.save(path)
+        stored = JSON.parse(File.read(path)).as_h
+        stored.has_key?("recent_paths").should be_true
+        stored.has_key?("window_width").should be_false
+        stored.has_key?("window_height").should be_false
+        stored.has_key?("window_maximized").should be_false
+      end
+    end
+
+    it "round-trips maximised beside the restored size" do
+      with_temp_path do |path|
+        settings = Burl::UI::Settings.new
+        settings.set_window_state!(1100, 700, true)
+        settings.save(path)
+
+        reloaded = Burl::UI::Settings.load(path)
+        reloaded.window_size.should eq({1100, 700})
+        reloaded.window_maximized?.should be_true
+      end
+    end
+
+    it "reads a file with no maximised key as not maximised" do
+      with_temp_path do |path|
+        File.write(path, %({"window_width":1100,"window_height":700}))
+        Burl::UI::Settings.load(path).window_maximized?.should be_false
+      end
+    end
+
+    it "keeps the size unwritten when a maximised session never saw one" do
+      with_temp_path do |path|
+        settings = Burl::UI::Settings.new
+        settings.set_window_state!(nil, nil, true)
+        settings.save(path)
+        stored = JSON.parse(File.read(path)).as_h
+        stored["window_maximized"].as_bool.should be_true
+        stored.has_key?("window_width").should be_false
+        Burl::UI::Settings.load(path).window_size.should eq({1440, 900})
+      end
+    end
+
+    # The third cause: two burls, one file. `first` remembers its window
+    # on the way out; `second` loaded the old state at launch and then
+    # saves for an unrelated reason. Measured under marco before this
+    # guard existed: the file went 800x450 -> 1100x700 -> 800x450.
+    it "does not put a stale window state back when saving for another reason" do
+      with_temp_path do |path|
+        File.write(path, %({"window_width":800,"window_height":450}))
+        first = Burl::UI::Settings.load(path)
+        second = Burl::UI::Settings.load(path)
+
+        first.set_window_state!(1100, 700, true)
+        first.save(path)
+        second.set_context_pane_width!(300)
+        second.save(path)
+
+        reloaded = Burl::UI::Settings.load(path)
+        reloaded.window_size.should eq({1100, 700})
+        reloaded.window_maximized?.should be_true
+        reloaded.context_pane_width.should eq(300)
+      end
+    end
+
+    # The control for the one above: the guard must not stop a process
+    # that DID set the window state from writing it -- the last window
+    # closed is the one reopened.
+    it "still writes the window state of the process that set it" do
+      with_temp_path do |path|
+        File.write(path, %({"window_width":800,"window_height":450}))
+        first = Burl::UI::Settings.load(path)
+        second = Burl::UI::Settings.load(path)
+
+        first.set_window_state!(1100, 700, true)
+        first.save(path)
+        second.set_window_state!(900, 600, false)
+        second.save(path)
+
+        reloaded = Burl::UI::Settings.load(path)
+        reloaded.window_size.should eq({900, 600})
+        reloaded.window_maximized?.should be_false
       end
     end
   end

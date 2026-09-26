@@ -606,6 +606,23 @@ module Burl
       # from the titlebar, and GLFW has to be reading `_NET_WM_STATE`
       # for that to register.
       getter restored_window_size : Tuple(Int32, Int32)? = nil
+      # Whether the window was maximised on the last frame it was
+      # visible (Open 359). Nil until the first such frame. Sampled
+      # beside `@restored_window_size`, and for its reason: the window
+      # is still up when `#shutdown!` runs, but a minimised one no longer
+      # says reliably what it was.
+      @window_was_maximized : Bool? = nil
+      # The state `ui.cr` asked the window to open in: the stored size
+      # after the monitor clamp, and the stored maximised flag. What
+      # `#remember_window_size!` measures "did the person change it"
+      # against -- the request rather than the first frame, because a
+      # maximise is asynchronous and the first frame may predate it.
+      @window_opened_as : { {Int32, Int32}, Bool }? = nil
+
+      def window_opened_as!(size : {Int32, Int32}, maximized : Bool) : Nil
+        @window_opened_as = {size, maximized}
+      end
+
       # The four pane rectangles Clay placed this frame (#211,
       # ADR-0028). The `@tree_pane_width`/`@body_pane_x`/
       # `@body_pane_width`/`@context_pane_x`/`@context_pane_width` below
@@ -2098,28 +2115,38 @@ module Burl
       # forget the size they work at, and the presence test is what says
       # so.
       #
-      # ## Why a session spent maximised writes nothing
+      # ## Two things are written: the restored size, and maximised
       #
-      # `@restored_window_size` is nil in exactly one case: this window
-      # was maximised from its first frame to its last, so there is no
-      # restored size to remember. Leaving the stored value alone is the
-      # answer to both halves of "maximized means nothing and we
-      # remember the last window size not the maximized" -- the
-      # maximised size is not recorded, and the last size the person
-      # actually chose survives a session they happened to spend
-      # maximised, which is the behaviour that makes the feature feel
-      # like it works rather than like it forgets.
+      # #331 wrote only the size, and a session spent maximised wrote
+      # nothing -- "maximized means nothing and we remember the last
+      # window size not the maximized". The first half of that is kept:
+      # the maximised *size* is never recorded, and the size written is
+      # the last one the window had while not maximised, which is what
+      # un-maximising should return to. The second half was Open 359:
+      # Paul runs burl maximised, so every session of his wrote nothing,
+      # and burl reopened un-maximised at a size he had never chosen.
+      # So the flag is written beside the size, and `ui.cr` maximises
+      # on the way up when it is set.
       #
-      # It also makes the first-run case fall out with no branch of its
-      # own: a `settings.json` that has never held a window size loads
-      # `DEFAULT_WINDOW_WIDTH`/`_HEIGHT`, so "keep what is stored" and
-      # "fall back to the default" are the same sentence there.
+      # `@restored_window_size` is nil when this window was maximised
+      # from its first frame to its last (or only ever reported sizes
+      # below the floor, which `#recompute_layout!` drops). Then there
+      # is no restored size to remember, and the stored one -- possibly
+      # none -- is carried forward untouched rather than replaced by the
+      # default, which would pin today's default into the file as
+      # though somebody had chosen it. That pinning is how Paul's file
+      # came to say 800x450. `@window_was_maximized` is nil only when no
+      # visible frame was ever drawn, and then nothing is written.
       #
-      # A window that was never resized at all needs no case either. It
-      # samples the size it opened at on every frame and would write
-      # that same pair straight back, which the equality test below
-      # turns into no write at all -- so quitting burl repeatedly does
-      # not rewrite `settings.json` for nothing.
+      # Two comparisons gate the write. The first is against
+      # `@window_opened_as`, the state `ui.cr` opened this window in: a
+      # window nobody resized or (un)maximised writes nothing. The
+      # second burl of two is why that matters. Without it, the one
+      # closed last wrote whatever it had opened at over the size the
+      # person had just chosen in the other. The second is against the
+      # file, re-read here, not `@settings`, which another burl may have
+      # overtaken. Between them, quitting burl repeatedly does not
+      # rewrite `settings.json` for nothing.
       # The width `@context_splitter` starts at (#451): the one the
       # last session left, or `DEFAULT_CONTEXT_PANE_W` on a first run.
       #
@@ -2247,9 +2274,28 @@ module Burl
 
       private def remember_window_size! : Nil
         return if ENV["BURL_UI_WINDOW"]?
-        return unless size = @restored_window_size
-        return if size == {@settings.window_width, @settings.window_height}
-        @settings.set_window_size!(size[0], size[1])
+        return if (maximized = @window_was_maximized).nil?
+        size = @restored_window_size
+        # A window nobody resized or (un)maximised says nothing about the
+        # person, so it writes nothing -- even when the file says
+        # otherwise, because the file then holds what another burl was
+        # changed to, and that is the choice to keep.
+        # A nil `size` changed nothing about the size: the window was
+        # maximised throughout.
+        if opened = @window_opened_as
+          return if maximized == opened[1] && (size.nil? || size == opened[0])
+        end
+        # Against the FILE rather than `@settings`: another burl may have
+        # written since this one loaded, and "unchanged" has to mean
+        # unchanged from what the next launch will read.
+        stored = Settings.load
+        now = size ? {size[0], size[1], maximized} : {*stored.window_size, maximized}
+        return if now == {*stored.window_size, stored.window_maximized?}
+        if size
+          @settings.set_window_state!(size[0], size[1], maximized)
+        else
+          @settings.set_window_state!(stored.window_width, stored.window_height, maximized)
+        end
         @settings.save
       rescue
         # A preferences file that cannot be written costs the remembered
@@ -4492,7 +4538,7 @@ module Burl
         # place in burl that asks how big it is, so it is the one place
         # that can answer "how big was it last, not counting maximised".
         #
-        # The floor test is **not** the clamp `Settings#set_window_size!`
+        # The floor test is **not** the clamp `Settings#set_window_state!`
         # applies, and conflating the two would be wrong. A reported
         # size below `set_window_min_size`'s 500x300 is not a small
         # window that wants rounding up; it is the window manager
@@ -4502,7 +4548,15 @@ module Burl
         # never had and quietly replace the one they did. Dropping it
         # keeps the last real sample, which is the right answer for
         # every reading of the anomaly.
-        unless Raylib.window_maximized?
+        #
+        # Open 359's maximised flag is sampled here too, skipping a
+        # minimised frame: whether an iconified maximised window still
+        # reads as maximised is the window manager's call, and what a
+        # person reopening burl wants is the state it was last *visible*
+        # in.
+        maximized = Raylib.window_maximized?
+        @window_was_maximized = maximized unless Raylib.window_minimized?
+        unless maximized
           if @window_w >= Settings::MIN_WINDOW_WIDTH && @window_h >= Settings::MIN_WINDOW_HEIGHT
             @restored_window_size = {@window_w, @window_h}
           end
