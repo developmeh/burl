@@ -1030,6 +1030,114 @@ describe Burl::Merkle do
       end
     end
 
+    # #573: `#garbage_bytes` remembers its answer and brings it up to date
+    # rather than walking the whole graph on every autosave. Each example
+    # checks the remembered answer against a FRESH handle's full walk,
+    # which is the definition, and counts which path answered.
+    describe "the remembered answer (#573)" do
+      it "follows edits without walking, and agrees with a full walk" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          leaf = notes.create(notes.create(nil, "Root").id, "Leaf")
+          merkle = notes.merkle
+          merkle.garbage_bytes.should eq(0)
+          merkle.garbage_walks.should eq(1)
+          10.times { |i| notes.set_body(leaf.id, "revision #{i}") }
+          merkle.garbage_bytes.should eq(Burl::Merkle.new(db.db).garbage_bytes)
+          merkle.garbage_walks.should eq(1)
+        end
+      end
+
+      # The ordering trap `Database#needs_compaction?` names, with the
+      # answer already remembered: history-only bloat appears by retiring
+      # roots, and a retired root must force the walk, or the gate would
+      # keep the "0" it remembered and never fire (#194's failure). The
+      # walk is rate-limited (`GARBAGE_REWALK_WINDOW`), so the gate may
+      # fire up to one window late -- and must fire once it has passed.
+      it "still sees history-only bloat once a root is retired: late by at most one window, never lost" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          note = notes.create(nil, "Churn")
+          body = "x" * 40_000
+          60.times { |i| notes.set_body(note.id, "#{body}#{i}") }
+          db.save
+          t0 = Time.utc
+          db.needs_compaction?(at: t0).should be_false
+          walks = db.merkle.garbage_walks
+
+          db.merkle.prune_checkpoints!(0, 0, 0)
+          inside = t0 + Burl::Merkle::GARBAGE_REWALK_WINDOW - 1.second
+          db.needs_compaction?(at: inside).should be_false
+          db.merkle.garbage_walks.should eq(walks)
+
+          past = t0 + Burl::Merkle::GARBAGE_REWALK_WINDOW
+          db.needs_compaction?(at: past).should be_true
+          db.merkle.garbage_walks.should eq(walks + 1)
+          db.garbage_bytes(at: past).should be > Burl::Database::COMPACT_MIN_BYTES
+          db.garbage_bytes(at: past).should eq(Burl::Merkle.new(db.db).garbage_bytes)
+        end
+      end
+
+      # A new root can reach remembered garbage again -- a pin of an old
+      # version, or a revert to content a retired checkpoint held. The
+      # walk descends into the remembered garbage, so it leaves it.
+      it "takes remembered garbage back when a new root reaches it" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          note = notes.create(nil, "Churn")
+          notes.set_body(note.id, "old")
+          old_root = notes.merkle.root_hash
+          notes.set_body(note.id, "new")
+          merkle = notes.merkle
+          merkle.prune_checkpoints!(0, 0, 0)
+          before = merkle.garbage_bytes
+          before.should be > 0
+          walks = merkle.garbage_walks
+
+          merkle.pin!("old-version", old_root)
+          after = merkle.garbage_bytes
+          after.should be < before
+          after.should eq(Burl::Merkle.new(db.db).garbage_bytes)
+          merkle.garbage_walks.should eq(walks)
+        end
+      end
+
+      it "walks again after objects are deleted behind its back" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          note = notes.create(nil, "Churn")
+          5.times { |i| notes.set_body(note.id, "revision #{i}") }
+          notes.merkle.prune_checkpoints!(0, 0, 0)
+          remembering = Burl::Merkle.new(db.db)
+          remembering.garbage_bytes.should be > 0
+          walks = remembering.garbage_walks
+
+          # A different handle collects: the remembering one was not told.
+          Burl::Merkle.new(db.db).gc!
+          remembering.garbage_bytes.should eq(0)
+          remembering.garbage_walks.should eq(walks + 1)
+        end
+      end
+
+      # An object that arrives with no new root reaching it -- here an
+      # orphan written by hand -- is either new garbage or hung under an
+      # OLD object (a rehydrate), and only a full walk can tell which.
+      it "walks again when an object arrives that no new root reaches" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          notes.create(nil, "Root")
+          merkle = notes.merkle
+          merkle.garbage_bytes.should eq(0)
+          walks = merkle.garbage_walks
+
+          db.db.exec("INSERT INTO objects (hash, kind, size, body) VALUES (?, 'note', 5, 'stray')",
+            Bytes.new(32, 7_u8))
+          merkle.garbage_bytes.should eq(5 + Burl::Merkle::OBJECT_ROW_OVERHEAD)
+          merkle.garbage_walks.should eq(walks + 1)
+        end
+      end
+    end
+
     it "counts the edge rows that cascade, not only the bodies" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)

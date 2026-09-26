@@ -3267,6 +3267,11 @@ module Burl
     # highest are small files with fewer, fatter rows per page.
     OBJECT_ROW_OVERHEAD = 100_i64
 
+    # How long `#garbage_bytes` lets a lost root go without the full walk
+    # it forces -- the most the compaction gate can be late by. See
+    # `#garbage_bytes`, "Exact for stable roots".
+    GARBAGE_REWALK_WINDOW = 10.minutes
+
     # Bytes the collector would hand back: the serialisations of every
     # object no root reaches, **plus the rows that go with them**.
     #
@@ -3307,42 +3312,230 @@ module Burl
     # itself is smaller (155), which only widens this method's own
     # margin, never narrows it.
     #
-    # ## Why the subtraction, still
+    # ## Why it is usually not a walk any more (#573)
     #
-    # **Everything minus what is reachable**, rather than the anti-join
-    # the question is literally asking. That phrasing is not style: an
-    # anti-join has to consider every object, and this way the only set
-    # that gets walked row by row is the reachable one, which is the live
-    # tree plus whatever history somebody pinned — hundreds of rows, not
-    # tens of thousands. Measured over a 26k-object store, the three
-    # phrasings are 87 ms (`SUM(LENGTH(body)) ... NOT IN`), 59 ms (the
-    # same subtraction over `LENGTH(body)`) and 3.9 ms (this one, over the
-    # `size` column and its index). `Database#needs_compaction?` asks this
-    # on every autosave tick, which is what makes the difference matter.
+    # The walk is the cost, and it is proportional to the whole store, not
+    # to the garbage. Every save keeps its predecessor as a checkpoint, so
+    # until the tiering policy retires some, *everything* is reachable and
+    # the answer is 0 -- which #569 measured taking ~7.6 s on a 4000-note,
+    # 185 MB notebook (262k objects, 720k edges), on every autosave. The
+    # 8.6 ms that `Database#needs_compaction?` used to quote was a 500-note
+    # file, and the cost is superlinear: 0.2 s at 16k objects, 0.9 s at
+    # 65k, 2.1 s at 131k, 7.6 s at 262k (`backend/db/garbage_gate_bench.cr`).
     #
-    # The two counts below join that same `reachable` set and keep the
-    # shape; on `burl.burl` they take the query from 7 ms to 16 ms, which
-    # is still once-per-autosave work and not per-frame work.
-    def garbage_bytes : Int64
-      body_bytes, object_rows, edge_rows =
-        @db.query_one(<<-SQL, as: {Int64, Int64, Int64})
-          #{REACHABLE_CTE}
-          SELECT (SELECT COALESCE(SUM(size), 0) FROM objects)
-               - (SELECT COALESCE(SUM(o.size), 0)
-                  FROM reachable r JOIN objects o ON o.hash = r.hash),
-                 (SELECT COUNT(*) FROM objects)
-               - (SELECT COUNT(*)
-                  FROM reachable r JOIN objects o ON o.hash = r.hash),
-                 (SELECT COUNT(*) FROM object_edges)
-               - (SELECT COUNT(*) FROM object_edges e
-                  JOIN reachable r ON e.parent_hash = r.hash)
-          SQL
-      body_bytes +
-        object_rows * OBJECT_ROW_OVERHEAD +
-        edge_rows * EDGE_ROW_BYTES
+    # So the answer is remembered, and brought up to date instead of being
+    # recomputed. That is exact, not an estimate, because of three facts
+    # about the store, each of which is checked rather than assumed:
+    #
+    # 1. **Reachability only grows while no root goes away.** An object's
+    #    edges are written once, with the object (`#store`), and never
+    #    change. So if every root hash of the remembered answer is still a
+    #    root hash now, everything that was reachable still is.
+    # 2. **So only two kinds of object can have changed side:** objects
+    #    inserted since (rowid above the remembered maximum), and the
+    #    remembered garbage itself, which a new root can reach again (a
+    #    revert to content a retired checkpoint held). A walk from the
+    #    *new* roots that descends only into those two kinds visits
+    #    exactly what changed -- tens of objects per autosave, not 262k.
+    # 3. **Nothing was deleted or renumbered**, which is what would make
+    #    the rowid test lie. `#gc!` and `#squash_note!` forget the memo
+    #    themselves; for everything else -- another process's `gc!` or
+    #    `VACUUM`, which can renumber rowids -- the count of rows at or
+    #    below the remembered maximum, and the hash at it, must both be
+    #    what they were.
+    #
+    # Anything the walk cannot settle falls back to the full walk: a root
+    # that went away (a checkpoint retired, a pin dropped, a conflict
+    # resolved -- the ways garbage is *made*), a failed check in (3), or a
+    # new object the new roots do not reach (a rehydrate filling in an old
+    # tree's missing children would be one). So the incremental answer
+    # never *adds* garbage; only a full walk can report more, which keeps
+    # `Database#needs_compaction?`'s ordering trap covered: history-only
+    # bloat appears by retiring roots, and retiring roots forces the walk
+    # -- within one `GARBAGE_REWALK_WINDOW`, per the next section.
+    #
+    # ## Exact for stable roots; up to one window late across root loss
+    #
+    # **The walk a lost root forces is rate-limited to one per
+    # `GARBAGE_REWALK_WINDOW`** (the coordinator's ruling on #573,
+    # 2026-09-26). Checkpoint tiering runs in every `Database#save`, and
+    # when there was work at the same hours 48 hours earlier, checkpoints
+    # cross the dense window continuously, so most autosaves would retire
+    # a root and pay the full walk again. Inside the window, the remembered
+    # answer stands unchanged. So across root loss, the gate can fire up to
+    # one window LATE -- never not at all, because the window always
+    # expires, and the next ask after it walks. Compaction is housekeeping,
+    # and ten minutes late costs nothing. For edits against stable roots
+    # the answer is exact. The first ask on a handle always walks, since
+    # there is nothing remembered to stand in for it.
+    #
+    # ## The full walk: the anti-join, now
+    #
+    # `NOT IN (SELECT hash FROM reachable)` over the `size` column,
+    # returning one row per unreachable object, because the incremental
+    # path needs to know *which* objects are garbage and not only how many
+    # bytes. It is also the faster phrasing now that nothing reads a body:
+    # 4.6-5.2 s against 6.8-7.5 s for the old subtraction on the 262k
+    # store, alternated. (The subtraction won at 26k objects when the
+    # anti-join summed `LENGTH(body)`; see #194's history.) An object that
+    # is garbage has its edges counted by the primary key's prefix.
+    def garbage_bytes(at : Time = Time.utc) : Int64
+      memo = @garbage_memo
+      memo = (memo && advance_garbage_memo(memo, at)) || full_garbage_memo(at)
+      @garbage_memo = memo
+      memo.bytes
     end
 
-    # Same subtraction, same reason.
+    # What `#garbage_bytes` remembers between asks. `garbage` is hash =>
+    # {body size, edge rows}; `count` is how many rows sat at or below
+    # `max_rowid`, and `max_hash` which one sat at it.
+    private record GarbageMemo,
+      roots : Set(Bytes),
+      max_rowid : Int64,
+      count : Int64,
+      max_hash : Bytes?,
+      garbage : Hash(Bytes, {Int64, Int64}),
+      walked_at : Time do
+      def bytes : Int64
+        body = 0_i64
+        edges = 0_i64
+        garbage.each_value do |(size, edge_rows)|
+          body += size
+          edges += edge_rows
+        end
+        body + garbage.size.to_i64 * OBJECT_ROW_OVERHEAD + edges * EDGE_ROW_BYTES
+      end
+    end
+
+    @garbage_memo : GarbageMemo? = nil
+
+    # How many times `#garbage_bytes` has walked the whole graph through
+    # this handle -- the claim of #573 is that it usually does not, and
+    # `merkle_spec.cr` counts rather than believes it, as `#objects_read`
+    # does for the tree.
+    getter garbage_walks = 0_i64
+
+    # Drop the remembered answer, so the next ask walks. Called by the
+    # writers in this class that delete objects.
+    def forget_garbage_memo! : Nil
+      @garbage_memo = nil
+    end
+
+    # The root hashes `REACHABLE_CTE` starts from, as a set.
+    private def root_hashes(conn : DB::Connection) : Set(Bytes)
+      roots = Set(Bytes).new
+      conn.query_each(<<-SQL) { |rs| (hash = rs.read(Bytes?)) && roots << hash }
+        SELECT hash FROM merkle_roots
+        UNION SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL
+        UNION SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL
+        UNION SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
+        SQL
+      roots
+    end
+
+    # Where the rowids stand: the maximum, how many rows sit at or below
+    # it, and the hash of the row at it.
+    #
+    # **This makes the steady state O(objects), not constant.** The
+    # COUNT is a full scan of `objects_size_idx` (filtered on rowid) on
+    # every ask. The whole incremental ask measured 51.6 ms at 262k
+    # objects (#569's 4000-note seed), and this COUNT is the part of it
+    # that grows with the store: 20-30 ms of it, warm, measured alone.
+    # Linear, so a million objects extrapolates to roughly 100-200 ms --
+    # not measured. Far below the walk it replaces, and not constant.
+    private def rowid_anchor(conn : DB::Connection, max : Int64? = nil) : {Int64, Int64, Bytes?}
+      max ||= conn.scalar("SELECT COALESCE(MAX(rowid), 0) FROM objects").as(Int64)
+      count = conn.scalar("SELECT COUNT(*) FROM objects INDEXED BY objects_size_idx WHERE rowid <= ?", max).as(Int64)
+      hash = conn.query_one?("SELECT hash FROM objects WHERE rowid = ?", max, as: Bytes)
+      {max, count, hash}
+    end
+
+    # The full walk, remembered.
+    private def full_garbage_memo(at : Time) : GarbageMemo
+      @garbage_walks += 1
+      with_snapshot do |conn|
+        garbage = {} of Bytes => {Int64, Int64}
+        conn.query_each(<<-SQL) { |rs| garbage[rs.read(Bytes)] = {rs.read(Int64), rs.read(Int64)} }
+          #{REACHABLE_CTE}
+          SELECT o.hash, o.size,
+                 (SELECT COUNT(*) FROM object_edges e WHERE e.parent_hash = o.hash)
+          FROM objects o
+          WHERE o.hash NOT IN (SELECT hash FROM reachable)
+          SQL
+        max, count, max_hash = rowid_anchor(conn)
+        GarbageMemo.new(root_hashes(conn), max, count, max_hash, garbage, at)
+      end
+    end
+
+    # `memo` brought up to date without a full walk, or nil when that
+    # cannot be done exactly (see `#garbage_bytes`).
+    private def advance_garbage_memo(memo : GarbageMemo, at : Time) : GarbageMemo?
+      with_snapshot do |conn|
+        roots = root_hashes(conn)
+        # A root went away, so garbage may have appeared and only a full
+        # walk can say how much. At most one per `GARBAGE_REWALK_WINDOW`:
+        # inside it, the remembered answer stands, unchanged.
+        unless memo.roots.subset_of?(roots)
+          next at - memo.walked_at < GARBAGE_REWALK_WINDOW ? memo : nil
+        end
+        next nil unless rowid_anchor(conn, memo.max_rowid) == {memo.max_rowid, memo.count, memo.max_hash}
+
+        new_roots = roots - memo.roots
+        garbage = memo.garbage.dup
+        # The walk: from each new root, into objects inserted since the
+        # memo or held in its garbage, and nowhere else.
+        seen = Set(Bytes).new
+        frontier = new_roots.to_a
+        until frontier.empty?
+          hash = frontier.pop
+          next if seen.includes?(hash)
+          rowid = conn.query_one?("SELECT rowid FROM objects WHERE hash = ?", hash, as: Int64)
+          next unless rowid
+          next unless rowid > memo.max_rowid || garbage.has_key?(hash)
+          seen << hash
+          garbage.delete(hash)
+          conn.query_each("SELECT child_hash FROM object_edges WHERE parent_hash = ?", hash) do |rs|
+            frontier << rs.read(Bytes)
+          end
+        end
+        # Every object inserted since must have been reached; one that was
+        # not is either new garbage or reached through an OLD object (a
+        # rehydrate), and only the full walk can tell which.
+        # The same pass moves the anchor, so it is not counted twice.
+        unreached = false
+        max, count, max_hash = memo.max_rowid, memo.count, memo.max_hash
+        conn.query_each("SELECT rowid, hash FROM objects WHERE rowid > ? ORDER BY rowid", memo.max_rowid) do |rs|
+          max = rs.read(Int64)
+          hash = rs.read(Bytes)
+          max_hash = hash
+          count += 1
+          unreached = true unless seen.includes?(hash)
+        end
+        next nil if unreached
+
+        GarbageMemo.new(roots, max, count, max_hash, garbage, memo.walked_at)
+      end
+    end
+
+    # One consistent read of the store for the memo's several queries: a
+    # deferred transaction on one connection, so a writer committing in
+    # between cannot make the root set and the rowids disagree. Inside a
+    # caller's window the window already is that snapshot.
+    private def with_snapshot(& : DB::Connection -> T) : T forall T
+      session = @db
+      return yield session if session.is_a?(DB::Connection)
+      session.using_connection do |conn|
+        conn.exec("BEGIN")
+        begin
+          yield conn
+        ensure
+          conn.exec("COMMIT")
+        end
+      end
+    end
+
+    # How many objects no root reaches. The subtraction `#garbage_bytes`
+    # used before #573; nothing asks it on the autosave path.
     def garbage_count : Int64
       @db.scalar(<<-SQL).as(Int64)
         #{REACHABLE_CTE}
@@ -3372,6 +3565,7 @@ module Burl
       # of a frozen snapshot (#316, #319). `Database#compact!` is the
       # caller, and `burl-mcp` reaches it.
       transactional do
+        forget_garbage_memo!
         @db.exec(<<-SQL).rows_affected
           #{REACHABLE_CTE}
           DELETE FROM objects WHERE hash NOT IN (SELECT hash FROM reachable)
@@ -3428,6 +3622,7 @@ module Burl
     def squash_note!(stable_id : String) : Int64
       prefix = Merkle.note_prefix(stable_id)
       transactional do
+        forget_garbage_memo!
         @db.exec(<<-SQL, prefix.bytesize, prefix).rows_affected
           #{REACHABLE_CTE}
           DELETE FROM objects
