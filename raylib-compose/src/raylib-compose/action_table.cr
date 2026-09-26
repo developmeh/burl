@@ -16,16 +16,26 @@ module RaylibCompose
   # - A second registration under a name already taken raises
   #   `DuplicateAction`. With a Hash, `merge!` of two tables that both
   #   define a name keeps the later one, and nothing says the earlier is
-  #   now unreachable.
+  #   now unreachable. **It sees only what is registered**: a Hash literal
+  #   handed to `#merge!` that names a verb twice has already kept the
+  #   second before this table is asked, so a repeat inside one literal is
+  #   the literal's to refuse (burl wraps each of its tables in a
+  #   compile-time `verb_table` for that).
   # - Looking up a name nothing registered raises `UnknownAction`, which
   #   names it. `UnknownAction` is a `KeyError`, so a caller that rescued
   #   the Hash's error still catches this one.
   #
-  # **Every dispatch passes one observer**, set with `#observe`: the proc
-  # each name resolves to is the registered one wrapped once, at
-  # registration, in a call to the observer. So a key, a menu entry and a
-  # script that name the same verb are seen to reach the same entry, and
-  # the observer costs a nil check per dispatch while it is unset.
+  # **Every dispatch passes one observer**, set with `#observe`. The
+  # wrapper is built once per verb, at registration, but it reads the
+  # observer at DISPATCH: so an observer set after the verbs are
+  # registered still sees every dispatch, and one set before sees them
+  # too. Both orders are correct (the support seat, on #571 slice 6,
+  # found this comment saying only the first half, which read as though
+  # an observer must exist before registration -- and a reader who
+  # believed it would have "fixed" the dispatch-time read and silently
+  # killed `BURL_UI_ACTION_LOG`). So a key, a menu entry and a script
+  # that name the same verb are seen to reach the same entry, and the
+  # observer costs a nil check per dispatch while it is unset.
   class ActionTable
     class DuplicateAction < Exception
     end
@@ -44,6 +54,8 @@ module RaylibCompose
       if @table.has_key?(name)
         raise DuplicateAction.new("action #{name.inspect} is registered twice; the second would silently replace the first")
       end
+      # `@observer` is read here, when the verb is dispatched, not when it
+      # is registered -- see the class comment.
       @table[name] = -> {
         @observer.try &.call(name)
         action.call
@@ -84,7 +96,8 @@ module RaylibCompose
     end
 
     # Called with each verb's name as it is dispatched, before the verb
-    # runs. One observer; setting it replaces the last.
+    # runs. One observer; setting it replaces the last. It may be set
+    # before or after the verbs are registered.
     def observe(&observer : String -> Nil) : Nil
       @observer = observer
     end

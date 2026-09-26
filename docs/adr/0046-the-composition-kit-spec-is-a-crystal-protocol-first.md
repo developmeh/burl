@@ -251,8 +251,18 @@ from the Hash it replaces:
   which building its `App` proves. A literal colliding with a minted
   family (`open-recent:0`) is caught at startup, where the Hash had kept
   whichever came second.
+  - **Corrected 2026-09-26** (the support seat): `@actions` is fed by
+    **16** tables, not 14. `build_actions` merges 14, and `App#initialize`
+    chains `import_pick_actions` and `read_actions`.
+  - Every one of the 16 is a Hash literal, so a verb one table names
+    twice had collapsed before `DuplicateAction` could see it. The table
+    catches a name two tables share; a name one table repeats is refused
+    at compile time by burl's `verb_table` macro, which wraps each
+    literal.
 - **Every dispatch passes one observer.** Each verb is wrapped once at
-  registration, so a key, a menu entry and a script that name the same
+  registration, and the wrapper reads the observer at dispatch, so the
+  observer may be set before or after (burl sets it before any table is
+  merged). So a key, a menu entry and a script that name the same
   verb are seen to reach the same entry. burl exposes it as
   `BURL_UI_ACTION_LOG` (one name per line, unset by default), which is
   how the real display shows the key and the menu routes, because a

@@ -7,7 +7,7 @@ module Burl
     # merged.
     class App
       private def find_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # Find-as-you-type (this item) -- see `app_find.cr` for the
           # panel itself. Ctrl/Cmd+F opens it (#150), as does the File
           # menu's "Find" row (#151); every other entry below is
@@ -65,11 +65,11 @@ module Burl
           # owns the text. This is the way *to* that place, which is what
           # a read-only aggregate is for.
           "tasks-open" => -> { open_selected_task! },
-        }
+        })
       end
 
       private def search_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # The search drawer (#496, #499). `search` toggles the strip and
           # its keys; the rest are the drawer's controls, one named action
           # each because the kinds, the match modes and `lines` are closed
@@ -129,7 +129,7 @@ module Burl
           "search-filter-up"     => -> { move_search_picker_selection(-1) },
           "search-filter-down"   => -> { move_search_picker_selection(1) },
           "search-tag-drop"      => -> { drop_last_search_tag! },
-        }
+        })
       end
     end
   end

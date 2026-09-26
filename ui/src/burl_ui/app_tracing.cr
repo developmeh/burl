@@ -562,7 +562,7 @@ module Burl
       # whether an editor talks to the network is the last one that
       # should be exercised by a path no test takes.
       private def tracing_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # The door, from the settings panel's `Tracing...` row and from
           # a scripted step — `"theme-editor"`'s shape exactly.
           "tracing" => -> { open_tracing_panel! },
@@ -575,7 +575,7 @@ module Burl
           "tracing-toggle"     => -> { toggle_tracing_enabled! },
           "tracing-focus-next" => -> { tracing_focus_next! },
           "tracing-test"       => -> { send_test_span! },
-        }
+        })
       end
     end
   end

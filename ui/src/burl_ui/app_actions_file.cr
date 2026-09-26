@@ -9,7 +9,7 @@ module Burl
     # merged.
     class App
       private def file_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # File menu (this session) -- see `app_file_menu.cr` for the
           # panel itself, and for why F10 opens it. Every entry in the
           # dropdown dispatches through this same table by name, exactly
@@ -107,11 +107,11 @@ module Burl
             open_file_browser!(BrowsePurpose::ImportCopy)
             nil
           },
-        }
+        })
       end
 
       private def merge_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           # "Resolve conflicts (n)" (#230). `#open_conflicts!` has been
           # here since #149 with exactly one caller -- `#import_copy!`, on
           # the frame a conflicted drain landed -- so a queue that was not
@@ -203,11 +203,11 @@ module Burl
             merge_editor_cancel!
             nil
           },
-        }
+        })
       end
 
       private def export_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           "export-sql" => -> {
             @file_menu.close
             open_file_browser!(BrowsePurpose::ExportSql)
@@ -273,7 +273,7 @@ module Burl
             @quit_requested = true
             nil
           },
-        }
+        })
       end
     end
   end

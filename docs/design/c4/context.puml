@@ -10,7 +10,7 @@ System(burl, "burl", "Native desktop knowledge base. One portable .burl file per
 System_Ext(assistant, "Assistant (MCP client)", "Claude Code or any MCP client. Launches burl-mcp against the same open file (ADR-0015).")
 System_Ext(transport, "File transports", "Box / Drive / rsync / mail. Carry a published copy, never the live file (ADR-0017).")
 System_Ext(peer, "Another device", "Future sync peer. Merge resolver and transport are unbuilt (ADR-0016 parts 6-7).")
-System_Ext(uikit, "UI composition kit", "Separate future project, outlined in 0004-bounded-contexts.md. Would consume raylib-widgets and the action-table pattern; burl becomes its first consumer.")
+System_Ext(uikit, "UI composition kit (raylib-compose)", "A shard in this repo since #571 (0004-bounded-contexts.md, What was built). burl is its first consumer; raylib-widgets is a sibling, not its dependency. Its data layer is still the destination (ADR-0046).")
 
 Rel(owner, burl, "Uses", "keyboard / mouse")
 Rel(assistant, burl, "Reads and edits notes while open", "MCP over stdio")

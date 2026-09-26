@@ -32,7 +32,7 @@ module Burl
       # The picker's own action names, merged into `@actions` by
       # `App#initialize` so a script can drive it without a pixel.
       private def import_pick_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           "import-pick-up"     => -> { move_import_pick(-1); nil },
           "import-pick-down"   => -> { move_import_pick(1); nil },
           "import-pick-open"   => -> { import_pick_choose!(@import_pick_index); nil },
@@ -42,7 +42,7 @@ module Burl
           # reaches the browser's own key handling, so the browser's
           # back-to-the-picker arm needs a name to be photographed.
           "browse-back" => -> { browse_escape!; nil },
-        } of String => Proc(Nil)
+        } of String => Proc(Nil))
       end
 
       private def reset_import_pick_selection! : Nil

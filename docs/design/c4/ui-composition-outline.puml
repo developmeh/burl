@@ -1,30 +1,38 @@
 @startuml ui-composition-outline
 !include <C4/C4_Container>
 
-title Outline — the UI composition kit (separate future project, not started)
+' Updated 2026-09-26 for #571 slice 7: the kit as built (raylib-compose/,
+' measured at 44b34494), with the data layer it was first outlined around
+' kept as the destination (ADR-0046). 0004-bounded-contexts.md, "What was
+' built", names the file behind every box. The 2026-08-15 outline is in
+' this file's git history.
+
+title UI composition kit — raylib-compose, as built for #571 (and the data layer still to come)
 
 Person(owner, "Owner", "Requests a feature in words")
-System_Ext(agent, "Composing assistant", "Turns a feature request into a UI spec + action wiring")
+System_Ext(agent, "Composing assistant", "Future. Turns a feature request into a UI spec. Waits on the data layer (ADR-0046).")
 
-System_Boundary(kit, "UI composition kit") {
-  Container(spec, "UI spec", "data, not code", "Declarative description of panes, widgets, bindings. The thing an assistant can write and a human can diff.")
-  Container(engine, "Composition engine", "Crystal", "Instantiates widget-kit state from a spec; owns layout recompute and the update/draw split burl already enforces.")
-  Container(actions, "Action table", "named zero-argument verbs", "Lifted from burl's build_actions pattern: keys, menus, scripts and agents all dispatch through one table, so wiring a behaviour and making it testable are the same act.")
-  Container(adapter, "Renderer adapter", "raylib today", "The only layer allowed to name a renderer type. Widgets stay logic-only, callers own drawing - the raylib-widgets contract, kept.")
-  Container(harness, "Verification harness", "scripted actions + golden renders + xdotool pass", "Ported from burl: scripts dispatch through the action table; anything input-facing additionally needs the real-pipeline pass.")
+System_Boundary(kit, "raylib-compose (shard in this repo, #571)") {
+  Container(spec, "UI spec, data layer", "data, not code -- NOT BUILT", "The destination (ADR-0046): a declarative, diffable description an assistant writes, designed off the working protocol rather than guessed.")
+  Container(protocol, "Panel / Surface protocols", "Crystal, built", "panel.cr, surface.cr: one declaration yields a surface's name, placement or rectangle, regions, overlay label, draw and update. The set is fixed at compile time (ADR-0047); overlays are inside it (ADR-0048).")
+  Container(canvas, "Canvas and roles", "Crystal, built", "canvas.cr, role.cr: the one paint seam (fill, outline, hrule, text, measure, record, button); a surface paints with a role, never a colour.")
+  Container(actions, "Action table", "Crystal, built", "action_table.cr: named zero-argument verbs; refuses a duplicate name, names an unknown one, and passes every dispatch through one observer.")
+  Container(adapter, "Renderer adapter", "raylib, built", "raylib_adapter.cr: RaylibCanvas and RaylibInput, the only file that names a raylib type (layering-check rule 4).")
 }
 
-System_Ext(widgets, "raylib-widgets", "Already exists, zero-dep. The kit's widget vocabulary.")
-System_Ext(burl, "burl", "First consumer and testbed; its app shell is the hand-written version of what the engine would generate.")
+System_Ext(widgets, "raylib-widgets", "Sibling shard, zero-dep. NOT a kit dependency (ADR-0046, slice 1): a panel owns the widget state it needs.")
+System_Ext(burl, "burl (burl-ui)", "First consumer. App#mode_answer maps every App::Mode to a kit panel or a HostMode; help and the footer draw through the canvas; the rest declare through the kit and draw with their own code.")
+System_Ext(harness, "burl's verification", "The render corpus (507 scenarios, exact at fuzz 0), region-drawn-check, tree-press-check and real-display cases -- in burl, not in the kit.")
 
 Rel(owner, agent, "Asks for a feature")
-Rel(agent, spec, "Writes / edits")
-Rel(engine, spec, "Reads")
-Rel(engine, widgets, "Instantiates and drives")
-Rel(engine, actions, "Registers verbs in")
-Rel(engine, adapter, "Draws through")
-Rel(harness, actions, "Replays scripts against")
-Rel(burl, kit, "Adopts incrementally", "future")
+Rel(agent, spec, "Would write", "future")
+Rel(spec, protocol, "Would compile to", "future")
+Rel(protocol, canvas, "Draws through")
+Rel(canvas, adapter, "Implemented by")
+Rel(burl, protocol, "Declares every panel, pane and strip through")
+Rel(burl, actions, "Dispatches keys, menus and scripts through")
+Rel(burl, widgets, "Uses, beside the kit")
+Rel(harness, burl, "Holds every frame at 0 px")
 
 SHOW_LEGEND()
 @enduml

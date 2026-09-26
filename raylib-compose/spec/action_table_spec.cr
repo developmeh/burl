@@ -44,6 +44,17 @@ describe RaylibCompose::ActionTable do
     log.should eq ["dispatch find", "ran find", "dispatch find", "ran find"]
   end
 
+  # The observer is read at dispatch, so either order works: this one is
+  # set BEFORE the verb is registered, the example above sets it after.
+  it "passes dispatches to an observer set before the verbs were registered" do
+    table = RaylibCompose::ActionTable.new
+    log = [] of String
+    table.observe { |name| log << "dispatch #{name}" }
+    table.register("find", -> { log << "ran find"; nil })
+    table["find"].call
+    log.should eq ["dispatch find", "ran find"]
+  end
+
   it "counts and lists what it holds" do
     table = RaylibCompose::ActionTable.new
     table.merge!({"a" => -> { nil }, "b" => -> { nil }})

@@ -52,8 +52,47 @@ module Burl
       # Anything added to the keyboard model belongs in one of the tables
       # merged here, and a render scenario naming it belongs in
       # ui/spec/render/scenarios.tsv.
+      #
+      # **The 16 tables are Hash literals, and a Hash literal that names a
+      # verb twice keeps the second, silently, before `ActionTable#merge!`
+      # ever sees it** (the support seat, on #571 slice 6). So the
+      # `ActionTable`'s refusal covers a name two tables share, not a
+      # name one table repeats. `verb_table` covers the second: each
+      # table's literal is wrapped in it, and it refuses a repeated key AT
+      # COMPILE TIME, before the Hash exists. Keys are compared as
+      # written, so the same verb spelled once as a string and once
+      # through a constant (`FOO_ACTION`) is not caught here; `ActionTable`
+      # would not see it either, since the literal has already collapsed
+      # it.
+      macro verb_table(literal)
+        {% keys = literal.keys.map(&.stringify) %}
+        {% for key in keys %}
+          {% if keys.select { |k| k == key }.size > 1 %}
+            {% raise "action table literal names #{key.id} twice: a Hash literal keeps the second silently, so the first could never be reached (#571)" %}
+          {% end %}
+        {% end %}
+        {{ literal }}
+      end
+
+      # The empty table the verbs are registered into, with its observer
+      # already set. #571 slice 6: every verb dispatched, one name per
+      # line, goes to `BURL_UI_ACTION_LOG` when it is set -- the instrument
+      # that shows a key, a menu entry and a script reaching the same verb,
+      # since a key is read from raylib and no spec can press one. Set
+      # before any table is merged (the support seat, on slice 6): the
+      # kit reads the observer at dispatch, so after would work too, but
+      # this order is true under either reading of how it works. Unset,
+      # nothing is observed and nothing written.
+      private def new_action_table : RaylibCompose::ActionTable
+        table = RaylibCompose::ActionTable.new
+        if log = ENV["BURL_UI_ACTION_LOG"]?
+          table.observe { |name| File.write(log, "#{name}\n", mode: "a") }
+        end
+        table
+      end
+
       private def build_actions : RaylibCompose::ActionTable
-        actions = RaylibCompose::ActionTable.new
+        actions = new_action_table
         actions.merge!(editing_actions)
         actions.merge!(mode_actions)
         actions.merge!(panel_actions)

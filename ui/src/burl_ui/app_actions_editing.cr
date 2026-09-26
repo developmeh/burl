@@ -8,7 +8,7 @@ module Burl
     # see `app_actions.cr` for how they are merged.
     class App
       private def editing_actions : Hash(String, Proc(Nil))
-        {
+        verb_table({
           "up"    => -> { @tree.move_selection(-1); nil },
           "down"  => -> { @tree.move_selection(1); nil },
           "left"  => -> { @tree.move_left; nil },
@@ -261,7 +261,7 @@ module Burl
             end
             nil
           },
-        }
+        })
       end
     end
   end
