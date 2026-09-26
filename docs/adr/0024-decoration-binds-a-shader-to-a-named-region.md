@@ -705,14 +705,15 @@ and the bench (§6) have landed, in a commit that changes nothing else.
   later. The mode repurposes every click, so entering it by accident is
   the failure to design against.
 - **Only the region under the pointer is outlined**, with a tag naming
-  it. Regions nest, so outlining all 51 at once would draw overlapping
-  outlines.
+  it. Regions nest, so outlining all of them at once (65 promised
+  names at `6f512514`) would draw overlapping outlines.
 - **Every region has a minimum pick target of about 8px.** A region
   thinner than that in either dimension is hit-tested on a strip padded
   out to 8px around it. Where padded strips overlap, the smallest area
   wins, **measured on the padded rectangle**, which is what the pointer
   hit (ruled 2026-09-25). This is `Regions.innermost`'s existing rule
-  (`regions.cr:332`) applied to the padded rectangles. This one rule settles the 2px divider and the 2px
+  (its strict `r.area < best.area`, `regions.cr:376` at `6f512514`)
+  applied to the padded rectangles. This one rule settles the 2px divider and the 2px
   caret (`body.caret` is 2x22 at `[400,8]` in `body-open`), so there is
   no `divider.grab` and no special case. It applies to the Decorate-mode
   hit test only. What is *recorded* and *asserted* stays the drawn
@@ -728,6 +729,49 @@ and the bench (§6) have landed, in a commit that changes nothing else.
   rules it enters `RESERVED`, or goes straight into `PROMISED`, in the
   same commit that draws it, together with the `.rules` line that
   asserts it.
+- **A general region is reached by climbing, with `]` and `[`**
+  (ruled 2026-09-25). A name that the pointer can never win, such as
+  `footer` behind its zones, `panel` behind `panel.<mode>` (the two tie
+  on area), or `tree` behind `tree.guidance_mark`, is reached with `]`,
+  which climbs from the innermost region to its parent. `[` steps back
+  down. `footer.mode` shows the chain under the pointer, innermost first
+  ("footer.menu < footer"), and names the current one. Moving the
+  pointer resets to the innermost region. The rejected alternative was a
+  right-click list of the regions under the pointer, which was declined
+  because it is one more floating surface that would itself need a
+  name, a `modal_overlay` arm and a Budget placement.
+- **You pick what you see** (ruled 2026-09-25). A region is not hit
+  where a floating region drawn after it covers it. Under the bare
+  area rule, the pointer at (190,340) in `search-filter-open-wraps-a-row`
+  would pick `drawer.filter` rectangle 1 (1254 px) *through*
+  `drawer.picker` (23040 px), which covers it completely. That would
+  outline a button nobody can see, over the picker's text. The hit test
+  therefore needs draw order as well as area, and a covered region stays
+  reachable by closing what covers it or by climbing.
+- **Panels are decorated from a `panels >` list** (ruled 2026-09-25).
+  `App` has one `@mode` (`app.cr:94`), every panel is a mode, and
+  Decorate mode is a mode too. So a panel is never open while Decorate
+  mode is up, and "enter Decorate mode with a panel open" cannot happen.
+  Instead the mode line carries `panels >`, which lists the thirteen
+  `panel.*` names. Choosing one opens that panel **frozen**: drawn, with
+  only its regions live to the pick. This is the only mechanism that
+  reaches every panel. A "Decorate this panel..." row in a panel's own
+  menu would reach settings alone, since it is the only panel with a
+  menu. Note that the climb keys and this list are two different ways
+  in, by choice.
+- **With no shaders in the file, the bind panel still opens**
+  (ruled 2026-09-25). It lists only "none" (undecorated), says in one
+  line how a shader arrives (`burl-mcp` or a theme, and the editor
+  later), and greys out Bind. The mode behaves the same whether or not
+  the file carries shaders yet.
+- **A floating panel covers a bound band, and that follows from the
+  draw-order rule rather than being a new ruling.** In
+  `settings-narrow-tree` the tree ends at x=200, so the divider is at
+  x=199, and `panel.settings` spans x=39..341 and y=-1..431. A band bound
+  to the divider is therefore entirely hidden while settings is up, and
+  it reappears unchanged when the panel closes. The decoration visible
+  on that edge is the panel's own (`panel.settings.border`), if one is
+  bound.
 
 #### A target that names a set of rectangles is not covered for free
 
