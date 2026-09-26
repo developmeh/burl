@@ -1,4 +1,4 @@
-# `packages.burl-docs`: the three shards' generated API docs under one
+# `packages.burl-docs`: the site shards' (`siteShards`) generated API docs under one
 # root, plus the check that keeps them building.
 #
 # ## It is named for what it PRODUCES, not for what it consumes
@@ -18,7 +18,7 @@
 #     docs/diagrams  -> checks.burl-diagrams-manifest (src = ../../docs/diagrams)
 #     docs/handoff   -> checks.burl-handoff-order     (copied, not a src=)
 #
-# **Three subdirectories and never `docs/` itself**, and nothing anywhere
+# **One subdirectory per site shard and never `docs/` itself**, and nothing anywhere
 # takes the repo root -- no `src = ../..`, no `src = ./.`, no
 # `inputs.self`.
 #
@@ -36,13 +36,16 @@
 # else answers a question nobody asked.
 #
 # Its own module rather than a fourth derivation inside one of the
-# shards, because it is the only thing here that spans all three and so
+# shards, because it is the only thing here that spans all of them and so
 # belongs to none of them. The *generation* deliberately stays where the
 # sources are -- `backend/`, `ui/` and `raylib-widgets/` each build their
 # own docs off the same `vendorShards` their binaries and specs use. That
 # is the rule `checks.burl-backend-spec` states out loud and the reason
 # is worth repeating: a second dependency list is how the first one
 # quietly stops matching. This module only arranges the results.
+# `todotxt/` (added 2026-09-26) has no shards to vendor, so it builds its
+# docs from its own directory; the rule is about sharing a list, and it
+# has none to share.
 #
 # ## What Crystal calls a doc comment
 #
@@ -106,6 +109,11 @@
           attr = "raylib-widgets-docs";
           desc = [ "Zero-dependency widget toolkit: tree, text editor," "splitter, scrollbar, popup menu. Callers own drawing." ];
         }
+        {
+          dir = "todotxt";
+          attr = "todotxt-docs";
+          desc = [ "A lossless parser and writer for the todo.txt plain-text" "task format. Zero dependencies, plain Crystal over plain records." ];
+        }
       ];
       # `cp` lines aligned on the destination, as they were written by hand.
       pad = name: pkgs.lib.concatStrings (pkgs.lib.genList (_: " ") (21 - builtins.stringLength name));
@@ -117,13 +125,13 @@
     {
       packages.burl-docs = pkgs.runCommand "burl-docs-${burlVersion}"
         {
-          meta.description = "Generated API documentation for burl's three Crystal shards";
+          meta.description = "Generated API documentation for burl's Crystal shards";
         }
         ''
           mkdir -p $out
           ${cpLines}
 
-          # A landing page, because three sibling directories of
+          # A landing page, because sibling directories of
           # generated HTML have no entry point of their own -- each
           # shard's `index.html` knows only about itself.
           cat > $out/index.html <<'HTML'
