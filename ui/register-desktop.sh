@@ -53,10 +53,29 @@
 #     set it. Registering here holds either way rather than depending on
 #     an answer nobody has.
 #
-# The launcher is copied here too, for that third reason alone. Its
-# `Exec=` is already an absolute store path (the flake substitutes it),
-# so copying adds no staleness the profile's own copy did not have --
-# and re-running this after an upgrade re-points both.
+# The launcher is copied here too, for that third reason alone.
+#
+# ## The launcher points at the PROFILE, never at a build (Open, 2026-09-26)
+#
+# The flake substitutes `Exec=` with the build's own store path, and this
+# script used to copy that line as it stood. So the launcher in
+# `XDG_DATA_HOME` named the build that registered it, and after
+# `nix profile upgrade` the menu kept launching the OLD version until
+# somebody re-ran this. Paul hit it on his laptop.
+#
+# Paul's ruling: `Exec=` and `TryExec=` are rewritten to the directory this
+# script was INVOKED from, which is the profile's `bin/` when it was found
+# on PATH (`~/.nix-profile/bin/burl-register-desktop`). That path is
+# derived from `$0` UNRESOLVED -- never `readlink -f`, which would walk
+# the profile's symlinks straight back into the store and rebuild the bug.
+# Only the directory changes; the entry's own binary name stays.
+#
+# And the launcher half is REFUSED, by name, when that directory is in the
+# store (the script was run by its store path, so no profile path exists
+# to point at). The MIME half still happens: the type does not go stale on
+# an upgrade, because it names no path at all. It is also refused if the
+# named binary is not beside this script, or if the path holds whitespace
+# or a quote, which a desktop entry's Exec= cannot carry unescaped.
 #
 # ## It verifies rather than reports
 #
@@ -69,6 +88,7 @@ set -uo pipefail
 prefix="${1:-@prefix@}"
 mime_db="@update_mime_database@"
 desktop_db="@update_desktop_database@"
+store_dir="@store_dir@"
 
 if [ ! -d "$prefix/share" ]; then
   echo "burl-register-desktop: no such directory: $prefix/share" >&2
@@ -90,7 +110,6 @@ for f in "$src_mime" "$src_desktop"; do
 done
 
 install -Dm644 "$src_mime" "$data_home/mime/packages/burl.xml"
-install -Dm644 "$src_desktop" "$data_home/applications/burl.desktop"
 
 if ! "$mime_db" "$data_home/mime" >/dev/null 2>&1; then
   echo "burl-register-desktop: update-mime-database failed on $data_home/mime." >&2
@@ -98,12 +117,41 @@ if ! "$mime_db" "$data_home/mime" >/dev/null 2>&1; then
   exit 1
 fi
 
+# --- the launcher, pointed at the profile (see the header) ---------------
+# `$0` as invoked, made absolute against $PWD but NOT resolved.
+bin_dir="$(dirname -- "$0")"
+case "$bin_dir" in /*) ;; *) bin_dir="$PWD/$bin_dir" ;; esac
+exe_name="$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$src_desktop" | head -1)"
+exe_name="${exe_name##*/}"
+launcher_refused=""
+case "$bin_dir/" in
+  "$store_dir"/*) launcher_refused="it was run from the nix store ($0), so there is no profile path to point Exec= at; run the burl-register-desktop in your profile's bin/ instead" ;;
+esac
+if [ -z "$launcher_refused" ] && [ -z "$exe_name" ]; then
+  launcher_refused="the shipped burl.desktop has no Exec= line to rewrite"
+fi
+if [ -z "$launcher_refused" ] && [ ! -x "$bin_dir/$exe_name" ]; then
+  launcher_refused="there is no $exe_name beside this script in $bin_dir"
+fi
+case "$bin_dir" in
+  *[[:space:]\"\'\&\|]*) launcher_refused="$bin_dir holds whitespace, a quote, & or |, which this rewrite cannot carry into Exec= safely" ;;
+esac
+if [ -n "$launcher_refused" ]; then
+  echo "burl-register-desktop: launcher NOT registered -- $launcher_refused." >&2
+  echo "  The file type below is registered regardless." >&2
+else
+  mkdir -p "$data_home/applications"
+  sed -e "s|^Exec=[^ ]*|Exec=$bin_dir/$exe_name|" -e "s|^TryExec=.*|TryExec=$bin_dir/$exe_name|" \
+    "$src_desktop" >"$data_home/applications/burl.desktop"
+  chmod 644 "$data_home/applications/burl.desktop"
+fi
+
 # Not needed for the type to resolve -- measured -- but a file manager
 # reads `mimeinfo.cache` to build its "Open With" list, and a launcher
 # copied into a directory with no cache is a launcher some of them will
 # not offer. Non-fatal: the type is what this ticket is about, and it is
 # already registered by the time this runs.
-if ! "$desktop_db" "$data_home/applications" >/dev/null 2>&1; then
+if [ -z "$launcher_refused" ] && ! "$desktop_db" "$data_home/applications" >/dev/null 2>&1; then
   echo "burl-register-desktop: note -- update-desktop-database failed on" >&2
   echo "  $data_home/applications. The file type IS registered; some file" >&2
   echo "  managers may not list burl under 'Open With' until that runs." >&2
@@ -123,6 +171,7 @@ if [ -z "$got" ]; then
   echo "burl-register-desktop: registered into $data_home, and could not" >&2
   echo "  verify it -- no xdg-mime on PATH. Everything above happened; this" >&2
   echo "  script simply cannot tell you whether your desktop agrees." >&2
+  [ -n "$launcher_refused" ] && exit 3
   exit 0
 fi
 
@@ -137,9 +186,12 @@ fi
 
 echo "burl-register-desktop: ok -- a .burl now reads as application/x-burl."
 echo "  registered in: $data_home"
+if [ -n "$launcher_refused" ]; then
+  echo "  launcher:      NOT registered -- $launcher_refused."
+  exit 3
+fi
 echo "  launcher:      $data_home/applications/burl.desktop"
+echo "  Exec=          $bin_dir/$exe_name"
 echo
-echo "  Run this again after upgrading burl. The launcher's Exec= is an"
-echo "  absolute store path -- the flake substitutes it so a file manager"
-echo "  does not need burl on PATH -- so an upgraded burl is launched by"
-echo "  the copy in the profile and not by this one until it is refreshed."
+echo "  The launcher runs whatever your profile holds at $bin_dir, so it"
+echo "  follows \`nix profile upgrade\` without being registered again."

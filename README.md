@@ -184,6 +184,11 @@ not installed at all, and double-clicking one does not open burl
 desktop what a `.burl` is and tells you the answer rather than
 reporting success.
 
+Run it by name, from your profile (as above), not by a `/nix/store/...`
+path: the launcher it writes points at your profile's `bin/burl`, so it
+keeps launching whatever `nix profile upgrade` installed. Run from the
+store it registers the file type and refuses the launcher, saying why.
+
 **home-manager users do not need it** — it collects `share/mime` and
 compiles the database itself, which is why this was invisible here for
 three releases: the machine burl is developed on is the working path.
