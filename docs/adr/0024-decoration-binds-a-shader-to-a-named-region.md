@@ -113,6 +113,9 @@ with the rulings §10 records. It does not mean the model is built.
 note 82's phases and #250's acceptance criteria. The next slice is code:
 the `panel.<name>` renames (before any binding exists), the edge regions
 and `footer.mode`, and the first-match fix that §10 says #250 owes.
+(2026-09-26: that slice merged as `9344573c`, with the renames, the
+edges and the first-match fix (`38c8a687`), but not `footer.mode`, which
+no source under `ui/src` emits yet.)
 
 ## Context
 
@@ -385,8 +388,9 @@ on `notes` instead of a row in the binding table, and it lands the same
 way — text-run decoration is a span style, not a binding.
 
 The rectangles come from arithmetic already written. A decorated run is
-laid out the way a selection band (`app_body.cr:1484`) and a spelling
-squiggle (`app_body.cr:1645`) already are, and a run that wraps across
+laid out the way a selection band (`RaylibWidgets::BodySelection.band`,
+drawn from `app_body.cr:3138`) and a spelling squiggle (`#draw_squiggle`,
+`app_body.cr:3364`) already are, and a run that wraps across
 lines is several rectangles — §1's set rule arriving a second time, from
 a different direction and without being planned for.
 
@@ -836,7 +840,10 @@ divider has the invariant (`rules.cr:1643`). `footer.menu`,
   and the finer regions come through `record_region`.
 - **"111 scenarios".** The corpus is 500 goldens with 500 `.rules`.
 - **The caret at `app_body.cr:1511`.** It is at `:3182` now, once per
-  caret. The `:1484` and `:1645` citations in §7 were not re-measured.
+  caret. §7's `:1484` and `:1645` had expired too, and were re-measured
+  on 2026-09-26: at the accepted commit `3d8d754a` neither line was a
+  band or a squiggle any more. §7 now names the two by method, with
+  today's lines beside them. The names outlive the lines.
 - **The schema number.** `CURRENT_VERSION` is 25
   (`backend/src/burl/migrate.cr:239`), and that is a number about the
   world too. The 2026-09-02 rule stands exactly: take
@@ -862,12 +869,17 @@ authored-update is correct and is also the one place where a bug means
 the narrowest possible implementation and a spec that asserts a
 `burl-mcp` write does *not* take it.
 
-**Every promoted region can be asserted, and for a set-valued name the
-assertion does not yet reach past the first rectangle.** This sentence
-used to say every promoted region "gets golden coverage for free". §10
-retracts that: a promised name is guaranteed to be *drawn* by some
-golden, not *asserted*, and the `region` directive reads only the first
-rectangle a name records. The happy half of §1 is still real. The same
+**Every promoted region can be asserted, on every rectangle it
+records.** This sentence used to say every promoted region "gets golden
+coverage for free". §10 retracts that: a promised name is guaranteed to
+be *drawn* by some golden, not *asserted*. It then said the `region`
+directive read only the first rectangle a name records. That stopped
+being true in `38c8a687` (merged as `9344573c`). The Nth `region` line
+now asserts the Nth rectangle (`ui/spec/render/rules.cr:2063-2071`), and
+a file that states a different number of lines from the rectangles the
+name emits fails (`:3979-3986`). That count covers only names the file
+mentions: a name no `.rules` mentions is still asserted by nobody. The
+happy half of §1 is still real. The same
 edit that makes an element decoratable makes it assertable, and
 somebody has to write the assertion.
 
@@ -889,12 +901,19 @@ files or reach the network — but the *social* surface is new, and the
 ADR-0023 §5 now has a distribution channel. Worth watching rather than
 worth blocking.
 
-**The binding table's schema step may cost every existing file a
+**The binding table's schema step will cost every existing file a
 save.** When this was written, v6 and v7 each did, because ADR-0011's
 lean tail is rebuilt on the first open. That is an argument for landing
-any other pending schema change in the same step. Whether a step still
-costs a save was not re-measured on 2026-09-25, so measure it when the
-step is written. The step's number is whatever `CURRENT_VERSION` plus
+any other pending schema change in the same step. Re-read on
+2026-09-26, and still true. `Database.open` saves whenever
+`Migrate.run` reports a write (`backend/src/burl/database.cr:380-383`).
+A `CREATE TABLE` step must report one, because it grows the file
+although it writes no row. That is asserted by
+`backend/spec/migrate_spec.cr:2299` for `to_v13`, on a fixture with no
+ZIP tail, so the save is proved rather than restated. The one exception
+is a checkpoint made busy by another reader, which leaves the tail stale
+until the session's first save (`database.cr:384-396`). The binding
+table's step is the same shape as `to_v13`, so it inherits the save. The step's number is whatever `CURRENT_VERSION` plus
 one is on that day (see Status).
 
 **Decoration ends up with three homes, and that is right rather than
@@ -966,7 +985,7 @@ the fd-1 capture is a contained cost paid once per deliberate compile.
   a test fixture into the feature's addressing scheme.
 - **ADR-0010** — one database is one portable file, which is what §5's
   dissolve-on-import protects.
-- **ADR-0011** — the lean tail, which is why a schema step may cost a
+- **ADR-0011** — the lean tail, which is why a schema step costs a
   save.
 - **Note 82 in `burl.burl`**, *"250 -- decoratable everywhere and the UI
   refactor it needs, the phased plan (2026-09-07)"*. §10 there records
