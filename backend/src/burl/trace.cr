@@ -93,7 +93,13 @@ module Burl
     # out of `settings.json`) has been through no such filter, and **a
     # newline in a stderr line would turn one line into two**, which is
     # the property the reds here count.
-    def self.transition_line(program : String, health : Burl::OTel::Health) : String
+    #
+    # It renders from one `Health#snapshot` rather than the getters, for
+    # the reason `Health`'s class note gives: the sink runs after the
+    # record's lock is released, so another thread's writer can be
+    # mid-record while this reads.
+    def self.transition_line(program : String, record : Burl::OTel::Health) : String
+      health = record.snapshot
       case health.state
       in .working?
         "#{program}: tracing working -- #{health.sent} span(s) sent, #{health.dropped} dropped"

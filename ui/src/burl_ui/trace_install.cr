@@ -1,6 +1,7 @@
 require "burl-backend/burl"
 require "./settings"
 require "./version"
+require "./network"
 
 module Burl
   module UI
@@ -50,6 +51,11 @@ module Burl
           # and `Redact.redactor`'s allowlist is what widens it to the
           # classes #563 cares about -- all of them class-and-shape rather
           # than content.
+          #
+          # #569 S2: the export fiber, its resolve and every reconnect's
+          # `getaddrinfo` run in the `burl-network` context, never on the
+          # frame's thread.
+          launch: Network.launcher("burl-otel-export"),
         )
         Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(
           exporter,

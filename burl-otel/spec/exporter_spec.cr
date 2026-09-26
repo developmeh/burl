@@ -858,6 +858,107 @@ describe Burl::OTel::Exporter do
     end
   end
 
+  # #569 S2: `launch:` puts the export fiber in a context of its own, so
+  # a resolve or a connect that blocks holds that context's thread and
+  # never the caller's. burl-ui passes one into its `burl-network`
+  # context. Both examples launch into a `Concurrent` context made here,
+  # and both assert that the work ran on a thread other than this
+  # example's, so neither can pass by running inline.
+  describe "with launch:" do
+    it "resolves on the launched fiber, and constructs while that resolve is still blocked" do
+      server = RecordingServer.new
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      resolved_on = Channel(Thread).new(1)
+      release = Channel(Nil).new(2)
+      resolver_done = Atomic(Bool).new(false)
+      resolver = ->(uri : URI) do
+        resolved_on.send(Thread.current)
+        release.receive
+        resolver_done.set(true)
+        Socket::IPAddress.new("127.0.0.1", uri.port || 80)
+      end
+      # Without this, an exporter that resolved inside its constructor
+      # would hang the example on `release` instead of failing it: the
+      # watchdog lets that constructor return, late, and the check just
+      # below it then goes red.
+      spawn(name: "exporter-spec-watchdog") do
+        sleep 10.seconds
+        release.send(nil) unless resolver_done.get
+      end
+      context = Fiber::ExecutionContext::Concurrent.new("exporter-spec-network")
+      launch = ->(body : Proc(Nil)) do
+        context.spawn(name: "burl-otel-export") { body.call }
+        nil
+      end
+
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 1),
+        tick: 1.millisecond,
+        resolver: resolver,
+        launch: launch,
+      )
+
+      begin
+        resolver_done.get.should be_false
+        exporter.stage.should eq Burl::OTel::Exporter::Stage::Running
+
+        select
+        when thread = resolved_on.receive
+          thread.should_not be(Thread.current)
+        when timeout(10.seconds)
+          fail "the launched fiber never resolved"
+        end
+
+        release.send(nil)
+        wait_until(10.seconds) { !exporter.resolved_address.nil? }.should be_true
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+
+    it "posts from the launched context, and what it posts still arrives" do
+      server = RecordingServer.new
+      transport = Burl::OTel::Transport.new(server.uri, max_attempts: 1, sleeper: no_sleep)
+      ran_on = Channel(Thread).new(1)
+      context = Fiber::ExecutionContext::Concurrent.new("exporter-spec-network")
+      launch = ->(body : Proc(Nil)) do
+        context.spawn(name: "burl-otel-export") do
+          ran_on.send(Thread.current)
+          body.call
+        end
+        nil
+      end
+
+      exporter = Burl::OTel::Exporter(String).new(
+        transport,
+        string_encoder,
+        queue: Burl::OTel::Queue(String).new(capacity: 16, batch_size: 1),
+        tick: 1.millisecond,
+        resolver: fixed_resolver,
+        launch: launch,
+      )
+
+      begin
+        select
+        when thread = ran_on.receive
+          thread.should_not be(Thread.current)
+        when timeout(10.seconds)
+          fail "launch was never called"
+        end
+
+        5.times { |index| exporter.export("item-#{index}") }
+        wait_until(10.seconds) { exporter.health.sent >= 5 }.should be_true
+        server.requests.should be >= 1
+      ensure
+        exporter.stop
+        server.close
+      end
+    end
+  end
+
   # ADR-0044 §7's third rendering (#563 S7): *a stderr line on each
   # working/failing transition for `burl-mcp` and the CLI, which have no
   # panel*. This suite owns the EDGE; `backend/spec/trace_transition_spec.cr`

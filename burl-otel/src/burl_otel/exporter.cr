@@ -58,26 +58,56 @@
 # which is a different question from whether this file should wait
 # before building the next batch.
 #
-# ## DNS is resolved once, at construction, and this is not the whole fix
+# ## Where the export fiber runs: `launch:` (#569 S2)
 #
 # ADR-0044's consequences: `Socket::Addrinfo.resolve` is a blocking
-# `getaddrinfo` **on the calling thread**, and Crystal's scheduler is
-# cooperative and single-threaded here -- so a lookup on the export
-# fiber stalls the frame loop just as surely as one on the frame loop
-# would. Paul's endpoint is an IP and returns without a lookup, and that
-# is a fact about his configuration rather than about this code.
+# `getaddrinfo` **on the calling thread**. The same is true of the one
+# `HTTP::Client` calls when it connects. In the default execution
+# context there is one scheduler (`Burl::Runtime` asserts it), so an
+# export fiber there that is resolving stalls every other fiber in that
+# context. In burl-ui, one of those fibers is the frame. S0's resolver
+# control measured it: a 3003 ms frame at a reconnect, with the shim
+# delaying `getaddrinfo` by 3000 ms.
 #
-# So the resolve is paid once, on whichever fiber constructs the
-# exporter, at the moment tracing is enabled. **What that does not do is
-# stop `HTTP::Client` calling `getaddrinfo` itself when it connects** --
-# there is no hook on it that takes a resolved address, and `Transport`
-# is what would have to grow one. What is bought today is real and
-# smaller than it sounds: the first lookup, which is the one that can
-# time out, happens at enable time; the OS resolver cache then serves
-# the connect; and `Transport` holds one long-lived client, so a connect
-# is a per-outage event rather than a per-batch one. `#resolved_address`
+# **`launch:` is how a binary moves the fiber somewhere else.** It is
+# handed the fiber's body and starts it, so burl-ui passes one that
+# spawns into its `burl-network` context (ADR-0049 option (v-a): blocking
+# work gets its own context, and the frame stays where it is). A resolve
+# or a connect then blocks only that context's thread. It is a callable
+# rather than a `Fiber::ExecutionContext` so that this shard names no
+# runtime type. Without it, the fiber is a plain `spawn` in the caller's
+# context, which is where burl-mcp and burl-backend keep it.
+#
+# A launched exporter shares three things with the threads that call it.
+# `Queue` and `Health` each carry one `Mutex` (see their notes), and the
+# fields the two sides both touch here (`@stage` and the two flush
+# counters) are `Atomic`. The backoff fields and `@resolved_address` are
+# written only by the export fiber. Their public readers are for the
+# specs, which read them after waiting for the value they expect.
+#
+# ## DNS is resolved once, at the start, and this is not the whole fix
+#
+# Without `launch:`, the resolve is paid once, on whichever fiber
+# constructs the exporter, at the moment tracing is enabled. **With
+# `launch:`, the constructor starts the fiber at once and the resolve is
+# the first thing the fiber does**, so it runs in the launched context
+# and never on the caller. Tracing reports an unresolvable name at
+# enable time either way. Only the thread that pays for the lookup
+# differs.
+#
+# **What neither does is stop `HTTP::Client` calling `getaddrinfo`
+# itself when it connects.** There is no hook on it that takes a
+# resolved address, and `Transport` is what would have to grow one.
+# What the early resolve buys is smaller than it sounds. The first
+# lookup, which is the one that can time out, happens at enable time,
+# and `Transport` holds one long-lived client, so a connect happens once
+# per outage rather than once per batch. The connect still calls
+# `getaddrinfo` again: S0's shim counted 2 calls on master 2378d3a3 in 25 s
+# of its resolver control, one at enable and one at the first connect,
+# and each was delayed the full 3000 ms. `#resolved_address`
 # is held so that a later `Transport` able to take one needs no change
-# here.
+# here. The connect's lookup is the one `launch:` exists to take off the
+# frame.
 #
 # **A name that will not resolve is recorded, not raised.** ADR-0044 §7
 # refuses a bad CA at the moment the setting is made, and this is
@@ -175,11 +205,19 @@ module Burl
       getter queue : Queue(T)
       getter health : Health
       getter transport : Transport
-      getter stage : Stage = Stage::Idle
 
-      # The endpoint's address as it resolved at construction, or `nil`
-      # if it did not. Held rather than used -- see the DNS paragraph in
-      # this file's header for exactly what that is and is not worth.
+      # Written by the caller's threads (`#export`, `#start`, `#stop`) and
+      # read by the export fiber, which may be on another thread.
+      @stage = Atomic(Stage).new(Stage::Idle)
+
+      def stage : Stage
+        @stage.get
+      end
+
+      # The endpoint's address as it resolved at the start, or `nil` if
+      # it did not, or has not yet on a launched exporter. Held rather
+      # than used -- see the DNS paragraph in this file's header for
+      # exactly what that is and is not worth.
       getter resolved_address : Socket::IPAddress? = nil
 
       # `resolver`, `random`, `tick` and `backoff_steps` are parameters
@@ -206,6 +244,13 @@ module Burl
       # the ordering above still holds and the other writer to that same
       # record -- `Tracer#guard`, via `TraceExporter.tracer` -- is
       # reported through the same sink. See `Health#on_transition`.
+      #
+      # `launch` is not for the specs either. It is where the export
+      # fiber runs (this file's header, #569 S2). Given one, the
+      # constructor starts the fiber at once, and the resolve moves onto
+      # it. The unresolvable-name transition is then recorded from the
+      # launched fiber, shortly after construction rather than inside it.
+      # The sink is installed first either way.
       def initialize(
         @transport : Transport,
         @encode : Proc(Array(T), EncodedBatch),
@@ -216,26 +261,35 @@ module Burl
         @backoff_steps : Array(Time::Span) = BACKOFF_STEPS,
         resolver : Proc(URI, Socket::IPAddress)? = nil,
         on_transition : TransitionSink? = nil,
+        @launch : Proc(Proc(Nil), Nil)? = nil,
       )
         raise ArgumentError.new("backoff_steps must not be empty") if @backoff_steps.empty?
 
         @health.on_transition = on_transition if on_transition
 
-        resolve = resolver || ->(uri : URI) { Exporter.resolve(uri) }
+        @resolver = resolver || ->(uri : URI) { Exporter.resolve(uri) }
 
-        begin
-          @resolved_address = resolve.call(@transport.endpoint)
-        rescue exception
-          # Recorded rather than raised, and recorded as a connection
-          # failure rather than a misconfiguration, because that is what
-          # an unresolvable name usually is. `Health`'s detail is read in
-          # a panel row, so it is the class name and the host and never a
-          # resolver's prose.
-          @health.record_failure(
-            FailureKind::ConnectionFailed,
-            "could not resolve #{@transport.endpoint.hostname}: #{exception.class.name}"
-          )
+        if @launch
+          start
+        else
+          resolve_endpoint
         end
+      end
+
+      # The one resolve: in the constructor without `launch:`, or first
+      # thing on the launched fiber with it.
+      private def resolve_endpoint : Nil
+        @resolved_address = @resolver.call(@transport.endpoint)
+      rescue exception
+        # Recorded rather than raised, and recorded as a connection
+        # failure rather than a misconfiguration, because that is what
+        # an unresolvable name usually is. `Health`'s detail is read in
+        # a panel row, so it is the class name and the host and never a
+        # resolver's prose.
+        @health.record_failure(
+          FailureKind::ConnectionFailed,
+          "could not resolve #{@transport.endpoint.hostname}: #{exception.class.name}"
+        )
       end
 
       # The endpoint's address, resolved once.
@@ -253,35 +307,45 @@ module Burl
       # Hands one finished item to the export fiber, and **this is
       # ADR-0044's first property in four lines**.
       #
-      # A branch, a `Deque#push` and possibly a `Deque#shift`. It never
-      # waits, never allocates unboundedly, never posts and never
-      # resolves. It does not yield either, which matters more than it
-      # looks: a caller pushing a burst gets all of it in before the
-      # export fiber runs at all, so a burst is bounded by the queue
-      # rather than interleaved with a POST.
+      # A branch, a `Deque#push` and possibly a `Deque#shift`, under the
+      # queue's lock. It never allocates unboundedly, never posts and
+      # never resolves. The only wait is for that lock, and the lock is
+      # held for at most one `#drain` of a batch, never across I/O. In the
+      # default context an uncontended lock does not yield, which matters
+      # more than it looks: a caller pushing a burst gets all of it in
+      # before a same-context export fiber runs at all, so a burst is
+      # bounded by the queue rather than interleaved with a POST.
       #
       # It is unguarded on purpose -- `Tracer#span` already calls its
       # sink inside `#guard`, and a second rescue here would be a second
       # place `FailureKind::Internal` comes from for one event.
       def export(item : T) : Nil
-        return if @stage.stopped?
+        stage = @stage.get
+        return if stage.stopped?
 
-        start if @stage.idle?
+        start if stage.idle?
         @queue.push(item)
         nil
       end
 
       # Starts the export fiber, once. Idempotent, and never restarts a
-      # stopped exporter.
+      # stopped exporter. The compare-and-set is what makes "once" hold
+      # when two threads export their first item at the same moment.
       #
-      # Lazy because tracing that is enabled and has nothing to say
-      # should cost no fiber: `burl-mcp` handling a `tools/list` and
-      # exiting never reaches this.
+      # Lazy without `launch:`, because tracing that is enabled and has
+      # nothing to say should cost no fiber: `burl-mcp` handling a
+      # `tools/list` and exiting never reaches this. A launched exporter
+      # is started by its constructor, because its first act is the
+      # resolve.
       def start : Nil
-        return unless @stage.idle?
+        _, started = @stage.compare_and_set(Stage::Idle, Stage::Running)
+        return unless started
 
-        @stage = Stage::Running
-        spawn(name: "burl-otel-export") { run }
+        if launch = @launch
+          launch.call(-> { run })
+        else
+          spawn(name: "burl-otel-export") { run }
+        end
         nil
       end
 
@@ -291,7 +355,7 @@ module Burl
       # put the hung collector back on the caller's fiber, which is the
       # property this whole file exists to hold.
       def stop : Nil
-        @stage = Stage::Stopped
+        @stage.set(Stage::Stopped)
         nil
       end
 
@@ -317,14 +381,16 @@ module Burl
         # an empty queue on a *running* exporter may still have a batch
         # in flight, and reporting that as flushed is how a CLI loses
         # the spans it just drained.
-        return true if @stage.idle?
-        return false if @stage.stopped?
+        stage = @stage.get
+        return true if stage.idle?
+        return false if stage.stopped?
 
-        target = @flush_requests + 1
-        @flush_requests = target
+        # `#add` returns the value before the add, so `target` is this
+        # caller's own request even when another thread asks at once.
+        target = @flush_requests.add(1_i64) + 1
         deadline = Time.instant + timeout
 
-        while @flush_completions < target
+        while @flush_completions.get < target
           return false if Time.instant >= deadline
           sleep FLUSH_POLL
         end
@@ -373,12 +439,19 @@ module Burl
 
       # Two monotonically increasing counters rather than a flag,
       # because a flag cannot tell "the flush I asked for" from "a
-      # flush somebody else asked for while I was waiting".
-      @flush_requests : Int64 = 0_i64
-      @flush_completions : Int64 = 0_i64
+      # flush somebody else asked for while I was waiting". `Atomic`
+      # because `#flush` runs on the caller's thread and the completion is
+      # written by the export fiber, which a launched exporter runs
+      # elsewhere.
+      @flush_requests = Atomic(Int64).new(0_i64)
+      @flush_completions = Atomic(Int64).new(0_i64)
 
       private def run : Nil
-        until @stage.stopped?
+        # A launched exporter resolves here, on its own context; see the
+        # constructor.
+        resolve_endpoint if @launch
+
+        until @stage.get.stopped?
           tick
           sleep @tick
         end
@@ -406,7 +479,7 @@ module Burl
           rescue exception
             record_internal(exception)
           ensure
-            @flush_completions = pending
+            @flush_completions.set(pending)
           end
           return
         end
@@ -420,7 +493,8 @@ module Burl
       end
 
       private def pending_flush : Int64?
-        @flush_requests > @flush_completions ? @flush_requests : nil
+        requests = @flush_requests.get
+        requests > @flush_completions.get ? requests : nil
       end
 
       # Everything queued, in batch-sized posts.

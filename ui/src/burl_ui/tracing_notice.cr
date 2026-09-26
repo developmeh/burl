@@ -31,10 +31,21 @@ module Burl
 
       # Look at `health` at time `now`; the line to draw, or nil. `health`
       # is nil when tracing is off, and then nothing is ever shown.
+      #
+      # **One `Health#snapshot`, and both the test and the line read it**
+      # (#569 S2). The export fiber records on another thread, so asking
+      # `health.ever_failed?` and then rendering off `health` would be two
+      # reads of a record that can change between them, and a getter read
+      # of a union field can tear (`Health`'s class note has the case). It
+      # is taken only until the line has been shown; after that nothing
+      # here reads the record.
       def observe(health : Burl::OTel::Health?, now : Float64) : String?
-        if @shown_at.nil? && health && health.ever_failed?
-          @shown_at = now
-          @text = TracingStatus.footer_notice(health)
+        if @shown_at.nil? && health
+          snapshot = health.snapshot
+          unless snapshot.last_failure_at.nil?
+            @shown_at = now
+            @text = TracingStatus.footer_notice(snapshot)
+          end
         end
         at = @shown_at
         return nil unless at
