@@ -27,7 +27,11 @@
 #   IMAGE_FIXTURE    the committed PNG `%IMAGE%` stands for   (optional)
 #   WIDE_FIXTURE     the committed PNG `%WIDE%` stands for    (optional)
 #   UPDATE_GOLDEN    if "1", write goldens instead of comparing
-#   FUZZ             per-pixel colour tolerance, default 1%
+#   FUZZ             per-pixel colour tolerance; overrides the gate below
+#   RENDER_GL        the GL library the caller pinned, for the gate
+#   RENDERER_FILE    the recorded renderer fingerprint (read; written
+#                    when UPDATE_GOLDEN=1)
+#   GATE_FALLBACK_FUZZ  the gate off the recording renderer, default 1%
 #   MAX_DIFF_PIXELS  pixels allowed to differ, default 0
 #
 # Each scenario is judged on two independent axes, because neither
@@ -55,9 +59,140 @@ set -uo pipefail
 # another would report failures that say nothing about the tree.
 HARNESS_WINDOW=800x450
 
-: "${FUZZ:=1%}"
+# ## The gate: exact where the renderer is the recording's, 1% elsewhere
+#
+# Paul's rule (2026-09-25): **FUZZ=0 on the machine the goldens were
+# recorded on, and 1% on any other.** A golden is a photograph taken by
+# one renderer. Where the renderer is that one, any pixel that moves is
+# the tree moving, and a tolerance can only hide it. Where it is not, the
+# golden cannot be reproduced exactly by anyone, and 0 would be red on
+# every frame for a reason that says nothing about the tree.
+#
+# Why this is not simply "0": the 1% gate was hiding a real split. The
+# local entry points (`just render`, `just goldens`, `verify-render`)
+# loaded the host's mesa 25.2.6 through the shipped wrapper while
+# `checks.burl-ui-render` loaded the flake's 26.1.6 (see `renderClient`
+# in ui/flake-module.nix), the goldens came from the former, and 1% kept
+# the check green across 506 of 506 frames that differed by 253 to 2342
+# pixels. The same 1% hides a one-grey change to a colour, which is the
+# class of change the goldens exist to catch.
+#
+# Why this is not simply "0 everywhere now that the GL is pinned": the
+# pin fixes the mesa and LLVM *versions*, and llvmpipe then JITs for the
+# CPU it finds -- the vector width it picks is in its own renderer string
+# (`llvmpipe (LLVM 21.1.8, 256 bits)`). Whether 26.1.6 renders the same
+# bytes on another CPU is **unmeasured**; one box cannot settle it.
+#
+# "The machine the goldens were recorded on" is decided by a fingerprint,
+# `golden.renderer` beside the golden directory (not inside it: the
+# census counts every file there as a golden), written by every
+# recording and compared here per scenario. Its lines:
+#
+#   pin         the GL library path the caller pinned (RENDER_GL), or
+#               `host`/`none` when it pinned nothing
+#               -- so the gate is never exact on darwin, by
+#               construction: against a Linux recording a darwin run
+#               reads `pin: none` (the pinning preamble is Linux-only),
+#               and a darwin recording is refused, because there is no
+#               /proc/cpuinfo there and `cpu` reads `unknown`
+#   gl          the `Version:` line the client itself printed
+#   rasteriser  the `Renderer:` line the client itself printed
+#   cpu         /proc/cpuinfo's model name
+#   isa         the instruction-set flags LLVM can generate code for
+#
+# `gl` and `rasteriser` are read from each scenario's own log rather than
+# predicted from `pin`, because predicting is exactly what failed: the
+# harness exported one mesa and the wrapper loaded another. A run whose
+# client loads a GL other than the pinned one now reads as a different
+# renderer, and falls to 1% out loud, instead of passing quietly.
+#
+# `cpu` is deliberately stricter than `isa`, the safe direction: whether
+# the CPU *model* matters at all, beyond its flags, is unmeasured. Two
+# models with the same flags are treated as different machines, and fall
+# to 1% out loud, until somebody renders the corpus on both and compares.
+#
+# **A silent fallback is the failure this is designed against**, so the
+# gate is printed when it is first decided, again whenever it changes,
+# with the fingerprint lines that disagree, and in the final count. An
+# explicit `FUZZ` in the environment overrides the gate for the whole
+# run and says so -- it is for asking how far apart two renderers are,
+# not for making a run pass.
+gate_fixed=""
+[ -n "${FUZZ+x}" ] && gate_fixed="$FUZZ"
+: "${GATE_FALLBACK_FUZZ:=1%}"
 : "${MAX_DIFF_PIXELS:=0}"
 : "${UPDATE_GOLDEN:=0}"
+
+# Everything but the two lines the client prints about itself, which
+# differ per scenario in principle and are read from each one's log.
+host_fingerprint() {
+  local cpu isa
+  cpu=$(sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n 1)
+  # The pattern drops some flags that do change codegen -- `sse4a`, AMD's,
+  # is one -- which is harmless only because `cpu` carries the model, and
+  # no model both has and lacks it. Widen this before loosening `cpu`.
+  isa=$(sed -n 's/^flags[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n 1 \
+    | tr ' ' '\n' \
+    | grep -E '^(sse[0-9_]*|ssse3|pni|avx[0-9a-z_]*|fma4?|f16c|xop|amx[a-z_]*)$' \
+    | LC_ALL=C sort -u | tr '\n' ' ')
+  echo "pin: ${RENDER_GL:-none}"
+  echo "cpu: ${cpu:-unknown}"
+  echo "isa: ${isa% }"
+}
+host_fp="$(host_fingerprint)"
+
+# Sorted so a line order change is not a renderer change.
+scenario_fingerprint() {
+  local log="$1" gl rast
+  gl=$(sed -n 's/^INFO: *> Version: *//p' "$log" | head -n 1)
+  rast=$(sed -n 's/^INFO: *> Renderer: *//p' "$log" | head -n 1)
+  { printf '%s\n' "$host_fp"
+    echo "gl: ${gl:-unknown}"
+    echo "rasteriser: ${rast:-unknown}"
+  } | LC_ALL=C sort
+}
+
+recorded_fp=""
+if [ -n "${RENDERER_FILE:-}" ] && [ -f "$RENDERER_FILE" ]; then
+  recorded_fp="$(grep -v '^#' "$RENDERER_FILE" | LC_ALL=C sort)"
+fi
+
+gate_fuzz=""        # the FUZZ this scenario is compared at
+gate_last=""        # the last gate announced, so a change is announced
+gate_exact=0        # scenarios compared at 0 because the renderer matched
+gate_loose=0        # scenarios compared at the fallback
+first_fp=""         # the first scenario's renderer, for a recording
+
+# Sets gate_fuzz for one scenario and announces any change of gate.
+decide_gate() {
+  local fp="$1" why
+  if [ -n "$gate_fixed" ]; then
+    gate_fuzz="$gate_fixed"
+    why="FUZZ=$gate_fixed from the environment; the renderer gate is not consulted"
+  elif [ -z "$recorded_fp" ]; then
+    gate_fuzz="$GATE_FALLBACK_FUZZ"
+    why="no recorded renderer (${RENDERER_FILE:-RENDERER_FILE unset}), so these goldens cannot be reproduced exactly"
+  elif [ "$fp" = "$recorded_fp" ]; then
+    gate_fuzz=0
+    why="this renderer is the one the goldens were recorded on"
+  else
+    gate_fuzz="$GATE_FALLBACK_FUZZ"
+    why="this renderer is not the one the goldens were recorded on"
+  fi
+  if [ "$gate_fuzz" = 0 ] && [ -z "$gate_fixed" ]; then
+    gate_exact=$((gate_exact + 1))
+  else
+    gate_loose=$((gate_loose + 1))
+  fi
+  if [ "$gate_fuzz|$why" != "$gate_last" ]; then
+    gate_last="$gate_fuzz|$why"
+    echo "GATE FUZZ=$gate_fuzz from $name on: $why"
+    if [ -n "$recorded_fp" ] && [ "$fp" != "$recorded_fp" ] && [ -z "$gate_fixed" ]; then
+      diff <(printf '%s\n' "$recorded_fp") <(printf '%s\n' "$fp") \
+        | sed -n 's/^< /    recorded: /p; s/^> /    this run: /p'
+    fi
+  fi
+}
 
 # Refused here rather than inside the loop, on the same grounds as the
 # `REGION_DRAWN_CHECK` guard near the bottom of this file: a caller that
@@ -440,6 +575,25 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     continue
   fi
 
+  # The renderer that drew this frame, read off the client's own log,
+  # and so the gate this frame is judged at (see the top of this file).
+  # A recording has no gate; it requires one renderer throughout instead,
+  # because it writes one fingerprint for all of it.
+  scenario_fp="$(scenario_fingerprint "$OUT_DIR/$name.log")"
+  if [ "$UPDATE_GOLDEN" = "1" ]; then
+    if [ -z "$first_fp" ]; then
+      first_fp="$scenario_fp"
+    elif [ "$scenario_fp" != "$first_fp" ]; then
+      echo "FAIL $name: drawn by a different renderer from the rest of this recording"
+      diff <(printf '%s\n' "$first_fp") <(printf '%s\n' "$scenario_fp") \
+        | sed -n 's/^< /    first:  /p; s/^> /    this:   /p'
+      failed=$((failed + 1))
+      continue
+    fi
+  else
+    decide_gate "$scenario_fp"
+  fi
+
   # Region rules first: when both fail, "row 3 has no visible ink" is a
   # better opening line than "412 pixels differ".
   #
@@ -520,6 +674,8 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # `diff-pixels.sh` carries the measurement and the argument for why the
   # replacement is still *fuzz-aware* rather than a plain threshold,
   # which would have set `FUZZ` to zero without anybody deciding to.
+  # (Somebody since has, on the recording renderer only: see the gate
+  # near the top.)
   # `diff-pixels-selftest.sh` asserts it against known counts, the
   # one-pixel case included, and runs the old expression beside it so the
   # difference is demonstrated rather than claimed.
@@ -552,7 +708,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # It does not fail quietly -- the whole corpus went red with "could not
   # compare against golden" -- but it fails a long way from its cause.
   diff_err=$(mktemp)
-  diff_pixels=$(bash "$DIFF_PIXELS" "$golden" "$actual" "$FUZZ" 2>"$diff_err")
+  diff_pixels=$(bash "$DIFF_PIXELS" "$golden" "$actual" "$gate_fuzz" 2>"$diff_err")
   diff_reason=$(cat "$diff_err" 2>/dev/null)
   rm -f "$diff_err"
 
@@ -593,7 +749,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # A correctness fix that also makes the suite slower is one change
     # with two effects, and shipping the second separately is how a check
     # gets slow with nobody able to say which commit did it.
-    magick compare -metric AE -fuzz "$FUZZ" \
+    magick compare -metric AE -fuzz "$gate_fuzz" \
       "$golden" "$actual" "$OUT_DIR/$name.diff.png" >/dev/null 2>&1
     echo "FAIL $name: $diff_pixels pixel(s) differ from golden (allowed $MAX_DIFF_PIXELS)"
     echo "    actual: $actual"
@@ -606,7 +762,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # number and the boxes on these lines are then taken from the same
     # instrument about the same pair, and cannot be about different
     # pixels. `counted bbox` is the extent of what this count is about,
-    # at the suite's `FUZZ`. `any-difference bbox` drops the fuzz and
+    # at this scenario's gate. `any-difference bbox` drops the fuzz and
     # keeps the older question: a tight box is a localised regression,
     # and an above-fuzz count sitting inside frame-wide drift is a third
     # thing neither box says alone.
@@ -630,7 +786,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # and the non-degenerate case is worse: it names a region, and the
     # region it names is the one that was fine.
     echo "    counted bbox:        $(bash "$DIFF_PIXELS" --bbox \
-      "$golden" "$actual" "$FUZZ" 2>/dev/null)"
+      "$golden" "$actual" "$gate_fuzz" 2>/dev/null)"
     echo "    any-difference bbox: $(bash "$DIFF_PIXELS" --bbox \
       "$golden" "$actual" 0 2>/dev/null)"
     echo "    PSNR:      $(magick compare -metric PSNR "$golden" "$actual" \
@@ -669,6 +825,51 @@ fi
 if [ "$ran" -eq 0 ]; then
   echo "FAIL: no scenarios ran -- $SCENARIOS is empty or unreadable"
   exit 1
+fi
+
+# The renderer these goldens now photograph, for the gate to compare
+# against (see the top of this file). Written whenever a frame was drawn,
+# including by a recording that skipped some scenarios: what it did write
+# is this renderer's, and a golden it kept from another renderer then
+# fails at 0 rather than passing at 1%, which is the direction to fail in.
+if [ "$UPDATE_GOLDEN" = "1" ]; then
+  if [ -z "${RENDERER_FILE:-}" ]; then
+    echo "FAIL: RENDERER_FILE is required when recording -- goldens with no" \
+      "recorded renderer are compared at the fallback gate everywhere"
+    exit 1
+  fi
+  # A fingerprint with a line the harness could not read is refused, not
+  # written. `unknown` is what `scenario_fingerprint` and `host_fingerprint`
+  # say when the client printed no banner or /proc/cpuinfo said nothing,
+  # and a recorded `unknown` would reduce every later comparison to the
+  # lines that were read -- `pin`, `cpu`, `isa` -- which is predicting the
+  # renderer from what it was handed rather than reading what it said.
+  # That prediction is exactly what failed before this gate existed.
+  if printf '%s\n' "$first_fp" | grep -q ': unknown$'; then
+    echo "FAIL: this recording's renderer could not be read, so no fingerprint" \
+      "was written -- goldens whose renderer is unknown cannot be compared" \
+      "exactly anywhere, and recording 'unknown' would make them look as if" \
+      "they could. Unread lines:"
+    printf '%s\n' "$first_fp" | grep ': unknown$' | sed 's/^/    /'
+    exit 1
+  fi
+  if [ -n "$first_fp" ]; then
+    { echo "# The renderer the goldens beside this file were recorded by, written by"
+      echo "# ui/spec/render/harness.sh. A run whose renderer matches every line is"
+      echo "# compared at FUZZ=0, any other at the fallback. Do not edit by hand."
+      printf '%s\n' "$first_fp"
+    } > "$RENDERER_FILE"
+    echo "RENDERER fingerprint written to $RENDERER_FILE:"
+    printf '%s\n' "$first_fp" | sed 's/^/    /'
+  fi
+elif [ -n "$gate_fixed" ]; then
+  # Its own sentence: "0 exact, 506 at FUZZ=0" would read as a
+  # contradiction, and it is a different claim -- nobody asked the gate.
+  echo "GATE not consulted: all $gate_loose scenario(s) compared at FUZZ=$gate_fixed," \
+    "from the environment"
+else
+  echo "GATE $gate_exact scenario(s) compared exactly (FUZZ=0), $gate_loose at" \
+    "FUZZ=$GATE_FALLBACK_FUZZ"
 fi
 
 # --- the region sweep over every manifest this run produced (#507 AC 13)

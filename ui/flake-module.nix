@@ -206,8 +206,9 @@
       # impossible at first:
       #
       #   - LD_LIBRARY_PATH, for the *client* — libglvnd inside burl-ui
-      #     dlopening libGLX_mesa.so.0. Normally ui/gl.nix's job via the
-      #     wrapper; repeated here because Xvfb needs it too.
+      #     dlopening libGLX_mesa.so.0. `renderClient` sets it for the
+      #     client, because the shipped wrapper's would put the host's
+      #     driver first; exported here as well because Xvfb needs it.
       #   - LIBGL_DRIVERS_PATH, for the *server* — Xvfb's own GLX module
       #     dlopening swrast_dri.so. Without it Xvfb starts perfectly
       #     happily and simply does not advertise GLX, logging nothing
@@ -260,8 +261,12 @@
           echo "BURL_RENDER_HOST_GL: rendering through DISPLAY=$DISPLAY and this host's GL."
           echo "The committed goldens were recorded under software GL, so a difference"
           echo "here is a fact about this driver, not necessarily about burl."
+          render_gl=host
         else
           echo "starting Xvfb with software GL"
+          # The client too, not only the server: see `renderClient`.
+          burl_ui=${renderClient}/bin/burl-ui
+          render_gl=${pkgs.mesa}/lib
           export LD_LIBRARY_PATH="${pkgs.mesa}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export LIBGL_DRIVERS_PATH="${pkgs.mesa}/lib/dri"
           export LIBGL_ALWAYS_SOFTWARE=1
@@ -350,9 +355,65 @@
         fi
       '');
 
+      # The burl-ui the render harness runs under software GL: the shipped
+      # binary, with the shipped wrapper's environment *except* its GL
+      # search path.
+      #
+      # The preamble above pins the rasteriser by putting nixpkgs' mesa on
+      # LD_LIBRARY_PATH, and the shipped wrapper then undid it: its
+      # `--prefix` (see `packages.burl-ui`, and ui/gl.nix for why the
+      # installed app wants it) puts `/run/opengl-driver/lib` *ahead* of
+      # whatever the caller exported, so on a NixOS host every local run
+      # -- `just render`, `just goldens`, `verify-render` -- loaded the
+      # host's mesa while `checks.burl-ui-render`, whose sandbox has no
+      # such path, loaded the flake's. Measured 2026-09-25 with the host at
+      # mesa 25.2.6 and the flake at 26.1.6: goldens recorded locally,
+      # sandbox frames 506 of 506 different at fuzz 0 (253-2342 px), and
+      # the check green only because FUZZ=1% absorbed all of it. No
+      # environment the caller sets can win against a `--prefix`, so the
+      # fix is a different wrapper rather than a different export.
+      #
+      # `--set`, not `--prefix`: this one must not inherit a library path
+      # from anyone, a nix-shell's included. The shipped wrapper stays as
+      # it is -- the installed app still wants the host's real driver.
+      #
+      # It re-wraps `.burl-ui-wrapped` so the binary under test is the one
+      # that ships, byte for byte. The cost is that anything the shipped
+      # wrapper sets has to be repeated here, so the build refuses a
+      # shipped wrapper that sets more than the two variables below
+      # rather than letting the render client quietly diverge from it.
+      renderClient = pkgs.runCommand "burl-ui-render-client"
+        { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+        shipped=${config.packages.burl-ui}/bin/burl-ui
+        # Two counts and a match, not one count: a total alone would pass a wrapper that
+        # swapped the GL `--prefix` for a different variable. The GL path is
+        # ONE `--prefix` whose value has two elements (ui/gl.nix), and
+        # makeWrapper emits a block per element, each ending in a bare
+        # `export LD_LIBRARY_PATH` -- no `=`, which is why the pattern
+        # anchors the end of the line rather than an `=`.
+        exports="$(grep -c '^export ' "$shipped")"
+        ld_exports="$(grep -c '^export LD_LIBRARY_PATH$' "$shipped")"
+        if [ "$exports" != 3 ] || [ "$ld_exports" != 2 ] \
+           || ! grep -q "^export LC_ALL='C'$" "$shipped"; then
+          echo "renderClient: $shipped has $exports export lines, $ld_exports of" >&2
+          echo "them LD_LIBRARY_PATH; expected 3: LD_LIBRARY_PATH twice (one" >&2
+          echo "--prefix, two path elements) and LC_ALL=C." >&2
+          echo "Mirror the new one here, or the render harness runs a" >&2
+          echo "different environment from the app it is photographing." >&2
+          exit 1
+        fi
+        makeWrapper ${config.packages.burl-ui}/bin/.burl-ui-wrapped $out/bin/burl-ui \
+          --set LD_LIBRARY_PATH "${pkgs.mesa}/lib" \
+          --set LC_ALL C
+      '';
+
       # `goldenFromArg` leaves GOLDEN_DIR to the caller (the update app
       # writes into the source tree); otherwise the committed goldens
-      # come from the store copy.
+      # come from the store copy. The renderer fingerprint follows the
+      # same split: written beside the caller's golden directory when
+      # recording, read from the store otherwise, and simply absent --
+      # which the harness reports as the fallback gate, by name -- until
+      # a recording has written one and it is tracked.
       #
       # Every path here is a single-file interpolation (`${./spec/render/
       # harness.sh}`, not `${./spec/render}`), which is ticket #236's
@@ -368,7 +429,12 @@
       # scripts, and nothing about the scripts depends on being read by
       # a check.
       harnessInvocation = { outDir, goldenFromArg ? false }: ''
-        BURL_UI=${config.packages.burl-ui}/bin/burl-ui \
+        BURL_UI="''${burl_ui:-${config.packages.burl-ui}/bin/burl-ui}" \
+        RENDER_GL="''${render_gl:-none}" \
+        ${if goldenFromArg
+          then ''RENDERER_FILE="''${golden_dir%/}.renderer"''
+          else lib.optionalString (builtins.pathExists ./spec/render/golden.renderer)
+            "RENDERER_FILE=${./spec/render/golden.renderer}"} \
         RENDER_RULES=${config.packages.burl-render-rules}/bin/render-rules \
         SCENARIOS=${./spec/render/scenarios.tsv} \
         EXPECT_DIR=${./spec/render/expect} \
