@@ -1,0 +1,14 @@
+# Plan note 188, slice 2's AC, first half: the source note lists the host
+# under BACKLINKS. The embed is TYPED into the empty host
+# (`seed/transclusion-backlinks-typed.sql` writes no row on purpose), the
+# Escape flushes it through `Notes#set_body_lines` -> `#sync_links!`, and
+# the click lands on the source, `A nested note` (row 3).
+#
+# The absence control is `-plain`: the same keystrokes without the `!`.
+# There the id is read as a NOTE id, names no note, and dangles, so no
+# row and no backlink -- this frame's `Second root note` comes from the
+# `!` and from nothing else in the world.
+mode Tree
+selected 3
+row 3 title A nested note
+backlinks Second root note

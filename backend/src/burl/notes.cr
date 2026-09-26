@@ -1792,7 +1792,32 @@ module Burl
     # note called *This note* is a perfectly ordinary thing to type, and
     # schema.sql's `CHECK (src_id <> dst_id)` would turn it into an
     # exception out of an autosave.
+    #
+    # Then the notes *embedding* a line of this one are reconciled too
+    # (`#resync_embedders!`), because an embed's edge depends on where its
+    # line is as well as on its own text.
     def sync_links!(id : Int64, body : String) : Nil
+      reconcile_links!(id, body)
+      resync_embedders!(id)
+    end
+
+    # `#sync_links!`'s first half: this note's own edges, and nobody
+    # else's. Split out so `#resync_embedders!` can reconcile a referrer
+    # without that in turn re-syncing *its* embedders -- two notes
+    # embedding each other would otherwise recurse until the stack ran
+    # out.
+    #
+    # **Every row is `ref` and there is one per `{src, dst}` pair,
+    # however many lines of `dst` this body embeds** (plan note 188,
+    # slice 2). ADR-0016 warns that block-granular links need `DISTINCT`
+    # on `#backlinks`/`#links_out`; that warning is about `links` gaining
+    # a block column, which this slice does not add. `wanted` is a set of
+    # *note* ids, and the table's `PRIMARY KEY (src_id, dst_id, kind)`
+    # would refuse a second row anyway, so an embed of two lines of one
+    # note beside a plain `[[link]]` to it is still one row, and the two
+    # queries stay without `DISTINCT`. A block column would change that,
+    # and `notes_links_spec`'s "lists a note once" example is the guard.
+    private def reconcile_links!(id : Int64, body : String) : Nil
       wanted = Set(Int64).new
       # `.distinct`, not `.extract`: one `#resolve_ref` per *link* rather
       # than per occurrence, distinct by the note a link names rather
@@ -1804,7 +1829,7 @@ module Burl
       # pane's dangling column; ticket #58 moved it into `WikiLinks`,
       # which is the only place that can state it once.
       WikiLinks.distinct(body).each do |ref|
-        dst = resolve_ref(ref)
+        dst = ref.transclude ? resolve_embed(ref) : resolve_ref(ref)
         wanted << dst if dst && dst != id
       end
 
@@ -1828,6 +1853,42 @@ module Burl
           conn.exec "INSERT INTO links (src_id, dst_id, kind) VALUES (:src, :dst, 'ref')", id, dst
         end
       end
+    end
+
+    # Re-reconciles every note with a `ref` edge to `id` whose body holds
+    # an embed, after `id`'s body was written.
+    #
+    # An embed's edge is derived from two notes: the host's text names a
+    # line, and the line's *note* is the edge's `dst`. A write to the
+    # source that deletes that line -- or re-mints it, as an opaque
+    # `#set_body` does to every changed line -- leaves the host's body
+    # untouched, so without this the host kept an edge to a note it no
+    # longer embeds anything of: the source's BACKLINKS listed the host
+    # and the host's LINKS OUT said both `S` and `S (line missing)`.
+    #
+    # Only notes already holding an edge to `id`, and only those whose
+    # body contains `![[` at all: an indexed read of `links_dst_id_kind_idx`
+    # and an `instr` over a handful of bodies, so the ordinary autosave
+    # of a note nobody embeds pays one empty query.
+    #
+    # **What this does not cover:** the opposite direction. A line id that
+    # *reappears* in `id` -- an undo that restores a deleted line with its
+    # old id -- gives a host that has no edge to `id` yet, so it is not in
+    # this query, and its embed stays edgeless until the host's own next
+    # write or a drain's full re-sync (`Import`, `Checkout`). Finding it
+    # here would mean scanning every body for every new line id on every
+    # autosave.
+    private def resync_embedders!(id : Int64) : Nil
+      embedders = [] of {Int64, String}
+      @db.query(<<-SQL, id) do |rs|
+        SELECT n.id, n.body
+        FROM links l
+        JOIN notes n ON n.id = l.src_id
+        WHERE l.dst_id = :id AND l.kind = 'ref' AND instr(n.body, '![[') > 0
+        SQL
+        rs.each { embedders << {rs.read(Int64), rs.read(String)} }
+      end
+      embedders.each { |(src, body)| reconcile_links!(src, body) }
     end
 
     # Re-extracts the links of every note whose body mentions `[[title`,
@@ -2033,6 +2094,22 @@ module Burl
       else
         resolve_title(ref.target)
       end
+    end
+
+    # The note holding the line an embed (`![[Title::<line id>]]`) names,
+    # or nil when that line is not in this database (plan note 188,
+    # slice 2).
+    #
+    # Beside `#resolve_ref` rather than inside it, on purpose: that one
+    # answers "which note does following this link go to", and its
+    # callers are the follow paths -- Ctrl+Enter and a click on a link.
+    # Following an embed is slice 3 of the plan, and goes to the *line*;
+    # until then an embed follows nowhere, which `#resolve_ref` keeps
+    # true by looking a line id up as a note and missing. The edge is the
+    # only question this answers.
+    def resolve_embed(ref : WikiLinks::Ref) : Int64?
+      return nil unless ref.transclude && (line_id = ref.id)
+      @blocks.note_id_of?(line_id)
     end
 
     # The note carrying `stable_id`, or nil. Indexed for free by the

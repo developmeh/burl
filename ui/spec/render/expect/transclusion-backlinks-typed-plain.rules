@@ -1,0 +1,8 @@
+# The absence control for `transclusion-backlinks-typed`: the same world
+# and keystrokes, minus the `!`. `[[A nested note::<line id>]]` is a bound
+# NOTE link whose id names no note -- it dangles, as the plan says a line
+# id without the prefix does -- so the source gains no backlink.
+mode Tree
+selected 3
+row 3 title A nested note
+backlinks none

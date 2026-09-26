@@ -16,14 +16,20 @@
 --   a6  > The render is ...       quote: its 16px indent
 --
 -- And three references to a line of `Welcome` (a7) that are NOT cards --
--- inside a sentence, glued to a word (`wow![[...]]`), inside a fence -- so
--- LINKS OUT must still list only `A nested note` (the coordinator's
--- ruling on ba186c62: the column lists what draws as a card).
+-- inside a sentence, glued to a word (`wow![[...]]`), inside a fence. They
+-- draw as links, not cards, and since slice 2 every bound embed whose line
+-- exists is a `ref` row whatever it draws as (the coordinator, 2026-09-26,
+-- superseding the ruling on ba186c62 that LINKS OUT lists only cards), so
+-- LINKS OUT lists `Welcome` beside `A nested note`.
 --
 -- The host is `Getting started`, made markdown. Its own two tasks at
 -- the foot are what `-hide-done` hides, beside the embedded one it
 -- must not. Its blocks, links and nothing else are cleared first, for
--- the reason `transclusion-embed-nav.sql` gives.
+-- the reason `transclusion-embed-nav.sql` gives. The two `ref` rows the app
+-- derives from the new body are then written back by hand -- a seed's
+-- SQL derives none (`transclusion-backlinks-typed` is where the
+-- derivation itself is proven) -- so this world is the one burl would
+-- hold: `Getting started` -> `A nested note` and -> `Welcome`.
 UPDATE blocks SET stable_id = '000000000000000000000000000188a1' WHERE note_id = (SELECT id FROM notes WHERE title = 'A nested note') AND text = '# A nested note'
 UPDATE blocks SET stable_id = '000000000000000000000000000188a2' WHERE note_id = (SELECT id FROM notes WHERE title = 'A nested note') AND text = '- second item'
 UPDATE blocks SET stable_id = '000000000000000000000000000188a3' WHERE note_id = (SELECT id FROM notes WHERE title = 'A nested note') AND text = '  - a nested one'
@@ -34,3 +40,4 @@ UPDATE blocks SET stable_id = '000000000000000000000000000188a7' WHERE note_id =
 DELETE FROM blocks WHERE note_id = (SELECT id FROM notes WHERE title = 'Getting started')
 DELETE FROM links WHERE src_id = (SELECT id FROM notes WHERE title = 'Getting started')
 UPDATE notes SET format = 'markdown', body = '# Getting started' || char(10) || char(10) || 'A heading, a list item, a nested item, two tasks and a quote:' || char(10) || '![[A nested note::000000000000000000000000000188a1|heading]]' || char(10) || '![[A nested note::000000000000000000000000000188a2|item]]' || char(10) || '![[A nested note::000000000000000000000000000188a3|nested]]' || char(10) || '![[A nested note::000000000000000000000000000188a4|open task]]' || char(10) || '![[A nested note::000000000000000000000000000188a5|done task]]' || char(10) || '![[A nested note::000000000000000000000000000188a6|quote]]' || char(10) || char(10) || 'A citation of ![[Welcome::000000000000000000000000000188a7|start]] inside a sentence, and' || char(10) || 'wow![[Welcome::000000000000000000000000000188a7|wow]]' || char(10) || char(10) || '```' || char(10) || '![[Welcome::000000000000000000000000000188a7|code]]' || char(10) || '```' || char(10) || char(10) || '- [x] a done task of the host''s own' || char(10) || '- [ ] an open one of the host''s own' WHERE id = (SELECT id FROM notes WHERE title = 'Getting started')
+INSERT INTO links (src_id, dst_id, kind) SELECT g.id, s.id, 'ref' FROM notes g, notes s WHERE g.title = 'Getting started' AND s.title IN ('A nested note', 'Welcome')

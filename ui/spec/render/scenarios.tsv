@@ -5913,3 +5913,16 @@ transclusion-embed-kinds-a-hide-done	expand-all,down,toggle-completed-tasks	4	12
 transclusion-embed-kinds-b	expand-all,down	4	1280x800
 transclusion-embed-cycles	expand-all,down,down,down	4	1280x800
 transclusion-embed-follows-tasks-tick	expand-all,down,tasks,click:406:194,escape	4	1280x800
+
+# Plan note 188, slice 2: an embed is a `ref` row, so the source note
+# lists the host under BACKLINKS. The embed is typed into an empty host,
+# because only the app's own write derives a row (a seed's SQL does not),
+# then the source is clicked. `-plain` is the absence control: the same
+# keystrokes without the `!`, a note link whose id names no note.
+transclusion-backlinks-typed	expand-all,down,down,down,down,down,edit-body,type:![[A nested note::00000000000000000000000000000188|the claim]],escape,click:100:84	4	1280x800
+transclusion-backlinks-typed-plain	expand-all,down,down,down,down,down,edit-body,type:[[A nested note::00000000000000000000000000000188|the claim]],escape,click:100:84	4	1280x800
+
+# The Q3 guard: Ctrl+Enter (`follow-link`) on an embed inside a sentence
+# still goes nowhere in this slice; `-control` is a plain link that does.
+transclusion-inline-follows-nowhere	expand-all,down,down,down,down,down,edit-body,type:see ![[A nested note::00000000000000000000000000000188|the claim]],follow-link	4	1280x800
+transclusion-inline-follows-nowhere-control	expand-all,down,down,down,down,down,edit-body,type:see [[A nested note]],follow-link	4	1280x800

@@ -2405,8 +2405,16 @@ module Burl
         else
           notes.all
         end
+      # The lines the selected notes embed, from anywhere in the database
+      # rather than from `selected` alone -- see `HtmlExport::Site#line`.
+      lines = {} of String => HtmlExport::EmbeddedLine
+      HtmlExport.embedded_line_ids(selected).each do |line_id|
+        next unless block = notes.blocks.find(line_id)
+        next unless source = notes.find(block.note_id)
+        lines[line_id] = HtmlExport::EmbeddedLine.new(block.text, source.format)
+      end
       write_export_tree(directory, "html") do |temp|
-        HtmlExport.write(selected, temp, title: File.basename(@path))
+        HtmlExport.write(selected, temp, title: File.basename(@path), lines: lines)
       end
     end
 

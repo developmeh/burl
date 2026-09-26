@@ -383,4 +383,190 @@ describe Burl::Notes do
       end
     end
   end
+
+  # Plan note 188, slice 2: `![[Title::<line id>]]` names a *line*, and
+  # the edge goes to the note that line is in.
+  describe "embeds" do
+    it "writes a ref row from the host to the note holding the line" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha\nbeta")
+        line = notes.blocks.of(source.id)[1].stable_id
+        host = notes.create(nil, "Host", body: "![[Source::#{line}|beta]]")
+
+        notes.backlinks(source.id).map(&.title).should eq(["Host"])
+        notes.links_out(host.id).map(&.title).should eq(["Source"])
+        db.db.scalar("SELECT kind FROM links WHERE src_id = ?", host.id).should eq("ref")
+      end
+    end
+
+    it "writes one for an embed in any format and in any position" do
+      # The coordinator's Q1 ruling, 2026-09-26: the backend cannot tell a
+      # card from an embed inside a sentence without cmark, and does not
+      # try -- every bound embed whose line exists is an edge.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha")
+        line = notes.blocks.of(source.id)[0].stable_id
+        inline = notes.create(nil, "Inline", body: "as cited in ![[Source::#{line}]] here")
+        todo = notes.create(nil, "Todo", body: "(A) read ![[Source::#{line}]]", format: "todotxt")
+
+        notes.backlinks(source.id).map(&.title).should eq(["Inline", "Todo"])
+        notes.links_out(inline.id).map(&.title).should eq(["Source"])
+        notes.links_out(todo.id).map(&.title).should eq(["Source"])
+      end
+    end
+
+    it "lists a note once however many of its lines a body embeds" do
+      # No `DISTINCT` on `#backlinks`/`#links_out`, and none needed: an
+      # edge is one row per `{src, dst, kind}` -- `links`' PRIMARY KEY --
+      # and `Notes#reconcile_links!` collects a `Set(Int64)` of note ids.
+      # ADR-0016's DISTINCT warning is about `links` gaining a block
+      # column; if it ever does, this is the example that goes red.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha\nbeta")
+        ids = notes.blocks.of(source.id).map(&.stable_id)
+        host = notes.create(nil, "Host",
+          body: "![[Source::#{ids[0]}]]\n![[Source::#{ids[1]}]]\nand [[Source]]")
+
+        notes.links_out(host.id).map(&.title).should eq(["Source"])
+        notes.backlinks(source.id).map(&.title).should eq(["Host"])
+        db.db.scalar("SELECT COUNT(*) FROM links WHERE src_id = ?", host.id).should eq(1)
+      end
+    end
+
+    it "keeps the edge when a plain link carrying the same id comes first" do
+      # `WikiLinks.distinct` once keyed on the id alone, and the plain
+      # link -- a note id that names nothing, so it dangles -- swallowed
+      # the embed after it.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha")
+        line = notes.blocks.of(source.id)[0].stable_id
+        host = notes.create(nil, "Host", body: "[[Source::#{line}]]\n![[Source::#{line}]]")
+
+        notes.links_out(host.id).map(&.title).should eq(["Source"])
+      end
+    end
+
+    it "keeps the edge when a plain link carrying the same id comes after" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha")
+        line = notes.blocks.of(source.id)[0].stable_id
+        host = notes.create(nil, "Host", body: "![[Source::#{line}]]\n[[Source::#{line}]]")
+
+        notes.links_out(host.id).map(&.title).should eq(["Source"])
+      end
+    end
+
+    it "writes no row for an embed whose line is not here" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha")
+        host = notes.create(nil, "Host", body: "![[Source::#{"0" * 32}]]")
+
+        notes.links_out(host.id).should be_empty
+        notes.backlinks(source.id).should be_empty
+      end
+    end
+
+    it "writes no row for a note embedding its own line" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Self", body: "alpha")
+        line = notes.blocks.of(note.id)[0].stable_id
+        notes.set_body_lines(note.id, [{line, "alpha"}, {nil, "![[Self::#{line}]]"}] of {String?, String})
+
+        notes.blocks.of(note.id)[0].stable_id.should eq(line)
+        notes.links_out(note.id).should be_empty
+      end
+    end
+
+    it "drops the host's edge when the source deletes the embedded line" do
+      # The host's body never changes here; only `#resync_embedders!`,
+      # run from the SOURCE's write, can see the line go.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha\nbeta")
+        ids = notes.blocks.of(source.id).map(&.stable_id)
+        host = notes.create(nil, "Host", body: "![[Source::#{ids[1]}]]")
+        notes.backlinks(source.id).map(&.title).should eq(["Host"])
+
+        notes.set_body_lines(source.id, [{ids[0], "alpha"}] of {String?, String})
+
+        notes.backlinks(source.id).should be_empty
+        notes.links_out(host.id).should be_empty
+      end
+    end
+
+    it "keeps the host's edge when the source's write leaves the line" do
+      # The control for the example above: the same write shape, touching
+      # the OTHER line, so a re-sync that dropped every embed edge on any
+      # source write would fail here.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha\nbeta")
+        ids = notes.blocks.of(source.id).map(&.stable_id)
+        host = notes.create(nil, "Host", body: "![[Source::#{ids[1]}]]")
+
+        notes.set_body_lines(source.id, [{ids[0], "alpha, edited"}, {ids[1], "beta"}] of {String?, String})
+
+        notes.blocks.of(source.id).map(&.stable_id).should eq(ids)
+        notes.backlinks(source.id).map(&.title).should eq(["Host"])
+        notes.links_out(host.id).map(&.title).should eq(["Source"])
+      end
+    end
+
+    it "drops the edge when an opaque write re-mints the embedded line" do
+      # `#set_body` re-mints a changed line's id (blocks.cr's
+      # `#replace_all`); the plan's accepted risk is that the embed then
+      # dangles, and its edge has to go with it.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha\nbeta")
+        line = notes.blocks.of(source.id)[1].stable_id
+        notes.create(nil, "Host", body: "![[Source::#{line}]]")
+
+        notes.set_body(source.id, "alpha\nbeta, rewritten")
+
+        notes.blocks.find(line).should be_nil
+        notes.backlinks(source.id).should be_empty
+      end
+    end
+
+    it "does not recurse when two notes embed each other" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        a = notes.create(nil, "A", body: "alpha")
+        b = notes.create(nil, "B", body: "beta")
+        a_line = notes.blocks.of(a.id)[0].stable_id
+        b_line = notes.blocks.of(b.id)[0].stable_id
+        notes.set_body_lines(a.id, [{a_line, "alpha"}, {nil, "![[B::#{b_line}]]"}] of {String?, String})
+        notes.set_body_lines(b.id, [{b_line, "beta"}, {nil, "![[A::#{a_line}]]"}] of {String?, String})
+
+        notes.links_out(a.id).map(&.title).should eq(["B"])
+        notes.links_out(b.id).map(&.title).should eq(["A"])
+      end
+    end
+
+    it "leaves #resolve_ref note-only, so nothing follows an embed yet" do
+      # The coordinator's Q3 ruling: `#resolve_ref` is what Ctrl+Enter
+      # (app.cr `#follow_link_at_caret!`) and a click on a body link
+      # (app_body.cr) navigate by. Following an embed is slice 3 and goes
+      # to the line; until then a live embed must resolve to nothing
+      # there, while the edge resolves through `#resolve_embed`.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        source = notes.create(nil, "Source", body: "alpha")
+        line = notes.blocks.of(source.id)[0].stable_id
+        ref = Burl::WikiLinks.extract("see ![[Source::#{line}]]").first
+        ref.transclude.should be_true
+
+        notes.resolve_ref(ref).should be_nil
+        notes.resolve_embed(ref).should eq(source.id)
+      end
+    end
+  end
 end

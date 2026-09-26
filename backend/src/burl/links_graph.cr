@@ -205,6 +205,12 @@ module Burl
         seen = Set({String, String}).new
         @all.each do |note|
           WikiLinks.distinct(note.body).each do |ref|
+            # An embed's id names a *line*, never a note (plan note 188):
+            # asked as a note it always missed, and every embed drew a
+            # virtual node named for its line. A live embed is a `link`
+            # edge from `ref_links` since slice 2; a missing line names no
+            # note that could be a shadow.
+            next if ref.transclude
             dst = shadow_target(ref)
             next unless dst
             @edges << Edge.new("shadow", note.stable_id, dst) if seen.add?({note.stable_id, dst})

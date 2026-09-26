@@ -197,6 +197,12 @@ module Burl
     # four-byte characters.
     MAX_TITLE_CHARS = 60
 
+    # The line an embed (`![[Title::<line id>]]`) names, as the export
+    # substitutes it for the reference (plan note 188, slice 2): its text
+    # and the format of the note it is a line of, which decides whether
+    # that text is markdown or has to be kept from reading as markdown.
+    record EmbeddedLine, text : String, format : String
+
     # One exported note and the file it went to.
     private record Page, note : Note, filename : String do
       # The page's own `<a href>`, from a sibling page in `notes/`.
@@ -223,7 +229,7 @@ module Burl
     private class Site
       getter pages : Hash(Int64, Page)
 
-      def initialize(notes : Array(Note))
+      def initialize(notes : Array(Note), @lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine)
         @pages = {} of Int64 => Page
         @by_title = {} of String => Int64
         @by_stable_id = {} of String => Int64
@@ -316,6 +322,18 @@ module Burl
       def page(id : Int64) : Page?
         @pages[id]?
       end
+
+      # The line an embed names, or nil when it is not one or its line is
+      # gone. **Not scoped to the export**, unlike `#resolve`: a subtree
+      # export substitutes a line from a note outside the subtree too,
+      # because the host reads with that line in it in burl and the page
+      # is the host as it reads (the coordinator's ruling, 2026-09-26).
+      # What is scoped is the link *to* the source, which the line's
+      # text never carries.
+      def line(ref : WikiLinks::Ref) : EmbeddedLine?
+        return nil unless ref.transclude && (line_id = ref.id)
+        @lines[line_id]?
+      end
     end
 
     # Writes `notes` to `directory` as an index plus one page each.
@@ -326,8 +344,13 @@ module Burl
     # question to answer with `Notes`, and keeping it out of here is
     # what lets the whole exporter be specced over plain values, links
     # and all, with no SQLite in the way.
-    def self.write(notes : Array(Note), directory : String, title : String) : Nil
-      site = Site.new(notes)
+    #
+    # `lines` is the same bargain for embeds: the lines the notes' embeds
+    # name, keyed by line id, looked up by the caller (`.embedded_line_ids`
+    # says which) so a line stays a plain value here too.
+    def self.write(notes : Array(Note), directory : String, title : String,
+                   lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine) : Nil
+      site = Site.new(notes, lines)
       Dir.mkdir_p(File.join(directory, NOTES_DIR))
       File.write(File.join(directory, INDEX_FILE), index_html(site, title))
       site.pages.each_value do |page|
@@ -448,28 +471,84 @@ module Burl
     # correct forever.
     private def self.markdown_with_links(body : String, site : Site) : String
       substitute(body, site) do |ref, page|
-        if page
-          "[#{escape_markdown(ref.display)}](<#{page.href}>)"
+        if line = site.line(ref)
+          embedded_markdown(line, site)
         else
-          # `#literal`, not the raw slice: a link this export cannot
-          # honour is left as plain text, and a `[[Text::id]]` bound by
-          # ticket #43 would otherwise put a 32-hex id on an exported
-          # page. The id is machinery and is never displayed.
-          ref.literal(body)
+          markdown_link(ref, page, body)
         end
       end
     end
 
+    # Every line id an embed in `notes` names: what `.write`'s caller
+    # looks up to build `lines`.
+    def self.embedded_line_ids(notes : Array(Note)) : Set(String)
+      ids = Set(String).new
+      notes.each do |note|
+        WikiLinks.extract(note.body).each do |ref|
+          if ref.transclude && (line_id = ref.id)
+            ids << line_id
+          end
+        end
+      end
+      ids
+    end
+
+    # An embed's line, in place of the reference (plan note 188, slice
+    # 2), at **depth one**: an embed inside that line is written as its
+    # literal, as the reading view draws it, and never expanded -- a line
+    # embedding itself would otherwise never finish. Its plain links are
+    # links, as they are anywhere else in the export.
+    #
+    # A line of a markdown note is markdown and goes in as written, so a
+    # `## heading` line is a heading and a `- [ ] task` a task, as the
+    # card keeps the line's look. Any other format's line is text, and
+    # only its brackets are escaped, the same three characters a label
+    # gets.
+    private def self.embedded_markdown(line : EmbeddedLine, site : Site) : String
+      return escape_markdown(line.text) unless line.format == "markdown"
+      substitute(line.text, site) do |ref, page|
+        ref.transclude ? ref.literal(line.text) : markdown_link(ref, page, line.text)
+      end
+    end
+
+    # One `[[link]]` as markdown: a link when `page` is, the literal
+    # otherwise.
+    private def self.markdown_link(ref : WikiLinks::Ref, page : Page?, body : String) : String
+      if page
+        "[#{escape_markdown(ref.display)}](<#{page.href}>)"
+      else
+        # `#literal`, not the raw slice: a link this export cannot
+        # honour is left as plain text, and a `[[Text::id]]` bound by
+        # ticket #43 would otherwise put a 32-hex id on an exported
+        # page. The id is machinery and is never displayed. An embed
+        # whose line is gone lands here too, and reads as it was typed.
+        ref.literal(body)
+      end
+    end
+
     # The same walk for a body that is going into a `<pre>`: everything
-    # HTML-escaped, resolved links turned into real anchors.
+    # HTML-escaped, resolved links turned into real anchors, and an
+    # embed's line in place as its source text -- a `<pre>` shows
+    # source, so any format's line goes in as written, at depth one as
+    # `#embedded_markdown` explains.
     private def self.escaped_with_links(body : String, site : Site) : String
       substitute(body, site, escape: true) do |ref, page|
-        if page
-          "<a href=\"#{page.href}\">#{HTML.escape(ref.display)}</a>"
+        if line = site.line(ref)
+          substitute(line.text, site, escape: true) do |inner, inner_page|
+            inner.transclude ? HTML.escape(inner.literal(line.text)) : escaped_link(inner, inner_page, line.text)
+          end
         else
-          # See `#markdown_with_links` on why this is `#literal`.
-          HTML.escape(ref.literal(body))
+          escaped_link(ref, page, body)
         end
+      end
+    end
+
+    private def self.escaped_link(ref : WikiLinks::Ref, page : Page?, body : String) : String
+      if page
+        "<a href=\"#{page.href}\">#{HTML.escape(ref.display)}</a>"
+      else
+        # See `#markdown_link` on why this is `#literal`.
+        HTML.escape(ref.literal(body))
       end
     end
 

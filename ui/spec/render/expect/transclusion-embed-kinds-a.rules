@@ -7,9 +7,11 @@
 #
 # The three references to `Welcome` near the foot are NOT cards -- inside a
 # sentence, glued to `wow`, inside a fence -- so they are two `body_links`
-# (the fence draws its text) and `links_out` is still `A nested note` alone:
-# the column lists what draws as a card (the coordinator's ruling on
-# ba186c62). Without that restriction it read `A nested note, Welcome`.
+# (the fence draws its text). Since slice 2 they are `ref` rows all the
+# same (the coordinator, 2026-09-26, superseding the ruling on ba186c62
+# that the column lists only what draws as a card), so `links_out` is
+# `A nested note, Welcome` -- from the rows the seed writes back as the
+# app derives them; `transclusion-backlinks-typed` proves the derivation.
 #
 # `body_actions` is the inertness claim. The only toggles are the host's
 # OWN two tasks at the foot. An embedded box that carried an action -- a
@@ -21,5 +23,5 @@ body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks a
 body_lines 28
 body_links Welcome, Welcome
 body_actions todo-toggle:0 | todo-toggle:1
-links_out A nested note
+links_out A nested note, Welcome
 task_counts 1 open - 1 done

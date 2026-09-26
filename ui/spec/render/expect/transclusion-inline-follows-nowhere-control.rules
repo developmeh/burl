@@ -1,0 +1,5 @@
+# The positive control for `transclusion-inline-follows-nowhere`: the
+# same world and the same `follow-link`, on a plain note link. It
+# navigates to `A nested note` (row 3).
+selected 3
+row 3 title A nested note

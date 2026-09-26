@@ -243,8 +243,18 @@ module Burl
     # checkout that is not in the transaction and, for a
     # `Database.in_memory`, would not succeed at all.
     def note_id_of(session : DB::Database | DB::Connection, stable_id : String) : Int64
-      session.query_one?("SELECT note_id FROM blocks WHERE stable_id = :stable_id", stable_id, as: Int64) ||
-        raise Error.new("no block #{stable_id}")
+      note_id_of?(session, stable_id) || raise Error.new("no block #{stable_id}")
+    end
+
+    # The same question where a missing block is an answer rather than a
+    # bug: an embed (`![[Title::<line id>]]`) names a line that can be
+    # deleted or re-minted under it, and then it dangles (plan note 188).
+    def note_id_of?(stable_id : String) : Int64?
+      note_id_of?(@db, stable_id)
+    end
+
+    def note_id_of?(session : DB::Database | DB::Connection, stable_id : String) : Int64?
+      session.query_one?("SELECT note_id FROM blocks WHERE stable_id = :stable_id", stable_id, as: Int64)
     end
 
     # Inserts a new block into `note_id` between two ordinals, either of

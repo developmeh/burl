@@ -157,8 +157,15 @@ module Burl
       # text happens to *look* like an id cannot collide with a bound one
       # that has it. That is a contrived note title and a real bug, and
       # the pair costs nothing.
-      def identity : {String?, String?}
-        {id, bound? ? nil : target}
+      #
+      # And `transclude` beside them (plan note 188, slice 2): under `![[`
+      # the id names a *line*, under `[[` a *note*, so `[[X::<id>]]` and
+      # `![[X::<id>]]` are two links that share 32 characters and nothing
+      # else. Keyed on the id alone, whichever came first swallowed the
+      # other -- a plain link written before an embed of the same id cost
+      # the embed its `ref` row and its LINKS OUT listing.
+      def identity : {String?, String?, Bool}
+        {id, bound? ? nil : target, transclude}
       end
 
       # Characters the id suffix occupies inside this link: 34 when
@@ -308,7 +315,7 @@ module Burl
     # unbound one dangles until something binds it, the bound one never
     # did.
     def self.distinct(body : String) : Array(Ref)
-      seen = Set({String?, String?}).new
+      seen = Set({String?, String?, Bool}).new
       extract(body).select { |ref| seen.add?(ref.identity) }
     end
 
