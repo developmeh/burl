@@ -24,3 +24,14 @@ region context 1219 0 221 798
 # rule that only ever appears on the frames it was written for cannot
 # show that it stays quiet where it has no finding to make.
 drawer_margin_clear 10
+
+# #250 coverage: every distinct rectangle set these names take in the
+# corpus is asserted by at least one scenario, and this is the first
+# scenario (by name) to draw these. Read off master 974b399f's manifests;
+# the frame count is how many scenarios share this exact geometry.
+# context.rule: 6 frame(s)
+# Its height IS `App#content_h` (equal on all 507 of 974b399f's frames),
+# so the search drawer (SEARCH_PAD/SEARCH_ROW_H) and the guidance offer
+# strip change it: a drawer or strip change fails here first, and the
+# subsystem to look at is the strip, not this rule.
+region context.rule 1219 0 1 798

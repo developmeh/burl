@@ -22,3 +22,10 @@ region panel.serve.border 280 150 440 1
 region panel.serve.border 280 529 440 1
 region panel.serve.border 280 151 1 378
 region panel.serve.border 719 151 1 378
+
+# #250 coverage: every distinct rectangle set these names take in the
+# corpus is asserted by at least one scenario, and this is the first
+# scenario (by name) to draw these. Read off master 974b399f's manifests;
+# the frame count is how many scenarios share this exact geometry.
+# panel.serve: 1 frame(s)
+region panel.serve 279 149 442 382

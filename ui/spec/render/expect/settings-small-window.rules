@@ -84,3 +84,13 @@ setting tab_size 4
 setting composite_frames true
 setting idle_fps 15
 setting image_scale_percent 100
+
+# #250 coverage: every distinct rectangle set these names take in the
+# corpus is asserted by at least one scenario, and this is the first
+# scenario (by name) to draw these. Read off master 974b399f's manifests;
+# the frame count is how many scenarios share this exact geometry.
+# panel.settings.border: 2 frame(s)
+region panel.settings.border 40 6 300 1
+region panel.settings.border 40 279 300 1
+region panel.settings.border 40 7 1 272
+region panel.settings.border 339 7 1 272

@@ -22,3 +22,14 @@ search_text sqlite
 # noticed rather than designed, and an unasserted surface that agrees is
 # evidence once.
 search_status Searching 9 notes for "sqlite" - 1 hit in 1 note
+
+# #250 coverage: every distinct rectangle set these names take in the
+# corpus is asserted by at least one scenario, and this is the first
+# scenario (by name) to draw these. Read off master 974b399f's manifests;
+# the frame count is how many scenarios share this exact geometry.
+# context.rule: 38 frame(s)
+# Its height IS `App#content_h` (equal on all 507 of 974b399f's frames),
+# so the search drawer (SEARCH_PAD/SEARCH_ROW_H) and the guidance offer
+# strip change it: a drawer or strip change fails here first, and the
+# subsystem to look at is the strip, not this rule.
+region context.rule 579 0 1 348

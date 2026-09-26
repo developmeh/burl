@@ -221,6 +221,18 @@ ran=0
 # no cleanup leaked ~2000 directories per pass outside the nix sandbox
 # (inside it /build is discarded, which is why nothing noticed) and
 # filled the shared box.
+# Every `XDG_*` in this environment, as `env -u` arguments for the
+# scenario's burl-ui; see the comment above its invocation.
+xdg_unset=()
+# `${!XDG_@}`, the names of every set variable with that prefix: plain
+# parameter expansion. Not `compgen -e`, which is a completion builtin
+# that the bash this runs under is built without -- it failed, the
+# pipeline's `|| true` hid it, and the first version of this unset
+# nothing while looking finished.
+for v in ${!XDG_@}; do
+  xdg_unset+=(-u "$v")
+done
+
 scenario_tmp=""
 demo_tmp=""
 tmp_created=()
@@ -542,6 +554,30 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # a local `just render` used to inherit the real HOME, so anything
   # burl-ui writes under an unset XDG_* landed in the person's own
   # config; now it lands beside the scenario and is removed with it.
+  #
+  # **And every `XDG_*` is unset for it**, which `HOME` alone did not do
+  # (Open, 2026-09-25, found by lane-520). burl resolves its config, cache
+  # and state directories from `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and
+  # `XDG_STATE_HOME` before it ever looks at `HOME` (`Burl::Paths`), so
+  # where those were set a local `just render` put its save locks and
+  # handoff sockets in the person's real cache. A scenario's burl then
+  # bound a real per-file socket, and since #520 N4 the no-file one too,
+  # and could be the most recent burl a real import or note link landed
+  # on. Unset rather than pointed at `$demo_tmp`, so a local run sees
+  # what the sandbox sees (no `XDG_*` at all) and everything falls back
+  # under this `HOME`. All of them, not the three burl reads, because
+  # the libraries under it read others -- fontconfig and mesa's shader
+  # cache both look at `XDG_CACHE_HOME` -- and the sandbox has none.
+  #
+  # On the box this was written on, none of those three was set, so its
+  # sockets and locks already fell back under this `HOME` and nothing
+  # leaked -- the leak is real wherever they ARE set (the control in the
+  # commit sets one). What did reach every scenario here was eleven
+  # others: `XDG_RUNTIME_DIR`, `XDG_DATA_DIRS`, `XDG_CONFIG_DIRS` and the
+  # session variables. burl reads none of them (`XDG_RUNTIME_DIR` was
+  # considered for the sockets and rejected, `instance.cr`), whether a
+  # library under it does is unmeasured, and unsetting them moved no
+  # pixel of 507 goldens recorded with them set.
   if ! HOME="$demo_tmp" BURL_UI_SCREENSHOT="$actual" BURL_UI_MANIFEST="$manifest" BURL_UI_SCRIPT="$script" \
        BURL_UI_SETTINGS="$settings" BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" \
        BURL_DEVICE_ID="burl-demo-fixture" \
@@ -552,7 +588,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_SEED_SQL="$seed_sql" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
-       "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
+       env ${xdg_unset[@]+"${xdg_unset[@]}"} "$BURL_UI" "$demo" >"$OUT_DIR/$name.log" 2>&1; then
     echo "FAIL $name: burl-ui exited nonzero"
     sed 's/^/    /' "$OUT_DIR/$name.log" | tail -20
     failed=$((failed + 1))
