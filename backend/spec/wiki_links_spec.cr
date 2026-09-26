@@ -416,6 +416,18 @@ describe Burl::WikiLinks do
       bound.should eq(body)
     end
 
+    it "never binds an embed's ![[Title]], and binds an escaped \\![[Title]] (#575)" do
+      # The block answers with a NOTE id; under `![[` an id names a LINE,
+      # so binding it made an embed of a line no note has. The escaped
+      # form in the same body is the control: an ordinary link, bound as
+      # one, so this is the `!` deciding and not the block going quiet.
+      body = "![[Ideas]] and \\![[Ideas]]"
+      bound, insertions = Burl::WikiLinks.bind(body) { ID }
+      bound.should eq("![[Ideas]] and \\![[Ideas::#{ID}]]")
+      insertions.should eq([{24, 34}])
+      Burl::WikiLinks.extract(bound).map(&.transclude).should eq([false, false])
+    end
+
     it "is idempotent" do
       body = "[[Ideas]] twice, [[Ideas]]"
       once, _ = Burl::WikiLinks.bind(body) { ID }

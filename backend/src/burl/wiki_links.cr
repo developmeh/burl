@@ -362,15 +362,23 @@ module Burl
     # reading view asks this of the raw source span, not of the text
     # node it drew.
     private def self.transclusion(ref : Ref, chars : Array(Char), open : Int32) : Ref
-      return ref unless ref.bound? && open > 0 && chars[open - 1] == '!'
+      return ref unless ref.bound? && embed_prefixed?(chars, open)
+      ref.copy_with(start: ref.start - 1, size: ref.size + 1, transclude: true)
+    end
+
+    # Is the `[[` at `open` written with an embed's `!` -- one immediately
+    # before it that no backslash escapes? The embed prefix alone, bound
+    # or not: `.transclusion` asks it of a bound link, `.bind` of an
+    # unbound one (#575).
+    private def self.embed_prefixed?(chars : Array(Char), open : Int32) : Bool
+      return false unless open > 0 && chars[open - 1] == '!'
       slashes = 0
       at = open - 2
       while at >= 0 && chars[at] == '\\'
         slashes += 1
         at -= 1
       end
-      return ref if slashes.odd?
-      ref.copy_with(start: ref.start - 1, size: ref.size + 1, transclude: true)
+      slashes.even?
     end
 
     private def self.parse(inner : String, start : Int32, size : Int32) : Ref?
@@ -432,12 +440,24 @@ module Burl
     # and never rewrites, reorders or re-spaces a character a reader can
     # see. `Notes#bind_link_ids!` is where that distinction is argued
     # against `Notes#rename`'s promise not to edit anyone's prose.
+    #
+    # **`![[Title]]` is never bound** (#575). The block answers with a
+    # *note* id, and under `![[` an id names a *line*: binding one wrote
+    # `![[Title::<note id>]]`, which `.transclusion` then read as an embed
+    # of a line no note has -- the card went dangling and, since slice 2,
+    # `Notes#reconcile_links!` deleted the edge the unbound link had had.
+    # Until the plan's decision E (a whole-note embed by title) says what
+    # `![[Title]]` means, it stays what `.transclusion` says it is: a `!`
+    # of prose beside an ordinary, unbound link, resolved by title. An
+    # escaped `\![[Title]]` is an ordinary link and binds as one.
     def self.bind(body : String, & : Ref -> String?) : {String, Array({Int32, Int32})}
       insertions = [] of {Int32, Int32}
       cursor = 0
+      chars = body.chars
       bound = String.build do |io|
         extract(body).each do |ref|
           next if ref.bound?
+          next if embed_prefixed?(chars, ref.start)
           id = yield ref
           next unless id
           io << body[cursor, ref.id_at - cursor]

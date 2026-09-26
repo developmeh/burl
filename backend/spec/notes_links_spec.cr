@@ -568,5 +568,45 @@ describe Burl::Notes do
         notes.resolve_embed(ref).should eq(source.id)
       end
     end
+
+    # #575. `![[Title]]` is not an embed (no line id) and is an ordinary
+    # unbound link resolved by title; the binder once gave it a NOTE id,
+    # which made it an embed of a line nobody has, and the edge went.
+    it "#575, mention it then make it: an unbound ![[Title]] resolves when the title appears" do
+      # Arm 1 of the two the seat named. `create` runs
+      # `#resync_referrers!("Ideas")`, whose binder is what broke it: at
+      # d8dbf08e the host ended with no edge at all.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        host = notes.create(nil, "Host", body: "see ![[Ideas]]")
+        notes.links_out(host.id).should be_empty
+
+        ideas = notes.create(nil, "Ideas")
+
+        notes.links_out(host.id).map(&.title).should eq(["Ideas"])
+        notes.backlinks(ideas.id).map(&.title).should eq(["Host"])
+        notes.find(host.id).not_nil!.body.should eq("see ![[Ideas]]")
+      end
+    end
+
+    it "#575, the destroyed edge: renaming ANOTHER note to the title keeps the existing row" do
+      # Arm 2. Ideas exists, so the unbound `![[Ideas]]` already has its
+      # row. Renaming some other note TO "Ideas" fires
+      # `#resync_referrers!("Ideas")` and the binder; at d8dbf08e the
+      # existing row was deleted. `#resolve_title` takes the oldest note
+      # with the title, so the target stays the original Ideas.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        ideas = notes.create(nil, "Ideas")
+        host = notes.create(nil, "Host", body: "see ![[Ideas]]")
+        notes.links_out(host.id).map(&.id).should eq([ideas.id])
+
+        other = notes.create(nil, "Other")
+        notes.rename(other.id, "Ideas")
+
+        notes.links_out(host.id).map(&.id).should eq([ideas.id])
+        notes.find(host.id).not_nil!.body.should eq("see ![[Ideas]]")
+      end
+    end
   end
 end
