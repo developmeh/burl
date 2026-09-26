@@ -1040,30 +1040,33 @@ module Burl
       # string it was given. A caret is a character offset, so the
       # focused cell needs the offsets kept.
       #
-      # Same rules otherwise, deliberately: break on whitespace, measure
-      # every candidate with `#measure_text` at the size it will be
-      # drawn at, and leave a single over-wide word to overflow rather
-      # than breaking it mid-word. **Except where `#wrap_rows` now
-      # differs**: since note 200 it breaks an over-wide *link* at its
-      # punctuation (`LinkBreak`), and this does not -- the focused cell
-      # is source text, with no link spans to tell a URL from a word. So
-      # an address wider than its column overflows while its cell is
-      # being edited and wraps once focus leaves it. Not ruled; on Open.
+      # Same rules otherwise, deliberately: break on whitespace and
+      # measure every candidate with `#measure_text` at the size it will
+      # be drawn at.
       #
-      # **That overflow is visible while editing, and it is a known
-      # limitation rather than a surprise.** Typing one long unbroken
-      # word into a narrow cell runs it into the next column, because
-      # the column is frozen for the duration of the edit
-      # (`@table_cell_widths`) and an unbreakable word is not squeezed.
-      # Seen for real with xdotool, not reasoned about. It is the same
-      # overflow `#append_table`'s own header describes for a read-only
-      # cell holding a long URL -- the one case a table is knowingly
-      # allowed to spill -- and the two alternatives are both worse
-      # here: unfreezing the column slides the text out from under the
-      # caret on every keystroke, which is the bug the freeze exists
-      # for, and clipping needs a per-span scissor this path does not
-      # have. Ordinary prose wraps and grows the row downward, which is
-      # the case this is actually for.
+      # **An over-wide word breaks by `LinkBreak`** (Open line 331; Paul
+      # ruled "Yes, wrap (P1)", note 258, 2026-09-26): after
+      # `/ ? # = - .`, and by character only inside a segment wider than
+      # the column, starting on a row of its own. That is note 200's
+      # option B, the rule `#wrap_rows` applies to an over-wide *link*,
+      # so a focused cell holding an address wraps where the same cell
+      # wraps unfocused, instead of running its source past the column's
+      # divider and under the next column (frame T1). Before this, the
+      # word overflowed here while its cell was edited and wrapped once
+      # focus left it.
+      #
+      # **Any** over-wide word, not only a link, and that is the one
+      # place this still differs from `#wrap_rows`: the focused cell is
+      # source text with no link spans to tell a URL from a word, and a
+      # cell being edited is the one place the whole of what you type
+      # has to stay on screen. The column stays frozen for the edit
+      # (`@table_cell_widths`), so the row grows downward and nothing
+      # slides out from under the caret.
+      #
+      # A break with no space in it is ONE character index, both the end
+      # of one row and the start of the next, and `#table_caret_span`
+      # takes the first row that holds it: the caret at the break draws
+      # at the end of the upper row (note 258's frame C1).
       #
       # Always at least one range, so an empty cell still has a row to
       # put a caret on.
@@ -1084,12 +1087,21 @@ module Burl
           while we < n && !text[we].whitespace?
             we += 1
           end
-          # Only ever break *before* a word, and only when the row
-          # already has one on it: that second condition is what leaves
-          # an over-wide word to overflow instead of being cut in half.
+          # Break *before* a word when the row already has one on it...
           if row_end > start && measure_text(text[start...we], size) > width
             rows << {start, row_end}
             start = ws
+          end
+          # ...and a word that is alone on its row and still does not
+          # fit is laid out by `LinkBreak`: every piece but the last is a
+          # row of its own, and the last carries on as this row, so what
+          # follows it can still join it.
+          if row_end <= start && measure_text(text[start...we], size) > width
+            pieces = LinkBreak.rows(text[ws...we], width) { |piece| measure_text(piece, size) }
+            pieces[0...-1].each_with_index do |(from, count), p|
+              rows << {p == 0 ? start : ws + from, ws + from + count}
+            end
+            start = ws + pieces.last[0] if pieces.size > 1
           end
           row_end = we
           i = we

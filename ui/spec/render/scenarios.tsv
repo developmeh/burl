@@ -1209,6 +1209,16 @@ markdown-table-cell-abandoned	expand-all,down,down,edit-body,clipboard:| Column 
 # it can name for that which would survive a font change.
 markdown-table-cell-tabbed	expand-all,down,down,edit-body,clipboard:| Note | Why |\n| --- | --- |\n| [[Getting started]] | the **fixture** target |\n| plain text | an *aside* that is long enough to wrap inside its own column |\n,paste,escape,click:410:20,table-cell-next,table-cell-next
 
+# Open line 331 (Paul, 2026-09-26: "Yes, wrap (P1)", note 258). A
+# focused cell holding a URL wider than its column wraps its SOURCE by
+# note 200 option B -- after / ? # = - . , by character only inside a
+# segment wider than the column -- where the same cell wraps unfocused,
+# instead of running one row past the divider under the next column
+# (note 258 frame T1). At 1280x800, the frames' own geometry; the click
+# lands in the cell right of its second row, off the link text (a click
+# ON the link follows it, #17).
+markdown-table-cell-url-wrapped	expand-all,down,down,edit-body,clipboard:| Link | Why |\n| --- | --- |\n| https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760 | the serve host |\n| plain | a short cell |\n,paste,escape,click:600:62	4	1280x800
+
 # "Second root note" (row 5 after expand-all) is the todo.txt fixture,
 # and this pair does the same job for it. `click-selects-second-root`
 # further up also shows it now, from the collapsed tree -- a different

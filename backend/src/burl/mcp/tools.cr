@@ -688,8 +688,8 @@ module Burl
                        "in the database as a result of calling it. Ask " \
                        "burl_search_vocabulary first for the words this file actually " \
                        "uses. " \
-                       "TWO ANSWERS, because a query asks two questions. notes is every " \
-                       "note that matched, as {id, title}. tasks is every TASK LINE that " \
+                       "TWO ANSWERS, because a query asks two questions. notes lists the " \
+                       "notes that matched, as {id, title}. tasks lists the TASK LINES that " \
                        "matched, in burl_task_list's row shape -- so a row here is " \
                        "addressed by the same note_id and line that burl_task_complete, " \
                        "burl_task_edit, burl_task_delete and burl_task_move take. A note " \
