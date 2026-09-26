@@ -2447,6 +2447,80 @@ describe Burl::Migrate do
       end
     end
   end
+
+  it "sets up the no-bindings fixture as a file genuinely missing the table" do
+    # The negative half, and this file has been burned by its absence
+    # before: without it the two examples below could pass against a
+    # fixture that already had `bindings`, which is how a migration spec
+    # rots into proving nothing.
+    with_wounded_db(25, ["DROP TABLE bindings"]) do |path|
+      with_raw_db(path) do |raw|
+        raw.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name = 'bindings'")
+          .as(Int64).should eq(0)
+        # The trigger goes with the table -- SQLite drops it -- which is
+        # why `#to_v26` can carry both statements under one guard, and
+        # is the half a `CREATE TABLE`-only repair would leave off.
+        raw.scalar("SELECT COUNT(*) FROM sqlite_schema WHERE name = 'bindings_set_updated_at'")
+          .as(Int64).should eq(0)
+      end
+      user_version(path).should eq(25)
+    end
+  end
+
+  it "gives a file already stamped 25 its bindings table (v26)" do
+    # 25 is what `CURRENT_VERSION` read on master for every `.burl`
+    # opened before this step existed -- the playgrounds, the render
+    # fixtures, the author's own notes -- so this is the realistic file
+    # rather than an awkward one.
+    with_wounded_db(25, ["DROP TABLE bindings"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        Burl::Bindings.new(db.db).count.should eq(0)
+        should_match_a_fresh_schema(db)
+
+        # A working table rather than a shape: a row goes in and comes
+        # back, and the trigger that rides the same guard moves
+        # `updated_at` on the rebind.
+        bindings = Burl::Bindings.new(db.db)
+        first, _ = bindings.set("divider", "grain")
+        sleep 2.milliseconds
+        second, _ = bindings.set("divider", "ink")
+        second.shader.should eq("ink")
+        second.updated_at.should_not eq(first.updated_at)
+      ensure
+        db.close
+      end
+
+      user_version(path).should eq(Burl::Migrate::CURRENT_VERSION)
+    end
+  end
+
+  it "gives a file stamped past 26 its bindings table too, which the number alone would skip (v26)" do
+    # ADR-0024's own 2026-09-02 amendment is about exactly this file:
+    # it named a schema number that another lineage had already taken,
+    # and told whoever built this table to guard the step with a probe
+    # rather than with the number. This is that instruction under test.
+    with_wounded_db(FOREIGN_VERSION, ["DROP TABLE bindings"]) do |path|
+      db = Burl::Database.open(path)
+      begin
+        Burl::Bindings.new(db.db).count.should eq(0)
+        should_match_a_fresh_schema(db)
+      ensure
+        db.close
+      end
+
+      # Not dragged back to 26: the step ran off the schema, and the
+      # number was never what decided.
+      user_version(path).should eq(FOREIGN_VERSION)
+
+      second = Burl::Database.open(path)
+      begin
+        Burl::Migrate.run(second.db).should be_false
+      ensure
+        second.close
+      end
+    end
+  end
 end
 
 # `with_wounded_db` rather than a fixture: the wound is two

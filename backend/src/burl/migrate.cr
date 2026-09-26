@@ -236,7 +236,17 @@ module Burl
     # table and rewriting no row. It is the only step here that is
     # indifferent to the rehash: `merge_conflicts` is not a table
     # `Merkle.serialize_note` reads.
-    CURRENT_VERSION = 25
+    #
+    # **26 is `bindings`** (ADR-0024, slice 7 of #250's plan): one table
+    # and one trigger, region to shader. `#to_v13`'s shape -- two
+    # statements under one probe -- and `#to_v24`'s indifference to the
+    # rehash for a stronger reason than that step has: no column of it
+    # is read by `Merkle.serialize_note` *or* by `.serialize_root`, and
+    # schema.sql argues beside the table why keeping it out of the tree
+    # is the decision rather than the default. 25 has no entry in this
+    # list; schema.sql's ladder at the bottom of the file is the one
+    # that is complete.
+    CURRENT_VERSION = 26
 
     V1_INSERT = <<-SQL
       INSERT INTO notes_new
@@ -258,6 +268,33 @@ module Burl
     # happened inside rather than a trace nobody can join to it. Nil
     # everywhere else, including every spec that drives this directly,
     # and a nil parent is a root span rather than an error.
+    #
+    # **Cyclomatic complexity 31 against the tree's limit of 30, and
+    # the exemption is here rather than a refactor being pretended
+    # at.** `#to_v26` is the step that crossed it, and it did so by
+    # adding exactly one guarded call to an ordered ladder -- which is
+    # what *every* schema step adds, so this is the first of an
+    # unbounded series rather than a threshold this method happened to
+    # trip. The metric is counting how many schema versions exist.
+    #
+    # The refactor the gate is asking for would split the ladder, and
+    # the ladder's order is the thing it exists to state: v3 before v4
+    # because one hashes what the other rewrites, v18 directly above
+    # the rehash because the rebuild reads the table it adds, v21 after
+    # everything that rewrites a hashed row. A seam through that list
+    # puts an arbitrary boundary inside an ordering argument, and the
+    # two halves would have to be read together anyway to check it.
+    # Each arm is also independent of every other -- one probe, one
+    # call, one comment -- which is the property that makes a high
+    # count here mean something different from a high count in
+    # `app_markdown.cr:555`, where the branches read shared state.
+    #
+    # `.ameba.yml` names this shape as the sanctioned escape and asks
+    # for the argument at the site, which is what this paragraph is.
+    # Raising `MaxComplexity` was the alternative and is worse: it
+    # would silence the gate for every method in the project to buy
+    # one line here, and it would have to be raised again at v27.
+    # ameba:disable Metrics/CyclomaticComplexity
     def self.run(db : DB::Database, device : String = DeviceId.current,
                  parent : Burl::OTel::Span? = nil) : Bool
       Trace.tracer.span("burl.db.migrate", parent: parent) do |span|
@@ -606,6 +643,12 @@ module Burl
               # Neither table is hashed, so it sits anywhere before the
               # rehash without interacting with it.
               migrated = true if step(span, "v25") { to_v25(conn) }
+              # v26 (ADR-0024, slice 7 of #250's plan): `bindings`, the
+              # region-to-shader table. v25's placement argument word for
+              # word -- nothing in it is hashed and it alters no existing
+              # table, so it sits anywhere before the rehash without
+              # interacting with it.
+              migrated = true if step(span, "v26") { to_v26(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -3421,6 +3464,64 @@ module Burl
         changed = true
       end
       changed
+    end
+
+    # 25 -> 26: `bindings`, ADR-0024's binding table (slice 7 of #250's
+    # plan).
+    #
+    # `#to_v13`'s shape and for `#to_v13`'s reasons, one table over: two
+    # statements under one guard, because the trigger cannot exist
+    # without the table (SQLite drops a trigger with the table it is on,
+    # and `Burl::SqlExport` emits the two together), so the table's
+    # presence is a complete answer for both.
+    #
+    # **The number was taken on the day this was written, and the guard
+    # is the probe alone.** ADR-0024 said "schema v8" when it was filed
+    # and amended itself on 2026-09-02 to say that the number was
+    # already taken and that whoever built this should take
+    # `CURRENT_VERSION` plus one on the day and guard the step with a
+    # probe for the table rather than with the number -- which is
+    # ADR-0025 and ticket #162 stated for this particular step in
+    # advance. `CURRENT_VERSION` was 25 when this was written; if the
+    # step has been renumbered since, the guard below did not have to
+    # change, which is the property #162 was bought for and which
+    # `#to_v13`'s header records costing two renames and nothing else.
+    #
+    # Independent of everything around it, exactly as `shaders` is:
+    # `bindings` is referenced by nothing and references nothing (see
+    # schema.sql for why there is no foreign key to `shaders`), and no
+    # column of it is inside `Merkle.serialize_note` or
+    # `.serialize_root` -- the argument for that is in schema.sql too,
+    # beside the table. So it sits above the rehash only to keep "the
+    # tree is built last" literally true, and could sit anywhere.
+    #
+    # Every existing `.burl` pays one whole-file save for this at its
+    # first open under this build, as it did for `shaders` and for
+    # `dictionary`: `Database.open` runs `database.save if
+    # Migrate.run(...)` and ADR-0011's lean ZIP tail has to be rebuilt
+    # by any write that grows the database. Measured on a fresh
+    # `sqlite3` database built from schema.sql: 69 pages before, 72
+    # after, page_size 4096 both times.
+    private def self.to_v26(conn : DB::Connection) : Bool
+      return false if table?(conn, "bindings")
+      conn.exec <<-SQL
+        CREATE TABLE bindings (
+            region     TEXT PRIMARY KEY,
+            shader     TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ) STRICT
+        SQL
+      conn.exec <<-SQL
+        CREATE TRIGGER bindings_set_updated_at
+            AFTER UPDATE OF shader ON bindings
+            FOR EACH ROW
+            BEGIN
+                UPDATE bindings SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE region = NEW.region;
+            END
+        SQL
+      true
     end
 
     # Is the live root object itself written in the current root

@@ -136,16 +136,35 @@ module Burl
       # question is unanswerable in the direction that matters: those
       # notes now name a shader that is not here, which is a state the
       # file tolerates by design and a caller should still be told about.
+      #
+      # **`bound_regions` is the same sentence about decorations**
+      # (ADR-0024, slice 7 of #250's plan), and it is a list rather than
+      # a count because the two answers are used differently. `used_by`
+      # tells you how much of the notebook goes back to a text marker,
+      # and naming the notes would be a search result inside a delete.
+      # A decoration is named by the region it paints and there are at
+      # most a few dozen regions in the whole window, so the names *are*
+      # the answer -- "the divider and the footer rule stop being
+      # painted" is what a person needs in order to decide, and
+      # `burl_binding_list` afterwards cannot supply it, because the
+      # bindings are still there and still look correct.
+      #
+      # Taken before the delete for `used_by`'s reason exactly, though
+      # it would survive being taken after: `Shaders#delete` removes no
+      # binding (schema.sql argues at length for the absent foreign
+      # key). Before, so that the two fields answer about one instant.
       private def shader_delete(args : JSON::Any) : String
         name = arg_s(args, "name")
         shader = find_shader(name)
         used_by = icon_users(name)
+        bound_regions = @bindings.for_shader(name).map(&.region)
         @shaders.delete(name)
 
         JSON.build do |json|
           json.object do
             json.field "deleted", true
             json.field "used_by", used_by
+            json.field "bound_regions", bound_regions
             json.field "name", shader.name
             json.field "source", shader.source
           end
@@ -175,6 +194,19 @@ module Burl
         json.field "content_hash", shader.content_hash
         json.field "source_bytes", shader.source.bytesize
         json.field "used_by", icon_users(shader.name)
+        # And the other thing that can be wearing it: the regions this
+        # shader decorates (ADR-0024). Named rather than counted, for
+        # `burl_shader_delete`'s reason -- a region name is short and is
+        # the whole answer, where a note id is not. Empty on every file
+        # nobody has decorated, which is every file until somebody
+        # calls `burl_binding_set`.
+        #
+        # **A shader with `used_by: 0` and a non-empty `bound_regions`
+        # is in use**, which is the reading `used_by` alone got wrong
+        # the moment this table existed: before decorations, "is
+        # anything wearing this" and "how many notes wear this" were
+        # the same question.
+        json.field "bound_regions", @bindings.for_shader(shader.name).map(&.region)
         json.field "created_at", shader.created_at
         json.field "updated_at", shader.updated_at
         json.field "source", shader.source if source

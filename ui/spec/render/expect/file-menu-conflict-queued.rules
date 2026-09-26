@@ -41,7 +41,7 @@ conflict_index -1
 # The other half of #230, and the half the menu entry cannot supply:
 # before this a database carrying a stranded queue said exactly the same
 # words in its footer as one that had never been drained into
-# (`scenario.burl - 298.1 KB - 6 notes`, which is what every other frame
+# (`scenario.burl - 310.1 KB - 6 notes`, which is what every other frame
 # in this suite reports for this fixture). The row is only reachable by
 # somebody who already suspects it is there; this is what gives them the
 # reason to look.
@@ -50,4 +50,4 @@ conflict_index -1
 # resolver's snapshot, which is what makes it survive the session that
 # queued it -- the distinction `App#refresh_queued_conflicts` exists to
 # keep.
-footer_file scenario.burl - 298.1 KB - 6 notes - 1 conflict
+footer_file scenario.burl - 310.1 KB - 6 notes - 1 conflict

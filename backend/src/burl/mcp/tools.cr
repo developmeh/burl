@@ -3,6 +3,7 @@ require "../notes"
 require "../links_graph"
 require "../markdown_headings"
 require "../shaders"
+require "../bindings"
 require "../attachments"
 require "../tasks"
 require "../blocks"
@@ -38,6 +39,7 @@ require "./tools/tasks"
 require "./tools/reintegration"
 require "./tools/databases"
 require "./tools/shaders"
+require "./tools/bindings"
 require "./tools/shared"
 
 module Burl
@@ -255,6 +257,12 @@ module Burl
         # stateless wrapper, and a shader is addressed by a name that only
         # means anything against the file the notes wearing it live in.
         @shaders = Shaders.new(@db.db)
+        # And `Bindings` on all of those arguments at once (ADR-0024): a
+        # decoration names a region of the frame this file's notes are
+        # drawn in and a shader out of the table above, so a `Bindings`
+        # handed a different connection would answer with rows about a
+        # different notebook's chrome.
+        @bindings = Bindings.new(@db.db)
       end
 
       # Tools that change the database, and therefore the ones after which
@@ -319,6 +327,12 @@ module Burl
         # table rather than a note body, which is still the served
         # database changing, so they owe the same save.
         "burl_shader_set", "burl_shader_delete",
+        # The two decoration writers (ADR-0024, slice 7 of #250's
+        # plan). `bindings` is a third table that is neither a note body
+        # nor the shader library, and the served database changing is
+        # the whole of what this list means -- so they owe the same save
+        # for the same reason the two above do.
+        "burl_binding_set", "burl_binding_delete",
         # Keeping a view is a `Notes#create` -- a row in `notes` exactly
         # as `burl_note_create`'s is, and it owes the file the same
         # save. `app_search.cr`'s `#keep_search!` says the same thing
@@ -385,11 +399,19 @@ module Burl
       # archived note contains, and a guard that only looked at `id`
       # would let both through.
       #
-      # `burl_shader_set`, `burl_shader_delete` and `burl_view_create`
-      # answer `nil` because they genuinely name no note -- the first
-      # two write the `shaders` table, and keeping a view makes a new
-      # root note. They are listed rather than defaulted, so that
-      # remains a decision somebody took.
+      # `burl_shader_set`, `burl_shader_delete`, `burl_view_create`,
+      # `burl_binding_set` and `burl_binding_delete` answer `nil`
+      # because they genuinely name no note -- the first two write the
+      # `shaders` table, the last two the `bindings` table, and keeping
+      # a view makes a new root note. They are listed rather than
+      # defaulted, so that remains a decision somebody took.
+      #
+      # **A decoration is a property of the file and not of any note,
+      # which is what makes that `nil` correct rather than convenient**
+      # (ADR-0024 §10 D1). There is no note whose archived state could
+      # have a say: binding `divider` is not a write to anything in
+      # `notes`, and an archived note is no more or less decorated than
+      # it was.
       private def archived_target(name : String, args : JSON::Any) : Int64?
         case name
         when "burl_note_create", "burl_note_restore"
@@ -420,7 +442,8 @@ module Burl
           # answers it with a message about *that* rather than with the
           # read-only refusal below, which would be true and unhelpful.
           nil
-        when "burl_shader_set", "burl_shader_delete", "burl_view_create"
+        when "burl_shader_set", "burl_shader_delete", "burl_view_create",
+             "burl_binding_set", "burl_binding_delete"
           nil
         else
           raise ToolFailure.new(
@@ -537,6 +560,7 @@ module Burl
           # question, and is equally unanswerable from here.
         when "burl_write_conflict_list" then write_conflict_list(arguments)
         when "burl_shader_list"         then shader_list(arguments)
+        when "burl_binding_list"        then binding_list(arguments)
         end
       end
 
@@ -569,6 +593,8 @@ module Burl
         when "burl_database_create"   then database_create(arguments)
         when "burl_shader_set"        then shader_set(arguments)
         when "burl_shader_delete"     then shader_delete(arguments)
+        when "burl_binding_set"       then binding_set(arguments)
+        when "burl_binding_delete"    then binding_delete(arguments)
         when "burl_note_archive"      then note_archive(arguments)
         end
       end
@@ -1719,7 +1745,9 @@ module Burl
                        "wear as its icon instead of the plain text marker. Without a " \
                        "name, returns every shader with its metadata but not its source; " \
                        "with a name, that one shader including the full GLSL. used_by is " \
-                       "how many notes are currently wearing it.",
+                       "how many notes are currently wearing it, and bound_regions " \
+                       "names the regions it decorates — a shader with used_by 0 and " \
+                       "a non-empty bound_regions is still in use.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"name":{"type":"string","description":"One shader to read in full; omit to list every shader without sources"}},
@@ -1776,12 +1804,70 @@ module Burl
                        "and not rewritten — they simply draw the plain text marker while " \
                        "the shader is missing, so the result reports how many that is. " \
                        "Returns the source; passing it back to burl_shader_set under the " \
-                       "same name restores the shader and every one of those icons with " \
-                       "it. That payload is the only undo on this side.",
+                       "same name restores the shader, every one of those icons and " \
+                       "every decoration, with it. That payload is the only undo on " \
+                       "this side. bound_regions names the regions that stop being " \
+                       "painted — their bindings are NOT removed and go on looking " \
+                       "correct, so this list is the only place that says so.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"name":{"type":"string","description":"Shader to remove"}},
              "required":["name"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_binding_list",
+          title: "List this file's decorations",
+          description: "List the decorations this .burl carries. A decoration binds one " \
+                       "named region of burl's own window -- a pane, a border, the " \
+                       "divider, a footer zone -- to a shader stored in this file, which " \
+                       "paints it. Without a region, returns every binding; with one, " \
+                       "just that region's. shader_missing means the binding names a " \
+                       "shader this file does not have, which is legal and draws the " \
+                       "region undecorated -- usually a shader that was deleted and not " \
+                       "put back.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{"region":{"type":"string","description":"One region to read; omit to list every binding"}},
+             "required":[]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_binding_set",
+          title: "Decorate a region with a shader",
+          description: "Bind a region of burl's window to a shader in this file, so that " \
+                       "shader paints it. A region already bound is rebound -- a region " \
+                       "wears one shader. THE REGION NAME IS NOT CHECKED AND CANNOT BE: " \
+                       "the names belong to the part of burl that draws, a misspelt one " \
+                       "is stored and simply never painted, and nothing reports an " \
+                       "error. Ask the person for the name, or read them from " \
+                       "ui/src/burl_ui/regions.cr's PROMISED list; the usual ones are " \
+                       "tree, body, context, divider, footer and panel. The SHADER is " \
+                       "checked and must already be here -- write it with " \
+                       "burl_shader_set first. Decorations live in the .burl and nowhere " \
+                       "else, so they travel with the file and never reach settings.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{
+               "region":{"type":"string","description":"Region name, unvalidated: a name burl does not draw is stored and ignored"},
+               "shader":{"type":"string","description":"Name of a shader already in this file; the call is refused if it is not"}},
+             "required":["region","shader"]}
+            JSON
+        ),
+        Definition.new(
+          name: "burl_binding_delete",
+          title: "Undecorate a region",
+          description: "Remove a region's decoration, returning it to exactly the pixels " \
+                       "it had before anything was bound. This is what 'bind none' means " \
+                       "-- there is no off switch, the binding simply goes. The shader " \
+                       "itself is untouched and stays in the file. Returns the shader " \
+                       "that was bound; passing it back to burl_binding_set under the " \
+                       "same region restores the decoration. Refused if that region is " \
+                       "not bound.",
+          input_schema: <<-JSON
+            {"type":"object",
+             "properties":{"region":{"type":"string","description":"Region to undecorate"}},
+             "required":["region"]}
             JSON
         ),
       ]

@@ -825,6 +825,159 @@ CREATE TRIGGER shaders_set_updated_at
         WHERE name = NEW.name;
     END;
 
+-- ------------------------------------------------------------ bindings
+--
+-- ADR-0024, slice 7 of #250's plan. A **decoration** is a binding from
+-- one named region of burl's own drawing to one shader in the table
+-- above: `divider` painted by `grain`, `panel.help.border` painted by
+-- `ink`. Nothing here is a *key* binding -- burl's keyboard actions are
+-- built in `ui/src/burl_ui/app_actions.cr` and are not stored in a file
+-- at all.
+--
+-- ## The names come from the renderer, and there is no copy of them here
+--
+-- ADR-0024 SS1: a target id is one of ADR-0013's manifest region names,
+-- which `ui/src/burl_ui/regions.cr` promises (`PROMISED`) and which the
+-- render rules already assert. There is deliberately **no CHECK, no
+-- lookup table and no list of legal names in `backend/`**: this half of
+-- burl draws nothing and knows no region, and SS1 rules out a second
+-- namespace in so many words -- "two lists of names for the same
+-- rectangles, one for tests and one for decoration, is the shape of
+-- thing that is consistent for one release".
+--
+-- The consequence, stated rather than left to be discovered: **a
+-- misspelt region is stored and never painted.** SS1 decides that
+-- directly -- "an unknown target id is ignored and draws the default" --
+-- because a `.burl` decorated by a newer burl, naming a region this
+-- build does not have, must still open. The same sentence covers a name
+-- this build promises but no frame in a given session draws: the row
+-- stays, and those pixels are the undecorated ones. `burl_binding_set`
+-- narrows what it can actually check (the *shader*, which is in this
+-- file) and says so; see `mcp/tools/bindings.cr`.
+--
+-- ## One row per region
+--
+-- `region` is the primary key, so a region wears one shader. ADR-0024
+-- binds *a* shader to *a* region throughout, #250's AC 5 spells
+-- "undecorated" as unbinding rather than as a disabled row, and a
+-- second shader on one region would need a compositing order that the
+-- uniform contract (ADR-0024 SS2) does not describe. Binding "none" is
+-- `DELETE`, which is why there is no `enabled` column.
+--
+-- ## No foreign key to `shaders`
+--
+-- The three arguments the `shaders` comment above makes for `notes.icon`
+-- carrying none are the same three here, and the second is stronger:
+--
+--   1. Resolution is a lookup and not a constraint. `Burl::Shaders#find`
+--      returns nil and the region draws undecorated, which is the
+--      fallback a compile failure, an untrusted file (ADR-0023 SS5) and
+--      a headless run already land on.
+--   2. `Burl::Shaders#delete` is undone by writing the source back under
+--      the same name, and `burl_shader_delete` hands the caller that
+--      source for exactly this reason. `ON DELETE CASCADE` would take
+--      the bindings with it and leave the undo incomplete; `ON DELETE
+--      RESTRICT` would make deleting a shader fail on a decoration the
+--      caller was never shown.
+--   3. A theme (ADR-0024 SS5) dissolves into this file as sources *and*
+--      bindings. A constraint would impose an order on those two writes
+--      that nothing else does.
+--
+-- ## Outside the merkle tree, and that is the decision rather than the default
+--
+-- `file_settings` is a database-level fact that *does* sync -- one
+-- object of kind `settings` hung in front of the root's note children
+-- (ADR-0040). This table is a database-level fact that does not, exactly
+-- like `shaders`, and it is worth the paragraph because the precedent
+-- exists on both sides:
+--
+--   - The shader a binding names is not in the tree either. A synced
+--     binding would arrive naming code the other side does not have and
+--     paint nothing, which is a root hash moving for no pixels.
+--   - ADR-0024 SS5 already rules the transport. A theme is bindings plus
+--     the sources they name, exported as a bundle and dissolved on
+--     import; a merkle drain carrying bindings as well would be a second
+--     transport for one thing, which is SS5's own argument against
+--     storing a theme object -- "the file would have to say which one
+--     wins".
+--   - SS5's arrival prompt ("N shaders paint the chrome") is a trust
+--     decision a person makes. A drain that decorated a peer's chrome in
+--     silence would route executable content around it, and ADR-0023 SS5
+--     is that a `.burl` does not run its shaders because it has them.
+--
+-- Joining the tree later is ADR-0040's move again, one more object kind
+-- under a root tag bump. Leaving it later is a hash break. The
+-- reversible direction is the one taken.
+--
+-- The cost, measured on a fresh `sqlite3` database built from this file
+-- rather than inferred: **69 pages before, 72 after** at page_size 4096.
+-- Two of the three are the table's own root page and its
+-- `sqlite_autoindex`, exactly as `shaders` cost them.
+--
+-- **The third is a page boundary, and the prose in the statement below
+-- is what crosses it.** SQLite stores a `CREATE` statement's text
+-- *verbatim* in `sqlite_schema`, comments included -- this table's
+-- stored DDL is 895 bytes, of which the ten `--` lines inside it are
+-- most -- and it is the total that decides which page `sqlite_schema`
+-- ends on. Four variants of this file, each built and counted:
+--
+--     as below (comments + trigger)   72
+--     comments removed, trigger kept  71
+--     trigger removed, comments kept  72
+--     both removed                    71
+--
+-- So it is the comments, not the trigger. An earlier draft of this
+-- paragraph said the opposite, and was measured honestly against a
+-- draft of the table that had no comments in it -- where the trigger
+-- *was* the lever, 71 without and 72 with. The number survived the
+-- table it was true of. The general form is the one to carry: **on a
+-- boundary, every contributor is "the cause" and none of them is**;
+-- ask which page the total lands on, not which clause to blame.
+--
+-- Two consequences worth stating rather than discovering. Dropping the
+-- timestamps and the trigger does **not** make this two pages -- that
+-- variant is 72 as well, and it was measured after this paragraph was
+-- corrected rather than assumed from it. They are kept for a reason of
+-- their own: a theme import (SS5) writes this table and `shaders`
+-- together, and an author asking when a file was decorated should get
+-- the same answer from both halves. And moving this prose above the
+-- statement would buy a page and cost a re-recording of all 507 render
+-- goldens, because the footer paints the file's size in every frame --
+-- which is not a trade worth making for 4 KB, and is why the comments
+-- stay where a reader of the column will meet them.
+CREATE TABLE bindings (
+    -- The region name, unvalidated and uninterpreted here: see above.
+    -- The primary key itself rather than a surrogate id beside a UNIQUE,
+    -- for `shaders.name`'s reason one table up -- the name is what the
+    -- reference carries, and `sqlite3 notes.burl 'SELECT * FROM
+    -- bindings'` should read as prose at the bottom of ADR-0011's
+    -- recovery ladder.
+    region     TEXT PRIMARY KEY,
+    -- A `shaders.name`. No foreign key, deliberately (above), so this
+    -- may name a shader that is not in this file -- which is what a
+    -- shader deleted and not yet put back looks like, and is a state
+    -- the file tolerates by design rather than a corruption.
+    shader     TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+-- `shaders_set_updated_at`'s shape, and it stops re-firing itself the
+-- same way: `updated_at` is not in the `UPDATE OF` list, so the
+-- statement in the body does not match the trigger's own condition.
+--
+-- On `shader` alone rather than on every column, for the reason the
+-- shader trigger is on `source` alone: `region` is the identity, so
+-- changing it is a different binding rather than a modification of this
+-- one, and `created_at` is never written twice.
+CREATE TRIGGER bindings_set_updated_at
+    AFTER UPDATE OF shader ON bindings
+    FOR EACH ROW
+    BEGIN
+        UPDATE bindings SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE region = NEW.region;
+    END;
+
 -- ------------------------------------------- content-addressed objects
 --
 -- The Merkle store (ADR-0016 part 5 and its 2026-08-15 addendum, ticket
@@ -1621,4 +1774,18 @@ CREATE TABLE guidance_stops (
 -- and nothing rehashes. The paragraph above earned itself again: this
 -- bump forgot this line and **nine examples across five spec files**
 -- went red, none of them about guidance.
-PRAGMA user_version = 25;
+--
+-- **26 is ADR-0024's binding table** (slice 7 of #250's plan): one
+-- table and one trigger, in the merkle hash nowhere and altering no
+-- existing table -- so `Migrate.to_v26` creates them and nothing
+-- rehashes, which is 25's shape exactly. The number was taken on the
+-- day the step was written and the step is guarded by
+-- `table?(conn, "bindings")` and by nothing else (ADR-0025, ticket
+-- #162): ADR-0024's own 2026-09-02 amendment names a number that was
+-- already stale when it was written, and that amendment is what this
+-- line is obeying rather than repeating.
+--
+-- The paragraph above did not have to earn itself a fifth time: this
+-- line and `Migrate::CURRENT_VERSION` moved in the same edit as the
+-- table, before anything was run.
+PRAGMA user_version = 26;
