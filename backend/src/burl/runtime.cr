@@ -3,9 +3,11 @@ module Burl
   # a check rather than left as a sentence about a compiler flag.
   #
   # Those comments (`instance.cr`'s `vet`, `serve/gate.cr`, `serve/blobs.cr`,
-  # burl-otel's `Queue` and `Span`, `ui.cr`'s frame loop) used to say "the
-  # binary is not built `-Dpreview_mt`". On Crystal 1.21 that is no longer
-  # the reason. Execution contexts are the default runtime with no flag at
+  # `ui.cr`'s frame loop) used to say "the binary is not built
+  # `-Dpreview_mt`". burl-otel's `Queue` and `Span` said it too, until #569
+  # S2 moved burl-ui's export fiber into a context of its own. They now
+  # rest on `Queue`'s `Mutex` and not on this. On Crystal 1.21 the flag is no
+  # longer the reason. Execution contexts are the default runtime with no flag at
   # all, and a fiber can even change OS thread: a scheduler blocked in an
   # `open` or a `getaddrinfo` when the monitor ticks is handed to another
   # thread (ADR-0049's 2026-09-26 amendment). What still keeps two of the

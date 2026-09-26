@@ -129,7 +129,43 @@ module Burl
     # second.** Tracing that has quietly stopped is worse than tracing
     # that is off, and the way that happens is two records disagreeing
     # about whether it is working while each is internally consistent.
+    #
+    # ## Writers are serialised, and so is every rendering
+    #
+    # There are two writers, and since #569 S2 they can be on two OS
+    # threads: the export fiber (in burl-ui, in the `burl-network`
+    # context) and `Tracer#guard` on whichever fiber traced (the frame).
+    # Every `#record_*` updates several fields and `#transition` compares
+    # and then assigns, so two writers interleaving would lose a count or
+    # an edge. One `Mutex` makes each record a single step.
+    #
+    # **A reader that renders takes `#snapshot`, which copies every field
+    # under the same lock.** Reading the getters one at a time from
+    # another thread is not merely a frame of mixed records: it can read
+    # a field no record ever wrote. `last_success_at`, `last_failure_at`
+    # and `last_failure_status` are unions, and a Crystal union is two
+    # stores, the type id and then the payload -- and storing `nil`
+    # writes only the type id, leaving the old payload in place (the
+    # compiler's `codegen/unions.cr`). So an HTTP 502, then a refused
+    # connection (`nil`), then a 503 caught between its two stores, reads
+    # as "The collector answered 502": a status from two failures back.
+    # `TracingStatus.line` (the Tracing panel, and the manifest's
+    # `status`, which is the sentence as drawn) and
+    # `Burl::Trace.transition_line` (the stderr line) each render from
+    # one snapshot.
+    #
+    # The getters stay, for specs and for a lone field read on its own:
+    # the manifest's `state` reads `#state`, an enum held in one plain
+    # word that it pairs with nothing.
+    #
+    # **The sink runs after the lock is released**, so a sink that reads
+    # this record, or even records into it, cannot deadlock on it. The
+    # cost is that two writers on two threads can deliver their edges in
+    # either order. Each sink call reads `#state` when it runs, so it
+    # reports the state as it is then.
     class Health
+      @lock = Mutex.new
+
       # Spans (or points) the collector accepted.
       getter sent : Int64 = 0_i64
 
@@ -236,6 +272,37 @@ module Burl
       def initialize(@on_transition : TransitionSink? = nil)
       end
 
+      # Every field of this record, copied in one step under `@lock`.
+      # See the class note for why a rendering must read this rather than
+      # the getters.
+      record Snapshot,
+        sent : Int64,
+        dropped : Int64,
+        rejected : Int64,
+        lost : Int64,
+        last_success_at : Time?,
+        last_failure_at : Time?,
+        last_failure_kind : FailureKind,
+        last_failure_detail : String,
+        last_failure_status : Int32?,
+        state : State
+
+      def snapshot : Snapshot
+        @lock.synchronize do
+          Snapshot.new(
+            sent: @sent,
+            dropped: @dropped,
+            rejected: @rejected,
+            lost: @lost,
+            last_success_at: @last_success_at,
+            last_failure_at: @last_failure_at,
+            last_failure_kind: @last_failure_kind,
+            last_failure_detail: @last_failure_detail,
+            last_failure_status: @last_failure_status,
+            state: @state)
+        end
+      end
+
       # The longest a detail string may be. A failure detail is read in
       # a footer line and a panel row, both of which are one line.
       DETAIL_LIMIT = 200
@@ -246,24 +313,30 @@ module Burl
       # which are edges, and an edge cannot be derived from the record
       # after the fact without a second copy of it, which §7 forbids.
       def record_success(sent : Int, dropped : Int = 0) : Bool
-        @sent += sent.to_i64
-        @dropped += dropped.to_i64
-        @last_success_at = Time.utc
-        transition(State::Working)
+        changed = @lock.synchronize do
+          @sent += sent.to_i64
+          @dropped += dropped.to_i64
+          @last_success_at = Time.utc
+          transition(State::Working)
+        end
+        report(changed)
       end
 
       # HTTP 200 with spans refused. `sent` is what was accepted, so the
       # caller subtracts rather than this method guessing which of the
       # two numbers it was handed.
       def record_partial_success(sent : Int, rejected : Int, detail : String = "", dropped : Int = 0) : Bool
-        @sent += sent.to_i64
-        @rejected += rejected.to_i64
-        @dropped += dropped.to_i64
-        @last_success_at = Time.utc
-        @last_failure_at = Time.utc
-        @last_failure_kind = FailureKind::PartialSuccess
-        @last_failure_detail = Health.clamp(detail)
-        transition(State::Rejecting)
+        changed = @lock.synchronize do
+          @sent += sent.to_i64
+          @rejected += rejected.to_i64
+          @dropped += dropped.to_i64
+          @last_success_at = Time.utc
+          @last_failure_at = Time.utc
+          @last_failure_kind = FailureKind::PartialSuccess
+          @last_failure_detail = Health.clamp(detail)
+          transition(State::Rejecting)
+        end
+        report(changed)
       end
 
       # `lost` is how many items this failure took with it -- a batch
@@ -276,16 +349,19 @@ module Burl
       # silently mean 0 without having written it.
       def record_failure(kind : FailureKind, detail : String = "",
                          status : Int32? = nil, lost : Int = 0) : Bool
-        @last_failure_at = Time.utc
-        @last_failure_kind = kind
-        @last_failure_detail = Health.clamp(detail)
-        # Assigned unconditionally, INCLUDING the nil. A status left over
-        # from an earlier HTTP failure, sitting beside a fresh
-        # connection-refused, would be a field describing one failure and
-        # a kind describing another -- and a panel would render the pair.
-        @last_failure_status = status
-        @lost += lost.to_i64
-        transition(State::Failing)
+        changed = @lock.synchronize do
+          @last_failure_at = Time.utc
+          @last_failure_kind = kind
+          @last_failure_detail = Health.clamp(detail)
+          # Assigned unconditionally, INCLUDING the nil. A status left over
+          # from an earlier HTTP failure, sitting beside a fresh
+          # connection-refused, would be a field describing one failure and
+          # a kind describing another -- and a panel would render the pair.
+          @last_failure_status = status
+          @lost += lost.to_i64
+          transition(State::Failing)
+        end
+        report(changed)
       end
 
       # Drops recorded without an export having succeeded.
@@ -303,7 +379,8 @@ module Burl
       # to exactly one of them; the exporter is the only thing that ever
       # calls either.
       def record_dropped(count : Int) : Nil
-        @dropped += count.to_i64
+        @lock.synchronize { @dropped += count.to_i64 }
+        nil
       end
 
       def ever_succeeded? : Bool
@@ -319,10 +396,19 @@ module Burl
         detail[0, DETAIL_LIMIT]
       end
 
-      # The one edge in the shard, and the one place `on_transition`
-      # fires. Every `#record_*` that can change `#state` goes through
-      # here, which is what makes "exactly once per change" a property
-      # of this method rather than of every caller's care.
+      # The one edge in the shard. Every `#record_*` that can change
+      # `#state` goes through here, under the lock, which is what makes
+      # "exactly once per change" a property of this method rather than
+      # of every caller's care. It says whether the state changed, and
+      # `#report` fires the sink on that answer once the lock is released.
+      private def transition(to : State) : Bool
+        changed = @state != to
+        @state = to
+        changed
+      end
+
+      # The one place `on_transition` fires, and never under `@lock` (see
+      # the class note).
       #
       # **A sink that raises is swallowed, and the two alternatives were
       # both worse.** Letting it out would make a *reporter's* failure
@@ -342,10 +428,7 @@ module Burl
       # `@state` is assigned before the sink runs, so a sink reading
       # `health.state` sees the state it is being told about, and a sink
       # that raises still leaves the record correct.
-      private def transition(to : State) : Bool
-        changed = @state != to
-        @state = to
-
+      private def report(changed : Bool) : Bool
         if changed && (sink = @on_transition)
           begin
             sink.call(self)

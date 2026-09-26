@@ -181,4 +181,113 @@ describe Burl::OTel::Health do
       health.state.should eq(Burl::OTel::State::Working)
     end
   end
+
+  # #569 S2: burl-ui's two writers, the export fiber and `Tracer#guard`
+  # on the frame, are on two OS threads. `@sent += n` from both without
+  # the lock loses increments.
+  describe "with two writers on two threads (#569 S2)" do
+    it "counts every record from both" do
+      per_writer = 100_000
+      health = Burl::OTel::Health.new
+      done = Channel(Exception?).new(1)
+      writer_thread : Thread? = nil
+
+      Fiber::ExecutionContext::Concurrent.new("health-spec-writer").spawn do
+        writer_thread = Thread.current
+        per_writer.times { health.record_success(1, dropped: 1) }
+        done.send(nil)
+      rescue exception
+        done.send(exception)
+      end
+
+      per_writer.times { health.record_success(1, dropped: 1) }
+
+      select
+      when failure = done.receive
+        raise failure if failure
+      when timeout(60.seconds)
+        fail "the second writer did not finish within 60 s"
+      end
+
+      # That the two writers really were on two threads.
+      writer_thread.should_not be_nil
+      writer_thread.should_not be(Thread.current)
+
+      health.sent.should eq(2 * per_writer)
+      health.dropped.should eq(2 * per_writer)
+    end
+
+    # The sink runs after the lock is released. A sink run under it
+    # would lock the non-reentrant `Mutex` a second time, which raises,
+    # and `#report`'s rescue would swallow that. So the symptom of
+    # getting this wrong is a sink that silently did nothing, and this
+    # example reads what the sink did.
+    it "lets a sink record into the record it was handed" do
+      health = Burl::OTel::Health.new
+      health.on_transition = ->(record : Burl::OTel::Health) do
+        record.record_dropped(1)
+        nil
+      end
+
+      health.record_success(1).should be_true
+      health.dropped.should eq(1)
+    end
+
+    # The panel's reader on the frame thread, against the export fiber
+    # recording on another. The writer alternates an HTTP failure (kind,
+    # detail and status all set) with a refused connection (status nil),
+    # so any snapshot pairing one record's kind with the other's detail
+    # or status was read mid-record.
+    it "hands a reader every field from one record" do
+      records = 200_000
+      health = Burl::OTel::Health.new
+      done = Channel(Exception?).new(1)
+      finished = Atomic(Bool).new(false)
+      writer_thread : Thread? = nil
+
+      Fiber::ExecutionContext::Concurrent.new("health-spec-snapshot").spawn do
+        writer_thread = Thread.current
+        records.times do |i|
+          if i.even?
+            health.record_failure(Burl::OTel::FailureKind::HttpError, "http", status: 502)
+          else
+            health.record_failure(Burl::OTel::FailureKind::ConnectionFailed, "refused")
+          end
+        end
+        finished.set(true)
+        done.send(nil)
+      rescue exception
+        finished.set(true)
+        done.send(exception)
+      end
+
+      reads = 0
+      mixed = 0
+      until finished.get
+        s = health.snapshot
+        reads += 1
+        next if s.last_failure_kind == Burl::OTel::FailureKind::None
+        http = s.last_failure_kind.http_error?
+        whole = if http
+                  s.last_failure_detail == "http" && s.last_failure_status == 502
+                else
+                  s.last_failure_detail == "refused" && s.last_failure_status.nil?
+                end
+        mixed += 1 unless whole
+      end
+
+      select
+      when failure = done.receive
+        raise failure if failure
+      when timeout(60.seconds)
+        fail "the writer did not finish within 60 s"
+      end
+
+      writer_thread.should_not be_nil
+      writer_thread.should_not be(Thread.current)
+      # That the reader really overlapped the writer.
+      reads.should be > 1000
+      mixed.should eq(0)
+    end
+  end
 end

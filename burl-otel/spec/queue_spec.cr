@@ -139,4 +139,62 @@ describe "Burl::OTel::Queue" do
 
     queue.drain.should eq(["a", "b"])
   end
+
+  # #569 S2: burl-ui's producer (the frame, default context) and consumer
+  # (the export fiber, `burl-network` context) are on two OS threads.
+  # This puts them there. The pusher is this example's own fiber, and the
+  # drainer is in a `Concurrent` context of its own, which has its own
+  # thread.
+  #
+  # It is a conservation check: every item pushed is either drained or
+  # counted as dropped, the drained ones come out in order with none
+  # twice, and the last one pushed survives, because the queue drops the
+  # oldest. An unguarded `Deque` shifted and pushed from two threads
+  # breaks at least one of those, or crashes. A crash in the drainer is
+  # sent back as the failure, and the `select` timeout keeps a wedged
+  # drainer from hanging the suite.
+  describe "with its producer and consumer on two threads (#569 S2)" do
+    it "loses nothing it did not count, and duplicates nothing" do
+      total = 300_000
+      queue = Burl::OTel::Queue(Int32).new(capacity: 64, batch_size: 7)
+      finished = Atomic(Bool).new(false)
+      done = Channel(Exception?).new(1)
+      received = [] of Int32
+      dropped = 0_i64
+      drainer_thread : Thread? = nil
+
+      Fiber::ExecutionContext::Concurrent.new("queue-spec-drainer").spawn do
+        drainer_thread = Thread.current
+        loop do
+          # Read before the drain, so the last pass sees every push.
+          last_pass = finished.get
+          received.concat(queue.drain)
+          dropped += queue.take_dropped
+          break if last_pass && queue.empty?
+        end
+        done.send(nil)
+      rescue exception
+        done.send(exception)
+      end
+
+      total.times { |item| queue.push(item) }
+      finished.set(true)
+
+      select
+      when failure = done.receive
+        raise failure if failure
+      when timeout(60.seconds)
+        fail "the drainer did not finish within 60 s"
+      end
+
+      # That the two sides really were on two threads. Without this, a
+      # drainer that ran in this thread would pass everything below.
+      drainer_thread.should_not be_nil
+      drainer_thread.should_not be(Thread.current)
+
+      (received.size.to_i64 + dropped).should eq(total)
+      received.each_cons_pair { |earlier, later| later.should be > earlier }
+      received.last.should eq(total - 1)
+    end
+  end
 end

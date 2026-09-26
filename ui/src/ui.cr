@@ -960,19 +960,23 @@ end
 # ADR-0049's 2026-09-26 amendment). And burl's whole frame loop
 # yields to the scheduler exactly **once**, at the `Fiber.yield` below,
 # which #394 added after a spawned listener was measured never running.
-# `Exporter` pays the resolve once, at construction, on whichever fiber
-# constructs it; constructing it here is what makes that fiber this one
-# and that moment this moment.
 #
-# Below `init_window` so a collector behind a VPN that is not up yet
-# delays the *exporter* rather than the window: a person watching burl
-# start sees their notes either way.
+# **So no lookup happens on this fiber (#569 S2).** `TraceInstall` hands
+# the exporter a `launch:` into the `burl-network` context
+# (`burl_ui/network.cr`), and the constructor starts the export fiber
+# there at once. The one resolve at enable, and the lookup `HTTP::Client`
+# makes on every reconnect, both block that context's thread and never
+# this one. Before S2 the resolve ran right here, and S0's resolver
+# control measured a 3003 ms frame at the reconnect.
 #
-# **It adds no yield and moves none.** The export fiber is spawned lazily
-# by `Exporter#export`, on the first span, and gets its turn at the one
-# `Fiber.yield` this loop already has. `ui/spec/app_trace_spec.cr`
-# asserts that count off this file's source, because nothing in a
-# compiled binary can be asked how many times it yields.
+# Below `init_window` still, so the window exists before anything about
+# tracing can go wrong.
+#
+# **It adds no yield and moves none.** The export fiber is not in this
+# context, so it no longer needs a turn at the one `Fiber.yield` this
+# loop has. `ui/spec/app_trace_spec.cr` asserts that count off this
+# file's source, because nothing in a compiled binary can be asked how
+# many times it yields.
 #
 # ## The configuration, and what a wrong one does
 #
@@ -1283,6 +1287,15 @@ handoff.close
 # Holding a window on screen for five seconds after the person closed it
 # would be tracing changing what it measures; holding a process with no
 # window is what every other program does on the way out.
+#
+# **Since #569 S2 that includes a quit during the enable-time resolve.**
+# The export fiber starts at construction and resolves first, in
+# `burl-network`; a person who quits while that `getaddrinfo` is still
+# blocked (a collector behind a VPN that is not up) gets their window
+# closed at once, and the process then waits out the flush -- up to the
+# whole `Exporter::DEFAULT_FLUSH_TIMEOUT`, five seconds -- because the
+# fiber cannot answer a flush until the lookup returns. Before S2 that
+# lookup froze the window instead, so this is the better of the two.
 #
 # It touches no GL and no database, so nothing above it depends on it,
 # and nothing below it does either: the manifest write is the render

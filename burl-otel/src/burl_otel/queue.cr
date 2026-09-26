@@ -27,26 +27,42 @@ module Burl
     # moment burl got busy enough to matter, the only spans kept would
     # be the ones from before it did.
     #
-    # ## There is no Mutex here, and that is deliberate
+    # ## One Mutex, because the two sides can run on different threads
     #
-    # Both fibers run in burl's default execution context, which has one
-    # scheduler (burl asserts it at startup, in `Burl::Runtime`; before
-    # Crystal 1.21 the reason given here was "not built `-Dpreview_mt`").
-    # So the producing fiber and the export fiber never run Crystal code
-    # at the same instant, and a plain `Deque` between them is
-    # safe with nothing around it. A `Mutex` added "to be safe" would
-    # cost an atomic on every span for a race that cannot occur.
+    # This used to say "there is no Mutex here, and that is deliberate".
+    # It also named the day that would stop being true: "if the export
+    # fiber ever ran in a context of its own ... (#569's network context
+    # would be the first)". #569 S2 is that day. In burl-ui the producer
+    # is the frame, on the main thread in the default context. The
+    # consumer is the export fiber in the `burl-network` context, on
+    # another OS thread (`Exporter`'s `launch:`). The two now run Crystal
+    # code at the same instant, and an unguarded `Deque` between them is
+    # a data race.
     #
-    # **What would have to change if the export fiber ever ran in a
-    # context of its own, or the default context gained a scheduler
-    # (#569's network context would be the first):**
-    # `#push`, `#drain` and `#take_dropped` each read-modify-write
-    # `@items`, `@dropped` or `@batch_opened_at`, so all three would need
-    # one lock between them -- and `#batch_ready?` would need to be
-    # inside it too, since it reads `@items.size` to decide something the
-    # caller then acts on. That is four methods and one `Mutex`; it is
-    # written down here so the next reader does not have to rediscover
-    # which four.
+    # The old comment's list of four was right, and those four are what
+    # is locked. `#push`, `#drain` and `#take_dropped` each
+    # read-modify-write `@items`, `@dropped` or `@batch_opened_at`.
+    # `#batch_ready?` reads `@items.size` to decide something the caller
+    # then acts on. The three plain readers (`#size`, `#empty?`, `#full?`)
+    # take the lock too. A `Deque`'s size read in the middle of a `#shift`
+    # on another thread is not a number to branch on, and
+    # `Exporter#drain_all` branches on it. `#dropped` stays a bare getter,
+    # because the specs are its only readers.
+    #
+    # **What the lock costs the frame:** an uncontended lock per span, and
+    # at worst a wait for one `#drain` of `batch_size` shifts. No I/O is
+    # ever done under the lock. burl-mcp and burl-backend keep their
+    # export fiber in the default context, so for them the lock is never
+    # contended.
+    #
+    # **It also carries the handoff of each span.** A span is written by
+    # the fiber that made it and read by the encoder after `#drain`. The
+    # lock that `#push` releases and `#drain` takes is what orders those
+    # writes before those reads (see `Span`'s note).
+    #
+    # The lock is never held across a call out of this class. `Mutex` is
+    # not reentrant, which is why `#push` calls `#full_unlocked?` and not
+    # `#full?`.
     class Queue(T)
       # 2048 items is roughly a minute of a busy burl at the seams
       # ADR-0044 §1 names, and a few hundred kilobytes at rest. It is
@@ -92,27 +108,34 @@ module Burl
         # a duration, and this machine suspends. See `Span`'s timing
         # note for the same reasoning at nanosecond scale.
         @batch_opened_at = Time.instant
+
+        @lock = Mutex.new
       end
 
       def size : Int32
-        @items.size
+        @lock.synchronize { @items.size }
       end
 
       def empty? : Bool
-        @items.empty?
+        @lock.synchronize { @items.empty? }
       end
 
       def full? : Bool
-        @items.size >= @capacity
+        @lock.synchronize { full_unlocked? }
       end
 
       # Never blocks and never grows. Returns whether the item was added
       # without costing an older one -- `false` says a drop happened on
       # this call, which is the only moment a caller could react to one.
       def push(item : T, now : Time::Instant = Time.instant) : Bool
+        @lock.synchronize { push_unlocked(item, now) }
+      end
+
+      # The lock is held by the caller, `#push`.
+      private def push_unlocked(item : T, now : Time::Instant) : Bool
         dropped_here = false
 
-        if full?
+        if full_unlocked?
           @items.shift
           @dropped += 1
           dropped_here = true
@@ -134,9 +157,11 @@ module Burl
       # the number that rides it is exactly the loss since the last one
       # that got through.
       def take_dropped : Int64
-        count = @dropped
-        @dropped = 0_i64
-        count
+        @lock.synchronize do
+          count = @dropped
+          @dropped = 0_i64
+          count
+        end
       end
 
       # N items, or a span's worth of waiting, whichever comes first.
@@ -145,10 +170,12 @@ module Burl
       # without sleeping for five seconds. A spec that slept would be a
       # spec nobody runs.
       def batch_ready?(now : Time::Instant = Time.instant) : Bool
-        return false if @items.empty?
-        return true if @items.size >= @batch_size
+        @lock.synchronize do
+          next false if @items.empty?
+          next true if @items.size >= @batch_size
 
-        now - @batch_opened_at >= @batch_span
+          now - @batch_opened_at >= @batch_span
+        end
       end
 
       # Up to `limit` items in FIFO order, leaving the queue usable.
@@ -161,11 +188,17 @@ module Burl
       # export rather than from the last arrival is what a scheduled
       # delay means.
       def drain(limit : Int32 = @batch_size, now : Time::Instant = Time.instant) : Array(T)
-        count = Math.min(limit, @items.size)
-        batch = Array(T).new(count)
-        count.times { batch << @items.shift }
-        @batch_opened_at = now
-        batch
+        @lock.synchronize do
+          count = Math.min(limit, @items.size)
+          batch = Array(T).new(count)
+          count.times { batch << @items.shift }
+          @batch_opened_at = now
+          batch
+        end
+      end
+
+      private def full_unlocked? : Bool
+        @items.size >= @capacity
       end
     end
   end

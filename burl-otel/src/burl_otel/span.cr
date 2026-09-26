@@ -98,13 +98,17 @@ module Burl
     # Nanoseconds since 1970 exceed `Int64::MAX` in the year 2262; burl
     # will have other problems.
     #
-    # ## No Mutex, same reason as `Queue`
+    # ## No Mutex here: `Queue`'s lock orders the handoff
     #
     # A span is mutated by the fiber that created it and read by the
-    # export fiber after `#finish`, and both run in burl's default
-    # execution context, which has one scheduler, so those two never run
-    # at once. See `Queue`'s note
-    # for what would have to change if that ever stopped being true.
+    # export fiber after `#finish`. Since #569 S2, burl-ui's export fiber
+    # is in the `burl-network` context, so those two can be on different
+    # OS threads. The creator has finished with a span before
+    # `Queue#push` takes it, and the encoder reads it only after
+    # `Queue#drain` has returned it. Both of those take the queue's one
+    # lock, so every write here happens before every read there. A span
+    # that stayed mutable after it was pushed would need a lock of its
+    # own, and nothing does that today.
     class Span
       # OTLP's id widths, and the spec's: a 16-byte trace id and an
       # 8-byte span id.

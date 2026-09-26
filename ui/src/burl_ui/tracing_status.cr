@@ -64,6 +64,11 @@ module Burl
       # `health.nil?` means no live tracer in this process. It is not
       # "off" — the setting may well be on — and saying "Sending" for it
       # would be exactly the claim §7 forbids.
+      #
+      # Everything below reads one `Health#snapshot`, never the getters:
+      # the export fiber records on another thread, and a getter-by-getter
+      # read can render a field no record wrote (#569 S2; `Health`'s class
+      # note has the case).
       def self.line(health : Burl::OTel::Health?,
                     enabled : Bool,
                     refusal : String? = nil,
@@ -72,21 +77,22 @@ module Burl
         return "Off" unless enabled
         return "On. Takes effect the next time burl starts." if health.nil?
 
-        case health.state
+        snapshot = health.snapshot
+        case snapshot.state
         in Burl::OTel::State::Unused
           "On. Nothing has been sent yet."
         in Burl::OTel::State::Working
-          working(health, now)
+          working(snapshot, now)
         in Burl::OTel::State::Rejecting
-          rejecting(health)
+          rejecting(snapshot)
         in Burl::OTel::State::Failing
-          failing(health)
+          failing(snapshot)
         end
       end
 
       # Frame 3 as Paul approved it: `Sending. 1,284 spans, last batch 3s
       # ago.`
-      private def self.working(health : Burl::OTel::Health, now : Time) : String
+      private def self.working(health : Burl::OTel::Health::Snapshot, now : Time) : String
         line = "Sending. #{plural(health.sent, "span")}"
         if at = health.last_success_at
           line += ", last batch #{ago(now - at)}"
@@ -100,7 +106,7 @@ module Burl
       # exactly this reason (ADR-0044 §6: it MUST NOT be retried) and a
       # sentence that said "retrying" would describe the one thing the
       # exporter deliberately does not do here.
-      private def self.rejecting(health : Burl::OTel::Health) : String
+      private def self.rejecting(health : Burl::OTel::Health::Snapshot) : String
         "Sending, but the collector refused #{count(health.rejected)} of them. " \
         "#{plural(health.sent, "span")} accepted."
       end
@@ -111,7 +117,7 @@ module Burl
       # is refused before an export is ever attempted, so nothing has
       # been dropped and nothing is being retried, and `Nothing is being
       # sent. Retrying.` would contradict itself in one line.
-      private def self.failing(health : Burl::OTel::Health) : String
+      private def self.failing(health : Burl::OTel::Health::Snapshot) : String
         sentence = ensure_period(failure_sentence(health))
         dropped = dropped_sentence(health)
         dropped.empty? ? sentence : "#{sentence} #{dropped}"
@@ -128,7 +134,7 @@ module Burl
       # "the pair most often confused for each other" in
       # `FailureKind`'s own words, and the whole value of two sentences
       # is that they name two different repairs.
-      private def self.failure_sentence(health : Burl::OTel::Health) : String
+      private def self.failure_sentence(health : Burl::OTel::Health::Snapshot) : String
         case health.last_failure_kind
         in Burl::OTel::FailureKind::None
           # `State::Failing` with no kind is a record nothing in
@@ -147,9 +153,14 @@ module Burl
         in Burl::OTel::FailureKind::Timeout
           "The collector did not answer in time."
         in Burl::OTel::FailureKind::PartialSuccess
-          # Reachable only if something records a partial success as a
-          # *failure*, which `Health#record_partial_success` does not do
-          # — it sets `State::Rejecting`. Kept honest rather than
+          # Unreachable from a snapshot, and only because of the lock.
+          # Nothing records this kind as a *failure*: a partial outcome
+          # goes to `Health#record_partial_success`, which sets
+          # `State::Rejecting` (`Exporter#record`). But read field by
+          # field while the export fiber records on another thread, as
+          # this module did before `Health#snapshot`, a rejecting record
+          # followed by a failing one could read as `Failing` with the
+          # older record's kind -- this arm. Kept honest rather than
           # impossible.
           "The collector refused some of the batch."
         in Burl::OTel::FailureKind::Misconfigured
@@ -201,7 +212,7 @@ module Burl
       # number this side could not have measured would be the second
       # source of truth ADR-0044 §7 exists to forbid, over the one field
       # a person would actually act on.
-      private def self.dropped_sentence(health : Burl::OTel::Health) : String
+      private def self.dropped_sentence(health : Burl::OTel::Health::Snapshot) : String
         return "" if health.dropped <= 0
         "#{plural(health.dropped, "span")} dropped, retrying."
       end
@@ -215,7 +226,11 @@ module Burl
       # `#failure_sentence` rather than keeping a second table. For a
       # refused connection it is exactly the approved frame's
       # "tracing: could not reach the collector - see Settings > Tracing".
-      def self.footer_notice(health : Burl::OTel::Health) : String
+      #
+      # It takes a `Snapshot`, like every rendering here (#569 S2), and
+      # its caller `TracingNotice#observe` decides whether to show the
+      # line off the same snapshot it hands in.
+      def self.footer_notice(health : Burl::OTel::Health::Snapshot) : String
         sentence = failure_sentence(health).rstrip.rchop('.')
         sentence = sentence.sub(/\A./) { |c| c.downcase } unless sentence.empty?
         "tracing: #{sentence} - see Settings > Tracing"

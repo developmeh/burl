@@ -27,6 +27,7 @@ module Burl
         tick : Time::Span = Exporter::DEFAULT_TICK,
         random : Random = Random.new,
         on_transition : TransitionSink? = nil,
+        launch : Proc(Proc(Nil), Nil)? = nil,
       ) : Exporter(Span)
         Exporter(Span).new(
           transport,
@@ -36,6 +37,7 @@ module Burl
           tick: tick,
           random: random,
           on_transition: on_transition,
+          launch: launch,
         )
       end
 
