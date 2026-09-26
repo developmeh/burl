@@ -171,6 +171,30 @@ module Burl
         end
       end
 
+      # The steps that seed a state the UI cannot yet produce, rather
+      # than make a gesture -- `#run_script_step` argues each one where
+      # it dispatches here. True when `step` was one of them.
+      #
+      # "remote-line:<line id>:<text>" rewrites one line of ANY note, and
+      # "remote-line:<line id>" deletes it -- another process writing
+      # between a card's layout and the click on it (plan note 188), on
+      # `"remote-write:"`'s standing, since every in-app write re-reads
+      # the cards. See `#script_remote_line!`.
+      private def run_state_step(step : String) : Bool
+        if step.starts_with?("rich-image:")
+          rich_insert_image!(step[11..])
+        elsif step.starts_with?("remote-write:")
+          row_s, _, text = step[13..].partition(':')
+          script_remote_write!(row_s.to_i, text.gsub("\\n", "\n"))
+        elsif step.starts_with?("remote-line:")
+          id, colon, text = step[12..].partition(':')
+          script_remote_line!(id, colon.empty? ? nil : text)
+        else
+          return false
+        end
+        true
+      end
+
       # The two click-and-drag selection steps, split out of
       # `#run_script_step` only to keep that method's branch count under
       # ameba's ceiling (#476 added the second). Says whether `step` was
@@ -646,15 +670,11 @@ module Burl
         # and every later change to the anchor, the failure label or the
         # scale re-records all 24 again, each re-record a chance for a
         # real mover to hide among them.
-        if step.starts_with?("rich-image:")
-          rich_insert_image!(step[11..])
-          return
-        end
-        if step.starts_with?("remote-write:")
-          row_s, _, text = step[13..].partition(':')
-          script_remote_write!(row_s.to_i, text.gsub("\\n", "\n"))
-          return
-        end
+        #
+        # All three -- `rich-image:`, `remote-write:` and `remote-line:` --
+        # are dispatched by `#run_state_step`, which keeps this method
+        # under ameba's complexity bound.
+        return if run_state_step(step)
         # "select:x1:y1:x2:y2" and "read-select:x1:y1:x2:y2" -- see
         # `#run_select_step`.
         return if run_select_step(step)
@@ -757,7 +777,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / split-drag:x / context-split-drag:width / type:text / clipboard:text / wait:seconds / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text]"
           Raylib.close_window
           @db.close
           exit 2

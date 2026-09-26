@@ -1,0 +1,26 @@
+# Tick through the embed (plan note 188; Paul, 2026-09-26: "Tick through
+# the embed"). kinds-a's world; one click on the OPEN embedded task's box
+# (`[ ] write the ADR`, a line of `A nested note`) completes the SOURCE
+# task through `TaskWrite#complete_line`, and the card re-reads it: `[x]`.
+#
+# The card still RESOLVES after the write -- `A nested note ›`, not `line
+# missing` -- which is the line keeping its id through the merge. It reads
+# `[x] write the ADR` and not the adopted line's dates, because the card
+# hides the adopted run as the source's reading view does (see
+# `-tick-source` for the bytes the source now holds).
+#
+# `body_actions` loses `embed-tick:0`: the box is done now, and a done box
+# is inert ("Refresh; no untick"). The host's own lines are untouched --
+# its two toggles, its body text.
+#
+# In the golden, the host's BACKLINKS reads (1) where `-kinds-a` reads (2).
+# Not a regression: the write re-derives the SOURCE note's links
+# (`Notes#merge_body` -> `#sync_links!`), and the seed had left the row for
+# `A nested note -> Getting started` after rewriting the line that held the
+# link (a5, `It also points at ...`). The scenarios that write nothing
+# (-stale, -dangling, -done-inert) keep (2).
+mode Tree
+selected 1
+body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n\nA nested note ›\nA nested note\n\nA nested note ›\n- second item\n\nA nested note ›\n- a nested one\n\nA nested note ›\n[x] write the ADR\n\nA nested note ›\n[x] read the ticket\n\nA nested note ›\nThe render is deterministic across sessions on this host.\n\nA citation of ![[Welcome|start]] inside a sentence, and wow![[Welcome|wow]]\n\n![[Welcome|code]]\n\n[x] a done task of the host's own\n[ ] an open one of the host's own
+body_actions todo-toggle:0 | todo-toggle:1
+body_text # Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n![[A nested note::000000000000000000000000000188a1|heading]]\n![[A nested note::000000000000000000000000000188a2|item]]\n![[A nested note::000000000000000000000000000188a3|nested]]\n![[A nested note::000000000000000000000000000188a4|open task]]\n![[A nested note::000000000000000000000000000188a5|done task]]\n![[A nested note::000000000000000000000000000188a6|quote]]\n\nA citation of ![[Welcome::000000000000000000000000000188a7|start]] inside a sentence, and\nwow![[Welcome::000000000000000000000000000188a7|wow]]\n\n```\n![[Welcome::000000000000000000000000000188a7|code]]\n```\n\n- [x] a done task of the host's own\n- [ ] an open one of the host's own

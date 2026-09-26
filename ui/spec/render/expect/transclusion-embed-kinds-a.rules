@@ -13,15 +13,16 @@
 # `A nested note, Welcome` -- from the rows the seed writes back as the
 # app derives them; `transclusion-backlinks-typed` proves the derivation.
 #
-# `body_actions` is the inertness claim. The only toggles are the host's
-# OWN two tasks at the foot. An embedded box that carried an action -- a
-# write into the source, which is the tick-through slice's and not this
-# one's -- would add an entry here.
+# `body_actions`: the host's OWN two toggles at the foot, and ONE card tick,
+# `embed-tick:0`, on the open embedded task (`[ ] write the ADR`) -- Paul,
+# 2026-09-26, "Tick through the embed". The done embedded box carries none:
+# "Refresh; no untick". Before the tick-through slice this read the two
+# host toggles alone, every card inert.
 mode Tree
 selected 1
 body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n\nA nested note ›\nA nested note\n\nA nested note ›\n- second item\n\nA nested note ›\n- a nested one\n\nA nested note ›\n[ ] write the ADR\n\nA nested note ›\n[x] read the ticket\n\nA nested note ›\nThe render is deterministic across sessions on this host.\n\nA citation of ![[Welcome|start]] inside a sentence, and wow![[Welcome|wow]]\n\n![[Welcome|code]]\n\n[x] a done task of the host's own\n[ ] an open one of the host's own
 body_lines 28
 body_links Welcome, Welcome
-body_actions todo-toggle:0 | todo-toggle:1
+body_actions embed-tick:0 | todo-toggle:0 | todo-toggle:1
 links_out A nested note, Welcome
 task_counts 1 open - 1 done

@@ -195,6 +195,13 @@ module Burl
         MAX_TODO_TOGGLES.times do |i|
           actions[App.todo_toggle_action(i)] = -> { toggle_todo!(i); nil }
         end
+        # An embed card's open box (plan note 188, "Tick through the
+        # embed"), on the same pattern: a click and a scripted
+        # `embed-tick:0` are one code path. Bounded by
+        # `App::MAX_EMBED_TICKS` (app_embed.cr).
+        MAX_EMBED_TICKS.times do |i|
+          actions[App.embed_tick_action(i)] = -> { tick_embed!(i); nil }
+        end
         # The search drawer's four kind toggles (#496): a closed set, so
         # one named action each, minted from the same label the chip
         # draws (`SearchDrawer.kind_label`) so a scenario names what it

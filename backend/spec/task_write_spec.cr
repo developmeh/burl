@@ -25,6 +25,21 @@ private def plant(db : Burl::Database, body : String = WRITE_BODY,
   {notes, notes.create(nil, "Chores", body, format: format)}
 end
 
+# A `Notes` that lets one other writer land inside `#merge_body`, after the
+# caller has read the rows and before the merge -- the window a second
+# process could write in. Used once, then gone.
+private class CollidingNotes < Burl::Notes
+  property collide : Tuple(String, String)? = nil
+
+  def merge_body(id : Int64, body : String, base : Array(Burl::Blocks::Block)) : Burl::Blocks::BufferMerge
+    if pair = @collide
+      @collide = nil
+      blocks.set_text(pair[0], pair[1])
+    end
+    super
+  end
+end
+
 private def address(db : Burl::Database, note_id : Int64, index : Int32) : Burl::LineAddress
   Burl::LineAddress.of(Burl::Tasks.new(db.db).of(note_id)[index])
 end
@@ -236,6 +251,167 @@ describe Burl::TaskWrite do
         Burl::TaskWrite.new(notes).complete(a, true, "2026-09-10").status
           .should eq(Burl::TaskWrite::Status::Missing)
         notes.find(note.id).not_nil!.body.should eq("- [ ] Call Mom\n")
+      end
+    end
+  end
+
+  # The tick through an embed (plan note 188; Paul, 2026-09-26: "Tick
+  # through the embed"). Addressed by the line's id, guarded by the text
+  # the card drew. The property every example below leans on is the one
+  # the feature cannot survive without: **the ticked line keeps its id**,
+  # so the embed that was clicked still names it afterwards.
+  describe "#complete_line" do
+    embed_body = "Notes for the week\n\n- [ ] write the ADR\n- [x] read the ticket\n"
+
+    it "ticks a markdown task by its line id, and the line keeps that id" do
+      with_test_db do |db|
+        notes, note = plant(db, embed_body, "markdown")
+        ids = notes.blocks.of(note.id).map(&.stable_id)
+        id = ids[2]
+
+        result = Burl::TaskWrite.new(notes).complete_line(id, "- [ ] write the ADR", "2026-09-10",
+          infer_creation: false)
+
+        result.status.should eq(Burl::TaskWrite::Status::Written)
+        result.line.should eq(2)
+        # `App#toggle_markdown_task!`'s bytes: adopted on the click, with
+        # the creation date and the completion date, and the box ticked.
+        result.after.should eq("- [x] x 2026-09-10 2026-09-10 write the ADR")
+        notes.blocks.find(id).not_nil!.text.should eq(result.after)
+        notes.blocks.of(note.id).map(&.stable_id).should eq(ids)
+        Burl::Blocks.split(notes.find(note.id).not_nil!.body).should eq(
+          ["Notes for the week", "", "- [x] x 2026-09-10 2026-09-10 write the ADR", "- [x] read the ticket", ""])
+      end
+    end
+
+    it "ticks a todo.txt task by its line id, and the line keeps that id" do
+      with_test_db do |db|
+        notes, note = plant(db)
+        ids = notes.blocks.of(note.id).map(&.stable_id)
+
+        result = Burl::TaskWrite.new(notes).complete_line(ids[2], "Pay rent +family @errands", "2026-09-10",
+          infer_creation: false)
+
+        result.status.should eq(Burl::TaskWrite::Status::Written)
+        result.after.should eq("x 2026-09-10 2026-09-10 Pay rent +family @errands")
+        notes.blocks.find(ids[2]).not_nil!.text.should eq(result.after)
+        notes.blocks.of(note.id).map(&.stable_id).should eq(ids)
+      end
+    end
+
+    it "finds the line by its id after a line was inserted above it" do
+      with_test_db do |db|
+        notes, note = plant(db, embed_body, "markdown")
+        id = notes.blocks.of(note.id)[2].stable_id
+        rows = notes.blocks.of(note.id)
+        notes.blocks.insert(note.id, "A line somebody added", after: rows[1].ordinal, before: rows[2].ordinal)
+        notes.blocks.of(note.id).index { |b| b.stable_id == id }.should eq(3)
+
+        result = Burl::TaskWrite.new(notes).complete_line(id, "- [ ] write the ADR", "2026-09-10",
+          infer_creation: false)
+
+        result.status.should eq(Burl::TaskWrite::Status::Written)
+        result.line.should eq(3)
+        notes.blocks.find(id).not_nil!.text.should start_with("- [x] ")
+      end
+    end
+
+    it "is Stale, and writes nothing, when the line no longer reads what the card drew" do
+      with_test_db do |db|
+        notes, note = plant(db, embed_body, "markdown")
+        id = notes.blocks.of(note.id)[2].stable_id
+        notes.blocks.set_text(id, "- [ ] write the ADR, and the plan")
+        body = notes.find(note.id).not_nil!.body
+
+        result = Burl::TaskWrite.new(notes).complete_line(id, "- [ ] write the ADR", "2026-09-10")
+
+        result.status.should eq(Burl::TaskWrite::Status::Stale)
+        notes.find(note.id).not_nil!.body.should eq(body)
+      end
+    end
+
+    it "is Missing, and writes nothing, for a line id that names no line" do
+      with_test_db do |db|
+        notes, note = plant(db, embed_body, "markdown")
+        body = notes.find(note.id).not_nil!.body
+
+        result = Burl::TaskWrite.new(notes).complete_line("0" * 32, "- [ ] write the ADR", "2026-09-10")
+
+        result.status.should eq(Burl::TaskWrite::Status::Missing)
+        notes.find(note.id).not_nil!.body.should eq(body)
+      end
+    end
+
+    it "is Unchanged for a done task: it completes, it never unticks" do
+      with_test_db do |db|
+        notes, note = plant(db, embed_body, "markdown")
+        id = notes.blocks.of(note.id)[3].stable_id
+        body = notes.find(note.id).not_nil!.body
+
+        result = Burl::TaskWrite.new(notes).complete_line(id, "- [x] read the ticket", "2026-09-10")
+
+        result.status.should eq(Burl::TaskWrite::Status::Unchanged)
+        notes.find(note.id).not_nil!.body.should eq(body)
+      end
+    end
+
+    # The coordinator's ruling (c02142): no pending state and no conflict
+    # state are drawn, because the write is one call; what is pinned is that
+    # a second writer landing INSIDE that call is merged by the write-conflict
+    # machinery and not overwritten. `CollidingNotes` is that writer, at the
+    # one instant a real one could arrive: after the read, before the merge.
+    #
+    # Two examples, because the merge is per character and not per line: a
+    # second edit elsewhere in the line composes with the tick, and only one
+    # that touches the same characters -- here the box itself -- collides.
+    it "composes with another writer's edit to a different part of the line, inside the call" do
+      with_test_db do |db|
+        notes = CollidingNotes.new(db.db)
+        note = notes.create(nil, "Chores", embed_body, format: "markdown")
+        id = notes.blocks.of(note.id)[2].stable_id
+        notes.collide = {id, "- [ ] write the ADR by Friday"}
+
+        result = Burl::TaskWrite.new(notes).complete_line(id, "- [ ] write the ADR", "2026-09-10",
+          infer_creation: false)
+
+        result.status.should eq(Burl::TaskWrite::Status::Written)
+        merge = result.merge.not_nil!
+        merge.diverged.should be_true
+        merge.conflicts.should eq(0)
+        notes.blocks.find(id).not_nil!.text.should eq("- [x] x 2026-09-10 2026-09-10 write the ADR by Friday")
+        Burl::WriteConflicts.pending_for_block(db, id).should be_empty
+      end
+    end
+
+    it "queues a write conflict, and keeps the line the database holds, when another writer changes the box inside the call" do
+      with_test_db do |db|
+        notes = CollidingNotes.new(db.db)
+        note = notes.create(nil, "Chores", embed_body, format: "markdown")
+        id = notes.blocks.of(note.id)[2].stable_id
+        notes.collide = {id, "- [-] write the ADR"}
+
+        result = Burl::TaskWrite.new(notes).complete_line(id, "- [ ] write the ADR", "2026-09-10",
+          infer_creation: false)
+
+        result.status.should eq(Burl::TaskWrite::Status::Written)
+        result.merge.not_nil!.conflicts.should eq(1)
+        # The other writer's line keeps the slot and keeps the id -- the
+        # card reads it back from there -- and the tick waits as a queued
+        # version for the owner to answer.
+        notes.blocks.find(id).not_nil!.text.should eq("- [-] write the ADR")
+        pending = Burl::WriteConflicts.pending_for_block(db, id)
+        pending.size.should eq(1)
+        pending[0].theirs_text.should eq("- [x] x 2026-09-10 2026-09-10 write the ADR")
+      end
+    end
+
+    it "is Missing for a markdown line that is not a task" do
+      with_test_db do |db|
+        notes, note = plant(db, embed_body, "markdown")
+        id = notes.blocks.of(note.id)[0].stable_id
+
+        Burl::TaskWrite.new(notes).complete_line(id, "Notes for the week", "2026-09-10").status
+          .should eq(Burl::TaskWrite::Status::Missing)
       end
     end
   end

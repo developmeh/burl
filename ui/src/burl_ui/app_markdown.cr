@@ -196,6 +196,7 @@ module Burl
         # value visible to the next is exactly the shape of bug the two
         # counters above are armed here to avoid.
         forget_card_margin!
+        forget_embed_ticks!
         @md_indent = 0
         Markdown.blocks(document).each_with_index do |block, i|
           # ...unless an embed card just left its margin row here (plan note
@@ -497,7 +498,13 @@ module Burl
           # 1-based with 0 as its zero value, and Crystal reads
           # `array[-1]?` as the *last* element -- so an unset line would
           # silently address the bottom of the note instead of missing.
-          if !@md_embedding && item.tasklist_item? && item.tasklist_item_line > 0 &&
+          #
+          # **Inside a card too** (plan note 188, "keep the line's look"):
+          # a task ticked through an embed is adopted, and its card must
+          # read `[x] write the ADR` as the source note does, not show the
+          # dates. `#embedded_block_lines` swaps `@md_source_lines` to the
+          # embedded line, so line 1 here is that line.
+          if item.tasklist_item? && item.tasklist_item_line > 0 &&
              (raw = @md_source_lines[item.tasklist_item_line - 1]?) &&
              (hidden = Burl::MarkdownDisplay.hidden(raw)) &&
              (shown = Markdown.without_run(item, hidden.at, hidden.run))
@@ -549,8 +556,17 @@ module Burl
           toggle = if !@md_embedding && item.tasklist_item? && (line = item.tasklist_item_line) > 0
                      @md_task_ordinals[line - 1]?
                    end
-          marker_span = StyledSpan.new(marker, Palette.marker, size,
-            action: toggle ? App.todo_toggle_action(toggle) : nil)
+          # Inside a card an OPEN box carries the card's tick instead
+          # (`@md_embed_tick`, plan note 188): an ordinal here would count
+          # the source note's tasks against the host's table. A done box
+          # carries nothing -- ticking through an embed completes, and
+          # unticking is not ruled.
+          action = if toggle
+                     App.todo_toggle_action(toggle)
+                   elsif @md_embedding && item.tasklist_item? && !item.tasklist_item_checked?
+                     @md_embed_tick
+                   end
+          marker_span = StyledSpan.new(marker, Palette.marker, size, action: action)
           if head = lines[first_line]?
             lines[first_line] = StyledLine.new([marker_span] + head.spans, indent)
           else

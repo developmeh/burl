@@ -1,0 +1,11 @@
+# `-tick`, then the SOURCE note selected: the bytes the tick wrote. The
+# line burl had never written is adopted on the click, as a click in the
+# source note adopts it (Paul, 2026-09-12: "adopt on click is fine") --
+# `- [x] x <done> <created> write the ADR`, both dates BURL_UI_TODAY since
+# the harness pins the clock -- and its reading view hides that run, so it
+# is drawn `[x] write the ADR`, the same as the card. Every other line of
+# the source is where it was.
+mode Tree
+selected 3
+body_drawn A nested note\n\nDepth 2, with a bold claim, an italic aside, and some inline code.\n\n[x] read the ticket\n\nThe render is deterministic across sessions on this host.\n\n[x] write the ADR\n- second item\n- a nested one\n\nputs "hello"
+body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\n- [x] read the ticket\n> The render is deterministic across sessions on this host.\n\n- [x] x 2026-08-23 2026-08-23 write the ADR\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```
