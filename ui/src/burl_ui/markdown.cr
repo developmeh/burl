@@ -480,14 +480,35 @@ module Burl
       # source, for `Node#source_start` (#476).
       #
       # Built once per `.parse` and asked once per text node, so the
-      # line table is the whole cost; the byte-to-character step is a
-      # no-op for an ASCII body, which is nearly every note, and a
-      # `char_index`-free walk of the one line otherwise.
+      # line table is the whole cost. The byte-to-character step is a
+      # no-op for an ASCII body, which is nearly every note, and a lookup
+      # in `@char_at_byte` otherwise: `String#byte_index_to_char_index`
+      # walks from the first byte, once per offset, which made a long
+      # non-ASCII note quadratic to open (#574).
       private struct SourceIndex
         def initialize(@source : String)
           @ascii = @source.ascii_only?
           @line_bytes = [0]
           @source.each_byte.with_index { |b, i| @line_bytes << i + 1 if b == '\n'.ord }
+          @char_at_byte = @ascii ? [] of Int32 : char_at_byte(@source)
+        end
+
+        # For each byte index, the index of the character starting there,
+        # or -1 inside a character; `bytesize` maps to `size`. Exactly
+        # `byte_index_to_char_index`'s answers, `nil` as -1: `Char::Reader`
+        # steps the same positions that method walks, invalid bytes
+        # included.
+        private def char_at_byte(source : String) : Array(Int32)
+          table = Array(Int32).new(source.bytesize + 1, -1)
+          reader = Char::Reader.new(source)
+          index = 0
+          while reader.has_next?
+            table[reader.pos] = index
+            index += 1
+            reader.next_char
+          end
+          table[source.bytesize] = index
+          table
         end
 
         # A half-open character range, or {-1, -1} when cmark has no
@@ -515,7 +536,8 @@ module Burl
           while byte > 0 && byte < bytes.size && bytes[byte] & 0xC0 == 0x80
             byte -= 1
           end
-          @source.byte_index_to_char_index(byte)
+          char = @char_at_byte[byte]
+          char < 0 ? nil : char
         end
       end
 

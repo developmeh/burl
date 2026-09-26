@@ -1052,6 +1052,9 @@ module Burl
         # #476: where each raw line starts in `source`, which `base` is not
         # -- `base` counts the *displayed* text, ids gone.
         raw_start = 0
+        # #574: built once, so each line's alignment reads characters in
+        # constant time rather than re-walking the body.
+        align_source = SourceAlign::Source.new(source)
         source.split('\n').each_with_index do |raw, row|
           line = BodyDisplay.visible(raw, hidden[row]? || BodyDisplay::NONE)
           before_count = lines.size
@@ -1093,7 +1096,7 @@ module Burl
             end
             # #476: the source each drawn character came from, before the
             # wrap splits the runs -- see `StyledSpan#src`.
-            attach_source(spans, (0...spans.size).to_a, raw_start, raw_start + raw.size, source)
+            attach_source(spans, (0...spans.size).to_a, raw_start, raw_start + raw.size, align_source)
             append_wrapped(lines, spans, 0)
           end
           # A blank line -- or one of nothing but spaces, which
