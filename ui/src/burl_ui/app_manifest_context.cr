@@ -290,6 +290,10 @@ module Burl
           j.object do
             j.field "id", Palette.current.id
             j.field "slots" { j.array { Palette.current.slots.each { |c| j.string c.to_hex } } }
+            # `burl02` (null when the scheme did not choose) and the error ink
+            # it resolves to, so a scenario can say which red was drawn.
+            j.field "burl02", Palette.current.burl02.try(&.to_hex)
+            j.field "chrome_error", Palette.current.chrome_error.to_hex
             j.field "slot", @mode == Mode::ThemeEditor ? @theme_slot : -1
             j.field "hex", @mode == Mode::ThemeEditor ? theme_hex : ""
           end

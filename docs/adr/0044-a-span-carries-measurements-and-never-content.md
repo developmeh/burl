@@ -2,6 +2,13 @@
 
 ## Status
 
+**Accepted — 2026-09-26**, under Paul's ruling on #563 (2026-09-25):
+*"#563 closes when 2 and 3 are done, and ADR-0044 moves from Proposed to
+Accepted in the same change."* Item 2 (a test span's trace id found in
+Tempo) was met on 2026-09-25; item 3, the footer line in section 7, landed
+in the change that made this edit (note 201, option A, approved
+2026-09-26).
+
 Proposed — 2026-09-23.
 
 Paul's ask on #563, which converted that ticket from a reproduction hunt
@@ -400,7 +407,11 @@ off, because the person believes they have it.
 and its kind — with **three renderings and no second source of truth**:
 the Tracing panel, one non-repeating footer line on the first failure
 after being enabled, and a stderr line on each working/failing transition
-for `burl-mcp` and the CLI, which have no panel.
+for `burl-mcp` and the CLI, which have no panel. The footer line was
+claimed here before it existed; it was built on 2026-09-26
+(`Burl::UI::TracingNotice`, for 2.5 seconds, in the file-details zone,
+wording the panel's own sentence for the failure).
+
 
 **A configuration error refuses at the moment it is made, not at export
 time.** `OpenSSL::SSL::Context::Client#ca_certificates=` is

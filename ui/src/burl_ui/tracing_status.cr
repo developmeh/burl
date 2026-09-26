@@ -206,6 +206,21 @@ module Burl
         "#{plural(health.dropped, "span")} dropped, retrying."
       end
 
+      # The footer's one line on the first export failure after tracing is
+      # enabled (#563, note 201 option A, Paul 2026-09-26): the panel's own
+      # sentence for this failure kind, lower-cased and without its stop,
+      # between "tracing:" and where the rest of it is. The panel and the
+      # footer are two renderings of `Trace.health` (ADR-0044 section 7), so
+      # they must not be two wordings of it: this reuses
+      # `#failure_sentence` rather than keeping a second table. For a
+      # refused connection it is exactly the approved frame's
+      # "tracing: could not reach the collector - see Settings > Tracing".
+      def self.footer_notice(health : Burl::OTel::Health) : String
+        sentence = failure_sentence(health).rstrip.rchop('.')
+        sentence = sentence.sub(/\A./) { |c| c.downcase } unless sentence.empty?
+        "tracing: #{sentence} - see Settings > Tracing"
+      end
+
       # A sentence ends in a full stop, whoever wrote it. Three of the
       # arms above forward text this module did not compose — a protocol
       # refusal, an exception class name, a scrubbed HTTP body — and a

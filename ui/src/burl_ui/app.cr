@@ -4502,6 +4502,9 @@ module Burl
       def update : Nil
         @frame += 1
         @elapsed += frame_seconds
+        # #563: the footer's tracing line is decided once a frame, on the
+        # clock that just advanced; see `TracingNotice`.
+        @tracing_notice_line = @tracing_notice.observe(Burl::Trace.tracer.health, @elapsed)
         # A shown reference owns the keyboard (ADR-0041 §2). An overlay
         # opened over it -- Settings, the view menu, the File menu --
         # leaves back to `Tree` by its own exit, and this puts the

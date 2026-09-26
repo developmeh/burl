@@ -270,7 +270,8 @@ module Burl
       def settings_theme : Theme
         id = @settings.theme
         return Theme.find?(id) || Theme.default unless id == Theme::CUSTOM_ID
-        Theme.restore(@settings.custom_theme_parent, @settings.custom_theme_hexes, @settings.custom_theme_burl01_hex)
+        Theme.restore(@settings.custom_theme_parent, @settings.custom_theme_hexes,
+          @settings.custom_theme_burl01_hex, @settings.custom_theme_burl02_hex)
       end
 
       # Open the editor on the live scheme.
@@ -366,7 +367,8 @@ module Burl
         return if live.slot(index) == colour
         parent = live.id == Theme::CUSTOM_ID ? @settings.custom_theme_parent : live.id
         edited = Theme.derive(live, live.with_slot(index, colour).slots)
-        @settings.set_custom_theme!(edited.slots.map(&.to_hex), parent, edited.burl01.try(&.to_hex))
+        @settings.set_custom_theme!(edited.slots.map(&.to_hex), parent, edited.burl01.try(&.to_hex),
+          edited.burl02.try(&.to_hex))
         @settings.theme = Theme::CUSTOM_ID
         @settings.save
         # The one writer of the module state every glyph reads, and it

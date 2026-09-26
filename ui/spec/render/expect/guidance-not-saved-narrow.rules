@@ -1,0 +1,12 @@
+# Note 203, option B (Paul, 2026-09-26): a guidance write that fails
+# keeps the editor open with the text, says why under the box in the
+# chrome's error ink (`Chrome.error`), and the footer's save slot reads
+# "guidance not saved" until a write succeeds. The failure is injected by
+# the `guidance-write-fails` script step (a Merkle whose rehash raises
+# SQLite's BUSY), and `escape` is the leave that tries to write.
+mode EditGuidance
+footer_save guidance not saved
+
+# The line under the box, wrapped to three rows in the 160 px pane:
+# clipped, it would lose "your text is still here".
+region body.guidance.error 406 87 146 66

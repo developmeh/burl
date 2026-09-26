@@ -5871,3 +5871,7 @@ read-only-footer	down
 # frame, so without the second one this scenario would kill the binary
 # rather than photograph it.
 read-only-edit-refused	down,rename,type:Renamed,rename-commit
+guidance-not-saved	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape	4	1280x800
+guidance-not-saved-solarized-light	theme-next,expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape	4	1280x800
+guidance-not-saved-one-light	theme-next,theme-next,expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape	4	1280x800
+guidance-not-saved-narrow	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape

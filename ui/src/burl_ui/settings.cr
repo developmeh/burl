@@ -904,6 +904,11 @@ module Burl
       # hand-edited, renamed or foreign id used to hand a fork of One Light
       # BURL's #505050. Read through `#custom_theme_burl01_hex`.
       property custom_theme_burl01 : String? = nil
+      # The custom scheme's `burl02` (the chrome's error ink), as `#rrggbb`,
+      # or nil when it never chose one. Stored for `burl01`'s reason: it is
+      # not among the seventeen hexes either. Read through
+      # `#custom_theme_burl02_hex`.
+      property custom_theme_burl02 : String? = nil
       # See the long note above `MAX_RECENT_PATHS` for why this rides
       # here. Deliberately *not* a constructor parameter, unlike every
       # other property on this class: those are values a caller might
@@ -1120,16 +1125,25 @@ module Burl
         value
       end
 
+      # The stored `burl02`, with the same tolerance as `#custom_theme_burl01_hex`.
+      def custom_theme_burl02_hex : String?
+        value = @custom_theme_burl02
+        return nil unless value && HEX_COLOUR.matches?(value)
+        value
+      end
+
       # Store `hexes` as the custom scheme, forked from `parent`.
       #
       # Both halves in one call because they are one fact: a scheme's
       # colours whose attribution nobody recorded is exactly the failure
       # `Theme#author` exists to prevent, and two setters would be two
       # chances to write half of it.
-      def set_custom_theme!(hexes : Array(String), parent : String, burl01 : String? = nil) : Nil
+      def set_custom_theme!(hexes : Array(String), parent : String, burl01 : String? = nil,
+                            burl02 : String? = nil) : Nil
         @custom_theme = hexes
         @custom_theme_parent = parent
         @custom_theme_burl01 = burl01
+        @custom_theme_burl02 = burl02
       end
 
       # Remembers `path` as the most recently opened database (ticket
