@@ -1179,6 +1179,17 @@
         '';
       };
 
+      # #569 S0: the slow-resolver positive control, LD_PRELOADed into
+      # burl-ui by `ui/spec/realdisplay/frame-stall.sh`. It is built here
+      # rather than with a `cc` off PATH because a preloaded object has to
+      # link against the glibc of the binary it is loaded into, and this
+      # `pkgs` is that one. Linux only, like the Xvfb it runs under.
+      packages.burl-slow-resolver = pkgs.runCommandCC "burl-slow-resolver" { } ''
+        mkdir -p $out/lib
+        $CC -shared -fPIC -O2 -Wall -Werror -o $out/lib/slow_resolver.so \
+          ${./spec/realdisplay/slow_resolver.c} -ldl
+      '';
+
       # `nix run .#body-frame-bench` — tickets #33/#34's committed
       # measurement of the body pane's per-frame work (see
       # bench/body_frame_bench.cr for what it does and does not cover).

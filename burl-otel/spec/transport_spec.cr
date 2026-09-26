@@ -675,3 +675,50 @@ describe Burl::OTel::Transport do
     health.sent.should eq(2)
   end
 end
+
+# #569, the Crystal 1.21 bump. A server that answers WITHOUT reading the
+# request body closes the connection after each response, so every
+# kept-alive POST after the first meets a peer that has already hung up.
+# 1.19's `HTTP::Client` retried that once, silently; 1.21 retries only
+# replayable requests, and a POST with a body is not one. Transport now
+# owns that retry (`#post_retrying_a_stale_connection`), and these pin it.
+private def serving_without_reading_bodies(&)
+  calls = 0
+  server = HTTP::Server.new do |context|
+    calls += 1
+    context.response.status_code = 200
+    context.response.print(%({"partialSuccess":{}}))
+  end
+  address = server.bind_tcp("127.0.0.1", 0)
+  spawn { server.listen }
+  Fiber.yield
+  begin
+    yield "http://127.0.0.1:#{address.port}/v1/traces", -> { calls }
+  ensure
+    server.close
+  end
+end
+
+describe "Burl::OTel::Transport on a kept-alive connection the server has closed (#569)" do
+  # The failing shape on 1.21 without the retry: every second post raised
+  # IO::EOFError, so 5 posts gave 3 successes (measured, and the same
+  # alternation exporter_spec's transition sink saw as 20 of 40).
+  it "delivers every post, once each, by retrying once on a fresh connection" do
+    serving_without_reading_bodies do |endpoint, calls|
+      delays = [] of Time::Span
+      transport = transport_for(endpoint, delays, max_attempts: 1)
+      outcomes = (1..5).map { transport.post("{}") }
+      outcomes.map(&.kind).uniq.should eq [Burl::OTel::FailureKind::None]
+      calls.call.should eq 5
+      delays.should be_empty # the stale retry is immediate, never a backoff
+    end
+  end
+
+  it "counts only the peer-closed signals as stale, and never a timeout" do
+    Burl::OTel::Transport.stale_connection?(IO::EOFError.new("Unexpected end of http response")).should be_true
+    Burl::OTel::Transport.stale_connection?(IO::Error.from_os_error("write", Errno::EPIPE)).should be_true
+    Burl::OTel::Transport.stale_connection?(IO::Error.from_os_error("read", Errno::ECONNRESET)).should be_true
+    Burl::OTel::Transport.stale_connection?(IO::TimeoutError.new("Read timed out")).should be_false
+    Burl::OTel::Transport.stale_connection?(IO::Error.from_os_error("connect", Errno::ECONNREFUSED)).should be_false
+  end
+end

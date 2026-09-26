@@ -376,7 +376,7 @@ module Burl
       @client : HTTP::Client? = nil
 
       private def attempt_post(body : String) : Outcome
-        response = client.post(@endpoint.request_target, headers: request_headers, body: body)
+        response = post_retrying_a_stale_connection(body)
         classify(response)
       rescue exception : IO::TimeoutError
         discard_client
@@ -399,6 +399,59 @@ module Burl
         # Recorded, never propagated -- ADR-0044's fourth property.
         discard_client
         Outcome.new(FailureKind::Internal, detail: exception.class.name)
+      end
+
+      # #569: one retry on a fresh connection when a KEPT-ALIVE one turns
+      # out to be dead, because Crystal 1.21's `HTTP::Client` stopped
+      # doing it for us.
+      #
+      # Up to 1.19, `HTTP::Client#exec` retried any request once, silently,
+      # when a reused connection failed ("Server probably closed the
+      # connection"). 1.21 retries only when `Request#replayable?`, and a
+      # request with a body never is (stdlib `http/request.cr`, modelled on
+      # Go's net/http). An OTLP export is a POST with a body. So on 1.21 a
+      # collector that closes an idle keep-alive between batches -- or any
+      # server that answers without reading the body, which closes the
+      # connection after every response -- costs a whole batch and a
+      # working/failing flap, where 1.19 hid it. Measured on the bump: the
+      # transition-sink examples in `exporter_spec.cr` saw 20 of 40 exports
+      # arrive, every second POST raising `IO::EOFError`.
+      #
+      # So the retry is ours now, and deliberately as narrow as the one it
+      # replaces:
+      #
+      # - **Only for a reused client.** A fresh connection that fails did
+      #   not meet a stale peer, and retrying it just doubles the failure.
+      # - **Only on the signals of a connection the peer already closed**:
+      #   EOF before any response, ECONNRESET, EPIPE. `.stale_connection?`
+      #   is the whole list.
+      # - **Never on a timeout.** A peer that is slow is not stale, and a
+      #   retry would double the wait the caller budgeted for.
+      # - **Once.** The second failure is the answer, and it is classified
+      #   below like any other.
+      #
+      # **Risk accepted, the same one 1.19 took on our behalf:** a server
+      # that processed the batch and THEN reset the connection receives it
+      # twice. OTLP gives the collector no way to deduplicate, so that is a
+      # duplicated batch, not a lost one -- the direction ADR-0044's
+      # "measurements, never content" design can best afford.
+      private def post_retrying_a_stale_connection(body : String) : HTTP::Client::Response
+        reused = !@client.nil?
+        begin
+          client.post(@endpoint.request_target, headers: request_headers, body: body)
+        rescue exception : IO::Error
+          raise exception unless reused && Transport.stale_connection?(exception)
+          discard_client
+          client.post(@endpoint.request_target, headers: request_headers, body: body)
+        end
+      end
+
+      # The signals of a kept-alive connection the peer has already closed.
+      # Public so the spec can pin the list rather than infer it.
+      def self.stale_connection?(exception : IO::Error) : Bool
+        return false if exception.is_a?(IO::TimeoutError)
+        return true if exception.is_a?(IO::EOFError)
+        exception.os_error.in?(Errno::ECONNRESET, Errno::EPIPE)
       end
 
       private def classify(response : HTTP::Client::Response) : Outcome

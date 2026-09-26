@@ -12,6 +12,10 @@ require "log"
 require "./burl"
 require "./burl/mcp"
 
+# #569: refuse to run if the default execution context was ever given more
+# than one scheduler. See `Burl::Runtime`.
+Burl::Runtime.assert_default_context_has_one_scheduler!
+
 # stdout belongs to the protocol and nothing else — the spec is explicit
 # that a server MUST NOT write anything there that is not a message, and
 # a single stray line silently corrupts the stream for the rest of the

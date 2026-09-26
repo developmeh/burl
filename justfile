@@ -1581,6 +1581,36 @@ realdisplay:
       exit "$status"
     fi
     echo "realdisplay: exit 0"
+
+# #569 S0: does the frame stall under a control? One run of the built
+# binary on a private Xvfb with `BURL_UI_FRAME_LOG` on, and a verdict read
+# off the log. CONTROL is resolver, save or idle, and EXPECT is stall or
+# none. See `ui/spec/realdisplay/frame-stall.sh` for what each control
+# does and why the thresholds are what they are.
+#
+#   just frame-stall idle none
+#   just frame-stall resolver stall
+#   BURL_SLOW_RESOLVER_MS=0 just frame-stall resolver none
+#   just frame-stall save stall /path/to/large.burl
+#
+# Deliberately never part of `just check`, for the reason `realdisplay`
+# gives: it is timing-bound by construction.
+# Run one #569 frame-time control on a private Xvfb (S0).
+frame-stall control expect notebook="":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    cd "{{ justfile_directory() }}"
+    if [ ! -x result-ui/bin/burl-ui ]; then
+      echo "no result-ui/bin/burl-ui -- run: just ui" >&2
+      exit 1
+    fi
+    so="$(nix build --no-link --print-out-paths .#burl-slow-resolver)" || exit 1
+    export BURL_UI="$PWD/result-ui/bin/burl-ui" BURL_SLOW_RESOLVER_SO="$so/lib/slow_resolver.so"
+    nix shell nixpkgs#xdotool nixpkgs#xorg.xdpyinfo nixpkgs#xorg.xorgserver nixpkgs#socat \
+      -c bash ui/spec/realdisplay/frame-stall.sh "{{ control }}" "{{ expect }}" "{{ notebook }}"
+    status=$?
+    echo "frame-stall {{ control }} {{ expect }}: exit $status"
+    exit "$status"
 layering:
     #!/usr/bin/env bash
     set -uo pipefail

@@ -608,7 +608,9 @@ module Burl
           # Declined requests are answered `NAK` and never queued (#520).
           #
           # **`vet` runs here, in this fiber, and that is safe only because
-          # it reads.** The binary is not `-Dpreview_mt`, so this fiber runs
+          # it reads.** The default execution context has one scheduler
+          # (`Burl::Runtime` asserts it; on Crystal 1.21 the missing
+          # `-Dpreview_mt` flag is no longer the reason), so this fiber runs
           # only while the frame loop is parked at its one `Fiber.yield`,
           # between frames, with no statement of its own in flight. Asking
           # a question there is the same as asking it at the top of the

@@ -53,8 +53,11 @@ module Burl
 
       def initialize(@secret : Bytes = Totp.secret, @max_attempts : Int32 = MAX_ATTEMPTS)
         @failures = Hash(Int64, Int32).new(0)
-        # `HTTP::Server` runs each connection in its own fiber, and under
-        # `-Dpreview_mt` those are not serialised for us. A mutex around a
+        # `HTTP::Server` runs each connection in its own fiber, and in any
+        # execution context with more than one scheduler those are not
+        # serialised for us. Today they run in the default context, which
+        # has one (`Burl::Runtime` asserts it), but this is where that would
+        # stop being enough, so the lock stays. A mutex around a
         # hash of counters costs nothing next to a database read and stops
         # the limit being a suggestion.
         @mutex = Mutex.new

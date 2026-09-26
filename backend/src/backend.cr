@@ -31,6 +31,9 @@
 require "./burl"
 require "./burl/cli"
 
+# #569: see `Burl::Runtime`.
+Burl::Runtime.assert_default_context_has_one_scheduler!
+
 # ADR-0044 §4: the machine's `settings.json`, through the identical
 # `BURL_TRACE*`/`OTEL_*`/file precedence chain `burl-mcp` and `burl-ui`
 # resolve. A refusal is a stderr line and tracing stays off — §7's *a

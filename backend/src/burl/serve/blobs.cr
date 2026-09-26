@@ -61,9 +61,11 @@ module Burl
     #
     # That reasoning depends on Crystal's scheduler being cooperative,
     # so it is worth saying out loud rather than leaving to be inferred:
-    # **under `-Dpreview_mt` it does not hold** and this wants a lock.
-    # Nothing here builds with it, and `ADR-0012`'s single-process rule
-    # is why.
+    # **in an execution context with more than one scheduler it does not
+    # hold** and this wants a lock. On Crystal 1.21 that is the question,
+    # not a compiler flag: requests are served in the default context,
+    # whose single scheduler `Burl::Runtime` asserts at startup, and
+    # `ADR-0012`'s single-process rule is why nothing here needs more.
     #
     # ## What this deliberately does not do
     #

@@ -1047,7 +1047,16 @@ describe Burl::OTel::Exporter do
         10.times { |index| exporter.export("after-#{index}") }
         wait_until(60.seconds) { server.requests >= before + 10 }.should be_true
 
-        exporter.health.sent.should be >= 11
+        # Waited for rather than read at once. FlippingServer counts a
+        # request at the TOP of its handler, before the response is
+        # written, and the exporter records `sent` only after reading
+        # that response. So the server's count can reach the target one
+        # request before the exporter's does. Measured on Crystal 1.21
+        # (#569): the immediate read failed 3 of 30 and then 9 of 30 runs,
+        # every recorded failure with 10 against 11, where 1.19 was 0 of
+        # 30. The property is unchanged: every post is eventually recorded
+        # as sent.
+        wait_until(5.seconds) { exporter.health.sent >= 11 }.should be_true
       ensure
         exporter.stop
         server.close
