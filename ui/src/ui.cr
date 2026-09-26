@@ -21,6 +21,7 @@ require "./burl_ui/minimized_floor"
 # `ClayRender::Target`.
 require "./burl_ui/clay_render"
 require "./burl_ui/external_write"
+require "./burl_ui/hold_lock"
 require "./burl_ui/scenario_seed"
 require "./burl_ui/burl_url"
 require "./burl_ui/local_address"
@@ -126,6 +127,7 @@ require "./burl_ui/app_reflow"
 require "./burl_ui/app_code"
 require "./burl_ui/app_todo_context"
 require "./burl_ui/app_read_only"
+require "./burl_ui/app_held_open"
 
 # The entrypoint: env vars, window setup, and the frame loop's own
 # begin/end-drawing bracket. Everything else -- state, input, drawing,
@@ -597,15 +599,29 @@ manifest_path = ENV["BURL_UI_MANIFEST"]?.try { |p| File.expand_path(p) }
 # relaunch while the previous burl is still compacting after its window
 # closed (`App#close_database!`), which died on "database is locked"
 # with a crash report and no window. Refused on stderr and with
-# EX_TEMPFAIL, because trying again shortly is the right answer. Paul's
-# ruling for what a person should see instead -- a window at once that
-# waits for the other session -- is designed separately and not built
-# here.
+# EX_TEMPFAIL, because trying again shortly is the right answer.
+#
+# **What a person sees instead is Paul's ruling, built** (Open 360,
+# note 257): `open_or_hold` opens the file read-only at once when its lock
+# is held, and the app becomes writable in place when it frees
+# (`app_held_open.cr`). The refusal below is what is left: a held file
+# behind this build, which cannot be read before it is migrated.
+#
+# `BURL_UI_HOLD_LOCK` (`HoldLock`) is the render harness's second party:
+# the fixture is made and seeded first, because a lock needs a file, and
+# the lock is taken before the open meets it.
+hold_lock = Burl::UI::HoldLock.from_env
 initial_db = begin
   if path.nil?
     Burl::Database.in_memory(Burl::UI::App.untitled_path)
+  elsif hold_lock
+    unless File.exists?(path)
+      Burl::Database.create(path).tap { |d| seed_demo(d); Burl::UI::ScenarioSeed.apply!(d) }.close
+    end
+    hold_lock.hold!(path)
+    Burl::Database.open_or_hold(path)
   elsif File.exists?(path)
-    Burl::Database.open(path)
+    Burl::Database.open_or_hold(path)
   else
     Burl::Database.create(path).tap { |d| seed_demo(d) }
   end
@@ -627,8 +643,9 @@ end
 #
 # Unconditional because the variable is the gate: nothing sets
 # `BURL_UI_SEED_SQL` but the render harness, and an unset one parses to
-# no statements at all.
-Burl::UI::ScenarioSeed.apply!(initial_db)
+# no statements at all. Not under `HoldLock`, which seeded the file before
+# taking its lock: a held pool would refuse the seed.
+Burl::UI::ScenarioSeed.apply!(initial_db) unless hold_lock
 app = Burl::UI::App.new(Burl::Notes.new(initial_db.db), initial_db)
 # What the `at_exit` above reports state from, from this line onward.
 crash_app = app
@@ -1047,6 +1064,10 @@ if script = ENV["BURL_UI_SCRIPT"]?
     app.run_script(script)
   rescue Burl::NewerFileRefused
     app.note_read_only_refusal!
+  rescue Burl::HeldElsewhereRefused
+    # Open 360: an edit while another process holds the file is silently
+    # ignored (Paul, note 257) -- no flash, unlike the arm above. The
+    # footer's chip and its count are the whole explanation.
   end
 end
 
@@ -1153,6 +1174,9 @@ until Raylib.close_window? || app.quit_requested?
   # `external_write.cr` for why it takes SQL rather than a verb, and why
   # it must open its own connection.
   Burl::UI::ExternalWrite.apply_if_due!(app.db.path, app.frame)
+  # Open 360's render hook: the held lock is given back at its named
+  # frame, before `app.update`, for `ExternalWrite`'s reason above.
+  hold_lock.try(&.tick(app.frame))
 
   # The third gate #324 built -- an `idle` verdict taken here and passed
   # into `app.update`, so that a frame `Composite` had decided not to
@@ -1172,7 +1196,7 @@ until Raylib.close_window? || app.quit_requested?
   # Deciding after `#update` costs the cheapest of the three gates and
   # makes the other two correct by construction.
   #
-  # **The one rescue in this loop, and it is deliberately one class**
+  # **The one rescue in this loop, and it is deliberately narrow**
   # (#563). A file written by a newer burl is open read-only: `Migrate`
   # refuses to rewrite it and `WriteTransaction` refuses every write
   # with `NewerFileRefused`. Without this, the first edit gesture takes
@@ -1191,7 +1215,9 @@ until Raylib.close_window? || app.quit_requested?
   # written next year is covered the day it is written, because it
   # reaches the same `WriteTransaction`.
   #
-  # Narrow on purpose: `NewerFileRefused` and nothing else. Whether this
+  # Narrow on purpose: `NewerFileRefused`, and since Open 360 its
+  # transient sibling `HeldElsewhereRefused` (a file another process
+  # holds, open read-only until it frees), and nothing else. Whether this
   # loop should rescue *broadly* is a live question on *Open* with its
   # own tradeoffs, and answering it by accident here would be the wrong
   # way to settle it.
@@ -1199,6 +1225,10 @@ until Raylib.close_window? || app.quit_requested?
     app.update
   rescue Burl::NewerFileRefused
     app.note_read_only_refusal!
+  rescue Burl::HeldElsewhereRefused
+    # Open 360: an edit while another process holds the file is silently
+    # ignored (Paul, note 257) -- no flash, unlike the arm above. The
+    # footer's chip and its count are the whole explanation.
   end
 
   # #394. `App#start_serving!` is the first `spawn` this codebase has
@@ -1273,30 +1303,31 @@ frame_log.try(&.close)
 #   1. `app.shutdown!`           prefs, the body flush, textures  -- needs GL
 #   2. `app.unload_shader_cache!`, `composite.shutdown!`           -- needs GL
 #   3. `Raylib.close_window`     the window goes; the person is done
-#   4. `app.close_database!`     the gate's full garbage walk, then
+#   4. `handoff.close`           the #520 socket, as soon as there is no
+#                                window for it to raise
+#   5. `app.close_database!`     the gate's full garbage walk, then
 #                                compaction if it fires or a save if
 #                                dirty (both under save_on_close),
 #                                then `@db.close` -- headless
-#   5. `handoff.close`           the #520 socket, only once the file is closed
-#   6. the trace exporter's flush -- last, since 1 and 4 both mint spans
+#   6. the trace exporter's flush -- last, since 1 and 5 both mint spans
 #
-# 4 is below 3 by Paul's ruling on the first-edit stall (2026-09-26):
+# 5 is below 3 by Paul's ruling on the first-edit stall (2026-09-26):
 # "the chrome can go away immediatly and the process can cleanup". It is
 # the only walking ask of the compaction gate in a session (the autosave
 # passes `walk: false`), 841 ms on a copy of burl.burl before any
 # compaction it fires, and nobody should watch a frozen window through
 # it.
 #
-# 5 is below 4, and what that buys was measured rather than assumed
-# (strace of a relaunch during a compacting tail, 2026-09-26): the
-# relaunch connects, gets no answer -- this process's only thread is in
-# SQLite -- and waits out `Instance`'s 2 s `EXCHANGE_TIMEOUT` before
-# opening a window of its own. Its open then waits on the write lock the
-# tail holds, for up to `Database::BUSY_TIMEOUT_MS`. So a relaunch sees
-# nothing, then a normal window when the tail ends; a tail that holds
-# the lock past both waits makes the relaunch die with "database is
-# locked" (reproduced with a 12 s lock held from `sqlite3`). Closing the
-# socket first would spend the 2 s of headroom, not remove the wait.
+# 4 is ABOVE 5 since Open 360, and this used to argue the opposite. A
+# relaunch during the tail connects to this socket, gets no answer --
+# this process's only thread is in SQLite -- and waits out `Instance`'s
+# 2 s `EXCHANGE_TIMEOUT` before it opens anything (strace, 2026-09-26).
+# That 2 s was kept as headroom against the relaunch's open then dying on
+# the tail's write lock. It no longer dies there: `open_or_hold` opens the
+# file read-only at once and becomes writable when the tail ends (note
+# 257, R1c and R2). So the headroom bought nothing but a window 2 s late,
+# which is the opposite of "a window at once". With the socket gone, the
+# relaunch's `.deliver` finds nobody and goes straight to its open.
 #
 # Final flush on window close -- whatever the debounce timers hadn't
 # gotten to yet still has to land before the process exits. This used to
@@ -1329,10 +1360,11 @@ app.unload_shader_cache!
 # already dies (#324).
 composite.shutdown!
 Raylib.close_window
-app.close_database!
 
 # #520. Unlinks the socket so the next start binds rather than clearing
-# debris first.
+# debris first -- and, since Open 360, so a relaunch during the tail
+# below is not kept waiting on a socket nobody will answer (see the exit
+# order above).
 #
 # **Best-effort on purpose, and the code does not depend on it running.**
 # A kill -9 never reaches this line, so `Instance.deliver` treats a
@@ -1340,6 +1372,11 @@ app.close_database!
 # close is a tidiness, not a correctness requirement. A seam that needed
 # its own cleanup to have run would be broken by the first crash.
 handoff.close
+
+# The render hook's lock, if it is still held (`never`), goes before the
+# app's own close, so the close is never the one left waiting on it.
+hold_lock.try(&.release!)
+app.close_database!
 
 # #563: drain and stop the export fiber, and **the ordering above it is
 # what decides this line's position rather than anything about tracing.**

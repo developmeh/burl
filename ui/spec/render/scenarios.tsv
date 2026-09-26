@@ -5886,6 +5886,37 @@ guidance-not-saved-solarized-light	theme-next,expand-all,down,toggle-guidance-bo
 guidance-not-saved-one-light	theme-next,theme-next,expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape	4	1280x800
 guidance-not-saved-narrow	expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,guidance-write-fails,escape
 
+# --- Open 360: a file another process holds, open read-only -----------
+#
+# Note 257's frames R1c, R2 and A1, at the 1280x800 they were drawn at.
+# `external/<name>.hold` makes this burl-ui take the file's write lock on
+# a raw SQLite connection of its own BEFORE it opens the file
+# (`Burl::UI::HoldLock`): `never` holds it to the end, `frame:2` gives it
+# back at frame 2. What the app meets is therefore SQLite's own lock, and
+# `Database.open_or_hold`'s probe sees a real `SQLITE_BUSY`.
+#
+#   held-readonly-footer   R1c: one read-only chip, `waiting 0 s` (the
+#                          count runs on the pinned frame clock)
+#   held-edit-ignored      edit-body while held: stays in Tree, silently
+#   held-rename-ignored    rename while held: never starts
+#   held-drag-ignored      archive-unarchived-by-move's world and gesture,
+#                          at its 800x450 so the coordinates are the same:
+#                          unheld that drag moves a row (that scenario is
+#                          the positive control); held, the move reaches
+#                          WriteTransaction and
+#                          is refused there, silently -- no flash, no crash
+#   held-writable-now      R2: the lock goes at frame 2, the next probe
+#                          (every 0.25 s, so frame ~16) upgrades the same
+#                          pool in place, photographed at frame 24
+#   archive-readonly-chip  A1: an archived note selected -- the same chip,
+#                          and the save zone left as it is
+held-readonly-footer	down	4	1280x800
+held-edit-ignored	down,edit-body	4	1280x800
+held-rename-ignored	down,rename	4	1280x800
+held-drag-ignored	expand-all,drag:60:186:20:320
+held-writable-now	down	24	1280x800
+archive-readonly-chip	expand-all,down,down,down,down,down,down,down	4	1280x800
+
 # Plan note 188, slice 1: transclusion -- another note's line drawn in
 # place as a card. At 1280x800 because the frames are drawn there (Paul,
 # 2026-09-25: "it's also ok to treat these renders at normal desktop

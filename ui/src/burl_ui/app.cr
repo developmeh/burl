@@ -2031,7 +2031,14 @@ module Burl
         # session that never gets here -- killed, crashed, or quit with
         # `save_on_close` off -- never compacts for garbage;
         # `Database#needs_compaction?` states that trap in full.
-        if @settings.save_on_close && db_on_disk?
+        #
+        # Open 360: and never while another process still holds the file.
+        # This session wrote nothing, and the holder -- usually the burl
+        # that is compacting on ITS way out -- is the one whose save or
+        # compaction this would collide with. `Database#save`/`#compact!`
+        # refuse it themselves; this spares the whole garbage walk that
+        # would come first.
+        if @settings.save_on_close && db_on_disk? && !held_elsewhere?
           begin
             if @db.needs_compaction?(walk: true)
               @db.compact!
@@ -4337,6 +4344,10 @@ module Burl
         # #563: the footer's tracing line is decided once a frame, on the
         # clock that just advanced; see `TracingNotice`.
         @tracing_notice_line = @tracing_notice.observe(Burl::Trace.tracer.health, @elapsed)
+        # Open 360: a file held by another process asks whether it has
+        # freed, and becomes writable here, before this frame reads or
+        # dispatches anything -- so the whole frame agrees on which it is.
+        poll_held_elsewhere!
         # A shown reference owns the keyboard (ADR-0041 §2). An overlay
         # opened over it -- Settings, the view menu, the File menu --
         # leaves back to `Tree` by its own exit, and this puts the
@@ -4388,7 +4399,14 @@ module Burl
         # the same thing would make both unwitnessable -- delete either
         # and every frame looks identical, which is a guard no scenario
         # can hold.
-        @mode = Mode::Tree if @mode == Mode::EditBody && archived_selection?
+        #
+        # Open 360 joins it on the same line, for the same reason: a file
+        # held by another process is read-only as a whole, and typing into
+        # the editor would be an edit in memory that nothing refuses until
+        # the flush -- where it would be dropped with the buffer still
+        # showing it. Here it simply never starts, which is "silently
+        # ignored" (note 257).
+        @mode = Mode::Tree if @mode == Mode::EditBody && (archived_selection? || held_elsewhere?)
         # ...and #538's armed archive is retired the moment the
         # selection leaves the row it is about. `#refresh_attachments`'s
         # rule -- *"an arm is about one row ... any change to either fact
@@ -5110,6 +5128,10 @@ module Burl
         # carries the flag, so `SECTION_TITLE` is a default rather than
         # an identity and renaming the row changes nothing.
         return if row.item.archived?
+        # Open 360: and the whole file is, while another process holds its
+        # lock. Refused here for the archived arm's reason -- the rename
+        # would be typed in memory before any write was asked for.
+        return if held_elsewhere?
         @mode = Mode::Rename
         # Arrives selected, so the first keystroke replaces it -- which
         # is what a double-click rename needed and what raygui's box

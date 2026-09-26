@@ -1,0 +1,19 @@
+# Open 360, note 257's A1: an archived note selected shows the same
+# `read-only` chip, in place of nav/src (Paul: "readonly can also be the
+# description when viewing something archived"). This is the world of
+# `archive-edit-refused` without its final `edit-body`, at the 1280x800
+# A1 was drawn at: selection on "Retired handoff", row 7, archived.
+#
+# Only the chip changes. The save zone stays -- the file is writable and
+# only this note is not -- and there is no count, because nothing is
+# being waited for.
+mode Tree
+row 7 title Retired handoff
+footer_chip read-only
+footer_save saved 14:32
+
+# Measured off this scenario's manifest. The save zone is the ordinary
+# one, to the pixel (`held-writable-now` carries the same line), and the
+# chip is where nav/src would be.
+region footer.chips 1133 782 62 16
+region footer.save 1203 782 69 16

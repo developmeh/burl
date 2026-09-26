@@ -1,0 +1,18 @@
+# Open 360, note 257's R1c: a file whose write lock another connection
+# holds (`external/held-readonly-footer.hold`, `never`), opened read-only
+# at once rather than after `BUSY_TIMEOUT_MS`.
+#
+# Paul's rulings, each asserted: ONE grey `read-only` chip where nav/src
+# sit, with nav/src gone rather than beside it (ruling 8); the save zone's
+# slot counting the wait as `waiting N s` (the count runs on the pinned
+# frame clock, so four frames is 0 s); and no sentence, no strip, and no
+# "not writable" anywhere.
+mode Tree
+footer_chip read-only
+footer_save waiting 0 s
+
+# Measured off this scenario's manifest at 1280x800. The save zone is
+# right-aligned (`FooterSurface`), so `waiting 0 s` ends at 1272 and the
+# chip sits PAD to its left -- where nav/src sit on an ordinary frame.
+region footer.chips 1142 782 62 16
+region footer.save 1212 782 60 16

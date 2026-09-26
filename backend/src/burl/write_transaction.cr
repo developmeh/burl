@@ -195,6 +195,31 @@ module Burl
     end
   end
 
+  # A write refused because another process holds this file's write lock
+  # and this one opened it to read while it waits (Open 360, note 257:
+  # the relaunch during the previous burl's quit tail).
+  #
+  # **Swallowed silently, and that is Paul's ruling rather than an
+  # omission**: an editing key while read-only is "silently ignored" --
+  # no flash, no notice. The footer's chip and its "waiting N s" are the
+  # whole explanation. So `ui.cr` rescues this class and does nothing,
+  # where it answers `NewerFileRefused` with a flash.
+  #
+  # Raised at `NewerFileRefused`'s chokepoint, for that class's reason:
+  # one place every write reaches, so no list of edit controls. It is
+  # transient where that one is permanent -- `Database#upgrade_if_free!`
+  # clears it when the lock frees -- and checked first, so a file that is
+  # both newer and held says nothing while it waits.
+  class HeldElsewhereRefused < SQLite3::Exception
+    def initialize
+      @message = "another process is writing this file, so it is open " \
+                 "read-only until that finishes. Nothing was changed."
+      # Distinct from `NewerFileRefused`'s -1, `UnknownSchemaRefused`'s 0
+      # and `SQLITE_BUSY`, for the reason those give.
+      @code = -2
+    end
+  end
+
   # `BEGIN IMMEDIATE` around a read-modify-write, and the reason the
   # default is not good enough (ticket #315).
   #
@@ -349,6 +374,8 @@ module Burl
       # "your schema is unrecognised" is the less useful of the two
       # things we could tell somebody whose only problem is an old
       # build. On a pure tag bump it is also the *only* one that fires.
+      # Open 360: held elsewhere, and first -- see `HeldElsewhereRefused`.
+      raise HeldElsewhereRefused.new if SchemaKnowledge.held_elsewhere?(session)
       raise NewerFileRefused.new if SchemaKnowledge.from_the_future?(session)
 
       unless (unknown = SchemaKnowledge.unknown_objects_for(session)).empty?

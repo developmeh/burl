@@ -44,6 +44,9 @@ module Burl
         # `Footer.chips` for the current mode: each label, and whether
         # it is lit.
         abstract def footer_chips : Array({String, Bool})
+        # Open 360: this view cannot be edited, so the one `read-only`
+        # chip replaces the pair above (note 257, R1c and A1).
+        abstract def footer_read_only? : Bool
         # The whole file-details string, before truncation.
         abstract def footer_file_details : String
         # `Footer.marked_line_count`'s text when any line is marked,
@@ -66,6 +69,12 @@ module Burl
       # them. Small: the pair is one control, not two buttons.
       CHIP_PAD = 4
       CHIP_GAP = 4
+      # The `read-only` chip's fill and ink, each in one place. A grey
+      # band with background-coloured text: the approved frames draw the
+      # grey at 160, and no theme role is that grey, so this is the
+      # nearest one that follows the theme (base04, #828282 in `BURL`).
+      READ_ONLY_FILL = RaylibCompose::Role::Hint
+      READ_ONLY_INK  = RaylibCompose::Role::Background
       # `☰` in the mockup, and it is not drawn here for the reason
       # `Burl::UI::Footer`'s own comment gives at length: U+2630 TRIGRAM
       # FOR HEAVEN is not in `Fonts::CODEPOINTS`, so it would draw as `?`.
@@ -114,7 +123,8 @@ module Burl
         # the strip the text sits in.
         canvas.record("footer.save", RaylibCompose::Rect.new(save_x, y + 2, save_w, rect.h - 4))
 
-        chips = @host.footer_chips
+        read_only = @host.footer_read_only?
+        chips = read_only ? [{Footer::READ_ONLY, true}] : @host.footer_chips
         widths = chips.map { |(label, _)| canvas.measure(label, @font_size) + 2 * CHIP_PAD }
         chips_x = save_x - PAD - (widths.sum + (chips.size - 1) * CHIP_GAP)
         x = chips_x
@@ -122,9 +132,14 @@ module Burl
           # A filled band for the active chip rather than an outlined box
           # for both: the filled selection band is this app's word for
           # "this is the active one" everywhere else.
-          canvas.fill(RaylibCompose::Rect.new(x, y + 2, widths[i], rect.h - 4), RaylibCompose::Role::Highlight) if lit
-          canvas.text(label, x + CHIP_PAD, text_y, @font_size,
-            lit ? RaylibCompose::Role::Ink : RaylibCompose::Role::Hint)
+          fill = read_only ? READ_ONLY_FILL : RaylibCompose::Role::Highlight
+          canvas.fill(RaylibCompose::Rect.new(x, y + 2, widths[i], rect.h - 4), fill) if lit
+          ink = if read_only
+                  READ_ONLY_INK
+                else
+                  lit ? RaylibCompose::Role::Ink : RaylibCompose::Role::Hint
+                end
+          canvas.text(label, x + CHIP_PAD, text_y, @font_size, ink)
           x += widths[i] + CHIP_GAP
         end
         # The strip as one target rather than one per chip (#140); the

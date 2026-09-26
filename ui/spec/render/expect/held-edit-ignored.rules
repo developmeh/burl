@@ -1,0 +1,12 @@
+# Open 360: `edit-body` while another connection holds the file. Paul's
+# ruling (note 257, 5): an editing key while read-only is "silently
+# ignored" -- no flash and no notice, so the footer is exactly R1c's.
+#
+# **`mode Tree` is the assertion and it can fail.** `edit-body` sets
+# `Mode::EditBody` unconditionally; what declines it is the invariant at
+# the end of `App#update`, the one #538 wrote for archived notes, which
+# Open 360 joins on the same line. Without it this frame is `EditBody`
+# with a caret in a note nothing can write.
+mode Tree
+footer_chip read-only
+footer_save waiting 0 s

@@ -1,0 +1,238 @@
+require "sqlite3"
+require "db"
+require "uri"
+require "./database"
+
+module Burl
+  # **Opening a `.burl` whose write lock another process holds: read it
+  # now, write it when the lock frees** (Open 360; Paul's rulings on
+  # note 257, measured feasible on note 262).
+  #
+  # ## What it is for
+  #
+  # burl closes its window first and then walks and compacts headless
+  # (`App#close_database!`). A relaunch during that tail used to wait on
+  # the write lock `Migrate.run`'s `BEGIN IMMEDIATE` asks for -- up to
+  # `BUSY_TIMEOUT_MS` with no window, and then `OpenBusy`. This opens the
+  # file for reading at once, and upgrades the same pool in place when
+  # the lock frees, so the note on screen stays at the same scroll.
+  #
+  # ## How it reads without writing
+  #
+  # `PRAGMA query_only=1` on every connection of the pool, composed into
+  # `WriteAudit`'s hook (see `WriteAudit.install(db, &)` for why it must be
+  # composed). A true `SQLITE_OPEN_READONLY` handle is stronger but is not
+  # available here: crystal-sqlite3 opens every connection `READWRITE |
+  # CREATE` and drops `mode=ro` from the URI (note 262), and a read-only
+  # handle cannot become writable without a reopen, which is the thing
+  # this exists to avoid. `query_only` is the belt: `WriteTransaction`'s
+  # `HeldElsewhereRefused` and `#save`/`#compact!`'s own refusal are the
+  # braces, and they are what a person's gesture actually meets.
+  #
+  # What the held pool skips, and why each is a write:
+  #
+  # - `.enter_wal_mode`. Switching a file into WAL needs an exclusive
+  #   lock for an instant; under a held lock on a rollback-journal file
+  #   that is #578's five-second wait. It runs at the upgrade instead.
+  # - `Migrate.run`, whose first statement is `BEGIN IMMEDIATE`. Also at
+  #   the upgrade.
+  #
+  # ## Reads stay short, and that is a constraint rather than a habit
+  #
+  # Note 262 measured it: a reader that HOLDS one read transaction across
+  # the other burl's tail makes its final `wal_checkpoint(TRUNCATE)` wait,
+  # and past about 7.7 s it fails and leaves a WAL the size of the file
+  # beside it. burl-ui's reads are single statements on an autocommit
+  # connection, so each is its own short transaction, and nothing here
+  # opens a longer one.
+  #
+  # ## Why the lock is probed while the held pool is open, never before
+  #
+  # The probe is a raw connection that asks `BEGIN IMMEDIATE` with no busy
+  # timeout and rolls back. Closing a connection that is the LAST one on a
+  # WAL file checkpoints that WAL into the file -- which moves the file's
+  # size under the lean tail and makes `#unflushed?` answer `false` for a
+  # file whose tail is stale. So the probe only ever runs beside a pool
+  # that already holds a connection, and a launch whose lock is free goes
+  # through the same in-place upgrade as one that waited. That also means
+  # the upgrade runs on every launch, not only on the rare one that
+  # needed it.
+  class Database
+    # The per-connection steps, as procs so `WriteAudit.install` can
+    # compose them. `query_only` is per connection, not per file, which is
+    # why it cannot live anywhere but this hook.
+    #
+    # Through the raw handle, not `conn.exec`: crystal-db's `exec` on a
+    # connection *releases it to the pool* when it is done, and this runs
+    # from inside `#setup_connection`'s walk of the pool's idle list -- so
+    # the ordinary call handed a connection back to the list being walked,
+    # and raised. Measured, not supposed: every upgrade in
+    # `held_open_spec.cr` died there.
+    private QUERY_ONLY_ON  = ->(conn : DB::Connection) { set_query_only(conn, true) }
+    private QUERY_ONLY_OFF = ->(conn : DB::Connection) { set_query_only(conn, false) }
+
+    private def self.set_query_only(conn : DB::Connection, on : Bool) : Nil
+      return unless conn.is_a?(SQLite3::Connection)
+      handle = conn.to_unsafe
+      code = LibSQLite3.exec(handle, "PRAGMA query_only = #{on ? 1 : 0}", nil, nil, nil)
+      raise SQLite3::Exception.new(handle) unless code.zero?
+    end
+
+    # Opens `path` for burl-ui's launch: writable at once when its write
+    # lock is free, and otherwise read-only until it frees, with the pool
+    # marked held (`SchemaKnowledge.held_elsewhere?`).
+    #
+    # **Falls back to `.open`'s wait when the file is behind this build.**
+    # A held pool cannot migrate, and reading a schema older than the one
+    # this build's queries were written against is not a read that can be
+    # trusted to succeed. `user_version` is only a hint (ADR-0025), but it
+    # is the hint a closing burl of this build leaves, which is the case
+    # this exists for. The fallback is today's behaviour: a wait, then
+    # `OpenBusy`.
+    def self.open_or_hold(path : String) : Database
+      database = hold(path)
+      return database if database.upgrade_if_free!
+      return database unless database.behind_this_build?
+
+      # The pool is not the last connection to close -- somebody holds the
+      # lock -- so this close checkpoints nothing.
+      database.close
+      open(path)
+    end
+
+    # The held open itself: a `query_only` pool, no WAL switch, no
+    # migration, `SchemaKnowledge` asked (both of its questions are reads)
+    # and the pool marked held.
+    private def self.hold(path : String) : Database
+      Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "hold"}) do |span|
+        Trace::Db.identify(span, path, false)
+        raise NotFoundError.new(path) unless File.exists?(path)
+        encoded = URI.encode_path(File.expand_path(path))
+        # `.connect`'s parameters, and its warning about the last one.
+        db = DB.open("sqlite3://#{encoded}?foreign_keys=1" \
+                     "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
+        begin
+          WriteAudit.install(db, &QUERY_ONLY_ON)
+          SchemaKnowledge.hold!(db)
+          SchemaKnowledge.remember!(db)
+        rescue ex
+          db.close
+          raise ex
+        end
+        database = new(path, db)
+        Trace::Db.attach(span, database)
+        database
+      end
+    end
+
+    # Is this pool open read-only because another process holds the write
+    # lock? Per pool, so it follows a swap the way `#from_the_future?` does.
+    def held? : Bool
+      SchemaKnowledge.held_elsewhere?(@db)
+    end
+
+    # Has this file's `user_version` not yet reached this build's? See
+    # `.open_or_hold` for why that decides whether waiting read-only is safe.
+    def behind_this_build? : Bool
+      @db.scalar("PRAGMA user_version").as(Int64) < Migrate::CURRENT_VERSION
+    end
+
+    # Becomes writable in place if the lock has freed, and says whether it
+    # did. `false`, doing nothing, on a pool that is not held.
+    #
+    # **Probes before it asks**, so a frame never blocks on a lock that is
+    # still held: `.write_lock_free?` costs about a millisecond and does not
+    # wait. When it says free, this is `.open`'s sequence on the pool that
+    # is already open -- `query_only` off on every connection, the WAL
+    # switch, `Migrate.run`, `SchemaKnowledge` asked again, the save a
+    # migration owes -- and the held mark goes last, once all of it has
+    # succeeded.
+    #
+    # A process that takes the lock between the probe and `Migrate.run`'s
+    # `BEGIN IMMEDIATE` makes that wait the ordinary busy timeout and then
+    # refuse. That race is answered by going back to held and trying again
+    # on a later probe, never by raising into the frame.
+    #
+    # **And it waits for every connection to be back in the pool.**
+    # `query_only` is per connection, and `DB::Database#setup_connection`
+    # re-runs its hook over the pool's IDLE connections only
+    # (`Pool#each_resource` walks `@idle`). A connection checked out at the
+    # moment of the upgrade -- `Serve::Host`'s fiber mid-fetch is the one
+    # burl-ui has -- would keep `query_only=1`, go back to the pool later,
+    # and fail the first write it was handed with `SQLITE_READONLY`, far
+    # from anything that explains it. Found by the seat (burl-a1) and the
+    # coordinator reading ce79132a, before it was ever seen. So the upgrade
+    # does not happen while one is out; the next probe asks again. Then
+    # "every connection" and "every idle connection" are the same set, by
+    # construction rather than by timing.
+    def upgrade_if_free! : Bool
+      return false unless held?
+      return false unless every_connection_idle?
+      return false unless self.class.write_lock_free?(@path)
+      self.class.upgrade_held(self)
+    end
+
+    # Are all of this pool's connections idle, none checked out and none
+    # being established? `open - idle` is what is checked out.
+    private def every_connection_idle? : Bool
+      stats = @db.pool.stats
+      stats.open_connections == stats.idle_connections && stats.in_flight_connections.zero?
+    end
+
+    # `#upgrade_if_free!`'s second half, a class method so it can reach
+    # `.enter_wal_mode`, which is private to the class.
+    def self.upgrade_held(database : Database) : Bool
+      db = database.db
+      Trace.tracer.span("burl.db.upgrade") do |span|
+        begin
+          WriteAudit.install(db, &QUERY_ONLY_OFF)
+          enter_wal_mode(db)
+          migrated = Migrate.run(db, parent: span)
+          SchemaKnowledge.remember!(db)
+          SchemaKnowledge.release!(db)
+          database.note_migration! if migrated
+          if migrated
+            begin
+              database.save
+            rescue CheckpointBusy
+              # `.open`'s reason, word for word: the tail refresh is
+              # opportunistic, and the migration is committed.
+            end
+          end
+          true
+        rescue ex : SQLite3::Exception
+          # Still held: back to reading, and nothing half-done to undo --
+          # a refused `BEGIN IMMEDIATE` ran nothing, and the WAL switch is
+          # idempotent.
+          SchemaKnowledge.hold!(db)
+          WriteAudit.install(db, &QUERY_ONLY_ON)
+          raise ex unless ex.code == SQLITE_BUSY
+          false
+        end
+      end
+    end
+
+    # Is `path`'s write lock free right now? A raw connection asks
+    # `BEGIN IMMEDIATE` with no busy timeout, then rolls back.
+    #
+    # Only `SQLITE_BUSY` answers "held". Any other failure answers "free",
+    # on purpose: this is a question about contention, and a file that
+    # cannot be opened or written for some other reason is `.open`'s to
+    # report in its own words, not this probe's to disguise as a wait.
+    #
+    # See the header for why this must never be the last connection on
+    # the file when it closes.
+    def self.write_lock_free?(path : String) : Bool
+      rc = LibSQLite3.open_v2(path, out handle, SQLite3::Flag::READWRITE, nil)
+      begin
+        return true unless rc == 0
+        rc = LibSQLite3.exec(handle, "BEGIN IMMEDIATE", nil, nil, nil)
+        return false if (rc & 0xff) == SQLITE_BUSY
+        LibSQLite3.exec(handle, "ROLLBACK", nil, nil, nil) if rc == 0
+        true
+      ensure
+        LibSQLite3.close_v2(handle)
+      end
+    end
+  end
+end

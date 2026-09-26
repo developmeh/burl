@@ -43,11 +43,15 @@ module Burl
       #   no explanation. `footer-writing` is the render scenario that
       #   caught it, photographing frame 2 of that dance, and it is a
       #   real bug rather than a harness artifact.
+      # - **A held file's count and its upgrade** (Open 360). "waiting
+      #   N s" ticks on a clock, not on input, and R2's "writable now"
+      #   arrives the same way. See `#held_repaint_hint?`.
       def repaint_hint? : Bool
         return true if saving?
         return true if @frame - @external_change_frame < EXTERNAL_CHANGE_FRAMES
         return true if @body_autosaver.dirty?
         return true if @tail_autosaver.dirty?
+        return true if held_repaint_hint?
         false
       end
     end

@@ -49,3 +49,9 @@ footer_save read-only: written by a newer burl, upgrade to edit
 # right way round -- the name is recoverable from the title bar and the
 # message is the only thing explaining why nothing can be edited.
 region footer.save 506 432 286 16
+
+# Open 360 (note 257, frame N1, approved 2026-09-26): the newer-file mode
+# shows the same `read-only` chip in place of nav/src, with its sentence
+# unchanged in the save zone. This golden moved for that alone, in the
+# chip band.
+footer_chip read-only

@@ -380,6 +380,18 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     external_write="$(cat "$EXTERNAL_DIR/$name.write")"
   fi
 
+  # Open 360's lock hook, beside the write hook because it is the same
+  # kind of thing: a second party the app did not start. `external/
+  # <name>.hold` holds `frame:<n>` or `never`, and burl-ui takes the
+  # file's write lock on a raw connection of its own before it opens the
+  # file (`Burl::UI::HoldLock`). Absence fails closed for the neighbour's
+  # reason: no lock, an ordinary writable window, and the rules waiting
+  # on `read-only` go red.
+  hold_lock=""
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.hold" ]; then
+    hold_lock="$(cat "$EXTERNAL_DIR/$name.hold")"
+  fi
+
   # #538's fixture seed, and the difference from the hook directly above
   # is the whole reason both exist. `seed/<name>.sql` is applied **before
   # `App.new`**, on the connection the app is built from, so a scenario's
@@ -593,6 +605,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_NO_LAUNCH=1 BURL_UI_FRAME_TIME="0.0166667" \
        BURL_UI_SHADER_TRUST="$shader_trust" \
        BURL_UI_EXTERNAL_WRITE="$external_write" \
+       BURL_UI_HOLD_LOCK="$hold_lock" \
        BURL_UI_SEED_SQL="$seed_sql" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
