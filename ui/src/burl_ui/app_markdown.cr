@@ -665,8 +665,10 @@ module Burl
         #   `minimum`  -- the widest thing `#wrap_rows` cannot break,
         #     i.e. the longest single word. A column narrower than this
         #     does not wrap, it *overflows*: the wrapper leaves an
-        #     over-wide word alone rather than breaking mid-word (which
-        #     is the right answer for a URL and the reason it does).
+        #     over-wide word alone rather than breaking mid-word. (An
+        #     over-wide *link* is the exception since note 200: it
+        #     breaks at its punctuation -- see `#widest_word` for why
+        #     this is still its whole width.)
         #     In a paragraph that overflow runs into empty pane; in a
         #     table it runs into the neighbouring column, which is what
         #     the first recorded golden of this showed, with
@@ -975,8 +977,12 @@ module Burl
       # Same rules otherwise, deliberately: break on whitespace, measure
       # every candidate with `#measure_text` at the size it will be
       # drawn at, and leave a single over-wide word to overflow rather
-      # than breaking it mid-word -- which is `#wrap_rows`' documented
-      # answer and the right one for a URL.
+      # than breaking it mid-word. **Except where `#wrap_rows` now
+      # differs**: since note 200 it breaks an over-wide *link* at its
+      # punctuation (`LinkBreak`), and this does not -- the focused cell
+      # is source text, with no link spans to tell a URL from a word. So
+      # an address wider than its column overflows while its cell is
+      # being edited and wraps once focus leaves it. Not ruled; on Open.
       #
       # **That overflow is visible while editing, and it is a known
       # limitation rather than a surprise.** Typing one long unbroken

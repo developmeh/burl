@@ -1,0 +1,38 @@
+# **Note 200, option B: a long address in the NAV view wraps instead of
+# being clipped at the column's edge.** Paul's ruling (2026-09-26): break
+# after / ? # = - . and character-break only inside a segment wider than
+# the column. Closes the Open line "(C) 2026-09-25 In the NAV view an
+# unbreakable long URL is CLIPPED".
+#
+# This is the frame's own note at the frame's own geometry (800x450, a
+# 160 px body column). **The rows are burl's, not the sheet's.** The
+# sheet drew its options at a 153 px width calibrated from prose; burl's
+# `#measure_text` (DejaVu, raylib's advances truncated at base size 20,
+# scaled by 0.9 in float32, rounded ties-even) wraps at the column, 160,
+# and fills the github address into five rows where the sheet drew six.
+# The break points are the rule's either way: every row of it ends just
+# after a / ? # = - or . -- and the hex id, the one segment wider than
+# the column, breaks exactly where the sheet drew it.
+mode Tree
+format markdown
+
+body_text A long address in its own paragraph:\n\nhttps://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760\n\nAnd a note link:\n\nburl://note/0de00000000000000000000000000002\n\nText after them wraps normally at the column edge the way prose in the reading view always has.
+
+# `burl://note/` gets a row of its own rather than the hex starting
+# beside it: a segment wider than the column moves to a fresh row
+# first and only then breaks by character, so a character break never
+# fills out a row a punctuation break had already ended. The prose
+# after both is the control -- word wrap untouched.
+body_drawn A long address in its\nown paragraph:\n\nhttps://github.com/\nninjapanzer/burl/blob/\nmaster/backend/src/\nburl/serve/host.cr?\nplain=1#L720-L760\n\nAnd a note link:\n\nburl://note/\n0de00000000000000\n000000000000002\n\nText after them\nwraps normally at the\ncolumn edge the way\nprose in the reading\nview always has.
+
+# One box per row, every one naming the whole address: one link is one
+# click target across its rows, which is what makes a wrapped address
+# still an address.
+body_links https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760, burl://note/0de00000000000000000000000000002, burl://note/0de00000000000000000000000000002, burl://note/0de00000000000000000000000000002
+body_link_covers 405 80 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
+body_link_covers 405 170 https://github.com/ninjapanzer/burl/blob/master/backend/src/burl/serve/host.cr?plain=1#L720-L760
+body_link_covers 405 256 burl://note/0de00000000000000000000000000002
+body_link_covers 405 300 burl://note/0de00000000000000000000000000002
+
+# The Open line itself: nothing laid out past the column's edge.
+body_links_fit

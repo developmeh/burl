@@ -2960,6 +2960,36 @@ class Rules
         check "expected a #{cover_target.inspect} link at (#{cover_x},#{cover_y}), got #{hit.try(&.target).inspect}" do
           !hit.nil? && hit.target == cover_target
         end
+      when "body_links_fit"
+        # `body_links_fit` -- every box recorded for a link lies inside
+        # the `body` region: no link was laid out past the column's
+        # edge (the NAV-view long-URL wrap, note 200 option B).
+        #
+        # **The pixels cannot say this.** A run laid out past the edge
+        # meets the body pane's scissor, so its ink stops at the edge
+        # exactly as a run that fits does -- a clipped address and a
+        # wrapped one both have their right-most ink inside the pane.
+        # The layout box is where the difference is, and `body_links`
+        # records it before the scissor. `body_drawn` cannot say it
+        # either: it names each row's text, not its width.
+        #
+        # An empty `body_links` refuses rather than passes: a frame with
+        # no links in it trivially has none past the edge.
+        body = @manifest.regions.find { |r| r.name == "body" }
+        if body
+          bx, by, bw, bh = body.bbox
+          outside = @manifest.body_links.reject do |l|
+            lx, ly, lw, lh = l.bbox
+            lx >= bx && ly >= by && lx + lw <= bx + bw && ly + lh <= by + bh
+          end
+          check "body_links_fit needs a link in the frame" { !@manifest.body_links.empty? }
+          check "expected every link box inside the body #{body.bbox.inspect}, " \
+                "these are not: #{outside.map { |l| {l.target, l.bbox} }.inspect}" do
+            outside.empty?
+          end
+        else
+          check "body_links_fit needs the body region" { false }
+        end
       when "body_selection"
         # How many selection bands the body pane drew (ticket #82).
         #

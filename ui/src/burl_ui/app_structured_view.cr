@@ -1,4 +1,5 @@
 require "./link_rule"
+require "./link_break"
 require "./app"
 
 module Burl
@@ -720,8 +721,10 @@ module Burl
       #
       # A single word wider than the pane is left to overflow rather than
       # broken mid-word: it runs off the right edge and is clipped by the
-      # framebuffer. Breaking inside a word is a worse answer for a URL,
-      # which is what that case actually is.
+      # framebuffer. **Except a link** (note 200, option B, 2026-09-26):
+      # an address that wide wraps at its own punctuation instead -- see
+      # `LinkBreak` -- because clipping one hid the rest of it with
+      # nothing to say there was more.
       private def wrapped_spans(spans : Array(StyledSpan), indent : Int32) : Array(StyledLine)
         # `#reserve_image_rows` (app_images.cr) is a no-op for every
         # producer that has no images in it, which is all of them except
@@ -808,6 +811,35 @@ module Burl
             end
             gap = pending ? measure_text(" ", span.size, span.face) : 0
             width = measure_text(token, span.size, span.face)
+            # A link wider than the row: every row of it but the last is
+            # a line of its own, and the last is left open for whatever
+            # follows, as any word is. It starts a fresh row first -- the
+            # row it would have joined keeps its words, and the address
+            # breaks only where it has to ("fresh row first", Paul,
+            # 2026-09-26) -- so the separating space is dropped with the
+            # line end, as it is for a word that moves down.
+            if span.link && width > max_width
+              unless current.empty?
+                lines << coalesce(current)
+                current = [] of StyledSpan
+              end
+              pending = false
+              rows = LinkBreak.rows(token, max_width) { |text| measure_text(text, span.size, span.face) }
+              rows.each_with_index do |(from, count), i|
+                piece = StyledSpan.new(token[from, count], span.color, span.size, span.link,
+                  image: span.image,
+                  face: span.face, strike: span.strike, underline: span.underline,
+                  action: span.action,
+                  src: span.src.try(&.[match.begin + from, count]?))
+                if i < rows.size - 1
+                  lines << coalesce([piece])
+                else
+                  current = [piece]
+                  x = measure_text(piece.text, span.size, span.face)
+                end
+              end
+              next
+            end
             if !current.empty? && x + gap + width > max_width
               lines << coalesce(current)
               current = [] of StyledSpan
@@ -875,6 +907,15 @@ module Burl
       # construction. That includes agreeing on the odd case: a word
       # that a `**bold**` run splits down the middle is two tokens to
       # the wrapper and two tokens here, and neither will break it.
+      #
+      # **One word the two now answer differently, on purpose: a link
+      # wider than its box.** `#wrap_rows` breaks it (`LinkBreak`, note
+      # 200) and this still measures it whole. That keeps a link's column
+      # as wide as the table can afford, which is the better answer while
+      # it can; only when not even every column's minimum fits -- the
+      # third case in `#append_table` -- does the cell get less than the
+      # address, and there it now wraps inside its cell rather than
+      # running into the next column's text.
       #
       # Beside `#wrap_rows` rather than beside its one caller
       # (`#append_table`, app_markdown.cr) precisely because of that

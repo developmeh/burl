@@ -1000,7 +1000,10 @@ module Burl
       # **This is the one place the matrix departs from what every other
       # view here does with an over-long word, and it has to.** The
       # wrapper's rule is that a token wider than the wrap width goes on
-      # a row of its own and is left to overflow -- right for prose,
+      # a row of its own and is left to overflow (a *link* that wide
+      # breaks at its punctuation instead, since note 200 -- `LinkBreak`,
+      # which reaches here unframed: no matrix golden has one) -- right
+      # for prose,
       # where the pane's edge is the only thing to the right of it, and
       # right for a table, whose overflow meets `#draw`'s scissor. Here
       # there is a *second column* to the right, and an unwrappable
