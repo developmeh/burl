@@ -19,6 +19,8 @@ require "./burl_ui/scenario_seed"
 require "./burl_ui/burl_url"
 require "./burl_ui/local_address"
 require "./burl_ui/note_locator"
+require "./burl_ui/trace_install"
+require "./burl_ui/note_link_refusal"
 require "./burl_ui/mac_open"
 require "./burl_ui/demo_seed"
 require "./burl_ui/fonts"
@@ -343,11 +345,12 @@ if argument
     delivery = begin
       Burl::Instance.deliver_note("note #{argument}")
     rescue Burl::Instance::Error
-      Burl::Instance::NoteDelivery.new(false, [] of String)
+      Burl::Instance::NoteDelivery.new(false, [] of Burl::Instance::BusySocket)
     end
     exit 0 if delivery.taken
     busy_note_holder = ->(notebook : String) do
-      delivery.busy.includes?((Burl::Instance.socket_path_for(notebook) rescue ""))
+      socket = (Burl::Instance.socket_path_for(notebook) rescue "")
+      delivery.busy.any? { |b| b.path == socket }
     end
     unless stable_id = request.target.note_stable_id
       STDERR.puts "burl: #{argument}"
@@ -363,9 +366,9 @@ if argument
       # The notebook that holds it is open in a burl that did not answer.
       # A second window on it is the one outcome Paul ruled out, so this
       # refuses instead -- on stderr only for now; a visible refusal is
-      # an on-screen state and has no approved frame.
-      STDERR.puts "burl: #{argument}"
-      STDERR.puts "  #{found} is open in a burl that is not answering; try the link again."
+      # an on-screen state, and Paul ruled "trace and log" (2026-09-25).
+      Burl::UI::NoteLinkRefusal.report!(argument, stable_id, Burl::UI::NoteLinkRefusal::HOLDER_BUSY,
+        delivery.busy, found, Burl::UI::Settings.load)
       exit 1
     elsif found
       path = found
@@ -375,8 +378,8 @@ if argument
       # may be holding it in a notebook the recents do not list. "No
       # recent notebook holds this note" would then be a claim nobody
       # checked, so this refuses the same way.
-      STDERR.puts "burl: #{argument}"
-      STDERR.puts "  a running burl is not answering and may hold this note; try the link again."
+      Burl::UI::NoteLinkRefusal.report!(argument, stable_id, Burl::UI::NoteLinkRefusal::MAYBE_HELD_BUSY,
+        delivery.busy, nil, Burl::UI::Settings.load)
       exit 1
     else
       unheld_note_link = argument
@@ -937,53 +940,8 @@ end
 # for the reason the window-size block above gives: a second load is a
 # second answer, free to disagree with the panel the person is looking
 # at. `burl-mcp` has no panel and so reads the file itself; this binary
-# has one.
-#
-# A refusal is a stderr line and tracing stays off (ADR-0044 §7's *a
-# silent non-export is the failure nobody sees*). It is never fatal:
-# burl opening somebody's notes does not depend on a collector, and a
-# `ConfigurationError` here -- a CA file that will not load, an `http://`
-# endpoint with a CA supplied -- is a setting that is wrong, not a
-# database that is.
-trace_config = Burl::Trace::FileConfig.new(
-  enabled: app.settings.tracing_enabled,
-  endpoint: app.settings.tracing_endpoint,
-  ca_file: app.settings.tracing_ca_file,
-)
-trace_resolved = Burl::Trace::Resolution.resolve(trace_config)
-STDERR.puts "burl: tracing is off -- #{trace_resolved.refusal}" if trace_resolved.refusal
-trace_exporter = nil.as(Burl::OTel::Exporter(Burl::OTel::Span)?)
-if trace_resolved.enabled && (trace_endpoint = trace_resolved.endpoint)
-  begin
-    transport = Burl::OTel::Transport.new(
-      Burl::OTel::Transport.endpoint(
-        Burl::OTel::Transport::TRACES_SIGNAL_PATH,
-        per_signal: trace_endpoint,
-      ),
-      ca_file: trace_resolved.ca_file,
-      timeout: trace_resolved.timeout_seconds.seconds,
-    )
-    exporter = Burl::OTel::TraceExporter.build(
-      transport,
-      Burl::OTel::Resource.new(
-        service_name: "burl-ui",
-        service_version: Burl::UI::VERSION,
-      ),
-      # ADR-0044 §3's redaction boundary, supplied rather than defaulted:
-      # `Tracer::DEFAULT_REDACTOR` withholds every message, and
-      # `Redact.redactor`'s allowlist is what widens it to the classes
-      # #563 cares about -- all of them class-and-shape rather than
-      # content.
-    )
-    Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(
-      exporter,
-      Burl::OTel::Redact.redactor,
-    )
-    trace_exporter = exporter
-  rescue error : Burl::OTel::ConfigurationError
-    STDERR.puts "burl: tracing is off -- #{error.message}"
-  end
-end
+# has one. `TraceInstall` carries the refusal rules.
+trace_exporter = Burl::UI::TraceInstall.install(app.settings)
 
 # BURL_UI_SCRIPT replays a comma-separated action list before the first
 # frame is drawn, which is how a render scenario reaches a specific view
@@ -1063,7 +1021,9 @@ until Raylib.close_window? || app.quit_requested?
 
   # A string comparison until the file changes; see `Handoff#follow`.
   handoff.follow(app.db.in_memory? ? nil : app.db.path)
-  if held = handoff.identity
+  # Taken with no file too (N4): the no-file burl answers import links.
+  held = handoff.identity
+  begin
     # `line` rather than `request`, which shadows the parsed-URL local
     # of the same name a few hundred lines up. Two different things --
     # a `BurlUrl::Request` and a handoff line -- and ameba caught the
@@ -1072,13 +1032,14 @@ until Raylib.close_window? || app.quit_requested?
       verb, _, wanted = line.partition(' ')
       case verb
       when "open"
-        next unless wanted == held
+        next unless held && wanted == held
       when "import"
         # #520 S2: an import link, delivered here because this is the
         # most recently opened burl (fork A). It names no file, so
-        # `held` has nothing to be compared with. The app opens the
-        # Serve-or-pull panel onto it and does every refusal there.
-        app.start_link_pull!(wanted)
+        # `held` has nothing to be compared with. With a file open it
+        # pulls into it; with none -- the cold-start picker, N4 -- it
+        # asks which notebook, exactly as a cold start does.
+        app.receive_import_link!(wanted)
       when "note"
         # #520: vetted by `note_vet` already, so this burl holds the note
         # -- or held it a frame ago; a note deleted in between is a

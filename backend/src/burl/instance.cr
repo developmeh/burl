@@ -247,11 +247,21 @@ module Burl
     # second window on a notebook that burl may be holding.
     NOTE_PATIENCE = 10.seconds
 
+    # A socket that stayed silent through the retry: a burl that is alive
+    # and may hold the note, so the caller must not open a window on the
+    # notebook it serves. `waited` is how long each attempt waited before
+    # giving up (first, then the retry), measured, for the refusal's span.
+    record BusySocket, path : String, waited : Array(Time::Span) do
+      # The socket's name without `.sock`: the notebook's lock key, a
+      # hash of its realpath. What a span may carry where a path may not
+      # (ADR-0044).
+      def path_hash : String
+        File.basename(path, ".sock")
+      end
+    end
+
     # The outcome of offering a `note` link to every running burl.
-    # `busy` is the socket paths that stayed silent through the retry:
-    # each is a burl that is alive and may hold the note, so the caller
-    # must not open a window on the notebook such a socket serves.
-    record NoteDelivery, taken : Bool, busy : Array(String)
+    record NoteDelivery, taken : Bool, busy : Array(BusySocket)
 
     # Offer `request` (a `note <url>` line) newest first, like
     # `.deliver_to_most_recent`, except that **silence is not a no**
@@ -265,12 +275,21 @@ module Burl
     # moves to the same note, which is the same as one.
     def self.deliver_note(request : String, dir : String = Database.lock_dir,
                           patience : Time::Span = NOTE_PATIENCE) : NoteDelivery
-      busy = [] of String
+      busy = [] of BusySocket
       sockets_newest_first(dir).each do |path|
+        waited = [] of Time::Span
+        started = Time.instant
         answer = ask(path, request)
-        answer = ask(path, request, patience) if answer.silent?
+        if answer.silent?
+          waited << Time.instant - started
+          started = Time.instant
+          answer = ask(path, request, patience)
+        end
         return NoteDelivery.new(true, busy) if answer.ack?
-        busy << path if answer.silent?
+        if answer.silent?
+          waited << Time.instant - started
+          busy << BusySocket.new(path, waited)
+        end
       end
       NoteDelivery.new(false, busy)
     end
@@ -399,6 +418,30 @@ module Burl
       Listener.new(server, path, vet)
     end
 
+    # The socket a burl with **no file** listens on (#520 N4): an import
+    # link is for whichever burl was opened most recently, and a burl that
+    # has no file yet -- the cold-start picker above all -- is one. Before
+    # this, a second link clicked while the picker was up found no socket
+    # and started another burl beside it.
+    #
+    # One fixed name rather than one per process: a name per pid would be
+    # debris nobody can tell from a live socket after a crash, and one
+    # no-file burl at a time is plenty to be found. A second one gets
+    # `nil` from `#bind` like any second opener of a held file, and keeps
+    # its window.
+    NO_FILE_SOCKET = "no-file.sock"
+
+    # Listen as the burl with no file, or `nil` when another has that
+    # socket. Requests arrive and are vetted exactly as `.listen`'s do.
+    def self.listen_without_file(vet : Proc(String, Bool)? = nil, dir : String = Database.lock_dir) : Listener?
+      path = File.join(dir, NO_FILE_SOCKET)
+      return nil if path.bytesize > SOCKET_PATH_MAX
+      server = bind(path)
+      return nil unless server
+      File.chmod(path, 0o700) rescue nil
+      Listener.new(server, path, vet)
+    end
+
     # Take the socket, or `nil` when a live burl already has it.
     #
     # ## Bind first, and only then ask why it failed
@@ -462,7 +505,8 @@ module Burl
     # `#follow` is called with the path the app has open now, every frame;
     # it is a string comparison until the path changes, and then the old
     # socket is closed (and unlinked) before the new one is bound. `nil`
-    # is "no file on disk", which binds nothing.
+    # is "no file on disk", which binds `NO_FILE_SOCKET` (N4): a burl with
+    # no file is still the most recent burl, and an import link is for it.
     class Handoff
       getter identity : String? = nil
       @listener : Listener? = nil
@@ -479,7 +523,10 @@ module Burl
         @listener.try(&.close)
         @listener = nil
         @identity = nil
-        return unless db_path && File.exists?(db_path)
+        unless db_path && File.exists?(db_path)
+          @listener = Instance.listen_without_file(@vet)
+          return
+        end
         # `nil` when another burl already holds the new file: two windows
         # on one file is what File > Open did before the handoff existed,
         # and this one keeps its window rather than answering for a file
