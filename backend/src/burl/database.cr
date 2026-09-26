@@ -111,6 +111,31 @@ module Burl
       end
     end
 
+    # `.open` met a write lock another process held for longer than
+    # `BUSY_TIMEOUT_MS`. Every open takes one -- `Migrate.run` starts with
+    # `BEGIN IMMEDIATE` (migrate.cr) whether or not there is anything to
+    # migrate -- so this is what a second burl sees while the first is
+    # still compacting on its way out: measured 2026-09-26, a relaunch
+    # during that tail died on "database is locked" as an unhandled
+    # exception, no window, a crash report. A refusal is not a crash, so
+    # the open closes the handle it made and raises this instead, named
+    # for what happened and carrying the path.
+    #
+    # A subclass of `SQLite3::Exception` for `CheckpointBusy`'s reason
+    # above: every recovery path rescues that type by name, and File >
+    # Open's already shows its message in the browser.
+    class OpenBusy < SQLite3::Exception
+      getter path : String
+
+      def initialize(@path : String)
+        @message = "#{@path} is busy: another process held its write lock " \
+                   "for over #{BUSY_TIMEOUT_MS / 1000} s, so it was not opened"
+        @code = SQLITE_BUSY
+      end
+    end
+
+    SQLITE_BUSY = 5
+
     # Embedded at compile time, not read from a runtime-relative path — the
     # packaged binary must not depend on `backend/db/schema.sql` still
     # being next to it on disk.
@@ -404,6 +429,10 @@ module Burl
           database
         rescue exception
           Trace::Db.attach(span, database)
+          if exception.is_a?(SQLite3::Exception) && exception.code == SQLITE_BUSY
+            database.close
+            raise OpenBusy.new(path)
+          end
           raise exception
         end
       end
@@ -1127,25 +1156,48 @@ module Burl
     # saves. Late, never not at all.
     # `backend/db/garbage_gate_bench.cr` measures both paths by size.
     #
+    # ## `walk: false`, and the trap it reopens a little
+    #
+    # Even remembered, the *first* ask on a handle walks, and burl-ui
+    # asked it on the frame: the first autosave after the first edit
+    # froze one frame for 847.7 ms on a copy of burl.burl (116 MB,
+    # 118,182 objects), 5.87 s after Escape, and a second edit's autosave
+    # 43.0 ms (2026-09-26). Paul's ruling: the autosave never walks, and
+    # the walk moves to the quit, after the window has gone. So
+    # `walk: false` counts the garbage it already knows
+    # (`Merkle#known_garbage_bytes`) and **none at all when that is
+    # nothing** -- a cold handle, or a memo a lost root has invalidated.
+    #
+    # **The trap above, narrowed rather than closed.** A burl-ui session
+    # that is killed, crashes, or quits with `save_on_close` off never
+    # reaches the walking ask, so history-only bloat is never compacted
+    # by that session; the gate answers from the freelist alone, which
+    # is exactly the silent failure #194 was. A clean quit catches it,
+    # and every later session's quit gets another chance. Every caller
+    # but the autosave keeps the default and walks.
+    #
     # The answer is kept in `#last_needs_compaction` on the way out
     # (#563). Only the answer -- the thresholds it was taken against are
     # arguments, and a caller that passed its own would make a
     # remembered pair of them a thing to keep in sync for no reader.
     def needs_compaction?(min_bytes : Int64 = COMPACT_MIN_BYTES,
                           min_ratio : Float64 = COMPACT_MIN_RATIO,
-                          at : Time = Time.utc) : Bool
-      @last_needs_compaction = measure_needs_compaction?(min_bytes, min_ratio, at)
+                          at : Time = Time.utc,
+                          walk : Bool = true) : Bool
+      @last_needs_compaction = measure_needs_compaction?(min_bytes, min_ratio, at, walk)
     end
 
     private def measure_needs_compaction?(min_bytes : Int64,
                                           min_ratio : Float64,
-                                          at : Time) : Bool
+                                          at : Time,
+                                          walk : Bool) : Bool
       # Nothing on disk is nothing to compact -- an `.in_memory`
       # session, or a file deleted out from under a running app. Same
       # guard `#save` makes, and asked first so the PRAGMAs below are
       # not run for a database that could not be rewritten anyway.
       return false unless File.exists?(@path)
-      free = reclaimable_bytes + garbage_bytes(at)
+      garbage = walk ? garbage_bytes(at) : (@merkle.known_garbage_bytes(at) || 0_i64)
+      free = reclaimable_bytes + garbage
       return false if free < min_bytes
       total = @db.scalar("PRAGMA page_count").as(Int64) *
               @db.scalar("PRAGMA page_size").as(Int64)

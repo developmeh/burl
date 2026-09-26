@@ -3369,6 +3369,12 @@ module Burl
     # the answer is exact. The first ask on a handle always walks, since
     # there is nothing remembered to stand in for it.
     #
+    # **"The next ask walks" is true of this method only.** burl-ui's
+    # autosave asks `#known_garbage_bytes` instead, which never walks, and
+    # leaves the walk to the quit (Paul's ruling on the first-edit stall,
+    # 2026-09-26). So for the app, "never not at all" holds only across a
+    # clean quit; see `Database#needs_compaction?`.
+    #
     # ## The full walk: the anti-join, now
     #
     # `NOT IN (SELECT hash FROM reachable)` over the `size` column,
@@ -3384,6 +3390,22 @@ module Burl
       memo = (memo && advance_garbage_memo(memo, at)) || full_garbage_memo(at)
       @garbage_memo = memo
       memo.bytes
+    end
+
+    # `#garbage_bytes` without the full walk: the remembered answer
+    # brought up to date, or nil when only a walk could give one -- a cold
+    # handle, or a memo `#advance_garbage_memo` cannot carry (a root lost
+    # past `GARBAGE_REWALK_WINDOW`, a renumbered store). A memo that cannot
+    # be carried is dropped rather than kept, so a stale answer is never
+    # reported as a current one; the next `#garbage_bytes` walks, exactly
+    # as it would have.
+    #
+    # Measured on a copy of burl.burl (118k objects, 550k edges): the walk
+    # this avoids is 841 ms, on the frame, on a session's first autosave.
+    def known_garbage_bytes(at : Time = Time.utc) : Int64?
+      return nil unless memo = @garbage_memo
+      @garbage_memo = advance_garbage_memo(memo, at)
+      @garbage_memo.try(&.bytes)
     end
 
     # What `#garbage_bytes` remembers between asks. `garbage` is hash =>

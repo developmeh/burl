@@ -590,13 +590,32 @@ manifest_path = ENV["BURL_UI_MANIFEST"]?.try { |p| File.expand_path(p) }
 # original file -- saving and closing a database nobody was using while
 # leaking the one actually open, with the current file's last unsaved
 # edits going nowhere.
-initial_db = if path.nil?
-               Burl::Database.in_memory(Burl::UI::App.untitled_path)
-             elsif File.exists?(path)
-               Burl::Database.open(path)
-             else
-               Burl::Database.create(path).tap { |d| seed_demo(d) }
-             end
+#
+# `OpenBusy` is a refusal, and a refusal is never an unhandled exception
+# (the coordinator, 2026-09-26): another process held the file's write
+# lock past `Database::BUSY_TIMEOUT_MS`. The case that found it is a
+# relaunch while the previous burl is still compacting after its window
+# closed (`App#close_database!`), which died on "database is locked"
+# with a crash report and no window. Refused on stderr and with
+# EX_TEMPFAIL, because trying again shortly is the right answer. Paul's
+# ruling for what a person should see instead -- a window at once that
+# waits for the other session -- is designed separately and not built
+# here.
+initial_db = begin
+  if path.nil?
+    Burl::Database.in_memory(Burl::UI::App.untitled_path)
+  elsif File.exists?(path)
+    Burl::Database.open(path)
+  else
+    Burl::Database.create(path).tap { |d| seed_demo(d) }
+  end
+rescue error : Burl::Database::OpenBusy
+  STDERR.puts "burl: #{error.path}"
+  STDERR.puts "  is busy: another burl is still finishing with it, probably"
+  STDERR.puts "  compacting it on the way out. Nothing was changed; open it"
+  STDERR.puts "  again in a moment."
+  exit 75
+end
 # #538's per-scenario fixture seed, here and not one line later. It runs
 # on `initial_db` -- the handle `App` is about to be built from -- and
 # before `App.new` reads a single note, so the app opens onto a world
@@ -1248,6 +1267,37 @@ end
 # descriptor. burl-unreachable found `#close` called by nothing.
 frame_log.try(&.close)
 
+# THE EXIT ORDER, whole, because every line below is pinned by a
+# neighbour:
+#
+#   1. `app.shutdown!`           prefs, the body flush, textures  -- needs GL
+#   2. `app.unload_shader_cache!`, `composite.shutdown!`           -- needs GL
+#   3. `Raylib.close_window`     the window goes; the person is done
+#   4. `app.close_database!`     the gate's full garbage walk, then
+#                                compaction if it fires or a save if
+#                                dirty (both under save_on_close),
+#                                then `@db.close` -- headless
+#   5. `handoff.close`           the #520 socket, only once the file is closed
+#   6. the trace exporter's flush -- last, since 1 and 4 both mint spans
+#
+# 4 is below 3 by Paul's ruling on the first-edit stall (2026-09-26):
+# "the chrome can go away immediatly and the process can cleanup". It is
+# the only walking ask of the compaction gate in a session (the autosave
+# passes `walk: false`), 841 ms on a copy of burl.burl before any
+# compaction it fires, and nobody should watch a frozen window through
+# it.
+#
+# 5 is below 4, and what that buys was measured rather than assumed
+# (strace of a relaunch during a compacting tail, 2026-09-26): the
+# relaunch connects, gets no answer -- this process's only thread is in
+# SQLite -- and waits out `Instance`'s 2 s `EXCHANGE_TIMEOUT` before
+# opening a window of its own. Its open then waits on the write lock the
+# tail holds, for up to `Database::BUSY_TIMEOUT_MS`. So a relaunch sees
+# nothing, then a normal window when the tail ends; a tail that holds
+# the lock past both waits makes the relaunch die with "database is
+# locked" (reproduced with a 12 s lock held from `sqlite3`). Closing the
+# socket first would spend the 2 s of headroom, not remove the wait.
+#
 # Final flush on window close -- whatever the debounce timers hadn't
 # gotten to yet still has to land before the process exits. This used to
 # be spelled out here, against this file's own `db` local; it now lives in
@@ -1279,6 +1329,7 @@ app.unload_shader_cache!
 # already dies (#324).
 composite.shutdown!
 Raylib.close_window
+app.close_database!
 
 # #520. Unlinks the socket so the next start binds rather than clearing
 # debris first.
@@ -1293,15 +1344,11 @@ handoff.close
 # #563: drain and stop the export fiber, and **the ordering above it is
 # what decides this line's position rather than anything about tracing.**
 #
-# `app.shutdown!` is the last thing in this process that emits a span --
-# it flushes the body and saves, so `burl.ui.flush_body` and
-# `burl.ui.autosave` can both be minted inside it -- and it is pinned
-# above `Raylib.close_window` by a GL constraint this file has carried
-# since #87: `App#shutdown!` ends by unloading textures, and
-# `UnloadTexture` after the context is gone corrupts or crashes on the
-# way out, occasionally rather than loudly. So the flush cannot move up
-# past it without either losing those spans or being placed between two
-# lines whose adjacency is the constraint.
+# `app.close_database!` is the last thing in this process that emits a
+# span -- it saves or compacts and closes, so `burl.db.save`,
+# `burl.db.compact` and `burl.db.close` can all be minted inside it, as
+# `burl.ui.flush_body` can inside `app.shutdown!` before it. The flush
+# cannot move up past either without losing those spans.
 #
 # Below `close_window` rather than between the two, which is a choice and
 # not a consequence. `Exporter#shutdown` waits up to five seconds against
