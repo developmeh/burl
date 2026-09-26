@@ -116,15 +116,23 @@ module Burl
     # the honest reading of "somebody saved this shader". The *cache* has
     # nothing to invalidate — `Shader#content_hash` is over the source, so
     # identical bytes are identical keys and the compiled program stands.
-    # In a window since #347, for the reason `#create` spells out: an
-    # `UPDATE ... RETURNING` read back with `query_one?` is a write with
-    # a reader's spelling.
+    # In a window since #347, for the reason `#create` spells out.
+    #
+    # **Written, then read back -- not `RETURNING`.** SQLite takes a
+    # `RETURNING` row before the AFTER triggers run, and
+    # `shaders_set_updated_at` is one, so an `UPDATE ... RETURNING` here
+    # answered with the *previous* `updated_at` while the file held the
+    # new one, and `burl_shader_set` reported it. `Bindings#set` reads
+    # back for the same reason; `shaders_spec`'s "reports an updated_at
+    # the file actually holds" is the pin. The read is on the window's own
+    # connection, so it sees this write and nobody else's.
     def set_source(name : String, source : String) : Shader?
       WriteTransaction.open(@db) do |conn|
-        conn.query_one?(<<-SQL, source, name) { |rs| Shader.from_result_set(rs) }
-          UPDATE shaders SET source = :source WHERE name = :name
-          #{RETURNING_SHADER}
-          SQL
+        updated = conn.exec("UPDATE shaders SET source = :source WHERE name = :name", source, name)
+        next nil if updated.rows_affected == 0
+        conn.query_one?("SELECT #{COLUMNS} FROM shaders WHERE name = :name", name) do |rs|
+          Shader.from_result_set(rs)
+        end
       end
     end
 

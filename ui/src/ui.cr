@@ -13,6 +13,7 @@ require "./burl_ui/version"
 require "./burl_ui/layout"
 require "./burl_ui/window_clamp"
 require "./burl_ui/window_raise"
+require "./burl_ui/minimized_floor"
 # Beside `layout.cr` rather than beside the surfaces, and for the same
 # reason: both are Clay-facing leaves that name no `App`. `layout.cr`
 # asks Clay where things go, `clay_render.cr` executes what Clay emits.
@@ -375,8 +376,15 @@ if argument
       delivery.busy.any? { |b| b.path == socket }
     end
     unless stable_id = request.target.note_stable_id
-      STDERR.puts "burl: #{argument}"
-      STDERR.puts "  burl://note/<number> names no notebook, and no burl is running to resolve it in."
+      # A running burl that did not answer is "not answering", as the
+      # stable-id branch below says it, never "no burl is running" (#577).
+      if outcome = Burl::UI::NoteLinkRefusal.unnamed_outcome(delivery.busy)
+        Burl::UI::NoteLinkRefusal.report!(argument, request.target.note_id.to_s, outcome,
+          delivery.busy, nil, Burl::UI::Settings.load)
+      else
+        STDERR.puts "burl: #{argument}"
+        STDERR.puts "  burl://note/<number> names no notebook, and no burl is running to resolve it in."
+      end
       exit 1
     end
     # 2. The recent notebook that holds it, in a new window, at the note.
@@ -689,7 +697,12 @@ end
 # with the frame rate unchanged at 58.1 fps — flake.nix carries the
 # reading. VSyncHint stays: still correct to request for tearing, does
 # no harm.
-Raylib.set_config_flags((Raylib::ConfigFlags::WindowResizable | Raylib::ConfigFlags::VSyncHint).value)
+#
+# `WindowAlwaysRun` (#577): without it raylib parks a minimized window's
+# loop in `glfwWaitEvents`, the handoff listener never runs, and a
+# burl:// link to a minimized burl is refused. What keeps it from costing
+# a visible window's idle CPU is `MinimizedFloor`, at the draw below.
+Raylib.set_config_flags((Raylib::ConfigFlags::WindowResizable | Raylib::ConfigFlags::VSyncHint | Raylib::ConfigFlags::WindowAlwaysRun).value)
 
 # BURL_UI_WINDOW=WIDTHxHEIGHT -- the render harness's fourth column
 # (#191, #256), and a test hook exactly like `BURL_UI_SCREENSHOT` and
@@ -1214,7 +1227,14 @@ until Raylib.close_window? || app.quit_requested?
   # surface* gets cleared differs between the two paths -- the
   # framebuffer or the texture -- and that is `Composite`'s business
   # rather than this file's.
-  composite.frame(app, idle) { app.draw }
+  #
+  # Minimized (#577), a pass draws nothing: it polls window events -- the
+  # half of `EndDrawing` a skipped draw would lose -- and naps, which
+  # yields to the handoff listener. See `MinimizedFloor`.
+  Burl::UI::MinimizedFloor.pass(Raylib.window_minimized?,
+    -> { composite.frame(app, idle) { app.draw } },
+    -> { Raylib.poll_input_events },
+    -> { sleep Burl::UI::MinimizedFloor::NAP })
 
   if screenshot_path && app.frame >= screenshot_frames
     # Basename only, and after end_drawing: see the chdir note above for

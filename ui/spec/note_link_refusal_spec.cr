@@ -32,4 +32,15 @@ describe Burl::UI::NoteLinkRefusal do
     Burl::UI::NoteLinkRefusal.attributes("x", Burl::UI::NoteLinkRefusal::MAYBE_HELD_BUSY,
       [] of Burl::Instance::BusySocket, nil).has_key?("burl.note_link.notebook_hash").should be_false
   end
+
+  # #577: `burl://note/<number>` names no notebook, so when nothing took
+  # it the only question is whether anybody was there to ask.
+  it "calls a silent running burl not answering for a numbered link, never 'no burl is running'" do
+    busy = [Burl::Instance::BusySocket.new("/tmp/x/#{"a" * 32}.sock", [2000.milliseconds, 10000.milliseconds])]
+    Burl::UI::NoteLinkRefusal.unnamed_outcome(busy).should eq(Burl::UI::NoteLinkRefusal::MAYBE_HELD_BUSY)
+  end
+
+  it "says nobody is running for a numbered link only when no burl was found at all" do
+    Burl::UI::NoteLinkRefusal.unnamed_outcome([] of Burl::Instance::BusySocket).should be_nil
+  end
 end

@@ -72,6 +72,19 @@ module Burl
         end
       end
 
+      # The refusal for `burl://note/<number>`, a link that names no
+      # notebook, once no running burl took it: `MAYBE_HELD_BUSY` when one
+      # was found and did not answer, nil when none was found at all.
+      #
+      # The integer branch used to say "no burl is running to resolve it
+      # in" whatever `busy` held, which was false exactly when a burl was
+      # running and silent -- the minimized burl of #577, measured by the
+      # seat against 240492f8 -- while the stable-id branch, over the
+      # same delivery, said "not answering".
+      def self.unnamed_outcome(busy : Array(Burl::Instance::BusySocket)) : String?
+        MAYBE_HELD_BUSY unless busy.empty?
+      end
+
       private def self.ms(span : Time::Span?) : Burl::OTel::AttributeValue
         (span.try(&.total_milliseconds.round.to_i64) || -1_i64).as(Burl::OTel::AttributeValue)
       end
