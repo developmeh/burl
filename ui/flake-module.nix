@@ -1745,6 +1745,23 @@
           touch $out
         '';
 
+        # The overlay invariant's standing positive control (#572): a frame
+        # KNOWN to overhang a reserved strip, which the rule must fail by
+        # name, pass once `content_h` is moved to the footer, and refuse
+        # outright without the field. The frame is a fixture rather than a
+        # scenario because it is the bug #265 has yet to fix, and a
+        # golden of it would be a reference to a wrong picture; see the
+        # script's header. No display and no render: the fixture is the
+        # frame, so this runs wherever render-rules builds.
+        burl-overlay-rule-selftest = pkgs.runCommand "burl-overlay-rule-selftest"
+          { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+          bash ${./spec/render/overlay-rule-selftest.sh} \
+            ${config.packages.burl-render-rules}/bin/render-rules \
+            ${./spec/render/fixtures/overlay-overhang.json} \
+            ${./spec/render/fixtures/overlay-overhang.png}
+          touch $out
+        '';
+
         # The scenario census (#205): every scenario in scenarios.tsv has
         # an `expect/*.rules` beside it with at least one rule in it, and
         # no `.rules` or golden is left over from a scenario that no
