@@ -113,7 +113,7 @@ module Burl
     # "edit a line" one. See the class header on why that matters for a
     # merge fixture.
     def set(note_id : Int64, lines : Array(String)) : Nil
-      WriteTransaction.open(@db) do |conn|
+      in_one_window do |conn|
         conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", note_id
         previous = nil.as(String?)
         lines.each do |line|
@@ -123,21 +123,20 @@ module Burl
             VALUES (:note_id, :ordinal, :text, :stable_id)
             SQL
         end
+        @merkle.touch!(note_id)
       end
-      @merkle.touch!(note_id)
     end
 
     # Rewrite one line, keeping its identity — the edit a person makes.
     # This is what lets two sides diverge on a line the base also had,
     # which is the only way the three-way tiers are reachable at all.
     def set_line(stable_id : String, text : String) : Nil
-      note_id = WriteTransaction.open(@db) do |conn|
+      in_one_window do |conn|
         id = conn.query_one?("SELECT note_id FROM guidance_blocks WHERE stable_id = :sid",
           stable_id, as: Int64) || raise Error.new("no guidance line #{stable_id}")
         conn.exec "UPDATE guidance_blocks SET text = :text WHERE stable_id = :sid", text, stable_id
-        id
+        @merkle.touch!(id)
       end
-      @merkle.touch!(note_id)
     end
 
     # Rewrite one line's text **and** its formatting in one window --
@@ -158,14 +157,65 @@ module Burl
     # and leave mine's over theirs' words -- #506 reintroduced in the
     # new set, by the half of the path that was not copied.
     def set_line(stable_id : String, text : String, rich_spans : String?) : Nil
-      note_id = WriteTransaction.open(@db) do |conn|
+      in_one_window do |conn|
         id = conn.query_one?("SELECT note_id FROM guidance_blocks WHERE stable_id = :sid",
           stable_id, as: Int64) || raise Error.new("no guidance line #{stable_id}")
         conn.exec "UPDATE guidance_blocks SET text = :text, rich_spans = :rich_spans WHERE stable_id = :sid",
           text, rich_spans, stable_id
-        id
+        @merkle.touch!(id)
       end
-      @merkle.touch!(note_id)
+    end
+
+    # The rows and their rehash, committed as ONE transaction -- every
+    # writer above runs its SQL and its `@merkle.touch!` in here.
+    #
+    # They used to be two: the rows committed in a `WriteTransaction` and
+    # `touch!` ran after it closed. A `touch!` that raised (a busy lock, a
+    # disk error) then left the rows new and the object stale, and
+    # `#accepted?` -- which asks the OBJECT -- still matched, so the person
+    # saw their new text with the accept strip down: told they had approved
+    # text they had not, while a model got the old text. Now the edit
+    # happens or it does not; a failed rehash rolls the rows back.
+    #
+    # `Notes#publishing`'s pattern, and its argument for why this is safe:
+    # both this handle and `@merkle` are rebound to this window's connection,
+    # so `touch!` opens no nested `BEGIN` and asks for no second lock.
+    #
+    # **`Blocks` keeps the same post-transaction window, and that is argued
+    # here rather than inherited** -- nothing recorded a reason before. Its
+    # standalone mutators (`#set_text` and the rest) commit rows and then
+    # `#touch_or_defer!`, so a failed rehash leaves a stale BODY object. It
+    # is repaired by the next rehash of that note's path (its own edit or a
+    # descendant's, measured for guidance in this spec) and by
+    # `Merkle#rebuild!`, which import and checkout run. And no person-facing
+    # trust decision is made from a body object's hash, the way `#accepted?`
+    # decides from a guidance object's; burl draws a body from its rows.
+    # Not measured: whether a stale body object can make a sync carry an
+    # older body before either repair runs.
+    # `backend/spec/guidance_touch_window_spec.cr` injects the failure at
+    # each of the three writers.
+    private def in_one_window(&)
+      WriteTransaction.open(@db) do |conn|
+        on_connection(conn) do
+          @merkle.on_connection(conn) { yield conn }
+        end
+      end
+    end
+
+    # This handle's own reads and writes on `conn` for the length of the
+    # block, as `Notes#on_connection` does for its handle. Rebound together
+    # with `@merkle` in `#in_one_window`, so a writer that reaches for `@db`
+    # rather than the yielded `conn` still lands in the one window: through
+    # the pool it would check out a second connection, ask for the lock this
+    # window holds, and wait out `BUSY_TIMEOUT_MS` before failing.
+    private def on_connection(conn : DB::Connection, &)
+      session = @db
+      @db = conn
+      begin
+        yield
+      ensure
+        @db = session
+      end
     end
 
     # ------------------------------------------------------------------
@@ -479,42 +529,44 @@ module Burl
     # edit is visible the moment it is real; an edit that never became
     # an object is not guidance yet, and is not shown as such.
     #
-    # ## The fourth producer is `#set` ITSELF, and it is the sanctioned path
+    # ## The fourth producer WAS `#set` itself, and it is closed
     #
-    # This comment used to say the divergent state came from raw SQL, a
-    # damaged file, or a future writer that forgets `touch!` -- three
-    # producers, all of them somebody else's mistake. There is a
-    # fourth, and it is the path everything sanctioned goes through.
+    # This comment once said the divergent state came from raw SQL, a
+    # damaged file, or a future writer that forgets `touch!`, and then that
+    # there was a fourth producer: the sanctioned path. `#set` and both
+    # `#set_line`s committed their rows in a `WriteTransaction` and called
+    # `@merkle.touch!` **after it closed**, so a `touch!` that raised -- a
+    # busy lock, a disk error -- left the rows durable and the object stale.
+    # The cascade then returned the object's old text, which is safe, but
+    # `#accepted?` matched the same stale object and the accept strip did
+    # not come back: the person saw their new text and was told, by the
+    # strip's absence, that it was in force and agreed to.
     #
-    # `#set` commits the rows in a `WriteTransaction` and calls
-    # `@merkle.touch!` **after it closes**. If that raises --
-    # `CheckpointBusy`, flock contention, a disk error -- the rows are
-    # already durable and the object is stale. Nobody made a mistake:
-    # the write half succeeded and the hash half did not.
+    # All three writers now commit the rows and the rehash as ONE
+    # transaction (`#in_one_window`), so a failed rehash rolls the edit back
+    # and the fourth producer is gone. `guidance_touch_window_spec.cr`
+    # injects the failure at each writer; it was red at all three before
+    # this and is green after.
     #
-    # **And the consequence points the SAFE way, which is why it reads
-    # as harmless and is not.** The cascade returns the object's text,
-    # so a model gets the old, approved rules -- that is this method
-    # working. But `#accepted?` compares the stored hash against the
-    # same stale object, matches, and the accept strip does not come
-    # back. So the person sees their new text in the section and is
-    # told, by the absence of the strip, that it is in force and agreed
-    # to. **The feature's headline property -- editing un-accepts --
-    # silently does not hold there, because the editing did not
-    # finish.**
+    # **Two reasons this comment used to give were WRONG, and are kept
+    # here as wrong so they are not believed again:**
     #
-    # The guard already catches the state; what was wrong was a list
-    # telling the next reader that the sanctioned path could not
-    # produce it.
+    # - It said "the guard already catches the state". It did not. The
+    #   guard in `#cascade` catches rows with NO object (`#object_for` ->
+    #   nil, reported Unreadable). This window left a STALE object, which
+    #   passes that guard and matches `#accepted?`: the uncaught case.
+    # - It said `Blocks`' `#touch_or_defer!` deferral "exists precisely
+    #   because the touch cannot always run inline". It does not. That
+    #   deferral (#68, blocks.cr) is a performance dedupe: a `Notes` caller
+    #   that will rehash anyway tells the mutator to skip its own redundant
+    #   recompute. It still touches after the write, so copying it here
+    #   would have left this window open.
     #
-    # Not restructured here. `Blocks` ends every mutator in
-    # `#touch_or_defer!` (blocks.cr:65, :204) and that deferral exists
-    # precisely because the touch cannot always run inline, while
-    # `Guidance` calls `#touch!` directly at all three sites (:127,
-    # :140, :168). Whether this wants `touch_or_defer!`, the touch
-    # moved inside the transaction, or only this paragraph is a design
-    # call, and `blocks.cr`'s own deferral argument is what to read
-    # before choosing.
+    # The first three producers stand, and the guard's rows-without-an-
+    # object branch and the next rehash of the note's path (the note's own
+    # edit, or any descendant's, since `touch!` walks to the root) still
+    # answer them -- measured in the same spec, with raw SQL as the
+    # producer.
     private def accepted_text(object : Merkle::GuidanceObject) : String
       object.blocks.compact_map { |hash| @merkle.block_object(hash).text }.join("\n")
     end
