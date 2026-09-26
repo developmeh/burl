@@ -5150,6 +5150,12 @@ module Burl
       # `TextEditor#paste`, so routing that chord through this table
       # entry too is a one-line follow-up rather than a behaviour
       # change, and it belongs in a diff that owns `app_body.cr`.
+      #
+      # A new arm joins one of two families. A multi-line editor (a
+      # `TextEditor`) takes the whole clipboard through its own `#paste`;
+      # a one-line field reads `#clipboard_single_line`, below, directly
+      # or through its own `*_paste!`. A mode with no arm gets nothing
+      # from this method: the `case` has no `else`, and says nothing.
       private def paste_from_clipboard! : Nil
         case @mode
         # The pairs editor's field while it is open (#285), the body
@@ -5206,9 +5212,15 @@ module Burl
       # The clipboard as a *one-line* field can hold it: everything up
       # to the first newline, and nothing after it.
       #
-      # Neither caller can hold a newline (a note title is one row, a find
-      # query one line in a box), and it is the first line rather than a
-      # join or a strip.
+      # This is for a field that cannot hold a line break; a caller that
+      # can wants the whole clipboard, through `TextEditor#paste`. What a
+      # caller does with the line afterwards (filtering it, dropping
+      # characters) is its own business. It is the first line rather
+      # than a join or a strip.
+      #
+      # `RaylibWidgets::Clipboard.read` has already normalized `\r\n` and
+      # `\r` to `\n`, so `\n` is the only line break to look for here. Do
+      # not add a `\r` strip.
       # Why: docs/design/app/rename-paste-clipboard.md#clipboard-single-line
       #
       # `#index` and one slice rather than `#lines.first?`: a clipboard
