@@ -132,6 +132,10 @@ module Burl
       # The body `#markdown_lines` is laying out, for `#attach_source`
       # (#476). Set at the top of every pass, like the counters beside it.
       @md_source = ""
+      # The same body as a `SourceAlign::Source`, built once per pass so
+      # every `#attach_source` of it reads characters in constant time
+      # (#574).
+      @md_align_source = SourceAlign::Source.new("")
       # And the source ranges of its inline markup -- every emphasis, strong,
       # strikethrough, link, image and code span, markers included -- which
       # a reading-view copy widens over whole so the paste is valid
@@ -171,7 +175,8 @@ module Burl
         @md_source_lines = source.split('\n')
         # #476: what `#attach_source` aligns drawn text against.
         @md_source = source
-        @md_markup = markup_ranges(document, source)
+        @md_align_source = SourceAlign::Source.new(source)
+        @md_markup = markup_ranges(document, @md_align_source)
         # #522's ordinals, armed here for the two counters' reason and
         # then *not* counted: `#append_list` looks a box's number up by
         # its source line rather than incrementing as it walks, so the
@@ -1369,7 +1374,8 @@ module Burl
       # The general case: `indices` of `spans`, in drawn order, share one
       # source range.
       private def attach_source(spans : Array(StyledSpan), indices : Enumerable(Int32),
-                                from : Int32, to : Int32, source : String = @md_source) : Nil
+                                from : Int32, to : Int32,
+                                source : SourceAlign::Source = @md_align_source) : Nil
         drawn = String.build { |io| indices.each { |i| io << spans[i].text } }
         offsets = SourceAlign.align(drawn, source, from, to)
         at = 0
@@ -1390,9 +1396,11 @@ module Burl
                                            node : Markdown::Node) : Nil
         from, to = node.source_start, node.source_end
         return if from < 0
-        head = @md_source[from...to].lstrip(' ')
-        if head.starts_with?("```") || head.starts_with?("~~~")
-          newline = @md_source.index('\n', from)
+        # Every read here goes through `@md_align_source` (#574): slicing
+        # or searching the `String` by character walks from its first
+        # byte, per code block and per line of one.
+        if @md_align_source.fence?(from, to)
+          newline = @md_align_source.index('\n', from)
           return unless newline && newline < to
           from = newline + 1
         end
@@ -1401,7 +1409,7 @@ module Burl
         # a neighbour's whitespace.
         (first_line...lines.size).each do |k|
           break if from >= to
-          stop = @md_source.index('\n', from) || to
+          stop = @md_align_source.index('\n', from) || to
           stop = to if stop > to
           spans = lines[k].spans
           attach_source(spans, (0...spans.size).to_a, from, stop) unless spans.empty?
@@ -1411,8 +1419,11 @@ module Burl
 
       # `@md_markup`'s ranges, depth first. A code span's range from cmark
       # stops inside its backticks, so it is grown over them here; every
-      # other kind already runs from marker to marker.
-      private def markup_ranges(node : Markdown::Node, source : String,
+      # other kind already runs from marker to marker. Read through the
+      # pass's `SourceAlign::Source`, not the `String`, for #574's reason:
+      # a code span deep in a long non-ASCII note otherwise pays a walk
+      # from the first byte per backtick it looks at.
+      private def markup_ranges(node : Markdown::Node, source : SourceAlign::Source,
                                 into = [] of {Int32, Int32}) : Array({Int32, Int32})
         node.children.each do |child|
           a, b = child.source_start, child.source_end

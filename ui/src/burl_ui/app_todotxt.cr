@@ -837,9 +837,21 @@ module Burl
                                          index : Int32, source : String) : Array(StyledSpan)
         spans = todo_spans(todo, size, index)
         if range = todo_source_ranges(source)[index]?
-          attach_source(spans, (0...spans.size).reject { |i| spans[i].action }, range[0], range[1], source)
+          attach_source(spans, (0...spans.size).reject { |i| spans[i].action }, range[0], range[1],
+            todo_align_source(source))
         end
         spans
+      end
+
+      # `source` as a `SourceAlign::Source`, kept with the body it was
+      # built for: the list, matrix and calendar align once per task, and
+      # a fresh `Source` per task would re-read the whole body per task
+      # (#574).
+      @todo_align_source = SourceAlign::Source.new("")
+
+      private def todo_align_source(source : String) : SourceAlign::Source
+        return @todo_align_source if @todo_align_source.string.same?(source)
+        @todo_align_source = SourceAlign::Source.new(source)
       end
 
       # The last `#todo_source_ranges` answer and the body it was for:

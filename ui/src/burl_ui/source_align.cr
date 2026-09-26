@@ -24,10 +24,65 @@ module Burl
     # Raylib-free and App-free, so `source_align_spec.cr` runs it under a
     # bare `crystal spec`.
     module SourceAlign
+      # A body's characters, readable by character index in constant
+      # time (#574). Build one per body, not one per call: `String#[]` on
+      # a body that is not pure ASCII walks from its first byte to find
+      # character `j`, and `.align` asks that once per character it
+      # tries, so a 1,080-line note took seconds to lay out. The table
+      # holds the characters `String#[]` returns, in order and decoded
+      # the same way, invalid bytes included, so an offset names the
+      # same character either way.
+      class Source
+        getter string : String
+        getter size : Int32
+
+        def initialize(@string : String)
+          # `nil` for pure ASCII, whose bytes are its characters already.
+          @chars = @string.ascii_only? ? nil : @string.chars
+          @size = @string.size
+        end
+
+        def [](index : Int32) : Char
+          if chars = @chars
+            chars[index]
+          else
+            @string.byte_at(index).unsafe_chr
+          end
+        end
+
+        # `String#index(char, from)` for a `from` in `0..size`, in time
+        # proportional to the distance searched rather than to `from`.
+        def index(char : Char, from : Int32) : Int32?
+          (from...@size).each { |i| return i if self[i] == char }
+          nil
+        end
+
+        # Whether `string[from...to].lstrip(' ')` starts with ``` or ~~~:
+        # the reading view's test for a code block's opening fence line
+        # (`App#attach_code_block_source`), without slicing the string.
+        def fence?(from : Int32, to : Int32) : Bool
+          to = {to, @size}.min
+          i = from
+          while i < to && self[i] == ' '
+            i += 1
+          end
+          return false unless i + 3 <= to
+          c = self[i]
+          (c == '`' || c == '~') && self[i + 1] == c && self[i + 2] == c
+        end
+      end
+
       # One offset per character of `drawn`, each in `from...to` of
       # `source`. Whitespace matches whitespace, which is what lets a soft
       # break's `' '` land on the `'\n'` it was drawn for.
       def self.align(drawn : String, source : String, from : Int32, to : Int32) : Array(Int32)
+        align(drawn, Source.new(source), from, to)
+      end
+
+      # The same over a `Source`, for a caller aligning many ranges of one
+      # body: the `String` overload above builds a `Source` per call, which
+      # is linear in the whole body each time.
+      def self.align(drawn : String, source : Source, from : Int32, to : Int32) : Array(Int32)
         to = to.clamp(0, source.size)
         from = from.clamp(0, to)
         at = from

@@ -430,6 +430,30 @@ describe "Burl::UI::Markdown source ranges" do
     source_of("é *ü* x\n").should eq [{"é ", "é "}, {"ü", "ü"}, {" x", " x"}]
   end
 
+  it "counts characters after em dashes, CJK and emoji, and a character cmark ends inside" do
+    source_of("— *漢字* 😀 `ü—` x\n").should eq [
+      {"— ", "— "}, {"漢字", "漢字"}, {" 😀 ", " 😀 "}, {"ü—", "ü—"}, {" x", " x"},
+    ]
+  end
+
+  # #574's complexity guard. The byte-to-character step used to be
+  # `String#byte_index_to_char_index`, a walk from byte 0 per node offset,
+  # so a long non-ASCII note paid (nodes x body) -- seconds on this body.
+  # A table built once makes it linear. The bound is generous for a
+  # loaded box and far under what the walk costs here.
+  it "parses a 100 KB non-ASCII body with thousands of nodes in linear time" do
+    line = "é *ü* — `漢` 😀 x\n"
+    source = line * (100_000 // line.bytesize + 1)
+    leaves = [] of Burl::UI::Markdown::Node
+    elapsed = Time.measure { leaves = inline_leaves(Burl::UI::Markdown.parse(source)) }
+    leaves.size.should be > 20_000
+    # Still right at the far end, where a wrong byte-to-character step
+    # would have drifted furthest.
+    last = leaves.last
+    source[last.source_start...last.source_end].should eq last.literal
+    elapsed.should be < 1.second
+  end
+
   it "leaves every other node at -1" do
     doc = Burl::UI::Markdown.parse("# Head\n\ntext\n")
     doc.source_start.should eq -1
