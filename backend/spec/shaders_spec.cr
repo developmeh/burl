@@ -109,6 +109,26 @@ describe Burl::Shaders do
     end
   end
 
+  it "reports an updated_at the file actually holds" do
+    # `bindings_spec`'s example of the same name, for the table it named
+    # as the other half. SQLite takes a `RETURNING` row BEFORE the AFTER
+    # triggers run, and `shaders_set_updated_at` is one, so a
+    # `set_source` answering from `UPDATE ... RETURNING` is a whole write
+    # behind -- and `burl_shader_set` reports that answer.
+    with_test_db do |db|
+      shaders = Burl::Shaders.new(db.db)
+      shaders.create("diamond", "// one")
+      # The sleep is the assertion, for the reason `bindings_spec` gives:
+      # the trigger's clock is millisecond `strftime`, so without it the
+      # two stamps usually share a millisecond and the stale answer is
+      # right by accident.
+      sleep 2.milliseconds
+      edited = shaders.set_source("diamond", "// two").not_nil!
+      stored = shaders.find("diamond").not_nil!
+      edited.updated_at.should eq(stored.updated_at)
+    end
+  end
+
   it "lets the trigger stamp updated_at rather than the client" do
     with_test_db do |db|
       shaders = Burl::Shaders.new(db.db)
