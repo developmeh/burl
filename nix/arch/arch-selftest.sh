@@ -159,6 +159,14 @@ EOF2
 expect 1 "rule 4 arm A: goes red on a raylib type outside the adapter" -- \
   layering_rule4_violations "$work/rc-ident" "$work/out"
 
+# Arm A's raygui alternative (#571 slice 2): the adapter calls
+# `Raygui.button` now, and raygui outside it is the same leak.
+cat >"$work/rc-raygui" <<'EOF2'
+raylib-compose/src/raylib-compose/canvas.cr:9:    Raygui.button(bounds, label)
+EOF2
+expect 1 "rule 4 arm A: goes red on raygui outside the adapter" -- \
+  layering_rule4_violations "$work/rc-raygui" "$work/out"
+
 cat >"$work/rc-require" <<'EOF2'
 raylib-compose/src/raylib-compose/canvas.cr:1:require "raylib-cr"
 EOF2

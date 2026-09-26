@@ -42,8 +42,8 @@ footer_save read-only: written by a newer burl, upgrade to edit
 # quoted from one frame is exactly the sort of number that gets reused
 # as though it described another.
 #
-# And when something must: `#draw_footer` truncates the **file details**
-# (`Footer.truncate(footer_file_details, chips_x - FOOTER_PAD -
+# And when something must: `FooterSurface#draw` truncates the **file
+# details** (`Footer.truncate(footer_file_details, chips_x - PAD -
 # file_x)`) and draws the save zone and the chips at full width. So a
 # long filename loses characters before this message does, which is the
 # right way round -- the name is recoverable from the title bar and the

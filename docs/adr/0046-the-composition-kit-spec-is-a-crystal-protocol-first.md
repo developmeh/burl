@@ -204,3 +204,36 @@ outline and cannot reach back into burl for the arithmetic. burl reaches
 it through an alias, so there is still one copy. Its spec moved with
 it. `thin_lines.cr` and `ui/spec/thin_lines_spec.cr` in the Context
 above now live under `raylib-compose/`.
+
+## Decided in slice 2
+
+Slice 2 (the footer through the kit) added the `Surface` half of #571's
+"Surface protocol (a name, a rect, roles, one paint seam)", and changed
+two slice-1 choices.
+
+- **A surface is handed its rectangle; a panel places itself.** The
+  footer's rectangle depends on the host's whole layout (`#footer_y`,
+  the window width), so the host computes it every frame (ADR-0047)
+  and hands the same rectangle to the draw and to the region. A
+  floating panel keeps its own placement, as ADR-0048 rules.
+- **The canvas's host is an interface, not five procs.**
+  `RaylibCanvas::Host` (`kit_font`, `kit_text_spacing`, `kit_colour`,
+  `kit_record`, `kit_measure`) replaced slice 1's constructor procs once
+  the footer needed measurement. The reason is burl's own argument for
+  its Clay target: the seam must never become a second text pipeline,
+  and a proc parameter makes a raw raylib closure the shortest thing to
+  pass. burl answers each question with the method its own drawing
+  already calls (`#measure_text`, `#face_font`, `#record_region`).
+- **The canvas grew `hrule`, `record`, `measure` and `button`.** `record`
+  alone is for a band around ink drawn by other calls. `button` is an
+  immediate-mode control, so drawing it and asking whether it fired are
+  one call. The adapter calls `Raygui`, so rule 4's arm A now covers
+  `Raygui` and `Rlgl` as well as `Raylib`.
+- **Five roles were added, by meaning:** `Rule`, `Label`, `Hint`, `Ink`,
+  `Highlight`. `Label` (`Chrome.text`) is not `Text` (`Palette.text`):
+  they are different colours, and a panel's body and chrome's own
+  captions mean different things.
+- **A surface may ask its host rather than be handed a snapshot.** The
+  footer's trigger runs a verb mid-draw, so the chips read after it see
+  its effect. `FooterSurface::Host` is asked in the order the old draw
+  computed each value, and a spec pins that order.

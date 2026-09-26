@@ -146,7 +146,9 @@ module Burl
         # The footer bar, declared unconditionally -- it is drawn on every
         # frame in every mode, which is exactly what makes it assertable
         # (see the ink rule in rules.cr).
-        emit.call("footer", 0, footer_y, @window_w, FOOTER_H)
+        # Since #571 slice 2 the surface declares it, over the same
+        # `#footer_rect` its draw is handed.
+        each_kit_surface_region(footer_surface, footer_rect) { |name, x, y, w, h| emit.call(name, x, y, w, h) }
         # Declared whenever a note is selected, not only while the body
         # has the caret -- `app_draw.cr` draws the body pane on exactly
         # the same condition, and these two are one decision written

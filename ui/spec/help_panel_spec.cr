@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/help_panel"
+require "./recording_canvas"
 
 # `HelpPanel` is the first of burl's panels drawn through the composition
 # kit (#571 slice 1), and raylib-free so it can be driven here. The render
@@ -8,21 +9,6 @@ require "../src/burl_ui/help_panel"
 # rectangle, the names, the order of the draw calls, and which input
 # closes the panel -- so a change to one of them fails with its name
 # rather than as a moved golden.
-private class Calls < RaylibCompose::Canvas
-  getter calls = [] of String
-
-  def fill(rect : RaylibCompose::Rect, role : RaylibCompose::Role) : Nil
-    @calls << "fill #{rect.to_tuple} #{role}"
-  end
-
-  def outline(name : String, rect : RaylibCompose::Rect, role : RaylibCompose::Role) : Nil
-    @calls << "outline #{name} #{rect.to_tuple} #{role}"
-  end
-
-  def text(text : String, x : Int32, y : Int32, size : Int32, role : RaylibCompose::Role) : Nil
-    @calls << "text #{x} #{y} #{size} #{role}"
-  end
-end
 
 private def press(escape = false, left = false, wheel = 0.0_f32, x = 0, y = 0)
   RaylibCompose::Input.new(escape_pressed: escape, left_pressed: left, wheel: wheel, mouse_x: x, mouse_y: y)
@@ -48,7 +34,7 @@ describe Burl::UI::HelpPanel do
   end
 
   it "fills, then outlines panel.help.border, then draws its lines from the padded corner" do
-    canvas = Calls.new
+    canvas = RecordingCanvas.new
     Burl::UI::HelpPanel.new(16).draw(canvas, rect)
     canvas.calls[0].should eq "fill {120, 25, 560, 380} Background"
     canvas.calls[1].should eq "outline panel.help.border {120, 25, 560, 380} Border"
@@ -58,7 +44,7 @@ describe Burl::UI::HelpPanel do
     # shorter than the panel this would check fewer rows, down to none.
     Burl::UI::HelpText::LINES.size.should be > visible
     lines.size.should eq visible
-    lines.each_with_index { |call, i| call.should eq "text 130 #{35 + 16 * i} 16 Text" }
+    lines.each_with_index { |call, i| call.should match(/^text ".*" 130 #{35 + 16 * i} 16 Text$/) }
   end
 
   it "asks to be dismissed on Escape" do

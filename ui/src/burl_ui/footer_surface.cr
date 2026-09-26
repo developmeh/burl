@@ -1,0 +1,168 @@
+require "raylib-compose"
+require "./footer"
+
+module Burl
+  module UI
+    # The footer bar as a surface of the composition kit (#571 slice 2):
+    # a 1px rule, the system-menu trigger, the file details (or the
+    # current operation's status line), the mode chips, and the save
+    # state. Laid out from both ends -- the trigger is pinned left, the
+    # save state right, the chips just inside it -- so the zone that can
+    # be any length (the file details) is the one that gets whatever is
+    # left and is truncated to fit.
+    #
+    # What the footer SAYS is still `Footer` (`footer.cr`); this is how
+    # it is drawn and recorded, moved out of `App#draw_footer` with every
+    # expression and every call in the same order, because the goldens
+    # were recorded from them (ADR-0046). Raylib-free, so
+    # `footer_surface_spec.cr` drives it headless.
+    #
+    # No filled background bar, unlike the mockup's grey strip: every
+    # other surface in this app is `Palette.background` with 1px rules
+    # dividing it (the pane divider is exactly this), and a filled bar
+    # here would also make the render harness's "is the footer actually
+    # drawn" ink check trivially true no matter what was in it.
+    #
+    # ## Why it asks its host rather than being handed a snapshot
+    #
+    # The menu trigger is a live button, and a click on it runs the
+    # `"file-menu"` verb *in the middle of the draw* -- before the save
+    # state and the mode chips are read. On the frame the menu opens,
+    # the chips already show the new mode, and they did before the move.
+    # A snapshot taken before the draw would show the old one. So the
+    # surface asks `Host` for each value at the moment the old code
+    # computed it, and the order of those questions is part of what
+    # moved unchanged.
+    class FooterSurface
+      include RaylibCompose::Surface
+
+      # What the footer reads from, and reports to, the app it is drawn
+      # for. `App` implements it (`app_footer.cr`).
+      module Host
+        # "saved 14:32", "saving...", and the rest (`Footer.save_state`).
+        abstract def footer_save_state : String
+        # `Footer.chips` for the current mode: each label, and whether
+        # it is lit.
+        abstract def footer_chips : Array({String, Bool})
+        # The whole file-details string, before truncation.
+        abstract def footer_file_details : String
+        # `Footer.marked_line_count`'s text when any line is marked,
+        # nil when none is.
+        abstract def footer_marked_text : String?
+        # The trigger was clicked this frame.
+        abstract def footer_menu_pressed : Nil
+        # What reached the framebuffer, for the manifest and for the
+        # marked count's hit test.
+        abstract def footer_drawn(file_text : String, save_text : String,
+                                  marked : RaylibCompose::Rect?) : Nil
+      end
+
+      # The `☰ menu` trigger's width. Wide enough for the label at
+      # `FOOTER_FONT_SIZE` with raygui's own padding either side.
+      MENU_W = 64
+      # Gap between footer zones, and from the window's edges.
+      PAD = 8
+      # Horizontal padding inside a chip, and the gap between two of
+      # them. Small: the pair is one control, not two buttons.
+      CHIP_PAD = 4
+      CHIP_GAP = 4
+      # `☰` in the mockup, and it is not drawn here for the reason
+      # `Burl::UI::Footer`'s own comment gives at length: the font atlas
+      # holds raylib's default 95 ASCII glyphs and nothing else, so a
+      # U+2630 TRIGRAM FOR HEAVEN would render as a tofu box. The word
+      # is what the mockup puts beside the glyph anyway.
+      MENU_LABEL = "menu"
+
+      # The trigger's rectangle inside the footer's: pinned left, one
+      # pixel under the rule, the rest of the bar's height. `App`'s
+      # `#footer_menu_bounds` hit-tests against this same method.
+      def self.menu_rect(footer : RaylibCompose::Rect) : RaylibCompose::Rect
+        RaylibCompose::Rect.new(footer.x, footer.y + 1, MENU_W, footer.h - 1)
+      end
+
+      def initialize(@host : Host, @font_size : Int32)
+      end
+
+      def name : String
+        "footer"
+      end
+
+      def draw(canvas : RaylibCompose::Canvas, rect : RaylibCompose::Rect) : Nil
+        y = rect.y
+        # A 1px rule as a *rectangle*, never `draw_line` (#324, #329):
+        # the kit's `#hrule` fills `ThinLines.hrule_rect` and records the
+        # same rectangle as `footer.rule`, so a decoration can bind to the
+        # edge alone (#250, ADR-0024 §10 D2).
+        canvas.hrule("footer.rule", rect.x, y, rect.w, RaylibCompose::Role::Rule)
+        # Vertically centred by the same arithmetic the chips use, so
+        # text and chip fills sit on one baseline.
+        text_y = y + (rect.h - @font_size) // 2
+
+        # Recorded by the button call itself, from the rectangle that is
+        # its hit test, so a trigger that stops being drawn stops being
+        # decoratable in the same edit.
+        menu = FooterSurface.menu_rect(rect)
+        @host.footer_menu_pressed if canvas.button("footer.menu", menu, MENU_LABEL, @font_size)
+
+        save_text = @host.footer_save_state
+        save_w = canvas.measure(save_text, @font_size)
+        save_x = rect.x + rect.w - PAD - save_w
+        canvas.text(save_text, save_x, text_y, @font_size, RaylibCompose::Role::Label)
+        # Ticket #140. Every zone below is recorded with the width it was
+        # actually measured at, not a nominal one. The band is `y + 2` by
+        # `h - 4` rather than the text's own glyph box, matching the fill
+        # the active chip draws, so a decoration bound to a zone paints
+        # the strip the text sits in.
+        canvas.record("footer.save", RaylibCompose::Rect.new(save_x, y + 2, save_w, rect.h - 4))
+
+        chips = @host.footer_chips
+        widths = chips.map { |(label, _)| canvas.measure(label, @font_size) + 2 * CHIP_PAD }
+        chips_x = save_x - PAD - (widths.sum + (chips.size - 1) * CHIP_GAP)
+        x = chips_x
+        chips.each_with_index do |(label, lit), i|
+          # A filled band for the active chip rather than an outlined box
+          # for both: the filled selection band is this app's word for
+          # "this is the active one" everywhere else.
+          canvas.fill(RaylibCompose::Rect.new(x, y + 2, widths[i], rect.h - 4), RaylibCompose::Role::Highlight) if lit
+          canvas.text(label, x + CHIP_PAD, text_y, @font_size,
+            lit ? RaylibCompose::Role::Ink : RaylibCompose::Role::Hint)
+          x += widths[i] + CHIP_GAP
+        end
+        # The strip as one target rather than one per chip (#140); the
+        # trailing `- CHIP_GAP` undoes the gap the loop added past the
+        # last chip.
+        canvas.record("footer.chips", RaylibCompose::Rect.new(chips_x, y + 2,
+          {x - CHIP_GAP - chips_x, 0}.max, rect.h - 4))
+
+        file_x = menu.w + PAD
+        file_text = Footer.truncate(@host.footer_file_details, chips_x - PAD - file_x) do |s|
+          canvas.measure(s, @font_size)
+        end
+        canvas.text(file_text, file_x, text_y, @font_size, RaylibCompose::Role::Label)
+        # The *truncated* string's width: the zone is as wide as what
+        # reached the framebuffer, not as wide as the path would have
+        # liked to be.
+        canvas.record("footer.file", RaylibCompose::Rect.new(file_x, y + 2,
+          canvas.measure(file_text, @font_size), rect.h - 4))
+
+        # #457: the marked-line count is a target, measured out of the
+        # string that was actually drawn -- `file_text` is truncated to
+        # whatever room the chips left, so the count may be cut or gone.
+        # `#index` on the drawn text rather than an offset into the
+        # fields, so this cannot disagree with `Footer.file_details`'
+        # composition. Absent when nothing is marked.
+        marked = @host.footer_marked_text
+        offset = marked ? file_text.index(marked) : nil
+        marked_rect =
+          if marked && offset
+            prefix_w = canvas.measure(file_text[0, offset], @font_size)
+            RaylibCompose::Rect.new(file_x + prefix_w, y + 2,
+              canvas.measure(marked, @font_size), rect.h - 4)
+          end
+        canvas.record("footer.marked", marked_rect) if marked_rect
+
+        @host.footer_drawn(file_text, save_text, marked_rect)
+      end
+    end
+  end
+end

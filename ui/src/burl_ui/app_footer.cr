@@ -1,6 +1,7 @@
-require "raylib-cr/raygui"
+require "./app_kit"
 require "./app"
 require "./footer"
+require "./footer_surface"
 
 module Burl
   module UI
@@ -58,11 +59,10 @@ module Burl
       # font. Smaller than `MENU_FONT_SIZE` because it has to fit inside
       # 20px rather than 22 and sits next to nothing it needs to match.
       FOOTER_FONT_SIZE = 14
-      # The `☰ menu` trigger's width. Wide enough for the label at
-      # `FOOTER_FONT_SIZE` with raygui's own padding either side.
-      FOOTER_MENU_W = 64
-      # Gap between footer zones, and from the window's edges.
-      FOOTER_PAD = 8
+
+      # The trigger's width, the zone padding and the chip spacing moved
+      # with the drawing into `FooterSurface` (#571 slice 2), the only
+      # code that read them.
 
       # --- the footer bar: geometry, then what it says ------------------
       #
@@ -142,7 +142,7 @@ module Burl
       # it as a click-away) -- the same "computed once, not twice" rule
       # `file_browser_bounds` follows.
       def footer_menu_bounds : Tuple(Int32, Int32, Int32, Int32)
-        {0, footer_y + 1, FOOTER_MENU_W, FOOTER_H - 1}
+        FooterSurface.menu_rect(footer_rect).to_tuple
       end
 
       def in_footer_menu?(px : Int32, py : Int32) : Bool
@@ -197,7 +197,7 @@ module Burl
         pending.min? || 0.0
       end
 
-      private def footer_save_state : String
+      def footer_save_state : String
         # #563: recorded before any early return, because the manifest
         # reports what this frame *was*, and a frame that took the
         # import-notice branch below is still a frame on a read-only
@@ -245,7 +245,7 @@ module Burl
       # whole point: a stranded queue outlives the session that made it,
       # so a notice that expired after 150 frames would be describing it
       # wrongly. `Footer` argues the placement at length.
-      private def footer_file_details : String
+      def footer_file_details : String
         drag_status_text || unreadable_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || external_change_text || Footer.file_details(
           @db_file_size ? File.basename(@db.path) : nil, @db_file_size, @note_count,
@@ -521,227 +521,76 @@ module Burl
       end
 
       # --- drawing ----------------------------------------------------
-
-      private def footer_line_color : Raylib::Color
-        Chrome.rule
-      end
-
-      private def footer_text_color : Raylib::Color
-        Chrome.text
-      end
-
-      private def footer_chip_off_color : Raylib::Color
-        Chrome.hint
-      end
-
-      private def footer_chip_on_color : Raylib::Color
-        Chrome.ink
-      end
-
-      # Horizontal padding inside a chip, and the gap between two of
-      # them. Small: the pair is one control, not two buttons.
-      FOOTER_CHIP_PAD = 4
-      FOOTER_CHIP_GAP = 4
-
-      # `☰` in the mockup, and it is not drawn here for the reason
-      # `Burl::UI::Footer`'s own comment gives at length: the font atlas
-      # holds raylib's default 95 ASCII glyphs and nothing else, so a
-      # U+2630 TRIGRAM FOR HEAVEN would render as a tofu box. The word
-      # is what the mockup puts beside the glyph anyway.
-      FOOTER_MENU_LABEL = "menu"
-
-      # The footer: a 1px rule, the system-menu trigger, the file details
-      # (or the current operation's status line), the mode chips, and the
-      # save state. Laid out from both ends -- the trigger is pinned
-      # left, the save state right, the chips just inside it -- so the
-      # zone that can be any length (the file details) is the one that
-      # gets whatever is left and is truncated to fit.
       #
-      # No filled background bar, unlike the mockup's grey strip: every
-      # other surface in this app is `Palette.background` with 1px rules dividing
-      # it (the pane divider is exactly this), and a filled bar here
-      # would also make the render harness's "is the footer actually
-      # drawn" ink check trivially true no matter what was in it.
+      # Since #571 slice 2 the footer is `FooterSurface`
+      # (`footer_surface.cr`), a surface of the composition kit, drawn and
+      # recorded through the kit's canvas. What is left here is `App`'s
+      # side: the rectangle, the one instance, and `FooterSurface::Host`,
+      # which the surface asks in the order the old `#draw_footer`
+      # computed each value.
+
+      include FooterSurface::Host
+
+      # The footer's rectangle: the whole window width, `FOOTER_H` tall,
+      # at `#footer_y`. The layout region, the draw and the menu's hit
+      # test all read it.
+      def footer_rect : RaylibCompose::Rect
+        RaylibCompose::Rect.new(0, footer_y, @window_w, FOOTER_H)
+      end
+
+      @footer_surface : FooterSurface? = nil
+
+      private def footer_surface : FooterSurface
+        @footer_surface ||= FooterSurface.new(self, FOOTER_FONT_SIZE)
+      end
+
+      # After both panes and all three overlays, and before the file
+      # browser (`App#draw`'s order, unchanged).
       private def draw_footer : Nil
-        y = footer_y
-        # A 1px rule as a *rectangle*, not `draw_line` (#324). GL line
-        # rasterisation's diamond-exit rule is asymmetric in y, so a
-        # horizontal line drawn into a flipped render texture lands one
-        # row lower than the same line drawn straight to the
-        # framebuffer. Measured: with `BURL_UI_COMPOSITE=1` this rule and
-        # `app_context_pane.cr`'s matching one were the *only* pixels in
-        # the window that moved, and the vertical rule in that same file
-        # did not -- which is what named the cause. A filled rect
-        # rasterises identically down either path.
-        #
-        # This was the first of the two sites #324 converted by hand;
-        # #329 finished the other nine and gave all eleven one spelling,
-        # which is where the argument above now lives in full.
-        draw_hrule(0, y, @window_w, footer_line_color)
-        # The rule as a region (#250, ADR-0024 §10 D2: edges carry character
-        # first): the rectangle `#draw_hrule` fills, from the same arguments
-        # and through the same `ThinLines` arithmetic, zero-width guard
-        # included, so a decoration can bind to the edge alone.
-        record_hrule("footer.rule", 0, y, @window_w)
-        # Vertically centred by the same arithmetic the chips use, so
-        # text and chip fills sit on one baseline.
-        text_y = y + (FOOTER_H - FOOTER_FONT_SIZE) // 2
+        draw_kit_surface(footer_surface, footer_rect)
+      end
 
-        draw_footer_menu_button
+      def footer_chips : Array({String, Bool})
+        Footer.chips(mode_chip)
+      end
 
-        save_text = footer_save_state
-        save_w = measure_text(save_text, FOOTER_FONT_SIZE)
-        save_x = @window_w - FOOTER_PAD - save_w
-        draw_text(save_text, save_x, text_y, FOOTER_FONT_SIZE, footer_text_color)
-        # Ticket #140. Every zone below is recorded with the width it was
-        # actually measured at, not a nominal one -- the same "cannot
-        # disagree with the pixels" contract `@footer_file_text` keeps for
-        # the strings, extended to the rectangles.
-        #
-        # The band is `y + 2` by `FOOTER_H - 4` rather than the text's own
-        # glyph box, matching the fill the active chip already draws. A
-        # shader bound to a zone paints the strip the text sits in, which
-        # is what "decorate the footer's save indicator" means to anyone
-        # asking for it; a box clipped to the glyphs would leave the
-        # decoration a different height on every frame as the wording
-        # changed between "saved" and "saving...".
-        record_region("footer.save", save_x, y + 2, save_w, FOOTER_H - 4)
+      def footer_marked_text : String?
+        return nil unless @queued_write_conflicts > 0
+        Footer.marked_line_count(@queued_write_conflicts)
+      end
 
-        chips = Footer.chips(mode_chip)
-        widths = chips.map { |(label, _)| measure_text(label, FOOTER_FONT_SIZE) + 2 * FOOTER_CHIP_PAD }
-        chips_x = save_x - FOOTER_PAD - (widths.sum + (chips.size - 1) * FOOTER_CHIP_GAP)
-        x = chips_x
-        chips.each_with_index do |(label, lit), i|
-          # A filled band for the active chip rather than an outlined box
-          # for both: `draw_rectangle_lines` is the thin primitive
-          # HANDOFF.md records rasterising differently between hardware
-          # GL and llvmpipe, and the filled selection band is already
-          # this app's word for "this is the active one" everywhere else.
-          Raylib.draw_rectangle(x, y + 2, widths[i], FOOTER_H - 4, HIGHLIGHT) if lit
-          draw_text(label, x + FOOTER_CHIP_PAD, text_y, FOOTER_FONT_SIZE,
-            lit ? footer_chip_on_color : footer_chip_off_color)
-          x += widths[i] + FOOTER_CHIP_GAP
-        end
-        # The chip strip as one target rather than one per chip. A chip is
-        # a mode indicator, and there are five of them: promoting each
-        # would be five names promised forever for a row of 30px boxes
-        # nobody has asked to decorate individually. `footer.chips` covers
-        # the strip, and splitting it later is additive in the way §1
-        # describes -- whereas un-promising `footer.chip.find` would not
-        # be. The trailing `- FOOTER_CHIP_GAP` undoes the gap the loop
-        # added past the last chip.
-        record_region("footer.chips", chips_x, y + 2,
-          {x - FOOTER_CHIP_GAP - chips_x, 0}.max, FOOTER_H - 4)
+      # The trigger fired. It toggles rather than only opening, because
+      # a menu button that cannot close its own menu is a menu button
+      # people click twice; `#update_file_menu` ignores presses inside
+      # the trigger so its click-away and this toggle do not both fire.
+      #
+      # Drawn in every mode -- the footer is chrome, and a trigger that
+      # vanished while a panel was open would read as the app losing its
+      # menu -- but inert in the two modes that own input with something
+      # unfinished in hand: the "Open database" browser (no click-away
+      # dismissal, so this would open a menu *over* a live modal) and an
+      # in-progress rename (it would silently discard the typed title).
+      # Stated as an exclusion, so a mode added later defaults to
+      # working.
+      #
+      # raygui fires on *release* inside the bounds, from inside the draw
+      # call, and this dispatches through `@actions` by name like every
+      # other clickable thing here.
+      def footer_menu_pressed : Nil
+        return if @mode == Mode::FileBrowser || @mode == Mode::Rename
+        @actions[@mode == Mode::FileMenu ? "escape" : "file-menu"].call
+      end
 
-        _, _, menu_w, _ = footer_menu_bounds
-        file_x = menu_w + FOOTER_PAD
-        file_text = Footer.truncate(footer_file_details, chips_x - FOOTER_PAD - file_x) do |s|
-          measure_text(s, FOOTER_FONT_SIZE)
-        end
-        draw_text(file_text, file_x, text_y, FOOTER_FONT_SIZE, footer_text_color)
-        # The *truncated* string's width, for the same reason
-        # `@footer_file_text` records the truncated string: the zone is as
-        # wide as what reached the framebuffer, not as wide as the path
-        # would have liked to be. A region measured from the untruncated
-        # text would claim pixels the footer never drew into, and would
-        # do it precisely on the long-filename frames where the claim is
-        # least checkable by eye.
-        record_region("footer.file", file_x, y + 2,
-          measure_text(file_text, FOOTER_FONT_SIZE), FOOTER_H - 4)
-
-        # #457: the marked-line count is a target, not just a number.
-        #
-        # **Measured out of the string that was actually drawn**, which
-        # is the only honest way to do it: `file_text` above is
-        # `Footer.truncate`d to whatever room the chips left, so on a
-        # narrow window the count may be cut in half or gone entirely.
-        # A rectangle computed from the untruncated details would claim
-        # pixels the footer never drew into -- exactly the mistake the
-        # `footer.file` region's own comment describes -- and would put
-        # a live click target over a filename.
-        #
-        # `#index` on the drawn text rather than an arithmetic offset
-        # into the fields: the zone is built from several fields joined
-        # by `SEPARATOR`, and re-deriving where this one starts would be
-        # a second copy of `Footer.file_details`' composition that could
-        # disagree with it. Finding the substring cannot.
-        #
-        # Absent when nothing is marked, so the region is not a promise
-        # of a rectangle that is empty almost always.
-        marked = Footer.marked_line_count(@queued_write_conflicts)
-        offset = @queued_write_conflicts > 0 ? file_text.index(marked) : nil
-        @footer_marked_bounds =
-          if offset
-            prefix_w = measure_text(file_text[0, offset], FOOTER_FONT_SIZE)
-            {file_x + prefix_w, y + 2,
-             measure_text(marked, FOOTER_FONT_SIZE), FOOTER_H - 4}
-          end
-        if b = @footer_marked_bounds
-          record_region("footer.marked", b[0], b[1], b[2], b[3])
-        end
-
-        # Recorded as drawn, for `#write_manifest` -- the truncated
-        # string, not the one that was asked for, on the same "the
-        # manifest cannot disagree with the pixels" contract
-        # `@drawn_rows` keeps.
+      # Recorded as drawn, for `#write_manifest` -- the truncated string,
+      # not the one that was asked for, on the same "the manifest cannot
+      # disagree with the pixels" contract `@drawn_rows` keeps. The chip
+      # is read now, after the draw, as it was.
+      def footer_drawn(file_text : String, save_text : String,
+                       marked : RaylibCompose::Rect?) : Nil
+        @footer_marked_bounds = marked.try(&.to_tuple)
         @footer_file_text = file_text
         @footer_save_text = save_text
         @footer_chip = mode_chip
-      end
-
-      # The system-menu trigger: a real `Raygui.button`, not a hand-drawn
-      # rectangle with a label on it.
-      #
-      # raygui is a live, already-font-synced dependency here
-      # (`Fonts.load` calls `GuiSetFont`; the rename row is a real
-      # `Raygui.text_box`), and a menu trigger is the single most stock
-      # control there is -- reimplementing its border, its hover state
-      # and its press state by hand would be inventing a worse copy of
-      # something already linked in.
-      #
-      # Being immediate-mode, it is its own hit test: raygui reports the
-      # click from inside this draw call, and it fires on *release*
-      # inside the bounds. That is why `#handle_tree_mouse`'s press half
-      # needs no footer case beyond the `tree_item_at` guard -- and why
-      # this dispatches through `@actions` by name like every other
-      # clickable thing in the app rather than calling anything directly.
-      #
-      # It toggles rather than only opening, because a menu button that
-      # cannot close its own menu is a menu button people click twice.
-      # `#update_file_menu` deliberately ignores presses inside these
-      # bounds so that its click-away path and this toggle do not both
-      # fire on the same gesture (close, then immediately reopen).
-      private def draw_footer_menu_button : Nil
-        x, y, w, h = footer_menu_bounds
-        # The one footer zone whose rectangle was already a method, since
-        # `#in_footer_menu?` hit-tests against it. Recording it here
-        # rather than in `#layout_regions` keeps every footer zone
-        # declared from the routine that draws it, so a button that stops
-        # being drawn stops being decoratable in the same edit.
-        record_region("footer.menu", x, y, w, h)
-        # raygui sizes its own text from a global style property rather
-        # than from the font it was handed, and that default is 10px --
-        # the same trap `#draw`'s rename box documents. Set per draw
-        # because the rename box sets it to a different value on any
-        # frame it draws.
-        Raygui.set_style(Raygui::Control::Default.value,
-          Raygui::DefaultProperty::TextSize.value, FOOTER_FONT_SIZE)
-        bounds = Raylib::Rectangle.new(x: x.to_f32, y: y.to_f32,
-          width: w.to_f32, height: h.to_f32)
-        return if Raygui.button(bounds, FOOTER_MENU_LABEL) == 0
-        # Drawn in every mode -- the footer is chrome, and a trigger that
-        # vanished while a panel was open would read as the app losing
-        # its menu -- but inert in the two modes that own input with
-        # something unfinished in hand: the "Open database" browser
-        # (which has no click-away dismissal, so this would open a menu
-        # *over* a live modal) and an in-progress rename (where it would
-        # silently discard the typed title). Stated as an exclusion
-        # rather than as a list of the modes where it *does* work, so a
-        # mode added later defaults to working -- HANDOFF.md's own
-        # lesson from the `== Mode::Tree` check that stopped being true
-        # the moment three more modes existed.
-        return if @mode == Mode::FileBrowser || @mode == Mode::Rename
-        @actions[@mode == Mode::FileMenu ? "escape" : "file-menu"].call
       end
     end
   end
