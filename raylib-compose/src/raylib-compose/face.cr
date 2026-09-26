@@ -29,8 +29,11 @@ module RaylibCompose
   #
   # All four faces ship in the `pkgs.dejavu_fonts` store path the
   # other two already come from, so the closure does not grow. Four
-  # resident GL textures rather than two costs well under a
-  # megabyte: `CODEPOINTS` is 131 glyphs at `BASE_FONT_SIZE` (20).
+  # resident GL textures rather than two: burl's `CODEPOINTS` is 350
+  # glyphs at `BASE_FONT_SIZE` (20) since its plan note 255 slice 1, a
+  # 512x512 two-byte atlas of about 0.5 MB per face, so about 2 MB for
+  # four (the plan's figure; this said 131 glyphs and "well under a
+  # megabyte" before, and the list was 132).
   #
   # **The compiler enumerates the CONSUMERS, not the producers.**
   # Every `case` over this in `App` is exhaustive (`in`, not

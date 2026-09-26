@@ -67,10 +67,9 @@ module Burl
       CHIP_PAD = 4
       CHIP_GAP = 4
       # `☰` in the mockup, and it is not drawn here for the reason
-      # `Burl::UI::Footer`'s own comment gives at length: the font atlas
-      # holds raylib's default 95 ASCII glyphs and nothing else, so a
-      # U+2630 TRIGRAM FOR HEAVEN would render as a tofu box. The word
-      # is what the mockup puts beside the glyph anyway.
+      # `Burl::UI::Footer`'s own comment gives at length: U+2630 TRIGRAM
+      # FOR HEAVEN is not in `Fonts::CODEPOINTS`, so it would draw as `?`.
+      # The word is what the mockup puts beside the glyph anyway.
       MENU_LABEL = "menu"
 
       # The trigger's rectangle inside the footer's: pinned left, one

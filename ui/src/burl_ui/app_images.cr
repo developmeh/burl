@@ -314,10 +314,10 @@ module Burl
       # clicking it and getting nothing is a second small lie on top of
       # the first.
       #
-      # ASCII square brackets rather than any nicer glyph: `Fonts.load`
-      # rasterises raylib's default 95-glyph set and anything outside it
-      # draws as tofu (HANDOFF), which is the same constraint
-      # `#append_list`'s marker and #84's table rules work under.
+      # ASCII square brackets rather than any nicer glyph: the atlas bakes
+      # only `Fonts::CODEPOINTS` and anything outside it draws as `?`,
+      # which is the same constraint `#append_list`'s marker and #84's
+      # table rules work under.
       private def unavailable_image_span(alt : String, name : String,
                                          failure : ImageFailure,
                                          size : Int32, face : Fonts::Face, strike : Bool) : StyledSpan

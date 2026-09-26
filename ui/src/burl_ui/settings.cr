@@ -200,11 +200,11 @@ module Burl
       #
       # **A count of spaces, not a tab stop and not a `\t`.** burl's Tab
       # is a soft tab: the buffer, and therefore the `.burl` file, only
-      # ever holds spaces. `Fonts.load` bakes 95 glyphs from codepoint
-      # 32 up, so codepoint 9 is below the atlas entirely -- a literal
-      # tab has no glyph, no width anything here computes, and no tab
-      # stop anything here expands it to. See `App#indent_body_lines!`
-      # for the whole of that argument.
+      # ever holds spaces. `Fonts::CODEPOINTS` starts at codepoint 32, so
+      # codepoint 9 is below the atlas entirely -- a literal tab has no
+      # glyph, no width anything here computes, and no tab stop anything
+      # here expands it to. See `App#indent_body_lines!` for the whole of
+      # that argument.
       #
       # **A spinner, not the four-part dropdown shape `wrap_at` has**,
       # and that is a deliberate departure rather than an oversight.
@@ -1219,9 +1219,8 @@ module Burl
       # differ at the front (`notes-2025.burl` / `notes-2026.burl` are
       # the pathological case, and are also why this is documented as a
       # known limit rather than claimed to be unambiguous). ASCII "..."
-      # rather than a real ellipsis -- `Fonts.load` rasterises raylib's
-      # 95-glyph default set and nothing else, so a `…` would draw as
-      # tofu (HANDOFF.md).
+      # rather than a real ellipsis, for `footer.cr`'s reason (the atlas
+      # carries `…` now; the label stays ASCII).
       # Since ticket #22 this is the *uncontested* answer, and
       # `.recent_labels` is what the menu actually calls -- a path whose
       # file name nothing else in the list shares still gets exactly
@@ -1300,9 +1299,8 @@ module Burl
       # at the front too -- so the half worth keeping is the same half in
       # either case.
       #
-      # ASCII "..." rather than a real ellipsis: `Fonts.load` rasterises
-      # raylib's 95-glyph default set and nothing else, so a `…` would
-      # draw as tofu (HANDOFF.md).
+      # ASCII "..." rather than a real ellipsis, for `footer.cr`'s reason
+      # (the atlas carries `…` now; the label stays ASCII).
       private def self.truncate_recent(label : String) : String
         return label if label.size <= RECENT_LABEL_MAX_CHARS
         "#{label[0, RECENT_LABEL_MAX_CHARS - 3]}..."

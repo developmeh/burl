@@ -11,22 +11,27 @@ module Burl
     module Fonts
       # The charset the atlas bakes, ordered, and handed to `LoadFontEx`
       # explicitly. A null codepoint list makes raylib rasterise its
-      # default 95 ASCII glyphs and nothing else — every em dash, curly
-      # quote or real bullet a note contained then drew as tofu (the
-      # standing fact in HANDOFF.md, confirmed by rendering one). The
-      # list is the app's statement of what body text may contain, so it
-      # lives here and not at a call site: `#load` and `#load_bold` must
-      # bake the same atlas or a bold heading would silently tofu a
-      # character the regular face drew.
+      # default 95 ASCII glyphs and nothing else -- every em dash, curly
+      # quote or real bullet a note contained then drew as the fallback
+      # glyph (the standing fact in HANDOFF.md, confirmed by rendering
+      # one; a codepoint missing from the atlas draws as `?`, measured by
+      # plan note 255's probe). The list is the app's statement of what
+      # body text may contain, so it lives here and not at a call site:
+      # `#load` and `#load_bold` must bake the same atlas or a bold heading
+      # would silently draw `?` for a character the regular face drew.
       #
-      # Two ranges, in one order: ASCII printable (32..126), then the
-      # Latin-1 / General Punctuation characters a markdown note in
-      # English actually meets — curly quotes and apostrophe, en/em
+      # Three parts, in one order: ASCII printable (32..126); all of
+      # Latin-1 Supplement and Latin Extended-A (U+00A0..U+017F), so a
+      # note in French, Spanish, German, Polish or Czech draws its
+      # accented letters rather than `?` (plan note 255, slice 1; all four
+      # DejaVu faces cover U+00A0..U+02E9, by `fc-query` on the flake's
+      # own `dejavu_fonts`); then the General Punctuation characters a
+      # markdown note in English actually meets — curly quotes and apostrophe, en/em
       # dashes, the ellipsis, bullets and daggers, the degree and
       # plus-minus signs, and the arrows draw sites keep being tempted
       # by. Emoji is *deliberately absent*: DejaVu covers almost none of
-      # it, so an emoji codepoint in the list would bake another tofu
-      # box, and the MCP server's instructions ask assistants for plain
+      # it, so an emoji codepoint in the list would still draw
+      # as `?`, and the MCP server's instructions ask assistants for plain
       # ASCII instead (see `backend/src/burl/mcp/protocol.cr`).
       #
       # Sorted ascending rather than grouped, which keeps the atlas'
@@ -35,8 +40,8 @@ module Burl
       # (`ui/bench/draw_text_bench.cr`'s `glyph_index`).
       CODEPOINTS = begin
         cps = (32..126).to_a
-        cps.concat([0xA0, 0xA9, 0xAE, 0xB0, 0xB1, 0xB7,
-                    0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D,
+        cps.concat((0xA0..0x17F).to_a)
+        cps.concat([0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D,
                     0x2020, 0x2021, 0x2022, 0x2026, 0x2030,
                     0x2032, 0x2033, 0x2039, 0x203A,
                     0x20AC,
@@ -53,11 +58,32 @@ module Burl
                     # because nothing parses the body for image syntax. DejaVuSans
                     # covers it -- `fc-query` reports the range `fff9-fffd` on the
                     # exact font this flake references -- so it draws rather than
-                    # baking the tofu box this comment warns about above.
+                    # drawing the `?` this comment warns about above.
                     0xFFFC])
         cps.sort!
+        cps.uniq!
         cps
       end
+
+      # Glyphs DejaVu does not have, taken from another font file and
+      # packed into the same atlas as `CODEPOINTS` (plan note 255, slice
+      # 2): the two burl's decorations need, `¯\_(ツ)_/¯` for an unknown
+      # state and `ಠ_ಠ` for an error. Paul, 2026-09-26: *"Start 1-2, JP
+      # first"* and *"No emoji"*. Each entry is a file in the
+      # `burl-fonts` store path (`BURL_UI_FALLBACK_FONT_DIR`) and the
+      # codepoints taken from it; `fc-query` on the flake's own
+      # `ipaexfont` and `noto-fonts` confirms each file has its
+      # codepoint.
+      #
+      # A static list, not the on-demand bake of the plan's slice 3,
+      # which is not approved: a character outside `CODEPOINTS` and this
+      # list still draws as `?`. The same glyphs go into all four faces,
+      # so a fallback glyph in a bold or slanted run draws upright and
+      # regular rather than as `?` -- these files have one weight.
+      FALLBACKS = [
+        {"ipaexg.ttf", [0x30C4]},          # ツ KATAKANA LETTER TU (IPAex Gothic)
+        {"NotoSansKannada.ttf", [0x0CA0]}, # ಠ KANNADA LETTER TTHA
+      ]
     end
   end
 end

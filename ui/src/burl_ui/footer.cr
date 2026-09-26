@@ -20,16 +20,18 @@ module Burl
     #
     # docs/design/mockups.html (rev 2) writes these strings with real
     # typography: `research.burl · 4.2 MB · 412 notes`, `writing 4.2 MB…`,
-    # `unsaved — never written`, `move "Backup strategy" → burl`. None of
-    # those characters can be drawn here: `Fonts.load` calls `LoadFontEx`
-    # with a null codepoint list, which rasterises raylib's default
-    # 95-glyph ASCII set and nothing else, so `·`, `…`, `—` and `→` would
-    # each come out as the atlas's fallback tofu box. The substitution
-    # below (` - `, `...`, ` -- `, `->`) is exactly the one the markdown
-    # and todo.txt renderers already make for bullets and checkboxes
-    # (`"- "`, `"[x] "`), and for the same reason. Widening the atlas is a
-    # font change with every golden in the repo downstream of it, not a
-    # footer change.
+    # `unsaved — never written`, `move "Backup strategy" → burl`. When
+    # this was written none of those characters could be drawn:
+    # `Fonts.load` baked raylib's default 95 ASCII glyphs, so `·`, `…`,
+    # `—` and `→` came out as the fallback glyph. The atlas bakes
+    # `Fonts::CODEPOINTS` now (`fonts_charset.cr`, 350 codepoints since
+    # plan note 255 slice 1), which carries all four, and a codepoint
+    # outside it draws as `?`. The ASCII substitutions below (` - `,
+    # `...`, ` -- `, `->`) stay anyway: they are the ones the markdown and
+    # todo.txt renderers make for bullets and checkboxes (`"- "`,
+    # `"[x] "`), an ASCII string cannot depend on what the atlas carries,
+    # and changing them is a footer change with goldens downstream of it
+    # -- a decision, not a clean-up.
     module Footer
       # `·` in the mockup. Separates the fields of one zone.
       SEPARATOR = " - "
@@ -61,8 +63,8 @@ module Burl
       # Says "reloaded", not "changed", because the reload has already
       # happened by the time this is drawn: a message that only reported
       # a change would leave the user wondering whether they were looking
-      # at it. ASCII only, like every other string here -- the font atlas
-      # rasterises about 95 glyphs and anything else draws as tofu.
+      # at it. ASCII only, like every other string here -- this file's
+      # header says why.
       EXTERNAL_CHANGE = "changed by another program - reloaded"
 
       # ...and what it says when that reload has been failing for a

@@ -96,11 +96,10 @@ module Burl
       end
 
       # How the current icon is marked. The identical `[x]`/`[ ]` pair
-      # `app_context_menu.cr` uses for `Format:`, and deliberately so —
+      # `app_context_menu.cr` uses for `Format:`, and deliberately so --
       # it is the same kind of statement (this is the value that is live)
-      # and this app has exactly one way to spell it. ASCII, because
-      # `Fonts.load` bakes raylib's default ~95-glyph set and a U+2713
-      # would draw as a tofu box.
+      # and this app has exactly one way to spell it. ASCII, because a
+      # U+2713 is not in `Fonts::CODEPOINTS` and would draw as `?`.
       ICON_PICKER_ON  = "[x] "
       ICON_PICKER_OFF = "[ ] "
 

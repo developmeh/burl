@@ -97,7 +97,7 @@ module Burl
       #
       # It is one character because `#normalize` rejects an empty span,
       # and it is in `Fonts::CODEPOINTS` because an unbaked codepoint
-      # draws as tofu. DejaVuSans covers it (`fff9-fffd`, measured).
+      # draws as `?`. DejaVuSans covers it (`fff9-fffd`, measured).
       #
       # **The path lives in the span and the body carries only the
       # anchor** -- the same decision seen from two sides. Nobody can

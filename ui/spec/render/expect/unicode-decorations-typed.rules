@@ -1,0 +1,9 @@
+# Plan note 255, slice 2's acceptance: ¯\_(ツ)_/¯ and ಠ_ಠ typed into a
+# note draw as themselves, not as `?`. As with `unicode-latin-typed`, the
+# text rules cannot tell a glyph from `?` (the manifest reports the
+# typed text either way), so the golden is the assertion, and it is
+# checked by eye against the same scenario drawn by the build before.
+mode EditBody
+format markdown
+
+body_text ¯\_(ツ)_/¯ ಠ_ಠ

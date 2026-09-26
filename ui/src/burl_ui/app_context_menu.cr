@@ -362,11 +362,11 @@ module Burl
 
       # How the note's current format is marked. ASCII, and deliberately
       # the same `[x]`/`[ ]` pair the todo.txt structural view already
-      # draws (`app_todotxt.cr`): the menu is drawn through
-      # `#draw_text` in the app's own DejaVu atlas, which `Fonts.load`
-      # bakes over the ~95-glyph ASCII set, so a U+2713 checkmark or a
-      # bullet would draw as the atlas's fallback box. Checked by
-      # rendering, per HANDOFF.md's own note about it.
+      # draws (`app_todotxt.cr`): the menu is drawn through `#draw_text`
+      # in the app's own DejaVu atlas, which bakes only
+      # `Fonts::CODEPOINTS`, and a U+2713 checkmark is not in it, so it
+      # would draw as `?`. (A bullet, U+2022, is in it now; the pair stays
+      # for the reason above.)
       CONTEXT_MENU_FORMAT_ON  = "[x] "
       CONTEXT_MENU_FORMAT_OFF = "[ ] "
 

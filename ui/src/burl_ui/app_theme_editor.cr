@@ -203,9 +203,9 @@ module Burl
       # a hint listing four keys in a panel with room for one is a hint
       # the first long theme name cuts in half.
       #
-      # ASCII only, like every string this app draws: the atlas holds
-      # raylib's default 95 glyphs, so an arrow character would render
-      # as tofu -- `#browse_hint` records the same trap for an en dash.
+      # ASCII only, like every string this app draws (`footer.cr` says
+      # why): the atlas bakes only `Fonts::CODEPOINTS`, and a character
+      # outside it draws as `?`.
       THEME_KEY_HINT = "Ctrl+arrows"
       # Between the caption and the hint, so a caption truncated to its
       # exact budget still reads as two things rather than one.

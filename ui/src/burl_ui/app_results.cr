@@ -382,8 +382,8 @@ module Burl
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(target, 0))
       end
 
-      # ASCII, for `task_list.cr`'s reason: the font atlas is raylib's
-      # default 95 glyphs.
+      # ASCII, for `task_list.cr`'s reason: the atlas bakes only
+      # `Fonts::CODEPOINTS` (`footer.cr` says why burl's strings stay ASCII).
       RESULTS_LINE_MOVED = "line moved - opened where the text is now"
       RESULTS_NOTE_GONE  = "that note is gone"
     end

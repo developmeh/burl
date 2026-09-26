@@ -31,10 +31,9 @@ module Burl
     # ## ASCII only, deliberately
     #
     # The constraint `footer.cr` and `find.cr` both document at length:
-    # `Fonts.load` calls `LoadFontEx` with a null codepoint list, which
-    # rasterises raylib's default 95-glyph ASCII set and nothing else, so
-    # a `TASKS · 12` would come out with a tofu box in the middle of it.
-    # `·` becomes ` - ` here exactly as it does there.
+    # the atlas bakes only `Fonts::CODEPOINTS`. `·` is in it now, and
+    # still becomes ` - ` here exactly as it does there, for that file's
+    # reason.
     module TaskList
       # `·` in the two surfaces that already made this substitution. A
       # third copy of the string rather than a reach into `Find` or
@@ -120,9 +119,9 @@ module Burl
       # The row under that heading: `3 open - 4 done`.
       #
       # `SEPARATOR`, so it reads in the same voice as the panel title it
-      # names, and ASCII for the reason at the top of this file -- a `·`
-      # or an en dash between the two numbers is a tofu box on burl's
-      # own atlas.
+      # names, and ASCII for the reason at the top of this file (a `·`
+      # and an en dash are both in the atlas now; the string stays ASCII
+      # for `footer.cr`'s reason).
       #
       # Both numbers always, including the zeroes. `0 open - 4 done` is
       # the answer somebody looked at the column for ("is there anything

@@ -398,18 +398,18 @@ module Burl
       # its count two ways in two panes is the kind of difference a
       # person notices and cannot explain.
       #
-      # ASCII, on `.dropped_text`'s constraint directly below: the font
-      # atlas is raylib's default 95 glyphs, so anything cleverer than
-      # parentheses draws as the fallback box.
+      # ASCII, on `.dropped_text`'s constraint directly below: the atlas
+      # bakes only `Fonts::CODEPOINTS`, so most symbols cleverer than
+      # parentheses draw as `?`.
       def self.archived_band_text(notes : Int32) : String
         "Archived (#{notes})"
       end
 
       # `3 hits dropped - 2 notes are gone`.
       #
-      # ASCII, on `footer.cr`'s constraint: the font atlas is raylib's
-      # default 95 glyphs, so an en dash would draw as the fallback
-      # box.
+      # ASCII, on `footer.cr`'s constraint: the atlas bakes only
+      # `Fonts::CODEPOINTS` (an en dash is in it; the string stays ASCII
+      # for that file's reason).
       def self.dropped_text(dropped : Dropped) : String
         hits = dropped.hits == 1 ? "1 hit" : "#{dropped.hits} hits"
         notes = dropped.notes == 1 ? "1 note is gone" : "#{dropped.notes} notes are gone"

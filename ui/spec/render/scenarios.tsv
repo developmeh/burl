@@ -5926,3 +5926,19 @@ transclusion-backlinks-typed-plain	expand-all,down,down,down,down,down,edit-body
 # still goes nowhere in this slice; `-control` is a plain link that does.
 transclusion-inline-follows-nowhere	expand-all,down,down,down,down,down,edit-body,type:see ![[A nested note::00000000000000000000000000000188|the claim]],follow-link	4	1280x800
 transclusion-inline-follows-nowhere-control	expand-all,down,down,down,down,down,edit-body,type:see [[A nested note]],follow-link	4	1280x800
+
+# **Plan note 255, slice 1: Latin-1 and Latin Extended-A draw.** The
+# slice's own acceptance, as a frame: é ñ ü ß ¯ pasted into a note and
+# read in the NAV view. Before the slice every one of them drew as `?`
+# (a codepoint outside `Fonts::CODEPOINTS` falls back to the `?` glyph);
+# the golden is what shows they are glyphs now, and the rules pin the
+# text so a golden recorded over a `?` could not also pass.
+unicode-latin-typed	expand-all,edit-body,select-all,clipboard:é ñ ü ß ¯,paste,escape
+
+# **Plan note 255, slice 2: the two decorations draw.** `¯\_(ツ)_/¯` and
+# `ಠ_ಠ` typed into a note, left in edit mode so the frame is the raw
+# text burl draws, not a markdown reading of it (in the NAV view `\_`
+# is an escape and `_(ツ)_` can read as emphasis, which is markdown's
+# business, not the atlas's). ツ comes from IPAex Gothic and ಠ from Noto
+# Sans Kannada, packed into the same atlas as DejaVu (`Fonts::FALLBACKS`).
+unicode-decorations-typed	expand-all,edit-body,select-all,clipboard:¯\_(ツ)_/¯ ಠ_ಠ,paste

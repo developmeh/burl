@@ -361,12 +361,13 @@ module Burl
       # to head -- a refused query or one nobody has finished typing.
       #
       # ASCII only. A constraint this shard does not have and its
-      # consumer does: the UI's `Fonts.load` rasterises raylib's
-      # default 95-glyph set, so a `·` or a `“` comes out as the
-      # atlas's fallback box (`ui/src/burl_ui/footer.cr` documents it
-      # at length). Honoured here rather than left to the drawer
-      # because it is a property of the *string*, and a caller cannot
-      # fix one it was handed. `search_spec.cr` asserts it.
+      # consumer does: the UI's atlas bakes only `Fonts::CODEPOINTS`, and
+      # `ui/src/burl_ui/footer.cr` says at length why burl's own strings
+      # stay ASCII even where the atlas now carries the glyph (`·` and `“`
+      # both draw since the charset widened; a codepoint outside it draws
+      # as `?`). Honoured here rather than left to the drawer because it is
+      # a property of the *string*, and a caller cannot fix one it was
+      # handed. `search_spec.cr` asserts it.
       def header : String?
         return nil if failed? || !query.runnable?
         noun = total == 1 ? "note" : "notes"
