@@ -849,6 +849,29 @@ divider has the invariant (`rules.cr:1643`). `footer.menu`,
   world too. The 2026-09-02 rule stands exactly: take
   `CURRENT_VERSION` plus one on the day, and guard the step with a
   probe for the table it creates, never with the number (ADR-0025).
+
+  **Settled 2026-09-26, and the amendment did its job.** The table
+  landed as `bindings` at schema **26**, taken as `CURRENT_VERSION`
+  plus one on the day and guarded by `table?(conn, "bindings")` with
+  no version gate beside it — `Migrate.to_v26`, with the DDL written
+  out literally beside every other step's. The "schema v8" the
+  document was filed with was wrong by eighteen numbers by the time
+  anybody built it, which is the whole argument for the probe rather
+  than an embarrassment. `migrate_spec.cr` holds all three cases: a
+  file stamped 25 with no table, a file stamped past 26 with no table
+  (the one a number alone would skip in silence), and idempotence at
+  that foreign number.
+
+  What the table is, for a reader who does not want to open
+  schema.sql: `region TEXT PRIMARY KEY`, `shader TEXT NOT NULL`,
+  `created_at`, `updated_at`, and a trigger. No CHECK on the region
+  and no foreign key to `shaders`, both for §1's reason — resolution
+  is a lookup, not a constraint. **Not in the merkle tree**, so a
+  decoration does not ride a drain; §5's theme bundle is the
+  transport, and schema.sql carries the argument beside the table.
+  Until Decorate mode exists, bindings are written through
+  `burl_binding_set` / `_delete` / `_list`, by Paul's ruling of the
+  same day.
 - **Consequences' "#138 should land before #142".** This contradicts
   §9, and #138 is `WONT_FIX`. Note 82's phase 4 plan closes the gap
   more narrowly: once the clock is pinned, one scenario per fallback

@@ -122,7 +122,23 @@ describe Burl::Database do
           # and `guidance_stops`, plus the implicit index SQLite makes for
           # each one's PRIMARY KEY. Two tables and two indexes, stated
           # rather than edited until the example went green.
-          objects.should eq(69)
+          #
+          # 69 -> 72 with ADR-0024's `bindings` (slice 7 of #250's plan):
+          # the table, its `sqlite_autoindex_bindings_1`, and the
+          # `bindings_set_updated_at` trigger. Three objects, named
+          # before this example was re-run rather than after it went red.
+          #
+          # **That the file also went from 69 to 72 PAGES is a
+          # coincidence and not a second reading of one fact.** An object
+          # is a `sqlite_master` row; a page is 4096 bytes of B-tree, and
+          # the two are counted by different pragmas over different
+          # populations -- the trigger is an object and occupies no page
+          # of its own, while the pages this table cost include a
+          # `sqlite_schema` page the trigger's DDL text pushed over.
+          # `ui/spec/render/expect/collapsed.rules` records the page half
+          # and is the place to read it; do not scale either number from
+          # the other.
+          objects.should eq(72)
         ensure
           db.close
         end

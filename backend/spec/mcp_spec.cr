@@ -6323,6 +6323,240 @@ describe Burl::MCP::Tools do
     end
   end
 
+  describe "bindings" do
+    it "binds a region and replaces the binding on a second call" do
+      with_tools do |tools|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        tools.call("burl_shader_set", args(%({"name":"ink","source":"// ink"})))
+
+        created = JSON.parse(tools.call("burl_binding_set",
+          args(%({"region":"divider","shader":"grain"}))))
+        created["created"].should be_true
+        created["region"].should eq("divider")
+        created["shader"].should eq("grain")
+        created["shader_missing"].should be_false
+
+        # A region wears one shader, so rebinding is the only sensible
+        # answer to "bind this region to that one" -- and a refusal
+        # would make the only spelling delete-then-set, which leaves the
+        # region unbound in between while burl may be drawing it.
+        again = JSON.parse(tools.call("burl_binding_set",
+          args(%({"region":"divider","shader":"ink"}))))
+        again["created"].should be_false
+        again["shader"].should eq("ink")
+
+        listed = JSON.parse(tools.call("burl_binding_list", args("{}")))
+        listed["count"].should eq(1)
+        listed["bindings"][0]["shader"].should eq("ink")
+      end
+    end
+
+    it "stores a region name burl does not draw, because it cannot check one" do
+      # ADR-0024 §1: "An unknown target id is ignored and draws the
+      # default." `backend/` holds no list of region names and §1 rules
+      # out giving it one, so this is the tool's one blind spot and its
+      # description says so in capitals. Asserted rather than left to
+      # the prose, because a later "improvement" that started refusing
+      # unknown names would break every `.burl` decorated by a newer
+      # burl -- which is the failure §1 exists to prevent.
+      with_tools do |tools|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        stored = JSON.parse(tools.call("burl_binding_set",
+          args(%({"region":"not.a.region.any.burl.draws","shader":"grain"}))))
+        stored["created"].should be_true
+        stored["region"].should eq("not.a.region.any.burl.draws")
+      end
+    end
+
+    it "refuses a shader that is not in this file, and names the ones that are" do
+      # The half the backend *can* check, and the reason it is worth
+      # checking: a typo in the region name is silent by design, so a
+      # typo in the shader name being silent too would leave a caller
+      # with no signal at all.
+      with_tools do |tools|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        expect_raises(Burl::MCP::Tools::ToolFailure, /No shader named "grian".*It carries: grain/) do
+          tools.call("burl_binding_set", args(%({"region":"divider","shader":"grian"})))
+        end
+        # And the empty-file wording is a different sentence, because
+        # "it carries: " with nothing after it is the message a reader
+        # has to guess at.
+        with_tools do |empty|
+          expect_raises(Burl::MCP::Tools::ToolFailure, /carries no shaders at all/) do
+            empty.call("burl_binding_set", args(%({"region":"divider","shader":"grain"})))
+          end
+        end
+      end
+    end
+
+    it "names the argument it is missing" do
+      with_tools do |tools|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Missing required argument: region/) do
+          tools.call("burl_binding_set", args(%({"shader":"grain"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Missing required argument: shader/) do
+          tools.call("burl_binding_set", args(%({"region":"divider"})))
+        end
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Missing required argument: region/) do
+          tools.call("burl_binding_delete", args("{}"))
+        end
+      end
+    end
+
+    it "refuses to unbind a region that is not bound" do
+      with_tools do |tools|
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Nothing is bound to region "divider"/) do
+          tools.call("burl_binding_delete", args(%({"region":"divider"})))
+        end
+      end
+    end
+
+    it "hands back the shader it unbound, which is the undo" do
+      with_tools do |tools|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        tools.call("burl_binding_set", args(%({"region":"divider","shader":"grain"})))
+
+        deleted = JSON.parse(tools.call("burl_binding_delete", args(%({"region":"divider"}))))
+        deleted["deleted"].should be_true
+        deleted["shader"].should eq("grain")
+        JSON.parse(tools.call("burl_binding_list", args("{}")))["count"].should eq(0)
+
+        # The shader itself is untouched -- unbinding is AC 5's "return
+        # that region to exactly its undecorated pixels" and nothing
+        # more -- so the payload really is the whole undo.
+        JSON.parse(tools.call("burl_shader_list", args("{}")))["count"].should eq(1)
+        restored = JSON.parse(tools.call("burl_binding_set",
+          args(%({"region":"divider","shader":#{deleted["shader"].to_json}}))))
+        restored["created"].should be_true
+        restored["shader"].should eq("grain")
+      end
+    end
+
+    it "says when a binding names a shader the file no longer has" do
+      # A dangling binding is legal (schema.sql argues for it beside the
+      # table) and draws undecorated, and it is identical to a working
+      # decoration in every other field -- so without this a caller
+      # would stare at an undecorated region with a correct-looking
+      # binding in front of them.
+      with_tools do |tools|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        tools.call("burl_binding_set", args(%({"region":"divider","shader":"grain"})))
+        tools.call("burl_shader_delete", args(%({"name":"grain"})))
+
+        listed = JSON.parse(tools.call("burl_binding_list", args("{}")))
+        listed["count"].should eq(1)
+        listed["bindings"][0]["shader"].should eq("grain")
+        listed["bindings"][0]["shader_missing"].should be_true
+      end
+    end
+
+    it "lists one region, or every binding in region order" do
+      with_tools do |tools|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        tools.call("burl_binding_set", args(%({"region":"footer.rule","shader":"grain"})))
+        tools.call("burl_binding_set", args(%({"region":"divider","shader":"grain"})))
+
+        all = JSON.parse(tools.call("burl_binding_list", args("{}")))
+        all["bindings"].as_a.map { |b| b["region"] }.should eq(["divider", "footer.rule"])
+
+        one = JSON.parse(tools.call("burl_binding_list", args(%({"region":"divider"}))))
+        one["count"].should eq(1)
+        one["bindings"][0]["region"].should eq("divider")
+
+        # An unbound region is an empty listing rather than a refusal:
+        # "is this region decorated" is a question worth asking about a
+        # region that is not, and every region starts out that way.
+        none = JSON.parse(tools.call("burl_binding_list", args(%({"region":"body"}))))
+        none["count"].should eq(0)
+        none["bindings"].as_a.should be_empty
+      end
+    end
+
+    it "saves the file after binding a region" do
+      # #250's AC 3, through the tool surface rather than through
+      # `Burl::Bindings`: with WAL auto-checkpointing off (ADR-0015) a
+      # write that only reached SQLite leaves the committed rows in the
+      # `-wal` sidecar, and a decoration that is not in the `.burl` is a
+      # decoration that does not travel with it -- which is the whole of
+      # ADR-0024 §10 D1.
+      with_tools do |tools, _, db|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        tools.call("burl_binding_set", args(%({"region":"divider","shader":"grain"})))
+        reopened = Burl::Database.open(db.path)
+        begin
+          Burl::Bindings.new(reopened.db).find("divider").not_nil!.shader.should eq("grain")
+        ensure
+          reopened.close
+        end
+      end
+    end
+
+    it "keeps both writers in MUTATING, and both out of the archived-note rule" do
+      # `archived_target` raises for a `MUTATING` name it has no arm
+      # for, so this is not decoration: a write tool added without an
+      # arm is a write tool the archived refusal cannot see, and the
+      # red arrives here rather than in somebody's notebook.
+      Burl::MCP::Tools::MUTATING.includes?("burl_binding_set").should be_true
+      Burl::MCP::Tools::MUTATING.includes?("burl_binding_delete").should be_true
+
+      # A decoration is a property of the file and not of any note
+      # (ADR-0024 §10 D1), so neither tool resolves to one -- and
+      # binding a region in a file whose every note is archived is
+      # still an ordinary write.
+      with_tools do |tools, notes|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        note = notes.create(nil, "Done with this")
+        tools.call("burl_note_archive", args(%({"id":#{note.id}})))
+        bound = JSON.parse(tools.call("burl_binding_set",
+          args(%({"region":"divider","shader":"grain"}))))
+        bound["created"].should be_true
+      end
+    end
+
+    it "names the regions a shader delete stops painting" do
+      # `used_by` counts notes and has never counted anything else, so
+      # before this table "is anything wearing this shader" and "how
+      # many notes wear it" were one question. A shader that paints the
+      # divider and no note at all answers `used_by: 0`, and deleting
+      # it on that reading takes the decoration with it.
+      #
+      # The bindings are NOT removed, so afterwards `burl_binding_list`
+      # still shows a correct-looking row -- which is why the delete's
+      # own result is the only place that can say what went dark.
+      with_tools do |tools, notes|
+        tools.call("burl_shader_set", args(%({"name":"grain","source":"// grain"})))
+        tools.call("burl_binding_set", args(%({"region":"footer.rule","shader":"grain"})))
+        tools.call("burl_binding_set", args(%({"region":"divider","shader":"grain"})))
+
+        listed = JSON.parse(tools.call("burl_shader_list", args("{}")))
+        listed["shaders"][0]["used_by"].should eq(0)
+        listed["shaders"][0]["bound_regions"].as_a.map(&.as_s)
+          .should eq(["divider", "footer.rule"])
+
+        deleted = JSON.parse(tools.call("burl_shader_delete", args(%({"name":"grain"}))))
+        deleted["used_by"].should eq(0)
+        deleted["bound_regions"].as_a.map(&.as_s).should eq(["divider", "footer.rule"])
+
+        # And the bindings survived it, which is the half that makes
+        # the list necessary rather than merely informative.
+        after = JSON.parse(tools.call("burl_binding_list", args("{}")))
+        after["count"].should eq(2)
+        after["bindings"].as_a.all? { |b| b["shader_missing"].as_bool }.should be_true
+
+        # The negative control, in the same example: an undecorated
+        # shader answers with an empty list rather than with nothing,
+        # so "no regions" and "this build does not report regions" are
+        # distinguishable.
+        tools.call("burl_shader_set", args(%({"name":"ink","source":"// ink"})))
+        note = notes.create(nil, "Wearing it")
+        notes.set_icon(note.id, "shader:ink")
+        plain = JSON.parse(tools.call("burl_shader_delete", args(%({"name":"ink"}))))
+        plain["used_by"].should eq(1)
+        plain["bound_regions"].as_a.should be_empty
+      end
+    end
+  end
+
   describe "arguments" do
     it "names the argument it is missing" do
       with_tools do |tools|
@@ -7514,10 +7748,15 @@ describe Burl::MCP::Tools do
     # uses, and the reason that walk caught a real hole in #538's own
     # lane.
     #
-    # `burl_shader_set`, `burl_shader_delete` and `burl_view_create`
-    # write no note, and `burl_note_archive` is the transition itself;
-    # all four are named rather than defaulted, so "this one is exempt"
-    # stays a decision somebody took.
+    # `burl_shader_set`, `burl_shader_delete`, `burl_view_create`,
+    # `burl_binding_set` and `burl_binding_delete` write no note, and
+    # `burl_note_archive` is the transition itself; all six are named
+    # rather than defaulted, so "this one is exempt" stays a decision
+    # somebody took. The two decoration writers are exempt for the
+    # sharpest version of that reason: a decoration is a property of
+    # the FILE (ADR-0024 SS10 D1), so there is no note whose archived
+    # state could have a say, and `archived_target` answers nil for
+    # both.
     it "refuses every mutating tool that names it" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
@@ -7567,7 +7806,7 @@ describe Burl::MCP::Tools do
                  when "burl_task_move"
                    %({"note_id":#{id},"line":0,"before_line":1})
                  when "burl_shader_set", "burl_shader_delete", "burl_view_create",
-                      "burl_note_archive"
+                      "burl_note_archive", "burl_binding_set", "burl_binding_delete"
                    exempt << name
                    nil
                  else

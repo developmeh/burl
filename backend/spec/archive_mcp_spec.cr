@@ -85,7 +85,8 @@ describe "#558: every note row the MCP returns says whether it is archived" do
                when "burl_search", "burl_search_vocabulary", "burl_search_query",
                     "burl_view_run", "burl_links_graph", "burl_attachment_list",
                     "burl_task_list", "burl_merge_report", "burl_conflict_list",
-                    "burl_write_conflict_list", "burl_shader_list", "burl_url",
+                    "burl_write_conflict_list", "burl_shader_list", "burl_binding_list",
+                    "burl_url",
                     "burl_database_create", "burl_guidance_read"
                  # Named rather than defaulted. These answer with
                  # something that is not a note row -- a hit, a word, a

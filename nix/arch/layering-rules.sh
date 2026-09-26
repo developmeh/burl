@@ -67,10 +67,20 @@ layering_rule2_violations() {
 # its own function with its own fixtures, including the one that matters
 # in a sandbox: a **missing** directory refuses rather than passes.
 #
-# `want` is 8 because that is what the split produced, and it is a
+# `want` was 8 because that is what #518's split produced, and it is a
 # decision rather than a discovery -- a ninth section is added by
 # changing the caller's argument on purpose, which is a diff somebody
-# reviews.
+# reviews. **It is 9 as of 2026-09-26**, and the ninth is
+# `tools/bindings.cr`, ADR-0024's three decoration tools (slice 7 of
+# #250's plan). That refusal is the whole of what this rule cost that
+# slice, and it cost it at the right moment: the check went red naming
+# the number, rather than the new section quietly joining a population
+# the rule then reported green over.
+#
+# The `${3:-8}` default below is reached by nothing -- every call site,
+# here and in `arch-selftest.sh`, passes the number explicitly -- so
+# `layering-check.sh:148` is where the decision lives and the default
+# is not a second copy of it.
 #
 # Returns 0 when the rule has standing, 2 with a reason on stderr when it
 # does not. Never 1: this is the instrument breaking, not a violation,

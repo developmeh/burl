@@ -135,7 +135,74 @@ row 1 marker none
 # only DDL costs both exactly once. The day somebody reads this entry
 # as licence to scale one number from the other, the entry above is
 # the one to read instead.
-footer_file scenario.burl - 298.1 KB - 6 notes
+#
+# 298.1 -> 310.1 KB with ADR-0024's binding table (slice 7 of #250's
+# plan), and every golden in the suite moved again, for the reason the
+# first entry above gives: this string is drawn in every frame. Twelve
+# kilobytes is three pages: a table with a TEXT primary key costs a
+# root page and an `sqlite_autoindex`, and the third is a page of
+# `sqlite_schema` that the statement's own *stored text* crosses into.
+#
+# **That third page is the comments inside `CREATE TABLE bindings`,
+# not the trigger, and this entry said the trigger until it was
+# measured.** SQLite stores a `CREATE` statement verbatim, `--` lines
+# included; the table's stored DDL is 895 bytes and the ten comment
+# lines in it are most of that. Four variants of schema.sql, each
+# built and counted: as shipped 72, comments removed 71, trigger
+# removed 72, both removed 71. The first draft of this paragraph was
+# measured against a *comment-free* draft of the table, where the
+# trigger genuinely was the lever -- the number outlived the table it
+# was true of. **On a page boundary every contributor is "the cause"
+# and none of them is**; schema.sql carries the full reading beside
+# the table.
+#
+# **Both halves measured, and neither inferred from the other**, which
+# this list's #538 entry above asks for and could not supply. A fresh
+# `sqlite3` database built from schema.sql is **69 pages before and 72
+# after**, page_size 4096 both times, 282,624 bytes against 294,912.
+# The fixture's half is the same probe file compiled against each
+# worktree, seeding through `seed_demo` and reading `PRAGMA
+# page_count` rather than the footer this line asserts: **305,300
+# bytes at f095ebb9 and 317,588 here**, 74 pages against 77.
+#
+# So the two agree to the byte -- 12,288 either way -- which is what
+# #538's entry *predicted* for a change that adds only DDL and could
+# only corroborate from a second database in the same run. It is the
+# prediction coming true rather than a licence to scale one number
+# from the other; #447's and #542's entries above are what happens
+# when a change moves rows instead.
+#
+# **Three pages is what a freshly-built database pays, and it is not
+# what every database in this corpus paid.** The prediction for this
+# change was "+12.0 KB everywhere", and four of the 507 scenarios
+# refused their goldens because it is wrong in two of the four files
+# the suite renders:
+#
+#   - `scenario.burl` (the seeded fixture) and `untitled.burl`
+#     (`import-refusal-wrapped`, a brand-new file sharing nothing with
+#     the fixture but the schema): **+12.0 KB, three pages.**
+#   - `scenario-2.burl` (`import-nothing-to-drain`, written by Save As)
+#     and `scenario-light.burl` (the three strip scenarios): **+8.0 KB,
+#     two pages.**
+#
+# Both of the second pair are `VACUUM INTO` copies. A vacuum repacks
+# `sqlite_schema`, so the whole of the new DDL -- table text, comments
+# and trigger together -- lands on a page that already exists, and
+# only the table's root page and its `sqlite_autoindex` are new.
+# Measured rather than inferred from the footers that refused: the
+# same seeded fixture vacuumed at each tree is **75 pages at f095ebb9
+# and 77 here**, 307,200 bytes against 315,392, against 74 and 77
+# unvacuumed. Which is the same fact as the paragraph above from the
+# other side -- the third page is *where the total lands*, so a
+# repacked file does not pay it at all.
+#
+# The `310.1 KB -> 310.1 KB` in the three strip scenarios is not a
+# strip that did nothing. It is the vacuumed light copy landing on the
+# same 77 pages the unvacuumed source happens to occupy; at f095ebb9
+# the same pair read `298.1 -> 302.1`, the light copy being *larger*.
+# Whoever next moves this number should expect the two to drift apart
+# again rather than read equality as an invariant.
+footer_file scenario.burl - 310.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 
