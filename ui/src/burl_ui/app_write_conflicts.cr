@@ -64,7 +64,7 @@ module Burl
       LINE_CONFLICT_MAX_W  = 420
       LINE_CONFLICT_PAD    =   8
       LINE_CONFLICT_ROW_H  =  20
-      LINE_CONFLICT_BORDER = Raylib::DARKGRAY
+      LINE_CONFLICT_BORDER = Chrome.border
       # Versions listed in the panel before the list is cut off. Eight is
       # far past what anybody will see -- it takes eight concurrent
       # writers colliding on one line without the person answering once

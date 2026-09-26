@@ -83,8 +83,8 @@ module Burl
       # actually carries shaders, so it costs nothing on any other
       # frame.
       SHADER_OFFER_BG     = Raylib::GOLD
-      SHADER_OFFER_LINE   = Raylib::DARKGRAY
-      SHADER_OFFER_TEXT   = Raylib::BLACK
+      SHADER_OFFER_LINE   = Chrome.border
+      SHADER_OFFER_TEXT   = Chrome.ink
       SHADER_OFFER_BTN_BG = Raylib::RAYWHITE
 
       # One button in the strip: what it says and which `@actions` entry

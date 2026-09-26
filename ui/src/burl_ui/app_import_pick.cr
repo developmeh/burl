@@ -104,7 +104,7 @@ module Burl
         draw_thin_outline(x, y, w, h, FILE_BROWSER_BORDER)
         record_thin_outline("panel.import_pick.border", x, y, w, h)
         draw_text(IMPORT_PICK_TITLE, x + FILE_BROWSER_PAD,
-          y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Raylib::BLACK)
+          y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Chrome.ink)
         draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, FILE_BROWSER_BORDER)
         if address = import_link_address
           draw_text("from #{address}", x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + 2,
@@ -122,13 +122,13 @@ module Burl
           row_y = import_pick_row_y(index)
           draw_import_pick_highlight(inner_x, row_y, inner_w, index)
           name = Footer.truncate(File.basename(path), name_w - FILE_BROWSER_PAD) { |s| measure_text(s, @settings.font_size) }
-          draw_text(name, inner_x + FILE_BROWSER_PAD, row_y, @settings.font_size, Raylib::BLACK)
+          draw_text(name, inner_x + FILE_BROWSER_PAD, row_y, @settings.font_size, Chrome.ink)
           folder = Footer.truncate(import_pick_folder(path), inner_w - name_w - FILE_BROWSER_PAD) { |s| measure_text(s, @settings.font_size) }
           draw_text(folder, inner_x + name_w, row_y, @settings.font_size, Palette.muted)
         end
         browse_y = import_pick_row_y(@import_pick_rows.size)
         draw_import_pick_highlight(inner_x, browse_y, inner_w, @import_pick_rows.size)
-        draw_text(IMPORT_PICK_BROWSE, inner_x + FILE_BROWSER_PAD, browse_y, @settings.font_size, Raylib::BLACK)
+        draw_text(IMPORT_PICK_BROWSE, inner_x + FILE_BROWSER_PAD, browse_y, @settings.font_size, Chrome.ink)
 
         hint = @import_pick_error || IMPORT_PICK_HINT
         hint_y = y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - FILE_BROWSER_HINT_H

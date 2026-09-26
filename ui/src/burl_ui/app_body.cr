@@ -3167,7 +3167,7 @@ module Burl
               # note with nothing hidden in it.
               caret_col = (display_pos(state.cursor).col - wl.start_col).clamp(0, wl.text.size)
               caret_x = body_text_x + prefix_width(wl.text, faces, caret_col)
-              Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Raylib::BLACK)
+              Raylib.draw_rectangle(caret_x, y - 2, 2, ROW_HEIGHT, Chrome.ink)
               # Ticket #140, and the region that made a target id name a
               # *set* of rectangles rather than one.
               #

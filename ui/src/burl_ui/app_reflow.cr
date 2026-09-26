@@ -48,9 +48,9 @@ module Burl
       # records that primitive rasterising ~122 pixels differently
       # between hardware GL and llvmpipe, which would make these goldens
       # meaningful only on the renderer they were recorded with.
-      REFLOW_BUTTON_BG       = Raylib::LIGHTGRAY
-      REFLOW_BUTTON_TEXT     = Raylib::BLACK
-      REFLOW_BUTTON_DISABLED = Raylib::GRAY
+      REFLOW_BUTTON_BG       = Chrome.control
+      REFLOW_BUTTON_TEXT     = Chrome.ink
+      REFLOW_BUTTON_DISABLED = Chrome.hint
 
       # The `-`/`+` pair, whose `enabled` state is the clamp made
       # visible: at 20 and at 200 the button that cannot move the number

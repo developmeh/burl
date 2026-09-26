@@ -713,7 +713,7 @@ module Burl
       private def draw_theme_editor : Nil
         px, py, pw, ph = theme_panel_bounds
         Raylib.draw_rectangle(px, py, pw, ph, Palette.background)
-        draw_thin_outline(px, py, pw, ph, Raylib::DARKGRAY)
+        draw_thin_outline(px, py, pw, ph, Chrome.border)
         record_thin_outline("panel.theme_editor.border", px, py, pw, ph)
 
         # raygui sizes its own control text from a global style property
@@ -744,7 +744,7 @@ module Burl
         inner_x = px + THEME_PAD
         inner_w = pw - 2 * THEME_PAD
 
-        draw_text(theme.name, inner_x, py + THEME_ROW_NAME, MENU_FONT_SIZE, Raylib::BLACK)
+        draw_text(theme.name, inner_x, py + THEME_ROW_NAME, MENU_FONT_SIZE, Chrome.ink)
         # The attribution, truncated to the panel rather than wrapped.
         # It is here because `theme.cr` put `author`/`licence` on the
         # struct for exactly this: a derived scheme that loses its
@@ -754,7 +754,7 @@ module Burl
         credit = Footer.truncate("#{theme.author} -- #{theme.licence}", inner_w) do |s|
           measure_text(s, FOOTER_FONT_SIZE)
         end
-        draw_text(credit, inner_x, py + THEME_ROW_CREDIT, FOOTER_FONT_SIZE, Raylib::GRAY)
+        draw_text(credit, inner_x, py + THEME_ROW_CREDIT, FOOTER_FONT_SIZE, Chrome.hint)
 
         draw_theme_swatches(theme)
 
@@ -771,10 +771,10 @@ module Burl
           measure_text(s, MENU_FONT_SIZE)
         end
         draw_text(caption, inner_x, py + THEME_ROW_CAPTION,
-          MENU_FONT_SIZE, Raylib::BLACK)
+          MENU_FONT_SIZE, Chrome.ink)
         draw_text(THEME_KEY_HINT, inner_x + inner_w - hint_w,
           py + THEME_ROW_CAPTION + MENU_FONT_SIZE - FOOTER_FONT_SIZE,
-          FOOTER_FONT_SIZE, Raylib::GRAY)
+          FOOTER_FONT_SIZE, Chrome.hint)
         # The one line in this panel that changes colour to make its
         # point: an unreadable slot is reported in a colour that is
         # itself readable, which is the whole joke and also the reason
@@ -784,7 +784,7 @@ module Burl
         ratio = theme.slot_contrast(@theme_slot)
         warn = ratio && ratio < Theme::LOW_CONTRAST
         draw_text(theme_contrast_text, inner_x, py + THEME_ROW_CONTRAST,
-          FOOTER_FONT_SIZE, warn ? Raylib::MAROON : Raylib::GRAY)
+          FOOTER_FONT_SIZE, warn ? Raylib::MAROON : Chrome.hint)
 
         draw_theme_hex_field
         draw_theme_buttons
@@ -807,12 +807,12 @@ module Burl
           x, y, w, h = theme_swatch_bounds(i)
           c = theme.slot(i)
           Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8))
-          draw_thin_diagonal(x, y, w, h, Raylib::GRAY) unless Theme::SLOT_ROLES[i]
+          draw_thin_diagonal(x, y, w, h, Chrome.border_quiet) unless Theme::SLOT_ROLES[i]
           if i == @theme_slot
-            draw_thin_outline(x - 1, y - 1, w + 2, h + 2, Raylib::BLACK)
-            draw_thin_outline(x, y, w, h, Raylib::BLACK)
+            draw_thin_outline(x - 1, y - 1, w + 2, h + 2, Chrome.ink)
+            draw_thin_outline(x, y, w, h, Chrome.ink)
           else
-            draw_thin_outline(x, y, w, h, Raylib::GRAY)
+            draw_thin_outline(x, y, w, h, Chrome.border_quiet)
           end
         end
       end

@@ -41,7 +41,7 @@ module Burl
       CONFLICT_MARGIN     =  16
       CONFLICT_PAD        =  10
       CONFLICT_TITLE_H    =  26
-      CONFLICT_BORDER     = Raylib::DARKGRAY
+      CONFLICT_BORDER     = Chrome.border
       CONFLICT_BUTTON_H   = 28
       CONFLICT_BUTTON_GAP =  8
       # Lines of each side shown before the text is cut off. Three,

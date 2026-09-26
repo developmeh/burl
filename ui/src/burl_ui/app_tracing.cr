@@ -71,7 +71,7 @@ module Burl
       TRACING_CONTROL_H    =  22
       TRACING_FIELD_H      =  24
       TRACING_BUTTON_H     =  28
-      TRACING_BORDER       = Raylib::DARKGRAY
+      TRACING_BORDER       = Chrome.border
       # The refusal colour, on `SERVE_ERROR`'s terms: the one line in
       # this panel that is a warning rather than a status earns a colour
       # the rest of it does not.
@@ -511,7 +511,7 @@ module Burl
         if focused
           draw_line_edit(field, x + 4, text_y, MENU_FONT_SIZE)
         else
-          draw_text(field.text, x + 4, text_y, MENU_FONT_SIZE, Raylib::BLACK)
+          draw_text(field.text, x + 4, text_y, MENU_FONT_SIZE, Chrome.ink)
         end
         @tracing_last_field_rect = {x, row, text_w, TRACING_FIELD_H}
         row += TRACING_FIELD_H + 2

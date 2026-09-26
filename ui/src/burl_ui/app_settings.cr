@@ -1398,7 +1398,7 @@ module Burl
         # nothing paints a box around it.
         box_h = settings_form_h + settings_menu_h
         Raylib.draw_rectangle(px, py, pw, box_h, Palette.background)
-        draw_thin_outline(px, py, pw, box_h, Raylib::DARKGRAY)
+        draw_thin_outline(px, py, pw, box_h, Chrome.border)
         record_thin_outline("panel.settings.border", px, py, pw, box_h)
 
         # raygui sizes its own text from a global style property rather
@@ -1680,9 +1680,9 @@ module Burl
         x, y, w, h = track
         scroll = settings_scroll
         thumb_y, thumb_h = scroll.thumb(h)
-        Raylib.draw_rectangle(x, y, w, h, Raylib::LIGHTGRAY)
-        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Raylib::GRAY)
-        draw_thin_outline(x, y, w, h, Raylib::DARKGRAY)
+        Raylib.draw_rectangle(x, y, w, h, Chrome.control)
+        Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Chrome.thumb)
+        draw_thin_outline(x, y, w, h, Chrome.border)
       end
 
       # `Raygui.dropdown_box` takes one `;`-separated string of options
@@ -1751,7 +1751,7 @@ module Burl
         @drawn_settings_shader_button = button
         draw_text(message, text_x,
           row.y.to_i + (SETTINGS_CONTROL_H - MENU_FONT_SIZE) // 2,
-          MENU_FONT_SIZE, Raylib::BLACK)
+          MENU_FONT_SIZE, Chrome.ink)
         return unless button
         bounds = Raylib::Rectangle.new(
           x: button.x.to_f32, y: button.y.to_f32,
@@ -1898,7 +1898,7 @@ module Burl
         @drawn_settings_guidance_button = button
         draw_text(message, text_x,
           row.y.to_i + (SETTINGS_CONTROL_H - MENU_FONT_SIZE) // 2,
-          MENU_FONT_SIZE, Raylib::BLACK)
+          MENU_FONT_SIZE, Chrome.ink)
         return unless button
         bounds = Raylib::Rectangle.new(
           x: button.x.to_f32, y: button.y.to_f32,
@@ -1980,7 +1980,7 @@ module Burl
         bounds = settings_control_bounds(row)
         draw_text(text, SETTINGS_PANEL_X + 6,
           bounds.y.to_i + (SETTINGS_CONTROL_H - MENU_FONT_SIZE) // 2,
-          MENU_FONT_SIZE, Raylib::BLACK)
+          MENU_FONT_SIZE, Chrome.ink)
       end
     end
   end

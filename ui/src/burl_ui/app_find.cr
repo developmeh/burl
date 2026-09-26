@@ -90,11 +90,11 @@ module Burl
       # long "one line" is.
       FIND_QUERY_MAX_CHARS = RENAME_MAX_CHARS
 
-      FIND_LABEL    = Raylib::GRAY
-      FIND_BORDER   = Raylib::DARKGRAY
-      FIND_CARET    = Raylib::BLACK
-      FIND_CHIP_OFF = Raylib::GRAY
-      FIND_CHIP_ON  = Raylib::BLACK
+      FIND_LABEL    = Chrome.hint
+      FIND_BORDER   = Chrome.border
+      FIND_CARET    = Chrome.ink
+      FIND_CHIP_OFF = Chrome.hint
+      FIND_CHIP_ON  = Chrome.ink
 
       # `esc ↩` in the mockup's header. ASCII, for the reason
       # `Burl::UI::Footer`'s own comment gives at length: the atlas holds
@@ -603,7 +603,7 @@ module Burl
           end
           selected = index == @find_selected
           Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT) if selected
-          draw_text(row.text, FIND_TEXT_X, y, @settings.font_size, Raylib::BLACK)
+          draw_text(row.text, FIND_TEXT_X, y, @settings.font_size, Chrome.ink)
           @drawn_rows << DrawnRow.new(
             index: index, depth: 0, marker: "", title: row.text,
             text: row.text, selected: selected, rendered_as: "text",

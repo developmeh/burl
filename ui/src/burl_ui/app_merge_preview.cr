@@ -58,7 +58,7 @@ module Burl
       MERGE_PREVIEW_TITLE_H  =  26
       MERGE_PREVIEW_LINE_H   =  18
       MERGE_PREVIEW_BUTTON_H =  28
-      MERGE_PREVIEW_BORDER   = Raylib::DARKGRAY
+      MERGE_PREVIEW_BORDER   = Chrome.border
       # How many change rows the panel lists before it stops and says how
       # many it did not draw. A drain of a long-diverged copy can name
       # hundreds; a panel that grew to fit them would stop being a panel.

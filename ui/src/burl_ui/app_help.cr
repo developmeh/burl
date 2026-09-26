@@ -42,7 +42,7 @@ module Burl
       HELP_PANEL_MARGIN =  16
       HELP_PANEL_PAD    =  10
       HELP_LINE_H       =  16
-      HELP_BORDER       = Raylib::DARKGRAY
+      HELP_BORDER       = Chrome.border
 
       # Rebuilt fresh every time the "help" action opens the panel
       # (`app_actions.cr`), the same "nothing here survives a close"

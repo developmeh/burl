@@ -292,8 +292,8 @@ module Burl
       # both, the same pair the settings panel outlines itself with --
       # this is chrome around the app's own paper colour, not a second
       # toolkit's grey box over it (ADR-0018).
-      FILE_BROWSER_BORDER = Raylib::DARKGRAY
-      FILE_BROWSER_LABEL  = Raylib::DARKGRAY
+      FILE_BROWSER_BORDER = Chrome.border
+      FILE_BROWSER_LABEL  = Chrome.text
       # An error in the hint line, in the same red
       # `CONTEXT_ATTACHMENT_ARMED_COLOR` uses for the other place in this
       # app where a line of text has to say "this did not go well".
@@ -1943,7 +1943,7 @@ module Burl
       # ## Colour
       #
       # None of its own, deliberately. The mark draws in the same
-      # `Raylib::BLACK` the row's own name draws in, so this adds no
+      # `Chrome.ink` the row's own name draws in, so this adds no
       # seventeenth stock chrome colour to the pile #171 is filed
       # against, and nothing here has to be revisited when that ticket
       # gives the furniture a themed palette -- the mark will follow the
@@ -1961,7 +1961,7 @@ module Burl
       # brighter shape and stop meaning anything.
       private def draw_browser_mark(kind : BrowserMark::Kind, x : Int32,
                                     row_top : Int32, selected : Bool) : Nil
-        ink = Raylib::BLACK
+        ink = Chrome.ink
         behind = selected ? HIGHLIGHT : Palette.background
         my = BrowserMark.mark_top(row_top, ROW_HEIGHT)
         case kind
@@ -2034,7 +2034,7 @@ module Burl
         # -- a title that grew with the *document* font would push the
         # list around every time the reading size changed.
         draw_text(browse_title, x + FILE_BROWSER_PAD,
-          y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Raylib::BLACK)
+          y + (FILE_BROWSER_TITLE_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, Chrome.ink)
         draw_hrule(x + 1, y + FILE_BROWSER_TITLE_H, w - 2, FILE_BROWSER_BORDER)
         if source = browse_source_line
           draw_text(source, x + FILE_BROWSER_PAD, y + FILE_BROWSER_TITLE_H + 2,
@@ -2121,7 +2121,7 @@ module Burl
           # rule that would then be one pixel from failing. `Footer.truncate`
           # measures with the same `#measure_text` that draws it.
           label = Footer.truncate(entry_label(entry), text_w) { |s| measure_text(s, @settings.font_size) }
-          draw_text(label, text_x, row_y, @settings.font_size, Raylib::BLACK)
+          draw_text(label, text_x, row_y, @settings.font_size, Chrome.ink)
         end
       end
 

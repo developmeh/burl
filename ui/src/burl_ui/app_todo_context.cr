@@ -157,9 +157,9 @@ module Burl
       # between hardware GL and llvmpipe, which would make these goldens
       # meaningful only on the renderer they were recorded with. Every
       # border below is two filled rects, an outer and an inner.
-      TODO_CONTROL_BG   = Raylib::LIGHTGRAY
-      TODO_CONTROL_TEXT = Raylib::BLACK
-      TODO_DISABLED     = Raylib::GRAY
+      TODO_CONTROL_BG   = Chrome.control
+      TODO_CONTROL_TEXT = Chrome.ink
+      TODO_DISABLED     = Chrome.hint
 
       # What a control says when the line has no such token, and what the
       # first entry of every one of the three dropdowns is. It is a real
@@ -427,12 +427,12 @@ module Burl
       TODO_CAL_NAV_W     = 18
 
       TODO_CAL_BG       = Raylib::RAYWHITE
-      TODO_CAL_BORDER   = Raylib::LIGHTGRAY
-      TODO_CAL_TEXT     = Raylib::DARKGRAY
-      TODO_CAL_SPILL    = Raylib::GRAY
-      TODO_CAL_SELECTED = Raylib::DARKGRAY
+      TODO_CAL_BORDER   = Chrome.rule
+      TODO_CAL_TEXT     = Chrome.text
+      TODO_CAL_SPILL    = Chrome.hint
+      TODO_CAL_SELECTED = Chrome.control_on
       TODO_CAL_ON_TEXT  = Raylib::RAYWHITE
-      TODO_CAL_FOCUS    = Raylib::LIGHTGRAY
+      TODO_CAL_FOCUS    = Chrome.selection_dim
       # The ring every calendar draws around today, which here is a bar
       # under it -- a ring is `draw_rectangle_lines` and that primitive
       # is not available to a golden (see `TODO_CONTROL_BG`).
