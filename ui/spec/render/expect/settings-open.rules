@@ -115,9 +115,12 @@ settings_scroll 0 14 20
 # panel's height. `overlay_budget.top_for` pulled the panel up by the
 # same 22 to keep it above the footer, and -1 is the 1px of border slack
 # over a panel whose top edge is now y=0: **it ends exactly on the
-# footer and there is no room left at this window.** The next row added
-# to that strip does not fit here, and `settings-small-window` is where
-# it stops fitting first.
+# footer and there is no room left to slide at this window.** The next
+# row added to that strip still fits: the strip cannot scroll, so
+# `Overlay::Scroll.fit` gives up a form row for it -- 13 of the 20 on
+# screen instead of 14, at y 4 -- and no invariant fails. That quiet loss is
+# the cost, and `settings-small-window` is where it bites hardest. (This
+# used to say the next row does not fit, which the code does not do.)
 region panel.settings 39 -1 302 432
 # `panel` is the same rectangle under the name that means every panel
 # (ADR-0024 §10), emitted after `panel.settings` so the specific name
