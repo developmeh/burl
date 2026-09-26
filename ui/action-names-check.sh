@@ -100,8 +100,8 @@ resolve() { # stdin: one name per line, possibly a CONSTANT -> stdout: literals
   # check exists for pass. Each runs from its `def` to the first line
   # that is only `end` at the def's own indentation.
   for table in $(grep -oP '^\s*actions\.merge!\(\K[a-z_]+_actions(?=\)\s*$)' "$work/build-actions") \
-               $(grep -oP '@actions = build_actions(\.merge\([a-z_]+_actions\))+' src/burl_ui/app.cr \
-                 | grep -oP '\.merge\(\K[a-z_]+_actions(?=\))'); do
+               $(grep -oP '@actions = build_actions(\.merge!?\([a-z_]+_actions\))+' src/burl_ui/app.cr \
+                 | grep -oP '\.merge!?\(\K[a-z_]+_actions(?=\))'); do
     file="$(grep -rlP "^\s*private def ${table} : Hash\(String, Proc\(Nil\)\)" src/burl_ui/ | head -1)"
     if [ -z "$file" ]; then
       echo "action-names-check: ${table} is merged into @actions and nothing under src/burl_ui defines it" >&2
