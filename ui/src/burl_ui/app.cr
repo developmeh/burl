@@ -4111,13 +4111,15 @@ module Burl
 
       # Mouse click on the tree pane at (`px`, `py`) -- a click in the
       # marker column of a row that has children toggles expand/collapse,
-      # any other click on a row selects it. Real mouse handling (in
-      # `#update`) and `#run_script`'s `"click:x:y"` steps both call this
-      # directly, the same "one path, not a scripted-only back door" rule
-      # `build_actions` follows above, just not foldable into that table
-      # since it takes coordinates rather than being zero-argument.
+      # any other click on a row selects it. Reached only through
+      # `#handle_click`, which real mouse handling, a drag's release and
+      # `#run_script`'s `"click:x:y"` steps all call, the same "one path,
+      # not a scripted-only back door" rule `build_actions` follows above,
+      # just not foldable into that table since it takes coordinates
+      # rather than being zero-argument.
       def handle_tree_click(px : Int32, py : Int32) : Nil
-        # Below the last drawable row is the footer, not more tree. Rows
+        # Below `#content_h` is not more tree: it is the offer strips and
+        # the search drawer when they are up, then the footer. Rows
         # are virtualised, so without this the arithmetic below happily
         # resolves a y inside the footer to a scrolled-past row that is
         # nowhere on screen -- selecting something the user cannot see by
@@ -4134,7 +4136,9 @@ module Burl
         return unless row = rows[row_index]?
         # Everything left of the title toggles: the indent and both gutter
         # cells. Derived from `#title_pen_x`, the expression the draw pass
-        # uses, never an estimate (#126, #208).
+        # uses, never an estimate (#126, #208). In particular it is not
+        # `TreeHit.marker_column_width`: that is #208's estimate, still
+        # spec'd in `ui/spec/tree_hit_spec.cr` and superseded here.
         # Why: docs/design/app/tree-input.md#tree-click-toggle-zone
         if row.has_children && px < title_pen_x(row, @settings.font_size)
           @tree.toggle_expand(row.item.id)
@@ -4221,16 +4225,6 @@ module Burl
         end
       end
 
-      # Mouse-down/drag/up over the tree pane, all in one place since the
-      # three phases share state no single frame's input has on its own:
-      # press records a candidate row and where the pointer started;
-      # continued movement either stays a candidate or, past
-      # `DRAG_THRESHOLD_PX`, becomes a real drag (`@drag_item_id` set,
-      # selection follows it, `@drag_target` recomputed every frame for
-      # `app_draw.cr`'s insertion-line visual); release commits a real
-      # drag or, for a press that never moved, falls back to
-      # `handle_tree_click` -- an ordinary click and a zero-distance drag
-      # are the same gesture until release decides which one happened.
       # Abandons an in-progress drag, leaving the tree exactly as it was.
       # A plain state reset, and deliberately not a "move it back" --
       # nothing has been moved yet, which is the whole reason a drag can
@@ -4241,14 +4235,25 @@ module Burl
         @drag_target = nil
       end
 
+      # Mouse-down/drag/up over the tree pane, all in one place since the
+      # three phases share state no single frame's input has on its own:
+      # press records a candidate row and where the pointer started;
+      # continued movement either stays a candidate or, past
+      # `DRAG_THRESHOLD_PX`, becomes a real drag (`@drag_item_id` set,
+      # selection follows it, `@drag_target` recomputed every frame for
+      # `app_draw.cr`'s insertion-line visual); release commits a real
+      # drag or, for a press that never moved, falls back to
+      # `#handle_click` -- an ordinary click and a zero-distance drag
+      # are the same gesture until release decides which one happened.
       private def handle_tree_mouse : Nil
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
-        # The pane, not its x-band (#211). Below the footer's top edge is
-        # the footer, and every one of the three gestures this guard
+        # The pane, not its x-band (#211). Below `#content_h` is not tree
+        # (the offer strips, the search drawer, the footer), and every one
+        # of the three gestures this guard
         # gates -- the context menu, the press half of a drag, the wheel
         # -- already had to decline a y down there on its own account
         # (`#tree_item_at` and `#handle_tree_click` both open with the
-        # same `py >= footer_y` return).
+        # same `py >= content_h` return).
         in_tree_pane = @panes.tree.contains?(mx, my)
 
         # Right-click opens the row's context menu
@@ -4297,14 +4302,6 @@ module Burl
           @drag_target = nil
         end
 
-        # #374's calendar takes its refusal beside the matrix's and for
-        # the identical reason: in that view the body pane is a month
-        # grid over an agenda, so a notch means "page" in one band and
-        # "scroll" in the other, and `PressRoute.wheel_scrolls_body?`
-        # has one answer for the whole pane. `#handle_calendar_wheel`
-        # returns false whenever the calendar is not what is on screen,
-        # so the two arms are mutually exclusive by construction --
-        # `notes.view` cannot be both values at once.
         wheel = Raylib.get_mouse_wheel_move
         @tree_scroll.scroll(-(wheel * 3).to_i) if wheel != 0 && in_tree_pane
       end
@@ -5464,6 +5461,12 @@ module Burl
         # ...and #538's armed archive. This guard is an explicit enumeration
         # of the states Escape may leave: a state not named here cannot
         # dispatch the action that would leave it.
+        #
+        # No render scenario can verify this guard. A scenario's `escape`
+        # step calls `@actions["escape"]` directly (`#run_script`'s
+        # lookup in app_script.cr) and never passes through this
+        # condition, and no script step presses a key. `archive-disarmed`
+        # proves the action, not this condition.
         # Why: docs/design/app/tree-input.md#escape-armed-archive
         if !cell_keys && Raylib::KeyboardKey::Escape.pressed? &&
            (@drag_item_id || matrix_dragging? || @armed_attachment ||
@@ -5497,15 +5500,14 @@ module Burl
         # Why: docs/design/app/tree-input.md#tree-press-routing
         #
         # **Deliberately here, inside the mode's own method, rather than
-        # before the `case @mode` in `#update`.** Fifteen modes are modal
-        # overlays -- the settings panel, the theme editor, the two
-        # menus, the icon and spell pickers, the file menu and browser,
-        # the conflict resolver and merge editor, the line conflict, help,
-        # serve, the merge preview -- and a press on furniture behind a
-        # modal belongs to the modal. An arm up there would make the
-        # drawer clickable under all fifteen, and nothing would go red:
-        # `#handle_click` has no mode gating of its own, so a scripted
-        # `click:x:y` already reaches the drawer in every mode.
+        # in `#update`, which dispatches every mode through `#mode_answer`
+        # (app_kit.cr).** Every mode `#mode_answer` maps to a panel is a
+        # modal overlay, and a press on furniture behind a modal belongs
+        # to the modal. An arm in `#update` would make the drawer
+        # clickable under every one of them, and nothing would go red:
+        # `#handle_click` offers a click to the search surface before it
+        # tests any mode, so a scripted `click:x:y` already reaches the
+        # drawer in every mode.
         # `ui/tree-press-check.sh` is what fails if this call moves.
         case PressRoute.tree_press(mx, my,
           left_pressed: Raylib::MouseButton::Left.pressed?,
