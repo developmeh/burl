@@ -1101,7 +1101,8 @@ module Burl
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         # The footer's own trigger is not a click-away. raygui's button
-        # fires on *release* (see `App#draw_footer_menu_button`), so
+        # fires on *release* (see `FooterSurface#draw` and
+        # `App#footer_menu_pressed`), so
         # without this a click on it while the menu is open would close
         # the menu here on the press and reopen it there on the release
         # -- a toggle that visibly does nothing. Left to the button,
@@ -1866,7 +1867,7 @@ module Burl
         # and a stray click outside it should not silently answer
         # "neither". Escape and Cancel are the two ways out, and the
         # footer's own menu button is inert in this mode for the same
-        # reason (`#draw_footer_menu_button`).
+        # reason (`App#footer_menu_pressed`).
         return unless Raylib::MouseButton::Left.pressed?
         return unless index = file_browser_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
         browser.select_index(index)
@@ -2076,7 +2077,7 @@ module Burl
       # burl's own drawing for anything with burl-specific behaviour. A
       # confirm/cancel pair is as stock as a control gets, it is its own
       # hit test (fires on release, inside the bounds), and there is
-      # precedent two files over in `#draw_footer_menu_button`.
+      # precedent in `App#footer_menu_pressed`.
       private def draw_file_browser : Nil
         return unless @mode == Mode::FileBrowser
         return unless browser = @file_browser

@@ -227,9 +227,10 @@ layering_rule3_violations() {
 #
 # Two arms, each with a selftest fixture only it catches:
 #
-#   A. a raylib identifier: `Raylib::` or `Raylib.`, on a word boundary,
-#      so the shard's own `RaylibCompose::` and `RaylibWidgets::` are
-#      not violations;
+#   A. a raylib identifier: `Raylib`, `Raygui` or `Rlgl` followed by `::`
+#      or `.`, on a word boundary, so the shard's own `RaylibCompose::` and
+#      `RaylibWidgets::` are not violations (raygui joined with #571 slice
+#      2, when the adapter began calling it);
 #   B. `require "raylib-cr..."`.
 #
 # **The adapter is exempt by its one path, not by its name**:
@@ -259,7 +260,7 @@ layering_rule4_violations() {
     [ "$path" = "$RULE4_ADAPTER" ] && continue
     printf '%s\n' "$text" |
       sed -E 's/#([^{].*)?$//' |
-      grep -oE '(^|[^A-Za-z0-9_])Raylib(::|\.)[A-Za-z_]*|require[[:space:]]+"raylib-cr[^"]*"' |
+      grep -oE '(^|[^A-Za-z0-9_])(Raylib|Raygui|Rlgl)(::|\.)[A-Za-z_]*|require[[:space:]]+"raylib-cr[^"]*"' |
       sed -E 's/^[^A-Za-z]//; s/[[:space:]]+/ /g; s/ /_/g' |
       while IFS= read -r token; do
         echo "$path $token names-raylib"

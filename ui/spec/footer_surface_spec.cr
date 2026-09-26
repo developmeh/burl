@@ -1,0 +1,129 @@
+require "./spec_helper"
+require "../src/burl_ui/footer_surface"
+require "./recording_canvas"
+
+# `FooterSurface` is the footer bar drawn through the composition kit
+# (#571 slice 2). The render corpus proves the move left the pixels
+# alone; these examples pin the layout arithmetic, the names and order
+# of every draw and record, and the order the surface ASKS its host --
+# which is part of what moved, because the menu trigger runs a verb in
+# the middle of the draw and the chips read after it must see its
+# effect.
+private class FakeHost
+  include Burl::UI::FooterSurface::Host
+
+  getter asked = [] of String
+  getter drawn : {String, String, RaylibCompose::Rect?}? = nil
+  property save = "saved 14:32"
+  property chips = [{"nav", true}, {"src", false}]
+  property details = "scenario.burl - 1 KB"
+  property marked : String? = nil
+
+  def footer_save_state : String
+    @asked << "save"
+    @save
+  end
+
+  def footer_chips : Array({String, Bool})
+    @asked << "chips"
+    @chips
+  end
+
+  def footer_file_details : String
+    @asked << "details"
+    @details
+  end
+
+  def footer_marked_text : String?
+    @asked << "marked"
+    @marked
+  end
+
+  def footer_menu_pressed : Nil
+    @asked << "menu_pressed"
+  end
+
+  def footer_drawn(file_text : String, save_text : String,
+                   marked : RaylibCompose::Rect?) : Nil
+    @asked << "drawn"
+    @drawn = {file_text, save_text, marked}
+  end
+end
+
+# The footer at 800x450: FOOTER_H 20 under a 430px content area.
+private RECT = RaylibCompose::Rect.new(0, 430, 800, 20)
+
+private def draw(host, canvas = RecordingCanvas.new, rect = RECT)
+  Burl::UI::FooterSurface.new(host, 14).draw(canvas, rect)
+  canvas
+end
+
+describe Burl::UI::FooterSurface do
+  it "declares the whole footer rectangle as `footer`" do
+    got = [] of {String, {Int32, Int32, Int32, Int32}}
+    Burl::UI::FooterSurface.new(FakeHost.new, 14).each_region(RECT) { |n, r| got << {n, r.to_tuple} }
+    got.should eq [{"footer", {0, 430, 800, 20}}]
+  end
+
+  it "puts the menu trigger one pixel under the rule, pinned left" do
+    Burl::UI::FooterSurface.menu_rect(RECT).should eq RaylibCompose::Rect.new(0, 431, 64, 19)
+  end
+
+  # Measure is 7px a character (RecordingCanvas), text_y is 430 + 3,
+  # and every band is y + 2 by h - 4.
+  it "draws and records every zone in the order the old draw_footer did" do
+    draw(FakeHost.new).calls.should eq [
+      "hrule footer.rule 0 430 800 Rule",
+      "button footer.menu {0, 431, 64, 19} \"menu\" 14",
+      "text \"saved 14:32\" 715 433 14 Label",
+      "record footer.save {715, 432, 77, 16}",
+      "fill {645, 432, 29, 16} Highlight",
+      "text \"nav\" 649 433 14 Ink",
+      "text \"src\" 682 433 14 Hint",
+      "record footer.chips {645, 432, 62, 16}",
+      "text \"scenario.burl - 1 KB\" 72 433 14 Label",
+      "record footer.file {72, 432, 140, 16}",
+    ]
+  end
+
+  it "asks for the save state and the chips only after the trigger has had its click" do
+    host = FakeHost.new
+    canvas = RecordingCanvas.new
+    canvas.button_fires = true
+    draw(host, canvas)
+    host.asked.should eq ["menu_pressed", "save", "chips", "details", "marked", "drawn"]
+  end
+
+  it "does not report a click the trigger did not get" do
+    host = FakeHost.new
+    draw(host)
+    host.asked.should_not contain "menu_pressed"
+  end
+
+  it "reports what reached the framebuffer: the truncated text, and no marked zone when nothing is marked" do
+    host = FakeHost.new
+    draw(host)
+    host.drawn.should eq({"scenario.burl - 1 KB", "saved 14:32", nil})
+  end
+
+  it "records footer.marked over the count where it was drawn, and reports that rectangle" do
+    host = FakeHost.new
+    host.details = "a.burl - 1 marked line"
+    host.marked = "1 marked line"
+    calls = draw(host).calls
+    # "a.burl - " is 9 characters: 72 + 63.
+    calls.last.should eq "record footer.marked {135, 432, 91, 16}"
+    host.drawn.try(&.[2]).should eq RaylibCompose::Rect.new(135, 432, 91, 16)
+  end
+
+  it "records no footer.marked when truncation cut the count off" do
+    host = FakeHost.new
+    host.details = "a-very-long-file-name.burl - 1 marked line"
+    host.marked = "1 marked line"
+    # A 300px footer leaves the file zone 300-8-77-8-62-8-72 = 65px:
+    # nine characters, so the count cannot survive.
+    calls = draw(host, rect: RaylibCompose::Rect.new(0, 430, 300, 20)).calls
+    calls.none?(&.starts_with?("record footer.marked")).should be_true
+    host.drawn.try(&.[2]).should be_nil
+  end
+end
