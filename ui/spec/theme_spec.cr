@@ -542,6 +542,34 @@ describe Burl::UI::Theme do
   #      it differs from `link` in bytes, and it is not the flat grey
   #      that `#desaturated(1.0)` would give. Both halves of "this is a
   #      link, and it goes nowhere" survive on every scheme.
+  # Plan note 188's embed card: `Palette.embed_band` is the page 7% toward
+  # the link, `Palette.embed_band_dangling` the page 3% toward prose. The
+  # two percentages are this file's second opinion on `palette.cr`'s
+  # `EMBED_BAND_MIX` and `EMBED_BAND_DANGLING_MIX`, as `MAPPING` is on the
+  # roles. Under `BURL` they must be the bytes the frames were read into,
+  # and on every page -- a dark one included -- both bands must be
+  # visible and distinct.
+  it "tints an embed card's band off the page, on light and dark pages" do
+    band = ->(t : Theme) { t.base00.toward(slot(t, MAPPING[:link]), 7) }
+    dangling = ->(t : Theme) { t.base00.toward(slot(t, MAPPING[:text]), 3) }
+
+    band.call(Theme::BURL).should eq(Theme::RGB.new(228, 236, 245))
+    dangling.call(Theme::BURL).should eq(Theme::RGB.new(240, 240, 240))
+
+    # No shipped scheme has a dark page, so one is made here: BURL's
+    # page and prose swapped.
+    dark = Theme::BURL.with_slot(0, Theme::RGB.new(30, 30, 30))
+      .with_slot(5, Theme::RGB.new(220, 220, 220))
+    (Theme::ALL + [dark]).each do |t|
+      band.call(t).should_not eq(t.base00)
+      dangling.call(t).should_not eq(t.base00)
+      band.call(t).should_not eq(dangling.call(t))
+    end
+    # On the dark page the bands lighten: toward a lighter ink, not black.
+    band.call(dark).luminance.should be > dark.base00.luminance
+    dangling.call(dark).luminance.should be > dark.base00.luminance
+  end
+
   it "draws a dangling link exactly as legibly as a live one, on every scheme" do
     Theme::ALL.each do |t|
       link = slot(t, MAPPING[:link])

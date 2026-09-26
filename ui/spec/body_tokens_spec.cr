@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/body_tokens"
+require "../src/burl_ui/body_display"
 
 # The whole-buffer tokenise lifted out of `App#body_line_tokens` by
 # ticket #34. It was previously reachable only through a private method
@@ -520,5 +521,42 @@ describe Burl::UI::BodyTokens do
           .map(&.kind).should_not contain :link
       end
     end
+  end
+end
+
+# Plan note 188, slice 1 (frame T3): the source view tokenises the drawn
+# text, where an embed has lost its id and reads as an unbound link, so
+# its `!` is found on the buffer line and widened back in here.
+describe "BodyTokens.widen_links and BodyDisplay.embed_bangs" do
+  id = "00000000000000000000000000000188"
+
+  it "colours an embed's ! as part of its link in the drawn text" do
+    buffer = "![[A nested note::#{id}|Depth 2]]"
+    runs = Burl::UI::BodyDisplay.runs(buffer)
+    drawn = Burl::UI::BodyDisplay.visible(buffer, runs)
+    bangs = Burl::UI::BodyDisplay.embed_bangs(buffer, runs)
+    bangs.should eq([0])
+    tokens = Burl::UI::BodyTokens.with_link_tokens(drawn, [] of Burl::UI::BodyTokens::Token)
+    # The drawn text alone starts the link at `[[` ...
+    tokens.map { |t| {t.start_col, t.kind} }.should eq([{1, :link}])
+    # ... and widened, at the `!`.
+    Burl::UI::BodyTokens.widen_links(tokens, bangs).map { |t| {t.start_col, t.end_col} }
+      .should eq([{0, drawn.size}])
+  end
+
+  it "maps the ! to drawn columns past an earlier bound link's hidden id" do
+    buffer = "[[Getting started::#{id}]] then ![[A::#{id}]]"
+    runs = Burl::UI::BodyDisplay.runs(buffer)
+    drawn = Burl::UI::BodyDisplay.visible(buffer, runs)
+    bangs = Burl::UI::BodyDisplay.embed_bangs(buffer, runs)
+    bangs.map { |c| drawn[c] }.should eq(['!'])
+  end
+
+  it "leaves the ! of an unbound ![[Title]] as prose" do
+    buffer = "![[A nested note]]"
+    runs = Burl::UI::BodyDisplay.runs(buffer)
+    Burl::UI::BodyDisplay.embed_bangs(buffer, runs).should be_empty
+    tokens = Burl::UI::BodyTokens.with_link_tokens(buffer, [] of Burl::UI::BodyTokens::Token)
+    Burl::UI::BodyTokens.widen_links(tokens, [] of Int32).first.start_col.should eq(1)
   end
 end

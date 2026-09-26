@@ -112,6 +112,17 @@ module Burl
       # moves around it.
       alias DanglingLink = {String?, String}
 
+      # One embed, `![[Title::<line id>]]` (plan note 188, slice 1), as
+      # LINKS OUT lists it: the line it names, the title as written, and
+      # the note holding that line -- nil when the line is gone, which
+      # the column says as `(line missing)` rather than `(new)`, because
+      # nothing about the note is new (frame T4).
+      #
+      # For the column only. `Notes#sync_links!` still makes no `ref` row
+      # for an embed, and backlinks and `DISTINCT` are slice 2's; the
+      # frames draw this list, so slice 1 takes its UI half.
+      record EmbedLink, line_id : String, target : String, source : Note?
+
       # --- ticket #56: what the two link queries were computed from -----
       #
       # The CONTEXT column's two `links` queries used to run on every
@@ -216,16 +227,21 @@ module Burl
       # test meaningful. `Fingerprint` carries each array's size for the
       # one place that is not true (`App#reset_to!` clears `@links_out`
       # in place).
+      #
+      # `embeds` is the third input since plan note 188: a missing line's
+      # `(line missing)` row comes from it, on the dangling list's clock.
       struct LinksOutRowsKey
         getter links_out : RaylibWidgets::Fingerprint(Note)
         getter dangling : RaylibWidgets::Fingerprint(DanglingLink)
+        getter embeds : RaylibWidgets::Fingerprint(EmbedLink)
 
         def initialize(@links_out : RaylibWidgets::Fingerprint(Note),
-                       @dangling : RaylibWidgets::Fingerprint(DanglingLink))
+                       @dangling : RaylibWidgets::Fingerprint(DanglingLink),
+                       @embeds : RaylibWidgets::Fingerprint(EmbedLink))
         end
 
         def ==(other : LinksOutRowsKey) : Bool
-          @links_out == other.links_out && @dangling == other.dangling
+          @links_out == other.links_out && @dangling == other.dangling && @embeds == other.embeds
         end
       end
 
@@ -1660,13 +1676,41 @@ module Burl
       # not the shape.
       def refresh_links_out : Nil
         key = context_links_key
-        @links_out = @links_out_memo.get(key) do
+        linked = @links_out_memo.get(key) do
           if id = @body_note_id
             @notes.links_out(id)
           else
             [] of Note
           end
         end
+        @links_out = with_embed_sources(linked)
+      end
+
+      # `linked` plus every note an embed draws a line from and the query
+      # did not already name (plan note 188, slice 1: frame T2's
+      # `-> A nested note`). Resolved rows, so a click goes to the note.
+      #
+      # `linked` itself when there is nothing to add, which is almost
+      # always, so `LinksOutRowsKey`'s identity test stays as cheap as it
+      # was. Otherwise composed once per change of either input and
+      # handed back by identity, for the same reason.
+      @links_out_linked = [] of Note
+      @links_out_embeds = [] of EmbedLink
+      @links_out_composed = [] of Note
+
+      private def with_embed_sources(linked : Array(Note)) : Array(Note)
+        return linked if @embed_links.none?(&.source)
+        unless linked.same?(@links_out_linked) && @embed_links.same?(@links_out_embeds)
+          composed = linked.dup
+          @embed_links.each do |embed|
+            next unless source = embed.source
+            composed << source unless composed.any? { |note| note.id == source.id }
+          end
+          @links_out_linked = linked
+          @links_out_embeds = @embed_links
+          @links_out_composed = composed
+        end
+        @links_out_composed
       end
 
       # The links whose text names no note. Recomputed on the events
@@ -1710,17 +1754,54 @@ module Burl
       # with `==` -- mutating the very array the memo is holding would
       # make every comparison trivially true and leave a link's colour
       # one flush behind for as long as the note stayed selected.
+      #
+      # `@embed_links` is computed in the same pass and on the same clock
+      # (plan note 188). An embed's id is a line id, which `#resolve_ref`
+      # would look up as a note and miss, so an embed is judged by its
+      # line instead: it is in `@dangling_links` exactly when the line is
+      # gone. That list colours the body, so the source view draws a live
+      # embed in `Palette.link` and a missing one greyed, as T3 and T4
+      # do, and an embed inside a sentence is coloured by the same rule.
+      # `#links_out_rows` keeps a missing one out of the `(new)` rows.
       def refresh_dangling_links! : Nil
         unless @body_note_id
           @dangling_links = [] of DanglingLink
+          @embed_links = [] of EmbedLink
+          @embed_line_ids = [] of String
           return
         end
+        text = body_text
         found = [] of DanglingLink
-        Burl::WikiLinks.distinct(body_text).each do |ref|
+        embeds = [] of EmbedLink
+        line_ids = [] of String
+        # Only an embed that draws as a card is listed (the coordinator's
+        # ruling on ba186c62): the renderer's own predicate, over a parse
+        # of this body, and only a markdown note draws cards at all.
+        cards = @body_format == "markdown" ? card_embed_ids(text) : Set(String).new
+        Burl::WikiLinks.distinct(text).each do |ref|
+          if ref.transclude && (line_id = ref.id)
+            source = @notes.blocks.find(line_id).try { |block| @notes.find(block.note_id) }
+            line_ids << line_id
+            embeds << EmbedLink.new(line_id, ref.target, source) if cards.includes?(line_id)
+            # Dangling exactly when its line is gone: `#resolve_ref` looks
+            # the id up as a note and would call every embed dangling.
+            # This colours the body, card or not.
+            found << {ref.id, ref.target} unless source
+            next
+          end
           found << {ref.id, ref.target} unless @notes.resolve_ref(ref)
         end
         @dangling_links = found
+        @embed_links = embeds
+        @embed_line_ids = line_ids
       end
+
+      @embed_links = [] of EmbedLink
+      # Every embed's line id, card or not: what `#links_out_rows` keeps
+      # out of the `(new)` rows. An embed that draws as a `!` and a link is
+      # listed nowhere in LINKS OUT, rather than as a note that does not
+      # exist.
+      @embed_line_ids = [] of String
 
       # --- ticket #42: saying what just got linked ----------------------
       #
@@ -2074,15 +2155,22 @@ module Burl
       # the half that grows fastest as a note gains links.
       def links_out_rows : Array(String)
         key = LinksOutRowsKey.new(RaylibWidgets::Fingerprint.of(@links_out),
-          RaylibWidgets::Fingerprint.of(@dangling_links))
+          RaylibWidgets::Fingerprint.of(@dangling_links),
+          RaylibWidgets::Fingerprint.of(@embed_links))
         @links_out_rows_memo.get(key) do
           dangling = @dangling_links.reject do |(id, target)|
             id.nil? && @links_out.any? { |note| note.title.compare(target, case_insensitive: true) == 0 }
           end
+          # A missing embed is in `@dangling_links` (it colours the body);
+          # it is listed from `@embed_links` instead (plan note 188), and a
+          # missing line says so rather than `(new)` (frame T4). A live
+          # one is among `@links_out` already.
+          dangling = dangling.reject { |(id, _)| id && @embed_line_ids.includes?(id) }
+          missing = @embed_links.compact_map { |e| "#{e.target} (line missing)" unless e.source }
           # The text half, which is all a dangling link has: its id names
           # nothing here by definition, and `Ref#display` has never
           # included it.
-          @links_out.map(&.title) + dangling.map { |(_, target)| "#{target} (new)" }
+          @links_out.map(&.title) + dangling.map { |(_, target)| "#{target} (new)" } + missing
         end
       end
 

@@ -710,7 +710,29 @@ module Burl
       #     whole-buffer `cmark` re-parse on the other side of the
       #     trade, and the ordinary case is under a twentieth of a
       #     microsecond.
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment)}
+      #   - **`@embed_generation`** (plan note 188, slice 1): an embed,
+      #     `![[Title::<line id>]]`, draws *another* note's line, read with
+      #     `Blocks#find` on a miss. Nothing else in this key can see that
+      #     line move, since it lives outside the buffer, the note and
+      #     everything above. A counter rather than the embedded texts: the
+      #     texts would cost a query per embed per frame to compare, and the
+      #     plan names the two events that can move one -- this session
+      #     flushing a note (`#write_body!`) and another writer landing
+      #     (`#adopt_external_change_work!`). Both bump it, and a bump the
+      #     host did not need costs one re-layout.
+      #
+      #     **Those two events were not all of them** (found by the
+      #     coordinator's seat on ba186c62). This session writes notes by
+      #     other paths than the body editor -- a rename, a tick from the
+      #     TASKS overlay, a delete or an archive -- and `data_version`
+      #     does not move for a connection's own commits. So the last
+      #     entry, `#embed_writes_key`, is the choke point every local
+      #     write already ends in: `TreeView#replace_items`, which
+      #     rebuilds the tree's row array. `ContextLinksKey` keys on the
+      #     same identity for the same reason and argues the invariant at
+      #     length. It is nil for a note with no card, so expanding a tree
+      #     row re-lays-out only a note that embeds something.
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), UInt64, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -1405,6 +1427,10 @@ module Burl
       # final `]` is already outside, and `pos.col == ref.start` is
       # excluded here because the first character is one of the two
       # places the caret is allowed to be.
+      #
+      # An embed, `![[Title::<line id>]]` (plan note 188), is one token
+      # with its `!`: `WikiLinks` widens the `Ref` over the prefix, so
+      # `ref.start` is the `!` and a caret between it and `[[` is inside.
       #
       # **An image anchor deliberately does not come through here, and
       # the reason is the paragraph above** (#91). The atomicity this
@@ -3464,12 +3490,15 @@ module Burl
         # other field here unchanged, and the CONTEXT column beside it
         # already agrees. See the declaration for why the list rather
         # than a digest of it, and for what it costs.
+        # The embed generation is last (plan note 188): a line another
+        # note holds, drawn here, moves with none of the above moving.
         key = {@body_format, @body_note_id, @settings.font_size, @body_pane_width,
                @rich_spans, @dangling_links, Palette.generation,
                @table_cell, table_cell_text, @table_cell_editor.try(&.cursor.col),
                @settings.image_scale_percent_clamped, hide_completed_tasks?,
                @body_view, body_visible_rows, matrix_scroll_offsets,
-               calendar_month_key, calendar_agenda_offset, @attachments}
+               calendar_month_key, calendar_agenda_offset, @attachments,
+               @embed_generation, embed_writes_key}
         @body_structured_memo.get(@body_editor, key) do
           # A new texture pass (#477): the lines this block returns
           # replace every span the last build made, so the thumbnails
@@ -3564,9 +3593,26 @@ module Burl
       # memoised -- `@body_format` has been the first element of the key
       # since the key existed, so the format that picks the walk is
       # already the format that invalidates it.
+      # `StructuredKey`'s last entry: the identity of the tree's row array
+      # while this note draws a card, else nil. See the declaration.
+      private def embed_writes_key : RaylibWidgets::Fingerprint(RaylibWidgets::TreeView::Row(Note))?
+        RaylibWidgets::Fingerprint.of(@tree.visible_rows) unless @embed_links.empty?
+      end
+
       private def body_line_tokens(editor : RaylibWidgets::TextEditor = @body_editor) : Array(Array(RaylibWidgets::SyntaxHighlighter::Token))
         @body_tokens_memo.get(editor, {@body_format, @body_extension}) do |lines|
-          BodyTokens.for_lines(lines, code_language, markdown: @body_format == "markdown")
+          tokens = BodyTokens.for_lines(lines, code_language, markdown: @body_format == "markdown")
+          # The drawn copy has lost the ids that make an embed an embed,
+          # so its `!` is asked of the buffer line (plan note 188, T3).
+          # Lines are shared between the two editors; only columns differ.
+          if editor.same?(@body_editor)
+            tokens
+          else
+            hidden = body_hidden_runs
+            tokens.map_with_index do |row, i|
+              BodyTokens.widen_links(row, BodyDisplay.embed_bangs(@body_editor.line(i), hidden[i]? || BodyDisplay::NONE))
+            end
+          end
         end
       end
 

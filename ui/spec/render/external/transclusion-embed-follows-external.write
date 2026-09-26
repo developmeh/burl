@@ -1,0 +1,1 @@
+frame:2:UPDATE blocks SET text = 'Depth 3, rewritten by another writer while the host was on screen.' WHERE stable_id = '00000000000000000000000000000188'

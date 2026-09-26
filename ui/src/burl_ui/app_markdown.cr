@@ -195,10 +195,48 @@ module Burl
         # for a document with no blocks at all -- but leaving one pass's
         # value visible to the next is exactly the shape of bug the two
         # counters above are armed here to avoid.
+        forget_card_margin!
         @md_indent = 0
         Markdown.blocks(document).each_with_index do |block, i|
-          lines << StyledLine.new([] of StyledSpan, 0) unless i.zero?
+          # ...unless an embed card just left its margin row here (plan note
+          # 188, app_embed.cr): that row already separates the two blocks.
+          lines << StyledLine.new([] of StyledSpan, 0) unless i.zero? || @md_card_margin_at == lines.size
           append_block(lines, block, 0)
+        end
+        lines
+      end
+
+      # True while `#embedded_block_lines` lays another note's line out
+      # inside this pass (plan note 188). Read by `#attach_source`, by the
+      # image and attachment arms (which would resolve against *this*
+      # note's attachments), by `#append_list` (this note's task ordinals
+      # and hide-done filter), and by `#append_paragraph_with_embeds`,
+      # whose check of it is the whole of depth one.
+      @md_embedding = false
+
+      # `node`, one line of ANOTHER note parsed alone, laid out at `base`
+      # inside this pass for an embed card (plan note 188, app_embed.cr).
+      #
+      # The pass's per-pass state is swapped to that line for the length
+      # of it and put back: its source, so anything reading `@md_source`
+      # reads offsets against the text they came from (the first cut of the
+      # depth fix read the host's, which stopped a cycle by accident and
+      # hid the missing guard from its own mutation); and its indent, which
+      # the line's block rewrites; and #574's `@md_align_source`, the
+      # same source as a table, or a card's offsets would read the host's.
+      # the line's block rewrites. Here rather than in app_embed.cr because
+      # this file owns that state (`checks.burl-seams`).
+      private def embedded_block_lines(text : String, node : Markdown::Node, base : Int32) : Array(StyledLine)
+        saved = {@md_embedding, @md_indent, @md_source, @md_source_lines, @md_align_source}
+        @md_embedding = true
+        @md_source = text
+        @md_align_source = SourceAlign::Source.new(text)
+        @md_source_lines = text.split('\n')
+        lines = [] of StyledLine
+        begin
+          append_block(lines, node, base)
+        ensure
+          @md_embedding, @md_indent, @md_source, @md_source_lines, @md_align_source = saved
         end
         lines
       end
@@ -318,7 +356,12 @@ module Burl
           # rows and cells hold no literal of their own, so every cell
           # in the table concatenated into one wrapped paragraph with no
           # grid, no alignment and no row boundaries (ticket #84).
-          append_wrapped(lines, inline_spans(node, Palette.text, size), indent)
+          #
+          # A paragraph holding an embed alone on one of its lines draws it
+          # as a card between its prose runs (plan note 188, app_embed.cr).
+          unless Markdown.paragraph?(node) && append_paragraph_with_embeds(lines, node, indent)
+            append_wrapped(lines, inline_spans(node, Palette.text, size), indent)
+          end
         end
       end
 
@@ -415,7 +458,9 @@ module Burl
           # under a finished item -- it is part of that item -- and it
           # is also the only one available here, since the sub-list is a
           # child of the node being skipped.
-          next if hide_completed_tasks? && item.tasklist_item? &&
+          # An embedded done task stays visible under the host's Hide done
+          # (Paul, 2026-09-26); the filter is the host's (plan note 188).
+          next if !@md_embedding && hide_completed_tasks? && item.tasklist_item? &&
                   item.tasklist_item_checked?
           content_indent = indent + measure_text(marker, size)
           first_line = lines.size
@@ -452,7 +497,7 @@ module Burl
           # 1-based with 0 as its zero value, and Crystal reads
           # `array[-1]?` as the *last* element -- so an unset line would
           # silently address the bottom of the note instead of missing.
-          if item.tasklist_item? && item.tasklist_item_line > 0 &&
+          if !@md_embedding && item.tasklist_item? && item.tasklist_item_line > 0 &&
              (raw = @md_source_lines[item.tasklist_item_line - 1]?) &&
              (hidden = Burl::MarkdownDisplay.hidden(raw)) &&
              (shown = Markdown.without_run(item, hidden.at, hidden.run))
@@ -501,7 +546,7 @@ module Burl
           # not interactive. `#todotxt_lines` states that limitation for
           # its own view and this is the same one, arrived at through
           # `.ordinals` rather than through a comparison here.
-          toggle = if item.tasklist_item? && (line = item.tasklist_item_line) > 0
+          toggle = if !@md_embedding && item.tasklist_item? && (line = item.tasklist_item_line) > 0
                      @md_task_ordinals[line - 1]?
                    end
           marker_span = StyledSpan.new(marker, Palette.marker, size,
@@ -1084,7 +1129,16 @@ module Burl
       private def append_inline(spans : Array(StyledSpan), node : Markdown::Node,
                                 color : Raylib::Color, size : Int32,
                                 face : Fonts::Face = Fonts::Face::Regular, strike : Bool = false) : Nil
-        node.children.each do |child|
+        append_inline_nodes(spans, node.children, color, size, face, strike)
+      end
+
+      # `#append_inline` over a run of sibling nodes rather than one node's
+      # children: what a paragraph split around an embed card hands over
+      # (plan note 188, `#append_paragraph_with_embeds`).
+      private def append_inline_nodes(spans : Array(StyledSpan), nodes : Array(Markdown::Node),
+                                      color : Raylib::Color, size : Int32,
+                                      face : Fonts::Face = Fonts::Face::Regular, strike : Bool = false) : Nil
+        nodes.each do |child|
           case
           when child.type.text?
             first = spans.size
@@ -1162,7 +1216,14 @@ module Burl
             # attachment to the OS's default handler, exactly as the
             # CONTEXT column's ATTACHMENTS row does. See ADR-0019, which
             # was rejected in favour of precisely that.
-            append_image(spans, child, size, face, strike)
+            #
+            # Inside an embed card the image would resolve against THIS
+            # note's attachments, not the source's, so it is its alt text.
+            if @md_embedding
+              append_inline(spans, child, color, size, face, strike)
+            else
+              append_image(spans, child, size, face, strike)
+            end
           when child.type.linebreak?
             # A GFM hard break -- two trailing spaces, or a backslash --
             # now ends the line for real (ticket #86). It was a space
@@ -1244,7 +1305,9 @@ module Burl
         # question it left open -- "probably yes", because a note is
         # edited before it is complete and a reference to an attachment
         # somebody has not added yet should read as the text they typed.
-        if !url.empty? && (attachment = AttachmentRefs.resolve(@attachments, url))
+        # Not inside an embed card, whose line is another note's and whose
+        # attachments this note does not hold (plan note 188).
+        if !url.empty? && !@md_embedding && (attachment = AttachmentRefs.resolve(@attachments, url))
           append_attachment_chip(spans, node, url, attachment, size, face, strike)
           return
         end
@@ -1356,91 +1419,6 @@ module Burl
           at = ref.end_index
         end
         spans << StyledSpan.new(text[at..], color, size, face: face, strike: strike) if at < text.size
-      end
-
-      # Gives the spans `spans[first..]` -- everything one text or code
-      # node just produced -- the source offset of each character (#476).
-      #
-      # After the fact rather than threaded through
-      # `#append_text_with_links`, because that method and
-      # `BodyDisplay.strip` are what make the drawn text differ from the
-      # source, and `SourceAlign` exists so that neither has to report
-      # what it removed.
-      private def attach_source(spans : Array(StyledSpan), first : Int32, node : Markdown::Node) : Nil
-        return if node.source_start < 0 || first >= spans.size
-        attach_source(spans, (first...spans.size).to_a, node.source_start, node.source_end)
-      end
-
-      # The general case: `indices` of `spans`, in drawn order, share one
-      # source range.
-      private def attach_source(spans : Array(StyledSpan), indices : Enumerable(Int32),
-                                from : Int32, to : Int32,
-                                source : SourceAlign::Source = @md_align_source) : Nil
-        drawn = String.build { |io| indices.each { |i| io << spans[i].text } }
-        offsets = SourceAlign.align(drawn, source, from, to)
-        at = 0
-        indices.each do |i|
-          n = spans[i].text.size
-          spans[i] = spans[i].copy_with(src: offsets[at, n])
-          at += n
-        end
-      end
-
-      # A code block's lines are built straight into `lines` rather than
-      # as one run of spans, and its source range starts at the opening
-      # fence -- whose info string (`crystal`) is exactly the text a
-      # greedy alignment would wrongly match first. So the fence line is
-      # stepped over here, and each drawn line is aligned against its own
-      # source line.
-      private def attach_code_block_source(lines : Array(StyledLine), first_line : Int32,
-                                           node : Markdown::Node) : Nil
-        from, to = node.source_start, node.source_end
-        return if from < 0
-        # Every read here goes through `@md_align_source` (#574): slicing
-        # or searching the `String` by character walks from its first
-        # byte, per code block and per line of one.
-        if @md_align_source.fence?(from, to)
-          newline = @md_align_source.index('\n', from)
-          return unless newline && newline < to
-          from = newline + 1
-        end
-        # One drawn line per source line, so each is aligned against its
-        # own line only: a blank line or an indent can then never borrow
-        # a neighbour's whitespace.
-        (first_line...lines.size).each do |k|
-          break if from >= to
-          stop = @md_align_source.index('\n', from) || to
-          stop = to if stop > to
-          spans = lines[k].spans
-          attach_source(spans, (0...spans.size).to_a, from, stop) unless spans.empty?
-          from = stop + 1
-        end
-      end
-
-      # `@md_markup`'s ranges, depth first. A code span's range from cmark
-      # stops inside its backticks, so it is grown over them here; every
-      # other kind already runs from marker to marker. Read through the
-      # pass's `SourceAlign::Source`, not the `String`, for #574's reason:
-      # a code span deep in a long non-ASCII note otherwise pays a walk
-      # from the first byte per backtick it looks at.
-      private def markup_ranges(node : Markdown::Node, source : SourceAlign::Source,
-                                into = [] of {Int32, Int32}) : Array({Int32, Int32})
-        node.children.each do |child|
-          a, b = child.source_start, child.source_end
-          if a >= 0 && !child.type.text? && !child.type.code_block?
-            if child.type.code?
-              while a > 0 && source[a - 1] == '`'
-                a -= 1
-              end
-              while b < source.size && source[b] == '`'
-                b += 1
-              end
-            end
-            into << {a, b}
-          end
-          markup_ranges(child, source, into)
-        end
-        into
       end
     end
   end

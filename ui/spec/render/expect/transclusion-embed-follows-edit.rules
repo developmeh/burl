@@ -1,0 +1,14 @@
+# Plan note 188, slice 1, the AC's second half IN this session: edit the
+# source line in `A nested note`, leave edit mode (which flushes), select
+# the host, and the card shows the edit.
+#
+# The caret is put on the line with a click, because a scripted `down` in
+# edit mode moves the tree's selection, not the caret. The host is
+# selected with a click too: a `down` straight after the Escape was
+# observed to be swallowed (selection 4, not 5) and was not chased.
+#
+# The absence control is transclusion-embed-nav.
+mode Tree
+selected 5
+body_drawn Second root note\n\nThe claim I keep citing, which lives in another note and follows it:\n\nA nested note ›\nEdited here:Depth 2, with a bold claim, an italic aside, and some inline code.\n\nAnd my own line after it, back at the host's margin with a blank row between.
+links_out A nested note

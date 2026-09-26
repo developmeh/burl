@@ -1,0 +1,15 @@
+# Plan note 188, slice 1, frame T3: the host in edit mode draws its
+# source, with the 34-character `::<line id>` run hidden as a bound
+# link's id is. No card: the rendered path is taken only outside edit
+# mode.
+#
+# `body_links` reports the reference as one link, NOT dangling -- the
+# source view colours an embed by its line, and this line exists. The
+# `!` drawn in the link colour is in the golden, not here: the manifest
+# records a link by target, not by its first column.
+mode EditBody
+selected 5
+body_lines 5
+body_links A nested note
+body_links_dangling none
+links_out A nested note
