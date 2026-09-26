@@ -1136,6 +1136,30 @@ describe Burl::Merkle do
           merkle.garbage_walks.should eq(walks + 1)
         end
       end
+
+      # The first-edit autosave stall: burl-ui's autosave asks this and
+      # never `#garbage_bytes`, so it must never walk -- nil where only a
+      # walk could answer, and the memo dropped rather than kept stale.
+      it "known_garbage_bytes answers from the memo and never walks" do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          note = notes.create(nil, "Churn")
+          5.times { |i| notes.set_body(note.id, "revision #{i}") }
+          merkle = Burl::Merkle.new(db.db)
+          merkle.known_garbage_bytes.should be_nil
+          merkle.garbage_walks.should eq(0)
+
+          t0 = Time.utc
+          merkle.garbage_bytes(at: t0)
+          merkle.known_garbage_bytes(at: t0).should eq(merkle.garbage_bytes(at: t0))
+          merkle.garbage_walks.should eq(1)
+
+          notes.merkle.prune_checkpoints!(0, 0, 0).should be > 0
+          merkle.known_garbage_bytes(at: t0 + Burl::Merkle::GARBAGE_REWALK_WINDOW).should be_nil
+          merkle.garbage_walks.should eq(1)
+          merkle.known_garbage_bytes(at: t0 + Burl::Merkle::GARBAGE_REWALK_WINDOW).should be_nil
+        end
+      end
     end
 
     it "counts the edge rows that cascade, not only the bodies" do

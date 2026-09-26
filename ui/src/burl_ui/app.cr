@@ -1955,9 +1955,49 @@ module Burl
       # holding. See the `db` getter above for why that distinction is
       # load-bearing now that `#open_database!` exists.
       #
-      # Called from `ui.cr` after the frame loop and before
-      # `Raylib.close_window`; see the note there on why that order is no
-      # longer a constraint.
+      # **Two halves since the first-edit stall's fix, split by the
+      # window.** This one is everything that needs the window or its GL
+      # context, and `ui.cr` calls it *before* `Raylib.close_window`.
+      # `#close_database!` is everything that needs only the file, and
+      # `ui.cr` calls it *after* -- Paul, 2026-09-26: "the chrome can go
+      # away immediatly and the process can cleanup". The database work
+      # moved because it now carries the gate's full garbage walk (841 ms
+      # on a copy of burl.burl) and any compaction that walk fires, and
+      # nobody should watch a frozen window through either.
+      def shutdown! : Nil
+        # #331, and first rather than last on purpose. This is a
+        # *preferences* write, and a preferences write must never be
+        # able to cost somebody the save of their notes -- so it happens
+        # before the database work, where a failure it does not swallow
+        # would still be a failure of its own and not of `@db.save`.
+        # `#remember_window_size!` swallows them all anyway, which is
+        # `Settings.load`'s tolerance for a broken config file pointed
+        # in the other direction. It reads the window, so it is this
+        # half's by necessity.
+        remember_window_size!
+        remember_context_pane_width!
+        # `dirty?` rather than the mode, for the reason spelled out on
+        # `#open_database!` -- and it is not hypothetical here either:
+        # quitting through the menu (Ctrl+E, type, F10, Quit) leaves the
+        # mode at `FileMenu`, so the mode-gated flush this used to do
+        # would silently drop the last edit on the way out. In this half
+        # rather than the other because it is one cheap `UPDATE`, and the
+        # edit should be in the file before the window that showed it
+        # goes.
+        flush_body! if @body_autosaver.dirty?
+        # The GPU's turn (#87, ADR-0029). `ui.cr` calls this method
+        # *before* `Raylib.close_window`, and `UnloadTexture` after that
+        # window is gone is a call into a destroyed GL context -- the same
+        # trap `app_context_menu.cr` documented for `UnloadNuklear` before
+        # ADR-0018 deleted the toolkit that needed it. Nothing after this
+        # line in either half draws, so nothing can want a picture.
+        @textures.clear
+      end
+
+      # The file's half of the exit, run by `ui.cr` after
+      # `Raylib.close_window`: nothing here may touch raylib, and nothing
+      # here is drawn. See `#shutdown!` for the split.
+      #
       # `Settings#save_on_close` gates the `Database#save` here and
       # nowhere else, deliberately on both counts.
       #
@@ -1974,23 +2014,7 @@ module Burl
       # leaving a file the user is switching away from mid-session with
       # a stale tail is a different (and worse) trade than the one this
       # setting offers.
-      def shutdown! : Nil
-        # #331, and first rather than last on purpose. This is a
-        # *preferences* write, and a preferences write must never be
-        # able to cost somebody the save of their notes -- so it happens
-        # before the database work, where a failure it does not swallow
-        # would still be a failure of its own and not of `@db.save`.
-        # `#remember_window_size!` swallows them all anyway, which is
-        # `Settings.load`'s tolerance for a broken config file pointed
-        # in the other direction.
-        remember_window_size!
-        remember_context_pane_width!
-        # `dirty?` rather than the mode, for the reason spelled out on
-        # `#open_database!` -- and it is not hypothetical here either:
-        # quitting through the menu (Ctrl+E, type, F10, Quit) leaves the
-        # mode at `FileMenu`, so the mode-gated flush this used to do
-        # would silently drop the last edit on the way out.
-        flush_body! if @body_autosaver.dirty?
+      def close_database! : Nil
         # Two reasons to write on the way out, and compaction is the one
         # that does not need the database to be dirty: "removed a big
         # attachment, pressed Ctrl+S, quit" leaves a clean autosaver and
@@ -1999,9 +2023,17 @@ module Burl
         # -- nothing more is going to be drawn. Both stay inside
         # `save_on_close`, because a session that setting told not to
         # write must not write, however good the reason.
+        #
+        # `walk: true` is spelled out rather than left to the default,
+        # because this is now **the only ask in a burl-ui session that
+        # walks** (the autosave passes `walk: false`), and so the only
+        # point at which history-only garbage can fire a compaction. A
+        # session that never gets here -- killed, crashed, or quit with
+        # `save_on_close` off -- never compacts for garbage;
+        # `Database#needs_compaction?` states that trap in full.
         if @settings.save_on_close && db_on_disk?
           begin
-            if @db.needs_compaction?
+            if @db.needs_compaction?(walk: true)
               @db.compact!
             elsif dirty_needs_save?
               @db.save
@@ -2031,23 +2063,6 @@ module Burl
         # close the socket before the connection under it goes away.
         stop_serving!
         @db.close
-        # The GPU's turn, and the ordering above it is the point (#87,
-        # ADR-0029). `ui.cr` calls this method *before*
-        # `Raylib.close_window`, and `UnloadTexture` after that window
-        # is gone is a call into a destroyed GL context -- the same trap
-        # `app_context_menu.cr` documented for `UnloadNuklear` before
-        # ADR-0018 deleted the toolkit that needed it. That ordering
-        # used to be load-bearing and became a habit when the last
-        # toolkit context went; this ticket makes it load-bearing again,
-        # so the note in `ui.cr` says so rather than describing a
-        # database flush that no longer minds.
-        #
-        # Last in this method rather than first, for the reason it is in
-        # this method at all: nothing after `@db.close` can want a
-        # picture, and putting it here keeps "give the GPU its memory
-        # back" beside "give the file handle back" instead of inventing
-        # a second teardown hook for one line.
-        @textures.clear
       end
 
       # Write down the size the next run should open at (#331).
@@ -2313,9 +2328,16 @@ module Burl
       # read as a pathology rather than as a reclaim. It is a boolean
       # about the file and not content (§3), and it is read from the same
       # call the branch below uses rather than asked twice.
+      #
+      # `walk: false` is the first-edit stall's fix: the gate's garbage
+      # walk ran here, on the frame, once per session and after each lost
+      # root (847.7 ms on a copy of burl.burl). It now runs only in
+      # `#close_database!`, after the window has gone -- and a session
+      # that never gets there never compacts for garbage.
+      # `Database#needs_compaction?` states that trap in full.
       private def save_or_compact! : Nil
         Burl::Trace.tracer.span("burl.ui.autosave") do |span|
-          compacting = @db.needs_compaction?
+          compacting = @db.needs_compaction?(walk: false)
           span.attributes["burl.ui.compacted"] = compacting
           compacting ? @db.compact! : @db.save
         end
