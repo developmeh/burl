@@ -3,8 +3,10 @@
 # host's OWN done task goes (its row and its toggle), and the embedded
 # `[x] read the ticket` card does not -- the filter is the host's, about
 # the host's lines.
+# `body_actions`: the host's open toggle, and the open embedded task's tick
+# `embed-tick:0` (the tick-through slice); the done card's box is inert.
 mode Tree
 selected 1
 body_drawn Getting started\n\nA heading, a list item, a nested item, two tasks and a quote:\n\nA nested note ›\nA nested note\n\nA nested note ›\n- second item\n\nA nested note ›\n- a nested one\n\nA nested note ›\n[ ] write the ADR\n\nA nested note ›\n[x] read the ticket\n\nA nested note ›\nThe render is deterministic across sessions on this host.\n\nA citation of ![[Welcome|start]] inside a sentence, and wow![[Welcome|wow]]\n\n![[Welcome|code]]\n\n[ ] an open one of the host's own
 body_lines 27
-body_actions todo-toggle:1
+body_actions embed-tick:0 | todo-toggle:1

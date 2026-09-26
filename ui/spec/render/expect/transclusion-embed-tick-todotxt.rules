@@ -1,0 +1,9 @@
+# Tick through a TODO.TXT embed: kinds-b's world, the open line
+# `(B) Review the render goldens +burl` of `Second root note`. The card
+# re-reads it done -- `[x]`, muted, as the todo.txt view draws a done line
+# (frame Q7) -- and its box loses the tick. `task_counts` is empty because
+# the host is markdown with no tasks of its own.
+mode Tree
+selected 1
+body_drawn Getting started\n\nA todo.txt line open and done, a plain line, a richtext line and a fence line:\n\nSecond root note ›\n[x] (B) Review the render goldens +burl\n\nSecond root note ›\n[x] Buy milk @errands\n\nWelcome ›\nStart here.\n\nAnother one ›\nBold, italic, and coloured runs\n\nA nested note ›\n```crystal\n\n![[Another one|escaped]]\n\nInside a sentence ![[A nested note|Depth 2]] is not a card, and ![[Welcome]] is not an\nembed.
+body_actions none

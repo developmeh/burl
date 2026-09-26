@@ -5,6 +5,8 @@ require "./notes"
 require "./tasks"
 require "./task_dates"
 require "./ike"
+require "./markdown_flush"
+require "./markdown_tasks"
 
 module Burl
   # One todo.txt line rewritten where it lives, addressed by what a view
@@ -132,6 +134,77 @@ module Burl
     # ended where it started is `Status::Unchanged`.
     def assign(address : LineAddress, quadrant : String?) : Result
       rewrite(address) { |todo, _| Ike.assign(todo, quadrant) }
+    end
+
+    # Complete the task on the line whose identity is `stable_id` -- the
+    # tick through an embed (plan note 188, Paul 2026-09-26: "Tick through
+    # the embed"). An embed names a line by its id and knows nothing of
+    # rows, so this is addressed by the id, and `shown` -- the line as the
+    # card drew it -- is the guard, on `LineAddress`'s terms: what the
+    # person clicked is what gets written, or nothing is.
+    #
+    # **Only ever completes.** Paul's ruling says "completes", and whether
+    # unticking through an embed is allowed is not ruled, so a done line
+    # is `Unchanged` and the caller draws its box inert.
+    #
+    # **Both task grammars.** A todotxt line is `#complete`'s edit. A
+    # markdown checkbox line is `App#toggle_markdown_task!`'s -- the
+    # restamp repair first, then `MarkdownFlush.toggle`, which adopts a
+    # line burl has never written (Paul, 2026-09-12: "adopt on click is
+    # fine") -- because a tick through an embed is the same gesture as a
+    # tick in the source note, and must leave the same bytes.
+    #
+    # ## The base is the live rows, not `#blocks_at` a hash
+    #
+    # `#rewrite` resolves its base through the object store. This reads
+    # the rows themselves, for two reasons. The line's identity is the
+    # address here, and the rows are where identity lives now; and
+    # `Notes#merge_body` maps ids **by index** into the base, so a
+    # one-line rewrite over the rows it was computed from keeps every id,
+    # the embedded line's included -- the embed that was ticked must not
+    # go dangling for having been ticked. The window between this read
+    # and the write is `#merge_body`'s to close: it merges against these
+    # rows inside its own transaction, and a collision goes to the
+    # write-conflict queue (`Side::Theirs`), as the TASKS overlay's does.
+    #
+    # `Missing`: no such line (the embed dangles), no such note, or a
+    # line that is not a task in a format that has them. `Stale`: the
+    # line no longer reads `shown`. Neither writes anything.
+    def complete_line(stable_id : String, shown : String, today : String,
+                      infer_creation : Bool = true) : Result
+      block = @notes.blocks.find(stable_id)
+      return Result.new(Status::Missing) unless block
+      note = @notes.find(block.note_id)
+      return Result.new(Status::Missing) unless note
+
+      base = @notes.blocks.of(note.id)
+      row = base.index { |b| b.stable_id == stable_id }
+      return Result.new(Status::Missing) unless row
+      lines = base.map(&.text)
+      before = lines[row]
+      return Result.new(Status::Stale, row, before) unless before == shown
+
+      created = (infer_creation ? TaskDates.minted_on?(stable_id) : nil) || today
+      after = case note.format
+              when Tasks::FORMAT
+                todo = Todotxt.parse_line(before)
+                todo.done ? before : TaskDates.stamp(todo, created).completed(on: today).to_line
+              when Tasks::MARKDOWN_FORMAT
+                item = MarkdownTasks.scan(Blocks.join(lines)).find { |i| i.line == row }
+                return Result.new(Status::Missing, row, before) unless item && item.raw == before
+                if item.checked
+                  before
+                else
+                  MarkdownFlush.restamp(before, false, today) ||
+                    MarkdownFlush.toggle(before, false, today, created)
+                end
+              end
+      return Result.new(Status::Missing, row, before) unless after
+      return Result.new(Status::Unchanged, row, before, before) if after == before
+
+      lines[row] = after
+      merge = @notes.merge_body(note.id, Blocks.join(lines), base)
+      Result.new(Status::Written, row, before, after, merge)
     end
 
     # The general form: the line at `address`, as a `TodoLine`, through

@@ -5897,12 +5897,29 @@ guidance-not-saved-narrow	expand-all,down,toggle-guidance-box,edit-guidance,type
 #   -kinds-a           the approved markdown kinds (Q1, Q2, Q4, Q5)
 #   -kinds-a-hide-done ...under the host's Hide done: an embedded done task
 #                      stays (Paul, 2026-09-26)
-#   -kinds-b           todo.txt, plain, richtext (as text), a fence line, an
+#   -kinds-b           todo.txt, plain, richtext (with its spans), a fence line, an
 #                      escaped `\![[...]]`, and references that are not cards
 #   -cycles            DEPTH ONE: self, two-note, list-item and quote cycles
 #                      (crashed burl-ui before the guard)
 #   -follows-tasks-tick  kinds-b, the embedded todo.txt line ticked from the
 #                      TASKS overlay, back to the host
+#
+# Tick through the embed (Paul, 2026-09-26). The box of an OPEN embedded task
+# completes the SOURCE task; a done box is inert ("Refresh; no untick").
+#
+#   -tick              kinds-a: click the open box; the card reads `[x]`
+#   -tick-done-inert   kinds-a: click the DONE box; nothing ("no untick")
+#   -tick-source       ...then select the source note: the line it now holds
+#   -tick-todotxt      kinds-b: the embedded todo.txt line
+#   -tick-stale        another writer rewrites the line between the card's
+#                      layout and the click: nothing written, the card
+#                      re-reads it (`remote-line:`, app_embed.cr)
+#   -tick-dangling     another writer DELETES the line in that window: nothing
+#                      written, the card goes dangling
+#   -tick-no-back-door `embed-tick:0` by NAME while editing, when no card is on
+#                      screen: refused, as the gesture would be
+#   -richtext          a richtext line keeps its spans (Q8's callout): line 1's
+#                      bold, italic and colour, and line 3's blue, re-based
 transclusion-embed-nav	expand-all,down,down,down,down,down	4	1280x800
 transclusion-embed-dangling	expand-all,down,down,down,down,down	4	1280x800
 transclusion-embed-edit-raw	expand-all,down,down,down,down,down,edit-body	4	1280x800
@@ -5913,6 +5930,14 @@ transclusion-embed-kinds-a-hide-done	expand-all,down,toggle-completed-tasks	4	12
 transclusion-embed-kinds-b	expand-all,down	4	1280x800
 transclusion-embed-cycles	expand-all,down,down,down	4	1280x800
 transclusion-embed-follows-tasks-tick	expand-all,down,tasks,click:406:194,escape	4	1280x800
+transclusion-embed-tick	expand-all,down,click:419:326	4	1280x800
+transclusion-embed-tick-done-inert	expand-all,down,click:419:392	4	1280x800
+transclusion-embed-tick-source	expand-all,down,click:419:326,click:100:84	4	1280x800
+transclusion-embed-tick-todotxt	expand-all,down,click:419:128	4	1280x800
+transclusion-embed-tick-stale	expand-all,down,remote-line:000000000000000000000000000188a4:- [ ] write the ADR and the plan,click:419:326	4	1280x800
+transclusion-embed-tick-dangling	expand-all,down,remote-line:000000000000000000000000000188a4,click:419:326	4	1280x800
+transclusion-embed-tick-no-back-door	expand-all,down,click:419:392,edit-body,embed-tick:0,escape	4	1280x800
+transclusion-embed-richtext	expand-all,down	4	1280x800
 
 # Plan note 188, slice 2: an embed is a `ref` row, so the source note
 # lists the host under BACKLINKS. The embed is typed into an empty host,

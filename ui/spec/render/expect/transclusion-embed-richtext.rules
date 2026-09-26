@@ -1,0 +1,14 @@
+# Plan note 188: a RICHTEXT line keeps its spans in a card -- frame Q8's
+# callout, "a richtext line would keep its spans", approved by Paul on
+# 2026-09-26. The spans are the GOLDEN's claim (no rule reads a drawn
+# span's face or colour): line 1 draws `Bold` bold in the strong colour,
+# `italic` italic in the emphasis colour and `coloured` red; line 3 draws
+# `beside` blue, which is a span at NOTE offset 38 re-based to LINE offset
+# 5 -- sliced wrong, the blue lands on the wrong five letters.
+#
+# The text is the rule's: both cards resolve, and each draws its line whole;
+# the trailing blank row is the last card's bottom margin (slice 1).
+mode Tree
+selected 1
+body_drawn Getting started\n\nA richtext note's first line and its third:\n\nAnother one ›\nBold, italic, and coloured runs\n\nAnother one ›\nlive beside the plain text, not inside it.\n
+body_actions none

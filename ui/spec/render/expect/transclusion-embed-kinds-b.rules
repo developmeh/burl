@@ -4,7 +4,7 @@
 #   - a todo.txt line reads as the todo.txt view draws it (frame Q7): the
 #     box, the priority, `+burl`; a done one `[x]` and muted (the golden);
 #   - a plain line is its text (frame Q8);
-#   - a RICHTEXT line is its text WITHOUT its spans -- on Open, not built;
+#   - a RICHTEXT line keeps its spans (Q8's callout; `-richtext` asserts them);
 #   - a fence line is its text -- Paul ruled the whole block, a later
 #     slice, on Open;
 #   - `\![[...]]` alone on its line is ESCAPED (the coordinator's ruling
@@ -14,11 +14,15 @@
 #   - inside a sentence an embed is a `!` and a link (a citation, slice
 #     6), live because its line exists, and an unbound `![[Welcome]]` a
 #     `!` and an ordinary link (decision E).
+#
+# `body_actions`: one, `embed-tick:0`, on the OPEN todo.txt line's box (the
+# tick-through slice). The done line's box carries none, which also keeps
+# its box and words one muted run (see `#embed_rows`).
 mode Tree
 selected 1
 body_drawn Getting started\n\nA todo.txt line open and done, a plain line, a richtext line and a fence line:\n\nSecond root note ›\n[ ] (B) Review the render goldens +burl\n\nSecond root note ›\n[x] Buy milk @errands\n\nWelcome ›\nStart here.\n\nAnother one ›\nBold, italic, and coloured runs\n\nA nested note ›\n```crystal\n\n![[Another one|escaped]]\n\nInside a sentence ![[A nested note|Depth 2]] is not a card, and ![[Welcome]] is not an\nembed.
 body_lines 23
 body_links Another one, A nested note, Welcome
 body_links_dangling Another one
-body_actions none
+body_actions embed-tick:0
 links_out Second root note, Welcome, Another one, A nested note, Another one (new)
