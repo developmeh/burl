@@ -506,8 +506,11 @@ describe Burl::Database do
 
         # And the point of doing it: the objects those roots were
         # holding are garbage now, so `#needs_compaction?` is finally
-        # being asked a question it can answer for itself.
-        db.garbage_bytes.should be > 0
+        # being asked a question it can answer for itself. Asked one
+        # `GARBAGE_REWALK_WINDOW` on: the garbage was remembered as 0
+        # above, and the walk a retired root forces is rate-limited to
+        # one per window (#573), so the gate sees it late, never not at all.
+        db.garbage_bytes(at: Time.utc + Burl::Merkle::GARBAGE_REWALK_WINDOW).should be > 0
       end
     end
 

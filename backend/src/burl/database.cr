@@ -1094,8 +1094,10 @@ module Burl
     # their bodies on a block-heavy file, and while this counted only
     # bodies the gate below under-reported by 4.6x and never fired. See
     # `Merkle#garbage_bytes`.
-    def garbage_bytes : Int64
-      @merkle.garbage_bytes
+    # `at` is the clock `Merkle#garbage_bytes` rate-limits its root-loss
+    # walk by (#573); only specs pass it.
+    def garbage_bytes(at : Time = Time.utc) : Int64
+      @merkle.garbage_bytes(at)
     end
 
     # Both PRAGMAs in `#reclaimable_bytes` are header reads rather than
@@ -1111,30 +1113,39 @@ module Burl
     # "no", the collector would never run, and the store would grow
     # without bound while the gate kept saying the file was fine.
     #
-    # The cost is measured, not assumed: **8.6 ms** over a 500-note file
-    # carrying 11k objects and 7.7 MB of garbage, against 0.01 ms for the
-    # two PRAGMAs alone (`backend/db/merkle_perf_bench.cr`). That is
-    # affordable once per autosave tick, which is tens of seconds apart,
-    # and would not be per frame. `Merkle#garbage_bytes` documents the
-    # phrasing that got it there from 87 ms.
+    # The cost is measured, not assumed, and the first measurement
+    # expired. **8.6 ms** over a 500-note file became **~7.6 s** over
+    # #569's 4000-note, 185 MB one, on every autosave, with the answer 0
+    # (#573): the walk is proportional to the whole store, and every
+    # checkpoint keeps its history reachable. `Merkle#garbage_bytes` now
+    # remembers its answer and brings it up to date from what changed,
+    # walking the whole graph only when a root has gone away or the
+    # store was rewritten underneath it -- which is exactly when garbage
+    # can appear, so the trap above stays covered. Across a lost root it
+    # is up to `Merkle::GARBAGE_REWALK_WINDOW` late: that walk is
+    # rate-limited, because checkpoint tiering can retire a root on most
+    # saves. Late, never not at all.
+    # `backend/db/garbage_gate_bench.cr` measures both paths by size.
     #
     # The answer is kept in `#last_needs_compaction` on the way out
     # (#563). Only the answer -- the thresholds it was taken against are
     # arguments, and a caller that passed its own would make a
     # remembered pair of them a thing to keep in sync for no reader.
     def needs_compaction?(min_bytes : Int64 = COMPACT_MIN_BYTES,
-                          min_ratio : Float64 = COMPACT_MIN_RATIO) : Bool
-      @last_needs_compaction = measure_needs_compaction?(min_bytes, min_ratio)
+                          min_ratio : Float64 = COMPACT_MIN_RATIO,
+                          at : Time = Time.utc) : Bool
+      @last_needs_compaction = measure_needs_compaction?(min_bytes, min_ratio, at)
     end
 
     private def measure_needs_compaction?(min_bytes : Int64,
-                                          min_ratio : Float64) : Bool
+                                          min_ratio : Float64,
+                                          at : Time) : Bool
       # Nothing on disk is nothing to compact -- an `.in_memory`
       # session, or a file deleted out from under a running app. Same
       # guard `#save` makes, and asked first so the PRAGMAs below are
       # not run for a database that could not be rewritten anyway.
       return false unless File.exists?(@path)
-      free = reclaimable_bytes + garbage_bytes
+      free = reclaimable_bytes + garbage_bytes(at)
       return false if free < min_bytes
       total = @db.scalar("PRAGMA page_count").as(Int64) *
               @db.scalar("PRAGMA page_size").as(Int64)

@@ -1046,6 +1046,15 @@ module Burl
       conn.exec "DELETE FROM note_hashes WHERE hash IN (SELECT hash FROM temp.burl_doomed)"
       conn.exec "DELETE FROM object_edges WHERE parent_hash IN (SELECT hash FROM temp.burl_doomed) " \
                 "OR child_hash IN (SELECT hash FROM temp.burl_doomed)"
+      # Deletes objects, and edges by child, without telling
+      # `Merkle#forget_garbage_memo!` (#573). Safe because migrations run
+      # at open, before any handle has asked `#garbage_bytes`, so no memo
+      # exists yet -- the assumption, written down. (It also deletes
+      # edges by child, which the memo's "edges never change" premise
+      # relies on not happening.) Were a memo to exist, the rowid anchor
+      # would still catch this, because deleted rows at or below its max
+      # lower the count it checks. The root guard fires too, when a doomed
+      # hash was a root.
       conn.exec "DELETE FROM objects WHERE hash IN (SELECT hash FROM temp.burl_doomed)"
       conn.exec "DROP TABLE temp.burl_doomed"
       true
