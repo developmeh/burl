@@ -483,7 +483,7 @@ module Burl
           # would hide the failure from the one party able to fix it.
           response =
             begin
-              text = @tools.call(name, arguments)
+              text = Burl::Trace.with_parent(span) { @tools.call(name, arguments) }
               tool_result(id, text, is_error: false)
             rescue e : Tools::UnknownTool
               error_response(id, INVALID_PARAMS, e.message || "Unknown tool")

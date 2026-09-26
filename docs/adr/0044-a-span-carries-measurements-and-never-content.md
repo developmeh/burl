@@ -2,6 +2,14 @@
 
 ## Status
 
+**Amended 2026-09-26 (section 3)**, plan note 253, D6. Paul: *"Verbatim
+id"*, overruling that plan's pick of a hash. The structural note spans
+(`burl.notes.create`, `.restore`, `.rename`, `.set_archived`, `.move`,
+`.delete`; Open 351) carry the note's `stable_id` and its old and new
+parent's, verbatim, as an exception to section 3's refusal of
+`stable_id`s. Titles, bodies and the rest of that list stand:
+`burl.notes.rename` names the note and neither of its titles.
+
 **Accepted — 2026-09-26**, under Paul's ruling on #563 (2026-09-25):
 *"#563 closes when 2 and 3 are done, and ADR-0044 moves from Proposed to
 Accepted in the same change."* Item 2 (a test span's trace id found in
@@ -122,6 +130,9 @@ find text and smart-view clauses; wiki-link targets, note `stable_id`s
 and `[[title]]`s; task text, tags, contexts and projects; attachment
 filenames and mime types; dictionary entries; either side of a conflict;
 and MCP tool arguments.
+
+*Amended 2026-09-26:* a structural note span names its note and that
+note's parents by `stable_id`, verbatim. See *Status*.
 
 **And never a raw `exception.message`.** This one will be argued with, so
 the argument is written down: a SQLite or Crystal exception message can

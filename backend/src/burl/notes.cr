@@ -9,6 +9,7 @@ require "./device_id"
 require "./write_transaction"
 require "./blocks"
 require "./merkle"
+require "./trace"
 
 module Burl
   # The traversal/search interface ADR-0006 calls for
@@ -365,6 +366,54 @@ module Burl
       end
     end
 
+    # Structural changes, traced (Open 351, plan note 253's S-struct).
+    # Paul, 2026-09-26: every structural change is traced in burl-ui
+    # **and** burl-mcp, "just structure" -- so `#create`, `#restore`,
+    # `#rename`, `#set_archived`, `#move` and `#delete` each run inside
+    # one of these, around the whole body (ADR-0044 §1's method
+    # boundary), and a body edit runs inside none. The two processes
+    # differ only in `service.name`, which each binary's exporter sets.
+    #
+    # **A span names the note by its `stable_id`, verbatim, and its
+    # parents the same way.** That is ADR-0044 §3's amendment of
+    # 2026-09-26 (plan note 253, D6: Paul, "Verbatim id"). Never a title
+    # or anything else §3 refuses: `#rename`'s span names the note and
+    # not what it was renamed to. Every lookup is gated on
+    # `Span#recording?`, so with tracing off this costs a no-op span and
+    # no query.
+    #
+    # `Trace.parent` is how an MCP tool call's span becomes this span's
+    # parent; under burl-ui it is nil and the span is a root.
+    #
+    # Wrapped here rather than by a `previous_def` override in another
+    # file: that was tried, and `#restore` -- whose default argument
+    # reads another parameter -- silently kept its untraced definition.
+    private def structural_span(verb : String, &)
+      Trace.tracer.span("burl.notes.#{verb}", parent: Trace.parent) do |span|
+        yield span
+      end
+    end
+
+    # The value a parent attribute takes for the top level, where
+    # `parent_id` is NULL. `.new_stable_id` mints hex (a UUID v7, or a
+    # seeded SHA-256 prefix), so it cannot collide with one of those.
+    TRACE_ROOT = "root"
+
+    # A note's stable id for a span, `TRACE_ROOT` for the top level, and
+    # "missing" for an id with no row -- which a span says rather than
+    # raises over, because the method it wraps decides what a missing
+    # row means.
+    private def trace_stable_id(id : Int64?) : String
+      return TRACE_ROOT unless id
+      @db.query_one?("SELECT stable_id FROM notes WHERE id = :id", id, as: String) || "missing"
+    end
+
+    # Read before `#move` and `#delete` run, because afterwards the old
+    # parent is gone.
+    private def trace_parent_id(id : Int64) : Int64?
+      @db.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
+    end
+
     # `sort_key` for a new last child of `parent_id` (root when nil): a
     # fractional key just past the current maximum, or an opening key for
     # a first child.
@@ -499,39 +548,45 @@ module Burl
     def create(parent_id : Int64?, title : String, body : String = "",
                icon : String? = nil, sort_key : String? = nil,
                format : String = "markdown", extension : String? = nil) : Note
-      current = count
-      raise TooManyNotesError.new(current.to_i32) if current >= MAX_NOTES
-      key = sort_key || next_sort_key(parent_id)
-      stable_id = Notes.new_stable_id
-      in_write_window do |conn|
-        note = conn.query_one(<<-SQL, parent_id, key, title, body, icon, format, stable_id, extension) { |rs| Note.from_result_set(rs) }
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id, extension)
-          VALUES (:parent_id, :sort_key, :title, :body, :icon, :format, :stable_id, :extension)
-          #{RETURNING_NOTE}
-          SQL
-        # The row is inserted with its body and then immediately given the
-        # blocks that spell it, which rewrites the identical text back into
-        # the column. One of the two places `notes.body` is still written
-        # directly, and the only order that can work: a block references a
-        # note, so the note has to exist first.
-        # One *deferral*, closed after the last thing that can raise
-        # before the hash is due -- `#set_body` explains why the boundary
-        # sits there rather than around the block write alone. It is not
-        # the write window: `#in_write_window` above is that, and the two
-        # spans answer different questions. The deferral decides *when*
-        # the hash is computed, the window decides *on which connection*
-        # (ticket #548).
-        @blocks.deferring_hash(note.id) do
-          @blocks.replace_all(note.id, body)
-          # Both directions of D7, and both are real here: a note can be
-          # created with a body already full of links (undo/redo, an import,
-          # a template), and its *title* can be what a dozen other notes
-          # have been writing `[[...]]` at all along.
-          sync_links!(note.id, body)
-          resync_referrers!(title)
+      structural_span("create") do |span|
+        current = count
+        raise TooManyNotesError.new(current.to_i32) if current >= MAX_NOTES
+        key = sort_key || next_sort_key(parent_id)
+        stable_id = Notes.new_stable_id
+        if span.recording?
+          span.attributes["burl.note.stable_id"] = stable_id
+          span.attributes["burl.note.new_parent_stable_id"] = trace_stable_id(parent_id)
         end
-        @merkle.touch!(note.id)
-        note
+        in_write_window do |conn|
+          note = conn.query_one(<<-SQL, parent_id, key, title, body, icon, format, stable_id, extension) { |rs| Note.from_result_set(rs) }
+            INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id, extension)
+            VALUES (:parent_id, :sort_key, :title, :body, :icon, :format, :stable_id, :extension)
+            #{RETURNING_NOTE}
+            SQL
+          # The row is inserted with its body and then immediately given the
+          # blocks that spell it, which rewrites the identical text back into
+          # the column. One of the two places `notes.body` is still written
+          # directly, and the only order that can work: a block references a
+          # note, so the note has to exist first.
+          # One *deferral*, closed after the last thing that can raise
+          # before the hash is due -- `#set_body` explains why the boundary
+          # sits there rather than around the block write alone. It is not
+          # the write window: `#in_write_window` above is that, and the two
+          # spans answer different questions. The deferral decides *when*
+          # the hash is computed, the window decides *on which connection*
+          # (ticket #548).
+          @blocks.deferring_hash(note.id) do
+            @blocks.replace_all(note.id, body)
+            # Both directions of D7, and both are real here: a note can be
+            # created with a body already full of links (undo/redo, an import,
+            # a template), and its *title* can be what a dozen other notes
+            # have been writing `[[...]]` at all along.
+            sync_links!(note.id, body)
+            resync_referrers!(title)
+          end
+          @merkle.touch!(note.id)
+          note
+        end
       end
     end
 
@@ -576,71 +631,77 @@ module Burl
     # nothing on screen explaining why.
     def restore(note : Note, format : String = note.format,
                 blocks : Array(Blocks::Block)? = nil) : Note
-      in_write_window do |conn|
-        restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0) { |rs| Note.from_result_set(rs) }
-          INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension, view, archived)
-          VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension, :view, :archived)
-          #{RETURNING_NOTE}
-          SQL
-        # The window runs to the end of `#resync_referrers!`, which is the
-        # reachable case rather than a theoretical one: that call reaches
-        # `#bind_link_ids!` -> `Blocks#rewrite_texts`, which raises by
-        # design when a binding changes a line count. With the window
-        # closed before it, that raise would skip the `touch!` below and
-        # leave a restored note whose rows are back and whose hash is not.
-        @blocks.deferring_hash(restored.id) do
-          if blocks
-            @blocks.restore_all(restored.id, blocks)
-          else
-            @blocks.replace_all(restored.id, restored.body)
-          end
-          # Undoing a delete has to give back the *edges* too, and both
-          # directions of them were cascaded away with the row: the links
-          # this note made (rebuilt from its own body) and the links other
-          # notes made to it (rebuilt from theirs). Rebuilding rather than
-          # remembering is what makes this correct without `delete` having
-          # had to capture anything -- ticket #10.
-          sync_links!(restored.id, restored.body)
-          resync_referrers!(restored.title)
-          # ...and the *marks*, on the same reasoning one table over
-          # (#473). `#delete` now sweeps this note's unresolved write
-          # conflicts to `'stranded'`, because the cascade takes their
-          # blocks and leaves them invisible and unanswerable. Undo has to
-          # put them back, or a delete would become the one gesture that
-          # silently discards somebody else's unanswered line -- and it
-          # can, because `#restore_all` above reinstates every block under
-          # its original `stable_id`.
-          #
-          # Only meaningful on the `blocks` branch: the `#replace_all`
-          # branch mints fresh identities, so there is nothing for a mark
-          # to be about. Passing the ids either way would be harmless and
-          # would also be a claim this method cannot make.
-          WriteConflicts.revive!(conn, blocks.map(&.stable_id)) if blocks
+      structural_span("restore") do |span|
+        if span.recording?
+          span.attributes["burl.note.stable_id"] = note.stable_id
+          span.attributes["burl.note.new_parent_stable_id"] = trace_stable_id(note.parent_id)
         end
-        # A restored note comes back with its original `stable_id` **and
-        # with every column `Merkle.serialize_note` reads**, so it hashes
-        # to exactly what it hashed to before the delete -- an undo puts
-        # the tree back byte for byte rather than producing a new
-        # identity, or the same identity with different content, that
-        # every other peer would see as a change nobody made.
-        #
-        # **That sentence was false between `burl-note-v6` and #558.**
-        # `archived` joined the hash and did not join the INSERT above,
-        # so undoing the delete of an archived note produced a different
-        # hash, `Merkle::Diff` reported field `archived`, and a peer read
-        # the undo as an edit -- landing as a drain conflict on a field
-        # nobody had touched. The guarantee is the thing to assert, and
-        # `archive_restore_spec.cr` asserts it rather than the flag:
-        # a spec that only checked the column would have gone green on a
-        # fix that restored the value and moved the hash anyway.
-        #
-        # `view` rides along too, and it is the one column here that is
-        # **not** in the hash (schema.sql argues that at length). It is
-        # carried for the plainer reason: an undo that gave a note back
-        # in a different rendering than it was taken in has not put it
-        # back.
-        @merkle.touch!(restored.id)
-        restored
+        in_write_window do |conn|
+          restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, note.title, note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0) { |rs| Note.from_result_set(rs) }
+            INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension, view, archived)
+            VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension, :view, :archived)
+            #{RETURNING_NOTE}
+            SQL
+          # The window runs to the end of `#resync_referrers!`, which is the
+          # reachable case rather than a theoretical one: that call reaches
+          # `#bind_link_ids!` -> `Blocks#rewrite_texts`, which raises by
+          # design when a binding changes a line count. With the window
+          # closed before it, that raise would skip the `touch!` below and
+          # leave a restored note whose rows are back and whose hash is not.
+          @blocks.deferring_hash(restored.id) do
+            if blocks
+              @blocks.restore_all(restored.id, blocks)
+            else
+              @blocks.replace_all(restored.id, restored.body)
+            end
+            # Undoing a delete has to give back the *edges* too, and both
+            # directions of them were cascaded away with the row: the links
+            # this note made (rebuilt from its own body) and the links other
+            # notes made to it (rebuilt from theirs). Rebuilding rather than
+            # remembering is what makes this correct without `delete` having
+            # had to capture anything -- ticket #10.
+            sync_links!(restored.id, restored.body)
+            resync_referrers!(restored.title)
+            # ...and the *marks*, on the same reasoning one table over
+            # (#473). `#delete` now sweeps this note's unresolved write
+            # conflicts to `'stranded'`, because the cascade takes their
+            # blocks and leaves them invisible and unanswerable. Undo has to
+            # put them back, or a delete would become the one gesture that
+            # silently discards somebody else's unanswered line -- and it
+            # can, because `#restore_all` above reinstates every block under
+            # its original `stable_id`.
+            #
+            # Only meaningful on the `blocks` branch: the `#replace_all`
+            # branch mints fresh identities, so there is nothing for a mark
+            # to be about. Passing the ids either way would be harmless and
+            # would also be a claim this method cannot make.
+            WriteConflicts.revive!(conn, blocks.map(&.stable_id)) if blocks
+          end
+          # A restored note comes back with its original `stable_id` **and
+          # with every column `Merkle.serialize_note` reads**, so it hashes
+          # to exactly what it hashed to before the delete -- an undo puts
+          # the tree back byte for byte rather than producing a new
+          # identity, or the same identity with different content, that
+          # every other peer would see as a change nobody made.
+          #
+          # **That sentence was false between `burl-note-v6` and #558.**
+          # `archived` joined the hash and did not join the INSERT above,
+          # so undoing the delete of an archived note produced a different
+          # hash, `Merkle::Diff` reported field `archived`, and a peer read
+          # the undo as an edit -- landing as a drain conflict on a field
+          # nobody had touched. The guarantee is the thing to assert, and
+          # `archive_restore_spec.cr` asserts it rather than the flag:
+          # a spec that only checked the column would have gone green on a
+          # fix that restored the value and moved the hash anyway.
+          #
+          # `view` rides along too, and it is the one column here that is
+          # **not** in the hash (schema.sql argues that at length). It is
+          # carried for the plainer reason: an undo that gave a note back
+          # in a different rendering than it was taken in has not put it
+          # back.
+          @merkle.touch!(restored.id)
+          restored
+        end
       end
     end
 
@@ -663,54 +724,57 @@ module Burl
     # `#bind_link_ids!` for the full argument -- and do not read the
     # call below as the rule having been quietly dropped.
     def rename(id : Int64, title : String) : Nil
-      previous = @db.query_one?("SELECT title FROM notes WHERE id = :id", id, as: String)
-      # Ticket #43, and the ordering is the whole of it: bind while the
-      # old title still resolves. A moment later it names nothing, and
-      # the links that were about to break are the ones no later pass
-      # can identify. `#bind_referrers!` writes down the answer this
-      # rename is about to invalidate -- see `#bind_link_ids!` for why
-      # that is not the body rewrite this method still refuses to do.
-      bind_referrers!(previous) if previous && previous != title
-      # ## Why the read above is not in this window (ticket #317)
-      #
-      # #317 listed this as a write minting a value from a read with no
-      # transaction around either, and half of that is right: the write
-      # takes one now, so a refusal arrives as `Burl::WriteRefused` and
-      # cannot leave the pooled connection pinned to a stale snapshot
-      # (#319). The other half does not hold, and joining the two would
-      # cost more than it buys.
-      #
-      # Nothing here is *minted*. `previous` is written nowhere;
-      # `notes.title` is deliberately not UNIQUE (schema.sql says why),
-      # so there is no constraint two peers can collide on, and the only
-      # thing the read decides is which referrers get reconciled -- a
-      # reconciliation `#bind_link_ids!` argues is convergent and
-      # idempotent, so running it against a title that has just stopped
-      # being current costs a pass and changes no bytes.
-      #
-      # And `#bind_referrers!` has to run *between* the read and the
-      # write -- bind while the old title still resolves, as above -- so
-      # one window over both would have to contain it. The read and that
-      # bind are what stay outside; everything after the write does not.
-      #
-      # **The cost this paragraph used to quote is no longer the
-      # objection** (ticket #548). It said threading a single connection
-      # through `#each_referrer`, `#bind_link_ids!`,
-      # `Blocks#rewrite_texts`, `Blocks#deferring`, `Merkle#touch!` and
-      # `#sync_links!` was a restructuring rather than a transaction,
-      # because each owns its own window and two document a deadlock as
-      # the reason (`Blocks#replace_all`, `#sync_links!`). Four of those
-      # six now run on this method's connection and none of them
-      # deadlocks: `WriteTransaction.open` yields a `DB::Connection`
-      # straight through, so a window opened inside one nests no `BEGIN`
-      # and takes no second lock. So the argument for leaving the read
-      # and the bind outside is the one above -- nothing here is minted
-      # -- and it is no longer the threading.
-      in_write_window do |conn|
-        conn.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
-        resync_referrers!(previous) if previous && previous != title
-        resync_referrers!(title)
-        @merkle.touch!(id)
+      structural_span("rename") do |span|
+        span.attributes["burl.note.stable_id"] = trace_stable_id(id) if span.recording?
+        previous = @db.query_one?("SELECT title FROM notes WHERE id = :id", id, as: String)
+        # Ticket #43, and the ordering is the whole of it: bind while the
+        # old title still resolves. A moment later it names nothing, and
+        # the links that were about to break are the ones no later pass
+        # can identify. `#bind_referrers!` writes down the answer this
+        # rename is about to invalidate -- see `#bind_link_ids!` for why
+        # that is not the body rewrite this method still refuses to do.
+        bind_referrers!(previous) if previous && previous != title
+        # ## Why the read above is not in this window (ticket #317)
+        #
+        # #317 listed this as a write minting a value from a read with no
+        # transaction around either, and half of that is right: the write
+        # takes one now, so a refusal arrives as `Burl::WriteRefused` and
+        # cannot leave the pooled connection pinned to a stale snapshot
+        # (#319). The other half does not hold, and joining the two would
+        # cost more than it buys.
+        #
+        # Nothing here is *minted*. `previous` is written nowhere;
+        # `notes.title` is deliberately not UNIQUE (schema.sql says why),
+        # so there is no constraint two peers can collide on, and the only
+        # thing the read decides is which referrers get reconciled -- a
+        # reconciliation `#bind_link_ids!` argues is convergent and
+        # idempotent, so running it against a title that has just stopped
+        # being current costs a pass and changes no bytes.
+        #
+        # And `#bind_referrers!` has to run *between* the read and the
+        # write -- bind while the old title still resolves, as above -- so
+        # one window over both would have to contain it. The read and that
+        # bind are what stay outside; everything after the write does not.
+        #
+        # **The cost this paragraph used to quote is no longer the
+        # objection** (ticket #548). It said threading a single connection
+        # through `#each_referrer`, `#bind_link_ids!`,
+        # `Blocks#rewrite_texts`, `Blocks#deferring`, `Merkle#touch!` and
+        # `#sync_links!` was a restructuring rather than a transaction,
+        # because each owns its own window and two document a deadlock as
+        # the reason (`Blocks#replace_all`, `#sync_links!`). Four of those
+        # six now run on this method's connection and none of them
+        # deadlocks: `WriteTransaction.open` yields a `DB::Connection`
+        # straight through, so a window opened inside one nests no `BEGIN`
+        # and takes no second lock. So the argument for leaving the read
+        # and the bind outside is the one above -- nothing here is minted
+        # -- and it is no longer the threading.
+        in_write_window do |conn|
+          conn.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
+          resync_referrers!(previous) if previous && previous != title
+          resync_referrers!(title)
+          @merkle.touch!(id)
+        end
       end
     end
 
@@ -1282,9 +1346,15 @@ module Burl
     # was true on arrival and is exactly what stopped it being read as a
     # claim about today.
     def set_archived(id : Int64, archived : Bool) : Nil
-      in_write_window do |conn|
-        conn.exec "UPDATE notes SET archived = :archived WHERE id = :id", archived ? 1 : 0, id
-        @merkle.touch!(id)
+      structural_span("set_archived") do |span|
+        if span.recording?
+          span.attributes["burl.note.stable_id"] = trace_stable_id(id)
+          span.attributes["burl.note.archived"] = archived
+        end
+        in_write_window do |conn|
+          conn.exec "UPDATE notes SET archived = :archived WHERE id = :id", archived ? 1 : 0, id
+          @merkle.touch!(id)
+        end
       end
     end
 
@@ -1424,20 +1494,27 @@ module Burl
     # Everything inside goes through `conn` -- `@db` would check out a
     # second connection that is not in this transaction.
     def move(id : Int64, new_parent_id : Int64?, sort_key : String) : Nil
-      in_write_window do |conn|
-        if new_parent_id && would_cycle?(conn, id, new_parent_id)
-          raise CycleError.new(id, new_parent_id)
+      structural_span("move") do |span|
+        if span.recording?
+          span.attributes["burl.note.stable_id"] = trace_stable_id(id)
+          span.attributes["burl.note.old_parent_stable_id"] = trace_stable_id(trace_parent_id(id))
+          span.attributes["burl.note.new_parent_stable_id"] = trace_stable_id(new_parent_id)
         end
-        # Read before the write: a move changes *two* paths, and the old
-        # one stops being reachable from the note the instant `parent_id`
-        # changes. Touching only the new path would leave every former
-        # ancestor claiming a subtree it no longer has -- and it would be
-        # invisible, since the note's own hash and the root's both moved.
-        previous_parent_id = conn.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
-        conn.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
-          new_parent_id, sort_key, id
-        @merkle.touch!(id)
-        @merkle.touch!(previous_parent_id) if previous_parent_id != new_parent_id
+        in_write_window do |conn|
+          if new_parent_id && would_cycle?(conn, id, new_parent_id)
+            raise CycleError.new(id, new_parent_id)
+          end
+          # Read before the write: a move changes *two* paths, and the old
+          # one stops being reachable from the note the instant `parent_id`
+          # changes. Touching only the new path would leave every former
+          # ancestor claiming a subtree it no longer has -- and it would be
+          # invisible, since the note's own hash and the root's both moved.
+          previous_parent_id = conn.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
+          conn.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
+            new_parent_id, sort_key, id
+          @merkle.touch!(id)
+          @merkle.touch!(previous_parent_id) if previous_parent_id != new_parent_id
+        end
       end
     end
 
@@ -1465,57 +1542,63 @@ module Burl
     # down in that file, in a comment left by whoever found it by running
     # `redo` rather than by reading anything.
     def delete(id : Int64) : Nil
-      # The parent has to be read while the note still exists, and it is
-      # the parent -- not the note -- that gets touched: the note and its
-      # whole subtree are about to stop existing, and their `note_hashes`
-      # rows go with them by `ON DELETE CASCADE`. The *objects* stay,
-      # which is what makes "present in the fork-point tree, absent in
-      # mine" mean deleted without a tombstone anywhere.
-      row = @db.query_one?("SELECT parent_id, stable_id FROM notes WHERE id = :id", id,
-        as: {Int64?, String})
-      # The objects staying is necessary but not sufficient: nothing
-      # naming them, they are garbage, and the next `compact!` frees
-      # them. Naming the pre-delete tree is what turns "gone" into
-      # "unreachable but present" (ticket #153, ADR-0026) -- every
-      # destructive operation retains before it writes, and a delete is
-      # the archetype. The stable id in the reason is for a future
-      # browse surface; it identifies nothing to the code.
-      @merkle.retain!("delete #{row[1]}") if row
-      # The read above stays outside this window for `#rename`'s reason:
-      # `#retain!` runs between the two and owns a window of its own, so
-      # joining them would mean threading a connection through `Merkle`.
-      # Nothing is minted from `row` either -- it names a retained
-      # snapshot and addresses the trailing `touch!`, and a peer that
-      # deleted this note in between costs a retain nobody reads and a
-      # `DELETE` that affects no rows (ticket #317).
-      in_write_window do |conn|
-        conn.exec "DELETE FROM notes WHERE id = :id", id
-        # #473. `blocks.note_id` is `ON DELETE CASCADE`, so the statement
-        # above takes every block of this note and its whole subtree with
-        # it -- and `write_conflicts` has no foreign key at all, so its
-        # rows simply stay. Unresolved, with no block left for
-        # `SELECT_PENDING`'s JOIN to find, they are invisible to every
-        # count, gutter and resolver in the app *and* are never retired:
-        # `#sweep!`'s three existing callers are `Blocks#reconcile`,
-        # `Blocks#replace_all` and `#resolve_line!`, and a note deletion
-        # is none of them.
-        #
-        # That is strictly worse than the state `#sweep!` was written
-        # for. A row stranded by an edit at least ends up stamped
-        # `'stranded'`, which is what lets `sqlite3` forensics tell
-        # "invisible and finished" apart from "work still to do"; these
-        # got neither the visibility nor the stamp.
-        #
-        # **Inside this transaction and after the `DELETE`**, on #315's
-        # rule and on `#sweep!`'s own: it has to see the blocks already
-        # gone, and it has to run on the connection that removed them.
-        #
-        # `#restore` undoes this with `WriteConflicts.revive!` -- the
-        # marks come back with the lines, because a delete here is
-        # undoable and `Blocks#restore_all` puts every block back under
-        # its original `stable_id`.
-        WriteConflicts.sweep!(conn)
-        @merkle.touch!(row.try(&.[0]))
+      structural_span("delete") do |span|
+        if span.recording?
+          span.attributes["burl.note.stable_id"] = trace_stable_id(id)
+          span.attributes["burl.note.old_parent_stable_id"] = trace_stable_id(trace_parent_id(id))
+        end
+        # The parent has to be read while the note still exists, and it is
+        # the parent -- not the note -- that gets touched: the note and its
+        # whole subtree are about to stop existing, and their `note_hashes`
+        # rows go with them by `ON DELETE CASCADE`. The *objects* stay,
+        # which is what makes "present in the fork-point tree, absent in
+        # mine" mean deleted without a tombstone anywhere.
+        row = @db.query_one?("SELECT parent_id, stable_id FROM notes WHERE id = :id", id,
+          as: {Int64?, String})
+        # The objects staying is necessary but not sufficient: nothing
+        # naming them, they are garbage, and the next `compact!` frees
+        # them. Naming the pre-delete tree is what turns "gone" into
+        # "unreachable but present" (ticket #153, ADR-0026) -- every
+        # destructive operation retains before it writes, and a delete is
+        # the archetype. The stable id in the reason is for a future
+        # browse surface; it identifies nothing to the code.
+        @merkle.retain!("delete #{row[1]}") if row
+        # The read above stays outside this window for `#rename`'s reason:
+        # `#retain!` runs between the two and owns a window of its own, so
+        # joining them would mean threading a connection through `Merkle`.
+        # Nothing is minted from `row` either -- it names a retained
+        # snapshot and addresses the trailing `touch!`, and a peer that
+        # deleted this note in between costs a retain nobody reads and a
+        # `DELETE` that affects no rows (ticket #317).
+        in_write_window do |conn|
+          conn.exec "DELETE FROM notes WHERE id = :id", id
+          # #473. `blocks.note_id` is `ON DELETE CASCADE`, so the statement
+          # above takes every block of this note and its whole subtree with
+          # it -- and `write_conflicts` has no foreign key at all, so its
+          # rows simply stay. Unresolved, with no block left for
+          # `SELECT_PENDING`'s JOIN to find, they are invisible to every
+          # count, gutter and resolver in the app *and* are never retired:
+          # `#sweep!`'s three existing callers are `Blocks#reconcile`,
+          # `Blocks#replace_all` and `#resolve_line!`, and a note deletion
+          # is none of them.
+          #
+          # That is strictly worse than the state `#sweep!` was written
+          # for. A row stranded by an edit at least ends up stamped
+          # `'stranded'`, which is what lets `sqlite3` forensics tell
+          # "invisible and finished" apart from "work still to do"; these
+          # got neither the visibility nor the stamp.
+          #
+          # **Inside this transaction and after the `DELETE`**, on #315's
+          # rule and on `#sweep!`'s own: it has to see the blocks already
+          # gone, and it has to run on the connection that removed them.
+          #
+          # `#restore` undoes this with `WriteConflicts.revive!` -- the
+          # marks come back with the lines, because a delete here is
+          # undoable and `Blocks#restore_all` puts every block back under
+          # its original `stable_id`.
+          WriteConflicts.sweep!(conn)
+          @merkle.touch!(row.try(&.[0]))
+        end
       end
     end
 
