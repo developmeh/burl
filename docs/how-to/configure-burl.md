@@ -95,9 +95,12 @@ burl's 500×300 minimum window some time ago.
 
 ## Environment variable overrides
 
-Four exist, all of them primarily for the test harness and for driving
-burl from a script rather than for everyday configuration — and they do
-not behave alike:
+Four override a `settings.json` key, all of them primarily for the test
+harness and for driving burl from a script rather than for everyday
+configuration — and they do not behave alike. They are not the only
+variables burl-ui reads: the ENVIRONMENT section of `burl-ui(1)`
+(`docs/man/burl-ui.1.scd`) lists every one, including the fonts, the
+dictionary, tracing and the XDG directories.
 
 | variable | shape | behaviour |
 |---|---|---|
