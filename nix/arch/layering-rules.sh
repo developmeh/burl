@@ -303,3 +303,68 @@ layering_rule4_standing() {
   fi
   return 0
 }
+
+
+# Lines of raylib-compose that name burl (Open line 321, found by lane-571
+# at #571 slice 7): rule 4 covers raylib names only, so a
+# `require "burl-backend"` in the kit passed every check.
+#
+# Input is the same `grep -Hn ''` population as rule 4 -- every line of
+# the shard, **the adapter included**: the adapter may name raylib, but
+# nothing in the kit may name burl.
+#
+# Two arms, each with a selftest fixture only it catches:
+#
+#   A. a require naming burl: a `burl-...` or `burl/...` shard, or a
+#      relative path into burl's own source trees (`backend/src/`,
+#      `ui/src/`);
+#   B. the `Burl` namespace used in code: `Burl::` or `Burl.` on a word
+#      boundary. **This is the arm that matters.** The kit is compiled
+#      inside burl-ui's program, where `Burl::UI::Fonts` is already
+#      loaded, so a kit file can name it with no require at all and
+#      still compile. Arm A cannot see that; only arm B can.
+#
+# Comments are cut exactly as rule 4 cuts them, with the same two known
+# weaknesses: it is lexical, and a `#` inside a non-interpolating string
+# still reads as a comment. A red is always real; a green is weaker than
+# it looks.
+layering_rule5_violations() {
+  local lines="$1" out="$2" strip="${3:-}"
+  while IFS=: read -r path _ text; do
+    [ -n "$strip" ] && path="${path#"$strip"/}"
+    printf '%s\n' "$text" |
+      sed -E 's/#([^{].*)?$//' |
+      grep -oE 'require[[:space:]]+"(burl[-/][^"]*|[^"]*(backend|ui)/src/[^"]*)"|(^|[^A-Za-z0-9_])Burl(::|\.)[A-Za-z_]*' |
+      sed -E 's/^[^A-Za-z]//; s/[[:space:]]+/ /g; s/ /_/g' |
+      while IFS= read -r token; do
+        echo "$path $token names-burl"
+      done
+  done <"$lines" | sort -u >"$out"
+}
+
+# Whether rule 5's pattern can see anything at all, here, with this grep.
+#
+# The kit legitimately names no burl, so -- unlike rule 4's adapter --
+# the live population holds no presence to stand on, and an empty answer
+# from a pattern that has stopped matching would read as a clean kit. So
+# the presence is supplied: one canned line per arm, run through the
+# same function. If either comes back empty the rule refuses rather than
+# reporting green over a population it could not have seen into.
+layering_rule5_standing() {
+  local work="$1"
+  printf '%s\n' \
+    'raylib-compose/src/raylib-compose/x.cr:1:require "burl-backend"' \
+    >"$work/rule5-probe-a"
+  printf '%s\n' \
+    'raylib-compose/src/raylib-compose/x.cr:1:  x = Burl::UI::Fonts' \
+    >"$work/rule5-probe-b"
+  layering_rule5_violations "$work/rule5-probe-a" "$work/rule5-probe-a.out"
+  layering_rule5_violations "$work/rule5-probe-b" "$work/rule5-probe-b.out"
+  if [ ! -s "$work/rule5-probe-a.out" ] || [ ! -s "$work/rule5-probe-b.out" ]; then
+    echo "layering-check: refusing -- rule 5's pattern did not match its own" \
+      "canned presence lines (a burl require, a Burl:: name), so it could not" \
+      "see a burl name in raylib-compose either. Check the grep in use." >&2
+    return 2
+  fi
+  return 0
+}

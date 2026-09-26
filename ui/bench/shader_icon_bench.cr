@@ -117,6 +117,7 @@
 require "raylib-cr"
 require "raylib-cr/rlgl"
 require "../src/burl_ui/fonts"
+require "raylib-compose/raylib_adapter"
 require "../src/burl_ui/settings"
 
 # A frame at 60fps. Every number below is worth reading as a share of
@@ -289,9 +290,9 @@ def build_rows(n : Int32, font : Raylib::Font, distinct : Int32) : Array(Row)
     expanded = (i % 3) != 2
     marker = expanded ? "v " : "> "
     slot_x = (TEXT_X + col * COL_W).to_f32 +
-             Burl::UI::Fonts.pen_advance(font, indent, FONT_SIZE)
+             RaylibCompose.pen_advance(font, indent, FONT_SIZE, Burl::UI::Fonts::TEXT_SPACING)
     title_x = (TEXT_X + col * COL_W).to_f32 +
-              Burl::UI::Fonts.pen_advance(font, indent + marker, FONT_SIZE)
+              RaylibCompose.pen_advance(font, indent + marker, FONT_SIZE, Burl::UI::Fonts::TEXT_SPACING)
     Row.new(
       slot_x: slot_x,
       title_x: title_x,

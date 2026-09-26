@@ -44,6 +44,7 @@
 
 require "raylib-cr"
 require "../src/burl_ui/fonts"
+require "raylib-compose/raylib_adapter"
 
 FONT_SIZE   = 14
 FOOTER_SIZE = 10
@@ -155,7 +156,7 @@ end
 uncached = Time.instant - start
 
 # --- arm 2: what it does now ------------------------------------------
-cache = Burl::UI::Fonts::MeasureCache.new
+cache = RaylibCompose::MeasureCache.new(Burl::UI::Fonts::TEXT_SPACING)
 cached_widths = [] of Int32
 start = Time.instant
 FRAMES.times do |f|

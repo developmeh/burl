@@ -71,7 +71,7 @@ end
 # bridge to the *other* bench: `bench/measure_text_bench.cr` prices one
 # real `App#measure_text` call against the real font, and this number
 # times that price is what the measured wrap actually costs in the app.
-# On the machine this landed on, that bench put a `Fonts::MeasureCache`
+# On the machine this landed on, that bench put a `RaylibCompose::MeasureCache`
 # hit at ~11ns and a miss at ~0.9us, i.e. an 80x spread -- which is why
 # the number that matters for a wrap is not the call count alone but how
 # much of it the cache absorbs. Nearly all of it, in the steady state:
@@ -254,7 +254,7 @@ SIZES.each do |label, target|
   # width table, not `App#measure_text`. So the *shape* of the cost is
   # right (one left-to-right pass over each candidate prefix, binary
   # search for the break) and the constant is optimistic: the real one
-  # calls `Fonts::MeasureCache`, which is a hash lookup on a hit and
+  # calls `RaylibCompose::MeasureCache`, which is a hash lookup on a hit and
   # `Raylib::MeasureTextEx` -- a linear scan of the font's glyph array
   # per character -- on a miss. Read the measured numbers below as a
   # floor, the same way the structural numbers at the top of this file
