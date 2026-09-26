@@ -128,12 +128,26 @@ module Burl
           # unrelated bodies. `#update_edit_body` cannot meet that case
           # (it is the branch that returns early); this can.
           #
-          # Deliberately *not* `@body_autosaver.edited`, the other half
-          # of the pair `#update_edit_body` runs these two as. That one
-          # is about the footer's save state, which every scenario here
-          # pins on purpose, and adding it would re-record two dozen
-          # goldens to assert nothing this ticket is about.
+          # And `@body_autosaver.edited`, the other half of the pair
+          # `#update_edit_body` runs these two as. It used to be left out
+          # on purpose (#62: "the footer's save state, which every scenario
+          # pins", and a re-record of the goldens that show it). That made
+          # a scripted edit one the app could never produce: typed text,
+          # footer "saved", and no autosave ever, where a real key starts the
+          # countdown (Open, 2026-09-26, lane-573). The countdown is
+          # deterministic here -- `#tick` runs once a frame on the pinned
+          # `BURL_UI_FRAME_TIME` -- so the only cost was the re-record.
+          # Gated the way the real path is: only a step that starts AND
+          # ends in `Mode::EditBody`, on the same note, and changed the
+          # text. Both ends, because `#update_edit_body` answers Escape
+          # (and hands off anything that leaves the editor) before its
+          # compare: a real Escape flushes the body and marks nothing.
+          # Gated on the start alone, a scripted `escape` whose flush
+          # rewrote the text -- a todotxt save stamps it -- re-marked the
+          # body dirty just after saving it, in 33 scenarios, a footer the
+          # app cannot show.
           note_before = @body_note_id
+          mode_before = @mode
           text_before = body_text
           run_script_step(step)
           # `consume_pending: true`, on the same grounds as the guard
@@ -144,6 +158,10 @@ module Burl
           # which is the shape CLAUDE.md records `BURL_UI_SCRIPT` being
           # structurally blind to (#102).
           sync_rich_spans!(text_before, body_text, consume_pending: true) if @body_note_id == note_before
+          if mode_before == Mode::EditBody && @mode == Mode::EditBody &&
+             @body_note_id == note_before && body_text != text_before
+            @body_autosaver.edited
+          end
           # And the other half of `#update_edit_body`'s pair, for the
           # same reason: a step that moved the caret without typing --
           # `down`, a `click:`, a `select:` -- must discard a queued

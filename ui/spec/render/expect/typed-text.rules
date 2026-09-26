@@ -8,3 +8,6 @@ rows 2
 selected 0
 mode EditBody
 body_text hello worldStart here.
+
+# Script autosave (Open, 2026-09-26): a scripted body edit marks the body autosaver, as a real key does (a real key reads 2s, measured live on a private Xvfb). Red when the script leaves the body clean: it read "saved 14:32".
+footer_save unsaved - autosave in 2s
