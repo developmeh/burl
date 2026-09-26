@@ -335,8 +335,35 @@ module Burl
 
       getter body_actions : Array(String)
 
+      # `@body_drawn` and `@body_actions` as last computed, and the lines
+      # they were computed from. Both walk the *whole* layout, and until
+      # Open line 363 they were rebuilt on every drawn frame -- at five
+      # copies of note 179 (5,405 lines) that was most of a scroll
+      # frame's draw, and hundreds of dropped frames a scroll (Handoffs
+      # note 263 has the measurement).
+      #
+      # Keyed on the lines array's **identity**, not its contents,
+      # because identity is what both producers already promise:
+      # `#structured_body_lines` and `#virtual_lines` hand back the very
+      # same array for as long as their memo keys hold, and a new one
+      # the moment anything they read moves. Nothing mutates a laid-out
+      # array after its producer returns it. Holding the reference here
+      # is also what keeps identity honest: the array cannot be
+      # collected and its address reused while this still names it.
+      #
+      # Cached *beside* the two fields rather than by skipping their
+      # assignment, because `#draw_body_pane` clears `@body_drawn` on every
+      # frame before it gets here -- a frame that draws no structured
+      # view must report none. So a hit still assigns; it only does not
+      # re-walk.
+      @body_drawn_for : Array(StyledLine)? = nil
+      @body_drawn_memo = ""
+      @body_actions_memo = [] of String
+
       private def draw_structured(lines : Array(StyledLine)) : Nil
         @body_lines = lines.size
+        stale = !lines.same?(@body_drawn_for)
+        @body_drawn_for = lines
         # #309: the text of every laid-out line, not only how many there
         # are, and taken from `lines` rather than from the placement
         # loop below -- that loop is virtualised to the rows on screen,
@@ -345,7 +372,8 @@ module Burl
         # one place all three producers meet, which is what keeps this
         # one field an answer for markdown, todo.txt and rich text
         # alike.
-        @body_drawn = lines.map { |l| l.spans.join { |s| s.text } }.join('\n')
+        @body_drawn_memo = lines.map { |l| l.spans.join { |s| s.text } }.join('\n') if stale
+        @body_drawn = @body_drawn_memo
         # #364: every action a drawn span carries, in view order.
         #
         # From `lines` and not from the placement loop, for `@body_drawn`'s
@@ -361,7 +389,8 @@ module Burl
         # claims, and only the second survives the drawing changing --
         # which is the failure this lane has watched three coordinates
         # meet in a day.
-        @body_actions = lines.flat_map { |l| l.spans.compact_map(&.action) }
+        @body_actions_memo = lines.flat_map { |l| l.spans.compact_map(&.action) } if stale
+        @body_actions = @body_actions_memo
         @body_scroll.update(lines.size, body_visible_rows)
         place_structured(lines).each do |placed|
           span = placed.span
